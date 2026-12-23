@@ -1062,7 +1062,7 @@ def limiting_loads_text(limiting: dict | None, peak_hours: int) -> str:
             f"{'this load' if one else 'these loads'}, though {'it is' if one else 'they are'} supplied.")
     return (
         f" The load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more} "
-        f"limit{'s' if one else ''} it, most of all in {limiting['hours']} of the {peak_hours} peak hours: "
+        f"limit{'s' if one else ''} it in {limiting['hours']} of the {peak_hours} peak hours. At worst "
         f"{limiting['reaches_mw']:,.1f} MW can reach "
         f"{'it' if one else 'them'}, and with the margin {'it needs' if one else 'they need'} "
         f"{limiting['needs_mw']:,.1f} MW.")

@@ -141,9 +141,9 @@ class PeriodFlow:
 
 
 def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
-    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down in the hours it is lowest: what
-    reaches them, what they need with the margin (``factor`` times the load) and in how many peak hours that is
-    so. None when they are all the loads there are, unless nothing reaches them."""
+    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down: what reaches them and what
+    they need with the margin (``factor`` times the load) in the worst hour, and in how many peak hours they fall
+    short. None when they are all the loads there are, unless nothing reaches them."""
     pairs = list(zip(flow.groups, got["groups"]))
     if any(one["dark"] for _g, one in pairs):
         held = sorted({at for _g, one in pairs for at in one["dark"]})
@@ -159,7 +159,7 @@ def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
         here = [
             g
             for g, o in pairs
-            if o["factor"] <= one["factor"] + 1e-9 and o["limiting"] == held
+            if o["factor"] < factor and set(held) <= set(o["limiting"])
         ]
     return {
         "buses": sorted({b for at in held for b in flow.load_buses.get(at, (at,))}),

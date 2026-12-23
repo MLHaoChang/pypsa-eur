@@ -159,7 +159,7 @@ export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads
       ? `nothing feeds the load at ${first(l.buses)} ${when}`
       : `the load at ${first(l.buses)} is fed only by supply the margin doesn't count ${when}: ${first(l.uncounted)}`
   }
-  return `limited by the load at ${first(l.buses)}, most of all ${when}: `
+  return `limited by the load at ${first(l.buses)} ${when}: at worst `
     + `${mw(l.reaches_mw)} can reach it, ${mw(l.needs_mw)} needed`
 }
 
@@ -491,7 +491,10 @@ export function ReserveMarginPanel() {
             </p>
 
             {payload.warning && (
-              <p className="text-[11px] text-danger" data-testid="rm-warning">{payload.warning}</p>
+              <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-warning">
+                <AlertTriangle size={12} className="mt-[1px] shrink-0" />
+                <span>{payload.warning}</span>
+              </p>
             )}
 
             <PeriodTable rows={payload.by_period} />

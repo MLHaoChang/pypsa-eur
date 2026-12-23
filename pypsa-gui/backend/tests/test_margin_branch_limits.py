@@ -129,7 +129,7 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         if i.code == "reserve_margin_unreachable"
     ]
     assert (
-        "The load at bus “site” limits it, most of all in 24 of the 24 peak hours: 49.5 MW can reach it, "
+        "The load at bus “site” limits it in 24 of the 24 peak hours. At worst 49.5 MW can reach it, "
         "and with the margin it needs 66.0 MW."
         in issue.message
     )
@@ -273,6 +273,46 @@ def test_the_solve_covers_the_loads_hour_by_hour():
     assert row["firm_mw"] == pytest.approx(22.0, abs=1e-3) and row["met"]
 
 
+def test_every_hours_loads_are_scaled_to_the_peak():
+    """Loads of 100 and 50 MW in two peak hours: the cable has to pass 110 MW, as with 100 MW in both."""
+    n = _site(imports=False)
+    n.remove("Generator", "diesel")
+    n.set_snapshots(n.snapshots[:2])
+    n.loads_t.p_set = pd.DataFrame({"site_load": [100.0, 50.0]}, index=n.snapshots)
+    n.generators["p_nom"] = 1e3
+    n.generators["outage_rate_value"] = 0.0
+    n.generators["marginal_cost"] = 1.0
+    n.links.loc[["cable", "poc"], "p_nom"] = 1e3
+    n.links.at["cable", "p_nom_extendable"] = True
+    n.links.at["cable", "capital_cost"] = 1e3
+    cfg = _cfg()
+    cfg.prm_peak_hours = 2
+    assert _per(reserve_margin_facts(n, cfg))["n_peak_hours"] == 2
+    n.optimize(
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
+    )
+    assert n.links.p_nom_opt["cable"] == pytest.approx(110.0, abs=1e-3)
+
+
+def test_the_solve_meets_the_margin_on_average_over_the_peak_hours():
+    """A's cable stays at 10 MW, so its hours give half the 20 MW. B's has to make up for it: the average of 10
+    and what B's hours give must be 22 MW, so B's cable passes 34 MW."""
+    n = _taking_turns()
+    n.generators["marginal_cost"] = 1.0
+    n.add("Generator", "at_a", bus="a", carrier="gas", p_nom=10.0, marginal_cost=9.0)
+    n.generators.loc["at_a", ["outage_rate_value", "outage_rate_basis"]] = [
+        1.0,
+        "EFORd",
+    ]
+    n.links.at["to_b", "p_nom_extendable"] = True
+    n.links.at["to_b", "capital_cost"] = 1e3
+    n.optimize(
+        extra_functionality=_wrap_with_reserve_margin(n, None, _cfg()),
+        solver_name="highs",
+    )
+    assert n.links.p_nom_opt["to_b"] == pytest.approx(34.0, abs=1e-3)
+
+
 def test_a_load_that_is_dark_in_one_of_several_hours_takes_away_that_hour():
     n = _taking_turns()
     n.links["p_nom"] = 20.0
@@ -283,6 +323,7 @@ def test_a_load_that_is_dark_in_one_of_several_hours_takes_away_that_hour():
     assert _per(f)["firm_fixed_mw"] == pytest.approx(20.0 * 21 / 24)
     dark = f["limiting"]["ALL"]
     assert (dark["buses"], dark["reaches_mw"], dark["hours"]) == (["a"], 0.0, 3)
+    assert dark["needs_mw"] == pytest.approx(22.0)
     (issue,) = [
         i
         for i in _check_reserve_margin(n, _cfg())
