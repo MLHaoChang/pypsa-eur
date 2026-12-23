@@ -30,6 +30,8 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-19](issues/e2-19-line-open-at-one-end-stops-the-outage-screen.md) | A line that is open at one end stops the outage screen | C | no PR |
 | [E2-20](issues/e2-20-ac-capacity-drops-the-series-capacitor-note.md) | The AC connection capacity drops the note on series capacitors | B | no PR |
 | [E2-21](issues/e2-21-load-flows-ignore-reactive-limits.md) | Load flows hold a voltage that the machines cannot hold, and do not say so | B, proposed | no PR |
+| [E2-22](issues/e2-22-a-solve-overwrites-two-typed-bus-fields.md) | A solve overwrites two bus fields that the user can type | B | no PR |
+| [E2-23](issues/e2-23-two-typed-values-dropped-with-ok.md) | The API answers "saved" and drops two kinds of value | D | no PR |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
