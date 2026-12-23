@@ -428,7 +428,7 @@ export function LoopPanel() {
             plan that solve produced, retunes the cap and re-solves — until the
             plan meets your target on the <strong>MC's own LOLE</strong> rather
             than on the LP proxy's shed energy. Outages are drawn until the plan is
-            clearly below or above the target, starting with the goal's MC draws.
+            clearly below or above the target, starting with the goal's draws at the first look.
             Each iterate is a full capacity expansion plus these draws, so a study
             takes minutes, or hours on a large site; it runs on a copy, so you can
             keep editing the network.

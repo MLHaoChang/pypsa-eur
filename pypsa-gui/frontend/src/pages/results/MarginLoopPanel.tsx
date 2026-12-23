@@ -252,7 +252,7 @@ export function MarginLoopPanel() {
             solve produced, raise the margin and re-solve — until the plan
             meets your target on the <strong>MC's own LOLE</strong>. Outages
             are drawn until the plan is clearly below or above the target,
-            starting with the goal's MC draws. Your ENS
+            starting with the goal's draws at the first look. Your ENS
             cap, if you set one, is left in force for every iterate and is
             never rewritten. One probing solve measures where the search should
             start; it is reported separately from the solve budget.

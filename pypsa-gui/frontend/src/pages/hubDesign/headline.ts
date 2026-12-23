@@ -24,7 +24,7 @@ const g = (v: number): string => String(Number(v.toPrecision(6)))
  *  finding's evidence is read as it is. */
 function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
   const ci = report ? certificationHeadline(report)?.ci ?? null : null
-  if (ci) return ci
+  if (ci && ci[1] !== null) return [ci[0], ci[1]]
   for (const f of review.findings ?? []) {
     const raw = f.evidence?.lole_ci_per_horizon
     if (Array.isArray(raw) && num(raw[0]) != null && num(raw[1]) != null) {
@@ -128,6 +128,9 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
+  // E4-32: the study's own sentence says why it stayed undecided and what to do.
+  const undecided = verdict === 'inconclusive' && report ? certificationPayload(report)?.undecided : null
+  if (undecided) return undecided
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null

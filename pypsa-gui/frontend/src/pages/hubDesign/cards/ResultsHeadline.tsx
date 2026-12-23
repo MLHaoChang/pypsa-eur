@@ -175,7 +175,7 @@ export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
 export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnknown = false, feederBound = false, belowFloor = false }: {
-  lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
+  lole: number; target: number | null; ci: [number, number | null] | null; stale: boolean; freshnessUnknown?: boolean
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
@@ -190,7 +190,10 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
   // A goal near the axis start: its tick takes the unit, the 0 tick steps aside.
   const goalNearZero = target != null && target / top < 0.2
   // A range that rounds to one value says nothing: it is left out, line and words.
-  const ci = range && words(range[0]) !== words(range[1]) ? range : null
+  const ci = range && (range[1] === null || words(range[0]) !== words(range[1])) ? range : null
+  // A missed goal's range has no upper end (E4-32): the line runs to the edge of the chart.
+  const ciEnd = ci ? ci[1] ?? top : 0
+  const ciWords = ci && (ci[1] === null ? `above ${words(ci[0])}` : `${words(ci[0])} to ${words(ci[1])}`)
   const title = target != null
     ? `Expected shortfall ${words(lole)}, goal ${goalWords(target)}`
     : `Expected shortfall ${words(lole)}, no goal set`
@@ -207,7 +210,7 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
             className={`text-[11.5px] font-semibold ${held ? 'text-muted' : pass ? 'text-success' : 'text-danger'}`}>{against}</span>
         )}>
         <div role="img"
-          aria-label={[title, against, ci && `likely between ${words(ci[0])} and ${words(ci[1])}`, 'lower is better']
+          aria-label={[title, against, ci && (ci[1] === null ? `likely above ${words(ci[0])}` : `likely between ${words(ci[0])} and ${words(ci[1])}`), 'lower is better']
             .filter(Boolean).join(', ')}
           className="relative h-7">
           <div className="absolute inset-y-2 left-0 right-0 rounded-sm bg-bg-2" />
@@ -222,8 +225,8 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
           {ci && (
             // The likely range: a line with end caps over the bar, named under the axis.
             <div data-testid="hub-results-reliability-ci"
-              className="absolute top-1/2 h-2.5 -translate-y-1/2 border-x border-text"
-              style={{ left: x(ci[0]), width: `calc(${x(ci[1])} - ${x(ci[0])})` }}>
+              className={`absolute top-1/2 h-2.5 -translate-y-1/2 border-text ${ci[1] === null ? 'border-l' : 'border-x'}`}
+              style={{ left: x(ci[0]), width: `calc(${x(ciEnd)} - ${x(ci[0])})` }}>
               <div className="absolute top-1/2 h-px w-full bg-text" />
             </div>
           )}
@@ -246,7 +249,7 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
         </div>
         {ci && (
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">
-            The line marks the likely range: {words(ci[0])} to {words(ci[1])}.
+            The line marks the likely range: {ciWords}.
           </p>
         )}
         <p className="mt-1 text-[10.5px] text-muted" aria-hidden="true">Expected shortfall (h/yr) · lower is better</p>
@@ -263,7 +266,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
   cost: React.ReactNode
   /** The study's design cost, for its "Why this number". */
   costEur?: number | null
-  ci: [number, number] | null
+  ci: [number, number | null] | null
 }) {
   const { tiles, icReport } = useChapterTiles(reliability)
   // Guided runs the investment case from its figure (issue 22, S2b), with the

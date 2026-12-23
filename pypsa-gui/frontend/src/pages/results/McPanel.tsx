@@ -15,6 +15,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { StepClockNote } from './StepClockNote'
+import { LoopDrawing } from './LoopDrawing'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -80,10 +81,11 @@ export function trim(v: number): string {
  * of the display.
  */
 export function ciRange(
-  ci: [number, number] | null | undefined, unit = '',
+  ci: [number, number | null] | null | undefined, unit = '',
 ): string | null {
   if (!ci || ci.length !== 2) return null
   const [lo, hi] = ci
+  if (hi === null) return isFinite(lo) ? `above ${trim(lo)}${unit ? ` ${unit}` : ''}` : null
   if (!isFinite(lo) || !isFinite(hi)) return null
   return `${trim(lo)}–${trim(hi)}${unit ? ` ${unit}` : ''}`
 }
@@ -120,6 +122,7 @@ export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  if (g.undecided) return g.undecided
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
@@ -522,15 +525,16 @@ export function McPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="mc-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops soon — the batch of draws in flight is dropped, a bisection probe in flight finishes, and the rows priced so far are kept."
+                title="Stops soon: the figures of the last look at the goal and the rows priced so far are kept."
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="mc-drawing" />}
             {payload?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="mc-aborted">
-                {result ? `Stopped — the headline metrics are from the batches that
-                finished, and only the ELCC rows priced before you aborted are
+                {result ? `Stopped: the headline metrics are from the last look at the goal,
+                and only the ELCC rows priced before you aborted are
                 below. Rows that never ran are absent, not zero.`
                   : 'Stopped before the first batch of draws finished, so there is no result.'}
               </span>
@@ -736,6 +740,12 @@ export function McPanel() {
             />
           </div>
 
+          {result?.elcc_draws != null && (
+            <p className="text-[10.5px] text-muted" data-testid="elcc-own-run">
+              The capacity credit is worked out from a simulation of its own, with {result.elcc_draws.toLocaleString('en-GB')} draws,
+              so its shortfall can differ a little from the figure above.
+            </p>
+          )}
           {elcc.length > 0 && (
             <div className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
