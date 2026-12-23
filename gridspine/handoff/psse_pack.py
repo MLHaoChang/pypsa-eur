@@ -125,11 +125,14 @@ SUBDIR = "psse_v35"
 PACK = "psse"
 PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
-#: What a pack says when a genset has no governor.
+#: What a pack says when a genset has no governor, or no dynamic model at all.
 INCOMPLETE = (
-    "This pack is incomplete. No governor is written for {}, so its engine keeps a constant power: "
-    "a run can look plausible and still be wrong. Its island cases give no frequency result until "
-    "the supplier's governor data is added."
+    "This pack is incomplete. {}A run can look plausible and still be wrong. Its island cases give no "
+    "frequency result until {} data is added."
+)
+NO_GOVERNOR = "No governor is written for {}, so its engine keeps a constant power. "
+NO_DYNAMICS = (
+    "No dynamic model is written for {}: the campus file gives it no island data. "
 )
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
@@ -243,18 +246,38 @@ def _dyr_heads(dyr_lines) -> set:
     }
 
 
-def _no_governor(campus, dyr_lines) -> list:
-    """The synchronous machines of ``dyr_lines`` that no governor record names, by unit."""
+def _incomplete(campus, dyr_lines) -> dict:
+    """
+    What the gensets of ``dyr_lines`` lack, by unit: a machine without a governor record (``no_governor``) and
+    a genset without a machine record (``no_dynamics``), with the pack's words for it. Empty when none lacks any.
+    """
     models = {}
     for ln in dyr_lines:
         if h := _DYR_HEAD.match(ln):
             models.setdefault((int(h[1]), h[2].strip()), set()).add(ln.split("'")[1])
-    return [
-        uid
-        for uid, num, mid, *_ in machine_records(campus.net)
-        if "GENSAL" in (own := models.get((num, mid.strip()), set()))
-        and not own & {"DEGOV1", "GGOV1", "TGOV1"}
-    ]
+    kinds = campus.units["kind"].to_dict()
+    no_governor, no_dynamics = [], []
+    for uid, num, mid, *_ in machine_records(campus.net):
+        own = models.get((num, mid.strip()), set())
+        if "GENSAL" in own:
+            if not own & {"DEGOV1", "GGOV1", "TGOV1"}:
+                no_governor.append(uid)
+        elif kinds.get(uid) == "genset":
+            no_dynamics.append(uid)
+    if not no_governor and not no_dynamics:
+        return {}
+    said = (NO_GOVERNOR.format(", ".join(no_governor)) if no_governor else "") + (
+        NO_DYNAMICS.format(", ".join(no_dynamics)) if no_dynamics else ""
+    )
+    needs = " and ".join(
+        ["the supplier's governor"] * bool(no_governor)
+        + ["the island"] * bool(no_dynamics)
+    )
+    return {
+        **({"no_governor": no_governor} if no_governor else {}),
+        **({"no_dynamics": no_dynamics} if no_dynamics else {}),
+        "why": INCOMPLETE.format(said, needs),
+    }
 
 
 def _no_record(campus, dyr_lines):
@@ -856,11 +879,8 @@ def write_psse_pack(
     if ratings is not None:
         manifest.update(ratings.as_dict())
     manifest.update(system)
-    if no_governor := _no_governor(campus, sync_lines):  # only then, so bytes stay
-        manifest["incomplete"] = {
-            "no_governor": no_governor,
-            "why": INCOMPLETE.format(", ".join(no_governor)),
-        }
+    if incomplete := _incomplete(campus, sync_lines):  # only then, so bytes stay
+        manifest["incomplete"] = incomplete
     if chain_fingerprint is not None:
         manifest["chain_fingerprint"] = chain_fingerprint
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")

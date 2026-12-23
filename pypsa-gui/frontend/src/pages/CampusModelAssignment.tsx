@@ -8,7 +8,7 @@
  * view has no words for gets one fallback sentence, never the engine's key.
  */
 import { Tag } from '../components/PageKit'
-import type { ModelAssignmentRow } from '../api/campusElectrical'
+import type { ModelAssignmentRow, PackIncomplete } from '../api/campusElectrical'
 import { openCampusFile } from './CampusIslandSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import { kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
@@ -18,7 +18,10 @@ interface StatusWords { tone: Tone; tag: string; count: string; key: string }
 
 /** A load that is static because of its kind (another kind than IT, or not stated): by design, so no error. */
 const STATIC_LOAD = 'static_load'
-/** The statuses gridspine writes, in reading order (gridspine `STATUSES`), with the static load beside them. */
+/** A genset written without a governor: gridspine calls it missing, with a note that says so. */
+const NO_GOVERNOR = 'no_governor'
+/** The statuses gridspine writes, in reading order (gridspine `STATUSES`), with the static load and the genset without a
+ *  governor beside them. */
 const STATUS: Record<string, StatusWords> = {
   modelled: { tone: 'ok', tag: 'Modelled', count: 'modelled', key: 'every value has a source' },
   placeholder: { tone: 'warn', tag: `${ISLAND_SOURCE_WORDS.assumed} values`, count: 'with assumed values',
@@ -26,6 +29,8 @@ const STATUS: Record<string, StatusWords> = {
   pending: { tone: 'neutral', tag: 'Not written yet', count: 'not written yet',
     key: 'the model is named, its record waits for a public PSS/E layout' },
   [STATIC_LOAD]: { tone: 'neutral', tag: 'Static load', count: 'kept static', key: 'a constant load, with no dynamic model' },
+  [NO_GOVERNOR]: { tone: 'err', tag: 'No governor', count: 'with no governor',
+    key: 'the machine is written, but its engine keeps a constant power' },
   missing: { tone: 'err', tag: 'No model', count: 'with no model', key: 'no dynamic model for this unit' },
 }
 const UNKNOWN = 'unknown'
@@ -35,7 +40,9 @@ const UNKNOWN_WORDS: StatusWords = { tone: 'neutral', tag: 'Unknown', count: 'wi
 const isStatic = (r: ModelAssignmentRow) =>
   r.status === 'missing' && r.kind === 'load' && r.load_kind !== undefined && r.load_kind !== 'it'
 const statusOf = (r: ModelAssignmentRow) =>
-  isStatic(r) ? STATIC_LOAD : r.status in STATUS && r.status !== STATIC_LOAD ? r.status : UNKNOWN
+  isStatic(r) ? STATIC_LOAD
+    : r.status === 'missing' && r.note.startsWith('no governor:') ? NO_GOVERNOR
+    : r.status in STATUS && r.status !== STATIC_LOAD && r.status !== NO_GOVERNOR ? r.status : UNKNOWN
 const words = (s: string) => STATUS[s] ?? UNKNOWN_WORDS
 
 const NO_DIP = 'The case does not show how it rides through a voltage dip.'
@@ -75,6 +82,11 @@ export function noteWords(note: string): string | null {
     // the gas turbine is a genset, so its unitName is its id
     return `The steam turbine of ${steam[1]} is modelled as a machine of its own. It follows ${steam[1]} with a delay and uses an assumed machine model.${rest ? ` ${rest}` : ''}`
   }
+  const ungoverned = /^no governor: .+? at an inertia of (\S+) s .+? the governor's data(?:; (.+))?$/.exec(note)
+  if (ungoverned) {
+    const rest = noteWords(ungoverned[2] ?? '')
+    return `The governor that the app can draft is not stable enough at an inertia of ${ungoverned[1]} s, so none is written. Ask the supplier for the governor’s data.${rest ? ` ${rest}` : ''}`
+  }
   if (note.startsWith('infinite bus')) return 'The grid is an infinite source until the island trip.'
   const assumed = /^typical or assumed values: (.+) \(see Drafted values\)$/.exec(note)
   if (assumed) {
@@ -94,6 +106,21 @@ export function noteWords(note: string): string | null {
   if (note.startsWith('a UPS')) return 'A UPS rides on its battery and needs no network model.'
   if (note.startsWith('a grid-following converter')) return 'A grid-following converter needs the maker’s parameters, and none are given.'
   return 'The study gave a note this view cannot word yet.'
+}
+
+/** What an incomplete PSS/E case or its results must say before anyone reads a result; null for a complete one. */
+export function incompleteWords(pack: PackIncomplete | null | undefined): string | null {
+  const governor = pack?.no_governor ?? []
+  const dynamics = pack?.no_dynamics ?? []
+  if (!pack) return null
+  return [
+    'This case is incomplete.',
+    governor.length > 0 && `It has no governor for ${list(governor)}, so that power stays constant.`,
+    dynamics.length > 0 && `It has no dynamic model for ${list(dynamics)}, because the campus file gives no island data.`,
+    'Its island cases give no frequency result, even if a run looks plausible.',
+    governor.length > 0 && 'Ask the supplier for the governor’s data.',
+    dynamics.length > 0 && 'Add the island data in the campus file, then run the study again.',
+  ].filter(Boolean).join(' ')
 }
 
 /** The statuses present, in `STATUS` order then unknown, with their units' names. */

@@ -246,6 +246,26 @@ def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(
         assert "give no frequency result" in text
 
 
+def test_a_genset_without_island_data_makes_the_pack_incomplete_too(tmp_path):
+    """It has no machine record at all, which is worse than a missing governor."""
+    s = with_inertia(1.5)
+    del s["campus"]["units"]["GEN1"]["island"]
+    _, b = bundle(tmp_path, s)
+    man, inner = (
+        json.loads(read(b, "manifest.json")),
+        json.loads(read(b, "psse_v35/manifest.json")),
+    )
+    assert man["incomplete"] == inner["incomplete"]
+    assert man["incomplete"]["no_dynamics"] == ["GEN1"]
+    assert "no_governor" not in man["incomplete"]
+    for f in ("README.md", "psse_v35/README.md"):
+        assert (
+            "This pack is incomplete. No dynamic model is written for GEN1: the campus file gives it no island "
+            "data. A run can look plausible and still be wrong. Its island cases give no frequency result until "
+            "the island data is added."
+        ) in read(b, f)
+
+
 def test_the_frequency_check_says_what_its_one_response_time_hides():
     assert G.frequency_notes(build_campus(with_inertia(1.5)), 47.5) == []
     (note,) = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)

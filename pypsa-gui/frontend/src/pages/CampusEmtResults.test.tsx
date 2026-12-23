@@ -62,6 +62,19 @@ describe('EMT results of one PSS/E bundle', () => {
     expect(screen.queryByTestId('emt-plant-b1')).toBeNull()
   })
 
+  it('says above the counts that the pack was incomplete', async () => {
+    api.judgment.mockResolvedValue(judged({ header: { incomplete: { no_governor: ['GEN1'], why: 'x' } } }))
+    renderIt()
+    const warning = await screen.findByTestId('emt-incomplete-b1')
+    expect(warning.textContent).toMatch(/^This case is incomplete\. It has no governor for GEN1.+ give no frequency result/)
+    expect(warning.compareDocumentPosition(screen.getByTestId('emt-counts-b1'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    cleanup()
+    api.judgment.mockResolvedValue(judged())
+    renderIt()
+    await screen.findByTestId('emt-counts-b1')
+    expect(screen.queryByTestId('emt-incomplete-b1')).toBeNull()
+  })
+
   it('reads the counts as "2 pass · 1 fail · 3 not judged"', () => {
     expect(emtCountLine(judged().cases)).toBe('2 pass · 1 fail · 3 not judged')
   })

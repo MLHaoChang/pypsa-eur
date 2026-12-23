@@ -130,6 +130,34 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
       /^GEN1_STgensetGENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1 is modelled as a machine of its own\. It follows GEN1 with a delay and uses an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
     expect(document.body.textContent).not.toContain('cannot word yet')
   })
+  it('names a genset written without a governor as that, and says why', async () => {
+    const note = 'no governor: the one this tool drafts is not stable enough at an inertia of 0.4 s (phase margin 11°, at least 30° needed at full load, alone on the island; it must also stay stable at twice the engine\'s delay). Ask the supplier for the governor\'s data; typical or assumed values: GENSAL 8, SEXS 6 (see Drafted values)'
+    const rows = [{ unit_id: 'GEN1', kind: 'genset', records: 'GENSAL SEXS', status: 'missing', note }, ROWS[3]]
+    api.psse.mockResolvedValue(withRows(rows))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-GEN1')).textContent).toBe(
+      'GEN1gensetGENSAL SEXSNo governorThe governor that the app can draft is not stable enough at an inertia of 0.4 s, so none is written. Ask the supplier for the governor’s data. Assumed values in GENSAL (8) and SEXS (6). The README lists each one.')
+    expect(screen.getByTestId('model-assignment-expert').querySelector('summary')!.textContent).toBe(
+      'Model assignment · 2 units: 1 with no governor, 1 with no model')
+    expect(screen.getByTestId('model-assignment-key').textContent).toContain('No governorthe machine is written, but its engine keeps a constant power')
+    cleanup()
+    store.uiMode = 'guided'
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-group-no_governor')).textContent).toBe('No governorGEN1')
+  })
+  it.each([
+    [{ no_governor: ['GEN1'] }, 'This case is incomplete. It has no governor for GEN1, so that power stays constant. Its island cases give no frequency result, even if a run looks plausible. Ask the supplier for the governor’s data.'],
+    [{ no_dynamics: ['GEN2', 'GEN3'] }, 'This case is incomplete. It has no dynamic model for GEN2 and GEN3, because the campus file gives no island data. Its island cases give no frequency result, even if a run looks plausible. Add the island data in the campus file, then run the study again.'],
+  ])('says beside the download that a case is incomplete (%#)', async (incomplete, text) => {
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete }] }))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete-case_p2030_h12')).textContent).toBe(text)
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete: null }] }))
+    renderSection()
+    await screen.findByTestId('psse-bundle-case_p2030_h12')
+    expect(screen.queryByTestId('psse-incomplete-case_p2030_h12')).toBeNull()
+  })
   it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {
     api.psse.mockResolvedValue(withRows(ROWS))
     renderSection()

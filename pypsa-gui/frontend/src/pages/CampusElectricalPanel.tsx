@@ -28,7 +28,7 @@
 // run asked for.
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
-import { ModelAssignment } from './CampusModelAssignment'
+import { incompleteWords, ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -722,6 +722,9 @@ export function CampusPsseSection({ name }: { name: string }) {
             <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
               when={caseWhenAria(b)} />
            </div>
+           {incompleteWords(b.incomplete) && (
+             <p data-testid={`psse-incomplete-${b.name}`} className="text-[12px] text-warn mt-0.5">{incompleteWords(b.incomplete)}</p>
+           )}
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
           </li>
