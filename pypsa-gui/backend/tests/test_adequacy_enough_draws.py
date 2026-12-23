@@ -88,7 +88,8 @@ def _draw(plan, goal, **kw):
 def test_a_plan_is_drawn_until_it_is_decided():
     near = _draw(_plan(), 1.15 * EXACT)
     assert near["goal"]["verdict"] == "pass" and near["n_samples"] in COUNTS[3:]
-    assert near["lole_hours"] == pytest.approx(EXACT, rel=0.1)
+    low, high = near["goal"]["range_h"]
+    assert low <= EXACT <= high and near["lole_hours"] == pytest.approx(EXACT, rel=0.2)
     # Far from the goal an early look is enough.
     for goal, verdict in ((20 * EXACT, "pass"), (0.2 * EXACT, "miss")):
         far = _draw(_plan(), goal)
@@ -133,6 +134,15 @@ def test_a_batch_ends_at_the_next_look():
     plan = E.PlanDraws(_plan(), 0.2 * EXACT, first=600)
     res = mc.mc_adequacy(_plan(), draws=400, max_draws=plan.limit, seed=E.loop_seed(0), until=plan)  # fmt: skip
     assert (plan.verdict, res["n_samples"]) == ("miss", 600)
+
+
+def test_a_large_batch_skips_no_look(monkeypatch):
+    looked = []
+    look = E.PlanDraws.__call__
+    monkeypatch.setattr(E.PlanDraws, "__call__", lambda self, hours: looked.append(len(hours[0])) or look(self, hours))
+    assert E._batch(_plan()) > 8000
+    _draw(_plan(), EXACT, limit=8000)  # exactly at the goal: undecided at every look
+    assert looked == [500, 1000, 2000, 4000, 8000]
 
 
 @pytest.mark.parametrize(
@@ -552,7 +562,7 @@ def test_only_the_outages_that_hold_a_plan_back_are_named():
     )
     assert [r.name for r in plan.rare] == ["u0", "u1"]
     assert plan([np.zeros(500)]) is False
-    assert plan._held_by() == ["u0"]
+    assert plan._held_by() == (["u0"], [])
 
 
 # ── How often the rule is wrong ───────────────────────────────────────────

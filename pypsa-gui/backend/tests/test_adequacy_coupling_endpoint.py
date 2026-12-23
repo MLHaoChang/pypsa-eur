@@ -862,7 +862,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     assert (kw["draws"], kw["max_draws"]) == (MIN_LOOK, MAX_LOOP_DRAWS)
     assert (kw["seed"].entropy, kw["seed"].spawn_key) == (SEED, (LOOP_STREAM,))
     assert kw["until"] is not None and not kw["stop_event"].is_set()
-    assert set(kw) == {"draws", "max_draws", "seed", "until", "stop_event"}
+    assert set(kw) == {"draws", "max_draws", "seed", "until", "batch", "stop_event"}
 
 
 def test_the_payload_names_steps_that_are_not_one_hour(

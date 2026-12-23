@@ -2261,8 +2261,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     site omits it and is unchanged bit for bit.
 
     ``until`` (``enough_draws.PlanDraws``) replaces the ``cov_target`` rule:
-    ``until.room(n)`` says how many draws are left to its next look, and
-    ``until(hours)``, with every draw's hours per period, whether it is the
+    it looks at the draws in ``until.counts``, ``until.room(n)`` says how many
+    are left to the next look, and ``until(hours)``, with every draw's hours per period, whether it is the
     last. ``until.looked``: the draws of its last look, 0 before the first.
 
     ``stop_event`` is read after each batch and in every step of one. A batch
@@ -2324,7 +2324,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
             done = _cov(mean_l, sem_l) <= cov_target
         else:
-            done = until.room(n_total) == 0 and until(
+            done = n_total in until.counts and until(
                 [np.concatenate(parts[lab][0]) for lab in labels])
         if done:
             converged = True
@@ -2350,7 +2350,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             break
         size = min(int(batch), cap - n_total)
         if until is not None:
-            size = min(size, until.room(n_total) or size)
+            size = min(size, until.room(n_total))
         if size <= 0:
             break
 

@@ -161,9 +161,7 @@ class PlanDraws:
         self._started = self._told = time.monotonic()
 
     def room(self, n: int) -> int:
-        """Draws left to the next look; 0 at a look."""
-        if n in self.counts:
-            return 0
+        """Draws from ``n`` to the next look, 0 after the last."""
         return next((c for c in self.counts if c > n), n) - n
 
     @property
