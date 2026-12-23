@@ -195,6 +195,23 @@ def test_an_unannounced_change_while_two_users_work_is_unknown_too(ctx):
     assert cu.unsaved_by(ctx) == {A, cu.UNKNOWN}
 
 
+def test_a_user_of_another_project_does_not_make_a_change_unknown(ctx):
+    other = ProjectContext(network=pypsa.Network())
+    with cu.working(B, other), cu.working(A, ctx):
+        ctx.network_revision += 1
+    assert cu.unsaved_by(ctx) == {A}
+
+
+def test_a_work_can_start_while_a_project_is_being_saved(ctx):
+    note = cu.note_save("org:one", ctx)
+    try:
+        with cu.working(A, ctx):
+            dirty_state.bump_revision(ctx)
+    finally:
+        cu.drop_note(note)
+    assert cu.unsaved_by(ctx) == {A}
+
+
 def test_two_works_of_one_user_stay_that_user(ctx):
     with cu.working(A, ctx):
         with cu.working(A, ctx):
@@ -574,6 +591,10 @@ def test_a_tool_is_refused_before_it_runs(ctx, marked):
         cu.checked_tool(lambda: ran.append(1), "add_component")()
     assert refused.value.detail["error_kind"] == "project_context_replaced"
     assert ran == []
+
+
+def test_a_tool_with_no_work_runs(ctx):
+    assert cu.checked_tool(lambda: "ok", "add_component")() == "ok"
 
 
 def test_a_tool_that_leaves_the_project_runs(ctx, marked):
