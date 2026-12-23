@@ -10,7 +10,6 @@ import dataclasses
 import json
 
 import pandas as pd
-import pytest
 import yaml
 
 from gridspine.drivers import campus_study as D
@@ -64,7 +63,11 @@ def test_a_failure_on_the_lossless_import_keeps_its_figure_and_limit(tmp_path):
     beyond = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)  # beyond every former
     run = closed_run(tmp_path / "run", [GOOD, beyond, GOOD])
     s = D.island_frequency_campus(run)
-    assert list(pd.read_csv(run / D.FREQ_LOSSES_CSV)["i4_viable"]) == [True, False, True]
+    assert list(pd.read_csv(run / D.FREQ_LOSSES_CSV)["i4_viable"]) == [
+        True,
+        False,
+        True,
+    ]
     e1 = studied(run).loc[1]
     assert e1["event"] == "E1" and F.failed(e1["ok"])
     assert F.NOT_CHECKED not in e1["binding"] and e1["worst"] > 0
@@ -122,7 +125,9 @@ def test_a_study_that_let_such_an_hour_pass_is_out_of_date(tmp_path):
     assert F.out_of_date({**s, key: "settled-event-with-ups-and-battery-energy-4"})
 
 
-def test_the_settings_search_gives_the_reason_of_an_hour_it_did_not_check(tmp_path, monkeypatch):
+def test_the_settings_search_gives_the_reason_of_an_hour_it_did_not_check(
+    tmp_path, monkeypatch
+):
     without_flow(monkeypatch)
     run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
     s = D.island_frequency_campus(run)
@@ -136,7 +141,14 @@ def test_the_settings_search_gives_the_reason_of_an_hour_it_did_not_check(tmp_pa
 
 def test_the_reasons_of_the_hours_not_checked_most_hours_first():
     hours = {(2030, h) for h in range(6)}
-    summary = {"not_judged_hours": [[2030, 1, "a"], [2030, 2, "b"], [2030, 3, "b"], [2030, 9, "c"]]}
+    summary = {
+        "not_judged_hours": [
+            [2030, 1, "a"],
+            [2030, 2, "b"],
+            [2030, 3, "b"],
+            [2030, 9, "c"],
+        ]
+    }
     assert D._not_checked(hours, [(2030, 0)], summary) == [
         {"why": "b", "hours": 2, "first": [2030, 2]},
         {"why": D.NO_START_EVENTS, "hours": 2, "first": [2030, 4]},
