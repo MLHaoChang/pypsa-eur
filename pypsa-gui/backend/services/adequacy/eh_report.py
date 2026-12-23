@@ -802,8 +802,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
                      quiet) -> dict[str, str | None]:
     """Whether the network and sidecars still are what the study read (GK A on te 52).
 
-    ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when an
-    earlier rule calculated its outage table, or when the input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
@@ -815,10 +815,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
-    from services.study_state import calculated_differently
 
-    if calculated_differently(record):
-        return {"state": "stale", "reason": "calculation_changed"}
     stamp = report.input_stamp
     if stamp is None:
         return {"state": "unknown", "reason": "no_stamp"}
