@@ -22,7 +22,7 @@ Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
-Revision 5 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+Revision 7 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
 """
@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 5
+ENGINE_REVISION = 7
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
