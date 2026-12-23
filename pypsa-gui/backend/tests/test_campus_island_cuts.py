@@ -1586,3 +1586,8 @@ def test_what_ran_without_a_flow_is_not_judged_with_its_reason(saved):
     assert not verdict.startswith("pass")
     assert "Planned islanding (E6) not judged" in verdict
     assert verdict.count("because the island load flow does not hold (did not settle)") >= 2
+
+
+def test_a_result_that_is_empty_without_a_reason_is_not_judged(saved):
+    verdict, _ = _after(saved, planned=[{"hour": 5, "feasible": None}])
+    assert "lanned islanding (E6) not judged at hour 5 of 2030" in verdict and "because" not in verdict

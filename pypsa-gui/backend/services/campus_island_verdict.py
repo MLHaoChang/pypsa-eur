@@ -471,8 +471,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             if not cut:
                 _add(under, words, hour)
         elif not F.passed(ok):
-            said = isinstance(note, str) and note.startswith(F.NOT_CHECKED)
-            why = reason_words(note.removeprefix(f"{F.NOT_CHECKED}: ")) if said else ""
+            why = (
+                reason_words(note.removeprefix(f"{F.NOT_CHECKED}: "))
+                if isinstance(note, str)
+                else ""
+            )
             _add(unjudged, (words, why), hour)
             return
         results += 1
