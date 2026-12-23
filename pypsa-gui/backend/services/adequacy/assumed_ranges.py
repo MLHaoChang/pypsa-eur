@@ -79,26 +79,21 @@ class End:
         """The share of the year without the unit, repairs only."""
         return self.failures_per_year * self.hours_to_repair / HOURS_PER_YEAR
 
-    @property
-    def per_running_hour(self) -> float:
-        """Failures per hour of running, what an engine draws with: long repairs leave a year fewer failures, so the
-        count of a year does not tell which of two ends fails more easily."""
-        return self.failures_per_year / (HOURS_PER_YEAR * (1.0 - self.out))
-
 
 @dataclass(frozen=True)
 class Range:
-    """``bad`` is None where nothing was observed in operation: the unit's goal then stays "not decided"."""
+    """``bad`` is None where nothing was observed in operation: the unit's goal then stays "not decided".
+
+    The bad end is out for at least as large a share of the year, and at least as long each time. Behind a buffer of b
+    hours the shortage goes with share x exp(-b / repair time), which grows with both; a smaller number of failures
+    makes an end no better (GK A2)."""
 
     good: End
     bad: End | None
 
     def __post_init__(self):
         g, b = self.good, self.bad
-        if b is not None and (
-            b.per_running_hour < g.per_running_hour
-            or b.hours_to_repair < g.hours_to_repair
-        ):
+        if b is not None and (b.out < g.out or b.hours_to_repair < g.hours_to_repair):
             raise AssumedRangeError(
                 "The bad case has to be at least as bad as the good case."
             )
