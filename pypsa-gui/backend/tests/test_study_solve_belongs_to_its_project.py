@@ -111,6 +111,16 @@ def test_a_running_study_keeps_its_own_record_and_nothing_else(client, carry, st
     assert _survivors(before, after) == {study} | CONFIG[carry]
 
 
+def test_the_reset_between_tests_drops_a_running_study(client):
+    from tests.conftest import _reset_backend_state
+
+    state = PyPSAService.get_active_context().solver_state
+    state.update({key: {"status": "running", "thread": _Alive()} for key in STUDY_KEYS})
+    _reset_backend_state()
+    after = PyPSAService.get_active_context().solver_state
+    assert {key for key in STUDY_KEYS if after.get(key) is not None} == set()
+
+
 def test_an_in_place_swap_drops_the_finished_studies_only(client):
     """An undo swaps in place: the same project goes on; `apply_undo` puts its finished studies back."""
     before = _marked_state()
