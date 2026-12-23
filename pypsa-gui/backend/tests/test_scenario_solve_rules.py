@@ -89,6 +89,36 @@ def test_a_record_from_before_any_rule_was_kept_is_judged_too(made, monkeypatch)
     assert "solve_rules" not in _planning({"stages": rows})["stale_because"]
 
 
+def test_a_rule_that_changes_again_makes_the_result_out_of_date_again(
+    made, monkeypatch
+):
+    _new_rule(monkeypatch, lambda _n, _cfg: True)
+    _run(made, slots=(1,))
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+    monkeypatch.setitem(solve_rules.RULES, "later_rule", (2, lambda _n, _cfg: True))
+    assert _planning(_state(made, 1))["stale_because"] == ["solve_rules"]
+    _run(made, slots=(1,), run_id="r2")
+    assert _planning(_state(made, 1))["freshness"] == "fresh"
+
+
+def test_a_skipped_planning_stage_has_no_solve_a_rule_could_make_old():
+    record = R.build_record(
+        "planning",
+        status=R.SKIPPED,
+        ledger=[],
+        records={},
+        reason="nothing to size",
+        network_fingerprint="n",
+    )
+    rows = R.evaluate(
+        {"planning": record},
+        [],
+        network_fingerprint="n",
+        solve_rules={"later_rule": 1},
+    )
+    assert "solve_rules" not in _planning({"stages": rows})["stale_because"]
+
+
 def test_a_mix_without_the_asset_a_rule_is_about_is_settled_by_a_new_run(
     made, monkeypatch
 ):
