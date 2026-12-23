@@ -17,7 +17,7 @@ import { blockerMessage, trim } from './McPanel'
 import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
 import {
-  compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  compact, entryHorizonYears, eur, leverSpelling, loleCell, loleRangeHead, DECIDING_RANGE_HINT, restoreSentence,
   notHeldWord,
   restoredWord,
   targetEcho, type LeverCopy,
@@ -228,7 +228,8 @@ export function MarginLoopPanel() {
 
   const rows: MarginIteration[] = payload?.iterations ?? []
   // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
-  const undecided = payload?.status === 'not_confident' && payload.draws_limit != null
+  const decides = payload?.draws_limit != null
+  const undecided = payload?.status === 'not_confident' && decides
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -389,7 +390,7 @@ export function MarginLoopPanel() {
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="margin-loop-confident"
-                    title="The 95% CI upper bound also clears the target, not just the mean — the verdict survives the sampling error at these draws."
+                    title="The upper end of the range also meets the target, not only the estimate."
                   >
                     <ShieldCheck size={10} /> confident
                   </span>
@@ -446,7 +447,7 @@ export function MarginLoopPanel() {
                 <span className="text-[10px] text-muted font-mono">
                   final MC-LOLE{' '}
                   <span data-testid="margin-loop-final-lole">
-                    {loleCell(payload.final.mc, unit, floor)}
+                    {loleCell(payload.final.mc, unit, floor, decides)}
                   </span>
                 </span>
               )}
@@ -479,7 +480,7 @@ export function MarginLoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3">MC-LOLE (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={decides ? DECIDING_RANGE_HINT : undefined}>MC-LOLE {loleRangeHead(decides)}</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>
@@ -505,7 +506,7 @@ export function MarginLoopPanel() {
                         {r.cost_eur != null ? eur(r.cost_eur) : '—'}
                       </td>
                       <td className="py-0.5 pr-3" data-testid={`margin-loop-iter-${i}-lole`}>
-                        {loleCell(r.mc, unit, floor)}
+                        {loleCell(r.mc, unit, floor, decides)}
                       </td>
                       <td className="py-0.5 font-sans text-muted">
                         {r.plateau ? 'plateau (metrics reused)' : ''}

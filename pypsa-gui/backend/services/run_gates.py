@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason",
+               "event_h", "settle_draws", "settle_reason", "range_h",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes")
 
@@ -284,11 +284,13 @@ LOOP_NOT_CONFIDENT = "not_confident"
 
 
 def _not_confident_words(loop):
-    from services.adequacy.lole_verdict import settle_text
+    from services.adequacy.lole_verdict import range_text, settle_text
     if loop.get("draws_limit"):
         # E4-27: drawn up to the limit; the estimate may lie above the goal too.
         why = (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
                "its nearest plan meets the goal")
+        where = range_text(loop, float(loop.get("horizon_years") or 1.0))
+        why += f": its shortfall is {where}" if where else ""
     else:
         why = ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
                "more sampled draw as heavy as the heaviest seen would put it above")

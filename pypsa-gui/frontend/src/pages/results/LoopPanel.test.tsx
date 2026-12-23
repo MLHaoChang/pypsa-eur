@@ -752,6 +752,15 @@ describe('LoopPanel run controls', () => {
     expect(screen.getByTestId('loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
   })
 
+  it('shows the estimate with the range that decides, and calls only an old loop\'s range 95 %', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
+    await openPanel()
+    const table = await screen.findByTestId('loop-iterations')
+    expect(table.textContent).toContain('(almost surely between)')
+    expect(table.textContent).not.toContain('95% CI')
+    expect(screen.getByTestId('loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
+  })
+
   it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
     await openPanel()

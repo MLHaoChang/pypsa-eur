@@ -78,6 +78,7 @@ class PlanDraws:
         self._run, self._progress, self._stop = run, progress, stop_event
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
+        self._horizon_h = float(np.sum(inputs.weights))
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
@@ -160,6 +161,11 @@ class PlanDraws:
         by_event = n * float(event or 0.0) / gap
         return max(self.need, math.ceil(max(by_range, by_event)))
 
+    def _range(self) -> list[float]:
+        _n, mean, sem, event = self._at
+        low, high = lv.deciding_range(mean, sem, event, self.target, self.width, self.line_h)  # fmt: skip
+        return [low, max(mean, min(high, self._horizon_h))]
+
     def _held_by(self) -> list[str]:
         """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
         lines = sorted(self.lines, key=lambda r: -sum(r.hours))
@@ -172,7 +178,8 @@ class PlanDraws:
         """The ``goal`` block of a plan (``lole_verdict``'s fields), from its finished result."""
         out = {
             "verdict": self.verdict or "not_confident",
-            "confident": self.verdict == "pass" and res["lole_ci"][1] <= self.target,
+            "confident": self.verdict == "pass",
+            "range_h": self._range(),
             "event_h": res.get("event_h"),
             "settle_draws": None,
             "settle_reason": None,
@@ -218,7 +225,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
               progress=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. A stop raises ``mc.BatchStopped``: a loop never judges a plan by the
-    draws that a stop left it."""
+    draws that a stop left it. ``lole_ci`` is the range that decided the plan (``lole_verdict.deciding_range``)."""
     from services.adequacy.mc import BatchStopped
 
     def run(hub, sides, draws):
@@ -232,4 +239,5 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     if plan.verdict is None and stop_event is not None and stop_event.is_set():
         raise BatchStopped
     res = ro.raise_upper_end(res, plan.lines, inputs)
-    return {**res, "goal": plan.goal(res)}
+    goal = plan.goal(res)
+    return {**res, "lole_ci": goal["range_h"], "goal": goal}

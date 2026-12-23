@@ -20,7 +20,7 @@ from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import goal_fields, met_range_text, not_confident_copy
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
 from services.pypsa_service import PyPSAService
 
@@ -1058,7 +1058,8 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + met_range_text(final_out, nyears),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

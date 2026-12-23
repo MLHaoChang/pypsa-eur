@@ -465,7 +465,8 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27), or a 95 % one in a loop without `draws_limit`. */
   lole_ci: [number, number] | null
   eue_mwh: number
   eue_ci: [number, number] | null
@@ -536,7 +537,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */

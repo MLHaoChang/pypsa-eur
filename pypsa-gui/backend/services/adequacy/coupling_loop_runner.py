@@ -21,7 +21,11 @@ from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import (
+    goal_fields,
+    met_range_text,
+    not_confident_copy,
+)
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
 from services.pypsa_service import PyPSAService
 
@@ -789,6 +793,7 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_range_text((res or {}).get("final"), nyears)
                 + ram_floor_copy(status, record.get("ram")),
                 warning=warning,
                 error=err,

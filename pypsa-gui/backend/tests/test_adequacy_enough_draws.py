@@ -124,6 +124,7 @@ def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
     assert "at most 36 h of shortfall over the 18 years. Its" in long
     week = lv.not_confident_copy({**res, "goal": goal}, 1.0, "x", years=168 / 8760)
     assert "at most 1 h of shortfall over the 168 hours modelled. Its" in week
+    assert "h, almost surely between" in text and "95%" not in text
     assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
 
 
@@ -166,11 +167,49 @@ def test_exactly_enough_draws_are_enough():
     assert plan._decide(0.0) is None
 
 
-def test_a_reached_goal_is_confident_only_with_its_range_below():
+@pytest.mark.parametrize(
+    "mean, sem, event, rare, want",
+    [
+        # Below the goal of 10: the upper error x √(10/2.5) = 2, plus the rare hours.
+        (2.5, 0.5, 0.1, 0.3, (2.5 - WIDTH * 0.5, 2.5 + 0.3 + 2 * WIDTH * 0.5)),
+        # One more heavy draw is more than the error.
+        (2.5, 0.5, 6.0, 0.3, (2.5 - WIDTH * 0.5, 2.5 + 0.3 + 6.0)),
+        # Above the goal: the error as drawn.
+        (12.0, 0.5, 0.1, 0.0, (12.0 - WIDTH * 0.5, 12.0 + WIDTH * 0.5)),
+        # Nothing drawn: up to one draw, never below 0.
+        (0.0, 0.0, 0.5, 0.2, (0.0, 0.7)),
+        # Never more than the 168 hours there are.
+        (160.0, 9.0, 0.1, 0.0, (160.0 - WIDTH * 9.0, 168.0)),
+    ],
+)
+def test_a_loop_shows_the_range_that_decides(mean, sem, event, rare, want):
     plan = E.PlanDraws(_plan(feeders=()), 10.0)
-    for verdict, upper, confident in (("pass", 9.0, True), ("pass", 11.0, False), ("miss", 9.0, False)):  # fmt: skip
-        plan.verdict = verdict
-        assert plan.goal({"lole_ci": (0.0, upper)})["confident"] is confident
+    plan._at = (1000, mean, sem, event)
+    plan.rare = [ro.RareOutage("r", "unit", (1e-9,), (rare,), (0.0,), 1)]
+    assert plan.goal({})["range_h"] == pytest.approx(want)
+
+
+def test_the_range_shown_and_the_verdict_never_disagree():
+    for goal in (0.2 * EXACT, 1.15 * EXACT, 20 * EXACT):
+        res = _draw(_plan(), goal)
+        low, high = res["lole_ci"]
+        assert res["goal"]["range_h"] == [low, high]
+        assert res["goal"]["verdict"] == ("miss" if low > goal else "pass")
+        assert res["goal"]["confident"] is (high <= goal)
+        assert low < EXACT < high
+
+
+def test_the_verdict_and_the_gate_say_the_range():
+    from services import run_gates
+
+    goal = {"range_h": [1.234, 5.678], "settle_draws": 7, "limit_draws": 9}
+    final = {"mc": {"lole_hours": 2.5, "goal": goal}}
+    assert lv.met_range_text(final, 1.0) == " Its estimated shortfall is 2.5 h, almost surely between 1.23 and 5.68 h."  # fmt: skip
+    assert lv.met_range_text(None, 1.0) == lv.met_range_text({"mc": {"goal": {}}}, 1.0) == ""  # fmt: skip
+    assert lv.goal_fields(final, None)["range_h"] == [1.234, 5.678]
+    loop = {**lv.goal_fields(final, None), "draws_limit": 9, "horizon_years": 18.0}
+    assert "almost surely between 1.23 and 5.68 h over the 18 years" in run_gates._not_confident_words(loop)  # fmt: skip
+    assert "range_h" in run_gates.LOOP_FIELDS
 
 
 def test_no_one_need_listen_to_the_progress():

@@ -783,6 +783,15 @@ describe('MarginLoopPanel run controls', () => {
     expect(screen.getByTestId('margin-loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
   })
 
+  it('shows the estimate with the range that decides, and calls only an old loop\'s range 95 %', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
+    await openPanel()
+    const table = await screen.findByTestId('margin-loop-iterations')
+    expect(table.textContent).toContain('(almost surely between)')
+    expect(table.textContent).not.toContain('95% CI')
+    expect(screen.getByTestId('margin-loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
+  })
+
   it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
     await openPanel()

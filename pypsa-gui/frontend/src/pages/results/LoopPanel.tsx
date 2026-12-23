@@ -166,8 +166,11 @@ export function loleCell(
   mc: CouplingMcBlock | null | undefined,
   unit: string,
   floor: number | null | undefined,
+  /** E4-27: `lole_ci` is the range that decided the plan; the estimate stands beside it. */
+  decides = false,
 ): string {
   if (!mc) return '—'
+  if (decides && mc.lole_ci) return `${trim(mc.lole_hours)} (${ciRange(mc.lole_ci)}) ${unit}`
   if (mc.lole_hours <= 0) {
     if (floor != null && isFinite(floor) && floor > 0) {
       return `< ${trim(floor)} ${unit}`
@@ -177,6 +180,11 @@ export function loleCell(
   }
   return ciRange(mc.lole_ci, unit) ?? `${trim(mc.lole_hours)} ${unit}`
 }
+
+/** The head of that column. A loop from before E4-27 has no `draws_limit` and still shows a 95 % range. */
+export const loleRangeHead = (decides: boolean) => (decides ? '(almost surely between)' : '(95% CI)')
+export const DECIDING_RANGE_HINT = 'The estimate, and the range that decides: a plan meets the goal when the whole '
+  + 'range lies at or below it, and misses it when the whole range lies above.'
 
 /**
  * Which LEVER a loop drives, in the words the restore sentence needs.
@@ -395,7 +403,8 @@ export function LoopPanel() {
 
   const rows: CouplingIteration[] = payload?.iterations ?? []
   // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
-  const undecided = payload?.status === 'not_confident' && payload.draws_limit != null
+  const decides = payload?.draws_limit != null
+  const undecided = payload?.status === 'not_confident' && decides
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -538,7 +547,7 @@ export function LoopPanel() {
                     ε* {compact(payload.eps_star)}‱
                   </span>
                 )}
-                {/* `confident` is the 95% CI upper bound clearing the target —
+                {/* `confident` is the upper end of the range clearing the target —
                     a DRAWS property, reported and never iterated for. A badge
                     on a false value would certify a claim the study did not
                     make, so it renders only on true. */}
@@ -546,7 +555,7 @@ export function LoopPanel() {
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="loop-confident"
-                    title="The 95% CI upper bound also clears the target, not just the mean — the verdict survives the sampling error at these draws."
+                    title="The upper end of the range also meets the target, not only the estimate."
                   >
                     <ShieldCheck size={10} /> confident
                   </span>
@@ -583,7 +592,7 @@ export function LoopPanel() {
                 <span className="text-[10px] text-muted font-mono" title={figureHint('expected_shortfall')}>
                   Final {figureName('expected_shortfall').toLowerCase()}{' '}
                   <span data-testid="loop-final-lole">
-                    {loleCell(payload.final.mc, unit, floor)}
+                    {loleCell(payload.final.mc, unit, floor, decides)}
                   </span>
                 </span>
               )}
@@ -612,7 +621,7 @@ export function LoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3" title={figureHint('expected_shortfall')}>{figureName('expected_shortfall')} (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={decides ? DECIDING_RANGE_HINT : figureHint('expected_shortfall')}>{figureName('expected_shortfall')} {loleRangeHead(decides)}</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>
@@ -633,7 +642,7 @@ export function LoopPanel() {
                         {r.cost_eur != null ? eur(r.cost_eur) : '—'}
                       </td>
                       <td className="py-0.5 pr-3" data-testid={`loop-iter-${i}-lole`}>
-                        {loleCell(r.mc, unit, floor)}
+                        {loleCell(r.mc, unit, floor, decides)}
                       </td>
                       {/* A plateau iterate's metrics were REUSED, not sampled:
                           the plan hash repeated, so the MC would have been

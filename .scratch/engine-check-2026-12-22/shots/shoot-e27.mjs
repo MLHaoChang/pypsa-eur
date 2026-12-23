@@ -22,15 +22,15 @@ const q = new URLSearchParams(location.search), running = q.get('view') === 'dra
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
 useUIStore.setState({ uiMode: 'expert', currentProject: 'Demo' } as never)
 for (const k of Object.keys(resultsApi)) if (k.startsWith('get')) (resultsApi as never)[k] = async () => null
-const MC = {"engine": "mc", "fidelity": "sequential_mc", "lole_hours": 1.982, "lole_ci": [1.955, 2.009], "eue_mwh": 14.2, "eue_ci": [13.9, 14.5], "n_samples": 256000, "by_period": {}, "converged": false, "goal": {"verdict": "not_confident", "confident": false, "event_h": 0.0004, "settle_draws": 2300000, "settle_reason": null, "limit_draws": 256000}}
+const MC = {"engine": "mc", "fidelity": "sequential_mc", "lole_hours": 1.982, "lole_ci": [1.943, 2.021], "eue_mwh": 14.2, "eue_ci": [13.9, 14.5], "n_samples": 256000, "by_period": {}, "converged": false, "goal": {"verdict": "not_confident", "confident": false, "event_h": 0.0004, "settle_draws": 2300000, "settle_reason": null, "limit_draws": 256000, "range_h": [1.943, 2.021]}}
 const row = (m, cost, mc) => ({ lever_value: m, solve_status: 'ok', condition: 'optimal', cost_eur: cost, ens_mwh: 0, firm_mw: 120, binding: true, plateau: false, mc })
 const near = row(0.182, 4_310_000, MC)
-const missed = row(0.15, 4_190_000, { ...MC, lole_hours: 3.4, lole_ci: [3.05, 3.75], n_samples: 4000, goal: { ...MC.goal, verdict: 'miss' } })
+const missed = row(0.15, 4_190_000, { ...MC, lole_hours: 3.4, lole_ci: [2.90, 3.90], n_samples: 4000, goal: { ...MC.goal, verdict: 'miss' } })
 Object.assign(resultsApi, { getMarginLoop: async () => ({
   study: 'margin_loop', lever: 'reserve_margin', lever_label: 'planning reserve margin', lever_unit: '%', target_lole_h: 2, basis: 'hours_per_year', horizon_years: 1,
   draws: 500, draws_limit: 256000, seed: 0, margin0: 0.15, margin_tight: 0.14, margin_ceiling: 0.6, max_solves: 8, restore: 'base', base_restored: !running, base_restore_status: running ? null : 'not_needed (private copy)', confident: false,
   resolution_floor_h: 0.000004, warning: '', error: null, started_at: 1, final: null, iterations: running ? [missed] : [missed, near], solves_used: running ? 1 : 2,
-  status: running ? 'running' : 'not_confident', nearest: running ? null : near, verdict: running ? null : "Not decided: after 256,000 draws, the most the loop makes for one plan, it can't be said whether the plan at a reserve margin of 18.2% meets 2 h. Its estimate is 1.98 h, with a 95% range of 1.96 to 2.01 h. About 2,300,000 draws would decide it. Plan a little more supply, or allow more shortfall. The study ran on a copy, so your network is unchanged and does not hold that plan.",
+  status: running ? 'running' : 'not_confident', nearest: running ? null : near, verdict: running ? null : "Not decided: after 256,000 draws, the most the loop makes for one plan, it can't be said whether the plan at a reserve margin of 18.2% meets the goal of at most 2 h of shortfall. Its estimate is 1.98 h, almost surely between 1.94 and 2.02 h. About 2,300,000 draws would decide it. Plan a little more supply, or allow more shortfall. The study ran on a copy, so your network is unchanged and does not hold that plan.",
   drawing: running ? { draws: 12250, expected_draws: 32000, limit_draws: 256000, seconds_left: 45, seconds_left_at_most: 560 } : null,
 }) })
 createRoot(document.getElementById('root')!).render(

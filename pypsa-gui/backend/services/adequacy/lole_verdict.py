@@ -165,28 +165,62 @@ def look_width(count: int) -> float:
     return NormalDist().inv_cdf(1.0 - LOOKS_ERROR / (2.0 * count))
 
 
+def deciding_range(
+    mean: float, sem: float, event_h, target: float, width: float, rare_h: float = 0.0
+) -> tuple[float, float]:  # fmt: skip
+    """The range that decides a plan at one look (E4-27; GK A2 (14)), and the only
+    one a loop shows: drawing stops when an estimate looks good, so the usual 95 %
+    range missed the true hours in up to 12 % of plans.
+
+    The lower end is ``width`` standard errors down. The upper end adds the hours of
+    outages too rare to draw (``rare_h``) and the larger of ``width`` errors and one
+    more draw like the heaviest. Below the goal the error is taken as it would be if
+    the true value were at the goal, times √(goal/mean): with few heavy draws the
+    mean and its error are both too small. Without that, up to 13 % of plans exactly
+    at the goal passed instead of 2.5 %."""
+    low = max(mean - width * sem, 0.0)
+    if 0.0 < mean < target:
+        sem = sem * math.sqrt(target / mean)
+    return low, mean + rare_h + max(width * sem, float(event_h or 0.0))
+
+
 def decided(
     mean: float, sem: float, event_h, target: float, width: float,
     rare_h: float = 0.0, seen: bool = True,
 ) -> str | None:  # fmt: skip
     """``"pass"``, ``"miss"`` or None at one look of a plan that can still be
-    drawn further (E4-27; GK A2 (14)). All hours per horizon.
+    drawn further. All hours per horizon.
 
-    * miss: the range lies above the goal.
+    * miss: the ``deciding_range`` lies above the goal.
     * pass: everything that can fail was drawn often enough (``seen``), and the
-      goal holds the range and one more draw like the heaviest, each with
-      ``rare_h``, the hours of outages too rare to draw. The error is taken as it
-      would be if the true value were at the goal, times √(goal/mean): with few
-      heavy draws the mean and its error are both too small. Without that, up to
-      13 % of plans exactly at the goal passed instead of 2.5 %."""
-    if mean - width * sem > target:
+      range does not reach above the goal."""
+    low, high = deciding_range(mean, sem, event_h, target, width, rare_h)
+    if low > target:
         return "miss"
-    if not seen or event_h is None:
-        return None
-    if 0.0 < mean < target:
-        sem = sem * math.sqrt(target / mean)
-    worst = mean + rare_h + max(width * sem, float(event_h))
-    return "pass" if worst <= target else None
+    return "pass" if seen and event_h is not None and high <= target else None
+
+
+def range_text(goal: dict, years: float) -> str:
+    """Where a plan's true hours lie, in words; "" for a loop from before E4-27."""
+    if goal.get("range_h") is None:
+        return ""
+    low, high = goal["range_h"]
+    return f"almost surely between {low:.3g} and {high:.3g} h{_span(years)}"
+
+
+def met_range_text(final: dict | None, years: float) -> str:
+    """The sentence that ends the verdict of a loop that met its goal."""
+    mc = (final or {}).get("mc") or {}  # only a loop that met its goal has one
+    where = range_text(mc.get("goal") or {}, years)
+    return f" Its estimated shortfall is {mc['lole_hours']:.3g} h, {where}." if where else ""  # fmt: skip
+
+
+def _span(years: float) -> str:
+    if round(years, 2) > 1.0:
+        return f" over the {years:.3g} years"
+    if round(years, 2) < 1.0:
+        return f" over the {years * 8760.0:,.0f} hours modelled"
+    return ""
 
 
 def settle_text(goal: dict) -> str:
@@ -252,17 +286,11 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     """A plan drawn up to the limit without a decision (``enough_draws``)."""
     from services.adequacy.rare_outages import quoted
 
-    lo, hi = (float(x) for x in mc["lole_ci"])
-    span = ""
-    if round(years, 2) > 1.0:
-        span = f" over the {years:.3g} years"
-    elif round(years, 2) < 1.0:
-        span = f" over the {years * 8760.0:,.0f} hours modelled"
     head = (
         f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
         f"makes for one plan, it can't be said whether the plan at {lever} meets "
-        f"the goal of at most {target_h:g} h of shortfall{span}. Its estimate is {float(mc['lole_hours']):.3g} h, with a "
-        f"95% range of {lo:.3g} to {hi:.3g} h. "
+        f"the goal of at most {target_h:g} h of shortfall{_span(years)}. Its estimate is {float(mc['lole_hours']):.3g} h, "
+        f"{range_text(goal, 1.0)}. "
     )
     if goal.get("settle_draws") is not None:
         return head + (
@@ -282,8 +310,10 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
 
 def goal_fields(nearest, final) -> dict:
     """A finished loop record's ``event_h`` / ``settle_draws`` /
-    ``settle_reason``: the nearest iterate's goal verdict when the loop ended
+    ``settle_reason`` / ``range_h``: the nearest iterate's goal verdict when the loop ended
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
-    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")}
+    return {
+        k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason", "range_h")
+    }
