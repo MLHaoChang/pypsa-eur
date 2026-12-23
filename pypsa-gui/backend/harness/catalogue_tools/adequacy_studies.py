@@ -123,7 +123,10 @@ TOOLS = [
         "NOTHING and never mutates the network, so it needs no VOLL, but it "
         "is still mutually exclusive with the other studies (409). Minutes "
         "for an ELCC run; returns {status:'running'} — poll "
-        "get_adequacy_results('mc'). Safety: execution.",
+        "get_adequacy_results('mc'). `draws` is only the first look: with a "
+        "reliability goal it draws on, up to 256,000, until the plan is "
+        "clearly below or above it (`goal.undecided` says why not); without "
+        "one, until the relative error is `cov_target`. Safety: execution.",
         {
             "draws": {"type": "integer"},
             "seed": {"type": "integer"},
@@ -213,10 +216,13 @@ TOOLS = [
         "budget). "
         "`mc_certify` certifies the ENS plan on Monte Carlo LOLE against the "
         "pack's target_lole_h (h/yr): the report's `certified` is true only "
-        "when the LOLE 95% CI upper bound is within target, false on "
+        "when the whole LOLE range is within target, false on "
         "fail/inconclusive even if the ENS target is met, null when there is "
         "no LOLE target or certification is not established (see the "
-        "`certification` section note). The MC samples the hub side only: "
+        "`certification` section note). It draws until the range lies on one "
+        "side of the target, up to 256,000 draws; undecided then, "
+        "`undecided` says why and what to do, and re-running with other "
+        "draws does not help. A miss has no upper end. The MC samples the hub side only: "
         "grid import counts as capacity only when the import Link carries "
         "its own outage data, so certification is conservative for a "
         "strong grid. It runs by default for weak_flexible / off_grid and "
@@ -243,7 +249,8 @@ TOOLS = [
         "cap MW, stage defaults, levers); `dtc_config` names the critical "
         "buses/loads and islanding Links for DtC; `dsr_buses` opts buses "
         "into demand response (weak_flexible only); `mc` sets the "
-        "certification draws/seed/cov_target. "
+        "certification's seed, `draws` (only the first look) and "
+        "`cov_target` (the relative error it stops at without a LOLE target). "
         "Safety: execution.",
         {
             "archetype": {"type": "string", "enum": EH_ARCHETYPE_ENUM},
