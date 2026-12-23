@@ -576,6 +576,30 @@ def test_the_degradation_pair_is_not_a_cost():
     assert with_pair.total == without.total
 
 
+def test_a_losing_sale_is_revenue_and_the_same_contract_bought_is_a_cost():
+    """E5-01: `engine._asset_costs` skips the settlement of a sale; so does this."""
+    import dataclasses
+
+    from services.finance.case import CONTRACT_CLASS, TemplateLine
+
+    base = (TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset"),)
+    ppa = TemplateLine(
+        "contract:c1:ppa_energy",
+        "ppa_settlement",
+        -500.0,
+        CONTRACT_CLASS,
+        indexation=0.0,
+        sale=True,
+    )
+    without = lc.from_finance_result(_finance_result(lines=base))
+    sold = lc.from_finance_result(_finance_result(lines=(*base, ppa)))
+    bought = lc.from_finance_result(
+        _finance_result(lines=(*base, dataclasses.replace(ppa, sale=False)))
+    )
+    assert sold.total == without.total
+    assert bought.total > without.total
+
+
 def test_capex_not_established_in_the_cash_is_refused_by_name():
     """F3: no 0 % contingency stands in for a missing one."""
     res = _finance_result(contingency_share=None)
@@ -1468,16 +1492,30 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
 
 
 @pytest.mark.live_solve
-def test_eh_h2_hub_lifecycle_cost_is_pinned():
+@pytest.mark.parametrize(
+    ("basis", "total", "capital", "operation"),
+    [
+        ("real", 75_100_030.561143, 63_656_933.63, 11_443_096.93),
+        # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
+        ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48),
+    ],
+)
+def test_eh_h2_hub_lifecycle_cost_is_pinned(
+    monkeypatch, basis, total, capital, operation
+):
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
     bill, the new assets' FOM) booked only where they add cost."""
-    from tests.test_template_finance_defaults import _case
+    from tests.test_template_finance_defaults import T, _case
 
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
-    assert got.total == pytest.approx(68_799_859.43450959, rel=1e-9)
-    assert lines["capital"] == pytest.approx(57_083_216.96, abs=0.01)
-    assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
+    assert got.total == pytest.approx(total, rel=1e-9)
+    assert lines["capital"] == pytest.approx(capital, abs=0.01)
+    assert lines["operation"] == pytest.approx(operation, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0

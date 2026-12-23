@@ -549,3 +549,50 @@ vi.mock('../auth/AuthProvider', async (orig) => ({
   ...(await orig<typeof import('../auth/AuthProvider')>()),
   useIsSuperAdmin: () => true,
 }))
+
+describe('custom endpoint form', () => {
+  const anthropicPreset = {
+    id: 'anthropic', label: 'Anthropic (Claude)', wire: 'anthropic' as const,
+    base_url: 'https://api.anthropic.com', auth: 'bearer' as const, key_env: 'ANTHROPIC_API_KEY',
+    tools: true, vision: true, suggested_models: [], help: '',
+  }
+
+  async function openForm() {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({ presets: [anthropicPreset] }))
+    vi.mocked(putLLMProfile).mockResolvedValue(payload().profiles[0])
+    const user = userEvent.setup()
+    renderSection()
+    await user.click(await screen.findByTestId('assistant-model-add-open'))
+    return user
+  }
+
+  it('going back from a preset to a custom endpoint keeps nothing of the preset', async () => {
+    const user = await openForm()
+    const presetSelect = screen.getByTestId('assistant-model-add-preset')
+    await user.selectOptions(presetSelect, 'anthropic')
+    // A preset fixes its protocol, so there is nothing to choose.
+    expect(screen.queryByLabelText('Protocol')).toBeNull()
+
+    await user.selectOptions(presetSelect, 'custom')
+    expect((screen.getByLabelText('Protocol') as HTMLSelectElement).value).toBe('openai')
+    expect((screen.getByTestId('assistant-model-add-label') as HTMLInputElement).value).toBe('')
+    expect((screen.getByTestId('assistant-model-add-base-url') as HTMLInputElement).value).toBe('')
+  })
+
+  it('saves the protocol that is shown', async () => {
+    const user = await openForm()
+    await user.selectOptions(screen.getByLabelText('Protocol'), 'anthropic')
+    const address = screen.getByTestId('assistant-model-add-base-url') as HTMLInputElement
+    expect(address.placeholder).toBe('Base URL (leave blank for the default endpoint)')
+    await user.click(screen.getByTestId('assistant-model-add-auth'))
+    expect(address.placeholder).toBe('Base URL (needed for a model without a key)')
+    await user.click(screen.getByTestId('assistant-model-add-auth'))
+    await user.type(screen.getByTestId('assistant-model-add-label'), 'My server')
+    await user.type(screen.getByTestId('assistant-model-add-base-url'), 'https://models.example.com')
+    await user.type(screen.getByTestId('assistant-model-add-model'), 'm')
+    await user.click(screen.getByTestId('assistant-model-add-submit'))
+    await waitFor(() => expect(putLLMProfile).toHaveBeenCalledWith('my-server', expect.objectContaining({
+      preset: 'custom', wire: 'anthropic', base_url: 'https://models.example.com',
+    })))
+  })
+})
