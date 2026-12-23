@@ -105,7 +105,7 @@ def islanding_cases(n, link_ids) -> list[IslandingCase]:
     connections: dict[str, tuple[str, ...]] = {}
     for link_id in dict.fromkeys(map(str, link_ids)):
         if n.links is None or link_id not in n.links.index:
-            raise DtcStressError(f"islanding contingency Link {link_id!r} not found")
+            raise DtcStressError(f"islanding contingency Link {link_id} not found")
         text = _connection_text(n.links, link_id)
         connections.setdefault(
             text or f"link {link_id}",
@@ -169,7 +169,7 @@ def _island_link(
     those snapshot positions, as a time series over the static value.
     """
     if n.links is None or link_id not in n.links.index:
-        raise DtcStressError(f"islanding contingency Link {link_id!r} not found")
+        raise DtcStressError(f"islanding contingency Link {link_id} not found")
     if window is not None:
         return _island_window(n, link_id, *window)
     snap_static = n.links.copy(deep=True)

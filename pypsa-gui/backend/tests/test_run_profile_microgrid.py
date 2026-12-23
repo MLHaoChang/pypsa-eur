@@ -1496,12 +1496,20 @@ def test_a_study_without_the_grid_loss_is_no_evidence(hub, monkeypatch):
     """A study that cut some of the ties, and one frozen and solved before the grid loss was a contingency (its rows
     state no kind and its step holds link names)."""
     rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
-    old = [{k: v for k, v in x.items() if k != "kind"} for x in _stress_rows("subsea_tie", "tie_2")]
+    old = [
+        {k: v for k, v in x.items() if k != "kind"}
+        for x in _stress_rows("subsea_tie", "tie_2")
+    ]
     before = _stress_task(["subsea_tie", "tie_2"])
     del before["steps"][0]["frozen"]["contingencies"]["cases"]
     some = [{**x, "kind": "connection"} for x in _stress_rows("subsea_tie")]
     now = _stress_task([GRID_LOSS, "subsea_tie", "tie_2"])
-    for rows, task in ((old, before), (some, _stress_task(None)), (old, now), (_stress_rows(GRID_LOSS), before)):
+    for rows, task in (
+        (old, before),
+        (some, _stress_task(None)),
+        (old, now),
+        (_stress_rows(GRID_LOSS), before),
+    ):
         payload = {"contingencies": rows}
         MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
         [result] = run_gates.evaluate([rule], MG._env(hub, task))
@@ -1525,8 +1533,12 @@ def test_a_grid_loss_that_was_not_solved_is_no_evidence(hub, monkeypatch, row):
     rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
     rows = _stress_rows(GRID_LOSS, "subsea_tie", "tie_2")
     rows[0].update(row)
-    MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": rows}})
-    [result] = run_gates.evaluate([rule], MG._env(hub, _stress_task([GRID_LOSS, "subsea_tie", "tie_2"])))
+    MG._eh(
+        monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": rows}}
+    )
+    [result] = run_gates.evaluate(
+        [rule], MG._env(hub, _stress_task([GRID_LOSS, "subsea_tie", "tie_2"]))
+    )
     assert result["verdict"] == "not_evaluated", result
     assert result["facts"][0]["value"] == "not_solved"
     assert run_gates.passed([result]) is False

@@ -82,11 +82,17 @@ def _links_cut(report) -> list[str]:
         return []
     section = (report.get("sections") or {}).get("dtc")
     payload = section.get("payload") if isinstance(section, dict) else None
-    tables = [payload, *(payload.get(k) for k in ("stress", "planning"))] if isinstance(payload, dict) else []
+    tables = (
+        [payload, *(payload.get(k) for k in ("stress", "planning"))]
+        if isinstance(payload, dict)
+        else []
+    )
     names = [
         str(row.get("contingency"))
-        for table in tables if isinstance(table, dict)
-        for row in table.get("contingencies") or [] if isinstance(row, dict)
+        for table in tables
+        if isinstance(table, dict)
+        for row in table.get("contingencies") or []
+        if isinstance(row, dict)
     ]
     return list(dict.fromkeys(names))
 

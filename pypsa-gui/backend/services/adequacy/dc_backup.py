@@ -1264,7 +1264,13 @@ def _proof(
     # The backup carries the site alone: the grid is gone, whatever number of connections it came by.
     cases = [c for c in islanding_cases(nn, links) if c.kind == "grid_loss"]
     table = run_dtc_stress(
-        nn, cfg, lock=lock, stop_event=stop_event, log_queue=log_queue, dtc=dtc, cases=cases
+        nn,
+        cfg,
+        lock=lock,
+        stop_event=stop_event,
+        log_queue=log_queue,
+        dtc=dtc,
+        cases=cases,
     )
     rows = table["contingencies"]
     solved = [r for r in rows if r.get("status") in ("ok", "optimal")]
