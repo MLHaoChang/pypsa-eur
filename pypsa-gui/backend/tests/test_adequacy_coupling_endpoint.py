@@ -844,6 +844,24 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     ]
 
 
+def test_the_payload_names_steps_that_are_not_one_hour(
+    client, install_network, monkeypatch
+):
+    """E4-03: an hourly study says nothing, a 3 h one says how it counts."""
+    for freq, hours in (("h", 1.0), ("3h", 3.0)):
+        n = _network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+        n.snapshot_weightings.loc[:, :] = hours
+        _install_stubs(monkeypatch, _Stubs(lole_seq=[0.5]))
+        _setup(client, install_network, n)
+        r = client.post(
+            LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED}
+        )
+        assert r.status_code == 200, r.text
+        clock = _poll(client).get("clock")
+        assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
+
+
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client, install_network, monkeypatch
 ):

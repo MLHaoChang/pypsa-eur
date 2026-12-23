@@ -678,6 +678,8 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "resolution_floor_h": floor,
         "below_floor": bool(floor is not None and lole < floor),
         "time_basis": res.get("time_basis"),
+        # E4-03: the steps' length, only when a reader needs it.
+        **({"clock": res["clock"]} if "clock" in res else {}),
     }
 
 

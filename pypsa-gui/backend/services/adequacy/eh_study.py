@@ -497,9 +497,10 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
         return None
     return (f"Simulation runs per check: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. Even {MAX_DRAWS} runs (the most allowed) have a "
-            f"smallest step of {w_min / MAX_DRAWS / years:.3g} h/yr. Allow "
-            "more shortfall in the goal.")
+            f"it is met. With {MAX_DRAWS} runs (the most allowed), one full "
+            "time step without supply still counts as "
+            f"{w_min / MAX_DRAWS / years:.3g} h/yr. Allow more shortfall in "
+            "the goal.")
 
 
 def certification_verdict(*, lole_ci, target_h: float | None,
@@ -650,6 +651,8 @@ def _stage_mc_certify(st: _Study) -> None:
             res = mc_mod.mc_adequacy(
                 pocketed, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
+    except mc_mod.BatchStopped:
+        pass  # no figures; the stop itself is recorded below
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -735,6 +738,8 @@ def _stage_mc_certify(st: _Study) -> None:
                       if is_below else None),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
+        # E4-03: the steps' length, only when a reader needs it.
+        **({"clock": res["clock"]} if "clock" in res else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

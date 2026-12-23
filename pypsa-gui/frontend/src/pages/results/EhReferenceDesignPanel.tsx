@@ -50,6 +50,8 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CORRECTED_EXPORT_TEXT, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -316,11 +318,11 @@ function feederNext(fb: unknown): string {
 /** template-e2e 21: the goal is under the smallest shortfall the run can
  *  show, so only the stated draw count (or a goal above zero) settles it; a
  *  tighter plan does not. */
-export function belowFloorNext(minDraws: unknown): string {
+export function belowFloorNext(minDraws: unknown, partSteps = false): string {
   if (typeof minDraws === 'number' && minDraws > MAX_GOAL_DRAWS && Number.isFinite(minDraws))
     return `Next: allow more shortfall in the reliability goal. Even ${MAX_GOAL_DRAWS} simulation runs (the most allowed) could not show that this goal is met.`
   return typeof minDraws === 'number' && Number.isFinite(minDraws)
-    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.`
+    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
     : 'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.'
 }
 
@@ -353,7 +355,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
-        : payload.below_floor === true ? belowFloorNext(payload.min_draws)
+        : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
@@ -1773,10 +1775,12 @@ export function EhReferenceDesignPanel() {
                     `eh-reference-design-${storedReport.archetype}.csv`,
                     REPORT_SUMMARY_CSV_HEADER, reportSummaryCsvRows(storedReport))}
                 />
-                {exportMeta?.stale && (
+                {exportMeta && (exportMeta.stale || studyCorrected(exportMeta)) && (
                   <span data-testid="eh-report-stale"
-                    className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.edited_since_study
+                    className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
+                    {studyCorrected(exportMeta)
+                      ? CORRECTED_EXPORT_TEXT
+                      : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>
@@ -1907,6 +1911,7 @@ export function EhReferenceDesignPanel() {
                       {certification.warning}
                     </p>
                   )}
+                  <StepClockNote clock={certification?.clock} testId="eh-certification-step-clock" />
                 </div>
               )}
 
