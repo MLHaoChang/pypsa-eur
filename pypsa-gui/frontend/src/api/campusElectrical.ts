@@ -726,9 +726,24 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null

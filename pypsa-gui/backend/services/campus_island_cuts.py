@@ -24,6 +24,7 @@ neither is a certificate. What never gets a cut is in ``LIMIT``.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 
@@ -153,7 +154,8 @@ def get_cuts(project) -> dict:
                    label=est["label"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
-        if "judged" not in trial and trial.get("verdict") == OLD_PASS:
+        # the file can come with an imported project: an entry that is no object is served as it is
+        if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
@@ -236,6 +238,20 @@ def _split_words(split: dict) -> str:
     return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
 
 
+def _under_the_campus_file_lock(work):
+    """`work(project)` under the campus file's lock, so an edit saved meanwhile is not written over."""
+
+    @functools.wraps(work)
+    def locked(project):
+        from services import campus_electrical_service as ce
+
+        with ce.campus_file_lock(project):
+            return work(project)
+
+    return locked
+
+
+@_under_the_campus_file_lock
 def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
@@ -298,7 +314,9 @@ def refresh_ratings(project) -> list[dict]:
             campus["units"][new_id] = unit
             changed.append({"unit": new_id, "added": True})
     if changed:
-        ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
+        text = yaml.safe_dump(spec, sort_keys=False)
+        ce.check_campus_text(text)
+        ce._write_campus(project, text)
     return changed
 
 
