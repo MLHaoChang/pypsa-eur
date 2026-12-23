@@ -268,6 +268,26 @@ def test_a_long_window_drains_the_store_over_several_weeks(weeks, mwh, hours):
     assert eue == pytest.approx(np.full(5, 2.0 * hours), rel=1e-6, abs=1e-6)
 
 
+@pytest.mark.parametrize("hours", [24, 120])
+def test_an_outage_that_runs_into_the_week_meets_what_it_left_in_the_store(hours):
+    """One unit out every second year for 48 h, a battery for ``hours`` of the
+    load. Exact for one that is full when an outage starts: the outage outlasts
+    it with (1 - 1/48) ** hours, and then lasts 48 h more on average."""
+    year = 8760.0
+    q = 48.0 / (48.0 + 2 * year)
+    unit = _unit("a", 12.5, q, 48.0)
+    week = _week([unit], [_store(10.0, 10.0 * hours)])
+    parts = [simulate(week, draws=10_000, seed=s)[0] for s in range(1000, 1020)]
+    short = np.concatenate(parts)
+    noise = short.std() / short.size**0.5
+    exact = (1 - q) * 0.5 * (1 - 1 / 48) ** hours * 48
+    assert abs(short.mean() - exact) < 3 * noise < 0.35 * exact
+    full = [
+        mc._run_blocks(week, draws=10_000, seed=s)["ALL"][0] for s in range(1000, 1020)
+    ]
+    assert np.mean(full) < exact - 3 * noise
+
+
 def test_random_outages_can_drain_the_store_over_many_weeks():
     # 12.3 MW, out one hour in five: 0.16 MW less than the load on average, but
     # without outages 386 MWh refill in a week.
