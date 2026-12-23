@@ -44,7 +44,7 @@ from the product's code; the product is only the thing under test.
      POST `/results/investment_case` → poll → `/report` and `detail=full` →
      `export.xlsx` read back with openpyxl (every number equal, every None
      `not_established`). The equity IRR is finite and equals the adapter
-     test's pin 0.36889 (the runner's test-only `layers` hook carries the same
+     test's pin 0.36893 (the runner's test-only `layers` hook carries the same
      25 % SL-10 layer); each year's Σ cashflow lines = `cash.equity_post_tax`;
      year 1's template = the ledger's owner net; the year-1 incremental EBITDA
      identity with the bill rated by hand; the counterfactual block in the
@@ -131,7 +131,7 @@ STUDY_URL = "/api/results/investment_case"
 REPORT_URL = "/api/results/investment_case/report"
 XLSX_URL = "/api/results/investment_case/export.xlsx"
 NE = "not_established"
-PIN_EQUITY_IRR = 0.36888881            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
+PIN_EQUITY_IRR = 0.36893450            # tests/test_finance_case_adapter.py (HiGHS, 1e-5)
 
 
 def _step(label: str, ok: bool, msg: str = "") -> None:
@@ -1204,8 +1204,7 @@ def scenario_i() -> None:
 
     client = qa_support.client()
     n, com = _hourly_year()
-    # The battery states no loss of capacity, as in the adapter test: its fade (E5-23) has its own tests.
-    fin = _fin_json(degradation_by_asset={"pv": 0.005, "bess": [0.0]})
+    fin = _fin_json()
     ctx = _setup("I", "hourly", n, com, fin)
     if ctx is None:
         return
@@ -1238,7 +1237,7 @@ def scenario_i() -> None:
     STASH["full"], STASH["fin"] = full, fin
     p = full["sections"]["project"]["payload"]
     irr = p.get("equity_post_tax_irr")
-    _step("I: the post-tax equity IRR is finite and = the pin 0.36889 (≤ 1e-5)",
+    _step("I: the post-tax equity IRR is finite and = the pin 0.36893 (≤ 1e-5)",
           irr is not None and math.isfinite(irr) and abs(irr - PIN_EQUITY_IRR) <= 1e-5,
           f"{irr}")
     _step("I: the export view carries the same headlines as the payload",
@@ -1309,7 +1308,7 @@ def scenario_i() -> None:
         de += (gen * 0.995 ** (k - 1) if k >= 1 else 0.0) / d
     want = num / de
     got = p.get("lcoe_nominal_per_mwh")
-    _step("I: LCOE = (PV(incremental + own costs) − PV(equity)) / PV(energy) ≈ 141.85 "
+    _step("I: LCOE = (PV(incremental + own costs) − PV(equity)) / PV(energy) ≈ 141.87 "
           "[WP4.6a review B1]",
           got is not None and abs(got - want) <= 1e-6 * abs(want), f"report {got} vs {want:.4f}")
 
