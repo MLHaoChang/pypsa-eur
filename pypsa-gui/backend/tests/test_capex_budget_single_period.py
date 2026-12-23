@@ -311,6 +311,16 @@ def test_a_staged_line_with_limits_per_period_is_built_in_its_own_year(comp):
 # ── fixed sizes build nothing ─────────────────────────────────────────────
 
 
+def _economics_notes(n, cfg):
+    from services.results.asset_economics import compute_asset_economics
+
+    def results(net, comp, attr, *_):
+        return getattr(getattr(net, comp), attr)
+
+    notes = compute_asset_economics(n, cfg, result_df=results)["reading_notes"]
+    return [x for x in notes if "budget" in x]
+
+
 def test_a_run_on_fixed_sizes_has_no_budget():
     n = _net(2030, None, existing=6.0)
     n.generators.loc[["new0", "new1"], "p_nom_min"] = 6.0
@@ -335,6 +345,13 @@ def test_a_run_on_fixed_sizes_has_no_budget():
     while not log.empty():
         lines.append(str(log.get()))
     assert any("budget not applied, sizes are fixed" in line for line in lines)
+    assert "Investment budget not applied, sizes are fixed." in _economics_notes(n, cfg)
+    sized = _net(2030)
+    sized.meta.update(n.meta)
+    assert _solve(sized, {"2030": 4e6})[0] == "ok"
+    assert (
+        _economics_notes(sized, cfg) == []
+    )  # the result's own solve, not today's settings
     cfg.capex_budget_per_period = {"2030": 0.0}
     assert _check_capex_budget(n, cfg) == []
 

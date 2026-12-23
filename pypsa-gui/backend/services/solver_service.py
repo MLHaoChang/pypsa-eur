@@ -94,6 +94,7 @@ from services.solver.periodized_costs import (  # noqa: F401
     with_periodized_cost_defaults,
 )
 from services.validation_service import has_errors, validate_for_run
+from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
@@ -1182,6 +1183,7 @@ def run_simulation(
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
+                _capex_budget.record(network, config)
                 try:
                     # The strategy that will actually RUN (rolling falls back to
                     # full with SCLOPF or multi-period; WP1.5a review #7).

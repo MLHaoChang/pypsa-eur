@@ -33,6 +33,8 @@ _BRANCHES = ("Line", "Transformer")
 
 
 NOT_APPLIED = "Investment budget not applied, sizes are fixed."
+#: `meta` key of a solved network whose solve left its budget out (`record`).
+_META_KEY = "capex_budget_not_applied"
 
 
 def budgets(cfg) -> dict[int, float]:
@@ -44,6 +46,19 @@ def budgets(cfg) -> dict[int, float]:
 def not_applied(cfg) -> bool:
     """Whether the project has a budget that this solve leaves out because its sizes are fixed."""
     return _fixed(cfg) and bool(_entered(cfg))
+
+
+def record(n, cfg) -> None:
+    """Keep with the network whether its solve leaves the budget out: the settings can be edited while its
+    result is still shown."""
+    n.meta.pop(_META_KEY, None)
+    if not_applied(cfg):
+        n.meta[_META_KEY] = True
+
+
+def result_notes(n) -> list[str]:
+    """What a result must say about its investment budget (`record`)."""
+    return [NOT_APPLIED] if n.meta.get(_META_KEY) else []
 
 
 def _fixed(cfg) -> bool:
