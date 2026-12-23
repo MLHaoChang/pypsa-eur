@@ -30,7 +30,7 @@ def _demand_charge_full_year(n, cfg) -> bool:
 
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
-    "demand-charge-full-year": (1, _demand_charge_full_year),
+    "demand_charge_full_year": (1, _demand_charge_full_year),
 }
 
 

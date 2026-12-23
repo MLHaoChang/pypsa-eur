@@ -197,7 +197,7 @@ def test_the_solve_rule_reaches_only_where_the_charge_changes(weight, commercial
     from services.solver import solve_rules
 
     def outdated(n):
-        return "demand-charge-full-year" in solve_rules.outdated(n, cfg)
+        return "demand_charge_full_year" in solve_rules.outdated(n, cfg)
 
     n, cfg = _flat(weight=weight), types.SimpleNamespace(commercial=commercial)
     assert L.demand_scaled_by_config(n, commercial) is marked
