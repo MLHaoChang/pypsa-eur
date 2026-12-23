@@ -176,6 +176,22 @@ def test_an_emitter_the_solve_leaves_unpriced_costs_nothing():
     assert co2_cost_items(n, cfg) == []
 
 
+def test_an_override_is_priced_only_beside_an_emitting_carrier():
+    """The solve prices an overridden generator of any carrier, once one carrier emits."""
+    for emitting in (True, False):
+        n = _network()
+        n.add("Carrier", "import")
+        n.generators.loc["g", "carrier"] = "import"
+        n.generators_t[OVERRIDE_ATTR] = pd.DataFrame({"g": 0.3}, index=n.snapshots)
+        if not emitting:
+            n.carriers.loc["Gas", "co2_emissions"] = 0.0
+        cfg, _state, _log = _solve(n, co2_price=100.0)
+        paid = float((n.generators_t.p["g"] * 7.0).sum()) * 0.3 * 100.0
+        got = {carrier: v for carrier, _period, v in co2_cost_items(n, cfg)}
+        assert got == ({"import": pytest.approx(paid)} if emitting else {})
+        _reconciled(n, cfg)
+
+
 PER_PERIOD = {
     "co2_price": 40.0,
     "co2_price_per_period": {2030: 100.0},  # 2035 falls back to the single price
