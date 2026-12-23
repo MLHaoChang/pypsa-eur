@@ -874,12 +874,15 @@ class AssumedRange:
     """The machines behind a figure whose failure data are a range, from an assumed good to an assumed bad case.
     ``cause`` (``RANGE_CAUSES``): why that leaves the figure undecided, None when both cases agree. ``deciding``: the
     machines it names, in groups of exactly alike ones. For ``ONE_ALONE`` that is every one that changes the answer
-    alone, not only the one with the largest effect. The value of the figure is that of the bad case; with
-    ``NO_BAD_CASE`` the machines it names stand at their good one, so it may be too good."""
+    alone, not only the one with the largest effect. The value of the figure is that of the bad case.
+    ``good_only``: the machines without a published bad case, whatever the cause. They stand at their good one, so the
+    figure may be too good: it reaches no goal, and shows no set better than another. No default, so that no engine
+    forgets them; with ``NO_BAD_CASE`` they are the deciding ones."""
 
     machines: tuple[Machine, ...]
     cause: str | None = None
     deciding: tuple[tuple[Machine, ...], ...] = ()
+    good_only: tuple[Machine, ...] = field(kw_only=True)
 
     def __post_init__(self):
         _need(self.machines, "an assumed range names its machines")
@@ -896,6 +899,15 @@ class AssumedRange:
         _need(
             set(named) <= set(self.machines),
             "a deciding machine is one with an assumed range",
+        )
+        _once(self.good_only, "each machine without a bad case")
+        _need(
+            set(self.good_only) <= set(self.machines),
+            "a machine without a bad case is one with an assumed range",
+        )
+        _need(
+            self.cause != NO_BAD_CASE or set(named) == set(self.good_only),
+            "the machines without a bad case are the deciding ones when that is the cause",
         )
 
 
@@ -1080,7 +1092,8 @@ def target_state(target: Target, figure: Index) -> str:
         return NOT_DECIDED
     if figure.covered not in (None, 1) and not figure.unjudged:
         return NOT_DECIDED
-    if figure.assumed_range is not None and figure.assumed_range.cause is not None:
+    assumed = figure.assumed_range
+    if assumed is not None and assumed.cause is not None:
         return NOT_DECIDED
     if target.rule == AT_MOST:
         good, bad = figure.high <= target.limit, figure.low > target.limit
@@ -1088,6 +1101,8 @@ def target_state(target: Target, figure: Index) -> str:
         good, bad = figure.low >= target.limit, figure.high < target.limit
     # Held back: never reached, and missed only when the rest can only make it worse.
     if figure.held_back and (good or {x.effect for x in figure.held_back} != {WORSE}):
+        return NOT_DECIDED
+    if good and assumed is not None and assumed.good_only:
         return NOT_DECIDED
     return REACHED if good else NOT_REACHED if bad else NOT_DECIDED
 
@@ -2365,15 +2380,11 @@ def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str | Machine]
     """What the figures for ``targets`` are held back by, and the machines without a published bad case: such a
     figure shows the good case only."""
     found = [i for i in row.indices if any(i.answers(t) for t in targets)]
-    good_only = [
-        i.assumed_range
-        for i in found
-        if i.assumed_range is not None and i.assumed_range.cause == NO_BAD_CASE
-    ]
+    ranges = [i.assumed_range for i in found if i.assumed_range is not None]
     return frozenset(
         (
             *(x.id for i in found for x in i.held_back),
-            *(m for a in good_only for group in a.deciding for m in group),
+            *(m for a in ranges for m in a.good_only),
         )
     )
 
