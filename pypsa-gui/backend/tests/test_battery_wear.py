@@ -828,3 +828,24 @@ def test_a_damaged_wear_record_is_named_and_breaks_no_page(client, session_ctx):
         "battery_wear_unreadable"
         not in client.get("/api/results/objective_decomposition").json()
     )
+
+
+def test_only_a_plan_sized_without_the_wear_it_would_now_count_reads_out_of_date():
+    """A result from before the wear was counted; no project that a new solve would treat the same."""
+    from services.solver import solve_rules
+
+    old = net()  # no record: solved before
+    assert solve_rules.outdated(old, cfg()) == ("battery_wear",)
+    solve_rules.record(old, cfg())
+    assert solve_rules.outdated(old, cfg()) == ()
+
+    assert solve_rules.outdated(net(), cfg("fixed")) == ()
+    for column, value in (
+        ("inv_energy_overnight", float("nan")),
+        ("inv_energy_lifetime", 1e300),
+        ("carrier", "H2"),
+    ):
+        n = net()
+        n.storage_units[column] = value
+        assert W.batteries(n, cfg()) == {}
+        assert solve_rules.outdated(n, cfg()) == (), column

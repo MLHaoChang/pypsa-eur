@@ -20,7 +20,17 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _cells_wear(n, cfg) -> bool:
+    """The solve charges a battery's cells for the wear of their use (`battery_wear`)."""
+    from services.solver.battery_wear import reaches
+
+    return reaches(n, cfg)
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "battery_wear": (1, _cells_wear),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
