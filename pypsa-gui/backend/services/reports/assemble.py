@@ -88,6 +88,8 @@ FIGURE_CAPTIONS: dict[str, str] = {
 EXECUTIVE_SUMMARY_ID = "executive_summary"
 # The charts the user pinned from Results (`chart_snapshots`): code-built, never drafted.
 CHARTS_SECTION_ID = "charts_from_results"
+#: Sections that no model writes: their text is the code's own and stays as it is.
+CODE_ONLY = (CHARTS_SECTION_ID, "integrated_design")
 
 #: The report follows the four categories the screens use (UX review N9, owner decision E):
 #: Investment, Grid plan, Reliability, Operation. A section's category is fixed here, by id; the
@@ -568,7 +570,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
-    from services.reports import chapters as C
+    from services.reports import chapters as C, integrated_design_chapter as D
 
     # D8's order: the summary, the investment case, the reliability case, then
     # the island and its control, and the pipeline last.
@@ -581,6 +583,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         sections.append(inv)
     if option_ranking is not None:
         sections.append(_option_ranking_section(option_ranking, extra_tables))
+    if (design := D.section(evidence, figure_pngs, figures)) is not None:
+        sections.append(design)
     if reliability:
         for name in REPORT_SECTIONS:
             sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
@@ -617,7 +621,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
                         source_path=t.source_path,
-                        right_columns=_right_columns(table_id, t.columns))
+                        right_columns=_right_columns(table_id, t.columns)
+                        or D.right_columns(evidence, table_id))
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)

@@ -87,9 +87,10 @@ from db.session import get_db
 from deps import optional_user
 from models.report import ReportDocument
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from routers.integrated_design import stored_design
 from services import project_write_gate
 from services.http_filenames import content_disposition
-from services.reports import pdf, roundtrip_service, store, templates
+from services.reports import integrated_design_chapter, pdf, roundtrip_service, store, templates
 from services.reports.docx_reader import TemplateOutline
 from services.reports.report_job import assistant_strict_active, disclosure_texts, missing_disclosures
 
@@ -345,16 +346,19 @@ def _current_study_report() -> dict | None:
 
 def _render_figures(eh_report: dict | None,
                     project_dir: pathlib.Path | None = None, *,
-                    charts: bool = True) -> dict[str, bytes]:
+                    charts: bool = True, evidence: Evidence | None = None) -> dict[str, bytes]:
     """
     WP4's three PNGs from the EH sections that are established, each may be
     absent; plus the 3D site view's capture (`sites/<id>/thumb.png`, plan 3
     S5) when `project_dir` is given and a site has one. With `charts` and a
     `project_dir`, the result is a `ReportFigures`: the charts the user saved
     from Results (`chart_snapshots`) ride on its `.charts`, and their PNGs sit
-    in the dict. A strict (assistant) report passes `charts=False`.
+    in the dict. A strict (assistant) report passes `charts=False`. With
+    `evidence`, the picture of its integrated design too.
     """
     out = _base_figures(eh_report, project_dir)
+    if evidence is not None and (picture := integrated_design_chapter.png(evidence)):
+        out[integrated_design_chapter.FIGURE_ID] = picture
     if not charts or project_dir is None:
         return out
     from services.reports import chart_snapshots
@@ -705,6 +709,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
+    out["integrated_design"] = stored_design(project, most_inputs=integrated_design_chapter.MOST_INPUTS)
     from services.network_read import NetworkBusy
     from services.reports import network_chapters
 
@@ -819,7 +824,8 @@ def create_report(body: CreateReportBody,
     _require_open(project)
 
     evidence, eh_report = _current_evidence(project)
-    figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
+    figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active(),
+                                  evidence=evidence)
     return store_evidence_only_report(project, evidence, figure_pngs, body.title)
 
 

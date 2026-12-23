@@ -191,7 +191,8 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
                        "an adequacy study), or create an evidence-only report.",
         })
     return evidence, _render_figures(eh_report, project.directory,
-                                     charts=harness_run is None and not assistant_strict_active())
+                                     charts=harness_run is None and not assistant_strict_active(),
+                                     evidence=evidence)
 
 
 def _in_flight(exc: Exception) -> HTTPException:

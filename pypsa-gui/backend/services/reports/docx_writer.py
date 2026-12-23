@@ -89,6 +89,7 @@ SECTION_TITLES: dict[str, str] = {
     "island": "Islanding and control",
     "grid_readiness": "Grid readiness (screening)",
     "grid_risk": "Grid risk to production",
+    "integrated_design": "Integrated design",
     "template_ledger": "Template assumptions",
 }
 
@@ -221,7 +222,9 @@ def _table(doc, header: list[str], rows: list[list[str]],
                 for run in cell.paragraphs[0].runs:
                     run.font.size = Pt(_WIDE_TABLE_PT)
         char_inches = _CHAR_INCHES * _WIDE_TABLE_PT / 11
-    _fit_columns(doc, table, right_columns, char_inches, word_floor=char_inches != _CHAR_INCHES)
+    # Raising the figure columns must not take the width of a word from the others.
+    _fit_columns(doc, table, right_columns, char_inches,
+                 word_floor=bool(right_columns) or char_inches != _CHAR_INCHES)
     if right_columns:
         from docx.enum.text import WD_ALIGN_PARAGRAPH
 

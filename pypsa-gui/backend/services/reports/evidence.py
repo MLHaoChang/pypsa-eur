@@ -70,7 +70,7 @@ ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
     adequacy_section_id(s) for s in SECTION_ORDER)
 
 SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
-                      "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load",
+                      "integrated_design", "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load",
                       "study_time_base", "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs", "study_ram_basis",
                       "study_recommendations"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
@@ -105,6 +105,7 @@ SECTION_TITLES: dict[str, str] = {
     "island": "Islanding and control",
     "grid_readiness": "Grid readiness (screening)",
     "grid_risk": "Grid risk to production",
+    "integrated_design": "Integrated design",
     "template_ledger": "Template assumptions",
     "study_method": "Method and stage pipeline",
     "study_limitations": "Limitations",
@@ -995,10 +996,10 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                       grid_risk=None, run_assumptions=None, load_growth=None,
                       study_chain=None, study_assumptions=None,
                       dc_load=None, time_base=None, ram=None, bess_record=None,
-                      ram_record=None) -> dict[str, EvidenceSection]:
+                      ram_record=None, integrated_design=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
-    from services.reports import chapters as C
+    from services.reports import chapters as C, integrated_design_chapter as D
 
     out: dict[str, EvidenceSection] = {}
     if ic_report is not None:
@@ -1033,6 +1034,12 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 section_id=C.GRID_RISK, title=SECTION_TITLES[C.GRID_RISK], kind="grid_risk", status="ok",
                 source=source, engine="grid_risk_production", payload=payload,
                 note="expected values per year; the total is an upper bound (the lines may overlap)")
+    if (payload := D.payload(integrated_design)) is not None:
+        source = "the stored integrated design (services.integrated_design)"
+        out[D.ID] = _missing(D.ID, "integrated_design", payload["reason"], source=source) \
+            if "reason" in payload else EvidenceSection(
+                section_id=D.ID, title=SECTION_TITLES[D.ID], kind="integrated_design", status="ok",
+                source=source, engine="integrated_design", payload=payload)
     if template_ledger is not None:
         payload = C.template_ledger_payload(template_ledger, run_assumptions, load_growth)
         source = "eh_template.json (template ledger)"
@@ -1212,7 +1219,7 @@ def _finite_number(value: Any) -> bool:
 
 
 def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceTable]:
-    from services.reports import chapters as C
+    from services.reports import chapters as C, integrated_design_chapter as D
 
     out: dict[str, EvidenceTable] = {}
     inv = sections.get(C.INVESTMENT)
@@ -1227,6 +1234,9 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
     risk = sections.get(C.GRID_RISK)
     if risk is not None and risk.status == "ok" and risk.payload:
         out[C.GRID_RISK] = C.grid_risk_table(risk.payload, f"/sections/{C.GRID_RISK}/payload")
+    design = sections.get(D.ID)
+    if design is not None and design.status == "ok" and design.payload:
+        out.update(D.evidence_tables(design.payload))
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.status == "ok" and ledger.payload:
         out[C.TEMPLATE_LEDGER] = C.template_ledger_table(ledger.payload, f"/sections/{C.TEMPLATE_LEDGER}/payload")
@@ -1279,7 +1289,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      load_growth: dict | None = None, study_chain: dict | None = None,
                      study_assumptions: dict | None = None, dc_load: dict | None = None,
                      time_base: dict | None = None, ram: dict | None = None,
-                     bess_record: dict | None = None, ram_record: dict | None = None) -> Evidence:
+                     bess_record: dict | None = None, ram_record: dict | None = None,
+                     integrated_design: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1292,6 +1303,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     island chapters when passed (``chapters``), and ``grid_readiness`` (the
     scorecard, DC grid readiness 02) its chapter, ``grid_risk`` (the grid risk to
     production payload, grid-to-process 13) its; None leaves them out.
+    ``integrated_design`` (``routers.integrated_design.stored_design``) adds
+    its chapter once a design is stored (``integrated_design_chapter``).
     ``network`` (``network_chapters.read_sources``) adds the network-study
     chapters (LC-21); None, a network never solved, adds none.
     ``harness_run`` (``{task, envelope, chapters, coverage}``, a harness
@@ -1315,7 +1328,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
                                       run_assumptions, load_growth, study_chain, study_assumptions, dc_load, time_base, ram,
-                                      bess_record, ram_record))
+                                      bess_record, ram_record, integrated_design))
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 

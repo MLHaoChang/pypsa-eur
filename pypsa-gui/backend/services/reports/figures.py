@@ -228,6 +228,62 @@ def frontier_png(points: list[dict] | None, knee_index: int | None) -> bytes | N
         return _png(fig)
 
 
+def design_curve_png(curve: dict) -> bytes:
+    """
+    The integrated design's cost against its reliability, one point per
+    design (``integrated_design_chapter._picture``): the chosen one black, a
+    beaten one hollow, a triangle for a broken rule, an arrow where the real
+    cost (up) or the real figure (to the worse side) can lie.
+    """
+    points = sorted(curve["points"], key=lambda p: p["chosen"])  # the chosen one on top
+    matplotlib, plt = _matplotlib()
+    with matplotlib.rc_context(_RC):
+        fig, ax = plt.subplots(figsize=(6.5, 3.8))
+        ends = [curve["limit"], *(p[k] for p in points for k in ("low", "high"))]
+        lo, hi = min([*ends, 0.0] if curve["lower"] else ends), max(ends)
+        span = (hi - lo) or abs(hi) or 1.0
+        ax.set_xlim(lo - 0.06 * span, hi + 0.06 * span)
+        if curve["percent"]:
+            ax.set_xticks([t for t in ax.get_xticks() if t <= 100])
+            ax.set_xlim(lo - 0.06 * span, hi + 0.06 * span)
+        costs = [0.0, *(p["cost"] for p in points)]
+        height = (max(costs) - min(costs)) or 1.0
+        ax.set_ylim(min(costs) - 0.06 * height, max(costs) + 0.24 * height)
+        middle = lo + span / 2
+        for line in sorted({p["line"] for p in points if p["line"] is not None}):
+            on = sorted((p for p in points if p["line"] == line), key=lambda p: p["cost"])
+            ax.plot([p["at"] for p in on], [p["cost"] for p in on], color=_SERIES_BLUE,
+                    linewidth=1, alpha=0.6, zorder=2)
+        ax.axvline(curve["limit"], color=_INK, linewidth=1, linestyle=(0, (4, 3)), zorder=2)
+        right = curve["limit"] > middle
+        ax.annotate(curve["goal"], xy=(curve["limit"], 1), xycoords=("data", "axes fraction"),
+                    xytext=(-4 if right else 4, -3), textcoords="offset points",
+                    ha="right" if right else "left", va="top", fontsize=8, color=_INK)
+        for p in points:
+            colour = _INK if p["chosen"] else _SERIES_BLUE
+            ax.errorbar([p["at"]], [p["cost"]], xerr=[[p["at"] - p["low"]], [p["high"] - p["at"]]],
+                        fmt="v" if p["breaks"] else "o", markersize=6, color=colour,
+                        markerfacecolor=_SURFACE if p["hollow"] else colour,
+                        markeredgewidth=1.3, ecolor=_INK_MUTED, elinewidth=0.8, capsize=2, zorder=4)
+            at, side = (p["at"], p["cost"]), 18 if curve["lower"] else -18
+            for shown, to in ((p["partial"], (0, 18)), (p["open"], (side, 0))):
+                if shown:   # "<-": the head is at the far end
+                    ax.annotate("", xy=at, xytext=to, textcoords="offset points", zorder=3,
+                                arrowprops={"arrowstyle": "<-", "color": colour, "linewidth": 1})
+            if p["tag"]:
+                left = p["at"] > middle
+                ax.annotate(p["tag"], xy=at, xytext=(4 if left else -3, 19 if p["partial"] else 7),
+                            textcoords="offset points", ha="right" if left else "left", va="bottom",
+                            fontsize=8, fontweight="bold", color=_INK, zorder=5,
+                            bbox={"facecolor": _SURFACE, "edgecolor": "none", "pad": 0.5})
+        _style_axis(ax, matplotlib, title="Cost against reliability", xlabel=curve["x"],
+                    ylabel=curve["y"], grid="y")
+        plain = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.6g}")   # "0.5", not "0"
+        ax.xaxis.set_major_formatter(plain)
+        ax.yaxis.set_major_formatter(plain)
+        return _png(fig)
+
+
 def _capacity_rows(by_carrier: dict[str, Any] | None) -> list[tuple[str, float]]:
     """
     Carriers with a positive, finite capacity, largest first; beyond
