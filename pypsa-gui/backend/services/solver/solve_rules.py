@@ -22,9 +22,9 @@ META_KEY = "assistant_solve_rules"
 
 
 def _limits_per_period(n, cfg) -> bool:
-    from services.vintage_service import second_asset_of_a_kind
+    from services.vintage_service import second_asset_of_a_kind, stages_beside_a_size
 
-    return second_asset_of_a_kind(n, cfg)
+    return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {

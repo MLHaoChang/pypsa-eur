@@ -13,4 +13,6 @@ Rank A. Found while building E1-21.
 
 **Which stored plans change.** Projects with periods and two or more generators, links, storage units or stores of one kind with such limits. Their plans read out of date. Lines and transformers have no stages. No shipped template uses limits per period.
 
-**Left for later.** `_capture_and_drop_vintages` recovers a size from the dispatch when the stored size is too small. The cases its comments describe fit this bug. Removing it needs its own check.
+**Also fixed: a size already there stored as newly built.** After a solve, `_capture_and_drop_vintages` topped up the first period from what the asset delivered. With 60 MW there and nothing built it stored 60 MW built in 2030 and 120 MW in all. The cases its comments describe were this bug, so the top-up is removed. Projects with one such asset that has a size already read out of date too.
+
+**Left for later.** E1-23: the report of a decision study compares only its options' inputs. No rule reaches them today, because they are always one flat year. E1-24: limits saved only for a year outside the horizon switch the asset's growth off without a word.

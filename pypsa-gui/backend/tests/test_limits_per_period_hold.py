@@ -119,6 +119,22 @@ def test_an_asset_without_limits_beside_two_with_them_is_still_sized_freely():
     assert n.generators.at["free", "p_nom_opt"] == pytest.approx(80.0)
 
 
+@pytest.mark.parametrize("highest", [10.0, 500.0])
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_what_a_size_already_there_delivers_is_not_stored_as_built(kind, highest):
+    """Too dear to extend: nothing is built, and the total stays the size that is there."""
+    nom = KINDS[kind][1]
+    n = _site(kind, names=("a",), **{nom: 60.0})
+    n.components[kind].static.loc["a", "capital_cost"] = 1e9
+    limits = {str(p): {"p_nom_max": highest} for p in PERIODS}
+    set_bounds_for_asset(n, kind, "a", limits)
+    _solve(n)
+    held = n.meta["vintage_results"][kind]["a"]
+    assert [e["p_nom_opt"] for e in held["periods"]] == pytest.approx([0.0, 0.0])
+    assert held["initial_capacity"] == 60.0
+    assert n.components[kind].static.at["a", f"{nom}_opt"] == pytest.approx(60.0)
+
+
 # ── the check after each solve ───────────────────────────────────────────────
 
 
@@ -184,6 +200,22 @@ def test_the_rule_reaches_only_a_project_with_two_such_assets_of_a_kind():
     mixed.add("Store", "s", bus="site", e_nom_extendable=True)
     set_bounds_for_asset(mixed, "Store", "s", {"2030": {"p_nom_max": 5.0}})
     assert not _reached(mixed)
+
+
+def test_one_asset_that_may_grow_beside_a_fixed_one_is_enough():
+    n = _site("Generator")
+    n.generators.loc["a", "p_nom_extendable"] = False
+    assert _reached(n)
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_the_rule_reaches_one_asset_with_a_size_already(kind):
+    """What that size delivered was stored as built in the first period."""
+    nom = KINDS[kind][1]
+    n = _site(kind, names=("a",), **{nom: 60.0})
+    assert _reached(n)
+    n.components[kind].static.loc["a", f"{nom}_extendable"] = False
+    assert not _reached(n)
 
 
 def test_the_rule_leaves_a_project_whose_plan_did_not_change():

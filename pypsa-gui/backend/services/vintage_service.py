@@ -317,6 +317,17 @@ def second_asset_of_a_kind(n, cfg=None) -> bool:
         for kind, names in kinds.items())
 
 
+def stages_beside_a_size(n) -> bool:
+    """Whether an asset built in stages has a size already: until the correction, what that size delivered could be
+    stored as built in the first period."""
+    for component_class, name, _stages in _staged(n):
+        spec = SUPPORTED_COMPONENTS[component_class]
+        row = getattr(n, spec["attr"]).loc[name]
+        if row[f"{spec['pnom']}_extendable"] and row[spec["pnom"]] > 0:
+            return True
+    return False
+
+
 def apply_vintage_bounds(
     n,
     undo_actions: list,
@@ -790,142 +801,6 @@ def apply_vintage_bounds(
                                     per_vintage_opt[nm] = 0.0
                             else:
                                 per_vintage_opt[nm] = 0.0
-                        # Dispatch-based fallback for Link vintages whose
-                        # per-vintage p_nom_opt came out 0/-0.0. The LP
-                        # constraint p[t] <= p_nom * p_max_pu[t] guarantees
-                        # p_nom_opt >= max(|p|) / max(p_max_pu), so reading
-                        # peak |p0| from the dispatch table gives a sound
-                        # lower-bound recovery that matches the LP's actual
-                        # sizing decision. This catches the PyPSA 1.1.2
-                        # multi-port Link writeback bug where assign_solution
-                        # writes -0.0 to p_nom_opt AND n.model.solution itself
-                        # returns 0 for the vintage variable — both diagnosed
-                        # by parallel Explore agents on 2026-05-25. Only
-                        # applied to Links and only when dispatch is
-                        # non-trivial; genuine "no build" vintages stay zero.
-                        # Same dispatch-based recovery applies to any asset
-                        # class where the LP-build solved with capacity that
-                        # didn't propagate back to per-vintage p_nom_opt:
-                        # - Link: dispatch on `p0` (canonical; multi-port writeback bug)
-                        # - StorageUnit: dispatch on `p` (parent-only writeback observed
-                        #   on Battery 1 2028 vintage 422 MW with all vintage p_nom_opt=0
-                        #   yet dispatch peaks at 477 MW — same writeback pattern as Links)
-                        # - Store / Generator: same logic, kept off until observed in the wild
-                        _RECOVERY_DISPATCH_ATTR = {
-                            "Link": "p0",
-                            "StorageUnit": "p",
-                            "Store": "p",
-                            "Generator": "p",
-                        }
-                        if cls in _RECOVERY_DISPATCH_ATTR and any(
-                            abs(per_vintage_opt.get(str(nm), 0.0)) < 1e-9 for nm in names
-                        ):
-                            dispatch_attr = _RECOVERY_DISPATCH_ATTR[cls]
-                            dyn_t = getattr(n, f"{a}_t", None)
-                            p0_t = getattr(dyn_t, dispatch_attr, None) if dyn_t is not None else None
-                            p_max_pu_t = getattr(dyn_t, "p_max_pu", None) if dyn_t is not None else None
-
-                            def _resolve_p_max_pu(_name: str) -> float:
-                                pmpu = 1.0
-                                if p_max_pu_t is not None and _name in p_max_pu_t.columns:
-                                    try:
-                                        sm = float(p_max_pu_t[_name].max())
-                                        if math.isfinite(sm) and sm > 1e-9:
-                                            return sm
-                                    except Exception:
-                                        pass
-                                if "p_max_pu" in cur_df.columns and _name in cur_df.index:
-                                    try:
-                                        sv = float(cur_df.at[_name, "p_max_pu"])
-                                        if math.isfinite(sv) and sv > 1e-9:
-                                            return sv
-                                    except (TypeError, ValueError):
-                                        pass
-                                return pmpu
-
-                            if p0_t is not None and not p0_t.empty:
-                                # Pass 1: try per-vintage dispatch columns
-                                # (single-port behaviour — PyPSA writes
-                                # dispatch under each vintage's name).
-                                vintage_recovered = False
-                                for nm in names:
-                                    if abs(per_vintage_opt.get(str(nm), 0.0)) > 1e-9:
-                                        continue
-                                    if nm not in p0_t.columns:
-                                        continue
-                                    try:
-                                        peak_abs = float(p0_t[nm].abs().max())
-                                    except Exception:
-                                        peak_abs = 0.0
-                                    if not math.isfinite(peak_abs) or peak_abs < 1e-6:
-                                        continue
-                                    inferred = peak_abs / _resolve_p_max_pu(nm)
-                                    if math.isfinite(inferred) and inferred > 1e-6:
-                                        per_vintage_opt[nm] = inferred
-                                        total += inferred
-                                        vintage_recovered = True
-
-                                # Pass 2: parent-dispatch fallback for the
-                                # multi-port Link case where PyPSA writes
-                                # dispatch to the PARENT name (not vintage
-                                # rows). Observed for heat pumps with bus2:
-                                # the LP dispatches 10 MW on `dc_heatpump`
-                                # itself despite parent being non-extendable
-                                # with p_nom=0. Attribute the inferred
-                                # capacity to the EARLIEST vintage (LP-typical
-                                # build-once-and-keep behaviour).
-                                if (not vintage_recovered
-                                        and parent in p0_t.columns
-                                        and vintage_meta
-                                        and all(abs(per_vintage_opt.get(str(nm), 0.0)) < 1e-9 for nm in names)):
-                                    try:
-                                        parent_peak = float(p0_t[parent].abs().max())
-                                    except Exception:
-                                        parent_peak = 0.0
-                                    if math.isfinite(parent_peak) and parent_peak > 1e-6:
-                                        inferred_parent = parent_peak / _resolve_p_max_pu(parent)
-                                        if math.isfinite(inferred_parent) and inferred_parent > 1e-6:
-                                            earliest = min(vintage_meta, key=lambda e: e["build_year"])
-                                            earliest_name = earliest["vintage_name"]
-                                            per_vintage_opt[earliest_name] = inferred_parent
-                                            total += inferred_parent
-
-                                # Pass 3 (post-recovery sanity check): even
-                                # when SOME vintage came back with a non-zero
-                                # p_nom_opt (so Pass 1 / Pass 2 were skipped),
-                                # the multi-port writeback bug can still
-                                # under-report. Symptom: parent's dispatch
-                                # peak exceeds (Σ reported vintage p_nom_opt)
-                                # × max(p_max_pu). When detected, top up the
-                                # EARLIEST vintage with the missing capacity
-                                # so the parent's aggregate p_nom_opt matches
-                                # the LP's actual sizing. Confirmed bug on
-                                # 2026-05-26 verification: dc_heatpump
-                                # reported 42.13 MW but dispatch peak 47.5 MW
-                                # — 12.7% under-report invisible to current
-                                # Passes 1/2.
-                                if parent in p0_t.columns and vintage_meta:
-                                    try:
-                                        parent_peak = float(p0_t[parent].abs().max())
-                                    except Exception:
-                                        parent_peak = 0.0
-                                    if math.isfinite(parent_peak) and parent_peak > 1e-6:
-                                        # Total reported capacity (incl. any
-                                        # Pass 1/2 recovery + parent existing).
-                                        reported_total = total
-                                        pmax = _resolve_p_max_pu(parent)
-                                        inferred_total = parent_peak / pmax
-                                        # 1% tolerance for float rounding (HiGHS
-                                        # numerical precision on large LPs).
-                                        if (math.isfinite(inferred_total)
-                                                and inferred_total > reported_total * 1.01):
-                                            deficit = inferred_total - reported_total
-                                            earliest = min(vintage_meta, key=lambda e: e["build_year"])
-                                            earliest_name = earliest["vintage_name"]
-                                            per_vintage_opt[earliest_name] = (
-                                                per_vintage_opt.get(earliest_name, 0.0) + deficit
-                                            )
-                                            total += deficit
                         cur_df.at[parent, opt_col] = total
                     # 1b) Persist the per-period breakdown into n.meta so the
                     #     frontend can render one row per (asset, period) build
