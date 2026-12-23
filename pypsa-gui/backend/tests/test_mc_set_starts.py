@@ -217,20 +217,22 @@ def test_a_taken_out_set_leaves_the_others_draws_alone():
 
 # ── failing together ────────────────────────────────────────────────────────
 
+#: Of a failed start (0.2) 0.3 is shared. Each set finds half of the causes that
+#: take both: a call ends in 0.14 for its own cause, in 0.03 for a shared one.
 PAIR = starts.Group((0, 1), starts=((2, 0.3),))
 
 
 def test_a_shared_cause_keeps_the_second_set_from_starting():
     site = _site([_set("a"), _set("b")], _evening(50), 0.2, groups=[PAIR])
     lole, _ = simulate(site, draws=8000, seed=1)
-    _near(lole, 50 * (0.2 * 0.3 + 0.14 * 0.14))
+    _near(lole, 50 * (0.03 + 0.14 * 0.17))
 
 
-def test_two_sets_called_at_once_share_one_cause_once():
+def test_two_sets_called_at_once():
     site = _site([_set("a"), _set("b")], _evening(50, 20.0), 0.2, groups=[PAIR])
     lole, eue = simulate(site, draws=8000, seed=1)
-    _near(lole, 50 * (0.2 + 0.8 * 0.14))
-    _near(eue, 50 * 10 * (0.2 + 0.2 * 0.3 + (1 - 0.2 * 0.3) * 0.14))
+    _near(lole, 50 * (0.17 + 0.83 * 0.17))
+    _near(eue, 50 * 10 * (0.03 * 2 + 0.14 * 1.17 + 0.83 * 0.17))
 
 
 def test_a_shared_cause_waits_for_the_set_that_is_called_later():
@@ -242,11 +244,9 @@ def test_a_shared_cause_waits_for_the_set_that_is_called_later():
     # As measured already: nothing is under repair at the start.
     known = replace(site.starts, blocked=(1e-12, 1e-12))
     _, eue = simulate(replace(site, starts=known), draws=30000, seed=1)
-    # b steps in for a at 10 h; alone it fails with the chance it has left.
-    a, both = 0.2, 0.06
-    own = a - both
-    at_10 = both + own * own
-    at_11 = both * 2 + own * (1 + own) + (1 - a) * a
+    # b steps in for a at 10 h, and is called at 11 h in any case.
+    at_10 = 0.03 + 0.14 * 0.17
+    at_11 = 0.03 * 2 + 0.14 * 1.17 + 0.83 * 0.17
     assert eue.mean() == pytest.approx(10 * (at_10 + at_11), rel=0.02)
 
 
@@ -332,3 +332,19 @@ def test_the_total_stays_with_every_kind_of_failure():
     lone, _ = simulate(alone, draws=4000, seed=1)
     together, _ = simulate(light, draws=4000, seed=1)
     assert together.mean() > 5 * lone.mean()
+
+
+@pytest.mark.parametrize("m", [2, 3, 4, 6])
+def test_the_sets_a_failed_start_hits_add_up_to_the_failed_starts(m):
+    """GK A2: engines hit = the chance per start x all starts, whatever is shared."""
+    share = tuple((k, 0.6 / (m - 1)) for k in range(2, m + 1))
+    units = [_set(x, 10.0) for x in "abcdef"[:m]]
+    site = _site(units, _evening(60, 10.0 * m), 0.05,
+                 groups=[starts.Group(tuple(range(m)), starts=share)])  # fmt: skip
+    seen: dict = {}
+    known = replace(site.starts, blocked=(1e-12,) * m)
+    mc._run_blocks(replace(site, starts=known), draws=20000, seed=3, starts_seen=seen)
+    # Repaired after an hour, so each hit counts one hour. A cause found while a set
+    # is still to be called keeps it from trying: a little less than all of them.
+    per_start = (seen["blocked"] / seen["hours"] * 24).mean()
+    assert 0.05 * 0.97 < per_start < 0.05 * 1.01

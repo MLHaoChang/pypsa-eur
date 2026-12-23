@@ -468,7 +468,6 @@ class Run:
         rng = self.rng if h >= self.counted else self.rng_before
         call, repaired = rng.random((2, *self.blocked.shape))
         mw = self.mw[:, h, None]
-        self.called = np.zeros(self.blocked.shape, dtype=bool)
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
         now = np.zeros_like(here)
@@ -522,7 +521,6 @@ class Run:
                     fails = take & (call[i] < self.p[i])
                     if i in self.of_group and fails.any():
                         fails = self._shared_starts(i, fails, call[i])
-                    self.called[i] |= take
                     self.blocked[i] |= fails
                     take &= ~self.blocked[i]
                 now[i] |= take
@@ -530,16 +528,20 @@ class Run:
 
     def _shared_starts(self, i: int, fails, call):
         """Of the failed starts of set ``i`` those of its own; the others keep
-        every set their cause takes from starting. A cause that takes a set
-        called before in this step would have shown there, so it did not come."""
+        every set their cause takes from starting. Any of the k sets a cause
+        takes can be the one that finds it, so each finds one in k of them: then
+        the sets hit add up to the failed starts the sets have."""
         mine, group, _f = self.groups[self.of_group[i]]
-        shared = sum(x for _k, x in group.starts)
-        for d in np.flatnonzero(fails & (call < self.p[i] * shared)):
-            k, v = _which(group.starts, float(call[d]) / self.p[i])
-            taken = _partners([int(x) for x in mine if x != i], k - 1, v)
+        found = tuple((k, x / k) for k, x in group.starts)
+        ends = 1.0 - sum(x for _k, x in group.starts)
+        at = call / self.p[i]
+        for d in np.flatnonzero(fails & (at >= ends)):
+            v = float(at[d]) - ends
             fails[d] = False
-            if not self.called[taken, d].any():
-                self.blocked[[i, *taken], d] = True
+            if v < sum(x for _k, x in found):
+                k, v = _which(found, v)
+                others = [int(x) for x in mine if x != i]
+                self.blocked[[i, *_partners(others, k - 1, v)], d] = True
         return fails
 
     def count(self, seen: dict, weight: float) -> None:
