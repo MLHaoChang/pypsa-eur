@@ -1,0 +1,256 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The stored goal of an integrated design: its form, how it is read, and that it moves nothing else."""
+
+import dataclasses
+import json
+from pathlib import Path
+
+import pytest
+
+from routers.projects import _dropped_goal, _solver_config_from_dict
+from services import reliability_goal
+from services.integrated_design import contracts as C
+from services.integrated_design import goal as G
+from services.integrated_design import inputs
+from services.solver_service import SolverConfig
+from tests.test_reliability_goal import CONFIG_URL, _network, _put
+
+TEMPLATES = Path(G.__file__).resolve().parents[2] / "project_templates"
+ASSUMED = C.Source(C.ASSUMED, "template value")
+H2 = C.Product("h2", "Hydrogen", "t", 9000.0, "t/yr", True, ASSUMED)
+SHARE = {"index": "share_delivered", "subject": "product", "product": "h2", "share_of": "contract", "limit": 0.99}  # fmt: skip
+HOURS = {"index": "lole", "subject": "all_load"}
+CO2 = {"index": "co2", "subject": "site"}
+HOSPITAL = {"index": "lole", "subject": "critical_load", "limit": 1.0}
+P99 = C.Target("share_delivered", C.PRODUCT, C.AT_LEAST, 0.99, "share", ASSUMED, product="h2", share_of="contract")  # fmt: skip
+EVERY = G.Offer(frozenset(G.SUBJECTS), (H2,), (P99,))
+LOAD_ONLY = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
+
+
+def goal(*targets, **more):
+    return {"targets": list(targets), **more}
+
+
+def read(stored=None, offer=EVERY, template=None, **settings):
+    return G.read({G.FIELD: stored, **settings}, template, offer)
+
+
+def limits(g: C.Goal) -> list:
+    return [(t.index, t.subject, t.limit, t.unit) for t in g.targets]
+
+
+# ── the form ─────────────────────────────────────────────────────────────────
+
+
+def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
+    full = {**SHARE, "make_up_days": 7.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
+    assert G.validate(goal(HOURS, full)) == {"minimise": "capex", "targets": [HOURS, full]}  # fmt: skip
+    assert G.validate({"minimise": "lifetime_cost"}) == {"minimise": "lifetime_cost", "targets": []}  # fmt: skip
+    assert G.validate(goal({**HOURS, "product": None})) == G.validate(goal(HOURS))
+
+
+@pytest.mark.parametrize(
+    ("raw", "why"),
+    [
+        ([], "must be an object"),
+        ({"goal": 1}, "a field nobody knows"),
+        ({"minimise": "co2"}, "what is minimised"),
+        ({"minimise": ["capex"]}, "what is minimised"),
+        ({"targets": "lole"}, "must be a list"),
+        (goal(*[HOSPITAL] * 51), "at most 50"),
+        (goal("lole"), "a target must be an object"),
+        (goal({**HOSPITAL, "price": 1}), "a field nobody knows"),
+        (goal({**HOSPITAL, "index": "saidi"}), "an index the app knows"),
+        (goal({**HOSPITAL, "index": ["lole"]}), "an index the app knows"),
+        (goal({**HOSPITAL, "subject": "pump"}), "a subject the app knows"),
+        (goal({**HOSPITAL, "subject": {}}), "a subject the app knows"),
+        (goal({**SHARE, "product": 3}), "product must be a text"),
+        (goal({**SHARE, "product": "x" * 201}), "product must be a text"),
+        (goal({**HOSPITAL, "subject": "product", "product": "h2"}), "no meaning for product"),
+        (goal({"index": "outage_frequency", "subject": "all_load", "limit": 1}), "no simulation can judge"),
+        (goal({**HOURS, "limit": 3.0}), "target_lole_h"),
+        (goal({**CO2, "limit": 3.0}), "co2_limit_t_per_yr"),
+        (goal({"index": "lole", "subject": "heat"}), "needs a limit"),
+        (goal({**HOSPITAL, "limit": -1}), "at least 0"),
+        (goal({**HOSPITAL, "limit": float("nan")}), "finite number"),
+        (goal({**HOSPITAL, "limit": True}), "finite number"),
+        (goal({**HOSPITAL, "limit": "3"}), "finite number"),
+        (goal({**SHARE, "limit": 99}), "at most 1"),
+        (goal({**SHARE, "share_of": "budget"}), "a share of"),
+        (goal({**SHARE, "make_up_days": -1}), "make-up period"),
+        (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
+        (goal({**HOSPITAL, "duration": "weekly"}), "duration"),
+        (goal({**HOSPITAL, "source": "me"}), "a target's source"),
+        (goal({**HOSPITAL, "source": {"kind": "guess", "text": "x"}}), "a target's source"),
+        (goal({**HOSPITAL, "source": {"kind": "user", "text": " "}}), "a target's source"),
+        (goal({**HOSPITAL, "source": {"kind": "user", "text": "x" * 201}}), "a target's source"),
+        (goal(HOSPITAL, {**HOSPITAL, "limit": 2.0}), "in the goal once"),
+    ],
+)  # fmt: skip
+def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
+    with pytest.raises(G.GoalError, match=why):
+        G.validate(raw)
+    assert not G.valid(raw)
+
+
+# ── how it is read ───────────────────────────────────────────────────────────
+
+
+def test_several_targets_become_one_goal_each_with_its_own_source():
+    own = {**SHARE, "limit": 0.95, "make_up_days": 7.0}
+    got = read(goal(HOURS, HOSPITAL, own, CO2), target_lole_h=2.0, co2_limit_t_per_yr=0)
+    assert limits(got) == [
+        ("lole", "all_load", 2.0, "h/yr"),
+        ("lole", "critical_load", 1.0, "h/yr"),
+        ("share_delivered", "product", 0.95, "share"),
+        ("co2", "site", 0, "t/yr"),
+    ]
+    assert got.minimise == C.CAPEX and got.products == (H2,)
+    product = got.targets[2]
+    assert (product.make_up.days, product.rule, product.share_of) == (7.0, ">=", "contract")  # fmt: skip
+    assert {t.source for t in got.targets} == {G._BY_USER} == {product.make_up.source}
+
+
+def test_the_default_make_up_period_is_marked_assumed():
+    assert read(goal(SHARE)).targets[0].make_up == C.MakeUp()
+    said = {"kind": "library", "text": "a contract"}
+    stated = read(goal({**SHARE, "source": said})).targets[0]
+    assert stated.source == C.Source("library", "a contract")
+
+
+@pytest.mark.parametrize(
+    ("raw", "unit"),
+    [
+        ({"index": "not_delivered", "subject": "product", "product": "h2"}, "t/yr"),
+        ({"index": "not_delivered", "subject": "export"}, "MWh/yr"),
+        ({"index": "eens", "subject": "heat"}, "MWh/yr"),
+    ],
+)
+def test_a_yearly_amount_has_the_unit_of_its_subject(raw, unit):
+    assert read(goal({**raw, "limit": 5.0})).targets[0].unit == unit
+
+
+def test_two_limits_of_different_durations_stand_side_by_side():
+    long = {**HOSPITAL, "duration": "long"}
+    assert [t.duration for t in read(goal(HOSPITAL, long)).targets] == ["any", "long"]
+
+
+def test_a_stored_list_is_the_whole_goal():
+    """A limit set elsewhere that is not in the list is not wanted, and no proposal is added."""
+    assert limits(read(goal(HOSPITAL), target_lole_h=2.0, co2_limit_t_per_yr=5.0)) == [
+        ("lole", "critical_load", 1.0, "h/yr")
+    ]
+    assert read(goal()).targets == ()
+
+
+@pytest.mark.parametrize(
+    ("stored", "why"),
+    [
+        (HOSPITAL, "this site has no critical load"),
+        (SHARE, "this site has no product"),
+        ({"index": "share_delivered", "subject": "export", "share_of": "no_failures", "limit": 0.97}, "this site has no export to the grid"),
+    ],
+)  # fmt: skip
+def test_a_target_without_meaning_for_the_site_is_refused(stored, why):
+    with pytest.raises(G.GoalError, match=why):
+        read(goal(stored), LOAD_ONLY)
+
+
+def test_a_product_the_site_does_not_make_is_refused_by_name():
+    with pytest.raises(G.GoalError, match="no product “nh3”"):
+        read(goal({**SHARE, "product": "nh3"}))
+
+
+def test_a_limit_that_counts_but_has_no_value_is_refused():
+    with pytest.raises(G.GoalError, match="CO2 limit is part of the goal but has no value"):  # fmt: skip
+        read(goal(CO2))
+    with pytest.raises(G.GoalError, match="allowed shortfall is part of the goal"):
+        read(goal(HOURS))
+
+
+# ── without a stored goal ────────────────────────────────────────────────────
+
+
+def test_without_a_stored_goal_the_settings_hold_and_the_proposals_stand_beside_them():
+    got = read(target_lole_h=2.0)
+    assert limits(got) == [("lole", "all_load", 2.0, "h/yr"), ("share_delivered", "product", 0.99, "share")]  # fmt: skip
+    assert [t.source.kind for t in got.targets] == ["user", "assumed"]
+    assert limits(read(co2_limit_t_per_yr=0))[0] == ("co2", "site", 0, "t/yr")
+
+
+def test_a_proposal_never_takes_the_place_of_a_limit_the_project_has():
+    three = C.Target("lole", C.ALL_LOAD, C.AT_MOST, 3.0, "h/yr", ASSUMED)
+    offer = dataclasses.replace(EVERY, proposed=(three,))
+    assert limits(read(offer=offer, target_lole_h=8.0)) == [("lole", "all_load", 8.0, "h/yr")]  # fmt: skip
+    assert limits(read(offer=offer)) == [("lole", "all_load", 3.0, "h/yr")]
+
+
+def test_a_template_value_is_assumed():
+    template = {"pack_overrides": {"target_lole_h": 4.0}}
+    (t,) = read(offer=LOAD_ONLY, template=template).targets
+    assert (t.limit, t.source) == (4.0, ASSUMED)
+
+
+def test_a_limit_on_load_does_not_reach_a_site_without_load():
+    offer = G.Offer(frozenset({C.EXPORT, C.WHOLE_SITE}))
+    assert read(offer=offer, target_lole_h=3.0).targets == ()
+
+
+@pytest.mark.parametrize(
+    ("template", "hours"),
+    [
+        ("eh_datacenter", 3.0),
+        ("eh_datacenter_staged", 3.0),
+        ("eh_microgrid", 3.0),
+        ("eh_microgrid_staged", 3.0),
+        ("eh_concentrator_staged", 3.0),
+        # Their proposed goal is a share of a product or of the export, which the site's facts bring.
+        ("eh_ipp_hybrid", None),
+        ("eh_h2_hub", None),
+        ("eh_h2_hub_staged", None),
+        ("eh_ammonia_staged", None),
+    ],
+)
+def test_the_hours_every_template_starts_with(template, hours):
+    marker = json.loads((TEMPLATES / template / "eh_template.json").read_text("utf-8"))
+    got = read(offer=LOAD_ONLY, template=marker)
+    assert [t.limit for t in got.targets] == ([] if hours is None else [hours])
+    assert all(t.source.kind == C.ASSUMED for t in got.targets)
+
+
+# ── in the solver settings ───────────────────────────────────────────────────
+
+
+def test_a_project_saved_before_the_field_opens_with_its_goal_unchanged():
+    old = {k: v for k, v in dataclasses.asdict(SolverConfig(target_lole_h=2.5)).items() if k != G.FIELD}  # fmt: skip
+    config = _solver_config_from_dict(old)
+    assert config == SolverConfig(target_lole_h=2.5)
+    assert config.design_goal is None and _dropped_goal(old) == []
+    assert limits(read(offer=LOAD_ONLY, **old)) == [("lole", "all_load", 2.5, "h/yr")]
+
+
+def test_a_stored_goal_survives_a_save_and_a_load_and_a_damaged_one_is_named():
+    stored = G.validate(goal(HOURS, SHARE))
+    raw = json.loads(json.dumps(dataclasses.asdict(SolverConfig(design_goal=stored))))
+    assert _solver_config_from_dict(raw).design_goal == stored
+    raw[G.FIELD] = {"targets": [{"index": "lole"}]}
+    assert _solver_config_from_dict(raw).design_goal is None
+    assert _dropped_goal(raw) == [{"field": G.FIELD, "value": raw[G.FIELD]}]
+
+
+def test_the_goal_moves_no_solve_and_puts_a_stored_design_out_of_date():
+    plain, own = SolverConfig(), SolverConfig(design_goal=G.validate(goal(SHARE)))
+    assert reliability_goal.goal_free_config(own) == reliability_goal.goal_free_config(plain)  # fmt: skip
+    assert inputs.settings(own) == {G.FIELD: own.design_goal} != inputs.settings(plain)
+
+
+def test_the_goal_is_set_kept_and_cleared_over_the_settings_route(client, install_network):  # fmt: skip
+    install_network(_network())
+    stored = _put(client, **{G.FIELD: goal(HOURS, SHARE)})[G.FIELD]
+    assert stored == G.validate(goal(HOURS, SHARE))
+    assert _put(client, voll=555.0)[G.FIELD] == stored
+    r = client.put(CONFIG_URL, json={G.FIELD: goal({**HOURS, "limit": 3.0})})
+    assert r.status_code == 422 and "target_lole_h" in r.text
+    assert client.get(CONFIG_URL).json()[G.FIELD] == stored
+    assert _put(client, **{G.FIELD: None})[G.FIELD] is None

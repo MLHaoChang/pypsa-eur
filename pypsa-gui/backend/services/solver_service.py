@@ -564,6 +564,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
