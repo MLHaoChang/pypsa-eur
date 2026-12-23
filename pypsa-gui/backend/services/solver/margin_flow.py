@@ -581,7 +581,7 @@ def ring_branches(
         if not (mw > 0).any():
             continue
         g.add_edge(w.a, w.b, key=w.branch)
-        if w.extendable or (mw < most).any() or most == np.inf:
+        if w.extendable or (mw < most).any():
             weak.add(w.branch)
     out: set[tuple[str, str]] = set()
     for nodes in nx.biconnected_components(nx.Graph(g)):

@@ -17,6 +17,7 @@ from scipy.optimize import linprog
 from services.adequacy.report import reserve_margin_payload
 from services.solver import solve_rules
 from services.solver.adequacy import reserve_margin_facts
+from services.solver.margin_flow import dead_in_a_ring
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _cfg, _outage
@@ -100,6 +101,16 @@ def test_hours_that_differ_only_inside_a_ring_are_told_apart():
     n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
     n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 0.0, 1.0, 0.0]}, index=n.snapshots)
     assert _firm(n) == pytest.approx(15.0)
+
+
+def test_a_line_of_a_ring_between_buses_that_a_strong_link_joins_is_told_apart():
+    """The Link carries any amount to “c”, so a–c only limits how far a–b and c–b can differ: 10 MW on a–b, and on
+    c–b 10 MW and what a–c can carry the other way."""
+    n = _ring()
+    n.lines.at["cb", "s_nom"] = 1e4
+    n.add("Link", "tie", bus0="a", bus1="c", p_nom=1e4, p_min_pu=-1.0, carrier="AC")
+    n.lines_t.s_max_pu = pd.DataFrame({"ac": [1.0, 1.0, 0.05, 1.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(25.0)
 
 
 def test_a_load_that_moves_inside_a_ring_is_told_apart():
@@ -247,6 +258,25 @@ def test_the_solve_builds_what_the_ring_leaves_open():
     _outage(n, "generators", "new", 0.0)
     _solved(n)
     assert n.generators.p_nom_opt["new"] == pytest.approx(51.0, abs=1e-3)  # 66 less 15
+
+
+def test_a_load_cant_take_more_than_its_part_to_relieve_a_line():
+    """c–b carries a third of what “b” takes less what “c” takes: 10 MW allow a difference of 30 MW. More taken at
+    “c” would relieve it, but a load takes what it needs: 66 and 6.6 MW with the margin, so “b” lacks 29.4 MW."""
+    n = _ring(direct=1e3, load=60.0)
+    n.lines["s_nom"] = [1e3, 1e3, 10.0]
+    n.add("Load", "at_c", bus="c", p_set=6.0)
+    n.add(
+        "Generator",
+        "new",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1e3,
+    )
+    _outage(n, "generators", "new", 0.0)
+    assert _solved(n) == "optimal"
+    assert n.generators.p_nom_opt["new"] == pytest.approx(29.4, abs=1e-3)
 
 
 def test_the_check_says_what_the_ring_lets_through():
@@ -430,3 +460,25 @@ def test_a_ring_doubles_the_expected_time():
 
     assert longer_solve_text([340_000], 1000) is None
     assert "roughly 2 min" in longer_solve_text([340_000], 1000, rings=True)
+
+
+def test_a_line_counts_as_shut_only_in_the_periods_in_which_it_is_there():
+    n = _ring()
+    n.set_investment_periods([2030, 2040])
+    n.lines["lifetime"] = 100.0
+    n.lines["build_year"] = [2040, 2020, 2020]
+    n.lines.at["ab", "s_max_pu"] = 0.0
+    hours = np.arange(len(n.snapshots))
+    assert dead_in_a_ring(n, 2030, hours) == []
+    assert dead_in_a_ring(n, 2040, hours) == ["ab"]
+
+
+def test_a_new_size_is_named_only_where_the_margin_is_missed():
+    n = _to_size(_ring(load=10.0), "lines", "ab", s_nom_max=60.0)
+    stash = reserve_margin_facts(n, _cfg())["stash"]
+    n.lines["s_nom_opt"] = [20.0, 100.0, 100.0]
+    (row,) = reserve_margin_payload(n, stash)["by_period"]
+    assert row["firm_mw"] == pytest.approx(
+        25.0
+    )  # half the impedance now, so four fifths go over it
+    assert row["met"] and row["deciding"]["resized"] == []
