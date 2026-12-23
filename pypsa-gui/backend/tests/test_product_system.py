@@ -499,8 +499,8 @@ def _three_products():
     n.add("Load", "works", bus="hub", p_set=5.0)
     n.add("Bus", ["a", "b"], carrier="H2")
     n.add("Load", ["a", "b"], bus=["a", "b"], p_set=[1.0, 10.0])
-    # 300 an hour for a, 200 for b, and nobody has said what h2 is worth.
-    n.buses["lost_production_value"] = [np.nan, np.nan, 300.0, 20.0]
+    # 30 an hour for a, 200 for b, and nobody has said what h2 is worth.
+    n.buses["lost_production_value"] = [np.nan, np.nan, 30.0, 20.0]
     return n
 
 
@@ -510,11 +510,11 @@ def test_the_order_of_serving_and_what_it_rests_on():
         return [[system.buses[b] for b in group] for group in system.ranks], system
 
     ranks, system = order()
-    assert ranks == [["hub"], ["a"], ["b"], ["h2"]]
-    assert any("“hub”, then “a”, then “b”, then “h2”" in x for x in system.notes)
+    assert ranks == [["hub"], ["b"], ["a"], ["h2"]]
+    assert any("“hub”, then “b”, then “a”, then “h2”" in x for x in system.notes)
     assert any("value of “h2” is unavailable" in x for x in system.notes)
     ranks, system = order(priority=["h2", "hub"])
-    assert ranks == [["h2"], ["hub"], ["a"], ["b"]]
+    assert ranks == [["h2"], ["hub"], ["b"], ["a"]]
     assert not any("unavailable" in x for x in system.notes)
     ranks, system = order(priority=["b", "h2", "a", "hub"])
     assert ranks == [["b"], ["h2"], ["a"], ["hub"]]
@@ -526,4 +526,95 @@ def test_a_value_on_the_shortfall_generator_counts_in_the_order():
     n.add("Generator", "lost", bus="h2", p_nom=50.0, marginal_cost=900.0)
     n.generators["process_role"] = ["", "shortfall"]
     system = read_system(n)
-    assert [system.buses[g[0]] for g in system.ranks] == ["hub", "h2", "a", "b"]
+    assert [system.buses[g[0]] for g in system.ranks] == ["hub", "h2", "b", "a"]
+
+
+def test_a_short_window_that_is_not_repeated_is_fine():
+    weights = np.ones(YEAR)
+    weights[-12:] = 1.001
+    assert read_system(_weights(YEAR, weights)).year.size == YEAR
+
+
+def test_a_generator_never_takes_power():
+    n = _hub()
+    n.generators["p_max_pu"] = -0.1
+    assert read_system(n).flows[0].high.max() == 0.0
+
+
+def test_one_product_alone_needs_no_word_about_the_order():
+    notes = read_system(_hub()).notes
+    assert not any("Served first" in x or "unavailable" in x for x in notes)
+
+
+def test_a_battery_of_a_later_period_is_not_there_yet():
+    n = _hub()
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2027, 2035], pd.date_range("2030-01-01", periods=24, freq="h")]
+        )
+    )
+    n.investment_periods = [2027, 2035]
+    n.snapshot_weightings["generators"] = 365.0
+    n.add("Load", "works", bus="hub", p_set=5.0)
+    n.add("StorageUnit", "bess", bus="hub", p_nom=5.0, max_hours=2.0, build_year=2035)
+    found = [read_system(n, period=p).stores for p in (2027, 2035)]
+    assert [sum(s.battery for s in stores) for stores in found] == [0, 1]
+
+
+def test_the_price_of_bought_in_product_is_not_its_lost_production_value():
+    n = _three_products()
+    n.add("Generator", "__buy_h2", bus="h2", p_nom=50.0, marginal_cost=900.0)
+    system = read_system(n)
+    assert [system.buses[g[0]] for g in system.ranks] == ["hub", "b", "a", "h2"]
+
+
+def test_what_every_hour_allows():
+    """The limits in MW and MWh, and every port of a link with its factor."""
+    n = _hub()
+    n.add("Bus", "heat", carrier="heat")
+    n.generators["p_max_pu"], n.stores["e_min_pu"], n.stores["e_max_pu"] = 0.9, 0.1, 0.8
+    n.stores["standing_loss"] = 0.01
+    n.links["p_max_pu"], n.links["p_min_pu"] = 0.95, -0.25
+    n.links["bus2"], n.links["efficiency2"] = "heat", 0.2
+    n.links["bus3"], n.links["efficiency3"] = "", 0.3
+    n.links["business"] = "a column of the project's own"
+    system = read_system(n)
+    supply, electrolyser = system.flows
+    (tank,) = system.stores
+    assert (supply.low.max(), supply.high.max()) == pytest.approx((0.0, 90.0))
+    assert electrolyser.low.max() == pytest.approx(-15.0)
+    assert electrolyser.high.max() == pytest.approx(57.0)
+    ports = {system.buses[b]: x[0] for b, x in electrolyser.ports}
+    assert ports == pytest.approx({"hub": -1.0, "h2": 0.68, "heat": 0.2})
+    assert (tank.floor.max(), tank.size.max()) == pytest.approx((20.0, 160.0))
+    assert (tank.power_in, tank.power_out) == (np.inf, np.inf)
+    assert tank.keeps == pytest.approx(0.99)
+
+
+def test_delivery_terms_go_with_their_product():
+    terms = ProductTerms("h2", make_up_hours=0, delivery_limit=CONTRACT)
+    system = read_system(_hub(), terms=[terms])
+    assert system.products["h2"] == (system.buses.index("h2"), terms)
+
+
+def test_a_battery_with_the_name_of_a_product_store_hides_nothing():
+    n = _hub()
+    n.add("Load", "works", bus="hub", p_set=5.0)
+    n.add("StorageUnit", "tank", bus="hub", p_nom=5.0, max_hours=2.0)
+    assert [s.machine for s in read_system(n).stores] == [None, "store:tank"]
+
+
+@pytest.mark.parametrize("hours, fits", [(8735, 0), (8736, 1), (8808, 1), (8809, 0)])
+def test_fifty_two_weeks_and_a_leap_year_are_a_year(hours, fits):
+    n = _weights(hours, 1.0)
+    if fits:
+        assert read_system(n).year.size == hours
+        assert not any("modelled hours" in x for x in read_system(n).notes)
+    else:
+        with pytest.raises(SystemRefusal, match=f"stand for {hours:,} h"):
+            read_system(n)
+
+
+def test_a_year_that_is_not_made_of_whole_days_is_not_a_repeat():
+    notes = read_system(_weights(8750, 1.0)).notes
+    assert not any("modelled hours" in x for x in notes)
