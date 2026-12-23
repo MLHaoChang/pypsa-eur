@@ -358,7 +358,7 @@ def _loop_converged(env, rule):
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
-    if loop_outdated(loop, env.ctx.network):
+    if loop_outdated(loop, getattr(env.ctx, "network", None)):
         return NoEvidence(LOOP_CORRECTED, LOOP_CORRECTED_WORDS)
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
