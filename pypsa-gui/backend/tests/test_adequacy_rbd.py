@@ -200,7 +200,7 @@ def test_two_of_three_mc_agrees_with_closed_form():
 
 def test_standby_mc_agrees_with_closed_form():
     b = Standby("sb", _c("a", 0.05, 10.0), _c("b", 0.08, 5.0), 0.1)
-    cc = rbd.cross_check(b, hours=4000, draws=200, seed=3)
+    cc = rbd.cross_check(b, hours=4000, draws=2000, seed=3)
     assert cc.agrees
     wrong = dataclasses.replace(cc, closed_form=1 - 1.1 * (1 - cc.closed_form))
     assert not wrong.agrees

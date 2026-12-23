@@ -178,3 +178,36 @@ def test_the_mean_is_the_exact_one(fleet, load):
             exact += p * H
     means = [M.simulate(_inputs(fleet, load), draws=DRAWS, seed=s)[0].mean() for s in range(40)]
     assert abs(np.mean(means) - exact) < 3 * np.std(means, ddof=1) / np.sqrt(40)
+
+
+def test_a_standby_set_keeps_its_outages_when_another_joins_before_it():
+    from services.adequacy import rbd
+
+    def pair(name):
+        return rbd.Standby(
+            name,
+            rbd.Component(f"{name}_a", q=0.1, mttr_hours=20.0),
+            rbd.Component(f"{name}_b", q=0.1, mttr_hours=20.0),
+        )
+
+    _up, alone = rbd.component_paths(pair("s2"), hours=500, draws=50, seed=3)
+    _up, both = rbd.component_paths(
+        rbd.Series("site", (pair("s1"), pair("s2"))), hours=500, draws=50, seed=3
+    )
+    assert not alone["s2"].all()
+    assert (alone["s2"] == both["s2"]).all()
+    assert (both["s1"] != both["s2"]).any()
+
+
+def test_the_elcc_baseline_tells_a_link_from_a_generator_of_its_name():
+    from services.adequacy import elcc
+
+    how = {"draws": 10, "seed": 0, "cov_target": 0.05, "max_draws": 10, "batch": 10}
+    flat = np.ones(H)
+    keys = {
+        elcc.baseline_key(
+            M.MCInputs(units=(u,), storage=(), residual=flat, weights=flat, periods=()), **how
+        )
+        for u in (A, dataclasses.replace(A, component="Link"))
+    }
+    assert len(keys) == 2

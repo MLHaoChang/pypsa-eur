@@ -27,8 +27,7 @@ baseline".
 two different places.**
 
 1. *At the sampler.* ``mc.sample_capacity`` keys every unit's RNG substream to
-   its POSITION IN THE FULL FLEET and generates-and-discards an excluded
-   unit's path, so removing an asset does not move any other asset's draws by
+   its class and NAME and generates-and-discards an excluded unit's path, so removing an asset does not move any other asset's draws by
    a bit. That is what makes ``LOLE_reduced(Δ)`` monotone rather than
    monotone-plus-noise, and it is pinned by T-CRN in ``test_adequacy_mc.py``.
 2. *At the aggregator.* **[v1.1]** ``mc.mc_adequacy``'s adaptive batching is
@@ -282,7 +281,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
                  sim_kwargs=None) -> str:
     """
     sha256 over EVERYTHING the baseline evaluation depends on (Phase 12c,
-    plan v3.1 A7): every unit (name, capacity, q, MTTR, profile bytes), every
+    plan v3.1 A7): every unit (class, name, capacity, q, MTTR, profile
+    bytes), every
     store, the residual and weight bytes, the period blocks, and the sampling
     parameters plus the simulation kwargs. A baseline injected into
     ``elcc_of_removal`` must carry the key its callee recomputes, or the
@@ -294,7 +294,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     for u in inputs.units:
         prof = getattr(u, "profile", None)
         cs = getattr(u, "capacity_series", None)
-        h.update(f"{u.name}\x1f{float(u.capacity_mw)!r}\x1f{float(u.q)!r}\x1f"
+        h.update(f"{getattr(u, 'component', 'Generator')}\0{u.name}\x1f{float(u.capacity_mw)!r}\x1f{float(u.q)!r}\x1f"
                  f"{float(u.mttr_hours)!r}\x1e".encode())
         h.update(b"" if prof is None else np.asarray(prof, dtype=np.float64).tobytes())
         h.update(b"\x1e")

@@ -487,13 +487,12 @@ def _membership_walk(n, elec_buses, *, keep_zero_capacity: bool = False):
 
     ``keep_zero_capacity`` (coupling-loop spec §1.2, plan finding [B1]) is the
     ONE test this walk relaxes: with it, a generator that clears every scope
-    test EXCEPT ``cap > 0`` is still yielded, at 0.0 MW. ``sample_capacity``
-    keys each unit's RNG substream to its POSITION in the fleet tuple, so a
-    unit entering or leaving between two solves shifts every downstream unit's
-    entire outage path — and building previously-unbuilt firm capacity is the
-    canonical LP response to a tighter cap. Holding the zero-capacity row in
-    the fleet keeps membership (the name set AND its order) invariant across
-    those solves at no cost: the unit draws its chain, consumes its substream
+    test EXCEPT ``cap > 0`` is still yielded, at 0.0 MW. A common-cause
+    event names its members by their POSITION in the fleet tuple, and building
+    previously-unbuilt firm capacity is the canonical LP response to a tighter
+    cap. Holding the zero-capacity row in the fleet keeps membership (the name
+    set AND its order) invariant across those solves at no cost (each unit's
+    outages follow its name either way): the unit draws its chain, consumes its substream
     and contributes 0 MW, exactly the exclude-but-consume discipline
     ``elcc`` already uses. Default ``False`` — every existing surface (COPT,
     the MC study, ELCC, the pinned benchmark anchors) is unchanged.
