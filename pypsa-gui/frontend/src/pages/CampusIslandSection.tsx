@@ -447,7 +447,8 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
             </h3>
           )}
           {t.id === 'freq_summary' && <GovernorWarning table={t} />}
-          <ReportTable table={t} />
+          {/* the governor's notes stand in the box above; the report's table keeps them */}
+          <ReportTable table={t.id === 'freq_summary' ? { ...t, rows: t.rows.filter(r => r[0] !== 'governor_notes') } : t} />
         </div>
       ))}
     </div>

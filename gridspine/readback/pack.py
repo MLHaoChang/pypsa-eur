@@ -733,7 +733,7 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
     }
     for c in cases:
         if "incomplete" in manifest:
-            _no_power_pass(c, str(manifest["incomplete"]["why"]))
+            _no_power_pass(c, _lacks(manifest["incomplete"]))
         c.update(stamp)
         c["status"] = case_status(c["rows"])
         for row in c["rows"]:
@@ -781,13 +781,32 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
     return {"header": header, "cases": cases}
 
 
+def _lacks(incomplete: dict) -> str:
+    """Why an ``incomplete`` pack passes no check on active power, short: which gensets lack what."""
+    said = []
+    for key, what in (("no_governor", "governor"), ("no_dynamics", "dynamic model")):
+        if units := [str(u) for u in incomplete.get(key) or ()]:
+            names = [f"“{u}”" for u in units[:5]]
+            names += [f"{len(units) - 5} more"] if len(units) > 5 else []
+            before = ", ".join(names[:-1])
+            said.append(
+                f"no {what} for {before + ' and ' if before else ''}{names[-1]}"
+            )
+    return f"Not judged: {', '.join(said) or 'the case is incomplete'}."
+
+
 def _no_power_pass(case: dict, why: str) -> None:
-    """A pass that rests on the active power becomes unknown, with the pack's reason ``why``; a fail stays."""
+    """
+    A pass that rests on the active power becomes unknown, for the reason ``why``; a fail stays, and a case
+    that fails keeps its own detail.
+    """
+    fails = any(row["status"] == FAIL for row in case["rows"])
     for row in case["rows"]:
         if row["check"] in POWER_ROWS.get(case["kind"], ()) and row["status"] == PASS:
             row["status"] = UNKNOWN
             row["detail"] = f"{row['detail']}; {why}" if row["detail"] else why
-            case["detail"] = why
+            if not fails:
+                case["detail"] = why
 
 
 def _add_poll_log(result: dict, results: Path, case_id: str) -> None:

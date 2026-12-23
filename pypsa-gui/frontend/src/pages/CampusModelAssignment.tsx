@@ -108,19 +108,37 @@ export function noteWords(note: string): string | null {
   return 'The study gave a note this view cannot word yet.'
 }
 
-/** What an incomplete PSS/E case or its results must say before anyone reads a result; null for a complete one. */
-export function incompleteWords(pack: PackIncomplete | null | undefined): string | null {
-  const governor = pack?.no_governor ?? []
-  const dynamics = pack?.no_dynamics ?? []
+/** Up to five names in quotes, then "and N more". */
+function quoted(names: string[]): string {
+  const shown = names.slice(0, NAMES_SHOWN).map(n => `“${n}”`)
+  return list(names.length > NAMES_SHOWN ? [...shown, `${names.length - NAMES_SHOWN} more`] : shown)
+}
+
+/** What an incomplete PSS/E case must say before anyone downloads it; null for a complete one. `many`: said once of
+ *  several cases that all lack the same. */
+export function incompleteWords(pack: PackIncomplete | null | undefined, many = false): string | null {
   if (!pack) return null
+  const governor = pack.no_governor ?? []
+  const dynamics = pack.no_dynamics ?? []
+  const [have, runs] = many ? ['They have', 'their'] : ['It has', 'its']
   return [
-    'This case is incomplete.',
-    governor.length > 0 && `It has no governor for ${list(governor)}, so that power stays constant.`,
-    dynamics.length > 0 && `It has no dynamic model for ${list(dynamics)}, because the campus file gives no island data.`,
-    'Its island cases give no frequency result, even if a run looks plausible.',
-    governor.length > 0 && 'Ask the supplier for the governor’s data.',
+    many ? 'These cases are incomplete.' : 'This case is incomplete.',
+    governor.length > 0 && `${have} no governor for ${quoted(governor)}, so ${governor.length === 1 ? 'that engine’s power stays' : 'the power of those engines stays'} constant.`,
+    dynamics.length > 0 && `${have} no dynamic model for ${quoted(dynamics)}, because the campus file gives no island data for ${dynamics.length === 1 ? 'it' : 'them'}.`,
+    `Don’t use a frequency from ${runs} island runs, even if it looks plausible.`,
+    governor.length > 0 && `Ask the supplier for the governor’s data and add it to ${many ? 'each' : 'the'} case’s .dyr file.`,
     dynamics.length > 0 && 'Add the island data in the campus file, then run the study again.',
   ].filter(Boolean).join(' ')
+}
+
+/** What the gap means for the EMT results judged against such a case; null for a complete one. */
+export function incompleteResultWords(pack: PackIncomplete | null | undefined): string | null {
+  if (!pack) return null
+  const lacks = [
+    (pack.no_governor ?? []).length > 0 && `no governor for ${quoted(pack.no_governor!)}`,
+    (pack.no_dynamics ?? []).length > 0 && `no dynamic model for ${quoted(pack.no_dynamics!)}`,
+  ].filter(Boolean).join(' and ')
+  return `This case was written ${lacks ? `with ${lacks}` : 'incomplete'}. Checks of active power and frequency that would pass are therefore not judged; a fail stays a fail.`
 }
 
 /** The statuses present, in `STATUS` order then unknown, with their units' names. */

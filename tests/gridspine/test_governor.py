@@ -288,14 +288,14 @@ def test_a_genset_without_island_data_makes_the_pack_incomplete_too(tmp_path):
 def test_the_frequency_check_says_what_its_one_response_time_hides():
     assert G.frequency_notes(build_campus(with_inertia(1.5)), 47.5) == []
     (note,) = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)
-    assert note.startswith("GEN1: ") and "ask the supplier" in note
+    assert note.startswith("“GEN1”: ") and "can fall lower than shown" in note
     camp = build_campus(with_inertia(3.0))
     (s,) = G.screen(camp)
     assert s.fits and s.nadir_hz < s.check_nadir_hz < 0.0
     between = 50.0 + (s.nadir_hz + s.check_nadir_hz) / 2
     (note,) = G.frequency_notes(camp, between)
     assert (
-        f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E, below the limit"
+        f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E. That is below the limit"
         in note
     )
     # A limit the project states two values for: nothing is held to it.

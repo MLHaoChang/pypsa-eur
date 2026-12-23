@@ -66,7 +66,7 @@ describe('EMT results of one PSS/E bundle', () => {
     api.judgment.mockResolvedValue(judged({ header: { incomplete: { no_governor: ['GEN1'], why: 'x' } } }))
     renderIt()
     const warning = await screen.findByTestId('emt-incomplete-b1')
-    expect(warning.textContent).toMatch(/^This case is incomplete\. It has no governor for GEN1.+ give no frequency result/)
+    expect(warning.textContent).toBe('This case was written with no governor for “GEN1”. Checks of active power and frequency that would pass are therefore not judged; a fail stays a fail.')
     expect(warning.compareDocumentPosition(screen.getByTestId('emt-counts-b1'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     cleanup()
     api.judgment.mockResolvedValue(judged())

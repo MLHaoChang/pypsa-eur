@@ -459,7 +459,7 @@ def test_results_of_an_incomplete_pack_do_not_pass_on_active_power(judged, tmp_p
         {c["case_id"]: c for c in x["cases"]}[PASS_ID] for x in (complete, j)
     )
     assert (before["status"], after["status"]) == ("pass", "unknown")
-    assert after["detail"] == "This pack is incomplete."
+    assert after["detail"] == "Not judged: no governor for “GEN1”."
     changed = {k for k, r in _rows(after).items() if r != _rows(before)[k]}
     assert changed == {
         k
@@ -469,7 +469,7 @@ def test_results_of_an_incomplete_pack_do_not_pass_on_active_power(judged, tmp_p
     assert "active_power_recovery" in changed
     for k in changed:
         assert _rows(after)[k]["status"] == "unknown"
-        assert _rows(after)[k]["detail"].endswith("This pack is incomplete.")
+        assert _rows(after)[k]["detail"].endswith("Not judged: no governor for “GEN1”.")
     assert {c["case_id"]: c["status"] for c in j["cases"]}[TRIP_ID] == "fail"
 
 
@@ -500,12 +500,26 @@ def test_each_check_on_active_power_is_no_pass_without_a_governor(kind, check):
         ],
     }
     RB._no_power_pass(case, "why")
+    assert case["detail"] == ""  # it fails, so "not judged" is not what to say of it
     assert case["rows"] == [
         row(check, "unknown", "base; why"),
         row(check, "fail"),
         row("stays_connected", "pass"),
     ]
+    case["rows"] = [row(check, "pass")]
+    RB._no_power_pass(case, "why")
     assert case["detail"] == "why"
+
+
+def test_the_reason_names_up_to_five_gensets_and_what_they_lack():
+    say = RB._lacks
+    assert say({"no_governor": ["A"], "no_dynamics": ["B", "C"]}) == (
+        "Not judged: no governor for “A”, no dynamic model for “B” and “C”."
+    )
+    assert say({"no_governor": list("ABCDEFG")}) == (
+        "Not judged: no governor for “A”, “B”, “C”, “D”, “E” and 2 more."
+    )
+    assert say({"why": "x"}) == "Not judged: the case is incomplete."
 
 
 def test_a_voltage_step_does_not_rest_on_the_governor():
