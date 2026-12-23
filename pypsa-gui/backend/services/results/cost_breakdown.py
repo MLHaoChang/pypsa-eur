@@ -466,8 +466,10 @@ def compute_cost_breakdown(n, cfg):
     # The CO2 price is taken off the marginal costs after the solve, so `n.statistics()` misses it too
     # (owner decision CO2-TOTAL-1): its own component, by the carrier that emits.
     from services.co2_override import co2_cost_items
-    co2_cost_total = 0.0
-    for _carrier, _period, _v in co2_cost_items(n, cfg):
+    _co2_items = co2_cost_items(n, cfg)
+    # None: the kept price can't be read, so the cost is unknown and missing from the total.
+    co2_cost_total = None if _co2_items is None else 0.0
+    for _carrier, _period, _v in _co2_items or ():
         _v *= _years_for_period(_period) if _period is not None else 1.0
         co2_cost_total += _v
         _accumulate(CO2_COMPONENT, _carrier.lower(), _period, 0.0, _v)
@@ -706,7 +708,8 @@ def compute_cost_breakdown(n, cfg):
             "opex": entry["opex"],
             "fom": entry["fom"],
             "total": entry["capex"] + entry["opex"],
-            "co2_cost": entry["by_component"].get(CO2_COMPONENT, {}).get("opex", 0.0),
+            "co2_cost": None if co2_cost_total is None
+            else entry["by_component"].get(CO2_COMPONENT, {}).get("opex", 0.0),
             "by_component": [
                 {"component": c, "capex": v["capex"], "opex": v["opex"], "fom": v["fom"]}
                 for c, v in sorted(entry["by_component"].items())

@@ -31,7 +31,7 @@ import ContingencyResult from './ContingencyResult'
 import FirmPowerResult from './FirmPowerResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
-import { COST_WORDS, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
+import { CO2_COST_UNREAD, COST_WORDS, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
 import {
   currencyInScaleOf, gridSupplyWords, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName,
   totalCostBasis,
@@ -384,7 +384,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
                 </span>
               )}
               <Line label="Operating cost" value={fmtCurrency(c.operating)} />
-              {c.co2 > 0 && <Line label="of which CO₂ price" value={fmtCurrency(c.co2)} />}
+              {c.co2 === null ? <Absent>{CO2_COST_UNREAD}</Absent>
+                : c.co2 !== 0 && <Line label="of which CO₂ price" value={fmtCurrency(c.co2)} />}
               {c.period == null ? unservedPenalty && (
                 <Line label={`${UNSERVED_PENALTY}, not in the total`}
                   value={ll!.total_cost_eur == null ? <NotRecordedDash /> : fmtCurrency(ll!.total_cost_eur)} />

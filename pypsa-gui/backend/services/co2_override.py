@@ -143,28 +143,43 @@ _PRICE_FIELDS = ("co2_price", "co2_price_per_period")
 
 
 def record_price(n, cfg) -> None:
-    """Keep the solve's CO2 price with the network, no price included: the settings can be
-    edited while its dispatch is still shown."""
+    """Keep the solve's CO2 price with its dispatch, no price included: the settings can be
+    edited while the dispatch is still shown. Only after a solve that has one."""
     n.meta[SOLVED_PRICE] = {k: getattr(cfg, k, None) for k in _PRICE_FIELDS}
 
 
 def _solved_price(n, cfg):
     """The price the dispatch of ``n`` was solved with: its record, or ``cfg`` for a network
-    solved before the record existed."""
-    kept = n.meta.get(SOLVED_PRICE)
-    return cfg if kept is None else SimpleNamespace(**kept)
+    solved before the record existed. None when the record can't be read (it travels with
+    an imported project)."""
+    if SOLVED_PRICE not in n.meta:
+        return cfg
+    kept = n.meta[SOLVED_PRICE]
+    try:
+        price = float(kept["co2_price"] or 0.0)
+        by_period = {
+            int(k): float(v) for k, v in (kept["co2_price_per_period"] or {}).items()
+        }
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (price, *by_period.values())):
+        return None
+    return SimpleNamespace(co2_price=price, co2_price_per_period=by_period)
 
 
-def co2_cost_items(n, cfg) -> list[tuple[str, object, float]]:
+def co2_cost_items(n, cfg) -> list[tuple[str, object, float]] | None:
     """What the CO2 price of the solve (`record_price`) costs over the solved dispatch, as ``(carrier, period,
     EUR)`` on the basis of ``n.statistics()``: weighted by the snapshots, not by the
     period's years, period None on a flat network. The solve puts the price on the
     marginal and stand-by costs and takes it off again (`solver.assumptions`), so the
     statistics of a solved network do not hold it. `tests/test_co2_in_the_total.py`
-    ties this sum to the solve's own objective for every way of pricing."""
+    ties this sum to the solve's own objective for every way of pricing. None when the
+    kept price can't be read: the cost is then unknown, not zero."""
     from services import fuel_curve
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
+    if cfg is None:
+        return None
     if not co2_price_applies(n, cfg)[0] or p.empty:
         return []
     fuel_t = (

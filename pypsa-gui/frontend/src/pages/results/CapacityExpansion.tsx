@@ -24,7 +24,7 @@ import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
-import { CO2_PRICE_COST, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
+import { CO2_COST_UNREAD, CO2_PRICE_COST, UNSERVED_PENALTY, totalCostWords } from './headlineWords'
 import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
 import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
@@ -955,6 +955,7 @@ export default function CapacityExpansion() {
   }
   const storageChargeCostEur = sumOverCarriers('storage_charge_cost_meur', filter.selectedPeriod)
   // In the total's own scope: the horizon unless the KPIs show one period.
+  const co2Unread = cost.co2_cost === null
   const co2CostEur = (periodEntry ?? cost).co2_cost ?? 0
   const horizonPenaltyEur = sumOverCarriers('lost_load_cost_meur', null) ?? 0
   const penaltyUnknown = econByCarrier?.lost_load_cost_unknown === true
@@ -1051,7 +1052,8 @@ export default function CapacityExpansion() {
               : periodEntry
                 ? `Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, for period ${filter.selectedPeriod}. Leaves out the penalty for unserved energy, which nobody pays.`
                 : 'Annualised fixed cost (CAPEX + fixed O&M, installed) + LP OPEX with the cost of a CO₂ price, summed across periods. Leaves out the penalty for unserved energy, which nobody pays.'} />
-          {co2CostEur > 0 && (
+          {co2Unread && <KPI label={CO2_PRICE_COST} value="" state="unavailable" reason={CO2_COST_UNREAD} />}
+          {co2CostEur !== 0 && (
             <KPI label={CO2_PRICE_COST} value={fmtCurrency(co2CostEur)} sub="in OPEX and in the total"
               hint="Σ dispatch × t CO₂ per MWh × CO₂ price over the emitting generators, weighted by snapshot and period years." />
           )}

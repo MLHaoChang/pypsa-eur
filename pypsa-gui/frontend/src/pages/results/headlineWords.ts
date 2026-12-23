@@ -19,6 +19,8 @@ export const COST_WORDS = {
 } as const
 /** The two lines beside the total (CO2-TOTAL-1): one inside it, one outside. */
 export const CO2_PRICE_COST = 'Cost of the CO₂ price'
+/** The solve's own CO₂ price can't be read (`co2_cost` null): the total is without its cost. */
+export const CO2_COST_UNREAD = 'The CO₂ price of this solve can’t be read, so its cost is missing from the total. Run the model again.'
 export const UNSERVED_PENALTY = 'Penalty for unserved energy'
 export const UNSERVED_ENERGY = 'Unserved energy'
 /** The CO₂ limit goal's card (DC review 02): the tile and Guided's figure. */
