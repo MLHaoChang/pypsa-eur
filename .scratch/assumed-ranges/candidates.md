@@ -3,7 +3,7 @@
 
 # Candidates for the good and the bad end (ASSUMED-RANGE-1)
 
-Status: for GK A2 to choose the ends. No template has been run with any of these.
+Status: GK A2 chose the ends; they are in `services/adequacy/assumed_ranges.py`, which outranks this table. No template uses them yet.
 
 Every source, page, machine, count and weakness: `sources/mining.md` and `sources/stores.md`; wind, solar and the whole ammonia plant: `../template-outage-data/published-values.md` on `claude/grid-connection-outage-data`. "Checked" = the page was read a second time by the builder. "h/yr" = failures x hours.
 
