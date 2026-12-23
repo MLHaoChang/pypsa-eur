@@ -842,8 +842,9 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "67d87e20b4329692",
-        "76c223962a162727",
+        # both moved by #3198 (E6-03): the storage units' three harmonic columns
+        "ac118f672441ddcc",
+        "5f066d0f2685683d",
         "bf0df15d948a20b4",
     ]
 
