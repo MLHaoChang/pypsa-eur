@@ -64,7 +64,10 @@ def test_rbd_without_groups_is_masters_output():
 
 def test_mc_without_groups_is_masters_output():
     units = _units()
-    assert _sha(mc.sample_capacity(units, 300, 8, 11)) == "45df83929214f086"
+    # E4-02: float64 sums; whole-MW sizes, so master's values and its digest.
+    cap = mc.sample_capacity(units, 300, 8, 11)
+    assert cap.dtype == np.float64 and np.array_equal(cap, cap.astype(np.float32))
+    assert _sha(cap.astype(np.float32)) == "45df83929214f086"
     assert _sha(mc.sample_unit_states(units, 300, 8, 11)) == "26179e8c988d024b"
     lole, eue = mc.simulate(_fleet(H=2000), draws=20, seed=5)
     assert (float(lole.sum()), float(eue.sum())) == (43.0, 430.0)
