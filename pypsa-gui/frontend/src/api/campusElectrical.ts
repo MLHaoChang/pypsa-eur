@@ -1425,6 +1425,8 @@ export interface DcLoadPatch {
   pue_at_design?: number
   /** Null follows the IT load with its losses (E6-04). */
   critical_share?: number | null
+  /** Alone: the app's own correction of a too small critical share when a project is opened, once per project (E6-04). */
+  correct_on_opening?: true
   /** DC COH 05a: the workload kind, its mix (the chosen kind's shares) and the three ambient fields. */
   utilisation?: string
   workload_mix?: Record<string, number> | null

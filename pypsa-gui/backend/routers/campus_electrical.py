@@ -448,7 +448,10 @@ def save_dc_load(
     ``dc_series_edited``). The gas and fuel-cell candidates (DC COH 12b:
     ``ccgt_candidate``, ``scgt_candidate``, ``fuel_cell_candidate``) move each
     changed unit's generators, ledger rows and finance settings together, in
-    one undo step. 422 ``dc_load_invalid`` names the field; 409
+    one undo step. ``correct_on_opening`` true, alone, is what the app sends when
+    a project is opened: it clears a critical share the app set and that is below
+    the IT load, once per project (E6-04), and changes nothing otherwise.
+    422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
@@ -457,6 +460,7 @@ def save_dc_load(
         SERIES_KEYS,
         WORKLOAD_KEYS,
         DcLoadUpdateError,
+        due_on_opening,
         update_dc_load,
     )
     from services.dispatch_status import clear_dispatch
@@ -467,6 +471,18 @@ def save_dc_load(
     _check_lock(proj, db, user)
     patch = dict(body)
     overwrite = bool(patch.pop("overwrite_series", False))
+    on_opening = patch.pop("correct_on_opening", False) is True
+    if on_opening:
+        if patch or overwrite:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error_kind": "dc_load_invalid",
+                    "message": "correct_on_opening takes no other change",
+                    "field": "correct_on_opening",
+                },
+            )
+        patch = {"critical_share": None}
     # Before any write: a live study reads the network this edits.
     row = _row(proj, db)
     own = PyPSAService.get_context(project_registry.registry_key(row))
@@ -481,6 +497,11 @@ def save_dc_load(
     pushed = False
     try:
         with PyPSAService.get_lock():
+            # Asked under the lock: two people opening it give one correction.
+            if on_opening and not (
+                resident and due_on_opening(project_dir, _eh_templates())
+            ):
+                return {"series_changed": False, "spec_changed": False}
             if resident and any(k in patch for k in (*SERIES_KEYS, *CANDIDATE_KEYS)):
                 # The series are rewritten: one undo step. A marker-only edit
                 # (backup mode, architecture) is not on the stack, as dc-backup.
@@ -494,6 +515,7 @@ def save_dc_load(
                     ctx.network if resident else None,
                     overwrite_series=overwrite,
                     solver_state=ctx.solver_state if resident else None,
+                    on_opening=on_opening,
                 )
             except Exception:
                 # Any failure after the push (a refusal, a busy marker, a

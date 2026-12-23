@@ -38,6 +38,9 @@ import numpy as np
 
 from services import dc_candidates, dc_cooling_plant
 
+# Beside the marker's ``dc_load``, whose block an undo puts back: this stays.
+CORRECTED_KEY = "critical_bus_corrected_on_opening"
+
 #: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
 AMBIENT_KEYS = (
     "ambient_annual_mean_c",
@@ -116,6 +119,7 @@ def update_dc_load(
     *,
     overwrite_series: bool = False,
     solver_state: dict | None = None,
+    on_opening: bool = False,
 ) -> dict:
     """Apply ``patch`` to the stored spec and, when PUE or critical share
     moved, to ``network``'s it_load and cooling series. Returns
@@ -130,7 +134,10 @@ def update_dc_load(
     refused (``dc_series_edited``) unless ``overwrite_series``.
 
     ``solver_state`` is the live session's solver state (``solver_config``
-    in it), which a candidate change edits under the solver-state lock."""
+    in it), which a candidate change edits under the solver-state lock.
+
+    ``on_opening`` is the app's own correction (``due_on_opening``): the share
+    stays an assumed value and the project is marked, so it is made once."""
     from services.adequacy.dc_backup import (
         DcBackupError,
         _meta,
@@ -347,7 +354,11 @@ def update_dc_load(
             # even at the same value. A project without a readable list (made
             # before it) keeps none: its marks are worked out at read time.
             if stored is not None:
-                meta["dc_load"]["assumed"] = drop_changed(stored, patch)
+                meta["dc_load"]["assumed"] = (
+                    stored if on_opening else drop_changed(stored, patch)
+                )
+            if on_opening:
+                meta[CORRECTED_KEY] = True
             _write_meta(project_dir, meta)
     except Exception:
         if saved is not None:
@@ -374,6 +385,25 @@ def update_dc_load(
             else {}
         ),
     }
+
+
+def due_on_opening(project_dir, tpl) -> bool:
+    """Whether the app may correct this project's critical share when it is
+    opened (E6-04): too small, never typed, with room for the IT load, and not
+    corrected before. An undo leaves the mark, so it holds for everyone."""
+    from services.adequacy.dc_backup import DcBackupError, _meta, project_spec
+    from services.dc_load_inputs import critical_shortfall
+
+    try:
+        _tid, spec, _planning = project_spec(project_dir, tpl)
+    except (DcBackupError, ValueError):
+        return False
+    return (
+        critical_shortfall(spec) is not None
+        and spec.it_share_at_design() + spec.curtailable_share <= 1.0 + 1e-9
+        and not _meta(project_dir).get(CORRECTED_KEY)
+        and _share_is_the_templates(project_dir, tpl)
+    )
 
 
 def _share_is_the_templates(project_dir, tpl) -> bool:

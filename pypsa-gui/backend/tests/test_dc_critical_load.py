@@ -671,32 +671,82 @@ def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():
         DataCentreLoadSpec.model_validate({**preset, "curtailable_share": 0.25})
 
 
-@pytest.mark.parametrize("typed", [False, True])
-def test_clearing_the_share_alone_corrects_the_bus_and_says_by_how_much(
-    client, project, session_ctx, typed
-):
-    """What the app sends for a too small share when such a project is opened."""
-    name, ctx = project(typed=typed)
-    before, marker = _loads(ctx), _marker(client, name)
-    r = _put(client, name, critical_share=None)
+def _open(client, name):
+    """What the app sends when a project is opened."""
+    r = _put(client, name, correct_on_opening=True)
     assert r.status_code == 200, r.text
-    moved = r.json()["critical_bus"]
+    return r.json()
+
+
+def test_opening_corrects_the_bus_once_and_an_undo_holds_for_everyone(
+    client, project, session_ctx
+):
+    name, ctx = project()
+    before, marker = _loads(ctx), _marker(client, name)
+    moved = _open(client, name)["critical_bus"]
+    after = _loads(session_ctx(client))
     assert moved["before_mw"] == pytest.approx(before["it_load"].max())
-    assert moved["after_mw"] == pytest.approx(_loads(ctx)["it_load"].max())
+    assert moved["after_mw"] == pytest.approx(after["it_load"].max())
     assert moved["short_mw"] > 1.0
-    assert "notice" not in _share_row(client, name)
+    row = _share_row(client, name)
+    assert "notice" not in row and row["source"] == "template default"
+    assert "critical_share" in _marker(client, name)["assumed"]
+    assert "critical_bus" not in _open(
+        client, name
+    )  # the next person: nothing left to do
     assert client.post("/api/network/undo").status_code == 200
     assert np.allclose(_loads(session_ctx(client)), before, rtol=1e-12)
     assert _marker(client, name) == marker
+    assert "critical_bus" not in _open(client, name)  # kept by a person, for everyone
+    assert np.allclose(_loads(session_ctx(client)), before, rtol=1e-12)
     assert "notice" in _share_row(client, name)
+    assert client.get("/api/network/undo/info").json()["depth"] == 0
 
 
-def test_clearing_the_share_never_replaces_an_edited_series(client, project):
+def test_two_people_opening_at_once_give_one_correction(client, project, session_ctx):
+    from concurrent.futures import ThreadPoolExecutor
+
+    name, _ctx = project()
+    depth = client.get("/api/network/undo/info").json()["depth"]
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda _i: _open(client, name), range(4)))
+    assert sum("critical_bus" in a for a in answers) == 1
+    assert client.get("/api/network/undo/info").json()["depth"] == depth + 1
+
+
+@pytest.mark.parametrize(
+    "made",
+    [{"typed": True}, {"share": 0.8}, {"curtailable": 0.25}],
+    ids=["typed", "fits", "no room"],
+)
+def test_opening_leaves_every_other_share_alone(client, project, made):
+    name, ctx = project(**made)
+    before, marker = _loads(ctx), _marker(client, name)
+    assert "critical_bus" not in _open(client, name)
+    assert _loads(ctx).equals(before) and _marker(client, name) == marker
+
+
+def test_opening_never_replaces_an_edited_series_or_carries_an_edit(client, project):
     name, ctx = project()
+    r = _put(client, name, correct_on_opening=True, pue_at_design=1.2)
+    assert r.status_code == 422 and r.json()["detail"]["field"] == "correct_on_opening"
     ctx.network.loads_t.p_set["it_load"] *= 1.1
-    before = _loads(ctx)
-    r = _put(client, name, critical_share=None)
+    before, marker = _loads(ctx), _marker(client, name)
+    r = _put(client, name, correct_on_opening=True)
     assert (
         r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_series_edited"
     )
-    assert _loads(ctx).equals(before)
+    assert _loads(ctx).equals(before) and _marker(client, name) == marker
+
+
+def test_opening_a_project_without_a_data_centre_changes_nothing(tmp_path):
+    from services.dc_load_update import due_on_opening
+
+    assert due_on_opening(tmp_path, T) is False
+
+
+def test_clearing_the_share_in_the_card_says_by_how_much_the_bus_moved(client, project):
+    name, _ctx = project(typed=True)
+    r = _put(client, name, critical_share=None)
+    assert r.status_code == 200, r.text
+    assert r.json()["critical_bus"]["short_mw"] > 1.0

@@ -1,7 +1,6 @@
 /** A data centre saved with a critical bus below its IT load is corrected when it is opened (E6-04).
- *  Only a share the app set (never one somebody typed) and a load series nobody edited: the save route
- *  refuses the rest, and the card's own notice stays. One undo step; a correction that was undone in
- *  this browser is not made again. */
+ *  The server decides, once per project: only a share the app set (never one somebody typed) and a load
+ *  series nobody edited. An undo holds for everyone; the card's own notice then stays. */
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { campusApi } from '../api/campusElectrical'
@@ -11,15 +10,8 @@ import { useDcLoadInputs } from '../pages/hubDesign/cards/useDcLoadInputs'
 import { useUIStore } from '../store/uiStore'
 import { appLog } from '../store/simulationStore'
 import { invalidateDcLoad } from '../utils/invalidateDcLoad'
+import { saveProjectQuietly } from '../utils/projectActions'
 import { showUndoToast } from '../utils/toasts'
-
-const keptKey = (project: string) => `pypsa-critical-bus-kept:${project}`
-const wasKept = (project: string) => {
-  try { return localStorage.getItem(keptKey(project)) === '1' } catch { return false }
-}
-const keep = (project: string) => {
-  try { localStorage.setItem(keptKey(project), '1') } catch { /* corrected again on the next opening */ }
-}
 
 export function CriticalBusCorrection() {
   const project = useUIStore(s => s.currentProject)
@@ -30,13 +22,15 @@ export function CriticalBusCorrection() {
   const tried = useRef<string | null>(null)
   useEffect(() => { tried.current = null }, [project])
   useEffect(() => {
-    if (!project || !due || readOnly || tried.current === project || wasKept(project)) return
+    if (!project || !due || readOnly || tried.current === project) return
     tried.current = project
     void (async () => {
       try {
-        const moved = (await campusApi.setDcLoad(project, { critical_share: null })).critical_bus
-        invalidateDcLoad(qc, project)
+        const moved = (await campusApi.setDcLoad(project, { correct_on_opening: true })).critical_bus
         if (!moved) return
+        invalidateDcLoad(qc, project)
+        // The stored set-up moved with the network: a close without a save must not part them.
+        await saveProjectQuietly(project)
         const after = (await networkApi.undoInfo()).network_revision
         const words = `Corrected on opening. ${criticalBusMoved(moved)} Results from before are out of date.`
         appLog('INFO', `${project}: ${words}`)
@@ -45,8 +39,8 @@ export function CriticalBusCorrection() {
             throw new Error('The project was changed since. Use Undo in the status bar, or type a Critical share.')
           }
           await networkApi.undo()
-          keep(project)
           invalidateDcLoad(qc, project)
+          await saveProjectQuietly(project)
         }, { duration: 30000 })
       } catch {
         // Refused (an edited series, a running study, another user's lock): the card's notice says what is wrong.

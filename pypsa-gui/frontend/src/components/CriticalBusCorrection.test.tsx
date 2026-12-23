@@ -13,6 +13,8 @@ const row = (extra = {}) => ({ template: 'eh_datacenter', inputs: [{ key: 'criti
 let revision = 1
 const put = vi.spyOn(campusApi, 'setDcLoad')
 const get = vi.spyOn(campusApi, 'getDcLoad')
+const save = vi.hoisted(() => vi.fn(async () => true))
+vi.mock('../utils/projectActions', async original => ({ ...await original<object>(), saveProjectQuietly: save }))
 const undo = vi.spyOn(networkApi, 'undo')
 vi.spyOn(networkApi, 'undoInfo').mockImplementation(async () => ({ depth: 1, network_revision: revision }) as never)
 
@@ -23,7 +25,7 @@ function open() {
 const settled = () => act(() => new Promise<void>(r => { setTimeout(r, 30) }))
 
 beforeEach(() => {
-  localStorage.clear(); revision = 1
+  revision = 1; save.mockClear()
   put.mockReset().mockResolvedValue({ spec: {}, series_changed: true, critical_bus: { before_mw: 35.1, after_mw: 37.1, short_mw: 2 } })
   get.mockReset().mockResolvedValue(row()); undo.mockReset().mockResolvedValue({ undone: true, remaining: 0 })
   useUIStore.setState({ currentProject: 'dc', readOnly: false })
@@ -31,16 +33,15 @@ beforeEach(() => {
 afterEach(() => { act(() => { toast.remove() }) })
 
 describe('CriticalBusCorrection', () => {
-  it('clears the share once, says what moved, and an undo is remembered', async () => {
-    const view = open()
+  it('asks once, says what moved, saves, and undoes', async () => {
+    open()
     expect(await screen.findByText(/Corrected on opening\..*35\.1 MW before, 37\.1 MW now.*out of date/)).toBeTruthy()
-    expect(put.mock.calls).toEqual([['dc', { critical_share: null }]])
+    expect(put.mock.calls).toEqual([['dc', { correct_on_opening: true }]])
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(undo).toHaveBeenCalledTimes(1))
     await settled()
     expect(put).toHaveBeenCalledTimes(1)
-    view.unmount(); open(); await settled()
-    expect(put).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls).toEqual([['dc'], ['dc']])
   })
 
   it.each([
@@ -54,6 +55,14 @@ describe('CriticalBusCorrection', () => {
     open(); await settled()
     expect(get).toHaveBeenCalled()
     expect(put).not.toHaveBeenCalled()
+  })
+
+  it('says nothing when the server had nothing to correct', async () => {
+    put.mockResolvedValue({ spec: {}, series_changed: false })
+    open(); await settled()
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/Corrected/)).toBeNull()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('a refusal says nothing and is not repeated', async () => {
