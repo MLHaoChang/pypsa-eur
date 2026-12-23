@@ -107,6 +107,14 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
     assert not G.valid(raw)
 
 
+def test_the_largest_goal_is_accepted():
+    said = {"kind": "user", "text": "x" * 200}
+    every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "confirmed": True, "off": True}  # fmt: skip
+    assert set(every) == G._KEYS
+    many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
+    assert G.validate(goal(every, *many))["targets"] == [every, *many]
+
+
 def test_what_says_nothing_is_not_stored():
     more = {**HOSPITAL, "off": False, "confirmed": False, "duration": "any"}
     assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))
