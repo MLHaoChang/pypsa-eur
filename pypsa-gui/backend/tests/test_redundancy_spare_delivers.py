@@ -46,6 +46,9 @@ def _reason(n):
     return record["not_applicable_reason"]
 
 
+UNPRICED = "the model has no investment cost for a larger {}, so the option has no cost to compare"
+
+
 def _with_link(n, *, bus0, bus1, name="fc", role="eh_conversion", **kw):
     n.add(
         "Link",
@@ -53,7 +56,7 @@ def _with_link(n, *, bus0, bus1, name="fc", role="eh_conversion", **kw):
         bus0=bus0,
         bus1=bus1,
         carrier="H2",
-        **{"p_nom": 4.0, "efficiency": 0.5, **kw},
+        **{"p_nom": 4.0, "efficiency": 0.5, "capital_cost": 1e5, **kw},
     )
     n.links["eh_role"] = role
     return n
@@ -111,15 +114,17 @@ def test_the_hydrogen_hub_reads_its_fuel_cell_not_its_electrolyser():
     # It can already be built larger than the option would allow.
     assert _reason(T.BUILDERS["eh_h2_hub"]()).startswith("link 'fuel_cell'")
     # On the staged hub it is fixed, so its 80 MW limit is no headroom.
+    assert _reason(T.BUILDERS["eh_h2_hub_staged"]()) == UNPRICED.format("fuel_cell")
+
+
+def test_a_standing_unit_grows_past_a_limit_it_never_had():
+    """A fixed unit's ``p_nom_max`` says nothing: 10 MW may grow to 60."""
     n = T.BUILDERS["eh_h2_hub_staged"]()
+    n.links.at["fuel_cell", "capital_cost"] = 1e5
     assert n.links.at["fuel_cell", "p_nom_max"] == 80.0
     _, record = R.apply_redundancy_scenario(n, "n1_conversion")
     (row,) = record["applied"]
-    assert (row["name"], row["new_p_nom_max"], row["priced"]) == (
-        "fuel_cell",
-        60.0,
-        False,
-    )
+    assert (row["name"], row["new_p_nom_max"]) == ("fuel_cell", 60.0)
     assert n.links.at["fuel_cell", "p_nom_min"] == 10.0
 
 
@@ -135,15 +140,17 @@ def test_a_standing_unit_is_enlarged_never_left_out():
     assert by_id["n1_conversion"]["cost_note"] is None  # it has a price
 
 
-def test_an_enlarged_unit_without_a_price_is_named():
+def test_a_unit_without_a_price_is_not_enlarged():
+    """The pre-flight check refuses it: the solve could build it for nothing."""
     n = _short_site()
     n.add("Bus", "h2", carrier="H2")
-    _with_link(n, bus0="h2", bus1="b")
+    _with_link(n, bus0="h2", bus1="b", capital_cost=0.0)
+    before = n.links.copy()
+    assert _reason(n) == UNPRICED.format("fc")
+    pd.testing.assert_frame_equal(n.links, before)
+    n.links["overnight_cost"] = 1e6  # a price of either kind will do
     _, record = R.apply_redundancy_scenario(n, "n1_conversion")
-    assert R._cost_note(record["applied"]) == (
-        "The cost leaves out the investment in a larger fc: "
-        "the unit has no investment cost in the model."
-    )
+    assert [a["name"] for a in record["applied"]] == ["fc"]
 
 
 def test_a_fuel_cell_beside_an_electrolyser_is_the_one_enlarged():

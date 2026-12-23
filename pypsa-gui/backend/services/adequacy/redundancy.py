@@ -432,6 +432,13 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
             else:
                 # Missing / inf: force finite enlargement from nameplate.
                 new_max = target_max
+            if not any(float(row.get(c, 0.0) or 0.0) > 0.0
+                       for c in ("capital_cost", "overnight_cost")):
+                # The solve refuses a unit it could enlarge for nothing.
+                return lambda: None, _na_mutation(
+                    scenario_id,
+                    f"the model has no investment cost for a larger {link_name}, "
+                    "so the option has no cost to compare")
             n.links.at[link_name, "p_nom_max"] = new_max
             n.links.at[link_name, "p_nom_extendable"] = True
             if fixed:
@@ -449,8 +456,6 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 "old_p_nom_max": old_max_f,
                 "new_p_nom_max": new_max,
                 "headroom_mw": _PLACEHOLDER_HEADROOM_MW,
-                "priced": any(float(row.get(c, 0.0) or 0.0) > 0.0
-                              for c in ("capital_cost", "overnight_cost")),
             })
         else:
             # No identifiable conversion Link: invent a spare path rather than
@@ -567,14 +572,11 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
 
 def _cost_note(applied: list[dict[str, Any]]) -> str | None:
     """What an option's cost leaves out: the supply behind an invented spare
-    conversion, or an enlarged unit that has no investment cost."""
+    conversion."""
     for a in applied:
         if a.get("note") == "firm_nameplate_zero_capex":
             return (f"The cost leaves out the {a['p_nom']:g} MW supply behind the "
                     "spare conversion: only its running cost is counted.")
-        if a.get("priced") is False:
-            return (f"The cost leaves out the investment in a larger {a['name']}: "
-                    "the unit has no investment cost in the model.")
     return None
 
 
