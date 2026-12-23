@@ -59,11 +59,11 @@ The split reaches the campus file and the campus investment, or its price is sho
 
 The switchgear line and a network state of issue 07 never both count.
 
-**7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, for the chosen design only. Input agreed with that check's session, after #3197, #3199, #3212 and #3215; a small PR of its own, builder still open.
+**7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, for the chosen design only. Input agreed with that check's session, after #3197, #3199, #3212 and #3215; a small PR of its own, built by that session.
 - **Per section, by network name:** the generators, batteries, UPSs and loads lost. For a genset of several units split over both sections, how many are on each. Sizes, dispatch and stored energy come from the study.
 - **For each load that stays:** "runs on" with two closed feeders (assumed here), or the time of its switch-over.
 - **The check runs both sections** in the island hours it already looks at. Failed or not checked means not "reached". No grid-forming source left is a failure.
-- **Named as not checked:** the voltage dip and how UPSs react to it, voltages and overloaded cables in the section that is left, and whether the two sections stay in step until the coupler opens.
+- **Named as not checked:** the voltage dip and how UPSs react to it, voltages and overloaded cables in the section that is left (issue 07, load flow, takes them), and whether the two sections stay in step until the coupler opens.
 
 ## Examples
 
