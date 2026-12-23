@@ -337,7 +337,7 @@ class FinanceInputs(BaseModel):
                 raise ValueError(f"degradation for {asset!r} must be rates in [0, 1)")
         for asset, share in self.fuel_share_by_asset.items():
             if not 0.0 <= share <= 1.0:
-                raise ValueError(f"the fuel share for {asset!r} must be from 0 to 100 %")
+                raise ValueError(f"the fuel share for \"{asset}\" must be from 0 to 100 %")
         return self
 
 

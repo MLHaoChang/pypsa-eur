@@ -611,7 +611,9 @@ def test_a_new_sites_shipped_finance_reads_as_assumed_with_its_source(reset_back
         mode="json"
     )
     # A fuel share is stored only when one is typed (E5-03); no template types one.
-    assert set(cfg["finance"]) == set(FinanceInputs.model_fields) - {"fuel_share_by_asset"}
+    assert set(cfg["finance"]) == set(FinanceInputs.model_fields) - {
+        "fuel_share_by_asset"
+    }
     assert set(cfg["finance_assumed"]) == {
         k for k in T.FINANCE_SOURCES if cfg["finance"].get(k) not in (None, {}, [])
     }
