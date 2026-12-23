@@ -283,11 +283,13 @@ def _parity(name: str, r, label: str | None = None) -> None:
           and _rel(hand_npv, sc["equity_npv_post_tax"], 1e-6),
           f"{m['equity_post_tax_npv']:.4f} vs {sc['equity_npv_post_tax']:.4f} (hand "
           f"{hand_npv:.4f} at {rate:.6f})")
+    # SAM's real LCOE is in the closing year's money, the app's in the base year's.
+    to_base_year = (1.0 + r.case.inputs.inflation) ** (r.case.base_year - r.case.inputs.financial_close.year)
     _step(f"{label}: LCOE nominal / real = SAM's (1e-6 rel)",
           _rel(m["lcoe_nominal_per_mwh"], sc["lcoe_nominal_per_mwh"], 1e-6)
-          and _rel(m["lcoe_real_per_mwh"], sc["lcoe_real_per_mwh"], 1e-6),
+          and _rel(m["lcoe_real_per_mwh"], sc["lcoe_real_per_mwh"] * to_base_year, 1e-6),
           f"{m['lcoe_nominal_per_mwh']} / {m['lcoe_real_per_mwh']} vs "
-          f"{sc['lcoe_nominal_per_mwh']} / {sc['lcoe_real_per_mwh']}")
+          f"{sc['lcoe_nominal_per_mwh']} / {sc['lcoe_real_per_mwh'] * to_base_year}")
     if sc["min_dscr"] is None:
         _step(f"{label}: no debt (debt 0, min DSCR None)",
               m["debt_size"] == 0.0 and m["min_dscr"] is None, f"{m['debt_size']} {m['min_dscr']}")

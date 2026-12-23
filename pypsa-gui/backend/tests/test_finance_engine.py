@@ -55,7 +55,11 @@ def test_all_case_sam_parity_through_the_output_mapping(name):
     assert m["equity_post_tax_irr"] == pytest.approx(sc["equity_irr_post_tax"], abs=1e-6)
     assert m["equity_post_tax_npv"] == pytest.approx(sc["equity_npv_post_tax"], rel=1e-9)
     assert m["lcoe_nominal_per_mwh"] == pytest.approx(sc["lcoe_nominal_per_mwh"], rel=1e-10)
-    assert m["lcoe_real_per_mwh"] == pytest.approx(sc["lcoe_real_per_mwh"], rel=1e-10)
+    # SAM states its real LCOE in the money of the closing year, the app in the base year's.
+    to_base_year = (1.0 + r.case.inputs.inflation) ** (r.case.base_year - S.SAM_Y0)
+    assert to_base_year > 1.0
+    assert m["lcoe_real_per_mwh"] == pytest.approx(
+        sc["lcoe_real_per_mwh"] * to_base_year, rel=1e-10)
     if sc["min_dscr"] is None:
         assert m["min_dscr"] is None and m["debt_size"] == 0.0
     else:

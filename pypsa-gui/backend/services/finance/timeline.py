@@ -39,6 +39,12 @@ class Timeline:
     def n(self) -> int:
         return len(self.years)
 
+    def base_year_money(self, inflation: float) -> float:
+        """The factor from the money of `y0` to the money of the base year. A present value
+        at the real rate is in `y0` money (SAM's convention); the labels, and the typed
+        costs, are in the base year's (owner decision REAL-LCOE-1)."""
+        return (1.0 + inflation) ** (self.base_year - self.y0)
+
     def index(self, year: int) -> int:
         return year - self.y0
 

@@ -216,7 +216,8 @@ def lcoe_hand(payload, energy=(0.0, 10.0, 10.0), value=(0.0, 100.0, 100.0), infl
     hand(payload)
     payload["years"] = payload["years"][:3]
     payload["price_basis"] = basis
-    payload["lcoe_inputs"] = {"energy_mwh": list(energy), "value": list(value), "inflation": inflation}
+    payload["lcoe_inputs"] = {"energy_mwh": list(energy), "value": list(value), "inflation": inflation,
+                              "base_year": payload["years"][0] + 1}
     r = 0.10
     num = sum(v / (1 + r) ** k for k, v in enumerate(value)) - sum(c / (1 + r) ** k for k, c in enumerate(EQUITY))
     den = sum(e / (1 + r) ** k for k, e in enumerate(energy))
@@ -224,7 +225,7 @@ def lcoe_hand(payload, energy=(0.0, 10.0, 10.0), value=(0.0, 100.0, 100.0), infl
     rr = (1 + r) / (1 + inflation) - 1 if inflation is not None else None
     payload["lcoe_real_per_mwh"] = (payload["lcoe_nominal_per_mwh"] if basis == "real" else None
                                     if rr is None or den <= 0 else
-                                    num / sum(e / (1 + rr) ** k for k, e in enumerate(energy)))
+                                    num / sum(e / (1 + rr) ** k for k, e in enumerate(energy)) * (1 + inflation))
 
 
 # (100/1.1 + 100/1.21 - 4.132231404958677) / (10/1.1 + 10/1.21) = 169.42148760330576 / 17.355371900826448
@@ -235,7 +236,7 @@ def test_the_lcoe_from_the_retained_series(project, checked):
     store(project, lcoe_hand)
     assert LCOE_NOMINAL == pytest.approx(9.761904761904763)
     values = published(project, {"lcoe_nominal": LCOE_NOMINAL,
-                                 "lcoe_real": 169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2)},
+                                 "lcoe_real": 169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2) * 1.02},
                        LCOE)
     frames = ask(checked, project, values, LCOE)
     assert answered(checked, frames) == values
@@ -244,6 +245,17 @@ def test_the_lcoe_from_the_retained_series(project, checked):
         assert got[metric] == pytest.approx(values[metric], rel=LCOE_TOLERANCE)
     text = public_text(frames)
     assert "/MWh." in text and "$\u00a0" in text and "incremental value" not in text
+
+
+def test_a_real_lcoe_stored_in_closing_year_money_is_not_published(project, checked):
+    """A report from before E5-19 has no base year among its inputs."""
+    def old(payload):
+        lcoe_hand(payload)
+        del payload["lcoe_inputs"]["base_year"]
+    store(project, old)
+    values = published(project, {"lcoe_nominal": LCOE_NOMINAL}, LCOE)
+    frames = ask(checked, project, values, LCOE)
+    assert reasons(frames) == {"lcoe_real": "lcoe_inputs_not_retained"}
 
 
 def test_the_sam_reports_lcoe_matches_its_headline(project, checked):
@@ -288,7 +300,7 @@ def test_a_counterfactual_says_what_the_lcoe_divides(project, checked):
         payload["has_counterfactual"] = True
     store(project, incremental)
     values = published(project, {"lcoe_nominal": LCOE_NOMINAL}, LCOE)
-    real = published(project, {"lcoe_real": 169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2)},
+    real = published(project, {"lcoe_real": 169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2) * 1.02},
                      LCOE)
     frames = ask(checked, project, {**values, **real}, LCOE)
     assert "divides the cost the investment adds by the electricity it adds" in public_text(frames)

@@ -64,6 +64,10 @@ def _case(fin=None, *, storage=None, assets=None, lines=None) -> FinanceCase:
                        assets=assets)
 
 
+#: The close is one year before the base year: closing-year money to base-year money.
+CLOSE_TO_BASE = 1.02
+
+
 def _hand_lcos(*, capex=500_000.0, om=2_000.0, imp=40_000.0, sur=6_000.0, dis=900.0,
                r=0.07, g_t=0.02, g_e=0.01, deg=0.0, years=10, real_infl=None,
                replacement=None) -> float:
@@ -173,7 +177,7 @@ def test_lcos_on_a_hand_case():
         float(sum((40_000 * 1.02 ** (k - 1) + 6_000 * 1.01 ** (k - 1)) / 1.07 ** k
                   for k in range(1, 11))))
     # Real: the energy discounted at the real rate (1.07 / 1.02 − 1), as the LCOE.
-    assert r.metrics["lcos_real_per_mwh"] == pytest.approx(_hand_lcos(real_infl=0.02), rel=1e-12)
+    assert r.metrics["lcos_real_per_mwh"] == pytest.approx(_hand_lcos(real_infl=0.02) * CLOSE_TO_BASE, rel=1e-12)
     assert r.lcos["basis"].startswith("(PV of the storage asset's capex")
     assert r.lcos["reasons"] == []
     # The LCOE is not touched by the storage (generators only).
@@ -255,7 +259,7 @@ def test_the_report_carries_the_lcos():
     r = run_case(case, layers=LAYER)
     p = assemble_finance_sections(r, case).sections["project"].payload
     assert p["lcos_nominal_per_mwh"] == pytest.approx(_hand_lcos(), rel=1e-12)
-    assert p["lcos_real_per_mwh"] == pytest.approx(_hand_lcos(real_infl=0.02), rel=1e-12)
+    assert p["lcos_real_per_mwh"] == pytest.approx(_hand_lcos(real_infl=0.02) * CLOSE_TO_BASE, rel=1e-12)
     block = p["lcos"]
     assert block["assets"]["bess"]["lcos_nominal_per_mwh"] == pytest.approx(_hand_lcos(),
                                                                           rel=1e-12)

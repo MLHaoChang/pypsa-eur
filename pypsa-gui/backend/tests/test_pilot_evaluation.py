@@ -143,7 +143,8 @@ def evaluation_project(baseline, request):
         def report(payload):
             hand(payload, equity=[-100.0, 150.0], project=[-100.0, 175.0], coe=0.25, wacc=0.25)
             payload["years"], payload["price_basis"] = payload["years"][:2], "nominal"
-            payload["lcoe_inputs"] = {"energy_mwh": [0.0, 10.0], "value": [0.0, 125.0], "inflation": 0.25}
+            payload["lcoe_inputs"] = {"energy_mwh": [0.0, 10.0], "value": [0.0, 125.0], "inflation": 0.25,
+                                      "base_year": payload["years"][0]}
             payload["lcoe_nominal_per_mwh"], payload["lcoe_real_per_mwh"] = 10.0, 8.0
 
         store(ctx, report)

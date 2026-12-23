@@ -104,7 +104,7 @@ LCOE_DISCLOSURE = (
     "investment's value less that of the post-tax equity cash, divided by the present value of its "
     "electricity, all at the cost of equity (with a comparison site, of the electricity the investment "
     "adds), rebuilt from the report's retained per-year series. The real "
-    "LCOE discounts the electricity at (1 + r) / (1 + inflation) - 1. On a real price basis it equals the "
+    "LCOE is the constant price in base-year money that, raised by inflation each year, is worth the same. On a real price basis it equals the "
     "nominal one."
 )
 DISCLOSURE = (
@@ -175,6 +175,7 @@ def source(ctx, entity, state, profile=PROFILE):
             lcoe_inputs=None if not isinstance(inputs, dict) else {
                 "energy_mwh": series("energy_mwh"), "value": series("value"),
                 "inflation": _number(inputs.get("inflation")),
+                "base_year": _number(inputs.get("base_year")),
             },
             lcoe_headlines={k: _number(payload.get(k)) for k in ("lcoe_nominal_per_mwh", "lcoe_real_per_mwh")},
             # The report's own reason for having no LCOE (E5-02); absent from older reports.
@@ -265,9 +266,14 @@ def _lcoe(raw, scope, currency):
                 figures["lcoe_real"] = figures["lcoe_nominal"]
             elif inputs["inflation"] is None or inputs["inflation"] <= -1:
                 reasons["lcoe_real"] = "inflation_not_recorded"
+            elif inputs["base_year"] is None:  # stored before the real LCOE was in base-year money
+                reasons["lcoe_real"] = "lcoe_inputs_not_retained"
             else:
-                real_rate = (1.0 + rate) / (1.0 + inputs["inflation"]) - 1.0
-                real_energy = _pv(real_rate, inputs["energy_mwh"])
+                # The constant price p in base-year money whose value, raised by inflation each year from
+                # the base year, is the numerator: PV(p x (1 + i)^(year - base year) x energy).
+                growth = 1.0 + inputs["inflation"]
+                real_energy = _pv(rate, [e * growth ** (int(raw["index"][k]) - inputs["base_year"])
+                                         for k, e in enumerate(inputs["energy_mwh"])])
                 if real_energy > 0:
                     figures["lcoe_real"] = numerator / real_energy
                 else:

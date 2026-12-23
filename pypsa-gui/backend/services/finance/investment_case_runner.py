@@ -131,8 +131,9 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
     `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
     `lcoe` 2 (E5-02): the cost the investment adds over the electricity it adds. It reaches every
     case with a commercial config: only its build tells whether there is a comparison site and what
-    counts as electricity. A hand case without one keeps its key."""
-    return {"lcoe": 2} if commercial else {}
+    counts as electricity. A hand case without one keeps its key.
+    `lcoe` 3 (E5-19): the real LCOE and LCOS are in the money of the base year."""
+    return {"lcoe": 3} if commercial else {}
 
 
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,

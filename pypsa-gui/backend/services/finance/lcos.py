@@ -37,6 +37,7 @@ an asset with no entry is not established, as for a generator's energy
 (plan C5, C12). Not a tax or financing metric: no tax, debt or incentive is in
 it. A lease or contract on the asset is not O&M and is not counted.
 
+The real LCOS is in the money of the case's base year, as the real LCOE.
 Every unknown term makes the asset's LCOS None with a reason
 (`lcos_not_established:<reason>` joins the run's flags), never a 0. A real
 LCOS with no inflation stated is None with `real_not_established:
@@ -87,6 +88,7 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
         return out
     r = fin.wacc_nominal
     real_rate = None
+    money = 1.0                                   # from closing-year to base-year money
     flags: list[str] = []
     if fin.price_basis == "real":
         real_rate = r
@@ -95,6 +97,7 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
         flags.append("lcos_real_not_established:inflation_missing")
     elif r is not None:
         real_rate = (1.0 + r) / (1.0 + fin.inflation) - 1.0
+        money = tl.base_year_money(fin.inflation)
     by_year = _templates_by_year(case, tl)
 
     opm = tl.operating_mask()
@@ -207,7 +210,7 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
             den_tot += rec["pv_discharge_mwh"]
             if real_rate is not None:
                 den_real = _pv(dis, real_rate)
-                rec["lcos_real_per_mwh"] = num / den_real if den_real > 0 else None
+                rec["lcos_real_per_mwh"] = num / den_real * money if den_real > 0 else None
                 den_real_tot += den_real
         else:
             established = False
@@ -222,7 +225,7 @@ def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:
     if established and den_tot > 0:
         out["lcos_nominal_per_mwh"] = num_tot / den_tot
         if real_rate is not None and den_real_tot > 0:
-            out["lcos_real_per_mwh"] = num_tot / den_real_tot
+            out["lcos_real_per_mwh"] = num_tot / den_real_tot * money
     out["flags"] = sorted(set(flags + [f"lcos_not_established:{x}" for x in nominal_reasons]))
     return out
 

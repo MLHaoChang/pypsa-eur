@@ -14,9 +14,11 @@ def rebuild(payload, real=False):
     equity = payload["cash"]["equity_post_tax"]
     num = math.fsum(v / (1 + r) ** k for k, v in enumerate(inputs["value"])) - math.fsum(
         c / (1 + r) ** k for k, c in enumerate(equity))
-    if real:
-        r = (1 + r) / (1 + inputs["inflation"]) - 1
-    return num / math.fsum(e / (1 + r) ** k for k, e in enumerate(inputs["energy_mwh"]))
+    # A constant price in base-year money, raised by inflation each year from that year.
+    i = inputs["inflation"] if real else 0.0
+    return num / math.fsum(
+        e * (1 + i) ** (year - inputs["base_year"]) / (1 + r) ** k
+        for k, (year, e) in enumerate(zip(payload["years"], inputs["energy_mwh"])))
 
 
 @pytest.mark.parametrize("name", ["s1", "s2", "s3"])

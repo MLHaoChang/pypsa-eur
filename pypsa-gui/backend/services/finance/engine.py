@@ -408,7 +408,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 # The nominal path's guard: net-negative years (a storage-dominated
                 # investment) can leave the real denominator at or below zero.
                 if de_r > 0:
-                    lcoe_r = num / de_r
+                    lcoe_r = num / de_r * tl.base_year_money(fin.inflation)
                 else:
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
         if case.counterfactual and why is None:

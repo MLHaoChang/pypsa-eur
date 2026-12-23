@@ -298,7 +298,7 @@ def _lcoe_inputs_block(result, case) -> dict[str, Any] | None:
     if not got:
         return None
     return {"energy_mwh": _series(got["energy_mwh"]), "value": _series(got["value"]),
-            "inflation": _num(case.inputs.inflation)}
+            "inflation": _num(case.inputs.inflation), "base_year": int(case.base_year)}
 
 
 def _lifecycle_cost_block(result) -> dict[str, Any]:
