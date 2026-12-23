@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.grid_connection import stored_notes
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -294,11 +295,11 @@ def review_report(report: dict, record: dict | None = None,
             why, acts)
     elif verdict == "inconclusive" and cert.get("undecided_by_battery") is True:
         # BATTERY-RELIEF-2 (B5): the connection's data settles it, not draws.
-        notes = (cert.get("batteries") or {}).get("notes") or []
+        notes = stored_notes(cert.get("batteries"))
         add("certification_inconclusive", "medium",
             "Certification inconclusive: the goal is met by only one of the two "
             "results, with and without the batteries' help",
-            ev, "Not a failure: " + " ".join(map(str, notes)))
+            ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
     elif verdict == "inconclusive":
         draws = int(cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))

@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.grid_connection import stored_notes
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -513,13 +514,15 @@ def _battery_rows(payload: dict) -> list[tuple[str, str]]:
     """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
     other way where it differs; no row without a battery."""
     batteries = payload.get("batteries")
-    if not isinstance(batteries, dict) or not batteries.get("notes"):
+    notes = stored_notes(batteries)
+    if not notes:
         return []
-    rows = [("Batteries after a failure", F.fmt_text(" ".join(batteries["notes"])))]
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(notes)))]
     beside = batteries.get("beside")
-    if isinstance(beside, dict):
-        name = {"battery_help": "with the batteries' help", "without_control": "without the control"}
-        rows.append((f"{FW.name('expected_shortfall')}, {name[beside['id']]}",
+    names = {"battery_help": "with the batteries' help", "without_control": "without the control"}
+    which = beside.get("id") if isinstance(beside, dict) else None
+    if isinstance(which, str) and which in names:
+        rows.append((f"{FW.name('expected_shortfall')}, {names[which]}",
                      F.fmt_number(beside.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)))
     return rows
 

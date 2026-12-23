@@ -2559,7 +2559,9 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload.get("maintenance_note"):
         # DC chain 72 2b: nor its stored maintenance windows.
         why += f"; {payload['maintenance_note']}"
-    if notes := (payload.get("batteries") or {}).get("notes"):
+    from services.adequacy.grid_connection import stored_notes
+
+    if notes := stored_notes(payload.get("batteries")):
         why += "; " + " ".join(notes)
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.

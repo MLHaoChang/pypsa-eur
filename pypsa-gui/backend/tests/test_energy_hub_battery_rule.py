@@ -209,3 +209,24 @@ def test_a_damaged_report_gives_the_comparison_no_notes(damaged):
     from routers.compare import _battery_notes
 
     assert _battery_notes(damaged) == []
+
+
+@pytest.mark.parametrize("damaged", [
+    None, 3, "text", [], [3], {}, *({"notes": x} for x in (None, 3, [3], "text", {}, ["a", 1]))])  # fmt: skip
+def test_a_damaged_record_leaves_its_notes_out_of_the_report_and_the_review(damaged):
+    cert = {"verdict": "inconclusive", "undecided_by_battery": True, "batteries": damaged}  # fmt: skip
+    rows = dict(_t_certification(cert).rows)
+    assert "Batteries after a failure" not in rows
+    review = review_report({"sections": {"certification": {"payload": cert}}})
+    (found,) = [f for f in review["findings"] if f["id"] == "certification_inconclusive"]  # fmt: skip
+    assert found["recommendation"] == "Not a failure."
+
+
+@pytest.mark.parametrize(
+    "beside", [{}, {"id": "no"}, {"id": []}, {"id": None}, [], "text", 3]
+)
+def test_a_damaged_second_figure_is_left_out_and_the_notes_stay(beside):
+    batteries = {"notes": ["“bess” is held."], "beside": beside}
+    rows = dict(_t_certification({"batteries": batteries}).rows)
+    assert rows["Batteries after a failure"] == "“bess” is held."
+    assert not [k for k in rows if "the control" in k or "batteries' help" in k]

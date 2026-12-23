@@ -345,11 +345,12 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
 
 def _battery_notes(report: dict) -> list[str]:
     """How the study counted the batteries, in its own words; none from a damaged report."""
+    from services.adequacy.grid_connection import stored_notes
+
     found = report
-    for key in ("sections", "certification", "payload", "batteries", "notes"):
+    for key in ("sections", "certification", "payload", "batteries"):
         found = found.get(key) if isinstance(found, dict) else None
-    texts = isinstance(found, list) and all(isinstance(x, str) for x in found)
-    return found if texts else []
+    return stored_notes(found)
 
 
 def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:

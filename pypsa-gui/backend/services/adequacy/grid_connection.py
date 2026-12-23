@@ -515,6 +515,14 @@ def battery_field(inputs) -> dict:
     }
 
 
+def stored_notes(batteries) -> list[str]:
+    """The sentences of a stored study's ``batteries``; none where the record is damaged. Every reader of a stored
+    study takes them from here."""
+    notes = batteries.get("notes") if isinstance(batteries, dict) else None
+    texts = isinstance(notes, list) and all(isinstance(x, str) for x in notes)
+    return notes if texts else []
+
+
 def shortened(payload):
     """``payload`` for the assistant: a copy whose lists of batteries stop at ``USES_MAX``, each with its true
     ``uses_total``. The same object where no list is that long."""
