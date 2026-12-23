@@ -83,7 +83,7 @@ describe('closed companion publication', () => {
   }
 
   // AA 28: the /2 profiles carry the ruled figure names beside /1, and render like any checked answer.
-  it.each(['investment-case/2', 'investment-lcoe/2', 'copt-screening/2', 'investment-case/1', 'investment-case/3'])(
+  it.each(['investment-case/2', 'investment-lcoe/2', 'investment-lcoe/3', 'copt-screening/2', 'investment-case/1', 'investment-case/3'])(
     'renders a checked answer of %s', async profile => {
       withProfile(profile)
       render(<CompanionOutcome />)

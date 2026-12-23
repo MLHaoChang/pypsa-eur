@@ -30,7 +30,8 @@ LCOE (SAM's `lcoe_nom`, verified on all oracle cases to 1e-12): (NPV of the
 operating revenue − NPV of the post-tax equity cash) / NPV of the degraded
 electricity, at the cost of equity (with a comparison site, of the cost and the
 electricity the investment adds: `added_energy`); real: the energy discounted at the real
-rate (1 + r)/(1 + inflation) − 1.
+rate (1 + r)/(1 + inflation) − 1, times (1 + inflation)^(base year − closing year), so in the
+money of the base year.
 
 Every metric whose inputs are not established is None, with the section's
 reasons (plan C12, ADR-0001).

@@ -188,13 +188,13 @@ def test_the_strip_gate_follows_the_version_chat_emits(monkeypatch):
 
     profile = hk.CHECKED["lcoe"][0]
     assert (
-        profile == "investment-lcoe/2"
-    )  # chat now answers /2, so the card asks for /2 (STRIP-GATE-1)
+        profile == "investment-lcoe/3"
+    )  # chat now answers /3, so the card asks for /3 (STRIP-GATE-1)
     for listed, shown in (
         (
-            "investment-lcoe/2",
+            "investment-lcoe/3",
             True,
-        ),  # "/2 only": chat answers checked, so the strip shows
+        ),  # "/3 only": chat answers checked, so the strip shows
         ("investment-lcoe/1", True),  # an operator who listed /1 keeps the card
         ("investment-case/1", False),
         ("", False),

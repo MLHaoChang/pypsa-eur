@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { CHECKED_PROFILES } from './checkedAnswers'
 
 describe('the accepted checked-answer profiles', () => {
-  it.each(['investment-case/2', 'investment-case/3', 'investment-lcoe/2', 'copt-screening/2'])('%s renders', id => {
+  it.each(['investment-case/2', 'investment-case/3', 'investment-lcoe/2', 'investment-lcoe/3', 'copt-screening/2'])('%s renders', id => {
     expect(CHECKED_PROFILES.has(id)).toBe(true)
   })
 
