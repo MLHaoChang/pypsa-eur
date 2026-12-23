@@ -256,7 +256,8 @@ def _one_window(weeks, mwh):
         (8, 1008.0, 8 * 168 - 504),
         (4, 1008.0, 4 * 168 - 504),
         (3, 1008.0, 0),
-        # 350 h, in the middle of a week.
+        (5, 800.0, 5 * 168 - 400),
+        # 350 h: it is empty in the middle of a week.
         (3, 700.0, 3 * 168 - 350),
     ],
 )
