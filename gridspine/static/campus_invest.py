@@ -213,6 +213,7 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
+from gridspine.static.motor_fault import SETTLE
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
@@ -660,6 +661,18 @@ def _switchgear_candidates(library, kv, ik_ka, ip_ka, f_hz):
     return sorted(out, key=lambda c: c.annual)
 
 
+def _smaller_switchgear(need, chosen, bays, library, lib_by_id) -> str:
+    """What the bus would need with the stated motors alone (owner,
+    MOTOR-RANGE-1), where that is cheaper; else empty."""
+    t = need.target
+    low = next(iter(_switchgear_candidates(library, t["kv"], *t["stated"], t["f_hz"])), None)
+    if low is None or low.annual >= chosen.annual:
+        return ""
+    ours, then = (lib_by_id[c.items[0][1]] for c in (chosen, low))
+    return (f"chosen for the whole load as motors; with the stated motors alone {value(then['ik_rated_ka']):g} kA would do, "
+            f"EUR {bays * (value(ours['capex_eur']) - value(then['capex_eur'])):,.0f} less. {SETTLE}")
+
+
 def open_candidates(need, library, lib_by_id, criteria, f_hz):
     """Every candidate of ``need`` the library offers, before C8's adequacy
     filters: the same generators with a requirement of zero. Transformers
@@ -721,7 +734,8 @@ def _switchgear_need(bus, study, library, first_period):
     # chosen for the whole load as motors: a rating between the two ends would come back as not decided
     ik, ip, kv = float(rows["ikss_max_high_ka"].max()), float(rows["ip_max_high_ka"].max()), float(rows["vn_kv"].iloc[0])
     f_hz = int(round(float(study.campus.net.f_hz)))
-    return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip},
+    stated = (float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max()))
+    return Need(f"switchgear {bus}", "switchgear", {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip, "stated": stated, "f_hz": f_hz},
                 _switchgear_candidates(library, kv, ik, ip, f_hz), first_period)
 
 
@@ -1295,6 +1309,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
                 n = _bays(c, need.target["bus"])
+                base["reason"] = "; ".join(x for x in (base["reason"], _smaller_switchgear(need, cand, n, library, lib_by_id)) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]

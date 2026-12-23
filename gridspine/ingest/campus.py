@@ -98,8 +98,8 @@ replace it at the end of its life. It changes nothing in the net.
       largest motor for the fault levels (E2-06): ``motor_kw`` with the
       untagged ``start_method`` (``dol``, ``soft`` or ``vfd``), the start
       current ``i_start_pu`` (times rated) and, for a drive, the untagged
-      flag ``drive_feeds_back``. ``motor_kw`` 0 alone states that the load
-      has no motor. Stored on ``Campus.motors``.
+      flag ``drive_feeds_back``. Stored on ``Campus.motors``. ``motors_total_kw`` states all the
+      motors of the load, 0 for none (``Campus.motor_totals``).
     * ``bess``, ``pv``, ``wind``, ``fuel_cell``: ``p_mw``, the inverter
       ``s_mva``, and ``k_sc`` and ``rx_sc`` for IEC 60909. A ``bess`` also
       needs ``e_mwh``.
@@ -313,7 +313,7 @@ SERIES_CAP_PROTECTIONS = ("bypassed", "none")
 _SERIES_CAP_COLUMNS = ["name", "from_bus", "to_bus", "xc_ohm", "source", "protection", "pypsa_name"]
 #: Fields that may be zero. Every other tagged field must be strictly positive.
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
-                          "r0x0_max", "r0x0_min", "motor_kw"})
+                          "r0x0_max", "r0x0_min", "motors_total_kw"})
 
 CAMPUS_LEDGER = (
     "campus: every generating unit is a PQ injection (sgen) at its dispatched "
@@ -389,6 +389,8 @@ class Campus:
     #: i_start_pu, drive_feeds_back}}``, the last two None where not stated;
     #: read by the fault levels (``static/motor_fault.py``).
     motors: dict = dataclasses.field(default_factory=dict)
+    #: ``{load: kW}``: all the motors of a load, where it states them; 0 is none.
+    motor_totals: dict = dataclasses.field(default_factory=dict)
     #: The gensets' torsional modes (GC-01c), ``{genset: [Hz, ...]}`` as
     #: GC-08's sub-synchronous scan takes them; only gensets that give
     #: ``torsional_modes_hz`` appear. Empty when none does.
@@ -597,21 +599,13 @@ def _share(where, us):
 
 
 def _motor(where, us, rows):
-    """A load's stated motor, or None; ``motor_kw`` 0 alone states that it has
-    none. The rating and the start method only
+    """A load's stated motor, or None. The rating and the start method only
     mean something together, and only a drive can be said to feed back."""
     if not any(f in us for f in _MOTOR_FIELDS):
         return None
     from gridspine.static.motor_start import START_METHODS
 
     method = us.get("start_method")
-    stated = us.get("motor_kw")
-    none = isinstance(stated, dict) and stated.get("value") == 0
-    if none and set(us) & set(_MOTOR_FIELDS) != {"motor_kw"}:
-        raise ContractError(f"{where}: motor_kw 0 states that the load has no motor; it must be positive with a start method")
-    if none:
-        return {"motor_kw": _tagged(where, "motor_kw", us, rows), "i_start_pu": None, "start_method": None,
-                "drive_feeds_back": None}
     if "motor_kw" not in us or method not in START_METHODS:
         raise ContractError(f"{where}: a motor needs both motor_kw and start_method (one of {list(START_METHODS)}), "
                             f"got start_method {method!r}")
@@ -875,7 +869,7 @@ def build_campus(spec) -> Campus:
         raise ContractError(f"campus: bus(es) {stranded} are not connected to the PCC {pcc_bus!r}")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
-    motors = {}
+    motors, motor_totals = {}, {}
     torsional_modes, torsional_mode_sources = {}, {}
     for uname, us in units.items():
         where = f"units.{uname}"
@@ -887,7 +881,7 @@ def build_campus(spec) -> Campus:
         required = _UNIT_FIELDS[kind]
         _fields(where, us, required,
                 ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
-                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *(_MOTOR_FIELDS if kind == "load" else ())))
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *((*_MOTOR_FIELDS, "motors_total_kw") if kind == "load" else ())))
         _share(where, us)
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
@@ -903,6 +897,11 @@ def build_campus(spec) -> Campus:
             motor = _motor(where, us, rows)
             if motor:
                 motors[uname] = motor
+            if "motors_total_kw" in us:
+                motor_totals[uname] = _tagged(where, "motors_total_kw", us, rows)
+                if motor and motor_totals[uname] < motor["motor_kw"]:
+                    raise ContractError(f"{where}: motors_total_kw ({motor_totals[uname]:g}) is below its largest motor, "
+                                        f"motor_kw ({motor['motor_kw']:g})")
         else:
             if v["s_mva"] < v["p_mw"]:
                 raise ContractError(f"{where}: s_mva ({v['s_mva']}) is below p_mw ({v['p_mw']}); the inverter or machine cannot carry its own rating")
@@ -963,7 +962,7 @@ def build_campus(spec) -> Campus:
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
-                  series_capacitors=series_capacitors, motors=motors, torsional_modes=torsional_modes,
+                  series_capacitors=series_capacitors, motors=motors, motor_totals=motor_totals, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources)
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)

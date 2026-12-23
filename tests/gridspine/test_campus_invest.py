@@ -359,7 +359,9 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   switchgear=[sg(i, 20.0, ik, capex) for i, (ik, capex) in ratings.items()])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
-    out = select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)
+    spec = wide_cable_spec()
+    spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(0.0)             # its motors: the next test
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
     before, after = fault_direct([(40.0, 12.0)] * 2, 21.0), fault_direct([(63.0, 12.0)] * 2, 20.0)
     holds = lambda ik, ip, r: ik <= r and ip <= 2.5 * r
     for bus, bays in (("MV1", 5), ("MV2", 3)):
@@ -377,6 +379,33 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
     assert comp_.at["switchgear", "status_as_is"] == "not_rated"
     assert comp_.at["switchgear", "status_with_measures"] == "not_rated"  # the PCC stays unrated
     assert "MV1" not in comp_.at["switchgear", "detail_with_measures"]
+
+
+@pytest.mark.parametrize("total", [None, 0.0])
+def test_new_switchgear_is_bought_for_the_whole_load_as_motors_and_a_given_rating_only_when_it_fails(tmp_path, total):
+    """MOTOR-RANGE-1: MV2 has no rating, so the study buys one that passes at both ends, and names the cheaper one the
+    stated motors alone would need. MV1's rating lies between the two ends: it is not decided and nothing is bought."""
+    ratings = {"SG25": (25.0, 12e3), "SG31": (31.5, 15e3), "SG40": (40.0, 20e3)}
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
+                  switchgear=[sg(i, 20.0, ik, capex) for i, (ik, capex) in ratings.items()])
+    table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
+    spec = wide_cable_spec()
+    if total is not None:
+        spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(total)
+    spec["campus"]["buses"]["MV1"]["ik_rated_ka"] = t(29.0, "datasheet")               # 28.3 kA, or 36.7 kA with motors
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
+    bought = row(out, "switchgear MV2")
+    comp_ = out["compliance"].set_index("check")
+    assert "switchgear MV1" not in set(out["investment"]["need"])
+    if total is None:
+        assert "with the stated motors alone 25 kA would do, EUR 9,000 less" in bought["reason"]
+        assert "motors_total_kw" in bought["reason"] and bought["library_id"] == "SG31"
+        assert comp_.at["switchgear", "status_with_measures"] == "not_decided"
+        assert comp_.at["switchgear", "detail_with_measures"].startswith("MV1: not decided: ")
+    else:
+        assert bought["library_id"] == "SG25" and bought["reason"] == ""
+        assert comp_.at["switchgear", "status_with_measures"] == "not_rated"   # the PCC has none
+    assert not any(u["need"].startswith("switchgear") for u in out["unresolved"])
 
 
 def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):

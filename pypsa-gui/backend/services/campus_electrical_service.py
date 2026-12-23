@@ -1441,15 +1441,27 @@ def _stale(project, d: Path) -> bool:
 def _fault_rule_pins(run: Path) -> list[Pin]:
     """How the run's island fault currents and relays were calculated, against
     the way applied now (``island_sc.FAULT_RULE``): stale when the summary
-    names another way or none, or cannot be read. No pin without one."""
+    names another way or none, or cannot be read. No pin without one. A
+    fault-level table without the high end of the motors (E2-06) is stale as
+    well: its passes were given on the stated motors alone."""
     path = run / cs.ISLAND_STATIC_SUMMARY_JSON
+    levels = run / cs.SHORT_CIRCUIT_CSV
+    ends = [Pin("fault_motors", "ikss_max_high_ka" in _header(levels), lambda: True)] if levels.is_file() else []
     if not path.is_file():
-        return []
+        return ends
     try:
         stored = json.loads(path.read_text()).get("fault_rule")
     except (OSError, ValueError, AttributeError):
         stored = None
-    return [Pin("fault_rule", stored, lambda: FAULT_RULE)]
+    return [*ends, Pin("fault_rule", stored, lambda: FAULT_RULE)]
+
+
+def _header(path: Path) -> list[str]:
+    try:
+        with path.open() as f:
+            return f.readline().strip().split(",")
+    except (OSError, UnicodeDecodeError):
+        return []
 
 
 def _layout_record(path: Path) -> str:

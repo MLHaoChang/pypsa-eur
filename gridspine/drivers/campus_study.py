@@ -209,6 +209,7 @@ from gridspine.static.campus_ratings import (
 )
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.motor_fault import CABLE_BASIS as MOTOR_CABLE_BASIS
+from gridspine.static.motor_fault import SETTLE as MOTOR_SETTLE
 from gridspine.static.motor_fault import SWITCHGEAR_BASIS as MOTOR_SWITCHGEAR_BASIS
 from gridspine.static.motor_fault import feeds_fault
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
@@ -932,6 +933,30 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
 _HIGH_END = {"ikss_max_ka": "ikss_max_high_ka", "ip_max_ka": "ip_max_high_ka"}
 
 
+#: A declared rating that is enough for the stated motors, and too small if the whole load is motors.
+NOT_DECIDED_FLAG = "motors_not_decided"
+
+
+def _thermal_at(short_circuit, f_hz, t_s, n) -> dict[str, float]:
+    ith: dict[str, float] = {}
+    for r in short_circuit.itertuples(index=False):
+        ikss, ip = pd.to_numeric(pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce")
+        if not (math.isfinite(ikss) and math.isfinite(ip)):
+            continue                                # not evaluated there: never 0, never nan-poisoned
+        x = thermal_current(float(ikss), float(ip), f_hz, t_s, n)
+        ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    return ith
+
+
+def _without_motors(less) -> str:
+    """What the stated motors alone would need, ``[(what, its price here,
+    its price then)]``, and how a user gets there."""
+    if not less:
+        return ""
+    what = ", ".join(f"{w} (EUR {a - b:,.0f} less)" if a - b > 0 else w for w, a, b in less)
+    return f"; with the stated motors alone {what}: {MOTOR_SETTLE}"
+
+
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
                 cables: CableAssumptions = CableAssumptions()) -> dict:
@@ -952,16 +977,16 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     # new equipment is chosen for the whole load as motors (E2-06); a table written before has one end
     short_circuit = low.assign(**{c: low[h] for c, h in _HIGH_END.items() if h in low})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
+    was = choose_switchgear(low, lib, f_hz, criteria.margin, switchgear)
+    sg["flag"] = [f if f != "declared_below_chosen" or d < w else NOT_DECIDED_FLAG
+                  for f, d, w in zip(sg["flag"], sg["declared_ka"], was["chosen_ka"])]
+    smaller = [(f"{b} {w:g} kA", c, e) for b, w, s, c, e in
+               zip(sg["bus"], was["chosen_ka"], sg["chosen_ka"], sg["capex_eur"], was["capex_eur"]) if w == w and w != s]
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
-    ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
-    for r in short_circuit.itertuples(index=False):
-        ikss, ip = pd.to_numeric(pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce")
-        if not (math.isfinite(ikss) and math.isfinite(ip)):
-            continue                                # not evaluated there: never 0, never nan-poisoned
-        x = thermal_current(float(ikss), float(ip), f_hz, cables.t_clear_s, switchgear.n)
-        ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    # per bus, the largest Ith over the clearing time; a bus with none is absent
+    ith, ith_low = (_thermal_at(t, f_hz, cables.t_clear_s, switchgear.n) for t in (short_circuit, low))
     names = net.bus["name"].astype(str)
-    rows = []
+    rows, thinner = [], []
     for i, ln in net.line.iterrows():
         name = str(ln["name"])
         fb, tb = names.at[int(ln.from_bus)], names.at[int(ln.to_bus)]
@@ -975,12 +1000,15 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
         # the larger end governs; either end unknown leaves the withstand not evaluated
-        ith_ka = max(ith[fb], ith[tb]) if fb in ith and tb in ith else math.nan
-        c = choose_cable(lib, vn_kv=row["vn_kv"], length_km=row["length_km"], i_ka=float(top.i_ka), ith_ka=ith_ka,
-                         margin=criteria.margin, a=cables, f_hz=f_hz)
+        ith_ka, ith_low_ka = (max(x[fb], x[tb]) if fb in x and tb in x else math.nan for x in (ith, ith_low))
+        c, w = (choose_cable(lib, vn_kv=row["vn_kv"], length_km=row["length_km"], i_ka=float(top.i_ka), ith_ka=x,
+                             margin=criteria.margin, a=cables, f_hz=f_hz) for x in (ith_ka, ith_low_ka))
+        below = [row["declared_i_ka"] < x["chosen_i_ka"] - 1e-12 for x in (c, w)]
         flag = ("no_library_cable" if c["chosen_id"] is None
-                else join_flags("declared_below_chosen" if row["declared_i_ka"] < c["chosen_i_ka"] - 1e-12 else None,
+                else join_flags("declared_below_chosen" if all(below) else NOT_DECIDED_FLAG if below[0] else None,
                                 None if c["withstand_evaluated"] else "withstand_not_evaluated"))
+        if w["chosen_id"] is not None and (w["chosen_id"], w["runs"]) != (c["chosen_id"], c["runs"]):
+            thinner.append((f"{name} {w['runs']} x {w['section_mm2']:g} mm2", c["capex_eur"], w["capex_eur"]))
         rows.append({**row, "design_i_ka": float(top.i_ka),
                      "design_case": f"{top.case}, period {int(top.period)} hour {int(top.hour)}",
                      "ith_ka": ith_ka, **c, "flag": flag})
@@ -989,12 +1017,10 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
         {"applies_to": "cables", "name": "design_cases", "value": CABLE_DESIGN_BASIS, "unit": "", "source": "computed"},
         {"applies_to": "both", "name": "margin", "value": criteria.margin, "unit": "", "source": "declared"}]
     if feeds_fault(campus):
-        assumptions.append({"applies_to": "cables", "name": "motor_fault_current", "value": MOTOR_CABLE_BASIS, "unit": "",
-                            "source": "assumed"})
-        was = choose_switchgear(low, lib, f_hz, criteria.margin, switchgear)["chosen_ka"]
-        smaller = [f"{b} {a:g} kA" for b, a, c in zip(sg["bus"], was, sg["chosen_ka"]) if a != c and a == a]
-        assumptions.append({"applies_to": "switchgear", "name": "motor_fault_current", "unit": "", "source": "assumed",
-                            "value": MOTOR_SWITCHGEAR_BASIS + (f"; without them {', '.join(smaller)}" if smaller else "")})
+        assumptions += [{"applies_to": to, "name": "motor_fault_current", "value": basis + _without_motors(less), "unit": "",
+                         "source": "assumed"}
+                        for to, basis, less in (("cables", MOTOR_CABLE_BASIS, thinner),
+                                                ("switchgear", MOTOR_SWITCHGEAR_BASIS, smaller))]
     if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
         if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
             assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),

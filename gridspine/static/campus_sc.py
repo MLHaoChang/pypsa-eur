@@ -39,7 +39,7 @@ import pandas as pd
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
-from gridspine.static.motor_fault import motor_note, unstated_motors
+from gridspine.static.motor_fault import has_range, motor_note
 from gridspine.static.series_caps import PROTECTION, series_caps
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
@@ -82,7 +82,7 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
 def judge_range(low, high, rated_ka: float, f_hz: int):
     """``(adequate, detail)`` where the current lies between ``low`` and
     ``high``, each ``(ik_ka, ip_ka)``: False when the low end fails, True
-    when the high end passes, None (not decided) between the two."""
+    when both ends pass, None (not decided) otherwise."""
     ok, detail = judge(*low, rated_ka, f_hz)
     if not ok or low == high:
         return ok, detail
@@ -129,10 +129,10 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False, 
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()
     ik_high, ip_high = ik_max, ip_max
-    if motors and unstated_motors(campus):
-        high = machine_net(campus, installed, island=island, whole_load=True)
-        VF.calc_sc(high, case="max", ip=True)
-        ik_high, ip_high = high.res_bus_sc["ikss_ka"], high.res_bus_sc["ip_ka"]
+    if motors and has_range(campus):
+        top = machine_net(campus, installed, island=island, high=True)
+        VF.calc_sc(top, case="max", ip=True)
+        ik_high, ip_high = top.res_bus_sc["ikss_ka"], top.res_bus_sc["ip_ka"]
     VF.calc_sc(net, case="min")
     ik_min = net.res_bus_sc["ikss_ka"].copy()
     ik_end = _end_of_fault_ka(campus, installed, island, net) if end_of_fault else {}

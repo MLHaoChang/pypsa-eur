@@ -239,6 +239,16 @@ def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(
     assert bool(ce.get_state(hub)["stale"]) is stale
 
 
+def test_a_fault_level_table_without_the_high_end_of_the_motors_is_stale(hub):
+    """Its passes were given on the stated motors alone (MOTOR-RANGE-1)."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    pd.read_csv(path).drop(columns=["ikss_max_high_ka", "ip_max_high_ka"]).to_csv(path, index=False)
+    assert ce.get_state(hub)["stale"]
+
+
 @pytest.mark.parametrize("settings, match", [
     ({"k": 0}, "k"),
     ({"pf": 1.5}, "pf"),

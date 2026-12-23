@@ -37,6 +37,7 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
       ? `Declared ${withUnit(r.declared_rating, r.declared_unit ?? r.unit)} is below the chosen ${withUnit(r.rating, r.unit)}`
       : 'The declared rating is below the chosen one'),
   },
+  motors_not_decided: { warn: true, words: () => 'Not decided: the declared rating is enough for the stated motors, not if the whole load is motors' },
   beyond_ladder: { warn: true, words: () => 'Above the largest standard rating' },
   no_library_cable: { warn: true, words: () => 'No cable in the library is large enough' },
   not_evaluated: { warn: false, words: () => 'Not evaluated: no fault level was computed here' },

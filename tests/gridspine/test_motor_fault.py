@@ -57,9 +57,9 @@ def _added(motor, col="ikss_max_ka", **kw):
         (_motor(i_start_pu=t(5.0, "datasheet")), 5 / 6),
         (_motor("soft"), 1.0),
         (_motor("soft", i_start_pu=t(3.0, "datasheet")), 1.0),  # the starter's limit, not the motor's
-        (_motor("vfd"), 0.5),
+        (_motor("vfd"), 0.0),  # not stated: at the high end only
         (_motor("vfd", drive_feeds_back=True), 0.5),
-        (_motor("vfd", i_start_pu=t(1.0)), 0.5),
+        (_motor("vfd", i_start_pu=t(1.0), drive_feeds_back=True), 0.5),
         (_motor("vfd", drive_feeds_back=False), 0.0),
     ],
 )
@@ -146,7 +146,13 @@ WHOLE_KA = 1.1 * 6.0 * 10.0 / 0.85 / (SQ3 * 20.0)
         (_motor(), WHOLE_KA + 0.01, True),
         (_motor("vfd", drive_feeds_back=False), 0.1, None),  # the drive gives 0, the other 4 MW are open
         (_motor("vfd", drive_feeds_back=False), 0.4 * WHOLE_KA + 0.01, True),
-        ({"motor_kw": t(0.0)}, 0.1, True),  # stated: no motor
+        ({"motors_total_kw": t(0.0)}, 0.1, True),  # typed: no motor
+        ({"motors_total_kw": t(4000.0)}, 0.4 * WHOLE_KA - 0.01, False),  # 4 MW of motors, at both ends
+        ({"motors_total_kw": t(4000.0)}, 0.4 * WHOLE_KA + 0.01, True),
+        (_motor(motors_total_kw=t(6000.0)), OWN_KA + 0.01, True),  # "this is the only motor"
+        (_motor("vfd"), 0.1, None),  # nobody says whether the drive feeds back
+        (_motor("vfd", motors_total_kw=t(6000.0)), 0.5 * OWN_KA + 0.01, True),
+        (_motor("vfd", motors_total_kw=t(6000.0), drive_feeds_back=True), 0.5 * OWN_KA - 0.01, False),
     ],
 )
 def test_a_rating_between_the_two_ends_is_not_decided(motor, extra, adequate):
@@ -180,7 +186,7 @@ def test_a_load_behind_a_ups_adds_nothing_at_either_end():
 def test_the_island_has_both_ends_too():
     plain = island_fault_levels(_bus(extra=_battery()), online={"BESS"}).set_index("bus").loc["A"]
     assert plain["ikss_max_high_ka"] == pytest.approx(plain["ikss_max_ka"] + WHOLE_KA, rel=1e-6)
-    none = island_fault_levels(_bus({"motor_kw": t(0.0)}, extra=_battery()), online={"BESS"}).set_index("bus").loc["A"]
+    none = island_fault_levels(_bus({"motors_total_kw": t(0.0)}, extra=_battery()), online={"BESS"}).set_index("bus").loc["A"]
     assert none["ikss_max_high_ka"] == none["ikss_max_ka"] == plain["ikss_max_ka"]
 
 
@@ -188,7 +194,7 @@ def test_the_island_has_both_ends_too():
     "motor, words",
     [
         (_motor(i_start_pu=t(5.0)), "MILL (6 MW, direct on line, 5 x rated current)"),
-        (_motor("vfd"), "MILL (6 MW, variable-speed drive, assumed to feed back with 3 x rated current)"),
+        (_motor("vfd"), "MILL (6 MW, variable-speed drive, not stated whether it feeds back: 0 at the low end, 3 x rated current at the high end)"),
         (_motor("vfd", drive_feeds_back=True), "MILL (6 MW, variable-speed drive, 3 x rated current, assumed)"),
         (_motor("vfd", drive_feeds_back=False), "MILL (6 MW, variable-speed drive, cannot feed back: 0)"),
     ],
@@ -222,8 +228,10 @@ def test_a_campus_without_a_load_has_no_note():
         ({"i_start_pu": t(5.0)}, "both motor_kw and start_method"),
         (_motor("star"), "both motor_kw and start_method"),
         (_motor(kw=0.0), "must be positive"),
-        ({"motor_kw": t(0.0), "i_start_pu": t(5.0)}, "must be positive"),
-        ({"motor_kw": t(-1.0)}, "both motor_kw and start_method"),
+        ({"motor_kw": t(0.0)}, "both motor_kw and start_method"),  # a default 0 states nothing
+        ({"motors_total_kw": t(-1.0)}, "must be non-negative"),
+        ({"motors_total_kw": 0.0}, "mapping with 'value' and 'source'"),
+        (_motor(motors_total_kw=t(5000.0)), "below its largest motor"),
         ({"motor_kw": 6000.0, "start_method": "dol"}, "mapping with 'value' and 'source'"),
         (_motor(drive_feeds_back=False), "only for start_method 'vfd'"),
         (_motor("vfd", drive_feeds_back="no"), "true or false"),
@@ -316,7 +324,7 @@ def test_new_equipment_is_chosen_for_the_whole_load_as_motors_and_says_so(tmp_pa
     spec = yaml.safe_load(path.read_text())
     for u in spec["campus"]["units"].values():
         if none and u["kind"] == "load":
-            u["motor_kw"] = t(0.0)
+            u["motors_total_kw"] = t(0.0)
     path.write_text(yaml.safe_dump(spec))
     sc = pd.read_csv(run / D.SHORT_CIRCUIT_CSV)
     more = 0.0 if none else 8.0
@@ -330,5 +338,27 @@ def test_new_equipment_is_chosen_for_the_whole_load_as_motors_and_says_so(tmp_pa
         return
     assert chosen == 40.0                                                    # 29.4 kA and the margin
     assert out["cables"]["ith_ka"].iloc[0] > 29.0
-    assert beside["cables"] == MF.CABLE_BASIS
-    assert beside["switchgear"].startswith(MF.SWITCHGEAR_BASIS + "; without them ") and "MV1 31.5 kA" in beside["switchgear"]
+    assert beside["cables"].startswith(MF.CABLE_BASIS + "; with the stated motors alone CB1 2 x 240 mm2 (EUR ")
+    assert beside["switchgear"].startswith(MF.SWITCHGEAR_BASIS + "; with the stated motors alone ")
+    assert "MV1 31.5 kA (EUR " in beside["switchgear"] and beside["switchgear"].endswith(MF.SETTLE)
+
+
+@pytest.mark.parametrize("ka, flag", [(25.0, "declared_below_chosen"), (31.5, "motors_not_decided"), (40.0, None)])
+def test_a_declared_rating_between_the_two_choices_is_not_decided(tmp_path, ka, flag):
+    run = _run(tmp_path)
+    sc = pd.read_csv(run / D.SHORT_CIRCUIT_CSV)
+    sc["rated_ka"] = sc["rated_ka"].where(sc["bus"] != "MV1", ka)
+    sc.assign(ikss_max_high_ka=sc["ikss_max_ka"] + 8.0, ip_max_high_ka=sc["ip_max_ka"] + 16.0).to_csv(
+        run / D.SHORT_CIRCUIT_CSV, index=False)
+    got = D.rate_campus(run)["switchgear"].set_index("bus").at["MV1", "flag"]
+    assert got == flag
+
+
+@pytest.mark.parametrize("declared, flag", [(0.7, "declared_below_chosen"), (0.8, "motors_not_decided"), (1.2, None)])
+def test_a_declared_cable_follows_the_same_three_states(tmp_path, declared, flag):
+    """0.72 kA of cable would do for the stated motors, 0.92 kA for the whole load as motors."""
+    run = _run(tmp_path, declared_i_ka=declared)
+    sc = pd.read_csv(run / D.SHORT_CIRCUIT_CSV)
+    sc.assign(ikss_max_high_ka=sc["ikss_max_ka"] + 8.0, ip_max_high_ka=sc["ip_max_ka"] + 16.0).to_csv(
+        run / D.SHORT_CIRCUIT_CSV, index=False)
+    assert D.rate_campus(run)["cables"].iloc[0]["flag"] == flag

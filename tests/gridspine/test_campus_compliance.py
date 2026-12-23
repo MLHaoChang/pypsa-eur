@@ -10,6 +10,7 @@ Statuses are ``pass``, ``fail``, ``not_rated`` (no rating to judge
 against), and ``not_rechecked`` (a measure whose effect the study did not
 re-solve).
 """
+import io
 import math
 from pathlib import Path
 
@@ -84,14 +85,17 @@ def test_switchgear_that_passes_still_names_the_motors():
         assert report(short_circuit=sc.assign(motor_note=none)).loc["switchgear", "detail"].endswith(")")
 
 
+@pytest.mark.parametrize("read_back", [False, True])
 @pytest.mark.parametrize("other, status", [(True, "not_decided"), (False, "fail"), (None, "not_decided")])
-def test_switchgear_between_the_two_ends_of_the_motors_is_not_a_pass(other, status):
+def test_switchgear_between_the_two_ends_of_the_motors_is_not_a_pass(other, status, read_back):
     """A failure at another bus comes first, a bus without a rating after it (MOTOR-RANGE-1)."""
     sc = inputs()["short_circuit"].copy()
     sc["detail"] = ["not decided: two ends", "the other bus"]
     sc["adequate"] = pd.Series([None, other], dtype=object)
     if other is not None:
         sc.loc[1, "rated_ka"] = 10.0
+    if read_back:                                              # an empty verdict is NaN in the stored table
+        sc = pd.read_csv(io.StringIO(sc.to_csv(index=False)))
     row = report(short_circuit=sc).loc["switchgear"]
     assert (row["status_as_is"], row["status_with_measures"]) == (status, status)
     assert row["detail"] == ("MV1: the other bus" if status == "fail" else "PCC: not decided: two ends")

@@ -41,7 +41,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
-from gridspine.static.motor_fault import add_motors, motor_sources, unstated_motors
+from gridspine.static.motor_fault import add_motors, has_range, motor_sources
 
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
@@ -267,13 +267,13 @@ def genset_machine(campus, net, i):
     return g
 
 
-def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True, whole_load=False):
+def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True, high=False):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
     k, the rest out of service. ``island`` takes the grid out. The max case
     has the loads' stated motors, unless ``motors`` is False, and with
-    ``whole_load`` the rest of each load as motors (``add_motors``)."""
+    ``high`` the rest of each load as motors (``add_motors``)."""
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
@@ -295,7 +295,7 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None, 
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
     if case == "max" and motors:
-        add_motors(net, campus, whole_load)
+        add_motors(net, campus, high)
     fold_k_g_on_shared_buses(net)
     return net
 
@@ -410,9 +410,9 @@ def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
     return out
 
 
-def _island_max(campus, sources, whole_load=False) -> dict:
+def _island_max(campus, sources, high=False) -> dict:
     """``{bus: kA}``: the island's maximum, with the motors of ``add_motors``."""
-    net = machine_net(campus, sources, island=True, case="max", whole_load=whole_load)
+    net = machine_net(campus, sources, island=True, case="max", high=high)
     names = list(net.bus["name"].astype(str))
     if net.gen["in_service"].astype(bool).any():
         VF.calc_sc(net, case="max")
@@ -425,7 +425,7 @@ def _island_max(campus, sources, whole_load=False) -> dict:
             math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
     # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
     # two parts add up as amounts, as pandapower adds a converter's
-    shunts, emf = motor_sources(campus, whole_load)
+    shunts, emf = motor_sources(campus, high)
     return {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
             + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
             for b, name in zip(net.bus.index, names)}
@@ -452,7 +452,7 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         for case in ("max", "min"):
             SEQ.sequence_net(campus, sources, island=True, case=case)
     ik_max = _island_max(campus, sources)
-    ik_high = _island_max(campus, sources, whole_load=True) if unstated_motors(campus) else ik_max
+    ik_high = _island_max(campus, sources, high=True) if has_range(campus) else ik_max
     names = list(ik_max)
     nets = {}
     ik_min = _island_min(campus, sources, gfl_min_case, gfm_override, nets)
