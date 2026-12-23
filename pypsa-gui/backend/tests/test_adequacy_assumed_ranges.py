@@ -11,6 +11,7 @@ import pypsa
 import pytest
 
 from services.adequacy import assumed_ranges as A
+from services.adequacy.mc import transition_probs
 from services.adequacy.occurrence import resolve_outage_params
 
 LOW, HIGH = A.End(1.0, 10.0), A.End(4.0, 100.0)
@@ -290,3 +291,40 @@ def test_a_range_that_cannot_be_read_is_never_taken_as_no_failures(mill, columns
 def test_own_numbers_may_leave_the_bad_case_open():
     own = {k: v for k, v in OWN.items() if not k.endswith("_bad")}
     assert A.range_of(own) == A.Range(LOW, None)
+
+
+# ── the classes the app knows ─────────────────────────────────────────────
+
+#: Hours out in a year at the good and the bad end, as chosen from the sources (GK A2, 23 December 2026).
+HOURS_OUT = {
+    "primary_crusher": (76.63, 2255.0),
+    "grinding_mill": (33.6, 644.1),
+    "flotation_line": (34.02, 290.55),
+    "stockpile_feeders": (13.2, 420.75),
+    "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
+    "battery": (10.0, 1008.0),
+    "ammonia_synthesis": (43.04, 143.915),
+}
+
+
+def test_every_class_has_both_ends_and_says_what_they_rest_on():
+    assert set(A.CLASSES) == set(HOURS_OUT)
+    for key, c in A.CLASSES.items():
+        assert c.label and c.good_source and c.bad_source and not c.published, key
+
+
+@pytest.mark.parametrize("key", HOURS_OUT)
+@pytest.mark.parametrize("which", [0, 1])
+def test_the_chain_an_engine_builds_is_out_for_the_share_of_the_table(key, which):
+    """The survey of fuel cells counts running hours, the logs count the calendar: the share out is what holds."""
+    end = (A.CLASSES[key].range.good, A.CLASSES[key].range.bad)[which]
+    t = transition_probs(end.out, end.hours_to_repair)
+    out = t.p_fail / (t.p_fail + t.p_repair)
+    assert out == pytest.approx(HOURS_OUT[key][which] / 8760, rel=1e-9)
+
+
+def test_long_repairs_do_not_make_a_bad_end_look_better():
+    """2.8 failures a year against 3.2, but one in 1,417 h of running against one in 2,696 h."""
+    r = A.CLASSES["fuel_cell"].range
+    assert r.bad.failures_per_year < r.good.failures_per_year
+    assert r.bad.per_running_hour == pytest.approx(1 / 1417)

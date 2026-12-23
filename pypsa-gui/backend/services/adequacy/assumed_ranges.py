@@ -79,6 +79,12 @@ class End:
         """The share of the year without the unit, repairs only."""
         return self.failures_per_year * self.hours_to_repair / HOURS_PER_YEAR
 
+    @property
+    def per_running_hour(self) -> float:
+        """Failures per hour of running, what an engine draws with: long repairs leave a year fewer failures, so the
+        count of a year does not tell which of two ends fails more easily."""
+        return self.failures_per_year / (HOURS_PER_YEAR * (1.0 - self.out))
+
 
 @dataclass(frozen=True)
 class Range:
@@ -90,7 +96,7 @@ class Range:
     def __post_init__(self):
         g, b = self.good, self.bad
         if b is not None and (
-            b.failures_per_year < g.failures_per_year
+            b.per_running_hour < g.per_running_hour
             or b.hours_to_repair < g.hours_to_repair
         ):
             raise AssumedRangeError(
@@ -112,7 +118,56 @@ class MachineClass:
 
 
 #: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
-CLASSES: dict[str, MachineClass] = {}
+CLASSES: dict[str, MachineClass] = {
+    "primary_crusher": MachineClass(
+        "Primary crusher",
+        Range(End(9.7, 7.9), End(11.0, 205.0)),
+        "One gyratory crusher in Peru, 3 years, breakdowns of 1 h or more on average (Escalante 2016, annex 5, PDF p. 123)",
+        "One crusher in the Democratic Republic of the Congo, one bad year, all stops counted, planned ones included: with a "
+        "maintenance window those count twice (IJISRT 26SEP1403, p. 2668)",
+    ),
+    "grinding_mill": MachineClass(
+        "Grinding mill",
+        Range(End(14.0, 2.4), End(28.5, 22.6)),
+        "Two mills in Peru: stops of 2022, repair time of 2023 (Salazar 2024, tables 7 and 8, PDF pp. 65 and 69)",
+        "The same two mills: stops of 2023, longest repair time of 2022 (Salazar 2024, tables 7 and 8, PDF pp. 65 and 69)",
+    ),
+    "flotation_line": MachineClass(
+        "Flotation line",
+        Range(End(5.4, 6.3), End(19.5, 14.9)),
+        "Two cells in Peru, one year, per cell, used here for a line (Gamboa 2018, PDF pp. 20-21)",
+        "Four wet magnetic separators, 2 years, a comparable machine (Coelho 2023, PDF pp. 13-15)",
+    ),
+    "stockpile_feeders": MachineClass(
+        "Stockpile with feeders and belts",
+        Range(End(12.0, 1.1), End(127.5, 3.3)),
+        "Best feeder and best belt of a copper plant in Chile, 3 years, added up (Venegas 2025, table 31, PDF p. 73)",
+        "All feeders and belts of an older bauxite crushing plant, 8 months, added up (Barabady 2005, table 4, PDF p. 75)",
+    ),
+    "fuel_cell": MachineClass(
+        "Fuel cell",
+        Range(
+            End.per_running_hours(2696.0, 67.0), End.per_running_hours(1417.0, 1687.0)
+        ),
+        "Best of 15 units: one failure in 2,696 h of running (DOE/ORNL reliability database, table 4.5, PDF p. 35)",
+        "Worst of 15 units: one failure in 1,417 h of running, repair time with the wait for service and parts "
+        "(DOE/ORNL reliability database, table 4.5, PDF p. 35)",
+    ),
+    "battery": MachineClass(
+        "Battery",
+        Range(End(2.0, 5.0), End(8.0, 126.0)),
+        "50 MW battery in Australia, second half of 2022 (Wallgrove report 2, PDF p. 26)",
+        "Failures of the same battery in the first half of 2023 (Wallgrove report 3, PDF p. 30); hours from the 11.5 % forced "
+        "outage of California's fleet, partial outages and some maintenance included (Lumen for the CPUC, PDF p. 36)",
+    ),
+    "ammonia_synthesis": MachineClass(
+        "Ammonia synthesis",
+        Range(End(2.69, 16.0), End(2.69, 53.5)),
+        "Stops of whole ammonia plants at steady load, with the fewest hours lost to the loop (Goswami and Nand 2021, "
+        "table 4, p. 3); a loop on varying hydrogen stops more often",
+        "Stops and repair time of whole ammonia plants at steady load; a loop on varying hydrogen stops more often",
+    ),
+}
 
 
 def range_of(row) -> Range | None:
