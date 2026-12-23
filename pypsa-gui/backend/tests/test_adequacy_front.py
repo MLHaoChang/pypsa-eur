@@ -1924,4 +1924,6 @@ def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
     assert _run(n, lever="ens_cap", levels=[100.0])["range_note"].endswith(said)
     n.generators[["failures_per_year_bad", "repair_hours_bad"]] = float("nan")
     note = _run(n, lever="ens_cap", levels=[100.0])["range_note"]
-    assert note.endswith(said + " Where no bad case is published, the good case is used.")
+    assert note.endswith(
+        said + " Where no bad case is published, the good case is used."
+    )

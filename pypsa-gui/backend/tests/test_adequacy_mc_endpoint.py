@@ -994,7 +994,9 @@ def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
     assert goal["held_by"] == ["connection"]
 
 
-def test_every_case_of_the_check_is_simulated_as_the_first_one(client, install_network, monkeypatch):
+def test_every_case_of_the_check_is_simulated_as_the_first_one(
+    client, install_network, monkeypatch
+):
     """The same draws, the project's groups and windows, and the rare-outage rule, at both ends."""
     from services.adequacy import mc, rare_outages
     from services.adequacy import mc_loop_runner as M
@@ -1048,8 +1050,12 @@ def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network)
     n.add("StorageUnit", "b1", bus="b", carrier="battery", p_nom=120.0, max_hours=100.0)
     n.storage_units["outage_rate_value"] = float("nan")
     n.storage_units["outage_range"] = "own"
-    for col, v in (("failures_per_year_good", 0.01), ("repair_hours_good", 5.0),
-                   ("failures_per_year_bad", 80.0), ("repair_hours_bad", 60.0)):
+    for col, v in (
+        ("failures_per_year_good", 0.01),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 80.0),
+        ("repair_hours_bad", 60.0),
+    ):
         n.storage_units[col] = v
     said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
     assert [u["name"] for u in said["units"]] == ["b1"]
