@@ -30,14 +30,14 @@ const REPORT: IslandReport = { caveat: '', missing: [], tables: [
 ] }
 
 const PROPOSAL: ControlStrategyState = {
-  state: 'ready', reason: '', label: 'screening; confirm in EMT/RMS',
+  state: 'ready', reason: '', cause: null, label: 'screening; confirm in EMT/RMS',
   rows: [{
     unit: 'BESS1', bus: 'B1', escr_worst: 2.43, band: 'weak', near_edge: false, mode: 'gfm_droop',
     q_mode: 'inherent_qv', q_droop_pct: 4, gfm_droop_pct_range: [2, 12], h_s_range: [0.5, 10], i_max_pu: 1.2,
     rules: ['R5'], sources: ['generic engineering reference'], note: 'screening; confirm in EMT/RMS',
     pypsa_name: 'bess', component: 'StorageUnit',
   }],
-  poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [],
+  poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [], cut_off: [],
 }
 
 function mount() {
@@ -121,6 +121,31 @@ describe('ControlChapter (control-strategy 06)', () => {
     await new Promise(r => setTimeout(r, 0))
     expect(api.controlStrategy).toHaveBeenCalled()
     expect(screen.queryByTestId('hub-chapter-control')).toBeNull()
+  })
+
+  it('says why there is no proposal when the last run has no grid-strength result', async () => {
+    const reason = 'Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.'
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockResolvedValue({ ...PROPOSAL, state: 'not_evaluated', rows: [], poc: null, cause: 'open_connection', reason })
+    mount()
+    expect((await screen.findByTestId('cs-state')).textContent).toBe(reason)
+  })
+
+  it('says that the last campus run cannot be read, and shows no exception text', async () => {
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockRejectedValue({ isAxiosError: true, response: { status: 422, data: { detail: {
+      error_kind: 'control_strategy_input_unreadable', message: 'cannot be read: Expecting value: line 1' } } } })
+    mount()
+    expect((await screen.findByTestId('cs-error')).textContent)
+      .toBe('Not available: the campus file or the results of the last campus run cannot be read. Run the grid checks again.')
+  })
+
+  it('a state this page does not know shows the chapter, no proposal and no "run the study first"', async () => {
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockResolvedValue({ ...PROPOSAL, state: 'new_state' as never })
+    mount()
+    expect((await screen.findByTestId('cs-state')).textContent).toBe('Not available: the state of this proposal could not be read.')
+    expect(screen.queryByTestId('cs-proposal')).toBeNull()
   })
 
   it('shows the heading and the control proposal with no island study', async () => {

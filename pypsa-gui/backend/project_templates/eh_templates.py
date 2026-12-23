@@ -189,13 +189,15 @@ def _tag_columns(n) -> None:
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
 TEMPLATE_PACK_VERSION = "2026-12-25"
+#: What every template's finance block and solve take off its nominal 7 % (`with_inflation`).
+INFLATION = 0.02
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
     """Price one candidate from the pack (`defaults_pack.pricing.price_from_pack`)."""
     from services.library.defaults_pack.pricing import price_from_pack
 
-    price_from_pack(n, component, name, technology, version=TEMPLATE_PACK_VERSION)
+    price_from_pack(n, component, name, technology, version=TEMPLATE_PACK_VERSION, inflation=INFLATION)
     # DC 21 M1: the pack technology it was priced as, for the mix classifier
     # (`services.study_chain.mix.TECHNOLOGY`). Label only: no solve reads it.
     # The column starts blank, never NaN, so a row reads the same whichever
@@ -1065,7 +1067,7 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
         "replacement_rule": "part_lifetimes",
         "terminal_value": {"method": "remaining_life_annuity"},
-        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": 0.02,
+        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": INFLATION,
     }
 
 
@@ -1731,7 +1733,7 @@ def _mg_finance(planning: Planning | None = None) -> dict:
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
         "replacement_rule": "part_lifetimes",
         "terminal_value": {"method": "remaining_life_annuity"},
-        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": 0.02,
+        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": INFLATION,
     }
 
 
@@ -2011,9 +2013,11 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             for y in years],
         "period_years": {str(y): n for y, n in p.period_years.items()},
         "ledger": [
-            {"item": "discount rate", "value": "7 % nominal (the solver settings' discount_rate)",
+            {"item": "discount rate", "value": "7 % nominal, 4.90 % real after 2 % inflation (the "
+                                                       "solver settings' discount_rate and inflation_rate)",
              "source": "assumed",
-             "note": "the solve discounts each period's costs at it (auto_discount_periods)"},
+             "note": "costs are in constant money, so the solve annuitises investments and discounts "
+                     "each period's costs at the real rate (auto_discount_periods)"},
             {"item": "PUE", "value": "1.3 design figure",
              "source": "assumed",
              "note": "metadata: cooling is the single-year template's profile scaled with the IT "
@@ -2283,10 +2287,10 @@ TEMPLATE_META: dict[str, dict] = {
             {"item": "island rows", "value": "off (island_constraints false)",
              "source": "assumed",
              "note": "the plan is not sized to island; turn them on to plan for islanding. "
-                     "Measured on this template (live solves, 2026-10-15): the solve's "
-                     "objective goes from 7.0 M to 8.8 M EUR at 1 h sustained (26 MW of new "
-                     "battery), 11.4 M at 4 h (42 MW) and 28.9 M at 24 h (170 MW), and the grid "
-                     "import falls from about 93 MW to 2-10 MW (owner: island data on, rows "
+                     "Measured on this template (live solves at the real rate, 2026-12-22): "
+                     "the solve's objective goes from 7.8 M to 11.9 M EUR at 1 h sustained "
+                     "(44 MW of new battery), 12.5 M at 4 h (46 MW) and 26.0 M at 24 h (171 MW), "
+                     "and the grid import falls to 3-10 MW (owner: island data on, rows "
                      "off, the user opts in)"},
         ],
         "provenance": PROVENANCE,
@@ -2587,7 +2591,14 @@ def solver_config(template_id: str, planning: Planning | None = None) -> dict:
                 template_id, _SOLVER_CONFIG_BUILT[template_id]() if key == template_id
                 else _SOLVER_CONFIG_BUILT[template_id](planning), _planned(template_id, planning))
         built = copy.deepcopy(_BUILT_CACHE[key])
-    return {**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built}
+    return with_inflation({**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built})
+
+
+def with_inflation(cfg: dict) -> dict:
+    """``cfg`` with its finance block's inflation in the solve too, so the sizing and the finance step use one
+    real rate (REAL-RATE-1)."""
+    inflation = (cfg.get("finance") or {}).get("inflation")
+    return cfg if inflation is None else {**cfg, "inflation_rate": inflation, "annuity_rate_basis": "real"}
 
 
 def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:

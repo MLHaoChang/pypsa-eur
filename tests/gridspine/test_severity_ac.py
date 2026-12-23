@@ -26,7 +26,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.contingency import (
     BaseCaseNotConverged,
     N1_LEDGER,
-    branch_loading_pct,
+    solved_loading_pct,
     n1_severity_ac,
     screen_n1,
 )
@@ -141,7 +141,7 @@ def test_every_unit_outage_matches_pandapower_at_the_light_decommitted_hour(fixt
             assert row["converged"], uid
             assert row["min_vm_pu"] == pytest.approx(w.res_bus["vm_pu"].min(), abs=1e-6), uid
             assert row["max_vm_pu"] == pytest.approx(w.res_bus["vm_pu"].max(), abs=1e-6), uid
-            want = branch_loading_pct(w, w.res_line["i_from_ka"].values, w.res_trafo["i_hv_ka"].values).max()
+            want = solved_loading_pct(w).max()
             assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6), uid
             compared += 1
     assert compared >= 12

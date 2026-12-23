@@ -59,6 +59,18 @@ it('Stop waiting tells the server and never sends', async () => {
   expect(onContinue).not.toHaveBeenCalled()
 })
 
+it('never sends a refused step the user stopped waiting for', async () => {
+  const onContinue = vi.fn()
+  const { result } = renderHook(() => usePlanContinuation({ sessionId: 's', watching: true, hold: false, onContinue }))
+  await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
+  act(() => result.current.refused(item))
+  act(() => result.current.stopWaiting(item.job_id))
+  let sent = true
+  act(() => { sent = result.current.continueRefused(item) })
+  expect(sent).toBe(false)
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
 it('asks nothing without a session', () => {
   renderHook(() => usePlanContinuation({ sessionId: null, watching: true, hold: false, onContinue: vi.fn() }))
   expect(listContinuations).not.toHaveBeenCalled()

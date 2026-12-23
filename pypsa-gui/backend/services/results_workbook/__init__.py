@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from services.finance.investment_case_runner import changed_words
 from services.results_workbook import budget, registry, scenarios
 from services.results_workbook.cells import NOT_ESTABLISHED, heading, put, width
 from services.results_workbook.business_case import business_case_text
@@ -84,6 +85,8 @@ class WorkbookInputs:
     scenarios: scenarios.Scenarios | None = None
     # The settings the base's last solve used (the route's `_solved_settings`).
     solved_settings: Callable[[], dict | None] | None = None
+    # False when nothing recorded them (`routers.simulation.settings_not_kept`).
+    settings_known: bool = True
     # The base's saved project row id (None for a scratch network).
     project_id: str | None = None
     # `project_for(run)`: the run's project row for the acting user
@@ -139,7 +142,7 @@ def _case_text(rep, state: dict | None) -> str:
         return ("None stored. Run the investment case on the Results page, Investment tab. "
                 "The export never runs it.")
     if state and state.get("stale"):
-        changed = ", ".join(state.get("changed") or []) or state.get("reason") or "?"
+        changed = ", ".join(map(changed_words, state.get("changed") or [])) or state.get("reason") or "?"
         return (f"Report {rep.case_id} is from an earlier run (changed since: {changed}). "
                 f"The Overview does not show its figures and its Case sheets describe that "
                 f"earlier run. {RUN_THE_CASE[:1].upper() + RUN_THE_CASE[1:]} again.")
@@ -227,7 +230,8 @@ def build_results_workbook(inp: WorkbookInputs) -> bytes:
                          solved_settings=inp.solved_settings, project_id=inp.project_id,
                          solver_state=inp.solver_state)
     figs = base.figs = overview_figures(inp.network, inp.cfg, inp.lost_load, inp.result_df,
-                                        price_limit=scenarios.run_price_limit(base))
+                                        price_limit=scenarios.run_price_limit(base),
+                                        settings_known=inp.settings_known)
     write_overview(overview, figs, inp.ic_report, inp.case_state)
     if inp.scenarios is not None:
         scenarios.write_scenarios(wb.create_sheet(index=1), base, inp.scenarios)
