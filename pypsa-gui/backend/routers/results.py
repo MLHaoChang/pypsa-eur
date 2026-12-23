@@ -925,7 +925,7 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
-        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file}], error}; null for a flow from before it.
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file}; null for a flow from before it.
         "load_mvar": s.get("ac_pf_load_mvar"),
         # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
         "load_pf_changed": load_reactive.campus_changed(ctx, s),

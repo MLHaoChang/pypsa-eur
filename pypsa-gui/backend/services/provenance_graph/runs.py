@@ -504,8 +504,14 @@ def add_runs(b, r: RunsRead) -> None:
     )
     changed = r.loadflow_load_pf_outdated
     b.node(Node("input", "input:load_pf"))
-    b.edge(Edge("derived_from", lf, "input:load_pf",
-                pins.Pin("the power factor of the loads", False, lambda: changed)))
+    b.edge(
+        Edge(
+            "derived_from",
+            lf,
+            "input:load_pf",
+            pins.Pin("the power factor of the loads", False, lambda: changed),
+        )
+    )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read
 
     add_study(b, r.study_done, r.study_edited)

@@ -166,3 +166,9 @@ def test_the_kind_the_campus_file_names_sets_the_default():
     q, table = load_mvar(net(hall={"p_set": 10.0}), {}, file)
     assert (table.at[0, "source"], table.at[0, "kind"]) == (DEFAULT, "it")
     assert q["hall"].iloc[0] == pytest.approx(10 * tan(0.98))
+
+
+def test_a_load_that_feeds_in_draws_no_mvar_whatever_its_sign():
+    n = net(plant={"p_set": [10.0, -4.0, 0.0], "sign": 1.0})
+    q, _ = load_mvar(n)
+    assert (-n.loads.at["plant", "sign"] * q["plant"]).tolist() == pytest.approx([0.0, 4 * tan(0.95), 0.0])

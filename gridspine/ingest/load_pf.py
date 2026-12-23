@@ -34,8 +34,8 @@ PART_LOAD_FROM = 0.1
 ROUNDING = 0.001
 #: Two power factors closer than this are the same one.
 PF_SAME = 1e-6
-#: ``Q_SET_SOURCE`` of a demand read from a grid file, and of one a person typed.
-FROM_FILE, TYPED = "file", "user"
+#: ``Q_SET_SOURCE`` of a demand read from a grid file.
+FROM_FILE = "file"
 #: Column the RAW reader fills on each load it reads: the proof for a network imported before ``Q_SET_SOURCE``.
 RAW_LOAD = "p_constant_power_mw"
 #: Where ``load_mvar`` took a load's Mvar from.
@@ -114,7 +114,9 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
         else:
             pf = float(file["pf"]) if file is not None else default_load_pf(kinds.get(name))
             source = CAMPUS_FILE if typed else DEFAULT
-            series[name] = p_all[name].astype(float).clip(lower=0.0) * math.tan(math.acos(pf))
+            sign = float(n.loads.at[name, "sign"])  # -1: a consumer; +1: the load feeds in where its MW are positive
+            drawn = (-sign * p_all[name].astype(float)).clip(lower=0.0)
+            series[name] = -sign * drawn * math.tan(math.acos(pf))
         rows.append((name, source, pf, float(file["pf"]) if source == STATED and typed else math.nan,
                      (file["kind"] if file is not None else None) or kinds.get(name)))
     return (pd.DataFrame(series, index=n.snapshots, columns=names, dtype=float),

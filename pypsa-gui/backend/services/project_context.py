@@ -809,8 +809,8 @@ class ProjectSolverState:
     ac_pf_converged_count: Any = None
     ac_pf_total_snapshots: Any = None
     ac_pf_unknown_count: Any = None      # int: snapshots with unknown convergence (AA-12)
-    ac_pf_load_mvar: Any = None          # {rows: [{load, source, pf, pf_campus_file}], error} (`load_reactive`)
-    ac_pf_campus_pf: Any = None          # str: `load_reactive.campus_stamp` at the PF's start
+    ac_pf_load_mvar: Any = None          # {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file} (`load_reactive`)
+    ac_pf_campus_pf: Any = None          # {readable, without: {load: pf}}: what `load_reactive.campus_changed` compares with
     ac_pf_network_revision: Any = None   # int: `network_revision` at the PF's start
     # P33b D-1: the on-disk mirror of a FINISHED `eh_study` record (no thread,
     # no stop event). Result state so it rides `results_state.pkl`, but it is

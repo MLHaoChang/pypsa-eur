@@ -71,7 +71,11 @@ def campus_changed(ctx, state: dict) -> list[str]:
     except Exception:  # noqa: BLE001 - any unreadable file is one state: it may hold a number for any of them
         return [r["load"] for r in rows] if recorded["readable"] else []
     without = recorded["without"]
-    return [r["load"] for r in rows if abs(now.get(r["load"], without[r["load"]]) - r["pf"]) > gl.PF_SAME]
+    return [
+        r["load"]
+        for r in rows
+        if abs(now.get(r["load"], without[r["load"]]) - r["pf"]) > gl.PF_SAME
+    ]
 
 
 def counted_at_one(ctx, state: dict) -> list[str]:
@@ -84,10 +88,11 @@ def counted_at_one(ctx, state: dict) -> list[str]:
         or state.get(RESULT_KEY) is not None
     ):
         return []
-    _, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
-    return table.loc[
-        (table["source"] != gl.STATED) & table["pf"].notna(), "load"
-    ].tolist()
+    q, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
+    open_ = table.loc[table["source"] != gl.STATED, "load"]
+    return [
+        name for name in open_ if q[name].any()
+    ]  # a load that never draws took nothing
 
 
 def assumed_line(state: dict) -> str | None:
@@ -170,7 +175,11 @@ def applied(n, ctx, phase):
         )
         rows = json.loads(table.to_json(orient="records"))
         yield {
-            RESULT_KEY: {"rows": rows, "error": error, "campus_file": campus is not None},
+            RESULT_KEY: {
+                "rows": rows,
+                "error": error,
+                "campus_file": campus is not None,
+            },
             CAMPUS_KEY: {"readable": error is None, "without": without},
         }
     finally:

@@ -205,3 +205,9 @@ def test_a_new_draft_with_the_same_power_factor_does_not_outdate_the_flow(ctx):
     assert load_reactive.campus_changed(ctx, out) == []
     _campus(ctx, 0.98, "assumed", load_kind={"value": "it", "source": "user"})
     assert load_reactive.campus_changed(ctx, out) == ["mill"]
+
+
+def test_an_old_flow_stays_valid_where_the_open_load_never_draws(ctx):
+    ctx.network = _net()
+    ctx.network.loads_t["p_set"]["mill"] = 0.0
+    assert load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
