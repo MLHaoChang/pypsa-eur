@@ -3,6 +3,7 @@
 // LOAD-PF-1: the campus checks again at a lower load power factor and at 1.0 (gridspine/static/campus_load_pf.py),
 // said under the verdict they could turn. The equipment is the one the verdict is for; nothing is sized again.
 import type { CheckStatus, LoadPfCaseRow, LoadPfLoadRow, LoadPfResults } from '../api/campusElectrical'
+import { CHECK_LABEL } from '../components/gridReadiness/gridConnectionWords'
 
 const pf = (v: number) => String(Number(v.toFixed(3)))
 
@@ -13,14 +14,24 @@ function atPf(loads: LoadPfLoadRow[], kase: LoadPfCaseRow['case']): string {
   return low === high ? `load power factor ${low}` : `load power factors ${low} to ${high}`
 }
 
-function sentence(row: LoadPfCaseRow, base: CheckStatus, at: string): { text: string; tone: string } {
-  const value = row.value == null ? '' : `: ${Number(row.value.toPrecision(3))}${row.unit ? ` ${row.unit}` : ''}`
-  const when = row.worst_period == null ? '' : ` in ${row.worst_period}${row.worst_hour == null ? '' : `, hour ${row.worst_hour}`}`
-  if (row.status === 'fail') {
-    return { text: `${base === 'pass' ? 'Pass, but fails' : 'Fails'} at ${at}${value}${when}.`, tone: 'text-warn' }
+const at = (period: number | null, hour: number | null, kase?: string | null): string =>
+  [period, hour == null ? null : `h${hour}`, kase].filter(x => x != null && x !== '').join(' · ')
+
+function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: string; tone: string } {
+  const first = at(row.unsolved_period, row.unsolved_hour, row.unsolved_case)
+  const gap = row.unsolved > 0
+    ? `the load flow has no solution in ${row.unsolved === 1 ? `1 case (${first})` : `${row.unsolved} cases, first ${first}`}`
+    : null
+  if (row.status === 'pass' || row.status === 'fail') {
+    const value = row.value == null ? null : `${Number(row.value.toPrecision(3))}${row.unit ? ` ${row.unit}` : ''}`
+    const facts = [value, at(row.worst_period, row.worst_hour)].filter(Boolean).join(', ')
+    const verdict = row.status === 'pass' ? 'Also passes' : base === 'pass' ? 'Pass, but fails' : 'Fails'
+    const own = row.status === 'pass' && row.own_mvar
+      ? ` Passes only with ${row.own_mvar} Mvar from the site's ${row.own_units} (${row.own_rating}).` : ''
+    const also = gap ? ` ${gap[0].toUpperCase()}${gap.slice(1)}.` : ''
+    return { text: `${verdict} at ${pfs}${facts && `: ${facts}`}.${own}${also}`, tone: row.status === 'pass' ? 'text-muted' : 'text-warn' }
   }
-  if (row.status === 'pass') return { text: `Also passes at ${at}${value}${when}.`, tone: 'text-muted' }
-  return { text: `Not judged at ${at}.`, tone: 'text-warn' }
+  return { text: `Not judged at ${pfs}${gap ? `: ${gap}` : ''}.`, tone: 'text-warn' }
 }
 
 /** The lines under one check. A check that fails as it is needs none: the other power
@@ -33,7 +44,7 @@ export function LoadPfLines({ check, base, results }: { check: string; base: Che
         const { text, tone } = sentence(r, base, atPf(results.loads ?? [], r.case))
         return (
           <p key={r.case} data-testid={`load-pf-${r.case}-${check}`} className={`text-[11px] mt-0.5 ${tone}`}>
-            {text}{r.detail && ` ${r.detail[0].toUpperCase()}${r.detail.slice(1)}`}
+            {text}
           </p>
         )
       })}
@@ -48,11 +59,12 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
     return <p data-testid="load-pf-summary" className={line}>This run did not check other load power factors. Run the study again to add them.</p>
   }
   if (results.error) {
-    return <p data-testid="load-pf-summary" className="text-[11px] text-warn mt-2">The checks at other load power factors could not run: {results.error}</p>
+    return <p data-testid="load-pf-summary" className="text-[11px] text-warn mt-2">The checks at other load power factors could not run: {results.error.replace(/\.$/, '')}. The results above still stand.</p>
   }
   const loads = results.loads ?? []
   const moved = (results.demands ?? []).filter(d => Math.abs(d.pf - d.pf_project) >= 5e-4)
   const units = [...new Set(loads.map(l => l.unit))]
+  const atOne = [...new Set((results.rows ?? []).filter(r => r.case === 'unity').map(r => `“${CHECK_LABEL[r.check as keyof typeof CHECK_LABEL] ?? r.check}”`))]
   const tried = (unit: string, kase: LoadPfCaseRow['case']) => {
     const l = loads.find(x => x.unit === unit && x.case === kase)
     return l ? pf(l.pf_case) : 'not varied'
@@ -60,7 +72,7 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
   return (
     <div data-testid="load-pf-summary" className={line}>
       {units.length === 0
-        ? <p>No load has an assumed power factor, so none was varied.</p>
+        ? <p>No load has an assumed power factor, so no other values were checked.</p>
         : (
           <details>
             <summary className="cursor-pointer">
@@ -69,6 +81,7 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
             <p className="mt-1">
               {results.equipment === 'bought' ? 'With the purchased assets as they are' : 'With the equipment as described'}; nothing was sized again.
               Other assumed values were not varied.
+              {atOne.length > 0 && ` Power factor 1 was checked for ${atOne.join(' and ')} only.`}
             </p>
             <table className="mt-1">
               <thead><tr className="text-left">
@@ -88,7 +101,8 @@ export function LoadPfSummary({ results }: { results?: LoadPfResults | null }) {
         )}
       {moved.map(d => (
         <p key={d.unit} data-testid={`load-pf-moved-${d.unit}`} className="text-warn mt-1">
-          {d.unit}: the study used power factor {pf(d.pf)} from the campus file; the project gives {d.pf_project < 0 ? `${pf(-d.pf_project)} leading` : pf(d.pf_project)}.
+          “{d.unit}”: the study used power factor {pf(d.pf)} from the campus file, but the project gives {d.pf_project < 0 ? `${pf(-d.pf_project)} leading` : pf(d.pf_project)}.
+          Set the same value in both and run the study again.
         </p>
       ))}
     </div>

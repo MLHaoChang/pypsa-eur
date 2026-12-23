@@ -399,6 +399,15 @@ export interface LoadPfCaseRow {
   worst_case: string | null
   source: string | null
   detail: string | null
+  /** The cases of this check without a load-flow solution, and the first of them. */
+  unsolved: number
+  unsolved_period: number | null
+  unsolved_hour: number | null
+  unsolved_case: string | null
+  /** What a pass takes from the site's own units: Mvar, "inverters" or "generators", and their rating with its source. */
+  own_mvar: number | null
+  own_units: string | null
+  own_rating: string | null
 }
 /** A load the case moved: its power factor in the study (`pf`) and in the case (`pf_case`). */
 export interface LoadPfLoadRow {
