@@ -258,6 +258,21 @@ def test_what_the_hub_gets_over_links_with_unlike_losses():
     assert got == pytest.approx({(0,): 1.9, (1,): 0.5, (0, 1): 9.0})
 
 
+def test_what_the_hub_loses_more_over_the_feeders_that_are_left():
+    """10 MW of load and charging. Over both feeders the hub gives 1.625 MW per MW, so 6.25 MW are lost; over "g" alone
+    10 MW, over "f" alone 2.5 MW. So "f" out costs the hub 3.75 MW, and "g" out nothing."""
+    share = (np.full(H, 0.8), np.full(H, 0.5))
+
+    def costs(**kw):
+        inputs = _two_links((10.0, kw.pop("g", 10.0)), (0.0, 0.0), in_eff=share)
+        cuts = rare_outages._feeder_cuts(inputs.pockets[0], inputs)
+        return {some: float(lost[0]) for some, lost in cuts}
+
+    assert costs() == pytest.approx({(0,): 3.75, (0, 1): 10.0})
+    # "g" of 4 MW: 6 MW no longer arrive, and what is lost on the way is less.
+    assert costs(g=4.0) == pytest.approx({(0,): 6.0, (0, 1): 10.0})
+
+
 @pytest.mark.parametrize("eff", [None, (0.99, 0.98, 0.97)])
 def test_two_feeders_out_count_though_one_alone_costs_something(eff):
     """Second pass (18) on #3270: 60 MW behind three feeders of 20 MW for 50 MW with
