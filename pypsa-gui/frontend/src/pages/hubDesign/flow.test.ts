@@ -37,6 +37,9 @@ describe('flowState', () => {
     // DC-02 (owner): a solve with no edit since (a strict false) leaves the study done; unknown stays stale.
     expect(flowState('p', { ...S('done', REPORT), edited_since_study: false }, review({ stale: true }))).toBe('done')
     expect(flowState('p', { ...S('done', REPORT), edited_since_study: null }, review({ stale: true }))).toBe('stale')
+    // A corrected calculation never leaves it standing.
+    expect(flowState('p', { ...S('done', REPORT), edited_since_study: false, corrected_since_study: true },
+      review({ stale: true }))).toBe('stale')
     expect(flowState('p', S('done', REPORT), review({ stale: false,
       source: 'study record (the stored report was cleared by a later solve)' }))).toBe('done')
   })

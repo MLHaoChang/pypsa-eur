@@ -332,6 +332,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         m = np.asarray(m, dtype=bool)
         h.update(f"\x1a{int(i)}\x1f{m.size}\x1f".encode())
         h.update(np.packbits(m).tobytes())
+    # E4-03: the steps' length, only when it is not one hour, so an hourly
+    # key is the key it always was.
+    step_h = getattr(inputs, "step_h", None)
+    if step_h is not None:
+        h.update(b"\x19")
+        h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):

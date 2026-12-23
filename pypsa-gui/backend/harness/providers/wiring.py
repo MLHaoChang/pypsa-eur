@@ -124,12 +124,13 @@ def _anthropic_client_for_profile(profile: Any | None) -> tuple[Any, str | None]
         so a test that monkeypatches `chat_service._build_anthropic_client`
         still sees its double. Byte-identical zero-config behaviour, including
         `missing_api_key` and `sdk_not_installed`.
-      * any OTHER key slot -> `anthropic.Anthropic(api_key=<slot value>)`.
-        The ONE sanctioned explicit `api_key=` kwarg in this codebase:
-        `llm_anthropic.build_client` never passes the key explicitly (so a
-        literal value cannot land in a repr or a log) because the SDK reads the
-        one blessed env var itself; a custom slot has no SDK-known name, so
-        passing it explicitly is the only way to honour it.
+      * any OTHER profile -> `llm_anthropic.build_profile_client`, the one
+        place that builds a client for a profile's own key or address: an
+        address the profile states is the only one contacted, with only the
+        profile's own key. The key is passed explicitly because the SDK knows
+        no name for a custom slot.
+      * an address the SDK cannot use, or no key and no address ->
+        `(None, "invalid_request")`; never the instance's key or endpoint.
       * `auth == "bearer"` with an empty/unset slot -> `(None, "missing_api_key")`.
     """
     if profile is None or profile.key_env == "ANTHROPIC_API_KEY":
@@ -137,19 +138,21 @@ def _anthropic_client_for_profile(profile: Any | None) -> tuple[Any, str | None]
     key_value = os.environ.get(profile.key_env) if profile.key_env else None
     if profile.auth == "bearer" and not key_value:
         return None, "missing_api_key"
+    from services import llm_config
+    problem = llm_config.endpoint_problem(profile)
+    if problem is not None:
+        logger.warning("chat: profile %r cannot be used: %s", profile.id, problem)
+        return None, "invalid_request"
     try:
-        import anthropic  # noqa: PLC0415
+        built = llm_anthropic.build_profile_client(key_value, profile.base_url)
     except ImportError:
         return None, "sdk_not_installed"
-    try:
-        # Sanctioned explicit api_key= kwarg — see docstring above.
-        built = anthropic.Anthropic(api_key=key_value)
     except Exception as exc:  # noqa: BLE001 — surface as typed error kind
         logger.warning(
             "chat: anthropic client init failed for profile %r: %s",
             profile.id, _redact_for_log(exc),
         )
-        return None, "unauthorized"
+        return None, "invalid_request"
     return built, None
 
 
