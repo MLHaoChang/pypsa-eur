@@ -208,3 +208,12 @@ Streams by name: approved, with a test that a new machine changes no other draw.
 | Hydrogen, staged, 2035 | 30 | 99.6090 / 99.9278 % | 99.6090 / 99.9278 % |
 
 With two unlike batteries the energy agrees with `mc.py`; the short hours are up to 2 fewer in 8 draws of four weeks.
+
+**Builder, 23 December 2026: mutants on the code in `repro/pr1-in-progress.patch`.** Second round, after code without effect was removed and tests were added:
+
+| Module | Mutants | Killed | Timed out | Survived |
+|---|---|---|---|---|
+| `product_dispatch.py` | 394 | 333 | 6 | 55 |
+| `product_reliability.py` | 29 | 23 | 0 | 6 |
+
+14 of the 55 were real gaps. They now have tests, and each of the 14 was run again and is killed. The other 41 and the 6 were judged by reading, not by a further run: they sit on a tolerance or a limit no input meets exactly, only cost time (kept plans, solves that find the same plan), or drop a check that another one repeats.

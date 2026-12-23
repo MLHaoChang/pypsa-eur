@@ -5,10 +5,10 @@ Work in progress on PR 1a and 1b, on top of #3111, #3136 and #3211. Removed when
 
 diff --git a/pypsa-gui/backend/services/adequacy/product_dispatch.py b/pypsa-gui/backend/services/adequacy/product_dispatch.py
 new file mode 100644
-index 0000000000..1e255b5d46
+index 0000000000..82f7533cfa
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_dispatch.py
-@@ -0,0 +1,1000 @@
+@@ -0,0 +1,988 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""
@@ -25,6 +25,7 @@ index 0000000000..1e255b5d46
 +  figure depends on the window.
 +* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: drawing on a
 +  product store costs more than a make-up earns. The deadlines inside the window are rows of the plan.
++* **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
 +* **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
 +* **One plan for one state.** Every solve starts cold, so its answer depends on its inputs alone, never on the draws
 +  before it. That is what lets a plan be used again.
@@ -62,7 +63,7 @@ index 0000000000..1e255b5d46
 +MAKE_UP_HOURS = 720
 +
 +# The plan's prices, per unit of value (``_values``): a load of the lowest rank is worth 100.
-+_LOSS, _MAKE_UP, _DRAW, _KEEP, _VENT = 100.0, 1.0, 3.0, 0.2, 0.5
++_LOSS, _MAKE_UP, _DRAW, _KEEP = 100.0, 1.0, 3.0, 0.2
 +#: How much more the first hour of the window counts than the one after its last.
 +_EARLY, _EARLY_MAKE_UP = 0.1, 0.5
 +#: A higher rank outweighs whatever its supply could give the ranks below, by this factor.
@@ -399,12 +400,17 @@ index 0000000000..1e255b5d46
 +            )
 +            continue
 +        name = f"store:{x}"
++        floor = size * series("Store", "e_min_pu", x)
++        if np.any(floor < 0.0):
++            raise SiteRefusal(
++                f"The lowest level of “{x}” is below 0. The product simulation needs 0 or more."
++            )
 +        machines[name] = _failure(params, "stores", x, name)
 +        stores.append(
 +            _Store(
 +                name,
 +                bus,
-+                size * series("Store", "e_min_pu", x),
++                floor,
 +                size * series("Store", "e_max_pu", x),
 +                math.inf,
 +                math.inf,
@@ -480,8 +486,6 @@ index 0000000000..1e255b5d46
 +    from services.adequacy.mc import snapshot_inputs
 +    from services.solver.storage_inventory import SPLIT, list_storages
 +
-+    if n.storage_units.empty and n.stores.empty:
-+        return [], set()
 +    entries = {e.name: e for e in list_storages(n)}
 +    rows = set()
 +    for e in entries.values():
@@ -537,13 +541,7 @@ index 0000000000..1e255b5d46
 +            value.setdefault(index[str(n.generators.at[g, "bus"])], v)
 +    rest = [b for b in demand if b not in asked]
 +    # Per unit of its peak hour: a tonne and a MWh are not one amount.
-+    rest.sort(
-+        key=lambda b: (
-+            b not in electric,
-+            -value.get(b, 0.0) * demand[b].max(),
-+            buses[b],
-+        )
-+    )
++    rest.sort(key=lambda b: (-value.get(b, 0.0) * demand[b].max(), buses[b]))
 +    together = tuple(b for b in rest if b in electric)
 +    out = [(b,) for b in dict.fromkeys(asked)] + ([together] if together else [])
 +    out += [(b,) for b in rest if b not in electric]
@@ -762,7 +760,7 @@ index 0000000000..1e255b5d46
 +                )
 +                if np.ptp(k) > 0.0:
 +                    raise SiteRefusal(
-+                        f"The efficiency of “{(machine or '').removeprefix('link:')}” changes over time, which the "
++                        f"The efficiency of “{machine.removeprefix('link:')}” changes over time, which the "
 +                        "product simulation cannot follow yet."
 +                    )
 +                self.at_bus[b].append((c, float(k[0])))
@@ -798,7 +796,8 @@ index 0000000000..1e255b5d46
 +            )
 +            for name, (b, t) in site.products.items()
 +        ]
-+        self.vents = [column(b, math.inf, [(b, -1.0)]) for b in range(len(site.buses))]
++        for b in range(len(site.buses)):
++            column(b, math.inf, [(b, -1.0)])  # surplus goes unused
 +        self.columns = len(self.highs)
 +        self.upper, self.lower = np.array(self.highs), np.array(self.lows)
 +        self.demand = np.zeros((len(site.buses), hours))
@@ -823,10 +822,6 @@ index 0000000000..1e255b5d46
 +            cost[:, s.level] = -_KEEP / hours
 +            if not s.of.battery:
 +                cost[:, s.draw] = _DRAW
-+        products = {p.bus for p in self.products}
-+        for b, c in enumerate(self.vents):
-+            stored = any(s.of.bus == b and not s.of.battery for s in self.stores)
-+            cost[:, c] = _VENT if stored or b in products else 0.0
 +        return cost
 +
 +    def _plan(
@@ -865,14 +860,14 @@ index 0000000000..1e255b5d46
 +                    p.terms.delivery_limit * self.value[p.bus] - self.demand[p.bus, idx]
 +                )
 +        m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
-+        plan = self._hour_by_hour(m, m.solve(), high)[: self.step].copy()
++        plan = self._hour_by_hour(m, m.solve())[: self.step].copy()
 +        self.solves += 1
 +        if len(self.plans) >= MAX_PLANS:
 +            self.plans.clear()
 +        self.plans[key] = plan
 +        return plan
 +
-+    def _hour_by_hour(self, m: _Model, plan: np.ndarray, high: np.ndarray):
++    def _hour_by_hour(self, m: _Model, plan: np.ndarray) -> np.ndarray:
 +        """``plan``, or the one that serves each hour before any later one.
 +
 +        One set of prices can hold product back from its contract now, to turn it into electricity for a later hour.
@@ -886,13 +881,11 @@ index 0000000000..1e255b5d46
 +            if plan[t, shorts].max() <= _TOL or plan[t, levels].max() <= _TOL:
 +                continue
 +            before = (np.arange(t)[:, None] * self.columns + shorts).ravel()
-+            before = before.astype(np.int32)
 +            held = np.maximum(plan[:t, shorts], 0.0) + _HELD
-+            held = np.minimum(high[:t, shorts], held).ravel()
 +            m.solver.changeColsBounds(
-+                t * shorts.size, before, np.zeros(before.size), held
++                t * shorts.size, before, np.zeros(before.size), held.ravel()
 +            )
-+            now = (t * self.columns + shorts).astype(np.int32)
++            now = t * self.columns + shorts
 +            m.solver.changeColsCost(now.size, now, m.costs[t, shorts] * _NOW)
 +            plan = m.solve()
 +            m.solver.changeColsCost(now.size, now, m.costs[t, shorts])
@@ -903,13 +896,8 @@ index 0000000000..1e255b5d46
 +    ) -> Account:
 +        """Follow ``hours`` (indices of modelled hours, in order). ``down``: ``{machine: (len(hours),) bool}``, True
 +        while it is out. ``full``: how full the stores start."""
-+        hours = np.asarray(hours)
 +        n_h, w = hours.size, self.window
-+        out = {
-+            m: np.asarray(x, dtype=bool)
-+            for m, x in down.items()
-+            if m in self.cut and np.any(x)
-+        }
++        out = {m: np.asarray(x, dtype=bool) for m, x in down.items()}
 +        for name, x in out.items():
 +            if x.shape != (n_h,):
 +                raise ValueError(
@@ -1268,16 +1256,18 @@ index 0000000000..0c1af0ea1e
 +    }
 diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
 new file mode 100644
-index 0000000000..83bc692055
+index 0000000000..2cbf8dc862
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_dispatch.py
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,909 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""How a site delivers its products while machines are out (``product_dispatch``), against ``mc.py``, against
 +``process_loss.py`` and by hand."""
 +
 +from __future__ import annotations
++
++from collections import deque
 +
 +import numpy as np
 +import pandas as pd
@@ -1539,6 +1529,35 @@ index 0000000000..83bc692055
 +    assert never.made_up["h2"].sum() == 0.0
 +
 +
++def test_stored_product_never_pays_for_a_late_delivery():
++    """The store was cut off, so product was missed while the store stayed full."""
++    down = {
++        "store:tank": _out(1200, (100, 110)),
++        "link:electrolyser": _out(1200, (100, 110)),
++    }
++    account = _run(_hub(500.0), down)
++    assert account.short["h2"].sum() == pytest.approx(250.0, abs=1e-3)
++    assert account.made_up["h2"].sum() == pytest.approx(250.0, abs=1e-3)
++    np.testing.assert_allclose(account.levels[:, 0], 500.0, atol=1e-3)
++
++
++def test_what_met_its_deadline_no_longer_takes_production():
++    """Hour 100 misses 25 MWh, hour 148 has 5 MWh to spare. The deadline falls into the plan made in hour 144."""
++    n = _spare_from(148)
++    n.add("Store", "tank", bus="h2", e_nom=50.0)
++    n.links_t.p_max_pu.iloc[148:] = (CONTRACT + 5.0) / MAKES
++    down = {name: _out(480, (100, 101)) for name in ("link:electrolyser", "store:tank")}
++    terms = [P.ProductTerms("h2", make_up_hours=50)]
++    site = P.read_site(n, terms=terms)
++    account = P.Dispatch(site).run(down, np.arange(480), full=0.0)
++    # Hours 148, 149 and 150 itself bring 15 of the 25 MWh; then the store fills.
++    late = np.zeros(480)
++    late[148:151] = 5.0
++    np.testing.assert_allclose(account.late["h2"], late, atol=1e-3)
++    level = np.clip(5.0 * (np.arange(480) - 150), 0.0, 50.0)
++    np.testing.assert_allclose(account.levels[:, 0], level, atol=1e-3)
++
++
 +# ── the plan's own rules ──────────────────────────────────────────────────
 +
 +
@@ -1658,6 +1677,216 @@ index 0000000000..83bc692055
 +    assert one.solves < 4 * 1200 / P.STEP + 4 * 12
 +
 +
++def _two_products(value_a: float, value_b: float, contract_b: float = 10.0):
++    """30 MW of power for two products that need 20 MW each."""
++    n = _network(24)
++    n.add("Bus", ["hub", "a", "b"], carrier=["AC", "H2", "H2"])
++    n.add("Generator", "supply", bus="hub", p_nom=30.0)
++    for x, contract in (("a", 10.0), ("b", contract_b)):
++        n.add(
++            "Link",
++            f"make {x}",
++            bus0="hub",
++            bus1=x,
++            p_nom=50.0,
++            efficiency=contract / 20.0,
++        )
++        n.add("Load", f"offtake {x}", bus=x, p_set=contract)
++    n.add(
++        "Generator",
++        ["lost a", "lost b", "bought b"],
++        bus=["a", "b", "b"],
++        p_nom=99.0,
++        marginal_cost=[value_a, value_b, 1e6],
++        process_role=["shortfall", "shortfall", "buy_in"],
++    )
++    return n
++
++
++@pytest.mark.parametrize(
++    "values, contract_b, first",
++    [
++        ((2.0, 1.0), 10.0, "a"),
++        ((1.0, 2.0), 10.0, "b"),
++        # Worth less per unit, but five times as much of it.
++        ((2.0, 1.0), 50.0, "b"),
++    ],
++)
++def test_the_product_worth_more_is_served_first(values, contract_b, first):
++    site = P.read_site(_two_products(*values, contract_b))
++    account = P.Dispatch(site).run({}, np.resize(site.year, 48))
++    second = "ba"["ba".index(first) - 1]
++    assert f"“{first}”, then “{second}”" in site.notes[-1]
++    assert account.short[first].sum() == pytest.approx(0.0, abs=1e-3)
++    half = site.demand[site.products[second][0]][0] / 2
++    np.testing.assert_allclose(account.short[second], half, atol=1e-3)
++
++
++def test_one_product_alone_has_no_assumed_order():
++    assert not any("assumed" in x for x in P.read_site(_hub()).notes)
++
++
++def test_a_first_product_made_out_of_two_inputs_goes_first():
++    """Ammonia from hydrogen and power: what it takes on the whole way counts, not only its last input."""
++    n = _network(24)
++    n.add("Bus", ["hub", "h2", "nh3"], carrier=["AC", "H2", "NH3"])
++    n.add("Generator", "supply", bus="hub", p_nom=50.0)
++    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=90.0, efficiency=0.5)
++    n.add(
++        "Link",
++        "synthesis",
++        bus0="h2",
++        bus1="nh3",
++        bus2="hub",
++        p_nom=20.0,
++        efficiency=0.5,
++        efficiency2=-0.5,
++    )
++    n.add("Load", "works", bus="hub", p_set=30.0)
++    n.add("Load", "offtake", bus="nh3", p_set=8.0)
++    # 8 of ammonia take 16 of hydrogen, so 32 + 8 = 40 MW of the 50.
++    site = P.read_site(n, priority=["nh3"])
++    account = P.Dispatch(site).run({}, np.resize(site.year, 48))
++    np.testing.assert_allclose(account.short["nh3"], 0.0, atol=1e-3)
++    np.testing.assert_allclose(account.short["hub"], 20.0, atol=1e-3)
++
++
++def test_a_recipe_far_above_one_counts_in_the_order():
++    """One unit that takes 51 MWh goes first when asked, though the works lose 51 MWh for it."""
++    n = _network(24)
++    n.add("Bus", ["hub", "salt", "t"], carrier=["AC", "H2", "NH3"])
++    n.add("Generator", "supply", bus="hub", p_nom=60.0)
++    n.add("Link", "melt", bus0="hub", bus1="salt", p_nom=60.0)
++    n.add(
++        "Link", "make", bus0="hub", bus1="t", bus2="salt", p_nom=2.0, efficiency2=-50.0
++    )
++    n.add("Load", "works", bus="hub", p_set=30.0)
++    n.add("Load", "offtake", bus="t", p_set=1.0)
++    site = P.read_site(n, priority=["t"])
++    account = P.Dispatch(site).run({}, np.resize(site.year, 48))
++    np.testing.assert_allclose(account.short["t"], 0.0, atol=1e-3)
++    np.testing.assert_allclose(account.short["hub"], 21.0, atol=1e-3)
++
++
++def test_a_second_product_counted_in_small_units_stays_second():
++    """A contract of 1,000 kg an hour, 50 kg out of every MWh of power, weighs no more than one of 10 MWh."""
++    n = _two_products(1.0, 1.0, contract_b=1000.0)
++    site = P.read_site(n, priority=["a", "b"])
++    account = P.Dispatch(site).run({}, np.resize(site.year, 48))
++    np.testing.assert_allclose(account.short["a"], 0.0, atol=1e-3)
++    np.testing.assert_allclose(account.short["b"], 500.0, atol=1e-2)
++
++
++def test_a_store_keeps_its_reserve_and_never_fills_past_its_limit():
++    n = _hub(200.0)
++    n.stores["e_min_pu"], n.stores["e_max_pu"] = 0.1, 0.9
++    account = _run(n, {"link:electrolyser": _out(1200, (100, 160))})
++    level = account.levels[:, 0]
++    assert (level.min(), level.max()) == pytest.approx((20.0, 180.0), abs=1e-3)
++    assert account.short["h2"].sum() == pytest.approx(60 * CONTRACT - 160.0, abs=1e-3)
++
++
++def test_a_store_that_leaks():
++    n = _hub(200.0)
++    n.stores["standing_loss"] = 0.01
++    account = _run(n, {"link:electrolyser": _out(1200, (100, 160))})
++    level, hours = 200.0, 0
++    while level * 0.99 >= CONTRACT:
++        level, hours = level * 0.99 - CONTRACT, hours + 1
++        assert account.levels[99 + hours, 0] == pytest.approx(level, abs=1e-3)
++    np.testing.assert_allclose(account.short["h2"][: 100 + hours], 0.0, atol=1e-3)
++    rest = CONTRACT - level * 0.99
++    assert account.short["h2"][100 + hours] == pytest.approx(rest, abs=1e-3)
++
++
++def test_a_failed_store_that_leaks_goes_on_below_its_reserve():
++    n = _hub(200.0)
++    n.stores["standing_loss"], n.stores["e_min_pu"] = 0.01, 0.95
++    account = _run(n, {"store:tank": _out(1200, (100, 130))})
++    assert account.levels[129, 0] == pytest.approx(200.0 * 0.99**30, abs=1e-3)
++    assert account.levels[-1, 0] == pytest.approx(200.0, abs=1e-3)
++
++
++def test_a_run_can_start_with_the_store_part_full():
++    site = P.read_site(_hub(500.0))
++    down = {"link:electrolyser": _out(48, (0, 48))}
++    account = P.Dispatch(site).run(down, np.resize(site.year, 48), full=0.4)
++    assert account.short["h2"].sum() == pytest.approx(48 * CONTRACT - 200.0, abs=1e-3)
++
++
++def test_a_store_that_starts_below_its_reserve_fills_up_to_it():
++    n = _hub(200.0)
++    n.stores["e_min_pu"] = 0.5
++    site = P.read_site(n)
++    account = P.Dispatch(site).run({}, np.resize(site.year, 48), full=0.0)
++    level = np.minimum((MAKES - CONTRACT) * np.arange(1, 49), 200.0)
++    np.testing.assert_allclose(account.levels[:, 0], level, atol=1e-3)
++    assert account.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
++
++
++def test_a_contract_can_pause():
++    n = _hub(0.0, contract=0.0)
++    pause = np.where(np.arange(24) < 12, 0.0, CONTRACT)
++    n.loads_t.p_set["offtake"] = pd.Series(pause, n.snapshots)
++    account = _run(n, {"link:electrolyser": _out(48, (0, 24))}, 48)
++    assert account.short["h2"].sum() == pytest.approx(12 * CONTRACT, abs=1e-3)
++
++
++def test_a_late_delivery_is_not_booked_on_an_amount_past_its_deadline():
++    d = P.Dispatch(P.read_site(_hub()))
++    (p,) = d.products
++    owed, made_up = deque([[0, 5.0], [10, 5.0]]), np.zeros(800)
++    plan = np.zeros((3, d.columns))
++    plan[2, p.late] = 3.0
++    came = d._settle(p, owed, plan, p.terms.make_up_hours - 1, made_up)
++    assert (made_up[0], made_up[10], came.tolist()) == (0.0, 3.0, [0.0, 0.0, 3.0])
++
++
++def test_a_link_that_runs_both_ways():
++    n = _hub(0.0)
++    n.add("Bus", "far", carrier="AC")
++    n.add("Load", "village", bus="hub", p_set=70.0)
++    n.add("Generator", "plant", bus="far", p_nom=99.0)
++    n.add("Link", "cable", bus0="hub", bus1="far", p_nom=40.0, p_min_pu=-0.25)
++    # 100 MW, 70 for the village; 10 come back over the cable, so 40 MW make 27.2 MWh.
++    account = _run(n, {}, 48)
++    assert account.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
++    n.links.loc["cable", "p_min_pu"] = 0.0
++    alone = _run(n, {}, 48)
++    np.testing.assert_allclose(alone.short["h2"], CONTRACT - 30 * 0.68, atol=1e-3)
++
++
++def test_a_full_memory_changes_nothing(monkeypatch):
++    down = {"link:electrolyser": _out(1200, (100, 124), (300, 324))}
++    site = P.read_site(_hub(200.0))
++    hours = np.resize(site.year, 1200)
++    dispatch = P.Dispatch(site)
++    whole = dispatch.run(down, hours).short["h2"]
++    assert 2 < len(dispatch.plans) == dispatch.solves < 1200 / 24
++    monkeypatch.setattr(P, "MAX_PLANS", 2)
++    small = P.Dispatch(site)
++    np.testing.assert_array_equal(small.run(down, hours).short["h2"], whole)
++    assert len(small.plans) <= 2
++
++
++def test_what_a_run_cannot_use_is_refused():
++    site = P.read_site(_hub())
++    for step in (0, 49):
++        with pytest.raises(ValueError, match="within its own window"):
++            P.Dispatch(site, step=step)
++    assert P.Dispatch(site, step=48).step == 48
++    with pytest.raises(ValueError, match="expected 48"):
++        P.Dispatch(site).run({"supply": _out(47)}, np.resize(site.year, 48))
++
++
++def test_a_plan_without_a_solution_stops_the_run():
++    site = P.read_site(_hub())
++    dispatch = P.Dispatch(site)
++    dispatch.demand += 1e6  # more than the plan may leave unserved
++    with pytest.raises(RuntimeError, match="found no plan"):
++        dispatch._plan(np.arange(24), (), (0.0,), (0.0,), ((),))
++
++
 +# ── reading the network ───────────────────────────────────────────────────
 +
 +
@@ -1734,6 +1963,90 @@ index 0000000000..83bc692055
 +    }
 +
 +
++def test_what_is_not_there_is_not_simulated():
++    n = _hub()
++    n.add("Generator", ["load_shed", "none"], bus="hub", p_nom=[500.0, 0.0])
++    n.generators.loc["load_shed", "carrier"] = "load_shedding"
++    n.add("Link", "unbuilt", bus0="hub", bus1="h2", p_nom=0.0)
++    n.add("Store", ["empty", "off"], bus="h2", e_nom=[0.0, 50.0], active=[True, False])
++    n.add("Load", "later", bus="hub", p_set=40.0, active=False)
++    site = P.read_site(n)
++    names = {m.name for m in site.machines}
++    assert names == {"supply", "link:electrolyser", "store:tank"}
++    assert len(site.flows) == 2 and len(site.stores) == 1
++    assert [site.buses[b] for b in site.demand] == ["h2"]
++
++
++def test_buses_joined_by_lines_are_one_place():
++    n = _hub()
++    n.add("Bus", ["x", "y", "z"], carrier="AC", v_nom=20.0)
++    for k, (a, b) in enumerate((("y", "z"), ("x", "y"), ("hub", "x"))):
++        n.add("Line", f"l{k}", bus0=a, bus1=b, x=0.1, s_nom=10.0)
++    n.add("Load", "far", bus="z", p_set=30.0)
++    account = _run(n, {}, 48)
++    assert len(account.short) == 2
++    # 70 MW are left for the electrolyser, which needs 36.8.
++    assert sum(x.sum() for x in account.short.values()) == pytest.approx(0, abs=1e-3)
++
++
++def test_batteries_come_from_mc_and_electric_stores_without_power_are_named():
++    n = _hub()
++    n.add("Load", "works", bus="hub", p_set=5.0)
++    n.add("Bus", "cells", carrier="AC")
++    n.add("Store", "loose", bus="hub", e_nom=10.0)
++    n.add(
++        "StorageUnit",
++        ["battery", "none"],
++        bus="hub",
++        p_nom=[10.0, 0.0],
++        max_hours=4.0,
++        outage_rate_value=0.1,
++        outage_rate_basis="FOR",
++        mttr_hours=1.0,
++    )
++    site = P.read_site(n)
++    (battery,) = [s for s in site.stores if s.battery]
++    assert (battery.power_in, battery.power_out) == pytest.approx((9.0, 9.0))
++    assert battery.size.max() == pytest.approx(36.0)
++    assert any("“loose”" in x for x in site.notes)
++    assert not any("“none”" in x or "“battery”" in x for x in site.notes)
++
++
++def test_a_battery_kept_as_store_and_links_is_one_battery():
++    n = _hub()
++    n.add("Load", "works", bus="hub", p_set=5.0)
++    n.add("Bus", "cells", carrier="battery")
++    n.add("Link", "charge", bus0="hub", bus1="cells", p_nom=10.0, efficiency=0.9)
++    n.add("Link", "discharge", bus0="cells", bus1="hub", p_nom=12.5, efficiency=0.8)
++    n.add("Store", "battery", bus="cells", e_nom=40.0)
++    n.stores["min_hours"] = [np.nan, 1.0]
++    n.stores["charger"], n.stores["discharger"] = ["", "charge"], ["", "discharge"]
++    site = P.read_site(n)
++    assert sum(s.battery for s in site.stores) == 1 and len(site.stores) == 2
++    assert not {"link:charge", "link:discharge"} & {f.machine for f in site.flows}
++
++
++def test_electricity_is_no_product():
++    n = _hub()
++    n.add("Load", "works", bus="hub", p_set=5.0)
++    assert list(P.read_site(n).products) == ["h2"]
++
++
++def test_links_without_a_connection_name_or_a_size_stand_alone():
++    n = _hub()
++    n.add("Bus", "grid", carrier="AC")
++    n.add("Link", ["one", "two"], bus0="grid", bus1="hub", p_nom=5.0)
++    n.add("Link", "unbuilt", bus0="grid", bus1="hub", p_nom=0.0)
++    n.links["physical_connection"] = ["", " ", None, "cable"]
++    names = {f.machine for f in P.read_site(n).flows}
++    assert {"link:electrolyser", "link:one", "link:two"} <= names
++    # Two rows of one cable, neither with outage data: one machine, which is named as such.
++    n.links["physical_connection"] = ["", "cable", "cable", "cable"]
++    site = P.read_site(n)
++    assert sum(f.machine == "link:one" for f in site.flows) == 2
++    assert [m.q for m in site.machines if m.name == "link:one"] == [None]
++
++
 +def test_import_and_export_of_one_connection_fail_together():
 +    n = _hub()
 +    data = {"outage_rate_value": 0.01, "outage_rate_basis": "FOR", "mttr_hours": 10.0}
@@ -1771,6 +2084,14 @@ index 0000000000..83bc692055
 +            "“offtake” has to be 0 or more",
 +        ),
 +        (
++            lambda n: n.loads.isetitem(n.loads.columns.get_loc("p_set"), np.inf),
++            "“offtake” has to be 0 or more",
++        ),
++        (
++            lambda n: n.stores.isetitem(n.stores.columns.get_loc("e_min_pu"), -0.1),
++            "lowest level of “tank” is below 0",
++        ),
++        (
 +            lambda n: n.snapshot_weightings.__setitem__("generators", 1.0),
 +            "stand for 24 h",
 +        ),
@@ -1790,11 +2111,45 @@ index 0000000000..83bc692055
 +        P.Dispatch(P.read_site(n))
 +
 +
++def test_steps_it_cannot_count_are_refused():
++    n = _hub()
++    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="30min"))
++    n.snapshot_weightings.loc[:, :] = YEAR / 48
++    with pytest.raises(P.SiteRefusal, match="steps of whole hours"):
++        P.read_site(n)
++    n = _hub()
++    n.set_snapshots(pd.date_range("2030-01-01", periods=16, freq="90min"))
++    n.snapshot_weightings.loc[:, :] = YEAR / 16
++    with pytest.raises(P.SiteRefusal, match="steps of 1.5 h"):
++        P.read_site(n)
++    n = _hub()
++    n.snapshot_weightings["generators"] = np.repeat([0.0, 730.0], 12)
++    with pytest.raises(P.SiteRefusal, match="weight above 0"):
++        P.read_site(n)
++
++
++@pytest.mark.parametrize(
++    "rate, repair, said",
++    [
++        (1.0, 24.0, "outage rate of “electrolyser” is 1.0"),
++        (0.02, float("inf"), "“electrolyser” has an outage rate but no repair time"),
++        (0.02, 0.0, "“electrolyser” has an outage rate but no repair time"),
++    ],
++)
++def test_outage_data_it_cannot_use_are_refused(rate, repair, said):
++    from services.adequacy.occurrence import OutageRateError
++
++    n = _hub(outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=repair)
++    with pytest.raises(OutageRateError, match=said):
++        P.read_site(n)
++
++
 +@pytest.mark.parametrize(
 +    "kw, said",
 +    [
 +        ({"terms": [P.ProductTerms("hub")]}, "No product is delivered at “hub”"),
 +        ({"terms": [P.ProductTerms("h2", make_up_hours=5)]}, "make-up period of “h2”"),
++        ({"terms": [P.ProductTerms("h2", make_up_hours=60.5)]}, "a whole number"),
 +        ({"terms": [P.ProductTerms("h2", delivery_limit=20.0)]}, "carries 20 an hour"),
 +        ({"priority": ["hub"]}, "“hub” has no load"),
 +        ({"period": 2030}, "no period 2030"),
@@ -1803,12 +2158,23 @@ index 0000000000..83bc692055
 +def test_terms_that_do_not_fit_are_refused(kw, said):
 +    with pytest.raises(P.SiteRefusal, match=said):
 +        P.read_site(_hub(), **kw)
++
++
++def test_a_rate_of_zero_needs_no_repair_time():
++    n = _hub(outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=0.0)
++    (m,) = [m for m in P.read_site(n).machines if m.name == "link:electrolyser"]
++    assert m.q == 0.0
++
++
++def test_the_shortest_make_up_period_is_one_window():
++    terms = [P.ProductTerms("h2", make_up_hours=P.WINDOW)]
++    assert P.read_site(_hub(), terms=terms).products["h2"]
 diff --git a/pypsa-gui/backend/tests/test_product_reliability.py b/pypsa-gui/backend/tests/test_product_reliability.py
 new file mode 100644
-index 0000000000..67ac0d2c72
+index 0000000000..a6b9915d9a
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_reliability.py
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,169 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""The delivered share of a contract over many years of drawn outages (``product_reliability``)."""
@@ -1852,6 +2218,10 @@ index 0000000000..67ac0d2c72
 +    # A day's outage is 600 MWh, and 15.8 MWh an hour are to spare: back within the 720 h unless outages crowd.
 +    assert share["with_make_up"]["share"] > 0.999
 +    assert share["made_up"] <= share["missed"]
++    worst = share["in_time"]["worst_years"]
++    assert len(worst) == 5 and worst == sorted(worst) and worst[0] < 0.98
++    # A year without an outage has the chance exp(-365 x 0.01) = 3 %, so about 58 of the 60 have one.
++    assert 50 <= share["in_time"]["years_with_a_loss"] <= 60
 +
 +
 +def test_a_machine_out_as_often_as_drawn():
@@ -1880,7 +2250,7 @@ index 0000000000..67ac0d2c72
 +    few = R.simulate_site(site, draws=3, seed=5)["h2"]["in_time"]
 +    more = R.simulate_site(site, draws=12, seed=5)["h2"]["in_time"]
 +    np.testing.assert_array_equal(few, more[:3])
-+    assert len(set(more.tolist())) > 6
++    assert len(more) == 12 and len(set(more.tolist())) > 6
 +
 +
 +def test_a_common_cause_takes_its_members_together():
@@ -1898,6 +2268,7 @@ index 0000000000..67ac0d2c72
 +    found = R.product_reliability(_hub(0.0), draws=2)["periods"]["ALL"]
 +    assert "link:electrolyser" in found["without_failure_data"]
 +    assert found["products"]["h2"]["in_time"]["share"] == 1.0
++    assert found["products"]["h2"]["in_time"]["years_with_a_loss"] == 0
 +
 +
 +def _two_periods():
@@ -1957,9 +2328,13 @@ index 0000000000..67ac0d2c72
 +        R.product_reliability(_hub(), draws=2, stop_event=stop)
 +
 +
-+def test_the_network_is_only_held_while_it_is_read():
++def test_the_network_is_only_held_while_it_is_read(monkeypatch):
 +    lock = threading.Lock()
-+    seen = []
++    seen, held = [], []
++    read = R.read_site
++    monkeypatch.setattr(
++        R, "read_site", lambda *a, **kw: held.append(lock.locked()) or read(*a, **kw)
++    )
 +
 +    class Stop:
 +        def is_set(self):
@@ -1968,3 +2343,4 @@ index 0000000000..67ac0d2c72
 +
 +    R.product_reliability(_failing(), draws=2, lock=lock, stop_event=Stop())
 +    assert seen and not any(seen)
++    assert held == [True]
