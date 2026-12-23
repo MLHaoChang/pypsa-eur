@@ -341,6 +341,17 @@ describe('Task 18 — zero vs absent baseline', () => {
     expect(cells.indexOf(cell)).toBe(assumedSide === 'A' ? 6 : 7)
   })
 
+  it('emissions: names the project whose total is too low for want of an efficiency (E5-34)', async () => {
+    seedPicker('emissions')
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) => {
+      const s = summary(name, 1)
+      if (name === 'B') Object.assign(s.emissions!, { efficiency_note: 'No efficiency entered for diesel_1.' })
+      return s as never
+    })
+    renderCompare()
+    expect((await screen.findByRole('note')).textContent).toBe('B: No efficiency entered for diesel_1.')
+  })
+
   it('emissions: a null side correctly bails to a message, not a fabricated -100%', async () => {
     seedPicker('emissions')
     vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) => {
