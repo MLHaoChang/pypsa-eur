@@ -75,6 +75,23 @@ describe('headline (§5.5)', () => {
       'Not decided: with 1 simulation run, the smallest shortfall it can show is 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
   })
 
+  // E4-03: part of a longer step can count, so a whole step is named instead.
+  it('below the floor on 3 h steps: names one full time step', () => {
+    const at = (over: Record<string, unknown>) => headline(
+      review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: over.target_lole_h as number }),
+      report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0], horizon_years: 1,
+        resolution_floor_h: 52.1, n_samples: 1, below_floor: true,
+        clock: { step_hours: [3], stores_weight_hours: [3], notes: [] }, ...over }) }))
+    expect(at({ target_lole_h: 3, min_draws: 18 })).toBe(
+      'Not decided: with 1 simulation run, one full time step without supply already counts as 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+    expect(at({ target_lole_h: 3, min_draws: 18, n_samples: 2 }))
+      .toMatch(/with 2 simulation runs, one full time step without supply already counts as/)
+    expect(at({ target_lole_h: 0, min_draws: null })).toBe(
+      'Not decided: with 1 simulation run, one full time step without supply counts as 52.1 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+    expect(at({ target_lole_h: 3, min_draws: 18, clock: { step_hours: [1], stores_weight_hours: [52], notes: [] } }))
+      .toMatch(/the smallest shortfall it can show is 52\.1 h\/yr/)
+  })
+
   // GK A ask 1: past the 2000-run cap the sentence names no run count.
   it('below the floor past the 2000-run cap: no run count, allow more shortfall', () => {
     const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
@@ -96,6 +113,16 @@ describe('headline (§5.5)', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0 })
     expect(headline(rv, r)).toBe(
       'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+  })
+
+  it('inconclusive held by an outage too rare for the runs says so in the study\'s own sentence', () => {
+    const held = { text: 'An outage of “grid_import” is so rare that few runs hold one.',
+      names: ['grid_import'], draws_needed: 3585 }
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 18,
+      lole_ci: [15, 39], horizon_years: 1, target_lole_h: 25 }) })
+    const text = headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 18,
+      target_lole_h: 25, rare_outages_held: held }), r)
+    expect(text).toBe(`Not decided: ${held.text}`)
   })
 
   it('inconclusive held by a feeder bound names the feeder, not more runs (GK A F6\')', () => {

@@ -347,17 +347,32 @@ class PyPSAService:
 
         In production this is nearly always a no-op on an empty network — the
         lifespan creates one at startup and no request-path code writes `_active`
-        any more. It matters for two real cases: a process that was serving
-        before this change and still holds a bound foreground, and any
-        in-process caller (tests, scripts) that installs a network directly and
-        then drives the app over HTTP.
+        any more. It matters for an in-process caller (tests, scripts) that
+        installs a network directly and then drives the app over HTTP.
         """
         with cls._registry_lock:
             ctx = cls._active
-            if ctx is None:
+            # A saved project's context stays where it is: a session reaches a
+            # project through its pointer.
+            if ctx is None or ctx.project_uuid:
                 return None
             cls._active = None
             return ctx
+
+    @classmethod
+    def discard_bound_scratch(cls, key: str | None) -> None:
+        """
+        Empty the scratch slot `key` when it holds a saved project's context.
+
+        A scratch slot is for unsaved drafts. Only this slot entry goes: the
+        project's own entry is untouched, and nothing is written back.
+        Checked and removed in one `_registry_lock` section, so a draft another
+        request has just registered is never the one removed.
+        """
+        with cls._registry_lock:
+            ctx = cls._contexts.get(key)
+            if ctx is not None and ctx.project_uuid:
+                del cls._contexts[key]
 
     @classmethod
     def rekey_context(cls, ctx: ProjectContext) -> None:
@@ -1469,7 +1484,7 @@ class PyPSAService:
         cls._contexts.pop(project_id, None)
         active = cls._active
         if active is not None and active.registry_key == project_id:
-            cls.bind_project(None, org_id=None, project_uuid=None, storage_dir=None)
+            cls.bind_project(None, org_id=None, project_uuid=None, storage_dir=None, ctx=active)
 
     @classmethod
     def list_ids(cls) -> list[str]:

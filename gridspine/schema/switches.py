@@ -193,6 +193,25 @@ def _short(v) -> str:
     return text if len(text) <= _SHOWN else f"{text[:_SHOWN]}..."
 
 
+def _not_supported(found) -> ContractError:
+    named = " and ".join(found)
+    return ContractError(
+        f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
+        f"and give a wrong result. Take the {named} out of the campus file and save it."
+    )
+
+
+def refuse_built(campus) -> None:
+    """
+    The gate for a built campus: every function that takes one and does not
+    know switches calls this first. It refuses switches, and interlocks
+    without switches too, in the words of :func:`refuse_switches`.
+    """
+    found = [key for key in BLOCKS if getattr(campus, key, None)]
+    if found:
+        raise _not_supported(found)
+
+
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
@@ -206,11 +225,7 @@ def refuse_switches(spec, reader) -> None:
     beside = [key for key in BLOCKS if spec.get(key)]
     found = [key for key in BLOCKS if key in beside or block.get(key)]
     if found and reader not in SWITCH_READERS:
-        named = " and ".join(found)
-        raise ContractError(
-            f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
-            f"and give a wrong result. Take the {named} out of the campus file and save it."
-        )
+        raise _not_supported(found)
     if beside:
         raise ContractError(
             f"Campus file: {' and '.join(beside)} stand beside “campus”, where no study reads them. "
@@ -527,13 +542,31 @@ def unfed_buses(switching, start, edges, buses) -> list:
     """
     if not switching.switches:
         return []
-    bit, of_element, adjacent = {}, {}, {b: [] for b in buses}
+    named = {*switching.switches}.union(
+        *(k["members"] for k in switching.interlocks.values())
+    )
+    # the elements nothing limits join their buses for good
+    free = {b: set() for b in buses}
+    for a, b, element, *_ in edges:
+        if element not in named:
+            free[a].add(b)
+            free[b].add(a)
+    part = {}
+    for b in buses:
+        flood = [b]
+        while flood:
+            other = flood.pop()
+            if other not in part:
+                part[other] = b
+                flood.extend(free[other])
+
+    bit, of_element, adjacent = {}, {}, {p: [] for p in part.values()}
     for a, b, element, *position in edges:
-        key = (element, *position)
-        one = bit.setdefault(key, 1 << len(bit))
-        of_element[element] = of_element.get(element, 0) | one
-        adjacent[a].append((b, one))
-        adjacent[b].append((a, one))
+        if element in named:
+            one = bit.setdefault((element, *position), 1 << len(bit))
+            of_element[element] = of_element.get(element, 0) | one
+            adjacent[part[a]].append((part[b], one))
+            adjacent[part[b]].append((part[a], one))
     limits = [
         (of_element[n], 1)
         for n, r in switching.switches.items()
@@ -546,8 +579,8 @@ def unfed_buses(switching, start, edges, buses) -> list:
     for mask, _ in limits:
         counted |= mask
 
-    seen = {b: [] for b in buses}  # the counted elements closed on each way there
-    todo, steps = deque([(start, 0)]), 0
+    seen = {p: [] for p in adjacent}  # the counted elements closed on each way there
+    todo, steps = deque([(part[start], 0)]), 0
     while todo and not all(seen.values()):
         bus, used = todo.popleft()
         if any(used & s == s for s in seen[bus]):
@@ -565,7 +598,7 @@ def unfed_buses(switching, start, edges, buses) -> list:
                 todo.appendleft((other, now))
             elif all((now & mask).bit_count() <= most for mask, most in limits):
                 todo.append((other, now))
-    return sorted(b for b, ways in seen.items() if not ways)
+    return sorted(b for b in buses if not seen[part[b]])
 
 
 def _out(campus, out) -> frozenset:

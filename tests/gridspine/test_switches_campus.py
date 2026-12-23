@@ -248,6 +248,7 @@ HOW = {
     "gridspine/handoff/dyr_writer.py": BUILT,
     "gridspine/handoff/emt_network.py": BUILT,
     "gridspine/handoff/emt_workbook.py": BUILT,
+    "gridspine/handoff/psse_system_cases.py": BUILT,
     "gridspine/handoff/raw_writer.py": BUILT,
     "gridspine/handoff/seq_writer.py": BUILT,
     "gridspine/ingest/aggregate.py": GATE,
@@ -292,6 +293,7 @@ HOW = {
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
     "pypsa-gui/backend/services/run_gates.py": RESULT,
+    "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
 }
 
 
@@ -668,10 +670,11 @@ def test_the_search_agrees_with_trying_every_position_on_random_campuses():
 
 def test_a_search_that_is_too_long_is_refused_and_not_cut_short(monkeypatch):
     lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
-    monkeypatch.setattr(S, "MAX_STEPS", 5)  # one for each bus it reaches
+    # one for MV5, one for all the buses that no named element parts
+    monkeypatch.setattr(S, "MAX_STEPS", 2)
     with pytest.raises(ContractError, match=r"\['MV6'\] .* in any position"):
         _campus(with_bars(chain(), lock))
-    monkeypatch.setattr(S, "MAX_STEPS", 4)
+    monkeypatch.setattr(S, "MAX_STEPS", 1)
     with pytest.raises(
         ContractError, match="too many ways through the switches of TEST_HUB"
     ):
@@ -705,7 +708,14 @@ def test_the_largest_file_is_searched_in_a_short_time():
     start = time.process_time()
     with pytest.raises(ContractError, match="too many ways"):
         S.unfed_buses(switching, "PCC", edges, buses)
-    assert time.process_time() - start < 30
+    alone = time.process_time() - start
+    assert alone < 30
+    # cables that nothing limits cost next to nothing, however many there are
+    more = [("B0", "B1", f"P{i}") for i in range(20_000)]
+    start = time.process_time()
+    with pytest.raises(ContractError, match="too many ways"):
+        S.unfed_buses(switching, "PCC", [*edges, *more], buses)
+    assert time.process_time() - start < 2 * alone + 2
 
 
 def test_the_switches_and_interlocks_are_on_the_campus_with_their_tagged_values():

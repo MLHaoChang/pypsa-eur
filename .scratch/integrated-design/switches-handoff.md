@@ -4,7 +4,7 @@
 # Hand-off: switches in the campus model
 
 Status: ready-for-agent
-Updated 22 December 2026 by session_01G7qCuj5yK3djonk4wvwsQR. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
+Updated 22 December 2026 by session_01G7qCuin8GtGXhoRscd86Hg. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
 
 ## Slice 1: PR #3094, `claude/campus-switches`, head c512bdcc09591a35bb91332c431f7bb0aba9ccae
 
@@ -36,6 +36,67 @@ For 2b:
 - `with_position` takes no transformer or cable out of service; the caller does.
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
+
+## State on 22 December, evening
+
+- **#3094** (slice 1) @c512bdcc: every OK, not merged yet.
+- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: every OK. Open: CI, and #3094 first. Then `ready for batch <full sha>` to Merge lead (7), session_01G7qCujeeqpxzhbrTjaevGt.
+- **#3105** @57ffb913af145579f499126a72e0f1bd2690d2ff: UX (68) OK. Open: GK (12), second pass (18), CI.
+- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, changes `_refuse_dropping_switches` in its own PR after #3100 is on master, and takes issue 26.
+- **The loading of a switch is its own PR**, `claude/campus-switches-2b-loading` on top of 2b, as point 5 below allows. Until then 2b's row `switch_loading` always reads "not evaluated".
+
+## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d
+
+**GO of GK GridSpine (10), 22 December, with eight conditions (below); (11) confirms it stands.** Points 1, 3 and 5 are accepted as proposed. The plan in short:
+
+1. The save and every study stay refused in 2b; slice 3 opens the save and `size_campus` together, with the fault levels and the ranking.
+2. `refuse_built(campus)`: every function that takes a built campus and does not know switches refuses one; a guard test lists them all.
+3. Unit with power on a bus without supply: the hour and case give no figures (`converged` False), `no_supply` names buses, units and open switches. `campus_voltage` fails; other checks that would pass read "unknown"; sizing `adequate` False. Without power: "not evaluated", its transformers carry 0. A NaN voltage is a fail wherever it stands.
+4. Joined buses count as one in groups, held groups, compensation bus and taps.
+5. Loading of a switch from the current balance; in a loop or without a rating "not evaluated"; compliance row `switch_loading` only with switches. Its own PR if the slice passes 1,500 lines.
+6. `solve_cases(control=...)` refuses switches until slice 3.
+7. Security's condition: `unfed_buses` joins buses first.
+
+Conditions of the GO:
+
+1. **"No supply" is not "did not converge".** With `converged` False, every reader that names a load flow without a solution reads `no_supply` first and gives that reason. The hour counts in every total and never drops out as a skipped hour, also in the choice of the hours with the largest import and export.
+2. **"With power"** means above `P_TOL_MW`. Decided per hour: a load entered at 0 in one hour has no power in that hour only.
+3. **A transformer without supply in every hour is "not evaluated", not adequate.** 0 % loading may not read as a pass, and sizing keeps its rating.
+4. **`refuse_built` refuses interlocks without switches too**, as the file gate does.
+5. **The guard also covers functions that take a `net`** (planning screen, contingencies, short circuit). They cannot refuse for themselves, because a grid net may hold switches. List each one a campus path reaches, with the calling function that refuses.
+6. **Switch loading** is a sum of complex currents (P and Q; all branches, loads, units and shunts of that side). Hand test with different power factors on the two sides. A switch that is not evaluated keeps the whole result from reading "pass".
+7. **Closed coupler and N-1:** the 120 % test also with two transformers of different impedance, each against its own rating. One test of a closed coupler next to the connection point: `held_groups` takes in the joined bus.
+8. **Transfer switch:** open, on the first and on the second source, not only the coupler. At least one test campus without a data centre (GENERIC-1).
+
+From (11), where it is sharper than the list: "no supply" is its own state and is named first; no text says that the load flow did not converge. "Any other NaN is a fail" applies to an hour that converged; one that did not converge keeps its present wording. A loaded bus that is fed only while a healthy transformer is out fails, one test on exactly that. (10)'s text wins where the two differ.
+
+"Any other voltage NaN is a fail" can change a campus without switches. The S10 table must show that no shipped template changes; if one does, report it before going on. If switch loading becomes its own PR, 2b says "not evaluated" for every closed switch until then.
+
+**Written, with tests** (most code came before its tests, so few were seen failing first):
+
+- `no_supply` in `static/switches.py`; `HourFlow.no_supply` and `.not_supplied`; `ReactiveResult.no_supply`; a column `not_judged` in both sizing tables, only with switches.
+- `campus_compliance(supply=Supply(cases))`: nothing passes beside a cut hour, the campus voltage fails. `size_campus` does not hand it over yet: that is slice 3, with the save.
+- `refuse_built(campus)` first in every public function that takes a built campus and does not know switches. The lists and the table of the net functions are in `tests/gridspine/test_switches_refusals.py`.
+- Table per template (S10) against master 05ac647b: the nine campus templates give identical results, plain and with doubled transformers and on-load taps.
+- In the loading PR: `switch_flow`, `rated_currents`, `HourFlow.switch`.
+
+**To check with GK:**
+
+- A bus or a transformer without supply in every hour keeps its row at "unknown". One that is without supply in some hours only is not named in the row.
+- Switchgear also stops passing beside a cut hour, though its fault level does not come from the load flow.
+- A bus that a closed switch joins to the connection point is judged by `pcc_voltage` only (`Supply.at_pcc`), in the taps and in the compliance alike. Point 4 of the plan does not name the compliance.
+- In the loading PR: an open switch is named and does not keep `switch_loading` from passing.
+- A line on dead buses has a current of NaN, not 0, so that no cable is chosen for 0 A.
+
+For slice 3, readers that no campus with switches reaches today and that must read `no_supply` first (condition 1): `campus_invest.py` (`_failures`, "did not converge"), `campus_milp.py` (the message of an hour without a solution), `campus_study.py` (the tables per hour, the operating point of a period, the largest import and export hour). `size_campus` hands over `Supply(cases, at_connection_point(campus))`.
+
+Seen while reading, for point 3:
+
+- `campus_compliance` drops hours that did not converge from the reactive rows; with none left `idxmax` raises. An empty `bus` table reads "pass", "no bus of this kind"; an empty `trafo` table adds the "no transformer" note. All three are reached once an hour can have no supply.
+- pandapower gives a transformer without supply 0 MW and loading NaN, and a closed switch current NaN. `unsupplied_buses` took 1.3 ms, a load flow 36 ms.
+- The names of contacts (`TS~1`) can be cut at "~": that sign is not allowed in a name.
+
+Practical: `prepush.sh` needs `node_modules` in a worktree (link the one of the main checkout, take the link out before the commit). Its mapped backend tests are always cut off at 600 s for these files. `PYTHONPATH` needs the root before `pypsa-gui/backend`, or `tests.gridspine` is not found outside pytest.
 
 ## Settled
 
