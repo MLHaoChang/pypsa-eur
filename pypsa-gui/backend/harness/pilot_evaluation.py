@@ -105,14 +105,14 @@ LCOE = {"lcoe_nominal": (10, "USD/MWh"), "lcoe_real": (8, "USD/MWh")}
 COPT = {"screening_lole": (2.5, "h"), "screening_eue": (122.5, "MWh"), "screening_lolp_max": (0.625, "(scale 0 to 1)")}
 # The data-centre template's saved scorecard as the route reads it (25 rows), with the BESS at the
 # size a solve leaves (p_nom_opt 10 MW each for the BESS and the smoothing battery, set by the pilot
-# fixture). Two rows a declared rule checks:
-# "scr" 250 / (4 + 40 + 10 + 10) MVA (PV, UPS battery, BESS, smoothing battery; derived) = 3.91 >= 3.0 → pass, and
-# "reactive_range" 4.60 < 19.2 Mvar → warn. The other 23 are unknown (ramp, voltage change, infrequent voltage change,
+# fixture). One row a declared rule checks:
+# "scr" 250 / (4 + 40 + 10 + 10) MVA (PV, UPS battery, BESS, smoothing battery; derived) = 3.91 >= 3.0 → pass.
+# The other 24 are unknown (the reactive range before any campus run, ramp, voltage change, infrequent voltage change,
 # motor start with no process unit, voltage unbalance, the P–V and Q–V voltage stability margins
 # and the SSTI UIF, series-resonance and SSCI screens before any campus run), not scalar (the peak, oscillation, LOLE, harmonic distortion, flicker,
 # current distortion) or categorical (frequency support, four dynamic rows, grid former, ride-through).
-GRID = {"checked_pass": (1, "rows"), "checked_warn": (1, "rows"), "checked_fail": (0, "rows"),
-        "not_checked": (27, "rows")}
+GRID = {"checked_pass": (1, "rows"), "checked_warn": (0, "rows"), "checked_fail": (0, "rows"),
+        "not_checked": (28, "rows")}
 # Computed on demand from the current network or saved files: nothing to go stale.
 ON_DEMAND = {"copt-screening/2", "grid-readiness/1"}
 PROFILE_METRICS = {

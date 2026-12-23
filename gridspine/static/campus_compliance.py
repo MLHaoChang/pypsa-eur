@@ -123,7 +123,7 @@ class Unsolved(NamedTuple):
 
 class OwnExchange(NamedTuple):
     """The reactive exchange a site has with the equipment it owns (``own_exchange``)."""
-    status: str             # pass, fail or unknown
+    status: str             # pass, fail (it still needs compensation) or unknown
     q_mvar: float           # at the worst solved hour, + when the grid supplies the site
     period: int | None
     hour: int | None

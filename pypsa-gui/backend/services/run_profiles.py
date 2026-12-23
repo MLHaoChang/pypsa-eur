@@ -851,6 +851,25 @@ EH_DATACENTER = _eh_datacenter()
 EH_DATACENTER_STAGED = _eh_datacenter(staged=True)
 
 
+# Engine check E6-01 (owner decision REACT-ROW-1): eh_datacenter@2 and
+# eh_datacenter_staged@2. The scorecard's reactive row is judged from the run's
+# own campus study, no longer from the converters' rated size, so its rule names
+# that input. @1 stays byte-equal for the runs started on it; an approved one
+# whose row reads otherwise now has no evidence for it (`rows_digest`), so it
+# goes back to the user.
+def _reactive_from_the_campus_run(v1: dict) -> dict:
+    profile = copy.deepcopy(v1)
+    profile["version"] = 2
+    row = next(r for r in profile["stages"]["result_gate"]["rules"] if r["id"] == "dc.reactive_range")
+    row["basis"] = ("The campus keeps its reactive exchange at the PoC within the profile's range, with its own "
+                    f"inverters and compensation. Input: {_CAMPUS_RUN}.")
+    return profile
+
+
+EH_DATACENTER_V2 = _reactive_from_the_campus_run(EH_DATACENTER)
+EH_DATACENTER_STAGED_V2 = _reactive_from_the_campus_run(EH_DATACENTER_STAGED)
+
+
 # DC study chain 35 (spec §2.5): the gate of each `dc-study-chain` workflow
 # step, one per stage record (`services.study_chain`). These are not run
 # stages: the harness run of eh_datacenter@1 is unchanged. A step is done when
@@ -1569,6 +1588,8 @@ PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_
                               "eh_site@6": EH_SITE_V6, "eh_site@7": EH_SITE_V7,
                               "eh_datacenter@1": EH_DATACENTER,
                               "eh_datacenter_staged@1": EH_DATACENTER_STAGED,
+                              "eh_datacenter@2": EH_DATACENTER_V2,
+                              "eh_datacenter_staged@2": EH_DATACENTER_STAGED_V2,
                               "eh_h2_hub@1": EH_H2_HUB, "eh_h2_hub_staged@1": EH_H2_HUB_STAGED,
                               "eh_ammonia_staged@1": EH_AMMONIA_STAGED,
                               "eh_concentrator_staged@1": EH_CONCENTRATOR_STAGED,

@@ -155,19 +155,8 @@ def test_an_unset_architecture_leaves_the_support_rows_byte_identical(tmp_path):
     n = T.BUILDERS["eh_datacenter"]()
     T.write_sidecars(d, "eh_datacenter")
     rows = _rows(d, n)
-    pinned = json.loads(UNSET_ROWS.read_text())  # master 76f0be706's output
+    pinned = json.loads(UNSET_ROWS.read_text())  # master 76f0be706's output; reactive_range since E6-01
     assert {k: rows[k] for k in pinned} == pinned
-
-
-def test_the_reactive_range_counts_no_unit_behind_the_architecture(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row
-):
-    d, n = _dc_project(
-        tmp_path, monkeypatch, client, project_row, "dc_ac_q", {"architecture": "ac"}
-    )
-    row = _rows(d, n)["reactive_range"]
-    assert "bess_new" not in row["source"] and "bess_new" not in row["note"]
-    assert "rooftop_pv" in row["source"]
 
 
 def test_the_compare_service_columns_read_the_scorecards_value(

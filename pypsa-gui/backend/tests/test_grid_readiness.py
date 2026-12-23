@@ -189,7 +189,7 @@ def test_a_sidecar_removed_makes_its_rows_unknown(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     (d / "island_config.json").unlink()
     rows = _rows(G.grid_readiness(d, n, PROFILE))
-    for rid in ("reactive_range", "frequency_support", "grid_former"):
+    for rid in ("frequency_support", "grid_former"):
         assert rows[rid]["verdict"] == "unknown" and "island requirements" in rows[rid]["note"], rid
 
 
@@ -717,32 +717,16 @@ def _edit_island(d, fn):
     (d / "island_config.json").write_text(json.dumps(raw))
 
 
-def test_the_reactive_range_counts_gfm_and_gfl_qu_units_at_rated_p(tmp_path):
-    d, n = _project(tmp_path, "eh_datacenter")
-    row = _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]
-    # bess_new (gfm_droop) is extendable and unsized: only the 4 MW PV counts so far
-    assert row["project_value"] == pytest.approx(4.0 * math.tan(math.acos(0.95)), rel=1e-4)
-    assert row["limit"] == pytest.approx(0.48 * 40.0)
-    assert row["verdict"] == "unknown" and "\u201cBESS new\u201d" in row["note"]
-    n.storage_units.at["bess_new", "p_nom_extendable"] = False
-    n.storage_units.at["bess_new", "p_nom"] = 60.0
-    row = _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]
-    assert row["project_value"] == pytest.approx(64.0 * math.tan(math.acos(0.95)), rel=1e-4)
-    assert row["verdict"] == "pass"
-    n.storage_units.at["bess_new", "p_nom"] = 10.0
-    assert _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]["verdict"] == "warn"
-
-
 def test_a_grid_former_on_pv_is_not_credited(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
-    n.storage_units.at["bess_new", "p_nom_extendable"] = False
-    n.storage_units.at["bess_new", "p_nom"] = 0.0
-    _edit_island(d, lambda raw: raw["units"]["rooftop_pv"].pop("qu_points") and raw["units"]["rooftop_pv"].update(
+    before = _rows(G.grid_readiness(d, n, PROFILE))["frequency_support"]
+    _edit_island(d, lambda raw: raw["units"].pop("bess_new") and raw["units"]["rooftop_pv"].pop("qu_points")
+                 and raw["units"]["rooftop_pv"].update(
         {"control": "gfm_droop", "droop_pct": {"value": 4.0, "source": "assumed"},
          "q_droop_pct": {"value": 4.0, "source": "assumed"}, "tau_f_s": {"value": 0.1, "source": "assumed"},
          "i_max_pu": {"value": 1.2, "source": "assumed"}, "k_gfm_min": {"value": 1.0, "source": "assumed"}}))
-    row = _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]
-    assert row["project_value"] == 0.0 and row["verdict"] == "warn"
+    row = _rows(G.grid_readiness(d, n, PROFILE))["frequency_support"]
+    assert "voltage control" in before["project_value"] and "voltage control" not in str(row["project_value"])
 
 
 def test_no_frequency_service_is_a_warning(tmp_path):

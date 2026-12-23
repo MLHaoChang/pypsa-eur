@@ -21,13 +21,13 @@
  "reactive_range": {
   "id": "reactive_range",
   "requirement": "Reactive power range at the PoC",
-  "limit": 19.2,
+  "limit": null,
   "unit": "Mvar",
-  "source": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range. Needed 0.48 × 40 MW import = 19.2 Mvar; offered 1.315 Mvar (rooftop_pv 1.31) as P × tan(acos rated power factor), an assumed capability at rated power from the units offering voltage control (a unit the island study does not credit counts zero)",
-  "project_value": 1.3147,
+  "source": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 15(1)(a): not wider than 48 percent of the larger of the maximum import or export capacity (0,9 power factor); the relevant TSO specifies the actual range",
+  "project_value": null,
   "verdict": "unknown",
   "assumed": true,
-  "note": "Not sized yet: “BESS new”: run the plan to see the reactive range it adds.",
+  "note": "No campus study yet. Run the campus study to judge the reactive exchange at the PoC.",
   "section": "assets",
   "target": {
    "section": "assets",
@@ -37,9 +37,9 @@
    "field": "control"
   },
   "rule": {
-   "comparator": ">=",
+   "comparator": "<=",
    "otherwise": "warn",
-   "tolerance": 1e-09
+   "tolerance": 0.011
   }
  }
 }
