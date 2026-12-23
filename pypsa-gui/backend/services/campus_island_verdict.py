@@ -471,6 +471,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 cut=key in can_fix and (*key, event) not in infeasible,
                 why=_two_values(row),
             )
+    # Why gridspine left the stored energy of a pickup open, or what a UPS did: the size of the step has two
+    # values. A limit with two values leaves only the event open; the UPS did the same under both.
+    open_events = {
+        (*_hour(r), r["scenario"], r["event"]): _two_values(r) for r in events
+    }
     for row in bridge:
         hour, words = _hour(row), f"stored energy of “{row['unit']}”"
         if F.failed(row["pickup_complete"]):
@@ -484,14 +489,23 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 why = "the simulated time ends before the gensets have joined"
                 _add(unjudged, (words, why), hour)
         else:
-            read(hour, row["ok"], words)
+            read(
+                hour,
+                row["ok"],
+                words,
+                why=open_events.get((*hour, row["scenario"], "E4"), ""),
+            )
     for row in ups:
         hour, event = _hour(row), row["event"]
         if (*hour, row["scenario"], event) in failed_events:
             continue
         name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
         energy, stored = row["energy_mwh"], row["e_mwh"]
-        if F.passed(row["autonomy_ok"]):
+        why = open_events.get((*hour, row["scenario"], event))
+        left_open = not (F.passed(row["autonomy_ok"]) or F.failed(row["autonomy_ok"]))
+        if left_open and why:
+            _add(unjudged, (f"{name} {during}", why), hour)
+        elif F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
             _add(unjudged, (f"{name} {during}", "its stored energy is not known"), hour)
@@ -544,12 +558,14 @@ def judge(run, proposed=(), new=()) -> Judgement:
         gaps += _not_covered(
             scenarios, island_hours, events, sweep, planned, steps, losses
         )
-        # what the two files hold differently and no row says: a scenario only one of them has
-        said = "; ".join({_two_values(r) for r in [*events, *sweep]})
+        # A requirement with two values is said by the results held to it, and
+        # matters to no other; a scenario only one of the two files has, by none.
         differ = [_two_values({"binding": t}) for t in summary.get("not_judged") or ()]
-        gaps += [why for why in differ if why not in said]
+        one_sided = [why for why in differ if why.startswith(F.ONE_SIDED)]
+        gaps += one_sided
         if not results:
-            gaps = [NO_EVENT, *differ]
+            said = "; ".join(_two_values(r) for r in [*events, *sweep])
+            gaps = [NO_EVENT, *(why for why in differ if why in said), *one_sided]
         elif not island_hours:
             gaps.append(
                 "the campus run has no island hour, so only the opening of the grid (E1) was judged"

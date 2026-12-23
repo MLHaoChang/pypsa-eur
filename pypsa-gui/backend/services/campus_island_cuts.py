@@ -154,7 +154,8 @@ def get_cuts(project) -> dict:
                    label=est["label"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
-        if "judged" not in trial and trial.get("verdict") == OLD_PASS:
+        # the file can come with an imported project: an entry that is no object is served as it is
+        if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}

@@ -4,6 +4,7 @@ A frequency requirement with two values, one in the project's island settings an
 """
 
 import copy
+import dataclasses
 import json
 
 import pandas as pd
@@ -280,3 +281,27 @@ def test_an_island_that_cannot_form_fails_whatever_the_load_step_is():
     _, ev = _open_tie(rows_(), {"pickup_blocks": ([2.0], [4.0])}, former=False)
     assert ev["ok"].map(F.failed).all()
     assert ev["binding"].str.startswith(F.NOT_VIABLE).all()
+
+
+@pytest.mark.parametrize(
+    "path, values, left_open",
+    [("pickup_blocks", ([2.0], [4.0]), True), (ROCOF, (2.0, 1.0), False)],
+)
+def test_what_a_ups_did_is_open_only_where_the_step_itself_has_two_values(
+    monkeypatch, path, values, left_open
+):
+    """A limit with two values does not change what the UPS did."""
+    from tests.gridspine.test_open_tie_running import alone
+
+    real = F.simulate
+
+    def with_a_ups(*args, **kw):
+        trace = real(*args, **kw)
+        log = F.UpsLog(drops=[0.1], energy_mwh=0.5, t_online_s=3.0, e_mwh=1.0)
+        return dataclasses.replace(trace, ups={"UPS1": log})
+
+    monkeypatch.setattr(F, "simulate", with_a_ups)
+    study, _ = _open_tie(alone(), {path: values})
+    ok = study.ups.set_index("event")["autonomy_ok"]
+    assert (ok["E2"] is None) == left_open and F.passed(ok["E3"])
+    assert left_open or F.passed(ok["E2"])

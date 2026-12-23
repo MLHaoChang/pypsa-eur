@@ -572,6 +572,8 @@ _PICKUP_REQUIREMENTS = ("pickup_blocks", "bridge_s", "genset_redundancy_n")
 _JUDGED_LIMITS = {("transition", "rocof_hz_per_s"), ("transition", "f_min_hz"), ("transition", "f_max_hz"),
                   ("steady_island", "f_min_hz"), ("steady_island", "f_max_hz"), ("steady_island", "qss_band_hz")}
 NOT_JUDGED = "not judged"
+#: How the reason starts for a scenario only one of the two files holds.
+ONE_SIDED = "the scenario"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -599,7 +601,7 @@ def scenarios_on_one_side(differences) -> list[str]:
     """In words, each scenario only one of the two files holds: its checks do not stand for both."""
     settings, campus = (set(v or ()) for v in differences.get("scenarios", ((), ())))
     here, there = "the island settings", "the campus file"
-    return [f"{NOT_JUDGED}: the scenario “{words}” is in {a} and not in {b}" for name, words in _SCENARIO_WORDS.items()
+    return [f"{NOT_JUDGED}: {ONE_SIDED} “{words}” is in {a} and not in {b}" for name, words in _SCENARIO_WORDS.items()
             for a, b, only in ((here, there, settings - campus), (there, here, campus - settings)) if name in only]
 
 
@@ -1311,7 +1313,8 @@ KEEP_HELPS = "kept running, this check passes in this hour"
 KEEP_RUNNING_ALREADY = "; {} of them run already"
 KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
 KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
-KEEP_NOT_JUDGED = "not judged whether a genset kept running would help: a requirement has two values"
+KEEP_NOT_JUDGED = ("not judged whether a genset kept running would help: the island settings and the campus file hold "
+                   "different values for a requirement")
 KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 KEEP_NO_GENSET = "there is no genset to keep running"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
@@ -1721,7 +1724,8 @@ def _study_hour(c, hour_key):
         for name, rec in trace.ups.items():
             ups.append({**key, "event": event, "ups": name, "drops": len(rec.drops),
                         "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
-                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok})
+                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s,
+                        "autonomy_ok": None if event == "E2" and c["step_unclear"] else rec.autonomy_ok})
 
     key = {"period": int(period), "hour": int(hour)}
     rows, urows, units, soc = _hour_units(campus, hourly, iu, period, hour)

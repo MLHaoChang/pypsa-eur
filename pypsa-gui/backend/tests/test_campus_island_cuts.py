@@ -648,6 +648,59 @@ def test_a_result_open_because_the_two_files_differ_says_so(saved):
     assert f"current limit of 1.2 p.u. not judged at hour 0 of 2030 because {DIFFER}" in verdict
 
 
+def _differing(saved, reasons, **tables):
+    """``_after`` a rerun whose summary names ``reasons`` as what the two files hold differently."""
+    _propose(saved, [_row()])
+    script = After(saved, **tables)
+    real = script.rerun
+
+    def rerun(project):
+        real(project)
+        path = ce.campus_dir(project) / "run" / D.FREQ_SUMMARY_JSON
+        path.write_text(json.dumps({**json.loads(path.read_text()),
+                                    "not_judged": [f"{F.NOT_JUDGED}: {why}" for why in reasons]}))
+    script.rerun = rerun
+    out = _loop(saved, script)
+    return out["trials"][0]["verdict"]
+
+
+@pytest.mark.parametrize("energy, online", [(0.5, 3.0), (1.2, 3.0), (0.5, None)])
+def test_a_ups_in_a_load_step_with_two_values_is_not_judged_whatever_it_did(saved, energy, online):
+    step = {**_event("E2", ok=None), "binding": f"{F.NOT_JUDGED}: {DIFFER}"}
+    verdict = _differing(saved, [DIFFER], events=[step, _event("E3", ok=True)],
+                         ups=[_ups(energy=energy, online=online, hour=0, autonomy_ok=None), _ups(hour=0, event="E3")])
+    assert verdict == (f"everything judged passes. Load step (E2) not judged at hour 0 of 2030 because {DIFFER}. "
+                       f"UPS “UPS1” during load step (E2) not judged at hour 0 of 2030 because {DIFFER}")
+
+
+def test_a_ups_that_runs_empty_still_fails_where_only_a_limit_has_two_values(saved):
+    """The limit does not change what the UPS did."""
+    limit = "the island settings and the campus file hold different values for the transition RoCoF limit: 2 Hz/s and 1 Hz/s"
+    step = {**_event("E2", ok=None), "binding": f"{F.NOT_JUDGED}: {limit}"}
+    verdict = _differing(saved, [limit], events=[step, _event("E3", ok=True)], ups=[_ups(energy=1.2, hour=0)])
+    assert verdict.startswith("fails in 1 hour. No new cut is proposed for: UPS “UPS1” runs empty during load step (E2)")
+
+
+def test_the_stored_energy_of_a_pickup_with_two_values_gives_the_reason(saved):
+    e4 = {**_event("E4", scenario="ups_bridged", ok=None), "binding": f"{F.NOT_JUDGED}: {DIFFER}", "pickup_complete": None}
+    verdict = _differing(saved, [DIFFER], events=[e4, _event("E2", ok=True)], bridge=[{"hour": 0, "ok": None}])
+    assert verdict.startswith("everything judged passes.")
+    assert f"Stored energy of “UPS1” not judged at hour 0 of 2030 because {DIFFER}" in verdict
+
+
+def test_a_requirement_no_check_of_the_run_uses_leaves_the_verdict_alone(saved):
+    unused = "the island settings and the campus file hold different values for the genset redundancy: 1 and 2"
+    assert _differing(saved, [unused], events=[_event("E2", ok=True)]) == "pass"
+
+
+def test_a_run_that_judged_nothing_says_what_the_two_files_hold_differently(saved):
+    """Each reason once: that of a result, and the scenario only one file has; not what nothing uses."""
+    one = "the scenario “planned islanding” is in the campus file and not in the island settings"
+    verdict = _differing(saved, [DIFFER, "the island settings and the campus file differ elsewhere", one],
+                         events=[{**_event("E2", ok=None), "binding": f"{F.NOT_JUDGED}: {DIFFER}"}], fill=False)
+    assert verdict == f"not judged. The campus run judged no event. T{DIFFER[1:]}. T{one[1:]}"
+
+
 @pytest.mark.parametrize("ok, start", [(True, "not judged. The scenario"), (False, "fails in 1 hour")])
 def test_a_scenario_only_one_file_holds_is_never_a_pass(saved, ok, start):
     one = "the scenario “planned” is in the campus file and not in the island settings"
@@ -955,6 +1008,15 @@ def test_an_older_pass_says_it_was_not_checked(saved):
     path.write_text(json.dumps({"cuts": [], "trials": trials}))
     assert [t.get("verdict") for t in cic.get_cuts(saved)["trials"]] == [
         "no cut proposed. Whether everything passes was not checked.", "fails in 1 hour", "pass", None]
+
+
+def test_a_stored_trial_that_is_no_object_is_served_as_it_is(saved):
+    """The file can come with an imported project; the other trials still read."""
+    path = project_registry.project_dir(saved) / cic.CUTS_FILE
+    odd = ["pass", "judged", 7, 1.5, True, None, []]
+    path.write_text(json.dumps({"cuts": [], "trials": [*odd, {"trial": 1, "added": [], "verdict": "pass"}]}))
+    *kept, trial = cic.get_cuts(saved)["trials"]
+    assert kept == odd and trial["verdict"] == cic.NO_CUT
 
 
 def test_a_failing_converter_current_rerun_is_named(saved):
