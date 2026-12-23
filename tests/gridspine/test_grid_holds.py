@@ -96,7 +96,9 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
 def test_a_calculation_without_a_solution_at_any_load_says_that_instead(monkeypatch):
     net = _weak()
     monkeypatch.setattr(capacity, "grid_holds", lambda net, outage: None)
-    unsolved = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
+    unsolved = _left_out(
+        net, _branch_set(net), _evaluate(net, _branch_set(net)), "now"
+    )[0]
     assert unsolved.endswith(
         "(A-B-1, A-B-2). No solution was found at a lower load either: A-B-1, A-B-2. "
         "Check the grid's data for these outages, or choose another hour"
