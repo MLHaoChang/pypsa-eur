@@ -239,6 +239,7 @@ BUILT = "takes a net or a built campus; the gate refuses to build one with switc
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 LIBRARY = "names the kinds of the equipment library"
+TEXT = "names a line of a text file, never a cable or an overhead line"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
 
 HOW = {
@@ -262,6 +263,7 @@ HOW = {
     "gridspine/producers/pypsa_nodal.py": GRID,
     "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
+    "gridspine/schema/refusal.py": TEXT,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
