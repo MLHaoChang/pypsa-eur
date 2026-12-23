@@ -257,6 +257,36 @@ def test_making_an_existing_plant_smaller_frees_no_budget(staged):
     assert "budget_counts_additions" not in solve_rules.outdated(n, cfg)
 
 
+@pytest.mark.parametrize(
+    "staged, budget, year, covered",
+    [
+        (False, {"2030": 4e6}, 2028, True),  # the one budget covers every year
+        (False, {"2030": 4e6, "2035": 4e6}, 2028, False),
+        (False, {"2030": 4e6, "2035": 4e6}, 2035, True),
+        (True, {"2030": 4e6}, 2030, True),
+        (True, {"2030": 4e6}, 2035, False),
+        (False, {}, 2030, False),
+    ],
+)
+def test_only_a_smaller_plant_its_budget_covers_is_reached(
+    staged, budget, year, covered
+):
+    n = _net(year, staged=staged, existing=5.0)
+    cfg = _cfg(budget, n)
+    n.generators["p_nom_opt"] = n.generators["p_nom"]
+    assert capex_budget.shrunk(n, cfg) == []
+    n.generators.loc["new0", "p_nom_opt"] = 3.0
+    assert bool(capex_budget.shrunk(n, cfg)) is covered
+    n.generators.loc["new0", "overnight_cost"] = 0.0
+    assert capex_budget.shrunk(n, cfg) == []
+
+
+def test_only_an_active_asset_the_solve_can_size_counts():
+    n = _net(None, 2030)
+    n.generators.loc["new0", "active"] = False
+    assert capex_budget.extendable(n) == [("Generator", "p_nom", "new1", 2030)]
+
+
 def test_adding_to_a_plant_that_may_shrink_is_counted():
     n = _net(2030, 2030, existing=3.0, load=40.0)
     assert _solve(n, {"2030": 4e6})[0] == "ok"
@@ -276,6 +306,7 @@ def test_a_cost_per_year_without_an_upfront_figure_is_named():
     (issue,) = _check_capex_budget(n, cfg)
     assert issue.code == NOT_COVERED and issue.severity == "warning"
     assert "Generator new1" in issue.message and "new0" not in issue.message
+    assert capex_budget.without_an_upfront_cost(n, _cfg({})) == []
     n.generators["discount_rate"] = 0.0
     n.optimize.create_model()
     log = queue.SimpleQueue()
