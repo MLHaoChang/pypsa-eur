@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.spyOn(assumedRangesApi, 'classes').mockResolvedValue([
     { key: 'grinding_mill', label: 'Grinding mill', good: { failures_per_year: 14, repair_hours: 2.4, source: 'Table 7' },
       bad: { failures_per_year: 28.5, repair_hours: 22.6, source: 'Table 8' } },
-    { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null },
+    { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null, note: 'Typical ones are better.' },
   ])
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })

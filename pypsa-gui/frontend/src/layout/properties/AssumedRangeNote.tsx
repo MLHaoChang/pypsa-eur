@@ -81,6 +81,7 @@ export function AssumedRangeNote({ fs }: { fs: FS }) {
         : <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
             No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
           </div>}
+      {picked.note && <div className={`${LINE} text-muted`} data-testid="assumed-range-note">{picked.note}</div>}
     </>
   )
 }

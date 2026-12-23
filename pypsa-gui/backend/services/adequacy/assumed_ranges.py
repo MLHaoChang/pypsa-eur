@@ -110,6 +110,8 @@ class MachineClass:
     good_source: str
     bad_source: str = ""
     published: bool = False
+    #: Where typical machines lie and which records of one's own to enter, for a class whose two ends lie far apart.
+    note: str = ""
     #: The size of one machine, for a class whose assets are parks of many; None: the asset is one machine.
     machine_mw: float | None = None
 
@@ -134,6 +136,16 @@ def machines(capacity_mw: float, machine_mw: float | None) -> int:
         return 1
     return max(1, math.floor(float(capacity_mw) / machine_mw + 1e-9))
 
+
+_OWN_RECORDS = "If you have records of your own, enter them instead: failures a year and the mean repair time."
+_ENGINE_BAD = (
+    "Out 12.3 % of the time when needed: 203 piston engines of power plants, 2010 to 2014 (NERC, Generating Unit Statistical "
+    "Brochure 3); longest repair time of standby engines (IEEE 1980, in EUT report 93-E-276, p. 71)"
+)
+_ENGINE_NOTE = (
+    "Typical fleets of piston engines were out 6.5 % of the time when needed (NERC, 2021 to 2025). "
+    + _OWN_RECORDS
+)
 
 #: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
 CLASSES: dict[str, MachineClass] = {
@@ -195,11 +207,11 @@ CLASSES: dict[str, MachineClass] = {
     ),
     "hydrogen_store": MachineClass(
         "Hydrogen store",
-        Range(End(7.4, 14.0), End(1.7, 1008.0)),
+        Range(End(7.4, 14.0), End(2.1, 1008.0)),
         "Store with its compressor: hours lost at 26 filling stations (H2ME D5.38, slides 10 and 12), divided over the failures "
         "of one test compressor (NREL tv019, slide 7)",
-        "Store with its compressor: one filling station out for 20 % of a year, planned stops included (SunLine, PDF p. 25), with six weeks of waiting "
-        "for parts per stop (NREL tv019, slide 10)",
+        "Store with its compressor: one filling station out for 24 % of its first 12 months (ATCO, PDF p. 6), with six weeks of "
+        "waiting for parts per stop (NREL tv019, slide 10)",
     ),
     "wind_farm": MachineClass(
         "Wind farm",
@@ -220,6 +232,37 @@ CLASSES: dict[str, MachineClass] = {
         "Americas 2025); failures a year from an older survey (Lubin 2012, PDF p. 9)",
         # A string inverter; ten of them make a park of 1 MW.
         machine_mw=0.1,
+    ),
+    "diesel_engine": MachineClass(
+        "Diesel engine",
+        Range(End(0.5827, 25.74), End(2.26, 478.0)),
+        "Packaged diesel engines of 250 kW to 1.5 MW in continuous use, 155 failures (US Army TM 5-698-5, p. B-6)",
+        _ENGINE_BAD,
+        note=_ENGINE_NOTE,
+    ),
+    "gas_engine": MachineClass(
+        "Gas engine",
+        Range(End(1.546, 32.5), End(2.26, 478.0)),
+        "Gas engines of 800 kW to 3 MW, 36 engine years (NREL/TP-7A40-83132, table B-2, p. 22)",
+        _ENGINE_BAD,
+        note=_ENGINE_NOTE,
+    ),
+    "gas_turbine": MachineClass(
+        "Gas turbine",
+        Range(End(1.73, 27.4), End(2.67, 501.75)),
+        "Packaged gas turbines of 750 kW to 7 MW in continuous use, 290 failures (US Army TM 5-698-5, p. B-7)",
+        "Out 15.3 % of the time when needed: 241 turbines of 20 to 49 MW, 2010 to 2014 (NERC, Generating Unit Statistical "
+        "Brochure 3); longest down time of one turbine (DOE/ORNL reliability database, table 5.7, PDF p. 41)",
+        note="Typical fleets of such turbines were out 10.6 % of the time when needed (NERC, 2021 to 2025). " + _OWN_RECORDS,
+    ),
+    "combined_cycle": MachineClass(
+        "Combined cycle",
+        Range(End(2.21, 33.0), End(1.58, 501.75)),
+        "Gas turbines of 5 to 20 MW with heat recovery, a comparable machine, 90 unit years (NREL/TP-7A40-83132, table B-3, p. 23)",
+        "Worst of 21 gas turbines of 3 to 20 MW with heat recovery, a comparable machine: out 9.1 % of the time, longest down "
+        "time of one of them (DOE/ORNL reliability database, tables 4.4 and 5.7, PDF pp. 34 and 41)",
+        note="Typical combined cycle plants, most of them far larger, were out 5.0 % of the time when needed (NERC, 2021 to "
+        "2025). " + _OWN_RECORDS,
     ),
 }
 
@@ -273,6 +316,7 @@ def class_rows() -> list[dict]:
             "label": c.label,
             "good": end_row(c.range.good, c.good_source),
             "bad": end_row(c.range.bad, c.bad_source),
+            "note": c.note or None,
         }
         for key, c in CLASSES.items()
     ]

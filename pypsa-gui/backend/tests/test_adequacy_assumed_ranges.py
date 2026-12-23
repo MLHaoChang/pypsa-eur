@@ -305,9 +305,13 @@ HOURS_OUT = {
     "battery": (10.0, 1008.0),
     "ammonia_synthesis": (43.04, 143.915),
     "electrolyser": (350.4, 2920.0),
-    "hydrogen_store": (103.6, 1713.6),
+    "hydrogen_store": (103.6, 2116.8),
     "wind_farm": (26.6, 237.0),
     "solar_park": (2.97, 473.36),
+    "diesel_engine": (0.5827 * 25.74, 1080.28),
+    "gas_engine": (50.245, 1080.28),
+    "gas_turbine": (47.402, 1339.6725),
+    "combined_cycle": (72.93, 792.765),
 }
 
 
@@ -327,6 +331,24 @@ def test_the_chain_an_engine_builds_is_out_for_the_share_of_the_table(key, which
     t = transition_probs(end.out, end.hours_to_repair)
     out = t.p_fail / (t.p_fail + t.p_repair)
     assert out == pytest.approx(HOURS_OUT[key][which] / 8760, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("key", "typical"),
+    [
+        ("diesel_engine", "6.5 %"),
+        ("gas_engine", "6.5 %"),
+        ("gas_turbine", "10.6 %"),
+        ("combined_cycle", "5.0 %"),
+    ],
+)
+def test_an_engine_says_where_typical_fleets_lie_and_which_records_to_enter(
+    key, typical
+):
+    said = {r["key"]: r["note"] for r in A.class_rows()}[key]
+    assert typical in said and "failures a year and the mean repair time" in said
+    r = A.CLASSES[key].range
+    assert r.good.out < float(typical.split()[0]) / 100 < r.bad.out
 
 
 def test_long_repairs_do_not_make_a_bad_end_look_better():

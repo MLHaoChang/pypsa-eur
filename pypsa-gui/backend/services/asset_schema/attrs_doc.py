@@ -19,7 +19,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS
+from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS, OWN
 from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
@@ -35,6 +35,9 @@ _SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS})
 
 def _entry(f: FieldSpec) -> str:
     star = "*" if f.required else ""
+    if f.key == CLASS_COL:
+        # The machine classes grow; their keys, cases and sources are one lookup away.
+        return f"{f.key}={OWN}|a key from get_asset_reference view assumed_ranges"
     if f.kind == "enum" and f.options:
         return f"{f.key}{star}={'|'.join(f.options)}"
     if f.kind == "bool":
@@ -166,9 +169,9 @@ ATTRS_DOC = (
     "(MVA),overnight_cost (EUR/MVA),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
     "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
-    "Generator, Link, StorageUnit, Store also: "
-    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|electrolyser|hydrogen_store|wind_farm|solar_park|own,failures_per_year_good"
-    " (per year),repair_hours_good (h),failures_per_year_bad (per year),repair_hours_bad (h)."
+    "Generator, Link, StorageUnit, Store also: outage_range=own|a key from get_asset_reference view "
+    "assumed_ranges,failures_per_year_good (per year),repair_hours_good (h),failures_per_year_bad (per "
+    "year),repair_hours_bad (h)."
 )
 # END GENERATED
 
