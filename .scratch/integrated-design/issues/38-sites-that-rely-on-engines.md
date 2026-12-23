@@ -77,18 +77,27 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 | **4 + 3 of another kind** | 3.3 | **2.0** (1.9) | 2.2 | 2.8 |
 | 4 + 4 of another kind | 2.7 | 1.2 | 1.2 | 1.5 |
 
-**The solar plant is lost with the section it hangs on** (P0's finding, 23 December): without sun the load reaches 52.5 MW, and in 27 % of the hours five engines are not enough. The table takes the better section for the plant in each cell: the grid's with none or 1 engine beside it, mostly the engines' with 2 or 3. The hours of both main sections agree with P0's own code within 0.01 (6 engines, coupler included: 1.92, 1.00, 1.35, 1.40). GK A2 confirmed the method and the table before this change (4 + 3: 1.9).
+**The solar plant is lost with the section it hangs on** (P0's finding, 23 December): without sun the load reaches 52.5 MW, and in 27 % of the hours five engines are not enough. The table takes the better section for the plant in each cell: the grid's with none or 1 engine beside it, mostly the engines' with 2 or 3. The hours of both main sections agree with P0's own code within 0.01 (6 engines, coupler included: 1.92, 1.00, 1.35, 1.40). **GK A2 has recalculated it with the sun and with the grid's proposed bad end** (34.6 instead of 18.4 h/yr, still open upwards); `../repro/grid_transformer.py` gives the same:
 
-- **Cheapest that holds with today's one transformer at the grid connection (a second one is cheaper, see below): 4 + 3 of another kind, 1 beside it, 2.0,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.3) needs no such assumption and costs about 11.6 million more, as does 4 + 4 (1.2). 7 of one kind is not decided (GK A2).
+| One transformer, best number beside the grid | 18.4: GK A2 / here | 34.6: GK A2 / here |
+|---|---|---|
+| 7 of one kind | 3.1 to 3.2 / 3.3 to 3.5 | 4.0 / 4.1 to 4.3 |
+| 8 of one kind | 2.4 to 2.9 / 2.3 to 2.4 | 2.7 to 3.2 / 2.7, **not decided** |
+| 4 + 3 | 2.0 to 2.1 / 2.0 | 2.8 to 2.9 / 2.8 |
+| 4 + 4 (GK A2: or 5 + 3) | 1.2 / 1.2 | 1.4 to 1.5 / 1.5 |
+
+**With one transformer 4 + 3 only just reaches the goal at 34.6; 4 + 4 carries it** (GK A2). A single feeder cable of any length (0.40 per termination, 5.0 per km) makes 4 + 3 undecided. With 8 of one kind two draws of 6,000 sites differ by 0.5: too rare an event for that many draws.
+
+- **Cheapest that holds with today's one transformer at the grid connection (a second one is cheaper, see below): 4 + 3 of another kind, 1 beside it, 2.0,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.3, at 34.6 not decided) needs no such assumption and costs about 11.6 million more, as does 4 + 4 (1.2). 7 of one kind is not decided (GK A2).
 - **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.5 h/yr with 7.
 - **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
 - All engines out at once is rare: more years are drawn before 7 of one kind is ever called reached.
 - 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.07; grid's section lost 0.29; engines' section lost 0.19; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
-- **Little room on the grid's side:** 18.4 h/yr is the published average. Twice as much brings 4 + 3 to 2.96, right at the goal; 4 + 4 to 1.4. **No "reached" on this site before the shared table has a bad end for the grid connection.**
+- **Little room on the grid's side:** 18.4 h/yr is the published average. The proposed bad end of 34.6 brings 4 + 3 to 2.8 to 2.9 and 4 + 4 to 1.5 (table above). **No "reached" on this site before the shared table has a bad end for the grid connection.**
 - **Feeder cables' outage not counted yet.** Bad end 5.0 h/yr per km plus 0.40 per termination (GK A2, 23 December; normal value 1.95 per km). With two separate feeders per load it is almost nothing.
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
-- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, 1 engine beside the grid, solar plant lost with the grid's section: 7 of one kind 0.95 + 0.29 + 0.57 = 1.8, and 2.8 with the grid out twice as long; 6 of one kind 2.97 + 0.67 + 0.57 = 4.2, so 6 do not reach the goal even then (GK A2 confirmed 1.7, 2.6 and 4.0 before the sun was taken out).
+- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, 1 engine beside the grid, solar plant lost with the grid's section: 7 of one kind 0.95 + 0.29 + 0.57 = 1.8, and 2.6 at 34.6 h/yr (1.78 + 0.29 + 0.57); 6 of one kind 2.97 + 0.67 + 0.57 = 4.2, so 6 do not reach the goal even then (GK A2 confirmed 1.7, 2.6 and 4.0 before the sun was taken out).
 
 ### A second transformer at the grid connection
 
