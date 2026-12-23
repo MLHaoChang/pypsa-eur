@@ -19,7 +19,7 @@ from services.adequacy import mc
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 from tests.test_adequacy_feeder_sizes import _second
-from tests.test_adequacy_hub_parts import _gen, _held
+from tests.test_adequacy_hub_parts import _gen, _held, no_joint_line  # noqa: F401
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
     _pack,
@@ -68,7 +68,12 @@ def _shop(*, at="side", hub_night=60.0, eff=1.0, link=1.0, rate=1e-9):
         ({"link": 20.0}, 0, 0.0),
     ],
 )
-def test_a_battery_behind_a_small_link_worked_out_by_hand(kw, hours, short):
+def test_a_battery_behind_a_small_link_worked_out_by_hand(
+    kw,
+    hours,
+    short,
+    no_joint_line,  # noqa: F811
+):
     _, payload, note = _held(_shop(**kw))
     assert payload["mc_lole_h"] == pytest.approx(hours * 365, rel=1e-4, abs=0.05)
     assert payload["eue_mwh"] == pytest.approx(short * 365, rel=1e-4, abs=0.5)
@@ -175,7 +180,10 @@ def _plant(bus, *, town=60.0, hub=57.0, plant=5.0, rate=1e-3):
 
 
 @pytest.mark.parametrize("bus", ["aplant", "zplant"])
-def test_a_rare_outage_of_the_link_to_a_plant_counts_for_the_hub(bus):
+def test_a_rare_outage_of_the_link_to_a_plant_counts_for_the_hub(
+    bus,
+    no_joint_line,  # noqa: F811
+):
     # 1e-3 of the 2,920 night hours: 2.92 h, which 200 draws hardly hold. The
     # name of the bus changes nothing.
     n = _plant(bus)
