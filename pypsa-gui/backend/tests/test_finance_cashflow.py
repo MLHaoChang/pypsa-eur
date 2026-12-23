@@ -259,7 +259,8 @@ def test_reason_names_the_ppa_rate_and_an_ended_contract_is_not_read():
     b = Template(2036, (TemplateLine("ppa", "ppa_settlement", None, CONTRACT_CLASS,
                                      indexation=0.0, tenor_years=2, contract_id="p"),))
     op2 = build_operating(c2 := _case([], templates=(a, b)), build_timeline(c2))
-    assert op2.status["operating"] == "ok" and op2.flags == ["contract_ends:p:2034"]
+    assert op2.status["operating"] == "ok" and op2.flags == [
+        "contract_paid:p:2033:2034", "contract_ends:p:2034"]
 
 
 def test_the_sam_mapping_refuses_what_it_cannot_express(monkeypatch):

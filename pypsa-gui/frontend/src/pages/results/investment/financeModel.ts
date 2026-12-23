@@ -971,6 +971,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const at = v.lastIndexOf(':')
     return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} counts its years from ${v.slice(at + 1)}, not from the start of the case.`
   },
+  contract_paid: v => {
+    const [last, first, ...id] = v.split(':').reverse()
+    const name = sentenceStart(`contract ${assetLabel(id.reverse().join(':'))}`)
+    return first === last ? `${name} is paid in ${first} only.` : `${name} is paid from ${first} to ${last}.`
+  },
   contract_never_paid: v => `${sentenceStart(`contract ${assetLabel(v)}`)} is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its length and start year.`,
   contract_cut_by_horizon: v => {
     const at = v.lastIndexOf(':')

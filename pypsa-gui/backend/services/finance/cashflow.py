@@ -210,7 +210,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         cid = keys[key].contract_id or key
         a, b = contracts.get(cid, (first_y, last_y))
         contracts[cid] = (min(a, first_y), max(b, last_y))
-    paying: set[str] = set()
+    paying: dict[str, int] = {}                     # each contract's first paid year
     for key, first in keys.items():
         arr = np.zeros(tl.n)
         ok = True
@@ -225,7 +225,8 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if ln.tenor_years is not None:
                 if not runs[key][0] <= y <= runs[key][1]:
                     continue
-                paying.add(ln.contract_id or key)
+                cid = ln.contract_id or key
+                paying[cid] = min(paying.get(cid, int(y)), int(y))
             if ln.amount is None:
                 reasons["operating"].append(f"line_not_established:{key}")
                 ok = False
@@ -270,6 +271,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         if cid not in paying:
             flags.append(f"contract_never_paid:{cid}")
             continue
+        flags.append(f"contract_paid:{cid}:{paying[cid]}:{min(last_y, horizon)}")
         if first_y > tl.cod_year:
             flags.append(f"contract_starts:{cid}:{first_y}")
         if last_y < horizon:

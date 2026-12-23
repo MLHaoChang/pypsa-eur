@@ -103,12 +103,15 @@ def _line(tenor, start=None, key="contract:c:lease", cid="c"):
     ],
 )
 def test_a_contract_pays_from_its_first_year_for_its_length(tenor, start, years, flags):
-    assert _op(_line(tenor, start)) == (list(years), flags)
+    # The case names the first and the last paid year of every contract that is paid.
+    paid = [f"contract_paid:c:{years[0]}:{years[-1]}"] if years else []
+    assert _op(_line(tenor, start)) == (list(years), paid + flags)
 
 
 def test_a_contract_of_several_lines_is_one_contract():
     fee = _line(12, 2035, key="contract:c:fee")
     assert _op(_line(5, 2035), fee)[1] == [
+        "contract_paid:c:2035:2044",
         "contract_starts:c:2035",
         "contract_cut_by_horizon:c:2044",
     ]

@@ -491,6 +491,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(words.join(' ')).not.toMatch(/_|bill:/)
   })
 
+  it('names the first and last paid year of a contract', () => {
+    expect(projectFlagWords(['contract_paid:ppa_pv:2035:2044', 'contract_paid:lease:2030:2030'])).toEqual([
+      'Contract ppa pv is paid from 2035 to 2044.', 'Contract lease is paid in 2030 only.',
+    ])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
