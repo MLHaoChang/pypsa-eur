@@ -3571,7 +3571,8 @@ def _write_context(
         if persist_user_ts:
             _backup_network_ts_to_user_ts(n, store=ctx.user_ts)
             _reapply_user_ts_to_network(n, store=ctx.user_ts)
-        exported = context_use.edit_mark(ctx)
+        with ctx.solver_state_lock:  # the mark reads the solver settings
+            exported = context_use.edit_mark(ctx)
 
         # Atomic replace so a crash mid-save leaves the previous file intact.
         with PyPSAService.get_netcdf_io_lock():
@@ -3895,7 +3896,8 @@ def _write_context(
         and solver_config_override is None
         and (loaded is None or rebind or _saves_its_own_directory(bound_dir, loaded, name, dest))
     ):
-        context_use.agreed(ctx, exported)
+        with ctx.solver_state_lock:
+            context_use.agreed(ctx, exported)
 
     return {
         "saved": name,
