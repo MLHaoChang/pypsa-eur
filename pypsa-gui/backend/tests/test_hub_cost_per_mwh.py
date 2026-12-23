@@ -112,6 +112,23 @@ def test_a_hub_that_makes_a_product_has_no_cost_per_mwh():
     assert tea.lcoh_eur_per_kg is not None
 
 
+@pytest.mark.live_solve
+def test_a_study_without_any_unit_cost_still_says_why():
+    """A concentrator: its product has no unit cost either (`eh_concentrator_staged`)."""
+    from tests.test_energy_hub_lcoh import _run, certifiable_weak_network
+
+    n = certifiable_weak_network()
+    n.add("Carrier", ["ore", "mill"])
+    n.add("Bus", "ore", carrier="ore")
+    site = n.loads["bus"].iloc[0]
+    n.add("Link", "mill", bus0=site, bus1="ore", carrier="mill", p_nom=1.0)
+    n.add("Load", "concentrate", bus="ore", p_set=0.01)
+    report = _run(n)
+    assert report.completeness["tea"] == "not_established"
+    assert report.tea is not None
+    assert report.tea.lcoe_note == R.PRODUCT_HUB_NOTE
+
+
 def test_a_hub_that_serves_nothing_says_so():
     n = _hub(False)
     n.remove("Load", ["hall", "services"])

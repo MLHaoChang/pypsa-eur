@@ -1726,7 +1726,8 @@ def _run_eh_study(
 
     tea_obj = None
     tea_sec = sections.get("tea")
-    if tea_sec and tea_sec[0] == "ok" and isinstance(tea_sec[1], dict):
+    # A block without a figure still says why it has none.
+    if tea_sec and tea_sec[0] in ("ok", "not_established") and isinstance(tea_sec[1], dict):
         from models.energy_hub import TeaBlock
         tea_obj = TeaBlock.model_validate(tea_sec[1])
 
