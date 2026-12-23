@@ -16,14 +16,14 @@ h/yr = hours out per year in the long run, from failures a year and hours per fa
 | Protection that trips without a fault | 0.05 x 2 h = 0.10 | 1/15 x 4 h = **0.27** | step 2: Hong Kong gives a rate without hours; the 4 h are the longest seen |
 | Breaker or protection that fails to clear a fault | 1 % per fault, 4 h | **6 %** per fault, **4 h** | step 2; the 4 h stand in for restoring a board after a wrong protection action, and "reached" names them as an assumption |
 
-**Feeder cable, buried, 11 to 33 kV** (issue 37; proposal of 23 December 2026, GK A2 chooses)
+**Feeder cable, buried, 11 to 33 kV** (issue 37; chosen by GK A2 on 23 December 2026)
 
 | Line | Normal, a year x hours | Bad end, a year x hours | h/yr, normal to bad |
 |---|---|---|---|
 | MV feeder cable, per km | 1/49.4 x 95.5 | 1/33.4 x 168 | 1.93 to **5.03** |
-| MV cable termination, each (two per cable) | 1/3300 x 25 | 1/1130 x 198 | 0.008 to **0.18** |
+| MV cable termination, each (two per cable) | 1/3300 x 25 | 1/1130 x 451 | 0.008 to **0.40** |
 
-For one cable of 1 km with both terminations: 1.95 h/yr normal, 5.4 at the bad end.
+For one cable of 1 km with both terminations: 1.95 h/yr normal, 5.8 at the bad end. **The length is the user's.** At the bad end one feeder alone is above 3 h/yr from about 0.45 km on, so a second feeder is what helps.
 
 "Reached" also says, for every design with the cooling line: "A fault that stops all chillers at once is not counted; no published figure was found." The same goes for any other line that takes several machines as independent.
 
@@ -86,7 +86,7 @@ One rule for every assumed line, machines and electrical parts. It replaces "hig
 
 ## Feeder cable
 
-**Joints and terminations are not in the cable's rate.** The surveys used here count cable, joints and terminations apart. Terminations get their own row, because on a feeder of 0 to 2 km they do not shrink with the length. **Joints are left out:** 0.03 h/yr each (1/1150 x 36.1 h, p. 95), at most 0.05 in any survey, and short feeders have few.
+**Joints and terminations are not in the cable's rate.** The surveys used here count cable, joints and terminations apart. Terminations get their own row, because on a feeder of 0 to 2 km they do not shrink with the length. **Joints are left out:** 0.03 h/yr each (1/1150 x 36.1 h, p. 95), at most 0.05 in any survey, and short feeders have few. That holds up to 2 km; for a longer feeder add 0.05 h/yr for each 500 m.
 
 **Step 1, sources with a rate and hours, per km of buried cable:**
 
@@ -99,14 +99,13 @@ One rule for every assumed line, machines and electrical parts. It replaces "hig
 
 **Rates without hours, for comparison:** 11 kV 1/19 to 1/23, 33 kV 1/58 (UK, 130,000 km years, p. 96); 20 kV 1/47 (Germany, p. 106); 10 to 12.5 kV 1/59 with joints (Netherlands, p. 103); 1/44 (rural USA, 9,000 failures, p. 104). The worst single cable types: 1/16 (20 kV LDPE) and 1/7.3 (30 kV PVC) (p. 104).
 
-**Terminations:** the bad end is the 1972 survey's row for all terminations of 600 V to 15 kV (table 46, p. 99). AIEE 1959 gives less, 1/310 x 17 h = 0.05.
+**Terminations:** the bad end takes the 1972 survey's rate for all terminations of 600 V to 15 kV and its longest hours, those of the thermosetting ones (table 46, p. 99). Long single repairs stretch that average (median 11 h), but they happened; its interval fits 10 to 14 failures. AIEE 1959 gives less, 1/310 x 17 h = 0.05.
 
 **Rows not used, because fewer than 10 failures may stand behind them.** The survey does not give the count; its confidence interval fits about this many:
 - AIEE, non-leaded cable buried directly, 1/6 x 190 h = 31.7 h/yr: 8 to 11 failures.
 - IEEE 1972, thermoplastic terminations, one in 240 years: 7 to 13 failures.
-- IEEE 1972, thermosetting terminations, 451 h: 10 to 14 failures, the average stretched by single long repairs (median 11 h).
 
-**To decide: 5.0 or 13.9 h/yr per km?** 13.9 is the larger product, but the 1959 survey does not say at which voltage its cables ran. Proposed: 5.0, the largest product of a survey that names medium voltage.
+**5.0, not 13.9 h/yr per km (GK A2).** 13.9 is the larger product, but the 1959 survey does not say which voltage its cables had, so it is not shown to be the same machine.
 
 **Weak point:** no survey with hours covers 15 to 33 kV except one Gold Book row (1/90.7 x 16 h, above 15 kV). A second cable shortens none of these times, but it takes over while the first is repaired.
 
