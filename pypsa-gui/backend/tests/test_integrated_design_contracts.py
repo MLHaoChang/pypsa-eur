@@ -3531,9 +3531,12 @@ def test_the_machines_without_a_bad_case_are_always_said():
             ranged((GAS, OIL), C.NO_BAD_CASE, ((GAS,),), wrong)
 
 
-def test_a_goal_has_a_bounded_number_of_limits():
-    products = tuple(R(H2, id=f"p{i}") for i in range(C.MAX_TARGETS + 1))
-    limits = tuple(R(_sold(H2), product=p.id) for p in products)
-    C.Goal(C.CAPEX, limits[:-1], products)
+def test_a_goal_has_a_bounded_number_of_limits_and_products():
+    products = tuple(R(H2, id=f"p{i}") for i in range(C.MAX_PRODUCTS + 1))
+    limits = tuple(R(_sold(H2), product=p.id) for p in products[:-1])
+    more = R(_sold(H2), product="p0", duration=C.LONG)
+    C.Goal(C.CAPEX, limits, products[:-1])
     with refused("at most 50 limits"):
+        C.Goal(C.CAPEX, (*limits, more), products[:-1])
+    with refused("at most 50 products"):
         C.Goal(C.CAPEX, limits, products)
