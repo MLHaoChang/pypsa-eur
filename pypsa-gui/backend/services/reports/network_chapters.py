@@ -150,9 +150,12 @@ def _flow_token(ctx) -> dict:
     from services import load_reactive
 
     state = ctx.solver_state or {}
-    if state.get("ac_pf_results") is not None and state.get(
-        "ac_pf_network_revision"
-    ) == int(getattr(ctx, "network_revision", 0) or 0) and load_reactive.outdated(ctx, state) is None:
+    if (
+        state.get("ac_pf_results") is not None
+        and state.get("ac_pf_network_revision")
+        == int(getattr(ctx, "network_revision", 0) or 0)
+        and load_reactive.outdated(ctx, state) is None
+    ):
         return {"solver_kind": "ac_pf"}
     return {}
 
@@ -375,7 +378,11 @@ def _load_flow(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         "missing_evidence": list(read.get("missing_evidence") or []),
-        **({"load_power_factor": assumed} if (assumed := (read.get("ac_pf") or {}).get("load_power_factor")) else {}),
+        **(
+            {"load_power_factor": assumed}
+            if (assumed := (read.get("ac_pf") or {}).get("load_power_factor"))
+            else {}
+        ),
     }
 
 
