@@ -3,8 +3,8 @@
 
 # E6-15 (B): a single transformer is not asked what happens when it fails, so it can win by avoiding the rule
 
-Status: needs-info
-Blocks: 33/11 kV transformers of 63 and 80 MVA in the library (TRAFO-PRICE-1)
+Status: ready-for-agent
+Blocks: 33/11 kV transformers of 63 and 80 MVA in the library (TRAFO-PRICE-1), until (1) below is built
 
 **What is wrong.** The investment step asks two or more units to carry the load plus the margin when one is out. One unit is not asked. If the site was drawn with one transformer, one large unit and three smaller ones compete on price alone, and the result does not say that the single one has no spare.
 
@@ -18,11 +18,11 @@ Blocks: 33/11 kV transformers of 63 and 80 MVA in the library (TRAFO-PRICE-1)
 
 | Template, peak | Without 63 MVA | With 63 MVA at 1,281,400 EUR |
 |---|---|---|
-| Data centre, 38.9 MVA | 3 x 31.5 MVA, total 6,108,500 EUR; 63 MVA left with one out | 1 x 63 MVA, total 4,362,700 EUR; nothing left |
+| Data centre, 38.9 MVA | 3 x 25 MVA, total 5,849,900 EUR; 50 MVA left with one out | 1 x 63 MVA, total 4,362,700 EUR; nothing left |
 | Data centre, staged, 47.9 MVA | 3 x 31.5 MVA, total 6,336,200 EUR; 63 MVA left | 1 x 63 MVA, total 4,590,400 EUR; nothing left |
 
 At 1,510,100 EUR for the 63 MVA unit the choice is the same. The data centre's grid checks have the same status in both cases, so nothing in the result warns.
 
-**To decide.** (1) The search of issue 08 weighs the outage of a single unit against the cost of a spare; (2) the user says per transformer inside the site whether one unit is accepted, and the investment step asks N-1 where it is not; (3) one unit stays free, and the result names it as having no spare. (3) can come first in any case.
+**Decided** (planning lead, 2026-12-23). First: one unit stays allowed, and the result says that it has no spare. Then, as issue 08, condition 11: the search simulates the outage of the only unit, and a spare competes on cost. The 63 and 80 MVA units enter the library only then.
 
-**Test.** A site drawn with one transformer, 63 MVA on offer: three smaller units are chosen where a spare is asked for, one unit where it is accepted, and the result says which. A grid connection keeps its single unit.
+**Test.** First step: a site that buys one transformer says that it has no spare; one that buys two or more does not say so. Second step: with 63 MVA on offer, one unit is chosen only where its outage costs less than a spare. A grid connection keeps its single unit.
