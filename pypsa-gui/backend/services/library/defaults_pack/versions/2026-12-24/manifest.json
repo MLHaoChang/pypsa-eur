@@ -4,10 +4,10 @@
   "title": "Generic defaults pack (technology costs, finance defaults, illustrative tariffs, synthetic load profiles)",
   "seeded_from": {
     "from": "2026-12-22",
-    "why": "integrated design 06 (TRAFO-PRICE-1): the 33/11 kV transformers of 31.5 and 40 MVA take published prices of the 52/12-24 kV class instead of an extrapolation; every other 2026-12-22 row is unchanged",
+    "why": "integrated design 06 (TRAFO-PRICE-1 and -2): the 33/11 kV transformers of 16 to 40 MVA take published prices of the 52/12-24 kV class; every other 2026-12-22 row is unchanged",
     "campus_equipment": {
       "path": "gridspine/templates/data/campus_assets.yaml",
-      "sha256": "83c1dedb90fe3042bfe4482a94927e645d57d5c49adce5d59590e8d4bfb0777e",
+      "sha256": "8cb1e0c8f213361cb4989c31cb539568819fb02b6742e0d0ffc31eb136bfabb6",
       "entries": 93,
       "currency": "EUR",
       "price_year": 2025,
@@ -235,8 +235,11 @@
   },
   "campus_33_11_prices": {
     "from": "2026-12-22",
-    "why": "integrated design 06 (TRAFO-PRICE-1): the 33/11 kV transformers of 31.5 and 40 MVA take published prices of the 52/12-24 kV class instead of an extrapolation, Ei Normvärdeslista rows R-NR-T-2-6 and R-NR-T-2-7, tagged assumed; every other 2026-12-22 row, the finance defaults, tariffs and load profiles are unchanged",
+    "why": "integrated design 06 (TRAFO-PRICE-1 and -2): the 33/11 kV transformers of 16 to 40 MVA take published prices of the 52/12-24 kV class, Ei Normvärdeslista rows R-NR-T-2-4, R-NR-T-2-5, R-NR-T-2-6 and R-NR-T-2-7, tagged assumed; every other 2026-12-22 row, the finance defaults, tariffs and load profiles are unchanged",
     "rows": [
+      "transformer.tr_33_11_16.investment.overnight",
+      "transformer.tr_33_11_20.investment.overnight",
+      "transformer.tr_33_11_25.investment.overnight",
       "transformer.tr_33_11_31p5.investment.overnight",
       "transformer.tr_33_11_40.investment.overnight"
     ],

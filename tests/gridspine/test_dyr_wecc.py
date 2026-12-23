@@ -535,7 +535,7 @@ def test_campus_assets_yaml_is_untouched():
     defaults pack 2026-12-22 pinned those bytes, 2026-12-24 the prices of integrated design 06.
     """
     f = Path(up.__file__).parent / "data" / "campus_assets.yaml"
-    pinned = "83c1dedb90fe3042bfe4482a94927e645d57d5c49adce5d59590e8d4bfb0777e"
+    pinned = "8cb1e0c8f213361cb4989c31cb539568819fb02b6742e0d0ffc31eb136bfabb6"
     assert hashlib.sha256(f.read_bytes()).hexdigest() == pinned
 
 

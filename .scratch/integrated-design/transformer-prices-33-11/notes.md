@@ -1,9 +1,10 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Issue 06, condition 7: prices of the larger 33/11 kV transformers (TRAFO-PRICE-1)
+# Issue 06, condition 7: prices of the larger 33/11 kV transformers (TRAFO-PRICE-1 and -2)
 
 - Source: Ei, *Normvärdeslista elnät 2024-2027*, sheet "NVL RP4". It has no 24-36/12 kV unit above 25 MVA. 1 SEK (2022) = 0.10378 EUR (2025), rounded to 100 EUR.
+- 16, 20 and 25 MVA take the 52/12-24 kV class: 592,200, 773,800 and 850,000 EUR, before 857,200, 782,500 and 1,135,400 (Ei's own 24-36/12 kV rows). Ei describes both classes in the same words and asks more for the lower voltage at these three sizes only; 4 to 10 MVA keep their own rows, which are the cheaper ones.
 - 31.5 and 40 MVA take the 52/12-24 kV class: 936,200 and 1,034,500 EUR, before 1,173,600 and 1,360,800 (an extrapolation). `make_pack_2026-12-24.py` built the library rows and the defaults pack.
 
 ## Ready, waiting for E6-15 and the search (issue 08)

@@ -86,11 +86,11 @@ def test_every_entry_carries_every_field_tagged():
 #: sha256 of the shipped library: the defaults pack 2026-12-24 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
 #: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
-#: 2026-12-22 before the 33/11 kV prices of 31.5 and 40 MVA).
-SHIPPED_SHA256 = "83c1dedb90fe3042bfe4482a94927e645d57d5c49adce5d59590e8d4bfb0777e"
+#: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA).
+SHIPPED_SHA256 = "8cb1e0c8f213361cb4989c31cb539568819fb02b6742e0d0ffc31eb136bfabb6"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
-    ("transformers", "capex_eur"): 36,
+    ("transformers", "capex_eur"): 33,  # 36 before the 33/11 kV units of 16, 20 and 25 MVA (integrated design 06)
     ("transformers", "opex_frac"): 41,
     ("transformers", "lifetime_a"): 41,
     ("cables", "capex_eur_per_km"): 11,
@@ -806,12 +806,16 @@ def _without_110_33(text):
     units = text.index("  - id: TR_110_33_16\n")
     text = text[:units] + text[text.index("  - id: TR_110_20_16\n", units):]
     assert "TR_110_33" not in text and "110/33" not in text
-    # The two 33/11 kV prices of 2026-12-24 (integrated design 06) back to the extrapolation before them.
-    for unit, eur in (("TR_33_11_31p5", 1173600), ("TR_33_11_40", 1360800)):
-        a = text.index("    capex_eur: ", text.index(f"  - id: {unit}\n"))
-        text = (text[:a] + f"    capex_eur: {{value: {eur}, source: assumed, note: \"outside the source's range "
-                "(Ei 24-36/12 kV: 4-25 MVA): power law fitted to its six rows, 1334738 x S^0.619 SEK (2022), "
-                "extrapolated, -> EUR 2025\"}" + text[text.index("\n", a):])
+    # The five 33/11 kV prices of 2026-12-24 (integrated design 06) back to the ones before them.
+    own = ('{{value: {}, source: literature, note: "[EI-NVL] {}, 24-36/12 kV {} MVA, {} SEK (2022) -> EUR 2025"}}')
+    fit = ('{{value: {}, source: assumed, note: "outside the source\'s range (Ei 24-36/12 kV: 4-25 MVA): power law '
+           'fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}}')
+    for unit, price in (("16", own.format(857200, "R-NR-T-1-4", 16, 8260262)),
+                        ("20", own.format(782500, "R-NR-T-1-5", 20, 7540068)),
+                        ("25", own.format(1135400, "R-NR-T-1-6", 25, 10940180)),
+                        ("31p5", fit.format(1173600)), ("40", fit.format(1360800))):
+        a = text.index("    capex_eur: ", text.index(f"  - id: TR_33_11_{unit}\n"))
+        text = text[:a] + f"    capex_eur: {price}" + text[text.index("\n", a):]
     return text
 
 

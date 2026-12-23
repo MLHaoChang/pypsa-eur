@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 """
-Price the 31.5 and 40 MVA 33/11 kV transformers from published units and build defaults pack 2026-12-24 from it.
+Price the 33/11 kV transformers of 16 to 40 MVA from published 52 kV units and build defaults pack 2026-12-24.
 
-Integrated design, issue 06, condition 7 (TRAFO-PRICE-1). Pack 2026-12-24 = 2026-12-22 byte-equal except the two cost
-rows; its manifest pins the library's new sha256. Run once from the repository root on the library 2026-12-22 pins:
+Integrated design, issue 06, condition 7 (TRAFO-PRICE-1 and -2). Pack 2026-12-24 = 2026-12-22 byte-equal except the five
+cost rows; its manifest pins the library's new sha256. Run once from the repository root on the library 2026-12-22 pins:
 
     python .scratch/integrated-design/transformer-prices-33-11/make_pack_2026-12-24.py
 """
@@ -26,29 +26,44 @@ EI_URL = (
     "Normv%C3%A4rdeslista-2024-2027.xlsx"
 )
 SEK_EUR = 0.10378  # 1 SEK (2022) in EUR (2025), the library's own conversion
-R26, R27 = (
-    8190743,
-    9967730,
-)  # SEK, 52/12-24 kV: 25 MVA (R-NR-T-2-6) and 40 MVA (R-NR-T-2-7)
+#: SEK (2022), 52/12-24 kV, by size in MVA: R-NR-T-2-4 to -7.
+SEK = {16: 5706087, 20: 7455782, 25: 8190743, 40: 9967730}
+#: Ei's own 24-36/12 kV rows of the same size, which cost more: row, SEK (2022).
+OWN = {
+    16: ("R-NR-T-1-4", 8260262),
+    20: ("R-NR-T-1-5", 7540068),
+    25: ("R-NR-T-1-6", 10940180),
+}
 
-WHY = (
-    "Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in. It is the cheaper one "
-    "at 25 MVA too (850000 against 1135400 EUR), which is why this unit costs less than TR_33_11_25"
-)
+
+def eur(sek):
+    return int(round(sek * SEK_EUR, -2))
+
+
+def note(mva, row):
+    text = f"[EI-NVL] {row}, 52/12-24 kV {mva} MVA, {SEK[mva]} SEK (2022) -> EUR 2025. "
+    if mva not in OWN:
+        return text + ENDS
+    own, sek = OWN[mva]
+    return text + (
+        f"Assumed: the next voltage class, because Ei asks more for the same unit at the lower voltage "
+        f"(24-36/12 kV, {own}, {sek} SEK = {eur(sek)} EUR)"
+    )
+
+
+ENDS = "Assumed: Ei's list ends at 25 MVA for 24-36/12 kV, so the next voltage class stands in"
 #: unit -> (EUR 2025, note)
 PRICES = {
+    "TR_33_11_16": (eur(SEK[16]), note(16, "R-NR-T-2-4")),
+    "TR_33_11_20": (eur(SEK[20]), note(20, "R-NR-T-2-5")),
+    "TR_33_11_25": (eur(SEK[25]), note(25, "R-NR-T-2-6")),
     "TR_33_11_31p5": (
-        R26 * (31.5 / 25) ** (math.log(R27 / R26) / math.log(40 / 25)),
+        eur(SEK[25] * (31.5 / 25) ** (math.log(SEK[40] / SEK[25]) / math.log(40 / 25))),
         "[EI-NVL] 52/12-24 kV, log-log interpolation between R-NR-T-2-6 (25 MVA, 8190743 SEK) and R-NR-T-2-7 "
-        "(40 MVA, 9967730 SEK), exponent 0.418, 2022 -> EUR 2025. " + WHY,
+        "(40 MVA, 9967730 SEK), exponent 0.418, 2022 -> EUR 2025. " + ENDS,
     ),
-    "TR_33_11_40": (
-        R27,
-        "[EI-NVL] R-NR-T-2-7, 52/12-24 kV 40 MVA, 9967730 SEK (2022) -> EUR 2025. "
-        + WHY,
-    ),
+    "TR_33_11_40": (eur(SEK[40]), note(40, "R-NR-T-2-7")),
 }
-PRICES = {u: (int(round(sek * SEK_EUR, -2)), note) for u, (sek, note) in PRICES.items()}
 
 
 def library(text):
@@ -72,7 +87,15 @@ def values(body):
         (i,) = [k for k, line in enumerate(lines) if line.startswith(key + ",")]
         row = dict(zip(header, next(csv.reader([lines[i]]))))
         assert write(row, header) == lines[i]
-        row |= {"original_value": str(float(eur)), "note": note}
+        row |= {
+            "original_value": str(float(eur)),
+            "note": note,
+            # As every assumed campus cost of the pack; the note names the published row.
+            "source": "assumed (gridspine campus_assets.yaml)",
+            "source_year": "2026",
+            "source_url": "",
+            "illustrative": "true",
+        }
         lines[i] = write(row, header)
     return "\n".join(lines)
 
@@ -100,15 +123,15 @@ def main():
     csv_path.write_bytes(values(csv_path.read_bytes().decode("utf-8")).encode("utf-8"))
 
     why = (
-        "integrated design 06 (TRAFO-PRICE-1): the 33/11 kV transformers of 31.5 and 40 MVA take published prices of "
-        "the 52/12-24 kV class instead of an extrapolation"
+        "integrated design 06 (TRAFO-PRICE-1 and -2): the 33/11 kV transformers of 16 to 40 MVA take published prices "
+        "of the 52/12-24 kV class"
     )
     man["version"] = NEW
     seed["from"], seed["why"] = PREV, f"{why}; every other {PREV} row is unchanged"
     seed["campus_equipment"]["sha256"] = hashlib.sha256(LIB.read_bytes()).hexdigest()
     man["campus_33_11_prices"] = {
         "from": PREV,
-        "why": f"{why}, Ei Normvärdeslista rows R-NR-T-2-6 and R-NR-T-2-7, tagged assumed; every other {PREV} row, the "
+        "why": f"{why}, Ei Normvärdeslista rows R-NR-T-2-4, R-NR-T-2-5, R-NR-T-2-6 and R-NR-T-2-7, tagged assumed; every other {PREV} row, the "
         "finance defaults, tariffs and load profiles are unchanged",
         "rows": [f"transformer.{u.lower()}.investment.overnight" for u in PRICES],
         "source": EI_URL,

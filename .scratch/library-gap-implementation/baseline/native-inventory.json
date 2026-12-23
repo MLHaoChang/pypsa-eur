@@ -11,8 +11,8 @@
     "tariff/nl-tennet-2026-hs.json"
   ],
   "cost_row_sources": {
-    "cited": 324,
-    "illustrative": 115
+    "cited": 321,
+    "illustrative": 118
   },
   "cost_rows": 439,
   "latest_generic_version": "2026-12-24",
