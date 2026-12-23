@@ -1165,7 +1165,10 @@ def _release_admission(
 #: on. The words name neither the project nor which of the three it was.
 ACCESS_ENDED: dict[str, str] = {
     "error_kind": "chat_access_ended",
-    "message": "Reload the page to continue.",
+    "message": (
+        "Your sign-in or your access to this project may have ended. "
+        "Reload the page to check."
+    ),
 }
 
 
