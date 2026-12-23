@@ -67,8 +67,9 @@ RUNNING_RULE = "running-gensets-1"
 #: How an event is judged, in the frequency summary only: the steepest rate of
 #: change over any window of the event (E3-01), the event run until it has
 #: settled (E3-04), what each UPS did in it (E3-03, E3-08), and the energy
-#: each battery holds (E3-02).
-EVENT_RULE = "settled-event-with-ups-and-battery-energy-4"
+#: each battery holds (E3-02), and no pass where the island load flow does
+#: not hold.
+EVENT_RULE = "settled-event-with-ups-and-battery-energy-5"
 
 
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
@@ -1716,6 +1717,23 @@ def _not_applicable(key, event, columns, **extra):
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
 
 
+def _without_flow(row, reason):
+    """``row`` of an event run on the lossless import, because the island load
+    flow does not hold with the tie closed (``reason``): the losses and the
+    dispatch it starts from are not known, so a pass is not judged (``ok``
+    None, ``binding`` says why). A failure keeps its limit and its figures,
+    and ``note`` says what they rest on. The stored-energy check has no
+    column for either text."""
+    why = f"{NOT_VIABLE_CLOSED}: {reason}"
+    if passed(row["ok"]):
+        row["ok"] = None
+        if "binding" in row:
+            row["binding"] = f"{NOT_CHECKED}: {why}"
+    elif failed(row["ok"]) and "note" in row:
+        row["note"] = "; ".join(filter(None, [row["note"], f"on the import without losses, as {why}"]))
+    return row
+
+
 #: What the name of a running genset's units that stand still ends in (``_at_opening``).
 STANDING = " (units standing still)"
 
@@ -2251,6 +2269,9 @@ def _study_hour(c, hour_key):
     emt = emt_opening if tie_open else emt_inputs(campus, rows)
     dp_e1 = dp_ac if i4.viable else lossless
 
+    def on_flow(row):
+        return row if i4.viable or tie_open else _without_flow(row, i4.reason)
+
     for scenario in req["scenarios"]:
         sk = {**key, "scenario": scenario}
         if scenario == "seamless":
@@ -2263,9 +2284,9 @@ def _study_hour(c, hour_key):
                 ev.append(_not_applicable(sk, "E1", EVENT_COLUMNS, dp_mw=dp_e1, dp_source=source))
             else:
                 tr = e1(opening)
-                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source))
+                ev.append(on_flow(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source)))
                 log_ups(sk, "E1", tr)
-                bridge += _gfm_bridge(sk, opening, tr)
+                bridge += [on_flow(b) for b in _gfm_bridge(sk, opening, tr)]
             step_mw = load_step_mw
             if step_mw is None:
                 blocks = rv.get("pickup_blocks")
@@ -2314,8 +2335,8 @@ def _study_hour(c, hour_key):
             planned.append({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
                             "shortfall_mw": res.shortfall_mw})
             if res.trace is not None:
-                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
-                                     emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
+                ev.append(on_flow(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
+                                             emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt)))
     return ev, losses, bridge, planned, ups, keep, whole
 
 
@@ -2342,7 +2363,9 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     every hour of the plan), in each of the campus's island ``scenarios``:
 
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
-      losses against the lossless import reported; then, from I4's island
+      losses against the lossless import reported (on that import where I4's
+      flow does not hold: a failure counts, a pass is not judged, and so for
+      the stored energy after it and for E6); then, from I4's island
       dispatch, E2 (``load_step_mw``, else the largest pickup block, else the
       hour's largest load), E3 (the largest
       running unit, ``largest_trip``, with the whole genset beside it) and E5 (the

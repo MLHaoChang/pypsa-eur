@@ -1,0 +1,121 @@
+"""
+An event that starts from the island load flow never passes where that flow does not hold.
+
+With the tie closed and no viable island flow, E1, the energy a battery gives
+after it and E6 run on the lossless import. That run can show a failure, never
+a pass. Oracle: the same hour with its flow.
+"""
+
+import dataclasses
+
+import pandas as pd
+import pytest
+import yaml
+
+from gridspine.drivers import campus_study as D
+from gridspine.static import frequency as F
+from tests.gridspine.test_every_hour_judged import GOOD, closed_run, rows_
+
+REASON = "did not settle"
+SAID = f"{F.NOT_CHECKED}: {F.NOT_VIABLE_CLOSED}: {REASON}"
+OTHER = rows_(load=10.5, pv=5.0, gen=5.0, bess=0.5)
+
+
+def without_flow(monkeypatch):
+    """The flow of the hour with a load of 10.5 MW does not hold."""
+    real = F._island_start
+
+    def start(campus, rows, *a, **k):
+        i4, units = real(campus, rows, *a, **k)
+        if rows["p_mw"].min() != -10.5:
+            return i4, units
+        return dataclasses.replace(i4, viable=False, reason=REASON), []
+
+    monkeypatch.setattr(F, "_island_start", start)
+
+
+def studied(run, table=D.FREQ_EVENTS_CSV):
+    df = pd.read_csv(run / table)
+    if "i_max_pu" in df:
+        df = df[df["i_max_pu"].isna()]
+    return df.set_index("hour")
+
+
+def test_a_pass_on_the_lossless_import_is_not_a_pass(tmp_path, monkeypatch):
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    D.island_frequency_campus(run)
+    held = studied(run).loc[1]
+    held = held[held["event"] == "E1"].iloc[0]
+    assert F.passed(held["ok"])  # the oracle: with its flow the hour holds
+
+    without_flow(monkeypatch)
+    s = D.island_frequency_campus(run)
+    e1 = studied(run).loc[1]
+    assert e1["event"] == "E1" and pd.isna(e1["ok"]) and e1["binding"] == SAID
+    assert pd.notna(e1["nadir_hz"])  # its figures stay to be read
+    stored = studied(run, D.FREQ_BRIDGE_CSV)["ok"]
+    assert F.passed(stored.loc[0]) and pd.isna(stored.loc[1])
+    assert s["failing_hours"] == [] and s["bridge_failing_hours"] == []
+    assert s["not_judged_hours"] == [[2030, 1, f"{F.NOT_VIABLE_CLOSED}: {REASON}"]]
+
+
+def test_a_failure_on_the_lossless_import_keeps_its_figure_and_limit(tmp_path):
+    beyond = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)  # beyond every former
+    run = closed_run(tmp_path / "run", [GOOD, beyond, GOOD])
+    s = D.island_frequency_campus(run)
+    assert list(pd.read_csv(run / D.FREQ_LOSSES_CSV)["i4_viable"]) == [True, False, True]
+    e1 = studied(run).loc[1]
+    assert e1["event"] == "E1" and F.failed(e1["ok"])
+    assert F.NOT_CHECKED not in e1["binding"] and e1["worst"] > 0
+    assert F.NOT_VIABLE_CLOSED in e1["note"]
+    assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
+
+
+def test_a_planned_islanding_without_a_flow_is_not_a_pass(tmp_path, monkeypatch):
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    spec = yaml.safe_load((run / D.CAMPUS_YAML).read_text())
+    spec["campus"]["island"]["scenarios"] = ["planned"]
+    (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    D.island_frequency_campus(run)
+    assert studied(run)["ok"].map(F.passed).tolist() == [True] * 3
+
+    without_flow(monkeypatch)
+    s = D.island_frequency_campus(run)
+    events = studied(run)
+    assert set(events["event"]) == {"E6"}
+    assert F.passed(events.loc[0, "ok"]) and pd.isna(events.loc[1, "ok"])
+    assert events.loc[1, "binding"] == SAID
+    assert s["failing_hours"] == s["planned_infeasible_hours"] == []
+    assert s["not_judged_hours"] == [[2030, 1, f"{F.NOT_VIABLE_CLOSED}: {REASON}"]]
+
+
+def test_with_the_tie_open_the_hour_still_fails(tmp_path, monkeypatch):
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    pcc = pd.read_csv(run / D.PCC_CSV)
+    pcc["tie_open"] = pcc["hour"] == 1
+    pcc.to_csv(run / D.PCC_CSV, index=False)
+    without_flow(monkeypatch)
+    s = D.island_frequency_campus(run)
+    rows = studied(run).loc[1].set_index("event")
+    assert rows.loc["E1", "binding"] == F.TIE_OPEN_NA
+    assert rows.loc[["E2", "E3"], "ok"].map(F.failed).all()
+    assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
+
+
+def test_a_row_that_is_not_checked_already_keeps_its_own_reason():
+    row = {"ok": None, "binding": f"{F.NOT_CHECKED}: x", "note": ""}
+    assert F._without_flow(dict(row), REASON) == row
+
+
+def test_a_failure_keeps_the_note_it_has():
+    row = {"ok": False, "binding": "RoCoF", "note": "first"}
+    out = F._without_flow(dict(row), REASON)
+    assert (out["ok"], out["binding"]) == (False, "RoCoF")
+    assert out["note"].startswith("first; ") and out["note"].endswith(REASON)
+
+
+def test_a_study_that_let_such_an_hour_pass_is_out_of_date(tmp_path):
+    s = D.island_frequency_campus(closed_run(tmp_path / "run", [GOOD] * 3))
+    assert not F.out_of_date(s)
+    key = next(k for k, v in s.items() if v == F.EVENT_RULE)
+    assert F.out_of_date({**s, key: "settled-event-with-ups-and-battery-energy-4"})
