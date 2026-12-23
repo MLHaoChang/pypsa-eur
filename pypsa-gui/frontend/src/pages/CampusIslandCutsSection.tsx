@@ -233,7 +233,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
                 <>
                   <td className={TD}>
                     {c.candidate ?? '—'}
-                    {c.estimate_note && <div className="text-[10px] text-muted max-w-[220px] whitespace-normal">{c.estimate_note}</div>}
+                    {c.estimate_note && <div className="text-[10px] text-muted w-[230px] whitespace-normal leading-snug">{c.estimate_note}</div>}
                   </td>
                   <td className={TD}>{num(c.added_mw)}</td>
                   <td className={TD} title={c.label}>{cost(c.estimate)}</td>
