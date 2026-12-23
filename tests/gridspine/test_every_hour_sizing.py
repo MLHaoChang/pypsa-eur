@@ -17,6 +17,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_hours
 from gridspine.static.campus_compliance import count_hours, require_solved
 from gridspine.static.campus_invest import chosen_hours_only
+from gridspine.templates.grid_codes import load_grid_code
 
 
 def t(value):
@@ -199,6 +200,101 @@ def test_the_steps_after_the_sizing_get_the_worst_hours_too(tmp_path):
     assert set(cs.study_hours(run)["hour"]) == set(cs.selected_hours(run)["hour"])
 
 
+def _limit(**values):
+    return {"clause": "c", "source": "code", **values}
+
+
+@pytest.mark.parametrize(
+    "check, limits",
+    [
+        (
+            "pcc_power_factor",
+            {
+                "pf_min_lagging": _limit(value=0.92),
+                "pf_min_leading": _limit(value=0.92),
+            },
+        ),
+        # a band that is narrow at a fifth of the power and wide at both ends
+        (
+            "pcc_q_band",
+            {
+                "q_capability_pq": _limit(
+                    points=[[0.0, -0.6, 0.6], [0.22, -0.08, 0.08], [1.1, -0.6, 0.6]]
+                )
+            },
+        ),
+    ],
+)
+def test_the_investment_judges_the_worst_hour_of_a_check_that_weighs_q_against_p(
+    tmp_path, check, limits
+):
+    """Motors at 0.7 alone in hour 7: the lowest power factor, but neither the lowest MW nor the highest Mvar."""
+    run, codes = tmp_path / "run", tmp_path / "codes"
+    codes.mkdir()
+    code = {**load_grid_code("generic_assumed", raw=True), "title": "Weighs", **limits}
+    (codes / "weighs.yaml").write_text(yaml.safe_dump(code))
+    units = {"MOTORS": load("MV", 10.0, 0.7), "ELY": load("MV", 20.0, 1.0)}
+    mw = {
+        "MOTORS": [8, 8.1, 8.2, 1, 5, 5, 5, 7, 5, 5, 5, 5],
+        "ELY": [20, 20, 20, 3, 15, 15, 15, 0, 15, 15, 15, 15],
+    }
+    assert 7 not in prepared(run, campus(units), mw)
+    sized = cs.size_campus(run, profile="weighs", profile_dirs=[codes])
+    assert row(sized, check)[["status_as_is", "worst_hour"]].tolist() == ["fail", 7]
+    study = cs.study_hours(run).set_index("hour")
+    assert any(r.startswith("worst ") for r in study.at[7, "reasons"])
+    table = cs.invest_campus(run, profile="weighs", profile_dirs=[codes])["compliance"]
+    after = table.set_index("check").loc[check]
+    assert after[["status_as_is", "worst_hour"]].tolist() == ["fail", 7]
+    assert after["value"] == pytest.approx(row(sized, check)["value"])
+
+
+def test_the_balance_of_a_harmonic_filter_covers_the_worst_hour(tmp_path):
+    run = tmp_path / "run"
+    need = motors(run)["compensation"].set_index("direction")["required_mvar"]
+    found = cs._filter_balance(
+        run, load_grid_code(cs.DEFAULT_PROFILE), cs.load_run_campus(run), "MV", 0.0
+    )
+    assert found["q_cap_without_mvar"] == pytest.approx(need["capacitive"], abs=1e-3)
+    assert need["capacitive"] > 4
+
+
+def test_every_worst_hour_a_verdict_or_a_size_names_is_studied_further(tmp_path):
+    out = motors(tmp_path / "run")
+    out["compliance"].attrs["worst"] = {"pcc_power_factor": [(2030, 4)]}
+    out["transformers"].loc[0, ["worst_period", "worst_hour"]] = 2030, 5
+    named = campus_hours.named_hours(
+        out["compliance"], out["transformers"], out["compensation"]
+    )
+    assert named["pcc_power_factor"] == [(2030, 4)]
+    assert named["transformer size"] == [(2030, 5)]
+    assert named["compensation size"] == named["pcc_reactive"] == [(2030, 7)]
+    assert "switchgear" not in named  # it has a period and no hour
+    empty = frame(["converged", "q0_mvar", "q_comp_mvar", "case"])
+    worst = campus_hours.worst_hours([], [], [], [], empty, empty, named)
+    assert {(2030, 4), (2030, 5), (2030, 7)} <= set(worst)
+    assert worst[(2030, 4)] == ["worst pcc power factor"]
+
+
+def test_the_worst_hour_is_taken_per_period_and_direction():
+    from gridspine.static.campus_compliance import _Hour, _worst_per_period
+
+    hours = [
+        _Hour(1, 0, 9.0, 3.0, 1.0),
+        _Hour(1, 1, 9.0, 4.0, 0.0),
+        _Hour(1, 2, 9.0, -1.0, -2.0),
+        _Hour(2, 0, 9.0, 1.0, 1.0),
+    ]
+    worst = _worst_per_period(
+        hours,
+        lambda group, q: [
+            max((abs(getattr(h, q)), h.period, h.hour) for h in group)[1:]
+        ],
+    )
+    # as is: hours 1 and 2 of the first period, one per direction; with measures hours 0 and 2
+    assert worst == [(1, 0), (1, 1), (1, 2), (2, 0)]
+
+
 def frame(columns, *rows):
     return pd.DataFrame(rows, columns=["period", "hour", *columns])
 
@@ -256,6 +352,10 @@ def test_the_tables_leave_rows_out_and_say_how_many(tmp_path, monkeypatch):
         == len(set(range(12, 20)) - site)
         > 0
     )
+    study = pd.read_csv(run / cs.STUDY_HOURS_CSV)
+    kept = pd.read_csv(run / cs.LF_TRAFO_CSV)[["period", "hour"]].drop_duplicates()
+    assert (said["ranked"], said["studied_further"]) == (study["ranked"].sum(), len(study))  # fmt: skip
+    assert said["rows_kept_of_hours"] == len(kept)
     assert said["hours_per_period"] == {"2030": 20} and said["rows"][cs.LF_BUS_CSV] == {"written": len(bus), "left_out": 2 * (20 - len(site))}  # fmt: skip
     # the connection point's voltage is there at every hour, for the voltage-stability screen
     assert bus.loc[bus["bus"] == "PCC", "hour"].tolist() == list(range(20))
@@ -404,6 +504,7 @@ def test_a_study_without_any_solution_names_five_hours(n, more):
         require_solved(pcc)
     assert "hour 4" in str(said.value) and "hour 5" not in str(said.value)
     assert ("and 1 more" in str(said.value)) is more
+    assert ("more" in str(said.value)) is more
 
 
 def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
@@ -449,7 +550,7 @@ _SIZE_HOUR = cs._size_hour
 
 
 def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     run = tmp_path / "run"
     motors(run)
@@ -457,7 +558,8 @@ def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(
     monkeypatch.setattr(cs, "_size_hour", _dies)
     with pytest.raises(
         ContractError,
-        match=r"process of the load flow ended .* of \d+ hours.*GRIDSPINE_WORKERS=1",
+        match=r"^The load flow stopped after \d+ of \d+ hours, .*Any earlier results are kept.*run the study again\.$",
     ):
         cs.size_campus(run, workers=2)
+    assert "GRIDSPINE_WORKERS=1" in caplog.text
     assert {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()} == before

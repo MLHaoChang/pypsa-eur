@@ -178,6 +178,7 @@ is replaced atomically, so a refused campus leaves the run as it was.
 import dataclasses
 import hashlib
 import json
+import logging
 import math
 import os
 import shutil
@@ -234,6 +235,8 @@ from gridspine.templates.grid_codes import (  # noqa: F401  (re-exported: the ba
     unconfirmed,
     validate_profile,
 )
+
+logger = logging.getLogger(__name__)
 
 CAMPUS_YAML = "campus.yaml"
 CAMPUS_MANIFEST = "campus_manifest.json"
@@ -1001,10 +1004,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                             (yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()), req, hourly, hours),
                             alike=alike, n_workers=workers, should_stop=should_stop, progress=count)
     except BrokenProcessPool as exc:                  # its hour is lost with the process
+        logger.error("a process of the load flow ended after %d of %d hours: %s. %s=1 solves the hours one after "
+                     "another in one process and names an hour that fails", *ran, exc, parallel.WORKERS_ENV)
         raise ContractError(
-            f"A process of the load flow ended before its result, after {ran[0]} of {ran[1]} hours. The machine "
-            f"may be out of memory. Nothing was written. Set {parallel.WORKERS_ENV}=1 to solve the hours one after "
-            "another in one process; an hour that fails is then named.") from exc
+            f"The load flow stopped after {ran[0]} of {ran[1]} hours, probably because the machine ran out of memory. "
+            "Any earlier results are kept. Close other programs and run the study again.") from exc
     flows = {at: part["flows"] for at, part in parts.items()}
     reactive = {at: part["reactive"] for at, part in parts.items()}
     trafo_rows, bus_rows, pcc_rows, q_rows, line_rows, cap_rows = (
@@ -1035,7 +1039,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), hours=hours,
     )
     study = campus_hours.study_hours(
-        selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows)))
+        selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows),
+                                                               campus_hours.named_hours(compliance, sizing, comp)))
     keep, left_out = campus_hours.kept_hours(study, compliance.attrs["failing"])
     tables = {LF_TRAFO_CSV: (trafo, campus_hours.trimmed(trafo, keep)),
               LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus))}

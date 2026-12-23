@@ -130,6 +130,15 @@ def test_the_island_chapter_shows_the_checks_and_the_gfm_settings():
     assert "screening, not a dynamic study" in disc
 
 
+def test_the_island_chapter_says_that_a_verdict_rests_on_chosen_hours():
+    report = _island_report()
+    plain = _collect(island={"report": _island_report(), "gfm": None}).tables["island_freq_summary"].caption
+    assert plain == "Frequency check (I6) (RMS)"
+    report["tables"][1]["hours_note"] = "Judged at the chosen hours only, 5 of 168."
+    ev = _collect(island={"report": report, "gfm": None})
+    assert ev.tables["island_freq_summary"].caption == f"{plain}. Judged at the chosen hours only, 5 of 168."
+
+
 def test_a_collapse_row_names_what_it_needs_without_a_number():
     """Guided smoke 2026-10-16 (H2 hub): a collapse has no finite delta (null
     in the file); the row says what the island needs instead of a number."""

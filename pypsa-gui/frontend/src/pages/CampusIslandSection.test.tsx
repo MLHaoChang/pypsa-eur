@@ -208,6 +208,13 @@ describe('island section: the report', () => {
     expect(events.textContent).toContain('What trips')
   })
 
+  it('says above the verdicts that only chosen hours were judged', async () => {
+    const id = REPORT.tables.find(t => t.group === 'static')!.id
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === id ? { ...t, hours_note: 'Judged at the chosen hours only, 5 of 168.' } : t) })
+    const notes = await screen.findAllByTestId('island-hours-note')
+    expect(notes.map(n => n.textContent)).toEqual(['Judged at the chosen hours only, 5 of 168.'])
+  })
+
   it('says what ran, what has not, and links to Grid connection', async () => {
     renderReport()
     const note = await screen.findByTestId('island-missing')
