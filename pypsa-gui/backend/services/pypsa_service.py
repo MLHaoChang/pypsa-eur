@@ -342,8 +342,8 @@ class PyPSAService:
         session at all (the solve dispatcher, eviction, direct in-process use).
 
         Local mode hands it over: the process has one user. Outside local mode
-        the slot is for callers without a session, so nothing is handed over.
-        The exception is a context marked `adoptable`, which only the
+        nothing is handed over, because the slot is for callers without a
+        session. The exception is a context marked `adoptable`, which only the
         test helpers set. Such a hand-over clears the slot under the registry
         lock, so a second session cannot adopt the same object.
         """
