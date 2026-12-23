@@ -148,25 +148,41 @@ def test_the_price_is_the_solves_not_an_edited_one():
     assert compute_cost_breakdown(n, SolverConfig(co2_price=100.0))["co2_cost"] == 0.0
 
 
-def test_a_failed_solve_leaves_the_kept_results_cost():
-    n = _network()
-    cfg, _state, _log = _solve(n, co2_price=100.0)
-    before = compute_cost_breakdown(n, cfg)
-    n.loads.loc["l", "p_set"] = 50.0  # more than the plant can serve
-    worse = SolverConfig(co2_price=200.0)
+@pytest.mark.parametrize("ending", ["infeasible", "stopped", "crashed", "solved"])
+def test_only_a_new_dispatch_changes_the_price_it_is_read_with(ending, monkeypatch):
     from services.pypsa_service import PyPSAService
     from services.solver_service import run_simulation
 
+    n = _network()
+    cfg, _state, _log = _solve(n, co2_price=100.0)
+    before = compute_cost_breakdown(n, cfg)["co2_cost"]
+    dearer, stop = SolverConfig(co2_price=200.0), threading.Event()
+    if ending == "infeasible":
+        n.loads.loc["l", "p_set"] = 50.0  # more than the plant can serve
+    elif ending in ("stopped", "crashed"):
+
+        def optimize(*_args, **_kwargs):
+            if ending == "crashed":
+                raise RuntimeError("the solver broke")
+            stop.set()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(type(n.optimize), "__call__", optimize)
     status, _condition = run_simulation(
-        worse,
+        dearer,
         n,
         PyPSAService.get_lock(),
-        threading.Event(),
+        stop,
         queue.SimpleQueue(),
         state_update=lambda **kw: None,
     )
-    assert status not in ("ok", "optimal")
-    assert compute_cost_breakdown(n, worse)["co2_cost"] == before["co2_cost"] > 0
+    after = compute_cost_breakdown(n, dearer)["co2_cost"]
+    if ending == "solved":
+        assert status in ("ok", "optimal")
+        assert after == pytest.approx(2 * before)
+    else:
+        assert status not in ("ok", "optimal")
+        assert after == before > 0
 
 
 @pytest.mark.parametrize(
