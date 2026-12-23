@@ -39,7 +39,7 @@ def _clean(monkeypatch):
     chat_service._reset_sessions_for_tests()
     mcp_client.reset_for_tests()
     monkeypatch.setattr(dirty_state, "mark_dirty", lambda: None)
-    monkeypatch.setattr(dirty_state, "bump_revision", lambda: None)
+    monkeypatch.setattr(dirty_state, "bump_revision", lambda ctx=None: None)
     yield
     mcp_client.reset_for_tests()
     chat_service._reset_sessions_for_tests()
