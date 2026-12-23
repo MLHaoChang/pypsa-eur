@@ -6,6 +6,7 @@ and the exports that read the applied modes. GK B plan conditions P1-P7."""
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 import yaml
@@ -228,6 +229,40 @@ def test_a_site_whose_connection_is_not_marked_is_never_called_off_grid(
     build().export_to_netcdf(str(path))
     prop = cst.proposal(hub)
     assert (prop["state"], prop["cause"]) == ("not_run", cause)
+
+
+def test_looking_for_a_grid_connection_reads_the_network_under_the_netcdf_lock(
+    hub, monkeypatch
+):
+    """Every netCDF read of the process takes the one netCDF lock, and frees it again."""
+    import pypsa
+
+    def taken():
+        """Asked from another thread: an RLock lets its own thread in again."""
+        got = []
+
+        def ask():
+            lock = ce._netcdf_lock()
+            free = lock.acquire(blocking=False)
+            if free:
+                lock.release()
+            got.append(not free)
+
+        t = threading.Thread(target=ask)
+        t.start()
+        t.join()
+        return got[0]
+
+    held = []
+
+    def watched(self, *args, _real=pypsa.Network.import_from_netcdf, **kwargs):
+        held.append(taken())
+        return _real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pypsa.Network, "import_from_netcdf", watched)
+    cst.proposal(hub)
+    assert held and all(held)
+    assert not taken()
 
 
 def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):
