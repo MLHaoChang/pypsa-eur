@@ -85,7 +85,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - **Feeder cables' outage not counted yet.** Bad end 5.0 h/yr per km plus 0.40 per termination (GK A2, 23 December; normal value 1.95 per km). With two separate feeders per load it is almost nothing.
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
-- **A grid connection of 50 MW or more is one more measure on offer** (issue 06 prices it): it removes both lines that need an engine beside the grid. By hand 7 of one kind then come to about 1.7, 6 still to 4.0.
+- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Once it covers the largest load with its losses (49.8 MW behind 0.5 % losses, so a little over 50 MW), both lines that need an engine beside the grid fall away. By hand, being checked by GK A2, 1 engine beside the grid: 7 of one kind 0.95 + 0.16 + 0.57 = about 1.7; 6 of one kind 2.97 + 0.45 + 0.57 = 4.0.
 
 ## Conditions
 
