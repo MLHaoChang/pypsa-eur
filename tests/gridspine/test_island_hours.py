@@ -10,6 +10,8 @@ Oracles:
 * fixed columns, whatever ran;
 * through the driver: the files, the island hours and the refusal.
 """
+import dataclasses
+import functools
 import json
 import math
 
@@ -18,7 +20,7 @@ import pytest
 import yaml
 
 from gridspine.drivers import campus_study as D
-from gridspine.ingest.campus import build_campus
+from gridspine.ingest.campus import Campus, build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import island_flow as IF
 from gridspine.static import island_hours as IH
@@ -61,7 +63,7 @@ def tagged(df, cols, **key):
 def test_the_islanding_case_holds_the_running_gensets_and_steady_every_built_unit():
     camp = build_campus(campus_spec())
     r = rows()
-    assert IH.island_cases(camp, r, unit_table(gen_online=0.0)) == {
+    assert IH.island_cases(camp, rows(gen=0.0), unit_table(gen_online=0.0)) == {
         "islanding": {"DC_LOAD", "BESS1", "PV1"}, "steady": {"DC_LOAD", "BESS1", "PV1", "GEN1"}}
     assert IH.island_cases(camp, r, unit_table(gen_online=1.0))["islanding"] == {"DC_LOAD", "BESS1", "PV1", "GEN1"}
     # without I3a, the dispatch says whether the genset runs; a unit not built in the period is in neither
@@ -71,8 +73,8 @@ def test_the_islanding_case_holds_the_running_gensets_and_steady_every_built_uni
 
 def test_the_flow_is_i4s_after_the_gensets_join_on_the_built_units():
     camp = build_campus(campus_spec())
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
-    res = IF.island_flow(camp, rows(), online={"DC_LOAD", "BESS1", "PV1", "GEN1"})
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
+    res = IF.island_flow(camp, rows(gen=0.0), online={"DC_LOAD", "BESS1", "PV1", "GEN1"})
     f = st.flow.iloc[0]
     assert (f["viable"], f["df_hz"], f["delta_p_ac_mw"]) == (res.viable, res.df_hz, res.delta_p_ac_mw)
     assert (f["sync_df_hz"], f["sync_dv_pu"]) == (res.sync["df_hz"], res.sync["dv_pu"])
@@ -96,7 +98,7 @@ def test_a_unit_not_built_is_not_in_the_island_flow():
                                           ("steady", {"DC_LOAD", "BESS1", "PV1", "GEN1"})])
 def test_each_short_circuit_table_is_its_function_on_that_cases_units(case, online):
     camp = build_campus(campus_spec())
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
 
     def mine(df):                                      # its ``assumed`` is tested on its own below
         out = df[df["case"] == case].reset_index(drop=True)
@@ -120,7 +122,7 @@ def test_each_short_circuit_table_is_its_function_on_that_cases_units(case, onli
 
 def test_the_genset_raises_the_steady_fault_level_above_the_islanding_one():
     camp = build_campus(campus_spec())
-    sc = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0)).sc
+    sc = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0)).sc
     by = sc.set_index(["case", "bus"])["ikss_max_ka"]
     assert by.loc[("steady", "MV2")] > by.loc[("islanding", "MV2")]
 
@@ -169,12 +171,12 @@ def test_the_summary_lands_each_failure_in_its_list():
     assert s["blind_earth_relay_hours"] == [[2030, 0, "steady", "RE"]]
     assert s["earth_lost_hours"] == [[2030, 0, "islanding", "PCC"]]
     assert s["not_determinable_hours"] == [[2030, 0, "islanding", "MV1"], [2030, 0, "steady", "RX"]]
-    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE]
+    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE, IH.STEADY_NOTE]
 
 
 def test_an_empty_study_summarises_to_empty_lists():
     s = IH.summary(frames(**{name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}), [])
-    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models"))
+    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule"))
 
 
 # ── through the driver ───────────────────────────────────────────────────────
@@ -184,7 +186,7 @@ def write_run(run, s, selected=((0, "max_island_dp_up"), (1, "max_import")), isl
 
     run.mkdir(parents=True, exist_ok=True)
     (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(s, sort_keys=False))
-    h = hourly(hours=(0, 1))
+    h = hourly(hours=(0, 1), gen=5.0 if gen_online or not island_tables else 0.0)
     h[["unit_id", "period", "hour", "p_mw", "status"]].to_csv(run / "campus_hourly.csv", index=False)
     pd.DataFrame({"period": 2030, "hour": [0, 1], "weight": 1.0, "import_mw": 10.0}).to_csv(
         run / "campus_pcc.csv", index=False)
@@ -283,7 +285,7 @@ def test_the_tables_carry_the_assumed_inputs_and_a_relays_own_assumed_pickup():
     s = campus_spec()
     s["campus"]["relays"][0]["i_pickup_ka"] = t(0.5)                     # assumed; the earth pickup is not
     camp = build_campus(s)
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
     isl = ALL - {"GEN1"}
     assert st.flow.iloc[0]["assumed"] == "; ".join(IH.assumed_inputs(camp, ALL, "flow"))
     by_case = st.sc.groupby("case")["assumed"].unique()
@@ -316,3 +318,152 @@ def test_the_driver_keys_the_models_by_file_name(tmp_path):
     assert tuple(summary) == IH.SUMMARY_KEYS
     assert summary["models"] == {D.ISLAND_STATIC_CSV[name]: text for name, text in IH.MODELS.items()}
     assert set(summary["models"]) == set(D.ISLAND_STATIC_CSV.values())
+
+
+# ── the fault tables, once per campus content and set of online units ──────
+
+FAULT_FUNCTIONS = ((SC, "island_fault_levels"), (SC, "relay_check"), (SEQ, "unbalanced_fault_levels"),
+                   (SEQ, "earth_reference"), (SEQ, "earth_fault_relay_check"))
+
+
+def counted(monkeypatch, stub=False):
+    """The five functions counting their calls; ``stub``: and doing nothing."""
+    calls = {name: 0 for _, name in FAULT_FUNCTIONS}
+
+    def wrap(mod, name):
+        fn = getattr(mod, name)
+
+        @functools.wraps(fn)
+        def call(*args, **kw):
+            calls[name] += 1
+            return None if stub else fn(*args, **kw)
+        monkeypatch.setattr(mod, name, call)
+
+    for mod, name in FAULT_FUNCTIONS:
+        wrap(mod, name)
+    return calls
+
+
+def test_the_study_computes_each_fault_table_once_per_set_of_online_units(monkeypatch):
+    camp, hours = build_campus(campus_spec()), (0, 1, 2)
+    units = pd.concat([unit_table(gen_online=on, hours=(h,)) for h, on in zip(hours, (0.0, 1.0, 0.0))])
+    pairs = [(2030, h) for h in hours]
+    table = pd.concat([hourly((h,), gen=g) for h, g in zip(hours, (0.0, 5.0, 0.0))], ignore_index=True)
+    alone = [IH.island_static_study(camp, table, [p], units) for p in pairs]
+    calls = counted(monkeypatch)
+    study = IH.island_static_study(camp, table, pairs, units)
+    assert set(calls.values()) == {2}                       # with and without GEN1, over 3 hours x 2 cases
+    for name, _ in IH.TABLES:                               # the rows an hour gets on its own, written alike
+        assert getattr(study, name).to_csv() == pd.concat([getattr(s, name) for s in alone],
+                                                          ignore_index=True).to_csv(), name
+    IH.island_static_study(camp, table, pairs, units)
+    assert set(calls.values()) == {4}                       # nothing outlives the study
+
+
+def _touch(value):
+    """``value`` with one entry more or changed, whatever its type."""
+    if isinstance(value, pd.DataFrame):
+        return value.assign(touched=1.0)
+    if isinstance(value, dict):
+        return {**value, "touched": 1}
+    if isinstance(value, list):
+        return [*value, "touched"]
+    return not value if isinstance(value, bool) else f"{value} touched"
+
+
+def recomputes(monkeypatch, camp, change):
+    """Whether ``change()`` makes the five functions run again."""
+    calls, kept, online = counted(monkeypatch, stub=True), {}, {"BESS1", "GEN1"}
+    IH._fault_tables(camp, online, kept)
+    IH._fault_tables(camp, set(online), kept)
+    assert set(calls.values()) == {1}
+    change()
+    IH._fault_tables(camp, online, kept)
+    return set(calls.values()) == {2}
+
+
+@pytest.mark.parametrize("field", [f.name for f in dataclasses.fields(Campus) if f.name != "net"])
+def test_a_change_to_any_campus_field_computes_again(monkeypatch, field):
+    camp = build_campus(campus_spec())
+    assert recomputes(monkeypatch, camp, lambda: setattr(camp, field, _touch(getattr(camp, field))))
+
+
+def test_a_nested_change_in_the_island_data_computes_again(monkeypatch):
+    camp = build_campus(campus_spec())
+    values = camp.island["units"]["BESS1"]["values"]
+    assert recomputes(monkeypatch, camp, lambda: values.update(i_max_pu=values["i_max_pu"] + 0.1))
+
+
+@pytest.mark.parametrize("table, column", [
+    ("line", "r_ohm_per_km"), ("line", "x_ohm_per_km"), ("line", "length_km"), ("line", "parallel"),
+    ("line", "c_nf_per_km"), ("line", "in_service"), ("trafo", "vk_percent"), ("trafo", "vkr_percent"),
+    ("trafo", "sn_mva"), ("trafo", "vn_hv_kv"), ("trafo", "in_service"), ("bus", "vn_kv"),
+    ("ext_grid", "s_sc_max_mva"), ("ext_grid", "s_sc_min_mva"), ("ext_grid", "rx_max"), ("sgen", "k"),
+    ("sgen", "sn_mva"), ("sgen", "in_service")])
+def test_a_change_to_the_network_in_place_computes_again(monkeypatch, table, column):
+    camp = build_campus(campus_spec())
+    df = getattr(camp.net, table)
+    i = df.index[0]
+
+    def change():
+        df.at[i, column] = not df.at[i, column] if column == "in_service" else df.at[i, column] + 1
+    assert recomputes(monkeypatch, camp, change)
+
+
+def test_a_campus_that_cannot_be_pickled_is_computed_each_time(monkeypatch):
+    camp, kept = build_campus(campus_spec()), {}
+    plain = IH.island_static_study(camp, hourly((0, 1)), [(2030, 0), (2030, 1)])
+    camp.assumptions = Unpicklable(camp.assumptions)
+    calls = counted(monkeypatch)
+    study = IH.island_static_study(camp, hourly((0, 1)), [(2030, 0), (2030, 1)])
+    assert set(calls.values()) == {4}                       # 2 hours x 2 cases, nothing kept
+    IH._fault_tables(camp, {"GEN1"}, kept)
+    assert kept == {}
+    for name, _ in IH.TABLES:
+        pd.testing.assert_frame_equal(getattr(study, name), getattr(plain, name))
+
+
+class Unpicklable(list):
+    def __reduce_ex__(self, protocol):
+        raise RuntimeError("not picklable")
+
+
+def test_an_hour_on_its_own_needs_no_store():
+    camp, urows = build_campus(campus_spec()), unit_table(gen_online=0.0)
+    study = IH.island_static_study(camp, hourly(), [(2030, 0)], urows)
+    alone = IH.island_static_hour(camp, rows(), urows, KEY)
+    for name, cols in IH.TABLES:
+        pd.testing.assert_frame_equal(pd.DataFrame(alone[name], columns=list(cols)), getattr(study, name))
+
+
+def test_a_study_leaves_the_shared_frames_as_they_were(monkeypatch):
+    shared = []
+    compute = IH._fault_tables
+
+    def spy(campus, online, kept, as_built=None):
+        tables = compute(campus, online, kept, as_built)
+        shared.append((tables, {name: df.copy(deep=True) for name, df in tables.items()}))
+        return tables
+    monkeypatch.setattr(IH, "_fault_tables", spy)
+    IH.island_static_study(build_campus(campus_spec()), hourly((0, 1, 2)), [(2030, h) for h in (0, 1, 2)],
+                           unit_table(gen_online=0.0, hours=(0, 1, 2)))
+    assert len(shared) == 6 and shared[0][0] is shared[2][0] is shared[4][0]
+    for tables, before in shared:
+        for name, df in tables.items():
+            pd.testing.assert_frame_equal(df, before[name])
+
+
+@pytest.mark.parametrize("mod, name", FAULT_FUNCTIONS, ids=[name for _, name in FAULT_FUNCTIONS])
+def test_an_error_is_the_functions_own_and_keeps_nothing(monkeypatch, mod, name):
+    error = ValueError(f"{name} refuses")
+
+    def refuse(campus, online, **as_built):
+        raise error
+    camp, kept = build_campus(campus_spec()), {}
+    with monkeypatch.context() as m:
+        m.setattr(mod, name, refuse)
+        for _ in range(2):
+            with pytest.raises(ValueError) as exc:
+                IH._fault_tables(camp, {"GEN1", "BESS1"}, kept)
+            assert exc.value is error and kept == {}
+    assert set(IH._fault_tables(camp, {"GEN1", "BESS1"}, kept)) == {n for _, n in FAULT_FUNCTIONS}

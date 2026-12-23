@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectsHomePage from './ProjectsHomePage'
+import { projectsApi } from '../api/projects'
 import { localAdminUser } from '../auth/localMode'
 import { useUIStore, type NewProjectKind } from '../store/uiStore'
 
@@ -31,10 +32,11 @@ vi.mock('../api/projects', async (importOriginal) => {
 vi.mock('../api/network', () => ({
   networkApi: { resetNetwork: vi.fn(async () => ({})) },
 }))
-// The Blank tab only calls onConfirm(name); the stub exposes exactly that.
+// The Blank tab only calls onConfirm(name, overwrite); the stub exposes exactly that.
+const wizard = { overwrite: false }
 vi.mock('../layout/NewProjectWizard', () => ({
-  default: ({ onConfirm }: { onConfirm: (name: string) => void }) => (
-    <button data-testid="wizard-confirm" onClick={() => onConfirm('Fresh')}>create</button>
+  default: ({ onConfirm }: { onConfirm: (name: string, overwrite: boolean) => void }) => (
+    <button data-testid="wizard-confirm" onClick={() => onConfirm('Fresh', wizard.overwrite)}>create</button>
   ),
 }))
 
@@ -79,6 +81,12 @@ afterEach(() => {
 })
 
 describe('ProjectsHomePage.createBlank — new-project rule', () => {
+  it.each([true, false])('forces the save only when the dialog warned (%s)', async (overwrite) => {
+    wizard.overwrite = overwrite
+    await createBlank()
+    expect(vi.mocked(projectsApi.save)).toHaveBeenLastCalledWith('Fresh', overwrite)
+  })
+
   it("calls noteNewProjectCreated('blank') before navigating", async () => {
     useUIStore.setState({ uiMode: 'expert', uiModeExplicit: true })
     await createBlank()

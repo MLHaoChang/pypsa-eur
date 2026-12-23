@@ -74,6 +74,7 @@ from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMM
 from gridspine.handoff.raw_writer import raw_elements, write_raw
 from gridspine.ingest.campus import LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.campus_flow import apply_hour
 from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
@@ -533,6 +534,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     ``kinds_of_loads``'s: only an IT load gets load-model parameters, and the
     manifest's ``load_models`` states every load's kind and its source. A manifest without
     that key is from before load kinds, when every load got them."""
+    refuse_built(campus)
     system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"

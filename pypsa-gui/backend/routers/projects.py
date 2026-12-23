@@ -13,6 +13,7 @@ import shutil
 import stat
 import sys
 import time
+import uuid
 import zipfile
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -625,13 +626,17 @@ def _map_eh_study_mirror(state: dict) -> None:
     state["eh_study_record"] = None
 
 
-def _restore_network_revision(ctx, project_dir: pathlib.Path) -> None:
+def _saved_network_revision(project_dir: pathlib.Path) -> int:
     """P33b: the project's edit counter from metadata.json (0 when absent — an
     older save; a restored record then reads edited, the safe direction)."""
     try:
-        ctx.network_revision = int(_read_meta(project_dir).get("network_revision") or 0)
+        return int(_read_meta(project_dir).get("network_revision") or 0)
     except (TypeError, ValueError):
-        ctx.network_revision = 0
+        return 0
+
+
+def _restore_network_revision(ctx, project_dir: pathlib.Path) -> None:
+    ctx.network_revision = _saved_network_revision(project_dir)
 
 
 def _register_created_context() -> None:
@@ -1533,7 +1538,7 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
     import pypsa
 
     from services.network_crud import rederive_imported_parts
-    from services.solver.periodized_costs import rate_in_force
+    from services.solver.periodized_costs import rates_in_force
     from services.solver_service import SolverConfig
 
     if "solver_config.json" in zf.namelist():
@@ -1541,16 +1546,22 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
             loaded = json.loads(zf.read("solver_config.json").decode("utf-8"))
             if not isinstance(loaded, dict):
                 raise ValueError("not an object")
-            # The raw value, before the dataclass coerces it: a bool or a string is not a rate (GK B 63).
-            # A null is refused here as on project load (TCU 12): one reader, `rate_in_force`.
-            rate = rate_in_force(loaded["discount_rate"]) if "discount_rate" in loaded \
-                else float(_solver_config_from_dict(loaded).discount_rate)
+            # The raw values, before the dataclass coerces them: a bool or a string is not a rate (GK B 63).
+            # Refused here as on project load (TCU 12): a project that is imported can be opened.
+            refused = _stored_rates_problem(loaded)
+            rate = None if refused else rates_in_force(_solver_config_from_dict(loaded))
         except Exception as exc:  # noqa: BLE001 - any unreadable settings file refuses, by name
             raise HTTPException(422, {
                 "error_kind": "import_unreadable",
                 "message": f"The bundle's solver settings (solver_config.json) cannot be read "
                            f"({type(exc).__name__}); nothing was imported.",
             }) from exc
+        if refused:
+            raise HTTPException(422, {
+                "error_kind": "import_unreadable",
+                "message": f"The bundle's solver settings (solver_config.json) cannot be used ({refused}); "
+                           "nothing was imported.",
+            })
         source = "bundle"
     else:
         rate, source = float(SolverConfig().discount_rate), "default"
@@ -2162,30 +2173,41 @@ def _eh_site_module():
     return mod
 
 
-def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, project_name: str) -> None:
-    """422 `invalid_solver_config_rate` when a project's solver_config.json holds a discount rate the annuity
-    cannot take (a null included), as the bundle import refuses it (TCU 12). Called before anything is reset,
-    so the open project stays as it was. A missing key is the default, not a null; an unreadable file is
-    left to the loader."""
-    from services.solver.periodized_costs import rate_in_force
+def _stored_rates_problem(data: dict) -> str | None:
+    """Why the rates of a stored solver_config.json cannot be used, or None: a discount rate the annuity cannot
+    take (a null included; a missing key is the default), an unknown `annuity_rate_basis`, or an inflation that
+    leaves no usable real rate."""
+    from services.solver.periodized_costs import ANNUITY_RATE_BASES, rate_in_force, rates_in_force
 
+    basis = data.get("annuity_rate_basis")
+    if basis is not None and basis not in ANNUITY_RATE_BASES:
+        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {basis})"
+    try:
+        if "discount_rate" in data:
+            rate_in_force(data["discount_rate"])
+        rates_in_force(data).real()
+    except (TypeError, ValueError) as exc:
+        return str(exc)
+    return None
+
+
+def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, what: str) -> None:
+    """422 `invalid_solver_config_rate` when a project's solver_config.json holds rates that cannot be used
+    (`_stored_rates_problem`), as the bundle import refuses them (TCU 12). Called before anything is reset, so
+    the open project stays as it was. An unreadable file is left to the loader."""
     if not cfg_path.exists():
         return
     try:
         data = json.loads(cfg_path.read_text())
     except (OSError, ValueError):
         return
-    if not isinstance(data, dict) or "discount_rate" not in data:
-        return
-    try:
-        rate_in_force(data["discount_rate"])
-    except ValueError as exc:
+    if isinstance(data, dict) and (problem := _stored_rates_problem(data)):
         raise HTTPException(422, {
             "code": "invalid_solver_config_rate",
             "error_kind": "invalid_solver_config_rate",
-            "message": f"Project '{project_name}' was not opened: its solver_config.json discount_rate "
-                       f"cannot be used ({exc}). Fix the file; the open project is unchanged.",
-        }) from exc
+            "message": f"{what} was not opened: its solver_config.json discount_rate "
+                       f"cannot be used ({problem}). Fix the file; the open project is unchanged.",
+        })
 
 
 def _solver_config_from_dict(data: dict):
@@ -2218,6 +2240,9 @@ def _solver_config_from_dict(data: dict):
     for key, value in invalid_goal_fields(clean).items():
         logger.warning("solver_config: ignoring invalid %s=%r", key, value)
         clean[key] = None
+    from services.solver.periodized_costs import stored_basis
+    if clean.get("annuity_rate_basis") is None:
+        clean["annuity_rate_basis"] = stored_basis(clean)
     return SolverConfig(**clean)
 
 
@@ -2574,6 +2599,7 @@ def _finish_created_project(made: _Materialised, db: DBSession, user: User | Non
         # The template the project was made from: a grid template ships no
         # marker, and its scope preset reads this (`flow_scope.preset_template`).
         "template_id": template_id,
+        **_real_rate_birth_mark(_state["solver_config"]),
     })
     # A template's commercial config and finance inputs (slice D4) are bound
     # and validated as their PUT routes do; one that does not is dropped and
@@ -2788,6 +2814,8 @@ def save_project(
     from services import project_acl, project_registry
 
     project_registry.require_user(user)
+    # The source project is checked first, whatever the target name.
+    _source_project(PyPSAService.get_active_context().project_uuid, db, user)
     # Refused BEFORE `create_root`, which commits a project row: a refusal
     # after it would leave the row behind and the retry would fail with
     # "already exists" — the Phase 11 review's own finding, in the save path.
@@ -2882,9 +2910,32 @@ def _refuse_save_during_study(ctx) -> None:
         raise HTTPException(status_code=409, detail=detail)
 
 
-def _save_source_dir(loaded: str, db=None, user=None) -> pathlib.Path:
+def _source_project(project_uuid: str | None, db, user):
+    """The row of the project a save starts from, or None when it has none
+    (an unsaved draft, or a project deleted since). 404 when the caller may
+    not access it."""
+    from db.models import Project
+    from services import project_acl
+
+    if not project_uuid:
+        return None
+    project = db.get(Project, uuid.UUID(project_uuid))
+    return None if project is None else project_acl.ensure_project_access(db, user, project)
+
+
+def _save_source_dir(loaded: str, db=None, user=None, *,
+                     project_uuid: str | None = None) -> pathlib.Path | None:
     """Where the project a save started from lives: through the registry in
-    auth mode (storage is org-scoped), else the flat projects dir."""
+    auth mode (storage is org-scoped), else the flat projects dir.
+
+    With `project_uuid` (the context's binding) and a user, the row decides,
+    not the name: 404 when the user may not access it, None when it no longer
+    exists."""
+    if project_uuid and db is not None and user is not None:
+        from services import project_registry
+
+        source = _source_project(project_uuid, db, user)
+        return None if source is None else project_registry.project_dir(source)
     src_dir = _safe_project_dir(loaded)
     if db is not None and user is not None:
         from services import project_registry
@@ -2900,7 +2951,9 @@ def _refuse_copy_of_busy_reports(ctx, name: str, db=None, user=None) -> None:
     is being written. A save to the bound project copies none."""
     loaded = ctx.loaded_project
     if loaded is not None and loaded != name:
-        with ctx.mutation_lock, _reports_copy_guard(_save_source_dir(loaded, db, user)):
+        with ctx.mutation_lock, _reports_copy_guard(
+            _save_source_dir(loaded, db, user, project_uuid=ctx.project_uuid)
+        ):
             pass
 
 
@@ -2913,15 +2966,19 @@ def _carry_sidecars_on_move(
     dest: pathlib.Path,
     db=None,
     user=None,
-) -> None:
+    force: bool = False,
+    source_uuid: str | None = None,
+) -> str | None:
     """
     Carry a project's sidecars when a save's TARGET differs from its binding.
 
     Three kinds of sidecar, travelling differently:
 
-    * `chat.jsonl` — MOVED on `rebind=True` (Save-As claims the new name, so the
-      conversation goes with it), COPIED otherwise (Save-a-Copy must leave the
-      original's thread intact).
+    * `chat.jsonl` — ALWAYS copied (owner decision CHAT-COPY-1): the original
+      keeps its thread, which other members share. `rebind=True` (Save-As,
+      Duplicate) also re-resolves where the live session writes its next turn.
+      A chat already at `dest` is replaced only with `force`, the confirmed
+      overwrite; without it `dest` keeps its own.
     * `uploads/` and every other `_BUNDLE_DIRS` entry — ALWAYS copied.
       Reference material a user may want in both projects. `_HISTORY_DIRS`
       (run evidence) likewise, so the copy keeps its provenance.
@@ -2954,12 +3011,15 @@ def _carry_sidecars_on_move(
     flat projects dir: storage is org-scoped, so the flat path is wrong or
     absent and copying from it carries nothing.
 
+    Returns a sentence for the save's response when the source could not be
+    read at all, so nothing was carried; None otherwise.
+
     Extracted from `_save_context`; see `tests/test_save_sidecar_carry_seam.py`.
     """
     # Chatbot integration v6 Phase 4 — chat.jsonl lineage (F12).
     # `loaded` captured at line 940 BEFORE the rebind at line 1043 reflects
     # the SOURCE project; `name` is the TARGET. The rebind flag distinguishes:
-    #   * rebind=True  + source != target → Save-As: MOVE chat.jsonl
+    #   * rebind=True  + source != target → Save-As / Duplicate: COPY chat.jsonl, new persist path
     #   * rebind=False + source != target → Save-a-Copy / create_scenario: COPY
     #   * source == target OR source is None → no lineage transition needed
     # Best-effort: chat-history lineage must not fail the project save itself,
@@ -2972,12 +3032,21 @@ def _carry_sidecars_on_move(
         # project lives under tenancy, so Save-As and Save-a-Copy carried no
         # conversation at all there. One resolution, used by both, is also the
         # only way the two cannot drift apart again.
-        src_dir = _save_source_dir(loaded, db, user)
+        try:
+            src_dir = _save_source_dir(loaded, db, user, project_uuid=source_uuid)
+        except HTTPException:
+            src_dir = None  # not accessible; the save itself is already on disk
+        if src_dir is None:  # or the source project no longer exists
+            return (
+                f"{name} was saved, but the chat, uploads, layout and other side files of "
+                "the project it was saved from were not copied, because that project is no "
+                "longer available to you."
+            )
 
         try:
             from services import chat_service
             mode = (
-                chat_service.SAVE_LINEAGE_REBIND_MOVE
+                chat_service.SAVE_LINEAGE_REBIND
                 if rebind
                 else chat_service.SAVE_LINEAGE_COPY
             )
@@ -2985,10 +3054,10 @@ def _carry_sidecars_on_move(
             # time this hook fires, `ctx.loaded_project` has already been
             # re-bound to `name` at line 1043 above — without the explicit
             # source, the lineage helper would resolve src == dst and the
-            # move/copy would be a no-op (Phase 4 walkthrough bug).
+            # copy would be a no-op (Phase 4 walkthrough bug).
             chat_service.handle_save_lineage(
                 ctx, target_name=name, mode=mode, source_name=loaded,
-                source_dir=src_dir, target_dir=dest,
+                source_dir=src_dir, target_dir=dest, replace=force,
             )
         except Exception:  # noqa: BLE001 — never abort save on lineage failure
             pass
@@ -3025,6 +3094,7 @@ def _carry_sidecars_on_move(
                 shutil.copy2(src_file, dest / fname)
             except OSError:
                 logger.exception("save: sidecar copy %s (%s → %s) failed", fname, loaded, name)
+    return None
 
 
 
@@ -3045,11 +3115,23 @@ def _saves_its_own_directory(bound_dir, loaded: str | None, name: str,
     return loaded is not None and loaded == name
 
 
+#: The metadata key that says a project was made after REAL-RATE-1. A template project
+#: without it is from before, sized at the nominal rate; only creation writes it.
+REAL_RATE_KEY = "real_rate"
+
+
+def _real_rate_birth_mark(cfg) -> dict:
+    """The mark a new template project starts with: only beside the template's own inflation."""
+    from services.solver.periodized_costs import rates_in_force
+
+    return {REAL_RATE_KEY: {"born": True}} if rates_in_force(cfg).inflation else {}
+
+
 def _carried_settings(existing_meta: dict, bound_dir, loaded: str | None, name: str,
                       dest: pathlib.Path) -> dict:
     """
-    The `settings` and `template_id` entries a save writes into ``dest``'s
-    metadata.json.
+    The `settings`, `template_id` and `real_rate` entries a save writes into
+    ``dest``'s metadata.json.
 
     A save of a directory's own network keeps that directory's table. A save
     of another bound project's network (Save-As, Save-a-Copy, a forced Save-As
@@ -3065,6 +3147,8 @@ def _carried_settings(existing_meta: dict, bound_dir, loaded: str | None, name: 
     out = {"settings": table} if isinstance(table, dict) else {}
     if isinstance(source_meta.get("template_id"), str):
         out["template_id"] = source_meta["template_id"]
+    if REAL_RATE_KEY in source_meta:
+        out[REAL_RATE_KEY] = source_meta[REAL_RATE_KEY]
     return out
 
 
@@ -3251,7 +3335,8 @@ def _save_context(ctx, name: str, *args, **kwargs):
         else:
             storage_dir = kwargs.get("storage_dir")
             held.enter_context(_reports_copy_guard(
-                _save_source_dir(loaded, kwargs.get("db"), kwargs.get("user")),
+                _save_source_dir(loaded, kwargs.get("db"), kwargs.get("user"),
+                                 project_uuid=ctx.project_uuid),
                 storage_dir if storage_dir is not None else _safe_project_dir(name),
             ))
         return _write_context(ctx, name, *args, **kwargs)
@@ -3386,6 +3471,7 @@ def _write_context(
         # writes a project's own network back (its study-fork ownership
         # round-trips) or another network over it (it does not).
         bound_dir = getattr(ctx, "storage_dir", None)
+        source_uuid = getattr(ctx, "project_uuid", None)
         n = _check_save_allowed(
             ctx, name,
             loaded=loaded, expect=expect, force=force, rebind=rebind,
@@ -3686,9 +3772,18 @@ def _write_context(
     # active-scoped (`undo_service.clear()` targets the active ctx), so a
     # background save must NOT run it (it would wipe the FOREGROUND's undo).
 
-    _carry_sidecars_on_move(
+    # A forced save by a network that belonged to no project replaces the one in
+    # this folder, chat included. Without `force`, or when the caller says it has
+    # this project open (`expect`), it may be the project's own save after a
+    # network import or a reset, so its chat stays. A bound network: see below.
+    if loaded is None and force and expect != name:
+        from services import chat_service
+
+        chat_service.discard_overwritten_chat(ctx, dest)
+
+    side_files_warning = _carry_sidecars_on_move(
         ctx, loaded=loaded, name=name, rebind=rebind,
-        dest=dest, db=db, user=user,
+        dest=dest, db=db, user=user, force=force, source_uuid=source_uuid,
     )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
@@ -3725,6 +3820,7 @@ def _write_context(
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
         **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
+        **({"side_files_warning": side_files_warning} if side_files_warning else {}),
     }
 
 
@@ -4312,7 +4408,7 @@ def load_project(
     nc_path = src / "network.nc"
     if not nc_path.exists():
         raise HTTPException(404, f"Project '{name}' not found")
-    _refuse_unusable_stored_rate(src / "solver_config.json", name)
+    _refuse_unusable_stored_rate(src / "solver_config.json", f"Project '{name}'")
 
     # TWO INDEPENDENT REFUSALS guard this route, for two different kinds of
     # work in flight. A queued solve and a live study are separate states:
@@ -4429,6 +4525,10 @@ def load_project(
     # being left, whose resident context then read clean and lost its history.
     from services import dirty_state, undo_service
 
+    # What a context another request hydrates during the read below starts at,
+    # and the file being read: a solve can finish and save during the read.
+    fresh_mark = (_saved_network_revision(src), [])
+    read_from = nc_path.stat().st_mtime_ns
     with PyPSAService.get_lock():
         PyPSAService.reset_network()
         undo_service.clear()
@@ -4442,6 +4542,8 @@ def load_project(
         # claim/overwrite. `n.name` (display) is set below; this binding is the
         # authoritative signal the save-time `expect` guard enforces against.
         project_registry.bind_context(PyPSAService.get_active_context(), project)
+        # No longer a draft, so it leaves the session's scratch slot.
+        PyPSAService.discard_bound_scratch(PyPSAService._request_scratch.get())
 
     cfg_path = src / "solver_config.json"
     from routers.simulation import _state
@@ -4583,7 +4685,11 @@ def load_project(
             raise _queue_solve_conflict(name)
         # The same for the holder: they can have edited, or started a solve or a
         # study, during the disk read. Their context stays the registered one.
-        if resident is displaced and kept_mark is not None and _moved_since(displaced, kept_mark):
+        # So can someone whose context was registered during the read.
+        mark = kept_mark if resident is displaced else fresh_mark
+        if nc_path.stat().st_mtime_ns != read_from or (
+            resident is not None and mark is not None and _moved_since(resident, mark)
+        ):
             with PyPSAService.get_lock():
                 PyPSAService.reset_network()
             raise HTTPException(409, {
@@ -4591,6 +4697,9 @@ def load_project(
                 "message": f"{project.name} changed while it was being opened, so it was not "
                            "opened and the new changes are kept. Try again.",
             })
+        # Under the project's own key only, as `_register_created_context` does.
+        # After the refusals above: this replaces the project's resident entry.
+        PyPSAService.rekey_context(ctx)
         # No write-back of the displaced context: see `displaced` above.
         PyPSAService.register(registry_id, ctx, write_back=False)
     # Persist the pointer, mirroring activate_project. Written AFTER the swap

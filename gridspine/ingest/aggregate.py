@@ -70,6 +70,7 @@ from gridspine.ingest.campus import R_OPERATING, build_campus, campus_f_hz
 from gridspine.schema.campus import validate_hourly
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import new_model_set
+from gridspine.schema.switches import TAKES_OVER
 from gridspine.static.cable_r import check_basis, operating_r
 
 #: The unit kinds an equivalent is built for: the converter-interfaced ones.
@@ -504,6 +505,12 @@ def aggregate(campus_spec) -> Aggregation:
         plan = _plan(c, root, main, set(roots) - {root})
         if plan is not None:
             plans.append((root, *plan))
+    bridging = sorted(uid for uid, u in c["units"].items() if u.pop(TAKES_OVER, False))
+    if bridging:
+        assumptions.append(
+            f"aggregation: {bridging} take over a load without a gap; not carried, as the "
+            "island data it needs is not"
+        )
     if not plans:
         raise AggregationError(
             "aggregation: no collector behind the main transformers holds a converter unit"
