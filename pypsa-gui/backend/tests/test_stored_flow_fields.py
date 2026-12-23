@@ -74,6 +74,10 @@ def test_a_stored_value_it_cannot_read_leaves_every_view_answering(client, site,
     assert _wait_idle(client)["status"] == "completed"
     state = _flow_state()
     rows = copy.deepcopy(state["ac_pf_convergence_list"])
+    # What the flow itself wrote passes unchanged, a count of 0 included.
+    own = client.get("/api/results/ac_pf/status").json()
+    assert own["notes"] == state["ac_pf_notes"] and own["notes"]["no_balance"] == 0
+    assert own["converged_list"] == rows
 
     state.update(
         ac_pf_notes=value,
