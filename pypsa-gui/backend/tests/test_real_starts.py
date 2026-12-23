@@ -202,3 +202,79 @@ def test_the_gap_is_the_first_solves_own():
     assert (gap.absolute, gap.relative) == pytest.approx((10, 0.01))
     assert RS.Gap(cost=5.0, bound=6.0).absolute == 0
     assert price(n).gap is not None
+
+
+# ── the applied record and the price gate ──────────────────────────────────
+
+
+def _sealed(n, second):
+    from harness import solve_validity as V
+
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {"mip_rel_gap": 0.01}, {}, "binary", second
+    )
+    return V
+
+
+def test_the_gate_lets_prices_through_only_after_a_second_solve_that_fits(tmp_path):
+    n = by_hand()
+    n.optimize(**HIGHS)
+    V = _sealed(n, None)
+    assert (
+        V.mip_price_limit(n, None)
+        == V.price_limit(V.classify(n, None))
+        == V.DUALS_NOT_MARGINAL
+    )
+    assert "reached_gap" not in n.meta[V.APPLIED_KEY]
+    _sealed(
+        n,
+        RS.FixedStarts(
+            False, 330.0, gap=RS.Gap(1000.0, 995.0), reason="cost_above_first"
+        ),
+    )
+    assert (
+        V.mip_price_limit(n, None)
+        == V.price_limit(V.classify(n, None))
+        == V.DUALS_NOT_MARGINAL
+    )
+    assert V.applied_gap(n, None) == pytest.approx(
+        0.005
+    )  # the gap reached, not the 1 % allowed
+    _sealed(n, price(n))
+    n.export_to_netcdf(tmp_path / "n.nc")
+    for net in (n, pypsa.Network(tmp_path / "n.nc")):
+        assert V.is_mip(net) and V.classify(net, None)["kind"] == "mip"
+        assert (
+            V.mip_price_limit(net, None) is None
+            and V.price_limit(V.classify(net, None)) is None
+        )
+        assert (
+            V.solved_price_limit({}, net) is None
+            and V.price_limit_without_config(net) is None
+        )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"prices": "other"},
+        {"reached_gap": -0.1},
+        {"reached_gap": "0"},
+        {"reached_gap": True},
+    ],
+)
+def test_a_damaged_record_withholds_the_prices(bad):
+    n = by_hand()
+    n.optimize(**HIGHS)
+    V = _sealed(n, price(n))
+    n.meta[V.APPLIED_KEY].update(bad)
+    assert V.applied_record_of(n) is V.MALFORMED
+    assert V.mip_price_limit(n, None) == V.DUALS_NOT_MARGINAL
+    assert V.applied_gap(n, None) is None
+
+
+def test_an_endless_gap_is_left_out_of_the_record():
+    n = by_hand()
+    V = _sealed(n, RS.FixedStarts(False, 0.0, gap=RS.Gap(0.0, -1.0), reason="x"))
+    assert "reached_gap" not in n.meta[V.APPLIED_KEY]
+    assert V.applied_gap(n, None) == 0.01

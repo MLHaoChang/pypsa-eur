@@ -105,7 +105,14 @@ _SECRET_KEY = re.compile(
 REDACTED = "<redacted>"
 
 
-def applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode) -> dict:
+#: `prices` in the applied record: the bus prices are those of the second solve, an LP with the plan's on/off and
+#: whole-number values fixed (`solver/real_starts.py`).
+FIXED_STARTS = "fixed_starts"
+
+
+def applied_record(
+    solver_name, solver_options, uc_kwargs, process_uc_mode, fixed_starts=None
+) -> dict:
     """The record `solver_service` seals for one solve: the solver, the options
     dict it passed, whether `linearized_unit_commitment` was passed (process
     units, or the island's linearised UC on the full path; PyPSA applies it
@@ -113,7 +120,11 @@ def applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode) -> d
 
     Options keep JSON-safe scalars only, so the record survives the NetCDF
     meta; any other value is named under `"dropped"`, never left out silently.
-    A credential-like key's value is stored as `REDACTED`."""
+    A credential-like key's value is stored as `REDACTED`.
+
+    `fixed_starts` is `real_starts.FixedStarts`, the second solve of an integer
+    plan. When it fits, `prices` says so; the gap the first solve reached is
+    recorded either way."""
     options, dropped = {}, []
     for key, value in (solver_options or {}).items():
         kept = _option(value)
@@ -123,7 +134,14 @@ def applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode) -> d
             options[key] = REDACTED
         else:
             options[key] = kept
+    second = {}
+    if fixed_starts is not None:
+        if fixed_starts.ok:
+            second["prices"] = FIXED_STARTS
+        if fixed_starts.gap is not None and _is_gap(fixed_starts.gap.relative):
+            second["reached_gap"] = float(fixed_starts.gap.relative)
     return {
+        **second,
         "v": _RECORD_VERSION,
         "solver": solver_name,
         "options": options,
@@ -149,9 +167,26 @@ def applied_record_of(n):
         or not isinstance(rec.get("dropped"), list)
         or not isinstance(rec.get("linearized_unit_commitment"), bool)
         or rec.get("process_uc_mode") not in _UC_MODES
+        or rec.get("prices") not in (None, FIXED_STARTS)
+        or not _is_gap(rec.get("reached_gap", 0.0))
     ):
         return MALFORMED
     return rec
+
+
+def _is_gap(value) -> bool:
+    return (
+        isinstance(value, Real)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    )
+
+
+def has_fixed_start_prices(n) -> bool:
+    """The integer solve's bus prices come from its second solve, so they are marginal prices."""
+    rec = applied_record_of(n)
+    return isinstance(rec, dict) and rec.get("prices") == FIXED_STARTS
 
 
 def _integer_commitment(n, config) -> bool:
@@ -198,13 +233,15 @@ def applied_gap(n, config) -> float | None:
     or Link is committable (a user-set key wins). `None` means no gap reached
     the solver, so its own default applied and nothing records it.
 
-    A run sealed with `applied_record_of` is read from that record (the options
-    the solve call passed); the mirror above serves only runs sealed before it.
+    A run sealed with `applied_record_of` is read from that record (the gap the
+    solver reached, else the options the solve call passed); the mirror above serves only runs sealed before it.
     """
     rec = applied_record_of(n)
     if rec is MALFORMED:
         return None
     if rec is not None:
+        if "reached_gap" in rec:
+            return float(rec["reached_gap"])
         return _gap_in(rec["solver"], rec["options"])
     solver = _field(config, "solver_name")
     if not isinstance(solver, str) or solver.lower() not in _MIP_KEYS_BY_SOLVER:
@@ -243,14 +280,17 @@ def classify(n, config) -> dict:
     if not is_mip(n, config):
         return {"kind": "lp", "gap": 0.0, "optimal": True, "disclosure": None}
     gap = applied_gap(n, config)
+    prices = {"prices": FIXED_STARTS} if has_fixed_start_prices(n) else {}
     if gap is None:
         return {
+            **prices,
             "kind": "mip",
             "gap": None,
             "optimal": False,
             "disclosure": "Integer (MIP) solve; the relative optimality gap was not recorded.",
         }
     return {
+        **prices,
         "kind": "mip",
         "gap": gap,
         "optimal": gap <= SOLVE_GAP_TOLERANCE,
@@ -304,10 +344,10 @@ def _stochastic(cls):
 
 
 def price_limit(cls) -> str | None:
-    """Bus prices: a MIP's are not marginal prices on master's solve path."""
+    """Bus prices: a MIP's are not marginal prices, unless a second solve with its starts fixed gave them."""
     if cls["kind"] == "stochastic":
         return STOCHASTIC
-    if cls["kind"] == "mip":
+    if cls["kind"] == "mip" and cls.get("prices") != FIXED_STARTS:
         return DUALS_NOT_MARGINAL
     return None
 
@@ -331,6 +371,8 @@ def mip_price_limit(n, config) -> str | None:
     reads as the defaults. A run sealed with `applied_record_of` is judged by
     that record, whatever `config` says (`is_mip`).
     """
+    if has_fixed_start_prices(n) and not is_stochastic(n):
+        return None
     return DUALS_NOT_MARGINAL if is_mip(n, config) else None
 
 
