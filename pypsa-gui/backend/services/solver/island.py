@@ -615,7 +615,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     returns (status, condition); HiGHS by default."""
     import copy
 
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
 
     if isinstance(n.snapshots, pd.MultiIndex):
         # The variants are plain single-period LOPFs of copies (no
@@ -633,7 +633,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, None)
+    status, cond = solve(base, wrap_lp(base, None))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -648,7 +648,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         apply_energization(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, island_extra_functionality(one), **kw)
+                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue

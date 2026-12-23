@@ -734,6 +734,48 @@ const NOT_PERMITTED = 'the pack does not permit this plan'
  *  "Meets, but above the connection's current 40 MW rating: the pack does
  *  not permit this plan." The engine's `autonomy_note` names the limit. */
 export function leverNote(o: EhLeverOption): string {
+  if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
+  const verdict = leverVerdict(o)
+  if (o.kind === 'import_cap' && o.value <= 0) {
+    return [verdict, noImportWords(o.solved_sizes_mw)].filter(Boolean).join(' · ')
+  }
+  const sizes = solvedSizeWords(o.solved_sizes_mw)
+  // After a sentence the sizes are one too.
+  if (sizes && verdict.endsWith('.')) {
+    return `${verdict} ${sizes.replace(/^solved size /, 'solved size: ').replace(/^s/, 'S')}.`
+  }
+  return [verdict, noEffectWords(o.cap_without_effect_mw), sizes].filter(Boolean).join(' · ')
+}
+
+const mwWords = (mw: number) => `${Number(mw.toPrecision(4))} MW`
+
+/** "solved size 30 MW", or of several connections "solved sizes: “A” 30 MW, “B” 20 MW". */
+function solvedSizeWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `solved size ${mwWords(each[0][1])}`
+  return `solved sizes: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** What a cap of 0 MW leaves: the connection carries nothing, but the size it has still counts in the cost. */
+function noImportWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `no import, but the connection keeps its size of ${mwWords(each[0][1])} and its cost`
+  return `no import, but the connections keep their sizes and their costs: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** Why a cap above the largest size of every connection the solve sizes changes nothing. */
+function noEffectWords(largest: EhLeverOption['cap_without_effect_mw']): string {
+  const each = Object.entries(largest ?? {})
+  if (!each.length) return ''
+  const may = each.length === 1
+    ? `the connection may be ${mwWords(each[0][1])}`
+    : each.map(([name, mw], i) => `“${name}” ${i ? '' : 'may be '}${mwWords(mw)}`).join(' and ')
+  return `this cap has no effect: ${may} at most`
+}
+
+function leverVerdict(o: EhLeverOption): string {
   const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
   if (o.ineffective) {
     const reason = o.ineffective_reason ?? 'ineffective'
@@ -752,9 +794,10 @@ export function leverNote(o: EhLeverOption): string {
 }
 
 /** The levers CSV's note: the table's Note on an ineffective row or one
- *  the pack does not permit, else empty (meets_target has its own column). */
+ *  the pack does not permit or that was not solved; else what the table's Note
+ *  adds to the verdict, if anything (meets_target has its own column). */
 export function leverCsvNote(o: EhLeverOption): string {
-  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+  return leverNote(o.refusal || o.ineffective || o.exceeds_pack_cap ? o : { ...o, meets_target: null })
 }
 
 const LEVERS_STALE = 'From the last study run, before the latest solve.'
@@ -2347,7 +2390,7 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
+                        <td className={`py-0.5 font-sans ${o.refusal || o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
                           data-testid={`eh-lever-note-${i}`}>
                           {leverNote(o)}
                         </td>
