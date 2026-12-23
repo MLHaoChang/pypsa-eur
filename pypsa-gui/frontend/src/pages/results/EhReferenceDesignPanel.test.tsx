@@ -1356,9 +1356,21 @@ describe('P18 — pipeline table and whole-report export', () => {
       { ...WITH_PIPE, stale: true, edited_since_study: true } as never)
     await openPanel()
     const note = await screen.findByTestId('eh-report-stale')
-    expect(note.textContent).toMatch(/^Out of date: the network was edited, or an app update changed the calculation, after the study ran/)
+    expect(note.textContent).toMatch(/^Out of date: the network changed after the study ran/)
     expect(note.className).toMatch(/text-warn/)
   })
+
+  it.each([[true, false], [false, false], [true, true]])(
+    'names an app update that corrected the study (solved since: %s, edited: %s)', async (stale, edited) => {
+      done()
+      vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+        { ...WITH_PIPE, stale, edited_since_study: edited, corrected_since_study: true } as never)
+      await openPanel()
+      const note = await screen.findByTestId('eh-report-stale')
+      expect(note.textContent).toBe('Out of date: an app update corrected the reliability calculation after the study ran. '
+        + 'Run the study again for a current export. The JSON file notes this too.')
+      expect(note.className).toMatch(/text-warn/)
+    })
 
   it('words the not-edited stale export as muted, without the edit warning', async () => {
     done()

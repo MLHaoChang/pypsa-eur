@@ -18,8 +18,6 @@ from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
-    ADEQUACY_RULE,
-    ADEQUACY_RULE_KEY,
     FRESHNESS_KEY,
     FRESHNESS_STUDY_BASIS,
     write_if_current,
@@ -99,6 +97,7 @@ def start_mc(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        BatchStopped,
         mc_adequacy,
         transition_probs,
     )
@@ -294,7 +293,6 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
-                    ADEQUACY_RULE_KEY: ADEQUACY_RULE,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -352,6 +350,13 @@ def start_mc(
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
+            # The rows above replay the simulation's own figures; the goal is
+            # judged, and the range shown, with the outages it drew too rarely
+            # on the upper end.
+            from services.adequacy.rare_outages import against_goal
+
+            metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
+                                   stop_event=stop_event, skip_miss=False)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -436,6 +441,10 @@ def start_mc(
                     **({"maintenance": maintenance_block}
                        if maintenance_block["summary"] else {}),
                 })
+        except BatchStopped as exc:
+            write_if_current(study_ctx, KEY, record, status="aborted",
+                             result=None, error=str(exc),
+                             finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
                              result=None, error=str(exc),
@@ -569,7 +578,8 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
             "target_source": target["source"],
             **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
                            target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS)}
+                           metrics["n_samples"], MAX_DRAWS,
+                           metrics.get("rare_outages"))}
 
 
 def _installed(n, name: str) -> dict | None:

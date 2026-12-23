@@ -34,12 +34,7 @@ from services.project_context import (
     STUDY_LABELS,
     record_is_running,
 )
-from services.adequacy.private_study import (
-    ADEQUACY_RULE,
-    ADEQUACY_RULE_KEY,
-    FRESHNESS_KEY,
-    FRESHNESS_STUDY_BASIS,
-)
+from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -56,6 +51,8 @@ __all__ = [
     "blocking_study_detail",
     "study_in_flight_detail",
     "refuse_edit_during_live_study",
+    "corrected_since",
+    "corrected_since_field",
     "edited_since",
     "finished_study_record",
 ]
@@ -186,18 +183,53 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def calculated_differently(record) -> bool:
-    """Whether a stored study holds an outage table (the EH study's report) or
-    a firm credit (an MC study's) calculated by an earlier rule than today's
-    (``ADEQUACY_RULE``)."""
-    if not isinstance(record, dict) or record.get(ADEQUACY_RULE_KEY) == ADEQUACY_RULE:
+def corrected_since(record, *, ctx=None) -> bool:
+    """Whether an app update corrected the reliability calculation after this
+    energy-hub study ran, so its figures may be wrong although nobody edited
+    the project (``engine_revision.outdated``, E4-02 and E4-03). A cause of its
+    own beside ``edited_since``, which stays about edits. ``ctx`` is the
+    project the record belongs to (the active one when None)."""
+    from services.adequacy.engine_revision import outdated
+
+    if not isinstance(record, dict) or record.get("status") == "running":
         return False
-    if record.get("study") == "eh_study":
-        return bool(record.get("report"))
-    result = record.get("result")
-    return isinstance(result, dict) and bool(
-        result.get("elcc") or result.get("elcc_portfolio")
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if not outdated(record, n):
+        return n is not None and outdated(record) and _inputs_moved(record, ctx)
+    return True
+
+
+def _inputs_moved(record, ctx) -> bool:
+    """Whether the open network is not provably the one the study read, so it
+    proves nothing about it: the report's input digest is missing or differs.
+    While a write is in flight the last network speaks (as every polled read)."""
+    from services.provenance_graph import runs
+    from services.study_chain import _quiet
+
+    stamp = (record.get("report") or {}).get("input_stamp")
+    digest = stamp.get("digest") if isinstance(stamp, dict) else None
+    if not digest:
+        return True
+    settled, current = runs.settled_input_fingerprint(
+        ctx, lambda: _quiet(ctx), recorded=digest
     )
+    return settled and current != digest
+
+
+def corrected_since_field(record, *, ctx=None) -> dict:
+    """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
+    cause in words) for a payload of that study, or ``{}``: only a study from
+    before a correction carries the keys."""
+    from services.adequacy.engine_revision import CORRECTED_TEXT
+
+    if not corrected_since(record, ctx=ctx):
+        return {}
+    return {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
@@ -207,9 +239,7 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     `dirty_state.capture` (the only capture path; a loop's own hold re-captures
     through `dirty_state.hold`): in the study worker, under the ctx lock,
     immediately before the private copy is taken, or for a decision study in
-    the caller's thread before its thread starts. A study whose outage table or
-    firm credit an earlier rule calculated (``calculated_differently``) reads
-    True as well. This compares it with the
+    the caller's thread before its thread starts. This compares it with the
     current counter (`!=`, not `>`: a Saved-snapshot
     restore moves the counter back together with the record it belongs to).
 
@@ -253,7 +283,7 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
         from services import dirty_state
 
         revision = dirty_state.revision()
-    if int(revision) != captured or calculated_differently(record):
+    if int(revision) != captured:
         return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.

@@ -138,10 +138,6 @@ FINAL_WITHHELD = "withheld (network edited during the run)"
 # Not "basis": the loops' records already use that key for the time basis.
 FRESHNESS_KEY = "freshness_basis"
 FRESHNESS_STUDY_BASIS = "study_basis"
-#: How the outage table and the firm credit are calculated (E8-36, E4-44). A new number puts every stored study that
-#: holds one of them out of date.
-ADEQUACY_RULE_KEY = "adequacy_rule"
-ADEQUACY_RULE = 2
 
 
 def closing_solve_ran(word) -> bool:

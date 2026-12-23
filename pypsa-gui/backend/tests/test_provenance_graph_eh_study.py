@@ -19,8 +19,8 @@ from pathlib import Path
 import pypsa
 import pytest
 
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.metrics import horizon_years
-from services.adequacy.private_study import ADEQUACY_RULE, ADEQUACY_RULE_KEY
 from services.provenance_graph import eh_study as S
 from services.provenance_graph.explain import (
     MAX_STEPS,
@@ -74,9 +74,9 @@ def _record(ctx, **payload_over):
     return {
         "status": "done",
         "study": "eh_study",
+        ENGINE_KEY: ENGINE_REVISION,
         "archetype": "strong_grid",
         "network_revision": int(ctx.network_revision or 0),
-        ADEQUACY_RULE_KEY: ADEQUACY_RULE,
         # The sidecar basis, as the runner records it (template-e2e 59).
         "project_dir": ctx.storage_dir,
         "sidecar_digests": _sidecar_digests(ctx.storage_dir),

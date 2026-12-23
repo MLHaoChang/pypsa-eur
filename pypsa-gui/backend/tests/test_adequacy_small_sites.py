@@ -223,30 +223,6 @@ def test_the_bounds_of_two_periods_add_up():
     }
 
 
-def test_a_study_from_before_the_new_table_reads_out_of_date():
-    from services import study_state
-    from services.adequacy.private_study import ADEQUACY_RULE, ADEQUACY_RULE_KEY
-
-    mc = {"status": "done", "network_revision": 3, "result": {"elcc": [{"name": "u0"}]}}
-    hub = {
-        "status": "done",
-        "network_revision": 3,
-        "study": "eh_study",
-        "report": {"fmea_top": {}},
-        "project_dir": None,
-    }
-    for old in (mc, hub):
-        assert study_state.edited_since(old, revision=3) is True
-        assert (
-            study_state.edited_since(
-                {**old, ADEQUACY_RULE_KEY: ADEQUACY_RULE}, revision=3
-            )
-            is False
-        )
-    # an MC study without a firm credit reads neither
-    assert study_state.edited_since({**mc, "result": {"elcc": []}}, revision=3) is False
-
-
 @pytest.mark.parametrize("size", UNIT_MW)
 def test_the_exact_import_does_not_depend_on_the_size(size):
     """The first unit is the import Link; no grid behind it, so it delivers whenever it is up."""
