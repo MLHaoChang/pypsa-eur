@@ -19,10 +19,9 @@ output's unit) answers `not_established` naming that part, never a lower figure.
 from __future__ import annotations
 
 from services.period_utils import (
+    active_period_years,
     is_multi_period,
-    period_years_map,
     snapshot_weights,
-    years_for_period,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -163,16 +162,11 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         raise _NotValued("a snapshot weighting is missing")
     # Horizon-total years for the annuitised fixed cost, as LCOH: the OPEX and
     # input sums already span every period's years through `weights`.
-    years = 1.0
+    # Each Link pays for the years it is in service, as the solve charges it (E1-26).
+    active_years = None
     if is_multi_period(n):
         try:
-            ymap = period_years_map(n)
-            years = float(
-                sum(
-                    years_for_period(ymap, p)
-                    for p in sorted({int(p) for p in sns.get_level_values(0)})
-                )
-            )
+            active_years = active_period_years(n, "Link").sum(axis=1)
         except Exception as exc:
             raise _NotValued("the investment periods' years are missing") from exc
 
@@ -248,6 +242,7 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         cc = _part(cap_costs.get(name), "capital cost", name)
         fom = _part(fom_costs.get(name), "fixed O&M", name)
         mc = _part(links.at[name, "marginal_cost"], "marginal cost", name)
+        years = 1.0 if active_years is None else float(active_years.loc[name])
         fixed = (cc + fom) * p_nom * years
         vom = float((disp.abs() * mc * weights).sum())
         electricity = float(

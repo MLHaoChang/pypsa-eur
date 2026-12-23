@@ -13,6 +13,7 @@ the router already used, so they are intentionally absent from this header.
 from __future__ import annotations
 
 from services.period_utils import (
+    active_period_years,
     is_multi_period,
     period_years_map,
     snapshot_weights,
@@ -187,6 +188,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     # Flat networks (no investment periods) get factor=1.0, preserving
     # the legacy per-row formula `1-yr CAPEX + 1-yr OPEX`.
     total_years_factor = float(sum(period_year_factor.values())) if is_multi and period_year_factor else 1.0
+    # Of those years, the ones each Link is in service: the solve charges no other (E1-26).
+    active_years = active_period_years(n, "Link") if is_multi and period_year_factor else None
 
     for name in candidate_names:
         try:
@@ -274,10 +277,11 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             except Exception:
                 elec_cost = 0.0
 
-        # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × total
-        # operational years across all investment periods. Keeps the
+        # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × the
+        # years the Link is in service across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
-        capex_total_eur = capex_eur_per_year * total_years_factor
+        capex_total_eur = capex_eur_per_year * (
+            total_years_factor if active_years is None else float(active_years.loc[name].sum()))
 
         total_cost = capex_total_eur + vom_cost + elec_cost
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
@@ -312,7 +316,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                         elec_p = float((consume_p * bp_p * weights_p).sum())
                     except Exception:
                         elec_p = 0.0
-                years_p = period_year_factor.get(int(p), 1.0)
+                years_p = float(active_years.at[name, p])
                 capex_p = capex_eur_per_year * years_p
                 fom_p = fom_eur_per_year * years_p
                 tot_p = capex_p + vom_p + elec_p
