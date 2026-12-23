@@ -367,7 +367,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         pp.create_shunt(net, names[str(bus)], q_mvar=-float(q), p_mw=0.0, name=f"_FIXED{k}")
     sgen_idx = dict(zip(net.sgen["name"].astype(str), net.sgen.index))
     shunt_idx = dict(zip(net.shunt["name"].astype(str), net.shunt.index))
-    missing = no_supply(net, P_TOL_MW)
+    missing, _ = no_supply(net, P_TOL_MW)
     if missing:
         return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False, no_supply=missing)
     dead = dead_buses(net)                      # what stands there gives the connection point nothing

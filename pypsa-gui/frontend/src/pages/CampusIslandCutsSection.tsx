@@ -115,7 +115,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
-      {data && read && (
+      {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
+      {data && read && !data.not_calculated && (
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
@@ -127,7 +128,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       )}
       {data && act && (
         <>
-          {!read && <p className="text-[12px] text-muted" data-testid="cuts-where">
+          {!read && !data.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-where">
             {data.proposed.length} cut{data.proposed.length === 1 ? '' : 's'} proposed by the last campus run.
             Review them in Results › Control › Island & ride-through.
           </p>}

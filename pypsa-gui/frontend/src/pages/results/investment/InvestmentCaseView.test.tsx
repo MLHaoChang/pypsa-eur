@@ -551,7 +551,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
   it('says that the purchases of a campus with switches are not in the case', async () => {
     await renderCampus({ campus_study: null }, ['campus_study_purchases_not_calculated'])
     const line = screen.getByTestId('ic-campus-refusal')
-    expect(line.textContent).toContain('The purchases are not calculated, so the case does not include their cost.')
+    expect(line.textContent).toContain('The grid study does not calculate purchases for a campus with switches yet, so the case does not include their cost.')
     expect(within(line).queryAllByRole('button')).toHaveLength(0)
   })
 

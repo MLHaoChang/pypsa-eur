@@ -3,15 +3,19 @@
 each study that does not know switches yet says so in its place, and nothing
 of an earlier run stands in for it."""
 
+import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import yaml
 from fastapi import HTTPException
 
 from gridspine.schema.switches import NOT_CALCULATED
-from services import campus_electrical_service as ce
+from services import campus_electrical_service as ce, campus_island_cuts as cuts
+from services.adequacy import grid_readiness
 from services.results.grid_risk_production import campus_run_of
+from services.solver.torsional_bands import CLOSED, read_bands
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401  (fixtures)
 
 
@@ -60,13 +64,19 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     if (
         position == "open"
     ):  # the load has no supply: never a pass, and no reason to run again
-        assert "pass" not in {r["status_as_is"] for r in rows.values()}
+        assert "pass" not in {
+            r["status_as_is"]
+            for k, r in rows.items()
+            if k not in ("switchgear", "switch_fault_level")
+        }
         assert out["unsolved"] is None
     assert rows["switch_fault_level"]["status_as_is"] == "unknown"
     # the same reason in every row, so that the page says it once
     whole = {r.get("no_result") for r in rows.values() if r.get("no_result")}
     assert len(whole) == (position == "open") and all(
-        rows["campus_voltage"]["detail"].startswith(w) for w in whole
+        rows["campus_voltage"]["detail"].startswith("Fails: “BOARD” has units")
+        and f"outside the limits. {w}" in rows["campus_voltage"]["detail"]
+        for w in whole
     )
     if position == "open":
         assert (
@@ -118,6 +128,20 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
         and state["results"]["compliance_invested"] is None
     )
     assert ce.get_investment(hub)["reason"] == NOT_CALCULATED
+    # the files of the earlier run are still there: each reader of them asks first
+    run = ce.campus_dir(hub) / "run"
+    assert (run / ce.cs.COMPLIANCE_INVESTED_CSV).is_file()
+    rows, _, unreadable = grid_readiness._campus_after_run(hub)
+    assert not unreadable and "status_with_measures" in rows[0]
+    assert not [
+        k
+        for k in rows[0]
+        if k.endswith("_with_measures") and k != "status_with_measures"
+    ]
+    (run / ce.SSTI_SCREENS_META).write_text(json.dumps({"bands": []}))
+    assert read_bands(run.parent.parent) == (None, CLOSED)
+    for listed in (ce.powerfactory_bundles(hub), ce.psse_bundles(hub)):
+        assert not listed["bundles"] and listed["error"] == NOT_CALCULATED
     assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
     assert (
@@ -129,6 +153,42 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     ce.save_campus(hub, plain)
     again = ce.run(hub, {"k": 1})["results"]
     assert again["not_calculated"] is None and again["investment"] is not None
+
+
+def test_the_frequency_cuts_of_the_run_before_the_switches_are_not_applied(hub):
+    """A rerun with switches makes no island check, which the loop read as "all pass"."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    cut = {
+        "period": 2030,
+        "hour": 0,
+        "scenario": "seamless",
+        "event": "E1",
+        "kind": "inertia",
+        "required": 25.0,
+        "current": 12.5,
+        "delta": 12.5,
+        "unit": "MW·s",
+        "binding": "",
+        "derivation": "",
+        "heuristic": True,
+        "feasible": True,
+        "note": "",
+    }
+    path = ce.campus_dir(hub) / "run" / cuts.FREQ_CUTS_CSV
+    pd.DataFrame([cut], columns=list(cuts.CUT_COLUMNS)).to_csv(path, index=False)
+    assert cuts._proposed_rows(hub)[0]["applicable"] and cuts._closed(hub) is None
+    ce.save_campus(hub, with_a_coupler(hub))
+    got = cuts.get_cuts(hub)
+    assert got["proposed"] == [] and got["not_calculated"] == NOT_CALCULATED
+    never = lambda *_: pytest.fail("the hub was solved")  # noqa: E731
+    for start in (
+        lambda: cuts.apply_loop(hub, solve=never, rerun=never, stop_event=None),
+        lambda: cuts.start_apply_job(hub, "user"),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            start()
+        assert exc.value.status_code == 422 and exc.value.detail == NOT_CALCULATED
 
 
 def test_an_earlier_optimisation_is_not_shown_beside_switches(hub, monkeypatch):

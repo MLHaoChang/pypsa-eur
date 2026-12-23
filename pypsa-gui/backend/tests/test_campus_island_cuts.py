@@ -114,6 +114,17 @@ def test_a_cuts_file_off_the_contract_is_refused_by_name(saved):
 # ── the loop (owner QA) ─────────────────────────────────────────────────────
 
 
+def test_a_rerun_without_a_frequency_check_is_no_pass(saved):
+    """The campus file lost its island data since: the rerun removes the file of cuts and writes none."""
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[])
+    script.objectives = [2000.0]
+    script.rerun = lambda project: (ce.campus_dir(project) / "run" / cic.FREQ_CUTS_CSV).unlink()
+    out = _loop(saved, script)
+    assert out["trials"][0]["verdict"] == "not judged"
+    assert out["stopped"] == "the campus study made no frequency check, so the cuts are not confirmed"
+
+
 def test_a_case_that_fails_once_passes_after_one_cut(saved):
     _propose(saved, [_row()])
     script = Script(saved, proposals=[[]], objectives=[2000.0])

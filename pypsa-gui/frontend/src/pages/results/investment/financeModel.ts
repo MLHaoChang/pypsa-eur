@@ -1126,7 +1126,8 @@ export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
   },
   // A flag too: the purchases of a campus with switches are not calculated yet.
   campus_study_purchases_not_calculated: {
-    text: 'The purchases are not calculated, so the case does not include their cost.',
+    text: 'The grid study does not calculate purchases for a campus with switches yet, so the case does not '
+      + 'include their cost.',
     links: [],
   },
   campus_assets_money_year_mismatch: {

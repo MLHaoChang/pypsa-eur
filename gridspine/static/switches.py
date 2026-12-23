@@ -83,16 +83,16 @@ def short_reason(why) -> str:
     return why.split(" First one: ")[0]
 
 
-def no_supply(net, tol_mw) -> str:
+def no_supply(net, tol_mw) -> tuple[str, tuple]:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
     ``tol_mw``) stand on buses without supply. Names the buses, the units and
-    the open switches beside them. A load that draws nothing in this hour has
-    no power in this hour only.
+    the open switches beside them; the buses again on their own. A load that
+    draws nothing in this hour has no power in this hour only.
     """
     dead = dead_buses(net)
     if not dead:
-        return ""
+        return "", ()
     units = [
         (int(row["bus"]), str(row["name"]))
         for table in ("load", "sgen")
@@ -102,7 +102,7 @@ def no_supply(net, tol_mw) -> str:
         and not abs(row["p_mw"]) <= tol_mw
     ]
     if not units:
-        return ""
+        return "", ()
     sw = net.switch[(net.switch["et"] == "b") & ~net.switch["closed"].astype(bool)]
     beside = sw["bus"].isin(dead) | sw["element"].isin(dead)
     opened = sorted({str(n).split("~")[0] for n in sw.loc[beside, "name"]})
@@ -113,7 +113,7 @@ def no_supply(net, tol_mw) -> str:
         f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
         "through closed switches."
     )
-    return f"{text} Open: {named(opened)}." if opened else text
+    return (f"{text} Open: {named(opened)}." if opened else text), tuple(buses)
 
 
 #: Every pandapower table whose power a bus of a campus net can carry:

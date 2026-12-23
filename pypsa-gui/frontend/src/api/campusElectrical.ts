@@ -1160,6 +1160,8 @@ export interface IslandCuts {
   proposed: ProposedCut[]
   applied: AppliedCut[]
   trials: CutTrial[]
+  /** Why a campus with switches gets no proposed cuts. */
+  not_calculated?: string | null
 }
 
 export type CutJobState = 'running' | 'done' | 'cancelled' | 'failed'

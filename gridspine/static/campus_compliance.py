@@ -338,10 +338,13 @@ def _not_supplied(rows, supply, trafo):
 
     A case with units without supply has no voltage, no loading and no
     exchange: the campus voltage fails, whatever is built, and no other row
-    passes. A bus or transformer without supply in every hour was never
+    that reads the load flow passes. The fault levels do not (``READS``): they
+    are calculated per switch position, whatever the hours are. A bus or transformer without supply in every hour was never
     tested, so its row does not pass either. The reason stands first.
     """
-    buses = supply.never({b for *_, f in supply.cases for b in f.not_supplied}, lambda f: f.not_supplied)
+    cut = supply.cut()
+    dead = {b for *_, f in cut for b in f.cut_buses}                 # said below: they are why the row fails
+    buses = supply.never({b for *_, f in supply.cases for b in f.not_supplied} - dead, lambda f: f.not_supplied)
     if buses:
         for r in rows:
             if r["check"] == "campus_voltage":
@@ -353,25 +356,35 @@ def _not_supplied(rows, supply, trafo):
             for r in rows:
                 if r["check"] == "transformer_loading":
                     _hold_back(r, never_supplied("transformer", idle))
-    cut = supply.cut()
     if cut:
         period, hour, case, flow = cut[0]
-        why = hours_without_result(len({c[:2] for c in cut}), len({c[:2] for c in supply.cases}),
-                                   (period, hour, case), flow.no_supply)
+        some, total = len({c[:2] for c in cut}), len({c[:2] for c in supply.cases})
+        why = hours_without_result(some, total, (period, hour, case), flow.no_supply)
         for r in rows:
+            if READS[r["check"]] is None:
+                continue
             if r["check"] == "campus_voltage":
                 r.update(status_as_is="fail", status_with_measures="fail", value=math.nan, limit=math.nan,
                          limit_min=None, limit_max=None, worst_period=period, worst_hour=hour, worst_case=case)
             _hold_back(r, why)
+            if r["check"] == "campus_voltage":
+                one = len(dead) == 1
+                _hold_back(r, f"Fails: {named(sorted(dead))} {'has' if one else 'have'} units in operation but no supply "
+                              f"in {some} of the {total} studied hours, so {'its' if one else 'their'} voltage is "
+                              "outside the limits.")
             r["no_result"] = why   # the same in every row, so a page can say it once
 
 
 def _hold_back(row, why):
-    """``row`` no longer passes, and says ``why`` first."""
+    """``row`` no longer passes, and says ``why`` first: what followed starts a sentence now (a name, before a
+    colon, stays as the user wrote it)."""
     for status in ("status_as_is", "status_with_measures"):
         if row[status] == "pass":
             row[status] = "unknown"
-    row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
+    detail = row["detail"]
+    if detail and not detail.split()[0].endswith(":"):
+        detail = detail[0].upper() + detail[1:]
+    row["detail"] = f"{why} {detail}" if detail else why
 
 
 def _switch_row(supply, measures):

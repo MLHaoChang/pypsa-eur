@@ -465,9 +465,15 @@ def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes(
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
     assert rows.at["campus_voltage", "status_with_measures"] == "fail"
     assert rows.at["campus_voltage", "worst_hour"] == 1
-    assert set(rows["status_as_is"].drop("campus_voltage")) == {"unknown"}
-    assert "pass" not in set(rows["status_with_measures"])
-    for detail in rows["detail"]:
+    # the fault levels do not read the hours
+    assert set(rows["status_as_is"].drop(["campus_voltage", "switchgear"])) == {
+        "unknown"
+    }
+    assert "pass" not in set(rows["status_with_measures"].drop("switchgear"))
+    assert rows.at["campus_voltage", "detail"].startswith(
+        "Fails: “PUMP_BOARD” has units in operation"
+    )
+    for detail in rows["detail"].drop(["campus_voltage", "switchgear"]):
         assert detail.startswith(
             "No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. "
             "No supply: “PUMPS” at bus “PUMP_BOARD” has"
@@ -498,7 +504,9 @@ def test_a_study_whose_every_hour_is_cut_says_so_in_every_row():
     campus = _campus(mill("open"))
     _, _, _, rows = report(campus, hour(campus), hour(campus))
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
-    assert set(rows["status_as_is"].drop("campus_voltage")) == {"unknown"}
+    assert set(rows["status_as_is"].drop(["campus_voltage", "switchgear"])) == {
+        "unknown"
+    }
     assert "transformer_loading" in rows.index
     assert rows.at["switch_loading", "detail"].endswith(
         "Not judged: no studied hour has a load flow result."

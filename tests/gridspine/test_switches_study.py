@@ -23,7 +23,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import SWITCH_READERS
 from gridspine.static import campus_flow as F
 from gridspine.static import campus_sc
-from gridspine.static.campus_compliance import _switch_fault_row
+from gridspine.static.campus_compliance import _hold_back, _switch_fault_row
 from gridspine.static.switches import switched_over
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_switches_campus import (
@@ -192,13 +192,77 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert at[2] == ["max_no_supply_mw"] and 3 not in at
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
     assert rows.at["campus_voltage", "worst_hour"] == 2
-    assert "pass" not in set(rows["status_as_is"]) | set(rows["status_with_measures"])
+    # the fault levels are calculated per switch position: an hour without supply does not hold them back
+    faults = ["switchgear", "switch_fault_level"]
+    assert (
+        set(rows.loc[faults, "status_as_is"]) == {"pass"}
+        and rows.loc[faults, "no_result"].isna().all()
+    )
+    held = rows.drop([*faults, "switch_over"], errors="ignore")
+    assert "pass" not in set(held["status_as_is"]) | set(held["status_with_measures"])
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
-    (whole,) = set(rows["no_result"])  # the same in each row
-    assert rows["detail"].str.startswith(whole).all()
+    (whole,) = set(held["no_result"])  # the same in each row
+    assert rows.at["campus_voltage", "detail"].startswith(
+        "Fails: “PUMP_BOARD” has units in operation but no supply in 1 of the 2 studied hours, "
+        f"so its voltage is outside the limits. {whole}"
+    )
+    rest = held.drop("campus_voltage")["detail"]
+    assert rest.str.startswith(whole).all()
+    after = [d.removeprefix(whole).strip() for d in rest]
+    assert all(d[:1] == d[:1].upper() for d in after) and any(
+        d.startswith("Inverters supply") for d in after
+    )
+    # said once: the board is the reason already, not also "no supply in any hour"
+    assert "in any hour" not in rows.at["campus_voltage", "detail"]
     pcc = pd.read_csv(run / cs.LF_PCC_CSV)
     cut = pcc[pcc["no_supply"].notna()]
     assert set(cut["hour"]) == {2} and not cut["converged"].any()
+
+
+def test_a_reason_in_front_leaves_a_name_as_it_is_written():
+    for detail, said in (
+        ("worst at A", "Worst at A"),
+        ("ta+tb: 1 x 10 MVA", "ta+tb: 1 x 10 MVA"),
+        ("", ""),
+    ):
+        row = {"status_as_is": "pass", "status_with_measures": "fail", "detail": detail}
+        _hold_back(row, "Why.")
+        assert row["detail"] == f"Why. {said}".strip()
+        assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "fail")
+
+
+@pytest.mark.parametrize(
+    "why, held",
+    [
+        ("no_rating", {"switchgear": "not_rated", "switch_fault_level": "unknown"}),
+        ("some_positions", {"switchgear": "unknown", "switch_fault_level": "unknown"}),
+        ("never_supplied", {"switchgear": "unknown", "switch_fault_level": "pass"}),
+    ],
+)
+def test_fault_levels_beside_an_hour_without_supply_pass_only_when_they_are_judged(
+    tmp_path, monkeypatch, why, held
+):
+    spec = rated(mill("open"))
+    c = spec["campus"]
+    if why == "no_rating":
+        del c["buses"]["PUMP_BOARD"]["ik_rated_ka"], c["switches"]["BC"]["ik_rated_ka"]
+    elif why == "some_positions":
+        monkeypatch.setattr(campus_sc, "MAX_FAULT_POSITIONS", 1)
+    else:
+        # the campus file refuses such a board, so its fault levels are taken away here
+        real = cs.position_fault_levels
+
+        def without(*args):
+            found = real(*args)
+            board = found.buses["bus"] == "PUMP_BOARD"
+            found.buses.loc[board, ["ikss_max_ka", "ip_max_ka"]] = math.nan
+            found.buses["adequate"] = found.buses["adequate"].astype(object).mask(board)
+            return found
+
+        monkeypatch.setattr(cs, "position_fault_levels", without)
+    _, _, rows = study(tmp_path, spec, {0: {}})
+    assert rows.at["campus_voltage", "status_as_is"] == "fail"
+    assert rows.loc[list(held), "status_as_is"].to_dict() == held
 
 
 def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
@@ -511,4 +575,5 @@ def test_a_study_whose_every_hour_cuts_a_load_off_finishes_and_says_which(tmp_pa
     assert not pd.read_csv(run / cs.LF_PCC_CSV)["converged"].any()
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
-    assert "pass" not in set(rows["status_as_is"])
+    faults = ["switchgear", "switch_fault_level"]
+    assert "pass" not in set(rows.drop(faults)["status_as_is"])

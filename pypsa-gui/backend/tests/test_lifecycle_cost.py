@@ -857,6 +857,19 @@ def test_campus_extra_assets_are_refused_by_name():
         lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
 
 
+def test_a_campus_with_switches_is_refused_because_its_purchases_are_missing():
+    import dataclasses
+    from types import SimpleNamespace
+
+    res = _finance_result()
+    lc.from_finance_result(res)
+    case = dataclasses.replace(
+        res.case, flags=(*res.case.flags, "campus_study_purchases_not_calculated")
+    )
+    with pytest.raises(lc.LifecycleCostRefused, match="campus_assets_not_calculated"):
+        lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
+
+
 def test_the_fold_is_per_cell_not_per_part():
     """M3: cells [1e16, 1] then [1, 1]: master folds each cell (1e16 + 1 is
     1e16; 1 + 1 is 2) and adds: 1e16 + 2."""

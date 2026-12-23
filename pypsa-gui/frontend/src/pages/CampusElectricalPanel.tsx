@@ -1118,7 +1118,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           </table>
         </TableScroll>
         {r.not_calculated ? (
-          <p data-testid="switchgear-closed" className="text-[12px] text-muted mt-3">Switchgear rating chosen. {NOT_CALCULATED}</p>
+          <p data-testid="switchgear-closed" className="text-[12px] text-muted mt-3">Switchgear rating to buy. {NOT_CALCULATED}</p>
         ) : <SwitchgearRatingTable />}
       </PageSection>
 
