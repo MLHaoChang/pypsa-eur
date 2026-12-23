@@ -51,8 +51,7 @@ OWN_FILES = ("smoke/template_numbers.py", COLLECT_TEST)
 _CLOCK = "the time of day it ran"
 #: Keys that differ between two runs of ONE commit, each with the reason. A key joins this list only when that
 #: was seen and explained; a value that carries a result never does. "duration_s", for one, is the length of a
-#: voltage dip, so it is compared. ``compare`` prints how many values
-#: it left out.
+#: voltage dip, so it is compared. ``compare`` prints how many values it left out.
 VOLATILE_KEYS = {
     **dict.fromkeys(("started_at", "finished_at", "run_at", "solved_at"), _CLOCK),
     "wall_time_s": "how long it took",
