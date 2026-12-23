@@ -134,4 +134,21 @@ Callers of `run_simulation`: `routers/simulation.py`, `services/solve_queue.py`,
    - IRR: not withheld for being high. If the first payment is below 10 % of all investment, a note stands beside it: "The first payment is only 3 % of the investment; savings pay for much of the rest. The IRR says little here; use the NPV." Finance asks the owner whether to hide the number instead.
    - The case is withheld when only the comparison site has no real plan.
 3. **Prices without the cost of starting** are acceptable, if said. No cash line of the case is priced at them without saying so on the line. The cost of ammonia and of hydrogen holds the plant's own starting and stand-by cost as a cost line.
+   - Later the same day: 50 t confirmed. The IRR note needs both: the first payment is below 10 % of all investment, and the IRR falls by more than a quarter of itself without the net cash of the first operating year (or can't be worked out without it). Tests: 24.9 % to 23.0 % no note; 316 % to 34 % a note; a single payment never.
 4. **In the PR:** NPV, IRR and both solver costs of all nine examples before and after; the yearly cash of the ammonia case before and after, with the reason for each year that moves; seven examples unchanged to the cent.
+
+## The ammonia example's existing tank
+
+The comparison site, real starts at 0.01 %, corrected ramp rows (`tank_size.py`, today's sizes of what exists):
+
+| Tank already there | Cost, m EUR | 2027: plant on, h of 168 | Made, t a week | Bought, t a week | Solve |
+| --- | --- | --- | --- | --- | --- |
+| none | 236.31 | 0 | 0 | 350 | 8 s |
+| 14 t | no plan proven in 135 s | | | | |
+| 17 t | 205.52 | 125 | 344 | 6 | 40 s |
+| 25 t | 204.27 | 128 | 350 | 0 | 12 s |
+| 50 t | 201.94 | 115 | 340 | 10 | 19 s |
+
+By hand: the plant stays off for at least 8 h and delivery takes 2.08 t/h, so about 17 t is the least. 2030 and 2035 are the same in every row. Today's method with no tank runs the plant below its minimum in all 168 hours of 2027.
+
+With the 50 t tank, measured by GK A on the whole case: NPV before tax 55.5 m EUR with today's method and 56.2 with real starts (without the tank 61 and 87); IRR 20.7 and 19.9 %; ammonia 400 and 410 EUR/t. The PR shows the tank's effect and that of real starts separately.
