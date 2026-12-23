@@ -664,6 +664,10 @@ def test_generation_named_either_way_holds_the_strictest_row(monkeypatch):
         ({"thd_pct": 2.0}, {5: 0.5}, {7: 3.0}, None, [], ["THD"]),  # not the plant
         ({"thd_pct": 2.0}, {5: 3.0}, {7: 3.0}, None, [5], ["THD"]),  # each by itself
         ({"thd_pct": 2.0}, {}, {3: 0.5}, 55.0, [], []),  # no plant to filter
+        ({"thd_pct": 1.0}, {5: 1.5, 7: 0.2}, {}, None, [5], []),  # the larger voltage
+        # the background is over by itself: only a plant that is too asks for a filter
+        ({"orders_pct": {5: 2.0}}, {5: 0.5}, {5: 3.0}, None, [], ["order 5"]),
+        ({"orders_pct": {5: 2.0}}, {5: 2.5}, {5: 3.0}, None, [5], ["order 5"]),
         # an order the site's own bank lifts is no reason to filter the plant's
         ({"orders_pct": {3: 2.0, 7: 5.0}}, {7: 0.01}, {3: 0.5}, 55.0, [], []),
         # the order over its limit, not the one with the largest voltage
@@ -685,6 +689,8 @@ def test_which_orders_ask_for_a_filter(limits, i_h, background, bank, orders, al
     )
     assert before["verdict"] == "fail"
     assert (before["orders"], before["background"]) == (orders, alone)
+    own_bank = bank is not None and "orders_pct" in limits
+    assert before["amplified"] == (["order 3"] if own_bank else [])
 
 
 def test_an_order_counts_as_over_against_its_own_limit():
@@ -746,6 +752,21 @@ def test_each_step_between_the_fault_levels_scans_its_own_grid(monkeypatch):
             assert peak == pytest.approx(h, abs=0.03)
 
 
+def test_each_step_between_the_fault_levels_has_its_own_resistance(monkeypatch):
+    site = _site(400, 720, 47, 20, {5: 0.1})
+    site.cases = {"max": (720, 0.1), "min": (400, 0.5)}
+    real, grids = hs.impedance_scan, []
+
+    def scan(net, bus, cases, **k):
+        grids.append(cases["max"])
+        return real(net, bus, cases, **k)
+
+    monkeypatch.setattr(hs, "impedance_scan", scan)
+    monkeypatch.setattr(rg, "swept_resonances", lambda at, *a: [at(0.25), at(0.75)])
+    hf._sweep(site, [5], 0.5, 1.0)
+    assert [rx for _, rx in grids] == pytest.approx([0.4, 0.2])
+
+
 def test_the_set_behind_a_transformer_is_judged_through_it(monkeypatch):
     site, r, x = _mv_site()
     seen = _spy(monkeypatch, "current")
@@ -763,7 +784,17 @@ def test_the_voltage_shown_is_the_nominal_sets(monkeypatch):
     # two calls before any set; then each set's corners, the nominal one first
     corners = len(hf.branch_corners(int(rows.iloc[0]["branches"])))
     shown = [found.value for _, (found, _) in seen[2 : 2 + corners]]
-    assert rows.iloc[0]["u_h_pct"] == shown[0] != shown[-1]
+    row = rows.iloc[0]
+    assert row["u_h_pct"] == shown[0] != shown[-1]
+    assert (row["u_order"], row["u_limit_pct"]) == ("THD", 90.0)
+    # each corner's frequency moves the orders the impedances see
+    seen_at = [args[0][0][1].hs[0] for args, _ in seen[2 : 2 + corners]]
+    factors = [f for _, f, _ in hf.branch_corners(int(row["branches"]))]
+    assert seen_at == pytest.approx([5 * f for f in factors])
+    assert len(set(factors)) > 1
+    limits = hm.Limits(orders_pct={5: 6.0, 7: 5.0, 11: 3.5, 13: 3.0})
+    named = hf.design(_site(500, 700, 47, 20, limits=limits)).rows.iloc[0]
+    assert limits.orders_pct[named["u_order"]] == named["u_limit_pct"]
 
 
 def test_a_voltage_too_close_to_its_limit_is_no_all_clear(monkeypatch):
@@ -778,6 +809,56 @@ def test_a_voltage_too_close_to_its_limit_is_no_all_clear(monkeypatch):
     row = note(text="harmonic voltage close to it")
     assert row["verdict"] == hf.NOT_EVALUATED and close in str(row["note"])
     assert close not in str(note()["note"])
+
+
+@pytest.mark.parametrize("said", ["lost", ""])
+def test_a_resonance_that_cannot_be_followed_is_no_all_clear(monkeypatch, said):
+    monkeypatch.setattr(hf, "_sweep", lambda *a, **k: ("unknown", said, None))
+    row = hf.design(_site(5000, 9000, 40, 1, {5: 0.5}, limits=EU)).rows.iloc[0]
+    close = hf.TOO_CLOSE.format(limit="resonance clearance")
+    # without a reason there was nothing to follow: no maximum is stated, which has its own words
+    assert (close in str(row["note"])) == bool(said)
+
+
+def test_the_duty_over_the_range_is_asked_only_where_it_can_matter(monkeypatch):
+    calls = []
+
+    def undecided(b, parts, hs_f, f, nominal, c2_rating, lo, hi, bound):
+        calls.append((bound["over"], lo, hi))
+        return {**bound, "over": []}, False
+
+    monkeypatch.setattr(hf, "_duty_over_range", undecided)
+    rows = hf.design(_site(400, 900, 47, 40)).rows
+    assert calls and all(over and lo < hi for over, lo, hi in calls)
+    close = hf.TOO_CLOSE.format(limit="capacitor duty limit")
+    open_ = rows["not_judged"].str.contains(close, regex=False)
+    assert open_.any() and set(rows.loc[open_, "duty_verdict"]) == {"unknown"}
+    calls.clear()
+    hf.design(_site(500, 500, 47, 40))
+    assert not calls  # one level has nothing to search
+
+
+def test_the_duty_at_one_level_takes_both_capacitors_and_the_scaled_currents(
+    monkeypatch,
+):
+    at, asked = [], []
+
+    def duty(b, currents, *a, **k):
+        at.append(currents)
+        return {"over": [], "c2_v_rms_ratio": 3 * hf.DUTY_LIMITS["v_rms_ratio"]}
+
+    def duty_use(ratios_of, parts, lo, hi):
+        asked.append(ratios_of([1.0]))
+        return rg.fr.Worst(0.5, 500.0, 0.5)
+
+    monkeypatch.setattr(hf, "duty", duty)
+    monkeypatch.setattr(rg, "duty_use", duty_use)
+    terms = rg.fr.Terms([2j], 0.0, [5], VN)
+    parts = [(terms, "admittance", [3.0]), (terms, "filter_share", [4.0])]
+    hf._duty_over_range(None, parts, [5], 1, 1, None, 400, 600, {})
+    assert asked == [pytest.approx(3.0)]  # the second capacitor's share of its limit
+    z_s = 5 * VN**2 / 500.0
+    assert at[-1][5] == pytest.approx((3.0 + 4.0 * z_s) / (2.0 + z_s))
 
 
 def test_a_resonance_the_scan_already_flags_is_named_once():
