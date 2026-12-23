@@ -896,7 +896,7 @@ export interface EhCriticalFeeder {
 }
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
-export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number }
+export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
 
 /** Why a pass was withheld by pockets the certification cannot simulate
  *  (GK A F6'); null when it was not. */

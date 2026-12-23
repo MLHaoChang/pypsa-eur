@@ -1561,3 +1561,71 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     assert body["error"] == (
         "reserve margin: cannot read which generators are active in period ALL: stub")
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The draws and the extra runs that `draw_plan` adds both get the flag, so
+    Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import margin_loop_runner as runner
+
+    given = []
+    real = runner.draw_plan
+    monkeypatch.setattr(
+        runner,
+        "draw_plan",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    _poll(client)
+    assert given and all(isinstance(x, threading.Event) for x in given)
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 5,000 h once in a very long time: 256,000 draws of a week hold no
+    such outage, so the simulation alone sees no shortfall, while the outage is worth 0.00002 h."""
+    n = _network()
+    n.remove("Generator", "firm")
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=1e-7,
+        outage_rate_basis="FOR",
+        mttr_hours=5000.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch
+):
+    """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
+    A merge that drops any of the three would say "met" again (second pass (18))."""
+    stubs = _Stubs(firm_base=130.0)
+    import services.adequacy.mc as mc
+
+    real = mc.mc_adequacy
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection(), reserve_margin=0.10)
+    goal = {"target_lole_h": 1e-5, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["nearest"], body
+    nearest = body["nearest"]["mc"]
+    assert nearest["lole_hours"] == 0.0  # no draw holds the outage
+    assert nearest["lole_ci"][1] > 1e-5
+    assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
+    assert nearest["goal"]["held_by"] == ["connection"]
+    assert body["status"] == "not_confident" and body["confident"] is False
+    assert "utages of “connection” are too rare to draw often enough" in body["verdict"]

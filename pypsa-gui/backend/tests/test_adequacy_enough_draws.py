@@ -205,6 +205,22 @@ def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
     assert got["goal"]["verdict"] == "pass"
 
 
+def test_a_stop_during_the_extra_runs_ends_the_plan():
+    """Its line stays; the plan is not judged, and no other extra run starts."""
+    inputs = _with_store()
+    crude, stop, extra = E.PlanDraws(inputs, 1.0).line_h, threading.Event(), []
+
+    def simulate(hub, _areas, **sampling):
+        if "until" not in sampling:
+            extra.append(sampling["stop_event"])
+            stop.set()
+        return mc.mc_adequacy(hub, **sampling)
+
+    with pytest.raises(mc.BatchStopped):
+        E.draw_plan(simulate, inputs, 0.9 * crude, stop_event=stop)
+    assert extra == [stop]
+
+
 def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
     rare = _plan(units=((10.0, 1e-4), (10.0, 0.0)), load=15.0, feeders=())
     monkeypatch.setattr(lv, "MIN_LOOK", 250)

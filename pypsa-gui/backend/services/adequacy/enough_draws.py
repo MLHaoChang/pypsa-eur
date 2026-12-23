@@ -70,12 +70,12 @@ class PlanDraws:
     simulates (``rare_outages.with_rare_outages``); ``progress(dict)`` hears of each batch."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS):  # fmt: skip
+                 limit=MAX_LOOP_DRAWS, stop_event=None):  # fmt: skip
         self.inputs, self.areas, self.target = inputs, areas, float(target_h)
         self.counts = lv.looks(first, limit)
         self.first, self.limit = self.counts[0], self.counts[-1]
         self.width = lv.look_width(len(self.counts))
-        self._run, self._progress = run, progress
+        self._run, self._progress, self._stop = run, progress, stop_event
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
@@ -142,7 +142,7 @@ class PlanDraws:
         }
         self.rare = ro.sharpened(
             stub, self.rare, self.inputs, self._run, areas=self.areas,
-            passes=passes, draws=RARE_RUN_DRAWS)  # fmt: skip
+            passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
 
     def needed(self) -> int | None:
         """Draws that would decide the plan if its mean and spread stay; None when no number would."""
@@ -220,19 +220,14 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     from services.adequacy.mc import BatchStopped
 
     def run(hub, sides, draws):
-        res = simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
-                       stop_event=stop_event)  # fmt: skip
-        _unless_stopped()
-        return res
+        return simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
+                        stop_event=stop_event)  # fmt: skip
 
-    def _unless_stopped():
-        if stop_event is not None and stop_event.is_set():
-            raise BatchStopped
-
-    plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress)  # fmt: skip
+    plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress,
+                     stop_event=stop_event)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=loop_seed(seed),
                    until=plan, stop_event=stop_event)  # fmt: skip
-    if plan.verdict is None:
-        _unless_stopped()
+    if plan.verdict is None and stop_event is not None and stop_event.is_set():
+        raise BatchStopped
     res = ro.raise_upper_end(res, plan.lines, inputs)
     return {**res, "goal": plan.goal(res)}
