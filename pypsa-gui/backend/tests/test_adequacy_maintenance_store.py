@@ -617,17 +617,15 @@ def _payload(n, windows=(), groups=()):
 
 def test_fmeca_without_windows_is_unchanged(dc_network):
     from services.adequacy import network_note
+    from tests import _fmeca_master_pin as pin
+    from tests._outage_data_before import with_former_outage_data
 
-    body = _payload(dc_network)
+    body = _payload(with_former_outage_data(dc_network))
     assert body.pop("network_note") == network_note.DIAGRAM
     assert body.pop("network_note_worksheet") == network_note.FMECA
     assert "maintenance" not in body
-    # The literal pin of test_adequacy_ram_inputs: no windows is master.
-    assert hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str).encode()
-    ).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
-    )
+    # The same recording as in test_adequacy_ram_inputs: no windows is master.
+    assert pin.digest(body) == pin.MASTER_SHA256
 
 
 def test_fmeca_adds_the_calendar_block_and_keeps_the_stationary_rows(

@@ -7,7 +7,7 @@ Link is out, whatever the hub's generation does (asset-investment walkthrough
 one copper plate and samples import Links only, so the outages of an internal
 feeder to an ``eh_critical`` bus were never drawn. On the Island Microgrid
 template the study certified 0.0 h/yr while its own FMEA ranked the
-hospital's only feeder first; the hand check is 0.01 × 8,760 h = 87.6 h/yr.
+hospital's only feeder first; the hand check was then 0.01 × 8,760 h = 87.6 h/yr.
 """
 
 from __future__ import annotations
@@ -582,6 +582,49 @@ def test_the_staged_data_centre_samples_its_site_transformer():
     assert pay["critical_pocket_bound_h_per_year"] is None
 
 
+def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
+    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer.
+    # With nothing behind it and a supply that never fails, the drawn hours
+    # are the closed form 8,760 × u = 18.09 h/yr. A repair (1178.5 h) outlasts
+    # a modelled week, so one draw resolves little: 40,000 draws hold about
+    # 280 outages, a standard error near 6 %.
+    import numpy as np
+    from project_templates.eh_templates import build_eh_datacenter_staged
+    from services.adequacy import mc
+
+    n = build_eh_datacenter_staged()
+    q, mttr = n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]]
+    hours = len(n.snapshots)
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    years = n.snapshots.get_level_values(0)
+    periods = tuple(
+        (y, int(np.argmax(years == y)), int(np.argmax(years == y) + (years == y).sum()))
+        for y in years.unique()
+    )
+    draws = 40_000
+    pocket = mc.PocketSpec(
+        name="it_bus",
+        feeders=(("site_transformer", float(q), float(mttr)),),
+        load=np.ones(hours),
+        units=(),
+        stores=(),
+    )
+    inputs = mc.MCInputs(
+        units=(),
+        residual=np.full(hours, -1.0),
+        weights=weights,
+        periods=periods,
+        nyears=weights.sum() / 8760.0,
+        pockets=(pocket,),
+    )
+    lole, _ = mc.simulate(inputs, draws=draws, seed=7)
+    per_year = lole / inputs.nyears
+    error = per_year.std(ddof=1) / draws**0.5
+    assert error < 0.08 * per_year.mean()  # else the next line resolves nothing
+    assert abs(per_year.mean() - 8760.0 * q) < 3.0 * error
+    assert 8760.0 * q == pytest.approx(18.09, abs=5e-3)
+
+
 def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed():
     # GK A F6': the pocket's must-take unit is not simulated, so its composed
     # figure (units ignored) is an upper bound: 87.6 h/yr > 3 h/yr, so the
@@ -688,11 +731,12 @@ def _dc(rate=None):
 
 @pytest.mark.live_solve
 def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
-    # DC COH 28: site_transformer q = 0.005 (0.005 × 8,760 = 43.8 h/yr of IT
-    # bus outage). Its UPS is sub-hourly, so the IT bus has nothing of its
-    # own an hour and keeps the exact closed form (GK A E3); with the hub's
-    # ≈ 15 h/yr the expected shortfall is over the 25 h/yr goal: a fail on
-    # one measure, not an inconclusive beside a bound.
+    # DC COH 28, OUTAGE-DATA-1: site_transformer λ = 1/65 a year, 1178.5 h,
+    # so 18.1308 / 8778.1308 × 8,760 = 18.09 h/yr of IT bus outage. Its UPS
+    # is sub-hourly, so the IT bus has nothing of its own an hour and keeps
+    # the exact closed form (GK A E3); with the hub's ≈ 15 h/yr the expected
+    # shortfall is over the 25 h/yr goal: a fail on one measure, not an
+    # inconclusive beside a bound.
     report = _run(_dc(), _dc_pack())
     sec = report.sections["certification"]
     [row] = sec.payload["critical_feeders"]
@@ -701,7 +745,8 @@ def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
         "composed",
         False,
     )
-    assert row["lole_h"] == pytest.approx(43.8, rel=1e-9)
+    # The template rounds the unavailability to 9 decimals (≈ 1e-5 h/yr).
+    assert row["lole_h"] == pytest.approx(18.130769 / 8778.130769 * 8760, abs=1e-5)
     assert sec.payload["verdict"] == "fail", sec.note
     assert sec.payload["feeder_bound"] is None
 
@@ -739,27 +784,44 @@ def test_data_centre_with_a_reliable_transformer_passes():
 
 
 @pytest.mark.live_solve
-def test_island_microgrid_certifies_the_hospital_feeder():
+@pytest.mark.parametrize(
+    "outage, hours, verdict",
+    [
+        # As shipped (OUTAGE-DATA-1). Hand check: 1 km of cable and two
+        # terminations, Σλr = 1.94835 h; 1.94835 / 8761.94835 × 8,760 = 1.948.
+        (None, 1.94835 / 8761.94835 * 8760, "pass"),
+        # The control: the feeder as it was, 0.01 × 8,760 h = 87.6 h/yr.
+        ((0.01, 8.0), 87.6, "fail"),
+    ],
+)
+def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The walkthrough's own case: Island Microgrid, its shipped 3 h/yr goal.
     from project_templates.eh_templates import build_eh_microgrid
 
-    report = _run(build_eh_microgrid(), _pack())
+    n = build_eh_microgrid()
+    if outage is not None:
+        n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
+    report = _run(n, _pack())
     sec = report.sections["certification"]
-    # Hand check: 0.01 × 8,760 h = 87.6 h/yr; the island fleet adds little.
-    assert report.mc_lole_h == pytest.approx(87.6, rel=0.05), sec.note
-    assert sec.payload["verdict"] == "fail"
+    # The island fleet adds little.
+    assert report.mc_lole_h == pytest.approx(hours, rel=0.05), sec.note
+    assert sec.payload["verdict"] == verdict, sec.note
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["buses"]) == (
         "hospital_feeder",
         "composed",
         ["hospital"],
     )
-    assert row["lole_h"] == pytest.approx(87.6, rel=0.01)
+    assert row["lole_h"] == pytest.approx(hours, rel=1e-4)
 
 
 @pytest.mark.live_solve
-def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
-    # The audit's own case: 1,576.8 h over the horizon, every stage at 0.0.
+@pytest.mark.parametrize("former, hours", [(True, 87.6), (False, 1.9479)])
+def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
+    former, hours
+):
+    # The audit's own case at the former 1 %: 1,576.8 h over the horizon, every stage at 0.0. And the published feeder
+    # data, as in the test above.
     import sys
     from pathlib import Path
 
@@ -767,11 +829,16 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
     import eh_staged_hubs
     import eh_templates
 
+    from tests._outage_data_before import with_former_outage_data
+
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
+    if former:
+        n = with_former_outage_data(n)
     pay = _run(n, _pack()).sections["certification"].payload
     stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
-    # 87.6 h/yr over the stages' 3, 5 and 10 years.
-    assert stages == pytest.approx({2027: 262.8, 2030: 438.0, 2035: 876.0}, rel=0.01)
+    # The hours a year over the stages' 3, 5 and 10 years.
+    years = {2027: 3, 2030: 5, 2035: 10}
+    assert stages == pytest.approx({y: hours * k for y, k in years.items()}, rel=0.01)
     assert pay["lole_h_per_horizon"] == pytest.approx(sum(stages.values()))
 
 
