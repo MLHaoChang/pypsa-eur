@@ -618,3 +618,11 @@ def test_fifty_two_weeks_and_a_leap_year_are_a_year(hours, fits):
 def test_a_year_that_is_not_made_of_whole_days_is_not_a_repeat():
     notes = read_system(_weights(8750, 1.0)).notes
     assert not any("modelled hours" in x for x in notes)
+
+
+def test_a_contract_can_pause():
+    n = _hub()
+    pause = np.where(np.arange(24) < 6, 0.0, CONTRACT)
+    n.loads_t.p_set = pd.DataFrame({"offtake": pause}, n.snapshots)
+    system = read_system(n)
+    np.testing.assert_array_equal(system.demand[system.products["h2"][0]], pause)
