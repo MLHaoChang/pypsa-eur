@@ -156,7 +156,9 @@ def _removes_by_the_hour(n) -> list[str]:
     table = n.generators_t.get(OVERRIDE_ATTR)
     if table is None or table.empty:
         return []
-    names = [g for g in n.generators.index if g in table.columns and (table[g] < 0).any()]
+    names = [
+        g for g in n.generators.index if g in table.columns and (table[g] < 0).any()
+    ]
     if "active" in n.generators.columns:
         names = [g for g in names if bool(n.generators.at[g, "active"])]
     return names
@@ -235,7 +237,9 @@ def co2_removal_items(n, cfg) -> list[tuple[str, object, float]]:
     return _co2_items(n, cfg)[1]
 
 
-def _co2_items(n, cfg) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
+def _co2_items(
+    n, cfg
+) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
     """(costs, removal credits). Each snapshot counts by its own sign, so a credit never nets a cost."""
     from services import fuel_curve
 
@@ -272,11 +276,19 @@ def _co2_items(n, cfg) -> tuple[list[tuple[str, object, float]], list[tuple[str,
         eur = tonnes * price * weight
         split = [(costs, eur)]
         if pays_removal(cfg):
-            split = [(costs, eur.where(tonnes > 0, 0.0)), (credits, eur.where(tonnes < 0, 0.0))]
+            split = [
+                (costs, eur.where(tonnes > 0, 0.0)),
+                (credits, eur.where(tonnes < 0, 0.0)),
+            ]
         for out, part in split:
-            sums = {None: part.sum()} if periods is None else part.groupby(periods).sum()
+            sums = (
+                {None: part.sum()} if periods is None else part.groupby(periods).sum()
+            )
             for period, v in sums.items():
                 if v:
                     key = (str(carrier), period if period is None else int(period))
                     out[key] = out.get(key, 0.0) + float(v)
-    return tuple([(carrier, period, v) for (carrier, period), v in out.items()] for out in (costs, credits))
+    return tuple(
+        [(carrier, period, v) for (carrier, period), v in out.items()]
+        for out in (costs, credits)
+    )

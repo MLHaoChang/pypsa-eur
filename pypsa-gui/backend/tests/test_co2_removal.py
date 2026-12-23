@@ -58,9 +58,7 @@ def _with_removal(periods=()):
 
 
 def _energy(n, name):
-    return float(
-        (n.generators_t.p[name] * n.snapshot_weightings.generators).sum()
-    )
+    return float((n.generators_t.p[name] * n.snapshot_weightings.generators).sum())
 
 
 def _codes(n, **cfg):
@@ -130,7 +128,9 @@ def test_only_a_plan_that_was_paid_by_the_hour_reads_out_of_date():
     n.generators.loc["r", "active"] = False
     assert not outdated(n, co2_price=100.0)
     n.generators.loc["r", "active"] = True
-    n.carriers["co2_emissions"] = 0.0  # nothing was priced then, an hourly figure included
+    n.carriers["co2_emissions"] = (
+        0.0  # nothing was priced then, an hourly figure included
+    )
     assert not outdated(n, co2_price=100.0)
 
 
@@ -319,8 +319,9 @@ def test_every_reader_has_the_credit_on_its_own_line():
     line = next(x for x in figures.lines if x.key == "co2_removal_credit")
     assert line.total * 1e6 == credit
     assert sum(line.by_period.values()) == pytest.approx(line.total)
-    assert _headline({"cost_breakdown": cb}, None)["cost_eur"][
-        "co2_removal_credit"
-    ] == credit
+    assert (
+        _headline({"cost_breakdown": cb}, None)["cost_eur"]["co2_removal_credit"]
+        == credit
+    )
     plain = _headline({"cost_breakdown": {**cb, "co2_removal_credit": 0.0}}, None)
     assert "co2_removal_credit" not in plain["cost_eur"]
