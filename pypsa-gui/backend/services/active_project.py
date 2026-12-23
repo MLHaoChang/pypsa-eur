@@ -92,6 +92,7 @@ def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectCont
       1. Pointer set and still accessible → the project's resident context,
          hydrated from its org-scoped storage if it is not resident yet.
       2. Otherwise → the session's own scratch context (created on demand).
+         Always an unsaved draft: a saved project is served through step 1.
 
     Never touches ``PyPSAService._active``: the process foreground belongs to
     the callers that have no session (the solve dispatcher, eviction) and must
@@ -150,6 +151,7 @@ def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectCont
     # The scratch branch races the same way: two requests for one session can
     # both miss and both `register`, and the loser's draft network is the one
     # the user was typing into.
+    PyPSAService.discard_bound_scratch(key)
     with PyPSAService.hydrate_or_adopt(key) as resident:
         if resident is not None:
             return resident, key
