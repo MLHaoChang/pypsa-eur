@@ -1441,7 +1441,7 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
             raw = record.get('status')
             if raw == 'unreachable':
                 message = (
-                    'The study finished and no plan meets the target (unreachable).'
+                    'The study finished, and none of the plans it tried meets the target.'
                 )
             elif raw == 'not_confident':
                 message = (

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): reliability loops: a search that misses the reliability goal no longer says that the goal could not be reached. It says that this search did not reach it, what it changed (only the limit on unserved energy), and what it did not try: spare units or a second transformer.

@@ -1098,6 +1098,20 @@ def test_the_unreachable_copy_does_NOT_point_at_the_margin_loop():
     assert MARGIN_LOOP_PANEL_LABEL.lower() not in UNREACHABLE_COPY_V1.lower()
 
 
+def test_no_ending_says_that_no_plan_can_reach_the_goal():
+    """A site that needs one more engine read "could not be reached" (E4-47): the search never tried one."""
+    from routers import results
+
+    for copy in (
+        results.NEVER_BOUND_COPY_V1,
+        results.NEVER_BOUND_WITH_MARGIN_COPY_V1,
+        results.UNREACHABLE_COPY_V1,
+    ):
+        assert copy.startswith("This search did not reach the goal; a larger plan may.")
+        assert "does not try spare units or a second transformer" in copy
+        assert "no cap can" not in copy
+
+
 # ── the real thing ────────────────────────────────────────────────────────
 
 

@@ -480,7 +480,7 @@ describe('MarginLoopPanel verdict', () => {
     expect(v).toMatch(/\(c\) energy-limited resources take a duration haircut/)
     const chip = await screen.findByTestId('margin-loop-status')
     // UX (20): plain words on the chip; the engine id stays a data attribute.
-    expect(chip.textContent).toBe('Could not be reached')
+    expect(chip.textContent).toBe('Not reached by this search')
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 

@@ -62,41 +62,35 @@ MULTI_PERIOD_WARNING_V1 = (
 # name is worse than no pointer at all.
 MARGIN_LOOP_PANEL_LABEL = "Reliability-targeted reserve margin loop"
 
+# No sentence may say that no plan can reach the goal: this search moves one lever.
+SEARCH_MISSED_COPY = (
+    "This search did not reach the goal; a larger plan may. It only tightened "
+    "the limit on unserved energy, and it does not try spare units or a second "
+    "transformer. "
+)
+_NEVER_BOUND = (
+    SEARCH_MISSED_COPY + "The limit never bound: as long as every machine "
+    "works, the plan already serves all demand, so a tighter limit changes "
+    "nothing. "
+)
+
 NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling, so tightening the cap could not change "
-    "the plan — and no cap can. What DID shape this plan is the firm-capacity "
-    "standard: a reserve margin is already in force, and the loop is reporting "
-    "the cap's failure, not the margin's. The loss of load the MC still sees "
-    "comes from outages beyond what that margin buys. Raise the margin (or "
-    "lower the target) rather than capping harder; the cap has no leverage "
-    'here either way. HOW MUCH to raise it by is what the "'
+    _NEVER_BOUND + "A reserve margin is already in force, and the missing "
+    "hours come from outages beyond what it covers. A higher margin may help: the \""
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab searches for: the same '
-    "target and the same sampler, on the lever that is actually shaping "
-    "this plan."
+    + '" on this tab searches for it, with the same target.'
 )
 
 NEVER_BOUND_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling (the binding column reads something "
-    "other than 'system_cap' throughout), so tightening the cap could not "
-    "change the plan — and no cap can. The loss of load the MC reports here "
-    "comes from OUTAGES the LP does not model at all, not from energy the LP "
-    "chose to shed: its deterministic view already covers demand, which is "
-    "exactly why the cap has no leverage. What would move this number is firm "
-    "capacity the LP sees no deterministic reason to build — a planning "
-    "reserve margin, or the candidate unit itself. Capping harder will not. "
-    'You do not have to size that margin by hand: the "'
+    _NEVER_BOUND + "The missing hours come from outages, which the sizing does "
+    "not see. More firm capacity would help: a planning reserve margin or a "
+    'spare unit. The "'
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab runs this same search on '
-    "that lever and certifies what it finds against this same MC-LOLE "
-    "target."
+    + '" on this tab searches for that margin, with the same target.'
 )
 
 UNREACHABLE_COPY_V1 = (
-    "No cap this search could reach produced a plan that met the target on "
-    "the MC's own LOLE. Three mechanisms produce this, and they call for "
+    SEARCH_MISSED_COPY + "Three mechanisms produce this, and they call for "
     "different responses: (a) the LP has perfect FORESIGHT over storage while "
     "the MC dispatches greedily, so a plan that leans on storage looks "
     "adequate to the solver and is not; (b) demand response serves the LP's "
