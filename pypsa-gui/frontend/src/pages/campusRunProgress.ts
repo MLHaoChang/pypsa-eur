@@ -9,11 +9,11 @@ import { isActiveRun, type CampusRunJob, type CampusRunStage } from '../api/camp
 export const STAGE_LABEL: Record<CampusRunStage, string> = {
   prepare: 'preparing the site from the saved network',
   rank: 'ranking the critical hours',
-  island_checks: 'island checks: the frequency check at every hour',
+  island_checks: 'island checks: load flow, fault levels and frequency at every hour',
   cuts: 'the frequency cuts: what the failing island events would need',
   size: 'sizing the transformers, the compensation and the short circuit',
   harmonic_scan: 'the harmonic impedance scan from the PCC',
-  voltage_stability: 'the P–V/Q–V voltage-stability margin at the PCC',
+  voltage_stability: 'the P–V/Q–V voltage-stability margin and the voltage droop at the PCC',
   dips_restart: 'the dips, trips and restarts of the process units',
   ssti_screens: 'the SSTI and sub-synchronous screens from the PCC and behind each series capacitor',
   planning: 'the planning criteria after each N-1 contingency on the campus',
@@ -26,7 +26,7 @@ export const STAGE_LABEL: Record<CampusRunStage, string> = {
 /** The stage as a noun, for a sentence that says where a run failed. */
 const STAGE_NAME: Record<CampusRunStage, string> = {
   prepare: 'preparing the site', rank: 'ranking the critical hours',
-  island_checks: 'the island checks (frequency)', cuts: 'the frequency cuts', size: 'sizing',
+  island_checks: 'the island checks', cuts: 'the frequency cuts', size: 'sizing',
   harmonic_scan: 'the harmonic scan',
   voltage_stability: 'the P–V/Q–V screen',
   dips_restart: 'the dip and restart screens',

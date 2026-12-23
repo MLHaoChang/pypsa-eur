@@ -880,7 +880,7 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
     queue.abort.mockResolvedValue({})
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
-    expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
+    expect(status.textContent).toMatch(/island checks: load flow, fault levels and frequency at every hour/)
     expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 hours judged \(equal hours count once\)/)
     expect(status.textContent).toMatch(/a few hours for a plan of a whole year/)
     expect(status.textContent).toMatch(/1:1[45]/)

@@ -1451,6 +1451,14 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _droop_judged_chosen_hours_only(run: Path) -> bool:
+    """The run's Q(V) droop has a verdict from before it was judged at every hour (E9-01, part 3)."""
+    for row in _read_csv(run / cs.VOLTAGE_CONTROL_CSV) or []:
+        if row.get("check") == "q_v_droop" and row.get("status_as_is") in ("pass", "fail"):
+            return row.get("hours_judged") is None
+    return False
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1462,7 +1470,7 @@ def _stale(project, d: Path) -> bool:
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())        # first: a damaged record is unreadable, not out of date
-    if _judged_chosen_hours_only(d):
+    if _judged_chosen_hours_only(d) or _droop_judged_chosen_hours_only(d / "run"):
         return True
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [

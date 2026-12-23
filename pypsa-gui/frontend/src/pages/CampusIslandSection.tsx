@@ -60,7 +60,7 @@ const GROUP_TITLES: Record<IslandGroup, string> = {
 const COLUMN_WORDS: Record<string, string> = {
   field: 'Setting', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
   'hours binding': 'Hours reached', 'sum of duals': 'Cost of the limit (per year)',
-  status: 'Status', objective: 'Objective (per year)', period: 'Period', hour: 'Hour', event: 'Event', case: 'Case',
+  status: 'Status', objective: 'Objective (per year)', period: 'Period', hour: 'Hour', hours: 'Hours', event: 'Event', case: 'Case',
   viable: 'Viable', reason: 'Reason', assumed: 'Assumed inputs', ok: 'Passes', verdict: 'Verdict', detail: 'Detail',
   df_hz: 'Frequency shift (Hz)', delta_p_ac_mw: 'Power step (MW)', sync_df_hz: 'Sync frequency gap (Hz)',
   sync_dv_pu: 'Sync voltage gap (pu)', gate_ok: 'Gate passes', gate_problems: 'Gate problems',
