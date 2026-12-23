@@ -289,7 +289,7 @@ def test_without_products_the_ic_digest_is_masters():
     )
     h, parts = _ic_digest(stored)
     assert parts["commercial"] == "11496092cfbcd746ded5a5b5355aa5fb"
-    assert parts.pop("case_rules") == {"lcoe": 3}
+    assert parts.pop("case_rules") == {"lcoe": 3, "fuel_growth": 1}
     assert json_digest(parts) == "a1ec2cfba17637325f25f239fb0dd178" != h
 
 
