@@ -13,7 +13,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import solve_cases
-from gridspine.static.campus_hours import DRAW, NO_SOLUTION, solve_hours
+from gridspine.static.campus_hours import DRAW, NO_SOLUTION, solve_hours, worst_hours
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
 from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import campus_spec
@@ -136,6 +136,28 @@ def test_a_unit_that_is_off_does_nothing_whatever_mw_its_row_still_has():
     want = solve_cases(camp, off)["intact"]
     assert got.p_mw[0] == pytest.approx(want.pcc_p_mw, abs=1e-6)
     assert got.q0_mvar[0] == pytest.approx(want.pcc_q_mvar, abs=1e-5)
+
+
+def test_a_site_with_every_unit_at_the_connection_point_has_its_hours_too():
+    spec = _spec()
+    c = spec["campus"]
+    c["buses"], c["cables"], c["transformers"] = {}, {}, {}
+    for u in c["units"].values():
+        u["bus"] = "PCC"
+    camp, hours = build_campus(spec), _hours(6)
+    req = ReactiveRequirement(3.0, "c", "code")
+    got = solve_hours(camp, pd.concat(hours, ignore_index=True), req)
+    want = [reactive_need(camp, h, req) for h in hours]
+    np.testing.assert_allclose(got.q0_mvar, [w.q0_mvar for w in want], atol=1e-6)
+    np.testing.assert_allclose(
+        got.q_comp_mvar, [w.q_comp_mvar for w in want], atol=0.02
+    )
+    flows = [solve_cases(camp, h)["intact"] for h in hours]
+    np.testing.assert_allclose(got.p_mw, [f.pcc_p_mw for f in flows], atol=1e-6)
+    assert got.unsolved["correction"].any() == any(not w.converged for w in want)
+    profile = load_grid_code(cs.DEFAULT_PROFILE)
+    worst = worst_hours(got, req, profile, 50.0, 1)
+    assert int(np.argmax(got.q0_mvar)) in set(worst["hour"])
 
 
 def test_an_hour_without_a_row_for_a_unit_is_refused():

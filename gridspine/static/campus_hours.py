@@ -26,6 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandapower as pp
 import pandas as pd
+from scipy.sparse import csr_array
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import PF_MIN_P_SHARE
@@ -71,6 +72,20 @@ class _Flow:
             net.trafo.at[out, "in_service"] = False
         pp.runpp(net)
         internal = net._ppc["internal"]
+        if "baseMVA" not in internal:
+            # Every unit is at the PCC: pandapower has nothing to solve and keeps no matrices.
+            bus = net._ppc["bus"]
+            none, no_row = csr_array((len(bus), len(bus))), csr_array((0, len(bus)))
+            internal = {
+                "baseMVA": net._ppc["baseMVA"],
+                "Ybus": none,
+                "Yf": no_row,
+                "Yt": no_row,
+                "branch": np.empty((0, 1)),
+                "branch_is": np.zeros(len(net._ppc["branch"]), dtype=bool),
+                "ref": np.arange(len(bus)),
+                "V": bus[:, 7].real.astype(complex),
+            }
         self.base = float(internal["baseMVA"])
         self.y = internal["Ybus"].toarray()
         self.yf, self.yt = internal["Yf"].toarray(), internal["Yt"].toarray()
