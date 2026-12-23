@@ -257,8 +257,12 @@ def test_synchronous_refusals():
 # ── digests and staleness ────────────────────────────────────────────────────
 
 
+#: Stated at 0 % capex growth, no cost changes its money: no rule of E5-24 in the key.
+_FINANCE = {"a": 1, "escalation": {"capex": 0.0}}
+
+
 def test_assumptions_digest_moves_with_each_part():
-    base = dict(finance={"a": 1}, commercial={"poc_link": "x", "value_flows": {"p": 1}},
+    base = dict(finance=_FINANCE, commercial={"poc_link": "x", "value_flows": {"p": 1}},
                 dispatch="d0", packs={"us_federal": "h1"})
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
@@ -306,7 +310,7 @@ def test_a_case_on_another_study_run_is_another_key():
 def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date(contract):
     """E5-01: the LCOE's rule changed for a losing PPA or CfD. A report stored before it reads out
     of date and names the rule; a project without such a contract keeps its key."""
-    base = dict(finance={"a": 1}, dispatch="d0", packs={})
+    base = dict(finance=_FINANCE, dispatch="d0", packs={})
     h, parts = assumptions_digest(**base, commercial={"contracts": [{"type": "lease"}, contract]})
     before = {k: v for k, v in parts.items() if k != "case_rules"}
     stored = refused_finance_report("x", assumptions_hash=json_digest(before)).model_dump(mode="json")
@@ -414,7 +418,7 @@ def test_b6_the_counterfactual_block_and_one_cfads_definition():
 
 
 def test_b1_the_solver_config_is_part_of_the_staleness_key():
-    base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={},
+    base = dict(finance=_FINANCE, commercial=None, dispatch="d0", packs={},
                 solver={"discount_rate": 0.07, "finance": {"a": 1}, "commercial": None})
     h0, parts = assumptions_digest(**base)
     # IC G3: the two new parts (R-4, F-2) are in every key.

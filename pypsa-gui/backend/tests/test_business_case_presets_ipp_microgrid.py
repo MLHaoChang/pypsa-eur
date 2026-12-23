@@ -374,7 +374,7 @@ def test_21_the_ipp_preset_runs_once_only_prices_are_typed():
     crf = rate / (1.0 - (1.0 + rate) ** -life)
     apf = (1.0 - (1.0 + rate) ** -left) / rate
     assert term.lifetime_years == 30.0 and 0.0 < left < life
-    assert term.value == pytest.approx(600000.0 * crf * apf)
+    assert term.value == pytest.approx(600000.0 / 1.02 * crf * apf)  # paid in 2029
 
 
 def test_21_a_stated_plant_capex_life_is_never_overwritten_by_the_default():

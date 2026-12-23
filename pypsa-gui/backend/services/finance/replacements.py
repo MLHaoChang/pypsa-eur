@@ -60,6 +60,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     AssetFinance, AssetPart, FinanceCase, FinanceRefused, cod_year_of, effective_parts,
 )
@@ -442,6 +443,12 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
                     reasons.append("escalation_missing:capex")
                     continue
                 base = bought[1] * (1.0 + r_capex) ** (bought[0] - tl.base_year)
+            else:
+                paid = first_investment_factor(fin, tl)     # the first purchase, as the cash pays it
+                if paid is None:
+                    reasons.append("escalation_missing:capex")
+                    continue
+                base *= paid
             remaining = start + life - horizon
             ann, pvf = annuity(r_a, life), annuity_pv_factor(r, remaining)
             terms.append(TerminalTerm(a.name, p.name, float(life), start, float(remaining),

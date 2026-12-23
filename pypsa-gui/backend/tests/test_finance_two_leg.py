@@ -34,7 +34,7 @@ def _case(lines, solve=None):
     fin = FinanceInputs(currency="EUR", financial_close=date(2030, 1, 1),
                         cod_by_asset={"pv": date(2031, 1, 1)}, capex_phasing=[1.0],
                         contingency_share=0.0, analysis_years=YEARS,
-                        escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "ppa": 0.0},
+                        escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "ppa": 0.0, "capex": 0.0},
                         degradation_by_asset={"pv": 0.0}, tax_losses="offset_other_income",
                         financing_fee_tax="not_deducted", wacc_nominal=0.07, cost_of_equity=0.09,
                         inflation=0.02, solve_ppa=solve)

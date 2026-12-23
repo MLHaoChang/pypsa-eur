@@ -281,12 +281,16 @@ def _ic_digest(stored):
 
 def test_without_products_the_ic_digest_is_masters():
     """Pinned on master 33028f86 with the same bound config (no products)."""
+    from services.finance.investment_case_runner import json_digest
+
     stored = _bind(
         _net(), M.CommercialConfig(poc_link="import", timezone="Europe/Amsterdam")
     )
     h, parts = _ic_digest(stored)
     assert parts["commercial"] == "11496092cfbcd746ded5a5b5355aa5fb"
-    assert h == "a1ec2cfba17637325f25f239fb0dd178"
+    # The one part added since: the first investment's rule (E5-24). The rest is still master's.
+    assert parts.pop("case_rules") is not None
+    assert h != json_digest(parts) == "a1ec2cfba17637325f25f239fb0dd178"
 
 
 def test_with_products_the_ic_digest_carries_the_price_series_hash():

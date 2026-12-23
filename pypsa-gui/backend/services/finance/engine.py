@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from services.finance.money_year import first_investment_factor
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
@@ -54,7 +55,7 @@ from services.finance.packs.base import JurisdictionPack
 from services.finance.replacements import on_axis, schedule
 from services.finance.tax import DepreciationClass, TaxLayer, TaxResult, compute_tax
 from services.finance.tax_layers import OwnerAsset, resolve_tax_layers
-from services.finance.timeline import Timeline, build_timeline
+from services.finance.timeline import Timeline, axis_notes, build_timeline
 
 GATE_TOL = 1e-6
 
@@ -165,7 +166,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     flags: list[str] = list(case.flags)
     op = build_operating(case, tl)
     flags += op.flags
-    flags += _basis_flags(case)
+    flags += _basis_flags(case) + axis_notes(case, tl)
     n = tl.n
     last = n - 1
 
@@ -222,6 +223,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             tax_reasons.append("tax_pack_missing")
         elif capex_total is not None:
             idc = debt.idc_total
+            paid = first_investment_factor(fin, tl)
             owner_assets = []
             for a in case.assets:
                 if a.overnight_cost is None:
@@ -229,7 +231,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 # A later stage is not in the stage-1 basis; its class still
                 # resolves, and its capex depreciates as a vintage (P5).
                 share = 0.0 if a.name in stages else \
-                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
+                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0)) * (paid or 0.0)
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
             res = resolve_tax_layers(pack, fin, owner_assets, case.cod)

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from models.finance import ESCALATION_CLASSES
+from services.finance.money_year import first_instalments
 from services.finance.case import (
     CONTRACT_CLASS, UPFRONT_FROM_CAPITAL_COST, FinanceCase, Template, TemplateLine, cod_year_of,
     staged_assets,
@@ -318,7 +319,8 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     if fin.contingency_share is None:
         reasons["capex"].append("contingency_share_missing")
     r_capex = fin.escalation.get("capex")
-    if stages and r_capex is None:
+    instalments = first_instalments(fin, tl)
+    if r_capex is None and (stages or total and any(v is None for _y, v in instalments)):
         reasons["capex"].append("escalation_missing:capex")
     stage_capex = np.zeros(tl.n)
     stage_items: list[tuple[str, int, int, float]] = []
@@ -326,9 +328,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         capex = None
     else:
         total *= 1.0 + fin.contingency_share
-        idx = tl.construction_years or [tl.y0]
-        for y, share in zip(idx, fin.capex_phasing):
-            capex[tl.index(y)] += total * share
+        if total:
+            for y, paid in instalments:
+                capex[tl.index(y)] += total * paid
         # Each later stage: its overnight cost with contingency, escalated by
         # `capex` from the base year to its capex year, `stage_capex_lead_years`
         # before its COD (the timeline refuses a year before financial close).

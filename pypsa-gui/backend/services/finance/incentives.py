@@ -40,6 +40,7 @@ from datetime import date
 import numpy as np
 
 from models.finance import Incentive
+from services.finance.money_year import first_investment_factor
 from services.finance.case import AssetFinance, FinanceCase
 from services.finance.cashflow import Operating
 from services.finance.packs.base import JurisdictionPack
@@ -93,10 +94,16 @@ def _share_by_date(schedule: list[tuple[date, float]], when: date) -> float:
     return share
 
 
-def _basis(assets: list[AssetFinance], contingency: float) -> float | None:
+def _basis(assets: list[AssetFinance], contingency: float, paid: float | None,
+           tag: str) -> tuple[float, str | None]:
+    """(the money paid for the assets: their cost × contingency × `first_investment_factor`, why it
+    is not known). Assets that cost nothing need no growth rate."""
     if any(a.overnight_cost is None for a in assets):
-        return None
-    return sum(a.overnight_cost for a in assets) * (1.0 + contingency)
+        return 0.0, f"overnight_cost_missing:{tag}"
+    cost = sum(a.overnight_cost for a in assets) * (1.0 + contingency)
+    if cost and paid is None:
+        return 0.0, "escalation_missing:capex"
+    return cost * (paid or 0.0), None
 
 
 def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
@@ -110,6 +117,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
     if not fin.incentives:
         return out
     reasons, flags = out.reasons, out.flags
+    paid = first_investment_factor(fin, tl)
     # Extra (campus) assets carry no carrier and are not incentive assets (IC G2
     # plan G-5, review B2): excluded before the carrier checks (they would read
     # `asset_carrier_missing`, or enter an ITC / grant basis with no
@@ -302,9 +310,9 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
             if fin.contingency_share is None:
                 reasons.append("contingency_share_missing")
                 continue
-            base = _basis(assets, fin.contingency_share)
-            if base is None:
-                reasons.append(f"overnight_cost_missing:{tag}")
+            base, why = _basis(assets, fin.contingency_share, paid, tag)
+            if why:
+                reasons.append(why)
                 continue
             # A basis-reducing grant on these assets reduces the ITC base (SAM
             # `ibi/cbi_*_deprbas_fed`, review B3).
@@ -400,9 +408,9 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 if fin.contingency_share is None:
                     reasons.append("contingency_share_missing")
                     continue
-                base = _basis(assets, fin.contingency_share)
-                if base is None:
-                    reasons.append(f"overnight_cost_missing:{tag}")
+                base, why = _basis(assets, fin.contingency_share, paid, tag)
+                if why:
+                    reasons.append(why)
                     continue
                 amount = inc.rate * base * share
             else:
@@ -410,12 +418,13 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 continue
             if inc.grant_tax_treatment != "taxable":
                 # Checks first, totals after (WP4.4 review r4 #1).
-                if any(a.overnight_cost is None for a in assets):
-                    reasons.append(f"overnight_cost_missing:{tag}")
+                _paid, why = _basis(assets, fin.contingency_share or 0.0, paid, tag)
+                if why:
+                    reasons.append(why)
                     continue
                 bases = {a.name: a.overnight_cost for a in assets}
                 tot = sum(bases.values())
-                cont = 1.0 + (fin.contingency_share or 0.0)
+                cont = (1.0 + (fin.contingency_share or 0.0)) * (paid or 0.0)
                 # The running total per asset never exceeds its cost (review r3-2).
                 new = {a: grant_on.get(a, 0.0) + (amount * b / tot if tot else amount)
                        for a, b in bases.items()}

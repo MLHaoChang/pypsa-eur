@@ -231,6 +231,9 @@ KNOCK_ROWS = {
 }
 
 
+_CAPEX_RATE = {"section": "capex", "code": "escalation_missing:capex"}
+
+
 @pytest.mark.parametrize("knock", sorted(KNOCK))
 def test_each_knockout_leaves_exactly_its_rows_each_naming_exactly_its_leaf(knock):
     p, got, want = _knock(knock)
@@ -243,6 +246,9 @@ def test_each_knockout_leaves_exactly_its_rows_each_naming_exactly_its_leaf(knoc
                 "code": "linked_output_not_evaluated:served_product.nh3:stale",
             }
         )
+    if knock == "capex":
+        # The first investment needs the rate too (E5-24): the input itself, then the line it leaves open.
+        exact.insert(0, _CAPEX_RATE)
     for row, items in got.items():
         assert items == exact, row
 
@@ -258,9 +264,9 @@ def test_two_knockouts_read_in_table_order_each_input_once():
     term = {"section": "terminal", "code": "terminal_value_missing"}
     capex = {"section": "capex", "code": "overnight_cost_missing:plant"}
     for row in ("ebit", "net_income", "project_pre_tax", "credits", "equity_post_tax"):
-        assert got[row] == [term, capex], row
+        assert got[row] == [term, _CAPEX_RATE, capex], row
     # The tax's own order: capex first, then the operating section's terminal.
-    assert got["tax"] == got["depreciation"] == [capex, term]
+    assert got["tax"] == got["depreciation"] == [_CAPEX_RATE, capex, term]
 
 
 def test_the_debt_rows_name_no_tax_input_they_do_not_read():

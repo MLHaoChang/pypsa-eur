@@ -612,7 +612,7 @@ def test_capex_not_established_in_the_cash_is_refused_by_name():
 
 def test_a_later_stage_is_annualised_at_its_escalated_capex():
     """F4: a stage's capex is escalated to the year it is paid, as the cash
-    books it (`Operating.stage_items`); stage 1 is not escalated."""
+    books it (`Operating.stage_items`); stage 1 to its own payment year (E5-24)."""
     from services.finance.engine import run_case
     from tests.test_finance_staged import LAYER, _case
 
@@ -636,7 +636,7 @@ def test_a_later_stage_is_annualised_at_its_escalated_capex():
     assert bess[0].year == cod
     assert bess[0].amount == pytest.approx(paid * crf(40.0), rel=1e-12)
     pv = [x for x in r.rows if x.technology == "pv" and x.term == lc.CAPEX]
-    assert pv[0].amount == pytest.approx(1000.0 * 1.1 * crf(40.0), rel=1e-12)
+    assert pv[0].amount == pytest.approx(1000.0 * 1.1 / 1.03 * crf(40.0), rel=1e-12)
 
 
 def test_a_part_shorter_than_the_horizon_is_annualised_once_then_rebought():
@@ -1501,7 +1501,11 @@ def test_eh_h2_hub_lifecycle_cost_is_pinned():
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
-    assert got.total == pytest.approx(68_799_859.43450959, rel=1e-9)
-    assert lines["capital"] == pytest.approx(57_083_216.96, abs=0.01)
+    # The first investment, 54_477_573.17 of the 57_083_216.96 before, is paid a year before the
+    # case's year: / 1.02 (E5-24).
+    assert got.total == pytest.approx(67_731_671.72524147, rel=1e-9)
+    assert lines["capital"] == pytest.approx(
+        57_083_216.96 - 54_477_573.17 * (1 - 1 / 1.02), abs=0.02
+    )
     assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0

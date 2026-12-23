@@ -145,5 +145,7 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     assert island_breakeven(r, case) is None
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation; 4,588,396 before it, measured 2026-10-19): re-derive it if
-    # the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(3_034_836.0, rel=0.01)
+    # the plan or the solver changes, never loosen the tolerance. 3,034,836 before E5-24,
+    # which pays the first investment in 2029 money: a 1.02nd less.
+    paid_less = sum(a.overnight_cost for a in case.assets) * (1 - 1 / 1.02)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(3_034_836.0 + paid_less, rel=0.001)

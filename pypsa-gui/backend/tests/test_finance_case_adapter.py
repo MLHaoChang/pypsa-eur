@@ -307,17 +307,19 @@ def test_f6_the_counterfactual_on_a_toy_site_by_hand(reset_backend):
     # cost of equity (10 %), all equity, offset losses:
     #   inc_k = 1.02^(k−1) · (557,700 − 503,700 · (1 − 0.995^(k−1))), k = 1…15
     #   tax_k = 0.25 · (inc_k − 2,000,000 · SL-10 half-year_k)
-    #   LCOE = (2,000,000 + Σ tax_k / 1.1^k) / Σ 2,190 · 0.995^(k−1) / 1.1^k
-    #        = 176.18 $/MWh (was 629.79 with the key mismatch).
+    #   LCOE = (paid + Σ tax_k / 1.1^k) / Σ 2,190 · 0.995^(k−1) / 1.1^k, with
+    #   paid = 2,000,000 / 1.02, a year before the case's year (E5-24; tax_k on it too)
+    #        = 174.12 $/MWh (176.18 before E5-24, 629.79 with the key mismatch).
     from services.finance.tax import sl_half_year as _sl
 
     dep = list(_sl(10)) + [0.0] * 5
-    num, den = 2_000_000.0, 0.0
+    paid = 2_000_000.0 / 1.02
+    num, den = paid, 0.0
     for k in range(1, 16):
         inc_k = 1.02 ** (k - 1) * (incremental - s_energy * (1.0 - 0.995 ** (k - 1)))
-        num += 0.25 * (inc_k - 2_000_000.0 * dep[k - 1]) / 1.1 ** k
+        num += 0.25 * (inc_k - paid * dep[k - 1]) / 1.1 ** k
         den += 2_190.0 * 0.995 ** (k - 1) / 1.1 ** k
-    assert num / den == pytest.approx(176.178, abs=1e-3)
+    assert num / den == pytest.approx(174.116, abs=1e-3)
     assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(num / den, rel=1e-9)
 
 
@@ -343,7 +345,7 @@ def _hourly_year(**vf_over):
 # every class escalating 2 %, PV degrading 0.5 %/yr. The LP's optimum is
 # degenerate in dispatch (money can move between lines that degrade
 # differently), hence 1e-5.
-EQUITY_IRR_POST_TAX = 0.36207517      # energy-item S (plan C5 review)
+EQUITY_IRR_POST_TAX = 0.36893450      # energy-item S (plan C5 review); 0.36207517 before E5-24
 
 
 @pytest.mark.live_solve
@@ -397,9 +399,9 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert irr is not None and np.isfinite(irr)
     assert irr == pytest.approx(EQUITY_IRR_POST_TAX, abs=1e-5)
     # LCOE (review B1): the PV + BESS's own costs are the BESS's vom only (the
-    # commodity and the C5 pair are no longer "asset costs"): 143.23 $/MWh,
+    # commodity and the C5 pair are no longer "asset costs"): 141.87 $/MWh (143.23 before E5-24),
     # was 609.46 with the key mismatch.
-    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(143.23, abs=0.01)
+    assert r.metrics["lcoe_nominal_per_mwh"] == pytest.approx(141.87, abs=0.01)
 
     # C6 / C10 inputs and the hash.
     assets = {a.name: a for a in case.assets}

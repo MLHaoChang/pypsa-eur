@@ -82,7 +82,7 @@ def test_s3f_the_gearing_with_fee_deviation_is_exactly_the_sam_one_step_term():
 def _case(debt, *, cod=date(2033, 1, 1), close=date(2031, 3, 1), phasing=(0.6, 0.4),
           years=20, revenue=200_000.0, capex=1_000_000.0, reserves_rate=0.02, lines=None):
     fin = FinanceInputs(financial_close=close, cod_by_asset={"pv": cod}, capex_phasing=list(phasing),
-                        contingency_share=0.0, analysis_years=years, escalation={"ppa": 0.0},
+                        contingency_share=0.0, analysis_years=years, escalation={"ppa": 0.0, "capex": 0.0},
                         degradation_by_asset={"pv": 0.0}, debt=debt, reserves_rate=reserves_rate)
     lines = lines or (TemplateLine("rev", "ppa_settlement", revenue, "ppa"),)
     return FinanceCase(inputs=fin, owner="o", base_year=cod.year, cod=cod,
@@ -188,7 +188,7 @@ def test_a_negative_cfads_year_pays_nothing_under_sculpting():
              TemplateLine("om", "fom", -50_000.0, "opex"))
     case = _case([_t(sculpting="dscr_target", dscr_target=1.3, tenor_years=6)], lines=lines)
     case = dataclasses.replace(case, inputs=case.inputs.model_copy(
-        update={"escalation": {"ppa": 0.0, "opex": 0.0}}))
+        update={"escalation": {"ppa": 0.0, "opex": 0.0, "capex": 0.0}}))
     d, tl = _run(case)
     assert d.established()
     assert d.tranches[0].service[5:8] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
@@ -196,12 +196,13 @@ def test_a_negative_cfads_year_pays_nothing_under_sculpting():
     assert not any(f.startswith("sculpted_interest_capitalised") for f in d.flags)
 
 
-def test_cod_in_the_close_year_draws_at_point_zero_without_idc():
+def test_cod_in_the_close_year_draws_a_year_before_the_first_service():
     d, tl = _run(_case([_t(amount=500_000.0, dsra_months=3)], cod=date(2031, 6, 1),
                        phasing=(1.0,)))
+    # The axis starts the year before (E5-12), as with one construction year.
     assert d.idc_total == 0.0 and d.draws[0] == pytest.approx(500_000.0)
-    assert d.interest[0] == pytest.approx(40_000.0)                        # year-1 service at point 0
-    assert "dsra_first_service_unreserved:0" in d.flags and "first_service_at_draw_point" in d.flags
+    assert d.interest[0] == 0.0 and d.interest[1] == pytest.approx(40_000.0)
+    assert "dsra_first_service_unreserved:0" not in d.flags
 
 
 @pytest.mark.parametrize("tranche,reason", [
