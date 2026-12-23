@@ -655,6 +655,18 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
   })
 
+  it('a need sized for a limit the site does not have is no miss of the grid code, unless a voltage is in it', async () => {
+    const sized = 'Sized for the limit of demand sites, which does not apply to this site.'
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: [{ need: 'reactive', reason: `no combination. ${sized}` }] } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(
+      /^The grid study found no equipment for 1 need:reactive: no combination\. Sized for the limit of demand sites/)
+    cleanup()
+    await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',
+                                                          unresolved: [{ need: 'reactive', reason: `campus_voltage: 0.88 pu at MV. ${sized}` }] } })
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toContain('does not meet the grid-code profile:')
+  })
+
   it('in Guided, unmet needs point to Grid study and Guided stays Guided', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',

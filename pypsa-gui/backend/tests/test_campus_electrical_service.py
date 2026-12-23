@@ -218,6 +218,32 @@ def test_a_run_from_before_the_q_curve_table_says_it_was_not_computed(hub):
     assert ce.get_state(hub)["results"]["ibr_q_curve_not_computed"] is False
 
 
+@pytest.mark.parametrize("plant, pf, stale", [(True, None, True), (False, None, False), (True, 0.95, False)])
+def test_a_run_from_before_the_site_class_is_out_of_date_only_for_a_generating_plant(hub, plant, pf, stale):
+    """Such a run judged every site by the limit for demand sites; a stated power factor holds for both classes."""
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    spec["campus"]["pcc"]["generating_plant"] = plant
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    ce.run(hub, {"k": 1, "n_minus_1": False, "pf": pf})
+    assert ce.get_state(hub)["stale"] is False
+    f = ce.campus_dir(hub) / "run" / "campus_requirement.json"
+    req = json.loads(f.read_text())
+    for key in ("generating_plant", "site_class", "site_class_stated"):
+        del req[key]
+    f.write_text(json.dumps(req))
+    assert ce.get_state(hub)["stale"] is stale
+
+
+@pytest.mark.parametrize("text", ["{", "[1]", "null", None])
+def test_a_run_whose_requirement_cannot_be_read_is_out_of_date(hub, text):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "n_minus_1": False})
+    assert ce.get_state(hub)["stale"] is False
+    f = ce.campus_dir(hub) / "run" / "campus_requirement.json"
+    f.unlink() if text is None else f.write_text(text)
+    assert ce._stale(hub, ce.campus_dir(hub)) is True
+
+
 def test_results_turn_stale_when_the_campus_changes(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     ce.run(hub, {"k": 1})
@@ -1373,6 +1399,27 @@ def test_the_pcc_switchgear_the_operator_owns_is_not_an_owner_asset(hub):
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
     assert not [a for a in ce.extra_owner_assets(hub) if a["meta"]["need"] == "switchgear GRID"]
     assert theirs["owner_assets_count"] == mine["owner_assets_count"] - 1
+
+
+def test_the_state_carries_the_site_class_the_saved_campus_file_gives(hub):
+    assert ce.get_state(hub)["site_class"] is None
+    spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
+    got = ce.get_state(hub)["site_class"]
+    assert got["generating_plant"] is False
+    assert got["reason"].startswith("electrical load in the campus file: ")
+    # the user's own answer does not change the calculated class shown beside it
+    spec["campus"]["pcc"]["generating_plant"] = True
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    assert ce.get_state(hub)["site_class"] == got
+    # without the load the class changes at the next reading, with nothing written into the file
+    del spec["campus"]["pcc"]["generating_plant"]
+    c = spec["campus"]
+    c["units"] = {k: u for k, u in c["units"].items() if u["kind"] != "load"}
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    assert ce.get_state(hub)["site_class"] == {
+        "generating_plant": True, "reason": "no electrical load in the campus file"}
+    (ce.campus_dir(hub) / ce.CAMPUS_FILE).write_text("campus: [")
+    assert ce.get_state(hub)["site_class"] is None
 
 
 def test_the_state_counts_the_owner_assets(hub):

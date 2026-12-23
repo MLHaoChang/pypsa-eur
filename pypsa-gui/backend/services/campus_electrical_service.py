@@ -1444,6 +1444,7 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         *_planning_pins(d),
+        *_site_class_pins(d),
         _layout_pin(project, d),
     ])
 
@@ -1459,6 +1460,31 @@ def _layout_record(path: Path) -> str:
         return "unreadable"
     sha = rec.get("sha256") if isinstance(rec, dict) else None
     return sha if isinstance(sha, str) else "unreadable"
+
+
+def _site_class_pins(d: Path) -> list[Pin]:
+    """A run from before the site class was kept judged every site by the limit for demand sites (issue 26): it
+    reads out of date when its site is a generating plant. None for a run that kept the class, and for one judged
+    by a power factor stated for the site, which holds for both classes. An unreadable requirement or campus file:
+    stale."""
+    if not (d / "run" / cs.COMPLIANCE_CSV).is_file():        # no verdict yet, so none to doubt
+        return []
+
+    def requirement():
+        return dict(json.loads((d / "run" / cs.REQUIREMENT_JSON).read_text()))
+
+    try:
+        req = requirement()
+    except (OSError, ValueError, TypeError):
+        return [Pin("site_class", False, requirement)]       # raises again at the comparison: stale
+    if "generating_plant" in req or req.get("pf") is not None:
+        return []
+
+    def now():
+        c = yaml.safe_load((d / CAMPUS_FILE).read_text())["campus"]
+        return cs.site_class(c["units"], c["pcc"].get("generating_plant")).generating_plant
+
+    return [Pin("site_class", False, now)]
 
 
 def _layout_pin(project, d: Path) -> Pin:
@@ -1552,6 +1578,16 @@ def hub_cost(project) -> tuple:
     return out, None
 
 
+def _site_class(campus: Path) -> dict | None:
+    """The saved campus file's site class (``campus_study.campus_site_class``); None without a readable file."""
+    if not campus.is_file():
+        return None
+    try:
+        return cs.campus_site_class(yaml.safe_load(campus.read_text()))
+    except (yaml.YAMLError, ContractError, KeyError, TypeError, AttributeError, ValueError):
+        return None
+
+
 def get_state(project) -> dict:
     require_capacity_expansion(project)
     d = campus_dir(project)
@@ -1562,6 +1598,7 @@ def get_state(project) -> dict:
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     method, source = _owner_source(project)
     owner_assets = _owner_assets(method, source)
+    unresolved = _owner_unresolved(source)
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -1571,9 +1608,13 @@ def get_state(project) -> dict:
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
     return {
         "owner_assets_count": len(owner_assets),
-        "owner_assets_unresolved": len(_owner_unresolved(source)),
+        "owner_assets_unresolved": len(unresolved),
+        # Of these, the ones that hold a generating plant to a limit it does not have.
+        "owner_assets_unresolved_demand": sum(_demand_limit_only(u["reason"]) for u in unresolved),
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
+        # A demand site or a generating plant at its connection, calculated from the saved file.
+        "site_class": _site_class(campus),
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -1665,6 +1706,12 @@ IC_KIND = {
 #: ``kind`` to the IC's ``basis``; anything not listed is a ``lump``.
 _BASIS = {"cable": "per_km", "switchgear": "per_bay"}
 OWNER_ASSET_SOURCE = "campus_study"
+
+
+def _demand_limit_only(reason: str) -> bool:
+    """Whether an unresolved need of a generating plant is only one for the reactive limit of demand sites. A
+    voltage it could not hold is the site's own limit, so a reason that names one is never only that."""
+    return cs.SIZED_FOR_DEMAND in reason and "_voltage: " not in reason
 
 
 def _milp_has_own_result(milp_dir: Path) -> bool:

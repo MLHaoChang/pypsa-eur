@@ -177,7 +177,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.campus import Campus, build_campus, site_class
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
@@ -195,7 +195,15 @@ from gridspine.static.campus_flow import (
     size_transformers,
     solve_cases,
 )
-from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
+from gridspine.static.campus_reactive import (
+    NONE_FOR_DEMAND,
+    SIZED_FOR_DEMAND,
+    ibr_q_capability,
+    ibr_q_curve,
+    reactive_need,
+    requirement_from,
+    size_compensation,
+)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
@@ -337,6 +345,13 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
     if not is_solved(n):
         raise ContractError("the project is not solved; solve it and save, then draft the campus")
     return draft_campus(n, island=island, f_hz=f_hz, layout=layout)
+
+
+def campus_site_class(spec: dict) -> dict:
+    """The class of the site at its connection as the next run calculates it
+    from ``spec``, and its ``reason``, whatever the file states."""
+    got = site_class(spec["campus"]["units"])
+    return {"generating_plant": got.generating_plant, "reason": got.reason}
 
 
 def check_campus(spec: dict) -> None:
@@ -833,7 +848,8 @@ def _p_ref(campus, pcc: pd.DataFrame):
             "connection capacity; set the campus file's pcc p_connection_mw (and, for a normally open tie, "
             "tie_normally_open: true)"
         )
-    return peak, "peak |import| over every hour of the prepared periods"
+    export = pcc.at[pcc["import_mw"].abs().idxmax(), "import_mw"] < 0
+    return peak, f"peak {'export' if export else '|import|'} over every hour of the prepared periods"
 
 
 def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
@@ -873,13 +889,16 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     require_solved(pd.DataFrame(pcc_rows))  # before anything is written
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
+    if req.sized_for_demand(campus):
+        comp["note"] = [SIZED_FOR_DEMAND if q > 0 else NONE_FOR_DEMAND for q in comp["recommended_mvar"]]
     sc_frames = []
     for period, block in hourly.groupby("period"):
         installed = set(block.loc[block["status"] == 1, "unit_id"])
         sc_frames.append(campus_fault_levels(campus, installed).assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
-                   "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
+                   "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from,
+                   **campus.site_class.record()}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
@@ -1510,6 +1529,8 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
         out[f"q_ind_{key}_mvar"] = min([0.0, *q])
     out["balance_note"] = (f"residual compensation over {len(need[False])} sized hours with the filter's "
                            f"{q_mvar:.3g} Mvar always in at {bus}; the PCC band from the profile"
+                           + (", one for demand sites, which does not apply to this site"
+                              if req.sized_for_demand(campus) else "")
                            + (f"; {failed} hour(s) left out: the load flow did not converge" if failed else ""))
     return out
 
@@ -1590,7 +1611,11 @@ def _filter_q_band(run_dir, code, campus):
     except ContractError:
         return None
     req = _requirement(code, campus, pcc, None)[0]
-    return dataclasses.asdict(req) if dataclasses.is_dataclass(req) else req
+    if not dataclasses.is_dataclass(req):
+        return req
+    band = dataclasses.asdict(req)
+    band.pop("pf")   # always the profile's band here; a design's recorded inputs have no such key
+    return band
 
 
 def _filter_basis(site, spec, q_band) -> dict:

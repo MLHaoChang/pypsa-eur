@@ -36,6 +36,7 @@ import { openFinanceInputs, openInflationRate } from '../../../layout/flowNaviga
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
+import { demandLimitOnly } from '../../../api/campusElectrical'
 import type { HeadlineCard } from '../../../api/simulation'
 
 type Obj = Record<string, unknown>
@@ -305,8 +306,9 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       ))}
       {n > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-unresolved">
-          <p>The grid study found no equipment for {n === 1 ? '1 need' : `${n} needs`}, so by this
-            {' '}screening the design does not meet the grid-code profile:</p>
+          <p>The grid study found no equipment for {n === 1 ? '1 need' : `${n} needs`}
+            {c.unresolved.every(u => demandLimitOnly(u.reason)) ? ':'
+              : ', so by this screening the design does not meet the grid-code profile:'}</p>
           <ul className="pl-3 list-disc">
             {c.unresolved.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
             {n > MAX_NEEDS_LISTED && <li>+{n - MAX_NEEDS_LISTED} more</li>}

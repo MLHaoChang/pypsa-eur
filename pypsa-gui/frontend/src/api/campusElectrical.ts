@@ -76,6 +76,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** On a generating plant: what the row was sized for (absent on every other site). */
+  note?: string | null
 }
 
 export interface FaultLevel {
@@ -101,7 +103,15 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** The site is a generating plant at its connection: without a stated `pf`, `q_limit_mvar` is a limit for
+   *  demand sites, not its own. Both keys are absent in a run from before they were kept. */
+  generating_plant?: boolean
+  /** Whether that class is calculated or stated, and from what. */
+  site_class?: string
 }
+
+/** The class of the site at its connection, calculated from the saved campus file and what it follows from. */
+export interface SiteClass { generating_plant: boolean; reason: string }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
 
@@ -275,6 +285,11 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
 export interface UnresolvedNeed { need: string; reason: string }
+
+/** An unresolved need of a generating plant that is only one for the reactive limit of demand sites; a reason that
+ *  names a voltage is never only that. The service's `_demand_limit_only`. */
+export const demandLimitOnly = (reason: string) =>
+  reason.includes('Sized for the limit of demand sites, which does not apply to this site.') && !reason.includes('_voltage: ')
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -726,6 +741,8 @@ export interface CampusMilp {
 
 export interface CampusState {
   campus_yaml: string | null
+  /** Null without a readable campus file; absent from a backend older than the field. */
+  site_class?: SiteClass | null
   skipped: string[]
   profiles: Record<string, string>
   settings: CampusSettings | null
@@ -745,6 +762,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Of these, the ones only sized for the limit of demand sites, on a site that is a generating plant. */
+  owner_assets_unresolved_demand?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another

@@ -211,7 +211,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND, compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
@@ -447,7 +447,9 @@ def _compliance(study, req, profile) -> pd.DataFrame:
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
         short_circuit=study.short_circuit, requirement={"q_limit_mvar": req.q_limit_mvar, "clause": req.clause,
                                                          "source": req.source, "p_ref_mw": req.p_ref_mw,
-                                                         "tie_open": study.campus.tie_normally_open},
+                                                         "pf": req.pf,
+                                                         "tie_open": study.campus.tie_normally_open,
+                                                         **study.campus.site_class.record()},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(study.campus), pcc=_pcc_table(study))
@@ -980,7 +982,9 @@ def _failures(study, compliance, needs, req, criteria):
         qf = float(q.at[i, "q_final_mvar"])
         out.append(("reactive", "pcc_reactive",
                     f"PCC Q {qf:.2f} Mvar against +-{req.q_limit_mvar:.2f} at ({int(q.at[i, 'period'])}, "
-                    f"{int(q.at[i, 'hour'])})", 1 if qf > 0 else -1))
+                    f"{int(q.at[i, 'hour'])})"
+                    + (", the limit of demand sites, which does not apply to this site"
+                       if req.sized_for_demand(camp) else ""), 1 if qf > 0 else -1))
     for r in compliance.itertuples(index=False):
         if r.check in ("pcc_voltage", "campus_voltage") and r.status_as_is == "fail":
             out.append(("reactive", r.check, f"{r.value:.4f} pu against {r.limit:g} pu; {r.detail}", 0))
@@ -1012,6 +1016,13 @@ def _also(reason, more):
     reactive need reported for the PCC's set-point, then for a campus
     voltage)."""
     return f"{reason} | {more}" if reason else more
+
+
+def _reason(need):
+    """What the rows of ``need`` say: why it is unresolved, and what it was
+    sized for (``target["note"]``) when something is needed or bought."""
+    sized = (need.unresolved or (need.choice and need.choice.items)) and need.target.get("note")
+    return ". ".join(x for x in (need.unresolved, sized) if x)
 
 
 def _escalate(need, check, direction, lib_by_id):
@@ -1260,7 +1271,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
     trafos = c.get("transformers") or {}
     for need in needs:
         status = "unresolved" if need.unresolved else "chosen"
-        base = {"need": need.key, "existing": False, "status": status, "reason": need.unresolved or "",
+        base = {"need": need.key, "existing": False, "status": status, "reason": _reason(need) or "",
                 "length_km": math.nan, "action": ""}
         cand = need.choice
         if cand is None or not cand.items:
@@ -1306,7 +1317,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                     "commissioned": None, "commissioned_source": ""}
             rows.append(head)
             if not need.unresolved:
-                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": ""})
+                rows += _renewals(head, lineage, hz, later, first_purchase=2, extra={"reason": t.get("note", "")})
     needed = {n.key for n in needs}
     for name, cb in (c.get("cables") or {}).items():
         if cb.get("existing") and cb.get("library_id") and f"cable {name}" not in needed:
@@ -1430,6 +1441,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
+    if req.sized_for_demand(base.campus):
+        next(n for n in needs if n.key == "reactive").target["note"] = SIZED_FOR_DEMAND
     history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason
     for it in range(1, max_iter + 1):
@@ -1450,6 +1463,11 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 history.append({"iteration": it, "need": key, "from": label, "to": label, "check": check,
                                 "detail": detail})
         fails = [f for f in fails if f[1] != "pcc_voltage"]
+        if stop:                                         # the last re-check: an unresolved need names a voltage it fails
+            for key, check, detail, _ in fails:
+                need = next((n for n in needs if n.key == key), None)
+                if check == "campus_voltage" and need is not None and need.unresolved and check not in need.unresolved:
+                    need.unresolved = _also(need.unresolved, f"{check}: {detail}")
         if not fails or stop:
             break
         if it == max_iter:
@@ -1503,7 +1521,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
                                             span_source)
     final = with_measures(as_is, compliance)
-    unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
+    unresolved = [{"need": n.key, "reason": _reason(n)} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
             "dispatch": _dispatch_table(study), "spec": spec,
             "history": pd.DataFrame(history, columns=["iteration", "need", "from", "to", "check", "detail"]),

@@ -18,6 +18,7 @@ import hashlib
 import json
 
 import pandas as pd
+import pytest
 import yaml
 
 from services import campus_electrical_service as ce
@@ -192,6 +193,18 @@ def test_the_state_counts_the_unresolved_needs_beside_the_owner_assets(hub):
     assert state["owner_assets_count"] == 2 and state["owner_assets_unresolved"] == 2
 
 
+@pytest.mark.parametrize("reason, only", [
+    ("no library combination at 110 kV covers 28.6 Mvar", 0),
+    (f"no library combination at 110 kV covers 28.6 Mvar. {ce.cs.SIZED_FOR_DEMAND}", 1),
+    (f"{TAP}. {ce.cs.SIZED_FOR_DEMAND}", 0),       # the voltage is the site's own limit
+    (f"pcc_voltage: 0.88 pu. {ce.cs.SIZED_FOR_DEMAND}", 0),
+])
+def test_the_state_counts_the_needs_that_are_only_for_the_limit_of_demand_sites(hub, reason, only):
+    fake_investment(hub, [inv_row("reactive", None, "none", 0, status="unresolved", reason=reason)])
+    state = ce.get_state(hub)
+    assert (state["owner_assets_unresolved"], state["owner_assets_unresolved_demand"]) == (1, only)
+
+
 def test_the_state_counts_the_run_actually_used(hub, monkeypatch):
     run_milp(hub, monkeypatch)
     write_table(milp_dir(hub), [inv_row("transformer GRID_IMPORT", "TR_132_33_63", "transformer", 2),
@@ -204,4 +217,5 @@ def test_the_state_counts_the_run_actually_used(hub, monkeypatch):
 def test_the_study_tool_describes_the_unresolved_count():
     from services.chat_tools_schema import TOOLS
     desc = {t["name"]: t["description"] for t in TOOLS}["campus_get_study"]
+    assert "owner_assets_unresolved_demand" in desc
     assert "owner_assets_unresolved" in desc and "investment case" in desc

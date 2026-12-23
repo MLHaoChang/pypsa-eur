@@ -5,7 +5,11 @@ check (``CHECKS``):
 
 ``pcc_reactive``
     The PCC reactive exchange against the study's band (C4b). The clause
-    and tag are the requirement's.
+    and tag are the requirement's. The profile's limit is one for demand
+    sites: on a generating plant (``requirement["generating_plant"]``) the
+    row is ``unknown``, whatever the exchange is, and says why. A power factor
+    the user stated (``requirement["pf"]``) is the site's own agreement, so
+    the row stays judged against it.
 ``pcc_voltage``
     The PCC voltage, in every selected hour and case, against the profile's
     band for its nominal voltage. The clause and tag are the band's.
@@ -67,7 +71,7 @@ Every row carries:
   above the band by no more than it) says so in its detail. ``source`` is the limit's own tag, so a limit
   read from an uploaded grid code and not yet confirmed says ``extracted``.
 
-pandas only, plus the profile's band lookup.
+pandas only, plus the profile's band lookup and one sentence of the sizing's.
 """
 import math
 from typing import NamedTuple
@@ -75,6 +79,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_reactive import SIZED_FOR_DEMAND
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -83,6 +88,8 @@ CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
 OPEN_TIE_CLAUSE = " [applies with the tie closed (grid-connected operation), not to islanded operation]"
+#: What no row checks yet on a generating plant.
+RANGE_NOT_CHECKED = "The reactive range that a generating plant must be able to deliver is not checked yet."
 #: The transformer row's note for a normally open tie's PCC transformers.
 OPEN_TIE_TRAFO = "normally open tie: rated at p_connection_mw, not sized from islanded hours"
 #: The note a campus without a transformer carries in its voltage row.
@@ -401,9 +408,16 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
     as_known = reactive[_known(reactive)]
+    plant, why = requirement.get("generating_plant"), requirement.get("site_class")
+    not_checked = plant and requirement.get("pf") is None
+    if not_checked:
+        not_checked = (f"Not checked: this site is a generating plant ({why}). The limit on reactive power exchange is "
+                       f"for demand sites. {RANGE_NOT_CHECKED}")
     if as_known.empty:
-        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"],
-                        f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}.")
+        none = f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}."
+        if not_checked:
+            return _unknown("pcc_reactive", "Mvar", "", "assumed", f"{not_checked} {none}")
+        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], none)
     i = as_known["q0_mvar"].abs().idxmax()
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
@@ -418,9 +432,19 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     if q_edge > lim:
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
-    return _row("pcc_reactive", as_is, after, float(as_known.at[i, "q0_mvar"]), lim, "Mvar",
-                (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"])), requirement["clause"],
-                requirement["source"], detail)
+    q0, where = float(as_known.at[i, "q0_mvar"]), (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"]))
+    if not_checked:
+        sized = (f" Compensation recommended: {cap:g} Mvar capacitive, {ind:g} Mvar inductive. "
+                 f"{SIZED_FOR_DEMAND}") if cap > 0 or ind > 0 else ""
+        return _row("pcc_reactive", "unknown", "unknown", q0, math.nan, "Mvar", where, "", "assumed",
+                    f"{not_checked}{sized}")
+    if plant:
+        detail += (f". Judged against the power factor stated for this site, a generating plant ({why}). "
+                   f"{RANGE_NOT_CHECKED}")
+    elif requirement.get("site_class_stated"):
+        detail += f". Judged as a demand site ({why})."
+    return _row("pcc_reactive", as_is, after, q0, lim, "Mvar", where, requirement["clause"], requirement["source"],
+                detail)
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
