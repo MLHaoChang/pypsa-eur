@@ -295,6 +295,11 @@ def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
     assert asked == [E.RARE_RUN_DRAWS] * runs
 
 
+def test_no_extra_run_while_the_draws_alone_leave_the_plan_open():
+    plan = E.PlanDraws(_with_store(), 1.0, run=lambda *_: pytest.fail("not needed"))
+    assert plan(np.array([0.0, 1.9] * 250)) is False
+
+
 def test_feeders_too_rare_to_draw_bring_their_energy_too():
     feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
     (line,) = E.PlanDraws(_plan(feeders=feeders), 1.0).rare_pockets
@@ -385,6 +390,9 @@ def test_a_stop_while_drawing_ends_the_loop_as_stopped():
     assert [r["mc"] is None for r in out["iterations"]] == [False, True]
     seq = iter([_metrics(1.5, "miss"), _metrics(0.5, "pass"), mc.BatchStopped()])
     assert _loop(lambda: next(seq))["status"] == "aborted"  # in the refinement too
+    # An undecided plan before the stop is no reason to call it undecided.
+    seq = iter([_metrics(0.5, "not_confident"), mc.BatchStopped()])
+    assert _loop(lambda: next(seq))["status"] == "aborted"
 
 
 def test_two_areas_count_the_grids_units_too():
