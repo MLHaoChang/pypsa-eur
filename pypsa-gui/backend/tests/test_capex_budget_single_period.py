@@ -541,6 +541,15 @@ def test_an_asset_that_ends_before_the_first_period_is_not_named():
     )
 
 
+def test_an_asset_dated_after_the_last_period_is_not_named():
+    """It stands in no period, so the solve moves it to the first one."""
+    n = _net(2010, 2050, staged=True)
+    n.generators.loc[["new0", "new1"], "lifetime"] = 30.0
+    assert capex_budget.outside_the_periods(n, _cfg({"2030": 4e6})) == [
+        "generator “new0” (2010)"
+    ]
+
+
 def _budget_log(n, cfg):
     log, lines = queue.SimpleQueue(), []
     fn = _wrap_with_capex_budget(n, None, cfg, log_queue=log)
