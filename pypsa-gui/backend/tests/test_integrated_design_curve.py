@@ -37,6 +37,8 @@ def test_every_set_stands_with_its_cost_and_the_figure_of_the_search():
     assert sets(c, "amount") == [0.0, 4.0, 10.0, 14.0, 20.0, 24.0]
     assert sets(c, "cost") == ["none", "€ 4", "€ 10", "€ 14", "€ 20", "€ 24"]
     assert sets(c, "name")[0] == "As first dimensioned"
+    assert sets(c, "name")[2:5:2] == ["Generator", "2 × Generator"]
+    assert points(c, "period") == [None] * 6
     assert sets(c, "tag") == ["As first dimensioned", "", "This design", "", "", ""]
     assert sets(c, "chosen") == [False, False, True, False, False, False]
     (goal,) = c["goals"]["rows"]
@@ -148,6 +150,56 @@ def test_no_better_design_is_named_without_one_or_without_an_answer():
     assert curve(missed)["goals"]["rows"][0]["better"] == ""
 
 
+BETTER = (0.2, 0.1, 0.3)
+
+
+def best_last(last, **kw):
+    """The sentence about more money when only the dearest design is better."""
+    rows = M.rows(X.MISS, X.MISS, *[X.HIT] * 3, last, **kw)
+    return curve(M.result(up=M.upgrade(rows, C.PROVEN, 2)))["goals"]["rows"][0]["better"]  # fmt: skip
+
+
+def test_a_better_design_is_better_with_its_whole_range():
+    assert best_last(BETTER) == "For € 14 more, Generator + 2 × Generator would give 0.2 h a year instead of 1.0 h a year."  # fmt: skip
+    # Up to the figure of this design, and over it.
+    assert best_last((0.5, 0.2, 1.0)) == ""
+    assert best_last((0.5, 0.2, 1.2)) == ""
+
+
+def test_a_better_design_that_breaks_a_rule_is_not_offered():
+    ranges = (X.MISS, X.MISS, X.HIT, X.HIT, X.HIT, BETTER)
+    held = [C.HELD] * 5
+    kw = dict(outcome=C.PROVEN, chosen=2)
+    good = X.under_a_rule(ranges, (*held, C.HELD), **kw)["curve"]
+    bad = X.under_a_rule(ranges, (*held, C.BROKEN), **kw)["curve"]
+    assert good["goals"]["rows"][0]["better"] and not bad["goals"]["rows"][0]["better"]
+
+
+@pytest.mark.parametrize(
+    ("low", "offered"), [(0.985, True), (0.98, False), (0.975, False)]
+)
+def test_more_delivered_is_better(low, offered):
+    sold = R(M.GOAL.targets[0], index="share_delivered", unit="share", rule=C.AT_LEAST, subject=C.EXPORT, share_of=C.OF_CONTRACT, limit=0.97)  # fmt: skip
+    goal = C.Goal(C.CAPEX, (sold,))
+    kw = dict(name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT)  # fmt: skip
+    figures = [(0.9, 0.88, 0.92), *[(0.98, 0.975, 0.99)] * 4, (0.995, low, 0.999)]
+    rows = tuple(M.row(u, M.index(*f, **kw), goal=goal) for u, f in zip(M.SETS, figures))  # fmt: skip
+    c = curve(M.result(rows, C.PROVEN, 1, goal=goal))
+    assert bool(c["goals"]["rows"][0]["better"]) == offered
+
+
+def test_two_designs_are_enough_for_a_curve():
+    offer = (M.candidate("g", max_units=1),)
+    rows = M.rows(X.MISS, X.HIT, sets=(M.NOTHING, M.G))
+    r = M.result(up=M.upgrade(rows, C.PROVEN, 1, of=2), candidates=offer)
+    assert len(curve(r)["sets"]) == 2
+
+
+def test_the_site_without_upgrades_keeps_its_name_when_it_is_the_choice():
+    c = curve(X.made(*[X.MISS] * 6, outcome=C.UNREACHABLE, chosen=0))
+    assert (sets(c, "tag")[0], sets(c, "chosen")[0]) == ("As first dimensioned", True)
+
+
 def test_the_closest_design_is_called_so():
     ranges = (X.MISS, (6.0, 5.0, 7.0), *[X.MISS] * 4)
     c = curve(X.made(*ranges, outcome=C.UNREACHABLE, chosen=1))
@@ -155,7 +207,7 @@ def test_the_closest_design_is_called_so():
 
 
 def test_the_cost_is_what_the_search_makes_small():
-    rows = M.living(M.APART, (X.MISS, X.MISS, *[X.HIT] * 4))
+    rows = M.living(M.APART, (X.MISS, X.MISS, *[X.HIT] * 3, BETTER))
     c = curve(M.lifetime(rows, C.PROVEN, 2))
     assert c["cost"] == "Lifetime cost"
     assert sets(c, "amount") == [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
@@ -231,6 +283,11 @@ def test_the_point_and_the_line_speak_of_one_period(monkeypatch):
     assert (p["at"], p["period"]) == (near.value * g.scale, b.period)
     # What decides the goal is the other period.
     assert p["word"] == f"not decided in {a.period}"
+    t.found = lambda _row, _g: [near]
+    assert V._point(t, g, row)["word"] == "reached"
+    t.found = lambda _row, _g: []
+    p = V._point(t, g, row)
+    assert (p["at"], p["period"], p["value"], p["word"]) == (None, None, "not calculated", "not decided")  # fmt: skip
 
 
 def test_units_that_differ_only_in_their_purchase_have_its_period():

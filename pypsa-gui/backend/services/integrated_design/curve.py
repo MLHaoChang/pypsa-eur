@@ -197,8 +197,9 @@ def _better(t: W._Told, up: C.Upgrade, g: W._Of) -> str:
         like = C.alike(row, g.target) == C.alike(full, g.target)
         if dearer <= 0 or row.fits() is not True or not like:
             continue
+        # An answer has a figure in every period.
         i = _judged(t, g, row)
-        if i is None or not (i.high < now.value if g.at_most else i.low > now.value):
+        if not (i.high < now.value if g.at_most else i.low > now.value):
             continue
         one, two = (f"{g.show(x.value)} {g.short}{t.in_(x.period)}" for x in (i, now))
         return f"For {t.money(dearer)} more, {W._clean(t.units(row), MOST_NAME)} would give {one} instead of {two}."  # fmt: skip
