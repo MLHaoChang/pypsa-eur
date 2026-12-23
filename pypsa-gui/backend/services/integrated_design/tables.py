@@ -11,7 +11,8 @@ capped. What is not known has its reason and is never 0.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from typing import Any
 
 from services.integrated_design import contracts as C
@@ -48,8 +49,9 @@ def tables(t: W._Told) -> dict:
         "before": BEFORE[t.r.baseline.kind],
         "after": "Without upgrades"
         if t.none
+        # Lost: it reached the goal in the search and not on fresh draws, which does not make it the closest.
         else "Closest design"
-        if t.missed
+        if t.missed and not t.lost
         else "With upgrades",
         "baseline": _baseline(t),
         "figures": W._rows(_figures(t)),
@@ -71,7 +73,8 @@ def _baseline(t: W._Told) -> str:
 
 def _figures(t: W._Told) -> list[dict]:
     """Every figure of the design and of the site without it, the goals first, one row for each period."""
-    found = {_key(i): i for i in (*_indices(t.base), *_indices(t.answer))}
+    base, answer = ({(_key(i), i.period): i for i in row.indices} if row else {} for row in (t.base, t.answer))  # fmt: skip
+    found = {k: i for (k, _), i in (*base.items(), *answer.items())}
     goals = {k: g for g in t.goals for k, i in found.items() if i.answers(g.target)}
     order = list(goals)
     out = []
@@ -81,11 +84,11 @@ def _figures(t: W._Told) -> list[dict]:
     ):
         g = goals.get(key) or W._Of(found[key], t.r)
         for p in t.r.site.periods:
-            was, now = (_in(row, key, p.name) for row in (t.base, t.answer))
+            was, now = base.get((key, p.name)), answer.get((key, p.name))
             if was is None and now is None:
                 continue
             i = now or was
-            state = C.target_state(g.target, now) if now and key in goals else None
+            state = t.row_state(g, now) if key in goals else None
             if of := i.reference:
                 share = f"of {W._value(of.value, of.unit)}, what the site delivers without failures"
             else:
@@ -111,16 +114,6 @@ def _key(i: C.Index) -> tuple:
     return *i.scope, i.unit, i.share_of
 
 
-def _indices(row: C.Evaluated | None) -> tuple[C.Index, ...]:
-    return row.indices if row else ()
-
-
-def _in(row: C.Evaluated | None, key: tuple, period: str) -> C.Index | None:
-    return next(
-        (i for i in _indices(row) if (_key(i), i.period) == (key, period)), None
-    )
-
-
 def _cell(g: W._Of, i: C.Index | None) -> dict:
     if i is None:
         return {
@@ -134,8 +127,8 @@ def _cell(g: W._Of, i: C.Index | None) -> dict:
         return {"value": None, "range": None, "note": note, "beside": []}
     return {
         "value": g.show(i.value),
-        # An exact figure has no range to show; its proof says why.
-        "range": g.range(i) if i.draws is not None else None,
+        # An exact figure has a range only when a part that is not judged widens it.
+        "range": g.range(i) if i.draws is not None or i.low != i.high else None,
         "note": W._clean(i.proof, 200) if i.proof else "",
         "beside": [_beside(g, x) for x in i.beside],
     }
@@ -185,8 +178,8 @@ def _costs(t: W._Told) -> list[dict]:
         total = known + row.capex_eur
         add(
             "Investment, together",
-            t.money(known) if known else "not known",
-            t.money(total) if total else "not known",
+            "not known" if open_ and not known else t.money(known),
+            "not known" if (open_ or row.unpriced) and not total else t.money(total),
             _without([*open_, *(t.label(c) for c in row.unpriced)]),
         )
     if row.annual_of == C.OF_DIFFERENCE:
@@ -228,6 +221,7 @@ def _lifetime(t: W._Told, row: C.Evaluated | None) -> str | None:
 
 def _adds(t: W._Told) -> dict:
     row, rows = t.answer, []
+    simulated = {_set(x.units.counts): x for x in t.up.simulated}
     order = [p.name for p in t.r.site.periods]
     units = [(t.offered[c], n) for c, n in row.units.counts.items()]
     units.sort(key=lambda x: order.index(x[0].stage) if x[0].stage else 0)
@@ -241,7 +235,7 @@ def _adds(t: W._Told) -> dict:
                 "cost": "no price yet"
                 if c.capex_eur is None
                 else t.money(n * c.capex_eur),
-                "without": _fewer(t, c.id, n),
+                "without": _fewer(t, simulated, c.id, n),
             }
         )
     return {
@@ -251,22 +245,28 @@ def _adds(t: W._Told) -> dict:
     }
 
 
-def _fewer(t: W._Told, unit: str, n: int) -> list[str]:
-    """What happens to each goal with one unit fewer, in the period where the design is furthest from it. Only for a
-    set that was simulated."""
-    less = {**t.answer.units.counts, unit: n - 1}
-    less = {c: k for c, k in less.items() if k}
-    row = next((x for x in t.up.simulated if x.units.counts == less), None)
-    if row is None:
-        return []
+def _set(counts: Mapping[str, int]) -> frozenset:
+    return frozenset((c, n) for c, n in counts.items() if n)
+
+
+def _fewer(t: W._Told, simulated: dict, unit: str, n: int) -> list[str]:
+    """What happens to each goal with one unit fewer, in the period where the design is furthest from it."""
+    row = simulated.get(_set({**t.answer.units.counts, unit: n - 1}))
     start, out = "With one fewer" if n > 1 else "Without it", []
+    if not t.goals:
+        return []
+    if row is None:
+        return [f"{start}: not simulated."]
     if row.dispatch == C.NOT_SERVED:
-        return [f"{start} the site cannot serve its load, even when nothing fails."]
+        also = " either" if t.answer.dispatch == C.NOT_SERVED else ""
+        cannot = "cannot serve its load"
+        return [f"{start} the site {cannot}{also}, even when nothing fails."]
     for g, i in zip(t.goals, t.worst):
         x = t.at(row, g, i.period) if i else None
+        what = f" ({g.inside}{t.in_(i.period if i else '')})" if t.many or t.staged else ""  # fmt: skip
         if x is None or C.JUDGED != x.state or C.JUDGED != i.state:
+            out.append(f"{start}: not judged{what}.")
             continue
-        what = f" ({W._lower(g.name)}{t.in_(i.period)})" if t.many or t.staged else ""
         out.append(
             f"{start}: {g.show(x.value)} {g.unit} instead of {g.show(i.value)}{what}."
         )
@@ -283,32 +283,39 @@ def _fewer(t: W._Told, unit: str, n: int) -> list[str]:
 
 def _checks(t: W._Told) -> dict:
     c = t.r.compliance
-    made: dict[tuple, dict] = {}
-    skipped: dict[str, dict[str, None]] = {}
+    made: dict[tuple, tuple[dict, list[str]]] = {}
+    skipped: dict[str, dict[str, list[str]]] = {}
     order = list(CHECK_WORDS)
     for x in sorted(
         (x for x in c.checks if x.status in order), key=lambda x: order.index(x.status)
     ):
         shown = _check(x)
         # One that says the same in several periods is one row.
-        same = made.setdefault(tuple(map(repr, shown.values())), {**shown, "in": []})
-        same["in"].append(W._clean(x.period))
+        _, periods = made.setdefault((x.id, *map(repr, shown.values())), (shown, []))
+        periods.append(W._clean(x.period))
     for x in c.checks:
         if x.status == C.DOES_NOT_APPLY:
-            # A dict keeps the order and each name once.
-            skipped.setdefault(W._clean(x.detail, 200), {})[W._clean(x.label)] = None
-    rows = [
-        {**{k: v for k, v in x.items() if k != "in"}, "period": W._and(x["in"])}
-        if t.staged
-        else {**{k: v for k, v in x.items() if k != "in"}, "period": None}
-        for x in made.values()
-    ]
+            names = skipped.setdefault(W._clean(x.detail, 200), {})
+            names.setdefault(W._clean(x.label), []).append(W._clean(x.period))
+    every = len(t.r.site.periods)
+
+    def named(names: dict[str, list[str]]) -> str:
+        """With the periods, when it applies in the others."""
+        return W._and(
+            x if len({*p}) == every else f"{x} in {W._and(dict.fromkeys(p))}"
+            for x, p in names.items()
+        )
+
+    rows = (
+        {**shown, "period": W._and(periods) if t.staged else None}
+        for shown, periods in made.values()
+    )
     return {
         **W._rows(rows),
         "summary": _summary(c.checks),
         "reason": W._sentence(W._capital(c.reason)) if c.reason else "",
         "skipped": W._rows(
-            W._sentence(f"Does not apply: {W._and(names)}. {W._capital(why)}")
+            W._sentence(f"Does not apply: {named(names)}. {W._capital(why)}")
             for why, names in skipped.items()
         ),
         "grid_code": W._clean(c.grid_code.name) if c.grid_code else "",
@@ -320,7 +327,7 @@ def _checks(t: W._Told) -> dict:
 def _check(x: C.Check) -> dict:
     limits = x.low_limit, x.high_limit
     unit = W._clean(x.unit or "", 20)
-    shown = [f"{W._plain(v)} {unit}".strip() for v in limits if v is not None]
+    shown = [f"{_digits(v, 12)} {unit}".strip() for v in limits if v is not None]
     limit = (
         ""
         if not shown
@@ -353,14 +360,19 @@ def _rests_on(x: C.Check) -> str:
     return f", on {n} assumed value{'s' if n > 1 else ''}" if n else ""
 
 
+def _digits(value: float, digits: int) -> str:
+    return f"{Decimal(f'{value:.{digits}g}'):,f}"
+
+
 def _measured(x: C.Check) -> str:
-    """Three digits, and more where they would put a value on a limit that it is not at."""
+    """Three digits, and more where they would put a value on the other side of a limit, or on it."""
     limits = [v for v in (x.low_limit, x.high_limit) if v is not None]
-    for digits in range(3, 16):
-        value = float(f"{x.value:.{digits}g}")
-        if x.value in limits or value not in limits:
-            return W._plain(value)
-    return W._plain(x.value)
+    for digits in range(3, 17):
+        text = _digits(x.value, digits)
+        shown = float(text.replace(",", ""))
+        if all(W.same_side(x.value, shown, v) for v in limits):
+            return text
+    return _digits(x.value, 17)
 
 
 def _summary(checks: Iterable[C.Check]) -> str:

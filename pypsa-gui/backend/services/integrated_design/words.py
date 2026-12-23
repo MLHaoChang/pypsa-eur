@@ -228,6 +228,11 @@ def _money(amount: float, currency: str) -> str:
     return fmt_money_short(amount, _clean(currency, 10)).replace("\xa0", " ")
 
 
+def same_side(value: float, shown: float, limit: float) -> bool:
+    """Whether a rounded number stands on the same side of a limit as the number itself."""
+    return (value > limit, value < limit) == (shown > limit, shown < limit)
+
+
 class _Of:
     """How the figures of a target, or of an index without a goal, are named and printed."""
 
@@ -275,7 +280,7 @@ class _Of:
         )
 
     def show(self, value: float) -> str:
-        """Never 0 for what is only small, and never the limit for what is beside it."""
+        """Never 0 for what is only small, and never on or beyond the limit for what is on its other side."""
         # Without a goal no limit is near.
         limit = getattr(self.target, "limit", math.inf) * self.scale
         x = value * self.scale
@@ -284,7 +289,7 @@ class _Of:
             return f"< {_number(least, self.digits)}"
         for digits in range(self.digits, 7):
             text = _number(x, digits)
-            if x == limit or float(text.replace(",", "")) != limit:
+            if same_side(x, float(text.replace(",", "")), limit):
                 return text
         return _number(x, self.digits)
 
@@ -365,6 +370,12 @@ class _Told:
 
     def at(self, row: C.Evaluated | None, g: _Of, period: str) -> C.Index | None:
         return next((i for i in self.found(row, g) if i.period == period), None)
+
+    def row_state(self, g: _Of, i: C.Index | None) -> str:
+        """The state of one goal in one period. A site that is not served reaches none, whatever its figure."""
+        if self.answer.dispatch == C.NOT_SERVED:
+            return C.NOT_REACHED
+        return C.target_state(g.target, i) if i else C.NOT_DECIDED
 
     def label(self, unit: str) -> str:
         """A unit on offer by its label, one the site has by its name."""
@@ -811,7 +822,7 @@ def _goal_rows(t: _Told) -> dict:
     for g in t.goals:
         for p in t.r.site.periods:
             now, was = t.at(t.answer, g, p.name), t.at(t.base, g, p.name)
-            state = C.target_state(g.target, now) if now else C.NOT_DECIDED
+            state = t.row_state(g, now)
             judged = now is not None and now.state == C.JUDGED
             rows.append(
                 {

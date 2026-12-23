@@ -67,7 +67,8 @@ describe('IntegratedDesignTables', () => {
     expect(screen.getByText('reached').className).toContain('text-success')
     cleanup()
     const { container } = show(tables('grid_checks'), false)
-    expect(container.querySelector('.text-success, .text-danger, .text-warn')).toBeNull()
+    expect(container.querySelector('.text-success, .text-danger, .text-warn, .text-link')).toBeNull()
+    for (const x of [screen.getByTestId('design-adds'), checks().querySelector('table')!, screen.getByTestId('design-before-after')]) expect(x.className).toContain('text-muted')
   })
 
   it('names the assumed values of a check, and only where there are some', () => {

@@ -15,7 +15,7 @@ import ResultState, { StatePill, failedReadState } from '../../components/Result
 import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
-import { IntegratedDesignTables } from './IntegratedDesignTables'
+import { IntegratedDesignTables, More } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -65,13 +65,6 @@ function Line({ line }: { line: DesignLine }) {
   return <>{line.text}{line.places.map(p => (
     <Fragment key={p.id}>{' '}<button type="button" className={link} onClick={OPEN[p.id]}>{p.name} ›</button></Fragment>
   ))}</>
-}
-
-/** What the backend left out of a list; nothing is dropped without a word. */
-function More({ of: { rows, more }, what }: { of: Rows<unknown>; what: string }) {
-  if (more <= 0) return null
-  const all = (rows.length + more).toLocaleString('en-US')
-  return <p className={`${body} mt-1`}>Showing the first {rows.length} of {all} {what}.</p>
 }
 
 function Paragraphs({ of, strong = false, testId }: { of: Rows<DesignLine>; strong?: boolean; testId: string }) {

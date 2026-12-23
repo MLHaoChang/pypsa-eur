@@ -177,19 +177,20 @@ def test_each_unit_says_what_happens_with_one_fewer():
     assert (adds["total"], adds["note"]) == ("€ 10", "")
 
 
-def test_a_set_that_was_not_simulated_gives_no_effect():
+def test_an_effect_that_was_not_simulated_is_said_to_be_unknown():
     t = X.W._Told(M.result())
-    assert B._fewer(t, "g", 5) == []
+    assert B._fewer(t, {}, "g", 5) == ["With one fewer: not simulated."]
+    t.goals = []
+    assert B._fewer(t, {}, "g", 5) == []
 
 
 def test_one_fewer_that_breaks_a_rule_or_serves_nothing_says_so():
     def without(**kw):
         t = X.W._Told(M.result())
-        empty, *others = t.up.simulated
+        empty = t.up.simulated[0]
         t.limits = {"island": "Island limits"}
-        t.up = SimpleNamespace(simulated=(R(empty, **kw), *others))
         ((unit, n),) = t.answer.units.counts.items()
-        return B._fewer(t, unit, n)
+        return B._fewer(t, {frozenset(): R(empty, **kw)}, unit, n)
 
     assert without(dispatch=C.NOT_SERVED, dispatch_reason="x") == [
         "Without it the site cannot serve its load, even when nothing fails."
@@ -206,6 +207,35 @@ def test_without_upgrades_nothing_is_added():
     said = tables(r)
     assert said["after"] == "Without upgrades"
     assert (said["adds"]["rows"], said["adds"]["total"]) == ([], "")
+
+
+def test_a_site_that_is_not_served_reaches_no_goal():
+    # Its figures lie within the goal, for the simulation counts only what fails.
+    kw = dict(dispatch=C.NOT_SERVED, dispatch_reason="8 MW are short")
+    a = X.answer(M.result(M.rows(*[X.HIT] * 6, **kw), C.UNREACHABLE, 2))
+    (row,) = a["tables"]["figures"]["rows"]
+    assert (row["state"], row["word"]) == (C.NOT_REACHED, "not reached")
+    (unit,) = a["tables"]["adds"]["rows"]
+    assert unit["without"] == ["Without it the site cannot serve its load either, even when nothing fails."]  # fmt: skip
+    t = X.W._Told(M.result(M.rows(*[X.HIT] * 6, **kw), C.UNREACHABLE, 2))
+    assert {x["state"] for x in X.W._goal_rows(t)["rows"]} == {C.NOT_REACHED}
+
+
+def test_an_exact_figure_shows_the_range_that_an_unjudged_part_gives_it():
+    more = (C.Unjudged("Two faults at once", 2.4),)
+    exact = M.index(1.0, 1.0, 3.4, draws=None, proof="No unit can fail.", unjudged=more)
+    cell = B._cell(X.W._Told(M.result()).goals[0], exact)
+    assert cell["range"] == "1.0 to 3.4"
+    exact = M.index(1.0, 1.0, 1.0, draws=None, proof="No unit can fail.")
+    assert B._cell(X.W._Told(M.result()).goals[0], exact)["range"] is None
+
+
+def test_a_design_that_missed_only_on_fresh_draws_is_not_called_the_closest():
+    t = X.W._Told(M.result())
+    t.missed, t.lost = True, True
+    assert B.tables(t)["after"] == "With upgrades"
+    t.lost = False
+    assert B.tables(t)["after"] == "Closest design"
 
 
 # ── grid checks ──────────────────────────────────────────────────────────────
@@ -249,10 +279,17 @@ def test_a_check_says_on_how_many_assumed_values_it_rests():
         (0.950004, 0.95, None, "0.950004 pu", "at least 0.95 pu"),
         (12.3456, None, 25.0, "12.3 pu", "at most 25 pu"),
         (25.0, None, 25.0, "25 pu", "at most 25 pu"),
+        # Nor onto its other side.
+        (25.04, None, 25.02, "25.04 pu", "at most 25.02 pu"),
+        (1242.0, None, 1241.0, "1,242 pu", "at most 1,241 pu"),
+        (47.52, 47.51, None, "47.52 pu", "at least 47.51 pu"),
+        (0.95000004, 0.95, None, "0.95000004 pu", "at least 0.95 pu"),
     ],
 )
 def test_a_value_is_never_rounded_onto_its_limit(value, low, high, shown, limit):
-    x = check("v", value=value, low_limit=low, high_limit=high, unit="pu")
+    beyond = high is not None and value > high
+    status = C.FAIL if beyond else C.PASS
+    x = check("v", status, value=value, low_limit=low, high_limit=high, unit="pu")
     said = B._check(x)
     assert (said["value"], said["limit"]) == (shown, limit)
 
@@ -279,10 +316,28 @@ def test_a_check_that_says_the_same_in_several_periods_is_one_row(monkeypatch):
     assert second["period"] == X.W._and(names)
 
 
+def test_two_checks_of_one_name_are_two_rows():
+    said = checks(*(check(i, label="Voltage") for i in "ab"), check("c", C.OPEN))
+    assert [x["name"] for x in said["rows"]] == ["Check c", "Voltage", "Voltage"]
+
+
+def test_a_check_that_has_no_meaning_in_one_period_names_it(monkeypatch):
+    r = X.example("eh_datacenter_staged", monkeypatch)
+    first, *others = [p.name for p in r.site.periods]
+    found = (
+        check("a", C.DOES_NOT_APPLY, "no export yet", period=first),
+        *(check("a", period=p) for p in others),
+    )
+    object.__setattr__(r, "compliance", M.compliance(M.design(M.G), C.PASS, checks=found))  # fmt: skip
+    said = B._checks(X.W._Told(r))
+    assert said["skipped"]["rows"] == [f"Does not apply: Check a in {first}. No export yet."]  # fmt: skip
+    assert [x["period"] for x in said["rows"]] == [X.W._and(others)]
+
+
 def test_checks_that_were_not_run_give_the_reason():
     none = C.Compliance(M.design(M.G), C.NOT_RUN, (), reason="no electrical model", cause=C.MODEL_ABSENT)  # fmt: skip
     t = X.W._Told(M.result())
-    t.r = SimpleNamespace(compliance=none)
+    t.r = SimpleNamespace(compliance=none, site=t.r.site)
     said = B._checks(t)
     assert (said["rows"], said["summary"], said["note"]) == ([], "", "")
     assert said["reason"] == "No electrical model."

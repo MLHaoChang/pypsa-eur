@@ -121,6 +121,14 @@ def test_a_reached_goal_stands_beside_not_validated():
     assert (a["why"]["rows"], a["validated"]) == ([], "")
 
 
+def test_a_figure_is_never_rounded_to_the_other_side_of_its_goal():
+    for value, limit, said in ((3.04, 3.02, "3.04"), (3.0, 3.02, "3.0"), (3.02, 3.02, "3.0")):  # fmt: skip
+        t = R(M.GOAL.targets[0], limit=limit)
+        text = W._Of(t, M.result()).show(value)
+        assert text == said or value == limit
+        assert (float(text) > limit) == (value > limit)
+
+
 def test_the_upgrades_are_named_with_every_answer_that_has_some():
     assert answer(M.result())["upgrades"] == "Upgrades: Generator."
     undecided = made(*UNDECIDED, outcome=C.UNDECIDED, chosen=2)
