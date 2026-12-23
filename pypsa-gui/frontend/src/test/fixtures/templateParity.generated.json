@@ -7061,7 +7061,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "StorageUnit",
-    "short_help": "Hours of storage at rated power: energy = power × duration.",
+    "short_help": "Stored energy before discharge losses, as hours at rated power: energy = power × duration.",
     "unit_display": "h",
     "unit_storage": "h"
    },
@@ -10106,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "48a8d78024d5ad65d0abf9cd9a2d0b12ca7b4797de76234eb9e71a54a1ddd819"
+  "version": "06d97b5c3afc0b981d7d2f79141a2b7a299bf11c0c098b1ee936e160dd8aa143"
  },
  "schemas": {
   "Bus": {
@@ -13215,7 +13215,7 @@
        "blank": "keep",
        "derived": false,
        "group": "size",
-       "help": "Hours of storage at rated power: energy = power × duration.",
+       "help": "Stored energy before discharge losses, as hours at rated power: energy = power × duration. For a datasheet that gives the energy delivered, divide it by the discharge efficiency.",
        "key": "max_hours",
        "key_param": true,
        "kind": "number",

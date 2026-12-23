@@ -3457,7 +3457,7 @@
       "key": "max_hours",
       "group": "size",
       "label": "Duration",
-      "help": "Hours of storage at rated power: energy = power × duration.",
+      "help": "Stored energy before discharge losses, as hours at rated power: energy = power × duration. For a datasheet that gives the energy delivered, divide it by the discharge efficiency.",
       "unit_display": "h",
       "unit_storage": "h",
       "scale": 1.0,
