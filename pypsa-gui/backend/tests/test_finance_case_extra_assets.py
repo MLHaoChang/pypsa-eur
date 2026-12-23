@@ -330,11 +330,11 @@ def test_replacements_and_the_terminal_value_include_the_extra_parts(solved):
     cap_items = [(x.year, x.part, v) for x, v in r.op.replacement_items if x.asset == "cap"]
     assert cap_items == [(2054, "investment", pytest.approx(90_000.0 * 1.02 ** 24))]
     (term,) = [t for t in r.op.terminal_terms if t.asset == "cap"]
-    rate = case.lp_basis.discount_rate
+    rate = (1 + case.lp_basis.discount_rate) / 1.02 - 1  # real, as the sizing's
     crf = rate / (1 - (1 + rate) ** -25)
     apf = (1 - (1 + rate) ** -20) / rate
-    assert (term.start_year, term.remaining_years, term.asset_rate) == (2055, 20.0, rate)
-    assert term.value == pytest.approx(90_000.0 * 1.02 ** 24 * crf * apf, rel=1e-12)
+    assert (term.start_year, term.remaining_years, term.asset_rate) == (2055, 20.0, pytest.approx(rate))
+    assert term.value == pytest.approx(90_000.0 * 1.02 ** 29 * crf * apf, rel=1e-12)
     rep = assemble_finance_sections(r, case)
     lines = [ln for ln in rep.cashflow_lines if ln.provenance.source_id == "cap:investment"]
     assert [ln.year for ln in lines] == [2054]

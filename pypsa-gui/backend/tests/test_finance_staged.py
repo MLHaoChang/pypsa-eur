@@ -146,7 +146,7 @@ def test_the_remaining_life_terminal_value_starts_at_the_stage():
     (bess,) = [t for t in terms if t.asset == "bess"]
     assert reasons == []
     assert bess.start_year == 2035 and bess.remaining_years == pytest.approx(2035 + 8 - 2041)
-    assert bess.base == pytest.approx(500.0 * 1.02 ** (2034 - 2031))   # escalated, no contingency
+    assert bess.base == pytest.approx(500.0 * 1.02 ** (2040 - 2031))   # in the last year's prices, no contingency
 
 
 # ── cash, debt, tax ──────────────────────────────────────────────────────────

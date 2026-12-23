@@ -367,3 +367,16 @@ def test_the_report_lists_the_terms_and_the_workbook_carries_the_method():
     case2 = _case(_fin(terminal_value={"method": "none"}))
     p2 = assemble_finance_sections(run_case(case2, layers=NO_TAX), case2).sections["project"].payload
     assert p2["terminal_value"]["method"] == "none" and p2["terminal_value"]["terms"] == []
+
+
+def test_the_finance_side_real_rate_is_the_sizings():
+    from services.finance.money_year import real_rate
+    from services.solver.periodized_costs import Rates, UnusableRealRate
+
+    for nominal in (0.0, 0.01, 0.07, 0.2):
+        for inflation in (-1.0, -0.02, 0.0, 0.02, 0.07, 0.3):
+            try:
+                want = Rates(nominal, inflation).real()
+            except UnusableRealRate:
+                want = None
+            assert real_rate(nominal, inflation) == want

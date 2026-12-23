@@ -64,8 +64,7 @@ from typing import TYPE_CHECKING
 from services.finance.case import (
     AssetFinance, AssetPart, FinanceCase, FinanceRefused, cod_year_of, effective_parts,
 )
-from services.finance.money_year import in_money_of
-from services.solver.periodized_costs import Rates
+from services.finance.money_year import in_money_of, real_rate
 
 if TYPE_CHECKING:
     from services.finance.case import ExtraOwnerAsset
@@ -381,11 +380,9 @@ def remaining_life_terms(case: FinanceCase, tl: Timeline
         inflation = lp.inflation_rate or 0.0
     if inflation is None:
         return (), ["terminal_needs_inflation"]
-    rates = Rates(float(lp.discount_rate), float(inflation))
-    try:
-        r = rates.real()
-        own_rates = {a: rates.real(float(v)) for a, v in lp.asset_discount_rates.items() if v is not None}
-    except ValueError:
+    r = real_rate(float(lp.discount_rate), float(inflation))
+    own_rates = {a: real_rate(float(v), float(inflation)) for a, v in lp.asset_discount_rates.items() if v is not None}
+    if r is None or None in own_rates.values():
         return (), ["terminal_rate_unusable"]
     r_capex = fin.escalation.get("capex")
     horizon = tl.cod_year + tl.analysis_years
