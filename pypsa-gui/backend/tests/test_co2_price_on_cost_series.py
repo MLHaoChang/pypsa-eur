@@ -165,7 +165,7 @@ def test_a_solve_from_before_reads_out_of_date_only_where_the_price_changed():
     from services.solver import solve_rules
 
     def marked(n, cfg):
-        return "co2-hourly-efficiency" in solve_rules.outdated(n, cfg)
+        return "co2_hourly_efficiency" in solve_rules.outdated(n, cfg)
 
     n = _single()
     priced = _cfg(co2_price=50.0)

@@ -29,7 +29,7 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
 
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
-    "co2-hourly-efficiency": (1, _co2_hourly_efficiency),
+    "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
 }
 
 
