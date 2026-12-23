@@ -295,7 +295,7 @@ export interface McGoalVerdict {
   settle_draws: number | null
   settle_reason: string | null
   /** Why a pass was withheld: something that can fail is not in the figure (E4-13). */
-  held?: { reason: string; names: string[]; text: string }
+  held?: { names: string[]; text: string }
   /** Feeds without outage data, named beside the verdict (E4-13). */
   not_counted?: string
 }

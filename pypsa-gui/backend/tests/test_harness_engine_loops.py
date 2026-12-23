@@ -830,7 +830,6 @@ def test_a_kept_met_from_before_the_feeders_counted_is_no_evidence(monkeypatch):
 
 def test_a_withheld_pass_says_what_is_not_counted(monkeypatch):
     held = {
-        "reason": "feeder",
         "names": ["t1"],
         "text": "The outages of “t1” are not counted.",
     }

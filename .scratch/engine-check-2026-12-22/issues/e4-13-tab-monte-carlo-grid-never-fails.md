@@ -50,3 +50,9 @@ The figures stay as they were. What changes is what is said of them:
 ## Part B
 
 The run, both loops and the screening count these outages through one function, and the hold and its sentences go.
+
+## Not covered by part A
+
+- Two grid links where one has no outage data: the figures take that one as never failing, so the other's outages cost nothing. The fleet notes name it; the verdict doesn't.
+- Shared failures of a grid link without a repair time, or on a link that isn't the site's edge. The hub study's scope names them; no verdict is withheld.
+- A hub study run with the import set to "never fails" by hand keeps its "met". The study says so beside it.

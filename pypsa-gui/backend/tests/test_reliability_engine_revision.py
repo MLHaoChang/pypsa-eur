@@ -9,6 +9,8 @@ import types
 
 import pandas as pd
 import pypsa
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -376,6 +378,10 @@ def _passed(verdict="pass", **kw):
     return _record(report={"mc_lole_h": 1.0, "sections": cert}, **kw)
 
 
+def _ctx(n, folder=None, cfg=None):
+    return SimpleNamespace(network=n, storage_dir=folder, solver_state={"solver_config": cfg})
+
+
 def _behind_a_line(rate):
     n = _net()
     n.loads["bus"] = "c"
@@ -410,10 +416,10 @@ def test_an_older_pass_with_a_loads_only_feed_left_out_is_marked(made_with):
 )
 def test_an_older_loops_met_counts_only_where_nothing_was_left_out(net, marked):
     met = {"status": "met"}
-    assert R.loop_outdated(met, net()) is marked
-    assert R.loop_outdated({**met, R.ENGINE_KEY: 4}, net()) is marked
-    assert R.loop_outdated({**met, R.ENGINE_KEY: 5}, net()) is False
-    assert R.loop_outdated({"status": "unreachable"}, net()) is False
+    assert R.loop_outdated(met, _ctx(net())) is marked
+    assert R.loop_outdated({**met, R.ENGINE_KEY: 4}, _ctx(net())) is marked
+    assert R.loop_outdated({**met, R.ENGINE_KEY: 5}, _ctx(net())) is False
+    assert R.loop_outdated({"status": "unreachable"}, _ctx(net())) is False
 
 
 def test_an_older_loops_met_behind_a_feeder_or_a_grid_that_can_fail_does_not_count():
@@ -421,10 +427,26 @@ def test_an_older_loops_met_behind_a_feeder_or_a_grid_that_can_fail_does_not_cou
     from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
 
     met = {"status": "met"}
-    assert R.loop_outdated(met, _hub_with_one_critical_feeder()) is True
+    assert R.loop_outdated(met, _ctx(_hub_with_one_critical_feeder())) is True
     tie = dict(link=(12.0, 1.0, 0.02), grid_load=5.0)
-    assert R.loop_outdated(met, _site(DIESELS, supply=[(30.0, 0.04)], **tie)) is True
-    assert R.loop_outdated(met, _site(DIESELS, supply=[(500.0, None)], **tie)) is False
+    assert R.loop_outdated(met, _ctx(_site(DIESELS, supply=[(30.0, 0.04)], **tie))) is True
+    assert R.loop_outdated(met, _ctx(_site(DIESELS, supply=[(500.0, None)], **tie))) is False
+
+
+def test_a_kept_met_of_a_project_with_groups_or_windows_does_not_count(tmp_path):
+    from tests.test_adequacy_maintenance_store import _save as save_windows, _w
+    from tests.test_adequacy_ram_inputs import _g, _save
+
+    met = {"status": "met"}
+    for name, save in (
+        ("groups", lambda d: _save(d, [_g(members=["a", "b"])])),
+        ("windows", lambda d: save_windows(d, [_w("a", 0, 5)])),
+    ):
+        folder = tmp_path / name
+        folder.mkdir()
+        assert R.loop_outdated(met, _ctx(_net(), str(folder))) is False
+        save(folder)
+        assert R.loop_outdated(met, _ctx(_net(), str(folder))) is True
 
 
 def test_the_reports_certification_table_says_what_is_not_counted():

@@ -37,7 +37,6 @@ FEEDER = (
 def _tab(client, install_network, n, goal=3.0, draws=200, **body):
     if n is not None:
         install_network(n)
-    if n is not None:
         _set_goal(target_lole_h=goal)
     r = client.post(
         "/api/results/mc", json={"draws": draws, "seed": 0, "cov_target": 1.0, **body}
@@ -61,7 +60,7 @@ def _hub(rate=0.01, mttr=8.0):
 def test_which_outages_are_left_out():
     left = not_counted.left_out
     assert left(_hub(), None, who="run").held == {
-        "reason": "not_counted", "names": ["crit_feeder"], "text": FEEDER.format("run"),
+        "names": ["crit_feeder"], "text": FEEDER.format("run"),
     }  # fmt: skip
     # Never out, or without a load behind it.
     assert left(_hub(rate=0.0), None, who="run") == not_counted.LeftOut()
@@ -100,6 +99,60 @@ def test_the_sentence_with_the_grid_a_feeder_and_a_cable():
         "The outages of “cable” are not counted, although a load can't be fully "
         "supplied without it."
     )
+
+
+def _imported(rate=1e-6, mttr=8.0, own=1.0):
+    n = _hub()
+    n.remove("Link", "crit_feeder")
+    n.loads.at["hospital", "bus"] = "island"
+    n.links.loc["import_poc", ["p_max_pu", "outage_rate_value"]] = [1.0, rate]
+    n.links.loc["import_poc", "outage_rate_basis"] = "FOR"
+    n.links.loc["import_poc", "mttr_hours"] = mttr
+    n.generators.loc[n.generators.bus == "island", "p_nom"] = own
+    return n
+
+
+def test_a_grid_link_that_the_figures_take_as_never_failing():
+    left = lambda n: not_counted.left_out(n, None, who="run")  # noqa: E731
+    assert left(_imported()) == not_counted.LeftOut()
+    # A rate without a repair time can't be drawn, and is outage data all the same.
+    assert left(_imported(mttr=float("nan"))).held["names"] == ["import_poc"]
+    assert "“import_poc”, which has no outage data" in left(_imported(rate=float("nan"))).note  # fmt: skip
+    # The site does without it.
+    assert left(_imported(mttr=float("nan"), own=500.0)) == not_counted.LeftOut()
+
+
+def test_a_grid_link_that_is_not_the_sites_only_way_in():
+    n = _imported(rate=0.05)
+    n.links.at["import_poc", "p_nom"] = 80.0
+    n.add("Generator", "far", bus="grid", carrier="gas", p_nom=500.0)
+    n.add("Line", "beside", bus0="grid", bus1="island", s_nom=1.0, x=0.1)  # fmt: skip
+    assert loop_scope(n).mode == "whole_network"
+    held = not_counted.left_out(n, None, who="run").held
+    assert held["names"] == ["import_poc"]
+
+
+def test_the_grid_and_its_link_failing_together():
+    n = _imported()
+    n.links.loc["import_poc", ["common_mode_rate", "common_mode_mttr_hours"]] = [0.05, 8.0]  # fmt: skip
+    held = not_counted.left_out(n, None, who="run").held
+    assert held["text"] == (
+        "This run doesn't count these outages yet: the grid and “import_poc” failing "
+        "together. The energy hub study takes them into account."
+    )
+    n.links.loc["import_poc", "common_mode_rate"] = 0.0
+    assert not_counted.left_out(n, None, who="run").held is None
+
+
+def test_the_load_is_read_with_the_projects_growth():
+    from services.solver_service import SolverConfig
+
+    n = _staged(_feed("Line"))
+    n.loads_t.p_set["hospital"] = 10.0
+    n.add("Generator", "backup", bus="crit", carrier="gas", p_nom=12.0)
+    assert not_counted.left_out(n, None, who="run").held is None
+    grown = SolverConfig(multi_investment_periods=True, load_scalers={str(n.investment_periods[-1]): 2.0})
+    assert not_counted.left_out(n, grown, who="run").held["names"] == ["feed"]
 
 
 def test_the_run_holds_its_pass_and_the_study_decides(client, install_network):
@@ -155,11 +208,10 @@ def test_what_a_loop_says_of_what_it_leaves_out(
             assert out["verdict"].endswith(out["not_counted"])
         return
     assert out["status"] == "not_confident"
-    assert out["held"]["reason"] == "not_counted"
     text = {
         "grid": "this loop doesn't count these outages yet: “grid_0” on the grid's side",
-        "groups": "this project has common-cause groups, and this search does not count them",
-        "windows": "this project has maintenance windows, and this search does not count them",
+        "groups": "this project has common-cause groups, and this loop does not count them",
+        "windows": "this project has maintenance windows, and this loop does not count them",
     }[left]
     assert text in out["verdict"] and "within the goal of 50 h" in out["verdict"]
 
@@ -221,7 +273,7 @@ def test_a_goal_is_not_met_while_a_loads_only_feed_is_left_out(
     assert text in study.note
     goal = _tab(client, install_network, n)["goal"]
     assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
-    assert goal["held"] == {"reason": "not_counted", "names": ["feed"], "text": text}
+    assert goal["held"] == {"names": ["feed"], "text": text}
 
 
 def test_a_feed_without_outage_data_is_named_beside_the_verdict(
@@ -444,7 +496,7 @@ def test_a_feeder_smaller_than_its_load_is_a_certain_shortfall(client, install_n
     assert study["feeder_bound"]["uncounted_text"] == text
     goal = _tab(client, install_network, n)["goal"]
     assert goal["verdict"] == "not_confident"
-    assert goal["held"] == {"reason": "not_counted", "names": ["feed"], "text": text}
+    assert goal["held"] == {"names": ["feed"], "text": text}
 
 
 def test_a_battery_behind_a_small_feeder_may_cover_the_rest(client, install_network):
@@ -508,7 +560,7 @@ def test_a_large_site_is_read_in_some_of_its_hours(monkeypatch):
 
 
 def test_only_a_pass_is_held():
-    held = {"reason": "feeder", "names": ["f"], "text": "Why."}
+    held = {"names": ["f"], "text": "Why."}
     goal = {"verdict": "pass", "confident": True, "event_h": 0.1,
             "settle_draws": None, "settle_reason": None}  # fmt: skip
     out = lv.hold(goal, held)

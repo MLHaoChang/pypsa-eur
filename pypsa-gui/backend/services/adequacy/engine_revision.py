@@ -42,11 +42,11 @@ CORRECTED_TEXT = (
 _MC_STAGES = ("mc_certify", "front")
 
 
-def outdated(record, n=None) -> bool:
+def outdated(record, n=None, cfg=None) -> bool:
     """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing. ``cfg``: the project's solver settings."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     made_with = _made_with(record)
@@ -56,18 +56,25 @@ def outdated(record, n=None) -> bool:
         return False
     if made_with < 2 and not _unaffected(n):
         return True
-    return _may_have_passed(record["report"]) and not _every_feed_counted(n)
+    return _may_have_passed(record["report"]) and not _every_feed_counted(n, cfg)
 
 
-def loop_outdated(loop: dict, n) -> bool:
+def loop_outdated(loop: dict, ctx) -> bool:
     """Whether a kept record of a sizing loop says "met" where revision 5 withholds
-    it. ``n``: the network the loop ran on."""
+    it. ``ctx``: the project's context. The kept record lacks the loop's notes on
+    common-cause groups and maintenance windows, so the project's own are read."""
     if loop.get("status") != "met" or _made_with(loop) >= 5:
         return False
     try:
         from services.adequacy.not_counted import loop_left_out
+        from services.adequacy.ram_inputs import maintenance_note, not_modelled_note
 
-        return loop_left_out(n, None, loop).held is not None
+        notes = {
+            "common_cause_note": not_modelled_note(ctx.storage_dir),
+            "maintenance_note": maintenance_note(ctx.storage_dir),
+        }
+        cfg = ctx.solver_state.get("solver_config")
+        return loop_left_out(ctx.network, cfg, notes).held is not None
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return True
 
@@ -119,13 +126,13 @@ def _may_have_passed(report: dict) -> bool:
     return part.get("verdict") == "pass"
 
 
-def _every_feed_counted(n) -> bool:
+def _every_feed_counted(n, cfg) -> bool:
     if n is None:
         return False
     try:
         from services.adequacy.link_supply import loop_scope
 
-        return not any(f["has_rate"] for f in loop_scope(n).uncounted_feeds)
+        return not any(f["has_rate"] for f in loop_scope(n, cfg=cfg).uncounted_feeds)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 

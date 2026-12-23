@@ -863,7 +863,7 @@ describe('adequacy loops 04: a not-confident finish', () => {
 
   it('a withheld pass is explained by its verdict alone (E4-13)', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...NOT_CONFIDENT,
-      held: { reason: 'feeder', names: ['t1'], text: 'x' }, verdict: 'Not decided: at ε = 2‱.' })
+      held: { names: ['t1'], text: 'x' }, verdict: 'Not decided: at ε = 2‱.' })
     await openPanel()
     expect((await screen.findByTestId('margin-loop-verdict')).textContent).toBe('Not decided: at ε = 2‱.')
     expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()

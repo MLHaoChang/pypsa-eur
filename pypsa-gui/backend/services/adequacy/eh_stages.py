@@ -370,11 +370,12 @@ def _series(n, name: str, attr: str, default: float) -> np.ndarray:
 
 def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                     boundary: dict | None = None,
-                    keep_zero_capacity: bool = False) -> FleetScope:
+                    keep_zero_capacity: bool = False, cfg=None) -> FleetScope:
     """``_hub_fleet_scope`` plus the Links inside the hub that are the only
     path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
-    so an outage of such a Link is never drawn by the MC itself."""
+    so an outage of such a Link is never drawn by the MC itself.
+    ``cfg``: whose load factors ``uncounted_feeds`` reads."""
     from services.adequacy.critical_feeders import critical_feeder_rows
     from services.adequacy.single_feeds import uncounted_feeds
 
@@ -389,7 +390,12 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     # if each alone could carry the load (E4-23).
     alone = {r["name"] for r in scope.critical_feeders
              if len({*r["feeders"], *r["no_data_feeders"]}) == 1}
-    scope.uncounted_feeds = uncounted_feeds(n, **hub, counted=alone)
+    if scope.mode != "hub_side":
+        # Nothing samples a grid link that isn't the site's edge.
+        hub["import_links"] = []
+    firm = [m.name for m in scope.link_models if m.model == "firm_block"]
+    scope.uncounted_feeds = uncounted_feeds(
+        n, **hub, counted=alone, firm_imports=firm if sample_links else (), cfg=cfg)
     return scope
 
 
@@ -575,8 +581,6 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src))
-            link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
-                                  "sending": sending}
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
@@ -1174,19 +1178,19 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto", **fleet):
+               import_model: str = "auto"):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
-    sampled (else ``None``). The one way the screening reads a
-    network, behind both ``freeze_fixed_plan`` and ``/results/copt``. ``fleet``: ``assemble_fleet``'s options.
-    Call under the PyPSAService lock.
+    sampled (else ``None``). The one way the screening reads a network,
+    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
+    PyPSAService lock.
     """
     from services.adequacy.link_supply import assemble_fleet
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg, **fleet)
+    inputs = assemble_fleet(network, scope, cfg=cfg)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
@@ -1250,7 +1254,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         try:
             scope = (hub_fleet_scope(network, overlay,
                                      sample_links=import_model != "firm_block",
-                                     boundary=boundary)
+                                     boundary=boundary, cfg=cfg)
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))

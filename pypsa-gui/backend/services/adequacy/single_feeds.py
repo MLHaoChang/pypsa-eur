@@ -46,13 +46,11 @@ _BRANCHES = (("links", "p_nom"), ("lines", "s_nom"), ("transformers", "s_nom"))
 _SUPPLY = (("generators", "p_nom"), ("storage_units", "p_nom"), ("stores", "e_nom"))
 
 
-def _size(df, name, col: str, built: bool) -> float:
+def _size(df, name, col: str) -> float:
     """The size a plan gives ``name``: the solve's where it chooses, else the
-    typed one. ``built``: what a further search may still build has no limit."""
+    typed one."""
     row = df.loc[name]
     if bool(row.get(f"{col}_extendable", False)):
-        if built:
-            return math.inf
         size = row.get(f"{col}_opt", 0.0)
     else:
         size = row.get(col, 0.0)
@@ -105,15 +103,17 @@ _CUT_BUSES, _CUT_HOURS, _FEED_HOURS = 9, 200, 12
 
 
 class _Plan:
-    """The site in one investment period, ``hours`` its rows of the horizon."""
+    """The site in one investment period, ``hours`` its rows of the horizon,
+    ``without`` the link of that name."""
 
-    def __init__(self, n, period, hours, buses, electric, import_links, built) -> None:
+    def __init__(self, n, period, hours, buses, electric, import_links, p_set, without) -> None:
         from services.adequacy.activity import active_mask
 
         on = {
             frame: {str(k) for k, v in active_mask(n, frame, period).items() if bool(v)}
             for frame, _ in (*_BRANCHES, *_SUPPLY, ("loads", ""))
         }
+        on["links"].discard(without)
         self.electric = electric
         self.hours = hours
         #: branch key -> [(from, to, MW)] for each way it can ever carry power
@@ -136,7 +136,7 @@ class _Plan:
         for frame, col in _BRANCHES:
             df = getattr(n, frame)
             for name in map(str, df.index):
-                size = _size(df, name, col, built)
+                size = _size(df, name, col)
                 chosen = bool(df.at[name, f"{col}_extendable"])
                 if name not in on[frame] or not (size > 0 or chosen):
                     continue
@@ -150,7 +150,7 @@ class _Plan:
         for frame, col in _SUPPLY:
             df = getattr(n, frame)
             for name in map(str, df.index):
-                bus, size = str(df.at[name, "bus"]), _size(df, name, col, built)
+                bus, size = str(df.at[name, "bus"]), _size(df, name, col)
                 if name not in on[frame] or bus not in buses or size <= 0:
                     continue
                 low = high = 1.0
@@ -159,8 +159,8 @@ class _Plan:
                 if high <= 0:
                     continue
                 self.sources.add(bus)
-                if math.isinf(size) or (frame == "generators" and low > 0):
-                    _add(self.firm, bus, size if math.isinf(size) else size * low)
+                if frame == "generators" and low > 0:
+                    _add(self.firm, bus, size * low)
                 _add(self.most, bus, size * high)
                 if frame == "generators":
                     _add(
@@ -185,10 +185,9 @@ class _Plan:
                     )
                 else:
                     _add(self.stored, bus, high)
-        self._demand(n, on["loads"])
+        self._demand(n, on["loads"], p_set)
 
-    def _demand(self, n, on: set[str]) -> None:
-        p_set = n.get_switchable_as_dense("Load", "p_set")
+    def _demand(self, n, on: set[str], p_set) -> None:
         self.at = {b: i for i, b in enumerate(sorted(self.electric))}
         #: bus x hour, the hours with the most demand first
         self.demand = np.zeros((len(self.at), len(p_set.index[self.hours])))
@@ -342,6 +341,12 @@ class _Plan:
             short |= {bus for bus, i in self.at.items() if found[i]}
         return short
 
+    def unserved(self) -> set[str]:
+        """The load buses that firm supply can't cover in every hour."""
+        among = np.array([bus in self.loads for bus in self.at])
+        found = self._short(self.worst, among)
+        return {bus for bus, i in self.at.items() if found[i]}
+
     def _replaced(self, a: str, b: str, mw: float, key, others, behind) -> bool:
         """Whether taking the feed away changes nothing that the loads get from
         ``a``: with firm supply alone, or with all supply before the feed at its
@@ -443,19 +448,23 @@ class _Plan:
         return sets[worst.argmax()][group] if worst.max() > _TIGHT * total else None
 
 
-def uncounted_feeds(n, *, hub_buses, import_links, counted) -> list[dict]:
+def uncounted_feeds(
+    n, *, hub_buses, import_links, counted, firm_imports=(), cfg=None
+) -> list[dict]:
     """``[{name, component, loads, has_rate}]`` in network order: the links, lines
     and transformers of the site that a load can't do without and whose own outage
-    no figure counts (``counted``: the links whose outage one does). One that never fails is left out.
-    ``has_rate`` is False without outage data; a rate without a repair time still
-    is one. ``no_way_round`` is added, True, where nothing a sizing loop may
-    build replaces the feed.
+    no figure counts. ``counted``: the links whose outage one does.
+    ``firm_imports``: those of the grid links ``import_links`` that the figures take
+    as never failing. A feed that never fails is left out. ``has_rate`` is False
+    without outage data; a rate without a repair time still is one. ``cfg``: the
+    solver settings whose load factors the figures use.
 
     ``too_small`` is added, True, to a branch that can't carry its load with
     everything in service. ``has_rate`` then says whether the shortfall is
     certain: False where storage behind the branch may cover it. Without a branch
     that could bring more, ``component`` is "buses" and ``name`` a load's bus."""
     from services.adequacy.activity import period_blocks
+    from services.adequacy.demand import demand_frame_for
     from services.adequacy.metrics import electrical_columns
     from services.adequacy.occurrence import resolve_outage_params
 
@@ -463,25 +472,21 @@ def uncounted_feeds(n, *, hub_buses, import_links, counted) -> list[dict]:
     electric = {str(b) for b in electrical_columns(n, sorted(buses))}
     imports = {str(x) for x in import_links}
 
-    def plans(built: bool) -> list[_Plan]:
+    p_set = n.get_switchable_as_dense("Load", "p_set")
+    if (scaled := demand_frame_for(n, cfg, demand_scaled_in_place=False)) is not None:
+        p_set = scaled.combine_first(p_set)
+
+    def plans(without: str | None = None) -> list[_Plan]:
         return [
-            _Plan(n, period, slice(start, end), buses, electric, imports, built)
+            _Plan(n, period, slice(start, end), buses, electric, imports, p_set, without)
             for period, start, end in period_blocks(n.snapshots)
         ]
 
-    now = plans(built=False)
-    can_build = any(
-        getattr(n, frame)[f"{col}_extendable"].astype(bool).any()
-        for frame, col in (*_BRANCHES, *_SUPPLY)
-    )
-    later = plans(built=True) if can_build else now
+    now = plans()
     out: list[dict] = []
     # A shortfall with everything in service is no outage's doing.
     certain: set[str] = set()
-    tight = [plan.too_small() for plan in now]
-    still = tight if later is now else [plan.too_small() for plan in later]
-    fixed_later = {key for t in filter(None, still) for key in t[1]}
-    for sure, keys, loads in filter(None, tight):
+    for sure, keys, loads in filter(None, [plan.too_small() for plan in now]):
         for key in sorted(keys) or [("buses", min(loads))]:
             row = {
                 "name": key[1],
@@ -489,7 +494,6 @@ def uncounted_feeds(n, *, hub_buses, import_links, counted) -> list[dict]:
                 "loads": sorted(loads),
                 "has_rate": sure,
                 "too_small": True,
-                **({"no_way_round": True} if key in fixed_later else {}),
             }
             if row not in out:
                 out.append(row)
@@ -499,24 +503,26 @@ def uncounted_feeds(n, *, hub_buses, import_links, counted) -> list[dict]:
             continue
         params = resolve_outage_params(n, frame)
         for name in map(str, getattr(n, frame).index):
-            if frame == "links" and (name in counted or name in imports):
+            firm_import = frame == "links" and name in firm_imports
+            if frame == "links" and (name in counted or name in imports - {*firm_imports}):
                 continue
             occ = params.loc[name]
             rate = float(occ["rate"]) if occ["source"] != "missing" else math.nan
             if rate == 0.0:
                 continue
             key = (frame, name)
-            loads = set().union(*(plan.needed_by(key) for plan in now))
+            if firm_import:
+                loads = set().union(*(plan.unserved() for plan in plans(without=name)))
+            else:
+                loads = set().union(*(plan.needed_by(key) for plan in now))
             if loads <= certain:
                 continue
-            fixed = later is now or any(plan.needed_by(key) for plan in later)
             out.append(
                 {
                     "name": name,
                     "component": frame,
                     "loads": sorted(loads),
                     "has_rate": math.isfinite(rate),
-                    **({"no_way_round": True} if fixed else {}),
                 }
             )
     return out

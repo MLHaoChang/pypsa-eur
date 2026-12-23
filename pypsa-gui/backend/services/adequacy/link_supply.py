@@ -81,7 +81,7 @@ def _never_failing(model) -> str:
     return f"grid import taken as never failing: {why} for {model.name}"
 
 
-def loop_scope(n, *, keep_zero_capacity: bool = False):
+def loop_scope(n, *, keep_zero_capacity: bool = False, cfg=None):
     """The ``hub_fleet_scope`` every sampled-fleet site uses: no carrier
     fallback, so only a Link the network itself names is a boundary."""
     from models.energy_hub import ImportOverlaySpec
@@ -94,6 +94,7 @@ def loop_scope(n, *, keep_zero_capacity: bool = False):
         ImportOverlaySpec(import_carriers=[]),
         sample_links=True,
         keep_zero_capacity=keep_zero_capacity,
+        cfg=cfg,
     )
     # GK A F8 (walkthrough 2026-11-17 issue 02): these views keep the copper
     # plate, so they say which must-stay-on feeders only certification adds.

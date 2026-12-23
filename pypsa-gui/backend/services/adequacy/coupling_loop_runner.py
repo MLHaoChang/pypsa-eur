@@ -464,7 +464,7 @@ def start_coupling_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        told = {"withheld": left_out.held, "not_counted": left_out.note}
+        told = {"held": left_out.held, "not_counted": left_out.note}
         return _hash(mc_inputs, left_out), {**metrics, **told}
 
     def _plan_hash():

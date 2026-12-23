@@ -418,7 +418,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         mc["goal"] = hold(
             lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                          mc["event_h"], mc["n_samples"], MAX_DRAWS),
-            metrics.get("withheld"), metrics.get("not_counted"))
+            metrics.get("held"), metrics.get("not_counted"))
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",

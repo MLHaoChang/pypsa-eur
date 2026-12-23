@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from services.adequacy.scope_statements import no_rate_text, quoted, withheld_text
 
 GROUPS_LEFT_OUT_TEXT = (
-    "This project has common-cause groups, and this search does not count them. The "
+    "This project has common-cause groups, and this loop does not count them. The "
     "Monte Carlo run on the Reliability tab does: enter this plan's sizes and run it."
 )
 WINDOWS_LEFT_OUT_TEXT = GROUPS_LEFT_OUT_TEXT.replace(
@@ -33,22 +33,26 @@ class LeftOut:
     note: str | None = None
 
 
-def left_out(n, cfg, *, who: str) -> LeftOut:
+def left_out(n, cfg, *, who: str, extra=()) -> LeftOut:
     """For a figure on ``n``'s own side with the sizes it has now, read as the study
-    reads a plan. ``who``: "loop" or "run". Call under the PyPSAService lock."""
+    reads a plan. ``who``: "loop" or "run"; ``extra``: more sentences on what it
+    leaves out. Call under the PyPSAService lock."""
     from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
 
-    scope = loop_scope(n)
+    scope = loop_scope(n, cfg=cfg)
     _inputs, zonal = scope_fleet(n, scope, cfg=cfg)
     grid = [u.name.removeprefix("link:") for area in getattr(zonal, "areas", None) or ()
             if area.grid is not None for u in area.grid.units if u.q > 0]  # fmt: skip
+    shared = [str(e["link"]) for e in scope.common_mode if e["applied"] and e["rate"] > 0]
     rated = [f for f in scope.uncounted_feeds if f["has_rate"]]
     said = {f["name"] for f in rated}
     feeders = [str(f) for r in scope.critical_feeders
                if not r.get("no_load") and r["pocket_unavailability"] > 0
                for f in (*r["feeders"], *r["no_data_feeders"]) if f not in said]  # fmt: skip
     parts = [f"{quoted(_each(grid))} on the grid's side"] if grid else []
+    if shared:
+        parts.append(f"the grid and {quoted(shared)} failing together")
     if feeders:
         many = len(_each(feeders)) > 1
         parts.append(
@@ -63,30 +67,25 @@ def left_out(n, cfg, *, who: str) -> LeftOut:
         )
     if rated:
         texts.append(withheld_text(rated))
-    names = _each([*grid, *feeders, *(f["name"] for f in rated)])
-    held = {"reason": "not_counted", "names": names, "text": " ".join(texts)}
-    return LeftOut(held if texts else None, no_rate_text(scope.uncounted_feeds))
+    texts += extra
+    names = _each([*grid, *shared, *feeders, *(f["name"] for f in rated)])
+    held = {"names": names, "text": " ".join(texts)} if texts else None
+    return LeftOut(held, no_rate_text(scope.uncounted_feeds))
 
 
-def loop_left_out(n, cfg, record: dict) -> LeftOut:
-    """``left_out`` for a sizing loop's plan. ``record``: the loop's, whose notes say
-    whether the project stores common-cause groups or maintenance windows, which
-    neither loop models yet (E4-22)."""
-    out = left_out(n, cfg, who="loop")
-    texts = [out.held["text"]] if out.held else []
-    texts += [
+def loop_left_out(n, cfg, notes: dict) -> LeftOut:
+    """``left_out`` for a sizing loop's plan. ``notes``: whether the project stores
+    common-cause groups or maintenance windows (``ram_inputs``' notes, as the loop's
+    record holds them), which neither loop models yet (E4-22)."""
+    extra = [
         text
         for key, text in (
             ("common_cause_note", GROUPS_LEFT_OUT_TEXT),
             ("maintenance_note", WINDOWS_LEFT_OUT_TEXT),
         )
-        if record.get(key)
+        if notes.get(key)
     ]
-    if not texts:
-        return out
-    names = out.held["names"] if out.held else []
-    held = {"reason": "not_counted", "names": names, "text": " ".join(texts)}
-    return LeftOut(held, out.note)
+    return left_out(n, cfg, who="loop", extra=extra)
 
 
 def _each(names) -> list[str]:

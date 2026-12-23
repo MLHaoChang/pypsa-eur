@@ -579,10 +579,10 @@ def review_report(report: dict, record: dict | None = None,
         "certified": report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
-        **({"feeds_without_rate_note": cert["feeds_without_rate_note"]}
-           if cert.get("feeds_without_rate_note") else {}),
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
+        **({"feeds_without_rate_note": cert["feeds_without_rate_note"]}
+           if cert.get("feeds_without_rate_note") else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

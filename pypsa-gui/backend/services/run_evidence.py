@@ -1443,6 +1443,11 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
                 message = (
                     'The study finished and no plan meets the target (unreachable).'
                 )
+            elif raw == 'not_confident' and isinstance(record.get('held'), dict):
+                message = (
+                    'The study finished without a confident plan: the nearest '
+                    f"estimate is at or below the target, but {record['held'].get('text')}"
+                )[:500]
             elif raw == 'not_confident':
                 message = (
                     'The study finished without a confident plan: the nearest '

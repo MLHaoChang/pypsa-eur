@@ -199,7 +199,8 @@ def corrected_since(record, *, ctx=None) -> bool:
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
     n = getattr(ctx, "network", None)
-    if not outdated(record, n):
+    cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+    if not outdated(record, n, cfg):
         return n is not None and outdated(record) and _inputs_moved(record, ctx)
     return True
 

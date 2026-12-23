@@ -45,7 +45,7 @@ def screened_scope(n, cfg):
     from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
 
-    scope = loop_scope(n)
+    scope = loop_scope(n, cfg=cfg)
     return (scope, *scope_fleet(n, scope, cfg=cfg))
 
 
