@@ -62,8 +62,8 @@ EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_i
 EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "side", "fault_bus", "i_pickup_e_ka", "relay_e_ka",
                        "fault_e_ka", "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
-                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
-                "fault_rule")
+                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_judged_relay_hours",
+                "not_determinable_hours", "fault_rule")
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -305,9 +305,13 @@ def summary(study: IslandStatic, hours) -> dict:
                                                              lambda d: d["verdict"] == SEQ.BLIND_E)],
         "earth_lost_hours": [list(x) for x in _pairs(study.earth, (*_CASE_KEY, "bus"),
                                                       lambda d: d["lost_on_islanding"].astype(bool))],
+        #: a relay on a transformer whose side is not stated (``SC.NO_SIDE``)
+        "not_judged_relay_hours": sorted([list(y) for y in {tuple(x) for df in (study.relays, study.earth_relays)
+                                          for x in _pairs(df, (*_CASE_KEY, "relay"),
+                                                          lambda d: d["verdict"] == SC.NOT_JUDGED)}]),
         "not_determinable_hours": sorted(
             [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
-                                     lambda d: d["verdict"].isin((NOT_DETERMINABLE, SC.NOT_CALCULATED)))]
+                                     lambda d: d["verdict"] == NOT_DETERMINABLE)]
             + [list(x) for x in _pairs(study.relays, (*_CASE_KEY, "relay"),
                                        lambda d: d["verdict"] == SC.NOT_CALCULATED)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),

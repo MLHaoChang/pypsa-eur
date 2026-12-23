@@ -105,7 +105,8 @@ it('asks a relay on a transformer for its side, and only that one', () => {
   const sides = screen.getAllByLabelText(SIDE) as HTMLSelectElement[]
   expect(sides.map(s => s.value)).toEqual(['', 'lv'])
   expect([...sides[0].options].map(o => o.text)).toEqual(['Not stated', 'High voltage', 'Low voltage'])
-  expect(screen.getAllByText('Without it, the relay is not checked.').length).toBe(1)
+  expect(screen.getAllByText('Not stated: the relay is not judged.').length).toBe(1)
+  expect(screen.getAllByText('The pickup is the current on this side.').length).toBe(1)
   expect(screen.getAllByLabelText('Pickup, phase current (kA)').length).toBe(3)
 })
 

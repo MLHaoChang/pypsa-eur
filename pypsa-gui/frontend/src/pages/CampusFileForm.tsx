@@ -44,7 +44,7 @@ function RelaySide({ path, value, onSet, onRemove }: Edit & { path: Path; value:
         {!known && <option value={String(value)}>Unrecognised side</option>}
         {Object.entries(RELAY_SIDE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
       </select>
-      {value === undefined && <span>Without it, the relay is not checked.</span>}
+      <span>{value === undefined ? 'Not stated: the relay is not judged.' : 'The pickup is the current on this side.'}</span>
     </div>
   )
 }

@@ -195,7 +195,14 @@ FAULT_RULE = "one-solve-relay-side-1"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
 #: A relay on a transformer whose ``side`` the campus file does not give (E2-24).
-NO_SIDE = "State on which side of the transformer this relay measures: high voltage or low voltage"
+NO_SIDE = "state on which side of the transformer this relay measures: high voltage or low voltage"
+NOT_JUDGED = "not judged"
+
+
+def blind_on_both(hv_ka, lv_ka, need_ka, wanted="") -> str:
+    """Why a relay without a stated side is blind all the same: the current is too small on either side."""
+    return (f"blind on either side of the transformer: {hv_ka:.3f} kA at high voltage and {lv_ka:.3f} kA at low "
+            f"voltage, against {need_ka:.3f} kA{wanted}")
 
 
 def no_side(relay) -> bool:
@@ -483,7 +490,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     study.
 
     A relay on a transformer measures on its ``side``; without one it has no
-    current and no verdict (``NO_SIDE``)."""
+    current and is not judged (``NO_SIDE``), unless it is blind on both."""
     from gridspine.static import island_sc_seq as SEQ       # no cycle at import
     from gridspine.static.campus_sc import campus_fault_levels
 
@@ -505,9 +512,9 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
             continue
         bus, decay = r["fault_bus"], _decay(campus, r)
 
-        def seen(units, override=None, at=decay):
+        def seen(units, override=None, at=decay, side=r["side"]):
             sn = SEQ._net_at(campus, units, True, "min", gfl_min_case, bus, nets, override)
-            return SEQ.relay_fault(sn, bus, r["branch"], at, r["side"])
+            return SEQ.relay_fault(sn, bus, r["branch"], at, side)
 
         now, initial = seen(sources), seen(sources, at=None)
         unknown = no_side(r)
@@ -515,7 +522,9 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
         need = s * float(r["i_pickup_ka"])
         at_relay = f" (at the relay's {now.vn_relay_kv:g} kV)" if now.vn_relay_kv != vn[bus] else ""
         if unknown:
-            verdict, detail = NOT_CALCULATED, NO_SIDE
+            hv, lv = (seen(sources, side=x).relay_ka for x in ("hv", "lv"))
+            verdict, detail = (("protection blind in island", blind_on_both(hv, lv, need)) if max(hv, lv) < need
+                               else (NOT_JUDGED, NO_SIDE))
         elif math.isnan(relay_ka):
             no_data = sorted(u for u in sources if campus.units.at[u, "kind"] == "genset"
                              and u not in campus.island["units"])

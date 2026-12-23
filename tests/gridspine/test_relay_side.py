@@ -140,13 +140,52 @@ def test_the_current_at_a_limit_and_with_one_source_out_is_on_the_same_side():
         assert lv[col] == pytest.approx(hv[col] * 50.0, rel=1e-9) and lv[col] > 1.0
 
 
-def test_without_a_side_the_relay_has_no_current_and_no_verdict():
+def test_without_a_side_the_relay_has_no_current_and_is_not_judged():
     for r, cols in (
         (phase(spec()), ("relay_ka", "initial_ka", "relay_n1_ka", "grid_to_island")),
         (earth(spec()), ("relay_e_ka", "grid_e_ka")),
     ):
-        assert (r.verdict, r.detail) == (ISC.NOT_CALCULATED, ISC.NO_SIDE)
+        assert (r.verdict, r.detail) == ("not judged", ISC.NO_SIDE)
         assert all(math.isnan(r[c]) for c in cols)
+
+
+def test_a_relay_that_is_blind_on_both_sides_is_blind_without_a_side():
+    r = phase(spec(phase=1000.0))
+    assert r.verdict == BLIND and math.isnan(r.relay_ka)
+    lv, hv = (phase(spec(x)).relay_ka for x in ("lv", "hv"))
+    assert (
+        f"{hv:.3f} kA at high voltage and {lv:.3f} kA at low voltage, against 1500.000 kA"
+        in r.detail
+    )
+    e = earth(spec(earth=1000.0))
+    assert e.verdict == SEQ.BLIND_E and "blind on either side" in e.detail
+
+
+def test_with_neither_star_earthed_the_earth_check_is_blind_on_both_sides():
+    s = spec(vector_group="Yyn0")
+    s["campus"]["transformers"]["T"]["vector_group"] = "Yy0"
+    del s["campus"]["transformers"]["T"]["earthing_lv"]
+    e = earth(s)
+    assert e.verdict == SEQ.BLIND_E and e.fault_e_ka == 0.0
+    assert e.detail.endswith(SEQ.NO_EARTH)
+    s["campus"]["relays"][0]["side"] = "lv"
+    assert earth(s).relay_e_ka == 0.0 and earth(s).detail == SEQ.NO_EARTH
+
+
+@pytest.mark.parametrize("side", ["hv", "lv"])
+def test_a_fault_at_high_voltage_fed_from_below(side):
+    """The genset is at 0.4 kV; the whole fault at B passes the relay."""
+    s = spec(side, phase=0.01, fault_bus="B")
+    c = s["campus"]
+    c["units"]["G"]["bus"] = "LV"
+    r = phase(s)
+    f = 50.0 if side == "lv" else 1.0
+    assert (
+        r.relay_ka == pytest.approx(r.fault_total_ka * f, rel=1e-9) and r.relay_ka > 0
+    )
+    assert r.verdict == SEES and r.bypass_ka == pytest.approx(0.0, abs=1e-9)
+    # the delta passes nothing to the fault at B, and nothing else there is earthed
+    assert earth(s).relay_e_ka == 0.0
 
 
 def test_without_a_side_no_column_and_no_word_gives_a_current_away():
@@ -189,7 +228,18 @@ def test_a_relay_without_a_side_is_listed_and_not_called_blind():
         frames[name] = df.assign(**key)
     out = IH.summary(IH.IslandStatic(**frames), [])
     assert out["blind_relay_hours"] == out["blind_earth_relay_hours"] == []
-    assert out["not_determinable_hours"] == [[0, 3, "steady", "R"]] * 2
+    assert out["not_determinable_hours"] == []
+    assert out["not_judged_relay_hours"] == [[0, 3, "steady", "R"]]
+    assert "not_judged_relay_hours" in IH.SUMMARY_KEYS
+
+
+def test_an_aggregated_plant_keeps_its_relays_side():
+    from gridspine.ingest import aggregate
+
+    c = {**spec("lv")["campus"]}
+    notes = []
+    aggregate._drop_dangling(c, set(), {"F2"}, notes)
+    assert c["relays"][0]["side"] == "lv" and not any("relay" in n for n in notes)
 
 
 def test_the_side_is_kept_and_a_wrong_one_is_refused():

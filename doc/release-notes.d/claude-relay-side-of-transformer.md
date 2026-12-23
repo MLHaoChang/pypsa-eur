@@ -1,3 +1,3 @@
 * Fix(gridspine): A relay on a transformer is now judged on the side where it measures. Before, the phase check always took the high-voltage current and the earth check the current on the side with the earthed star, without saying so. A relay on the delta side read "sees the earth fault" while no earth current reaches it, and a relay on the low-voltage side read "blind" for a fault that it sees. The grid-to-island ratio also compared currents at two voltages.
 
-* Feat(pypsa-gui): The campus file form asks each relay on a transformer for its side (`side: hv` or `side: lv` in the file). A relay without one is not checked, and its row in the island results says what to state.
+* Feat(pypsa-gui): The campus file form asks each relay on a transformer for its side (`side: hv` or `side: lv` in the file). A relay without one is not judged, its row in the island results says what to state, and the summary lists its hours. A relay that is blind on both sides still reads blind.

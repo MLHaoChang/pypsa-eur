@@ -185,6 +185,11 @@ class Fault:
     branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows) and the same at the
                                  # branch's two ends, i_e_hv_ka (from / HV) and i_e_lv_ka (to / LV)
 
+    def residual_ka(self, branch, side=None) -> float:
+        """The residual current a relay on ``branch`` measures, on ``side`` (``hv`` or ``lv``) of a transformer."""
+        row = self.branch.set_index("branch").loc[branch]
+        return float(row[f"i_e_{side}_ka" if side else "i_e_ka"])
+
 
 @dataclasses.dataclass
 class RelayFault:
@@ -826,7 +831,8 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
     ``relay_sensitivity``, else 1.5). A relay on a transformer measures on its
-    ``side``; without one it has no current and no verdict (``ISC.NO_SIDE``).
+    ``side``; without one it has no current and is not judged
+    (``ISC.NO_SIDE``), unless it is blind on both.
     A screening, not a protection study."""
     req = campus.island.get("requirements")
     gfl = _gfl_min_case(campus, gfl_min_case)
@@ -841,14 +847,14 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         fi = solve_fault(_net_at(campus, sources, True, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
         fg = solve_fault(_net_at(campus, every, False, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
         unknown = ISC.no_side(r)
-        col = f"i_e_{r['side']}_ka" if r["kind"] == "trafo" else "i_e_ka"
-        relay_ka, grid_ka = (math.nan if unknown else float(x.branch.set_index("branch").at[r["branch"], col])
-                             for x in (fi, fg))
+        relay_ka, grid_ka = (math.nan if unknown else x.residual_ka(r["branch"], r["side"]) for x in (fi, fg))
         need = s * float(pickup)
-        if unknown:
-            verdict, detail = ISC.NOT_CALCULATED, ISC.NO_SIDE
-        elif not fi.determinable:
+        if not fi.determinable:
             verdict, detail = "not determinable", fi.note
+        elif unknown:
+            hv, lv = (fi.residual_ka(r["branch"], x) for x in ("hv", "lv"))
+            verdict, detail = ((BLIND_E, ISC.blind_on_both(hv, lv, need, "" if fi.earth_path else f": {NO_EARTH}"))
+                               if max(hv, lv) < need else (ISC.NOT_JUDGED, ISC.NO_SIDE))
         elif relay_ka >= need:
             verdict, detail = SEES_E, ""
         else:

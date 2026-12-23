@@ -420,3 +420,20 @@ def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_
 def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
     """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
     assert _losses_basis(saved, cells) == line
+
+
+@pytest.mark.parametrize("fname, columns, table", [
+    (cs.ISLAND_STATIC_CSV["relays"], IH.RELAY_COLUMNS, "static_relays"),
+    (cs.ISLAND_STATIC_CSV["earth_relays"], IH.EARTH_RELAY_COLUMNS, "static_earth_relays"),
+])
+def test_a_relay_table_written_before_the_side_still_shows_with_it_empty(saved, fname, columns, table):
+    run = _run_dir(saved)
+    _static(run)
+    old = [c for c in columns if c != "side"]
+    _write(run, fname, old, [_row(old, period=0, hour=3, relay="R1", verdict="sees the fault")])
+    report = island_report(saved)
+    shown = _tables(report)[table]
+    assert shown["columns"] == list(columns)
+    assert shown["rows"][0][list(columns).index("side")] is None
+    said = f"{fname} written before a relay on a transformer had a side: re-run for its verdict"
+    assert said in report["missing"] and not any("trip floor" in m for m in report["missing"])

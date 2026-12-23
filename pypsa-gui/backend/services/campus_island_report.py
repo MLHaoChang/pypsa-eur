@@ -198,8 +198,12 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 
 
 #: Columns a later contract added (``trip_s``: the frequency check's trip
-#: floor). A run written before them reads them as empty, not as off the contract.
-_LATER_COLUMNS = frozenset({"trip_s"})
+#: floor; ``side``: the winding a relay on a transformer measures at), with what the
+#: report says of a run written before them: it reads them as empty, not as off the contract.
+_LATER_COLUMNS = {
+    "trip_s": "written before the trip floor: re-run for trip times",
+    "side": "written before a relay on a transformer had a side: re-run for its verdict",
+}
 
 
 def _read(path, columns, missing, notes=None, note_column=None):
@@ -224,7 +228,7 @@ def _read(path, columns, missing, notes=None, note_column=None):
             missing.append(f"{path.name} (columns differ from the contract)")
             return None
         # empty is not "no trip": the run predates the floor
-        missing.append(f"{path.name} written before the trip floor: re-run for trip times")
+        missing.extend(f"{path.name} {why}" for c, why in _LATER_COLUMNS.items() if c in want and c not in have)
     df = df.reindex(columns=want)
     return df.astype(object).where(pd.notna(df), None)
 
