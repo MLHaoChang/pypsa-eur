@@ -156,10 +156,12 @@ def test_a_load_named_like_a_bus_of_another_carrier_marks_it(
     assert R.outdated({**rec, "report": None}, n) is False
 
 
-def test_a_name_clash_is_marked_only_with_the_network_at_hand():
+def test_a_name_clash_is_marked_only_with_the_network_at_hand(monkeypatch):
     clash = _named_like_a_bus("c", "H2")
-    for made_with in (14, R.ENGINE_REVISION):
-        assert R.outdated(_record(**{R.ENGINE_KEY: made_with}), clash) is False
+    made_with_it = _record(**{R.ENGINE_KEY: 14})
+    assert R.outdated(made_with_it, clash) is False
+    monkeypatch.setattr(R, "ENGINE_REVISION", 99)  # nor does a later correction
+    assert R.outdated(made_with_it, clash) is False
     before = _record(**{R.ENGINE_KEY: 13})
     for n in (None, object()):
         assert R.outdated(before, n) is False
