@@ -222,6 +222,8 @@ def test_the_worst_level_can_lie_strictly_inside_the_range():
     s = 5 * VN**2 / 2.0
     f = rg.current(terms, [5], {5: 1.0}, 40.0, VN, 0.5 * s, 2 * s, strictest=False)
     assert f.verdict == "fail" and f.sk_mva == pytest.approx(s, rel=1e-3)
+    # 1 MVA of 40 is 2.5 %, times |Z_f| / R where the reactances cancel
+    assert f.value == pytest.approx(2.5 * abs(z_f[0]) / 0.02, rel=1e-3)
     u, over = rg.voltage(
         [("none", terms, [np.ones(1)])],
         [5],
@@ -333,6 +335,10 @@ def test_a_resonance_that_crosses_an_order_only_inside_the_range_is_flagged():
         ),  # passes the other's start: halved
         (lambda z: {"a": [], "b": [9.0 + 2 * z]}, "flag"),
         (lambda z: {"a": [20.0] if z == 0 else [15.0]}, "unknown"),  # falls: no path
+        (
+            lambda z: {"a": [9.0] if z < 0.5 else [13.0, 20.0]},
+            "clear",
+        ),  # one ends at 9, two others come in: too far apart to be one that passed the 11th
         (
             # the first is damped out at 9.3 and a third comes in at 16: neither passed the 11th
             lambda z: {
@@ -542,6 +548,8 @@ def test_the_current_of_a_branch_by_hand():
         behind = 0.03 * VN / math.sqrt(3) / abs(z_set + z_s)  # kV over ohm
         got = [float((k * getattr(t, name)(1 / sk)[0])[0]) for t, name, k in parts]
         assert got == pytest.approx([plant * factor[0], behind * factor[0]])
+        # the largest over a range of one level is the sum there
+        assert rg.largest_currents(parts, sk, sk) == pytest.approx([sum(got)])
 
 
 def test_the_reason_names_what_uses_most_of_its_limit():
