@@ -204,6 +204,19 @@ def test_the_island_table_has_both_minima():
     )
 
 
+def test_a_fault_at_the_terminals_of_a_unit_with_its_own_transformer_keeps_its_correction():
+    """No cable, so nothing gets hot: both minima are the same, on the unit's own bus as well."""
+    from gridspine.ingest.campus import build_campus
+    from tests.gridspine.test_island_sc import a_genset_island
+
+    camp = build_campus(a_genset_island(with_unit_trafo=True))
+    levels = ISC.island_fault_levels(camp)
+    assert "GLV" in SEQ._unit_buses(camp, ISC._sources(camp, None))
+    assert levels["ikss_min_end_ka"].tolist() == pytest.approx(
+        levels["ikss_min_ka"].tolist(), rel=1e-12
+    )
+
+
 def test_parallel_cables_share_the_current_that_heats_them():
     one = one_bus(20.0, 1, 0, 0.1)
     two = one_bus(20.0, 1, 0, 0.1)
