@@ -1,15 +1,22 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""E4, the start from a dead bus: it picks up the hour's own critical load, books each block at its own megawatts and
-counts the ride-through batteries for what the gensets left cannot carry. Every number below is worked by hand."""
+"""
+E4, the start from a dead bus: it picks up the hour's own critical load, books each block at its own megawatts and
+counts the ride-through batteries for what the gensets left cannot carry. Every number below is worked by hand.
+"""
+
 import dataclasses
 import math
 
 import pytest
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.island import ISLAND_HOURLY_COLUMNS, ISLAND_RIDE_COLUMNS, validate_island_hourly
+from gridspine.schema.island import (
+    ISLAND_HOURLY_COLUMNS,
+    ISLAND_RIDE_COLUMNS,
+    validate_island_hourly,
+)
 from gridspine.static import frequency as F
 from tests.gridspine.test_frequency_events import hourly, island_tables, ups_campus_spec
 from tests.gridspine.test_frequency_ups_verdict import LIMITS, battery, genset
@@ -19,11 +26,15 @@ RUN = dict(t_end=60.0)
 
 
 def cold(name="G", p_n=10.0, start=10.0, sync=5.0, **kw):
-    return dataclasses.replace(genset(p0=0.0, p_n=p_n), name=name, start_s=start, sync_s=sync, **kw)
+    return dataclasses.replace(
+        genset(p0=0.0, p_n=p_n), name=name, start_s=start, sync_s=sync, **kw
+    )
 
 
 def start(load, batteries=(), blocks=(2.5,) * 8, gens=None, **kw):
-    return F.e4_ups_bridged(gens or [cold()], list(blocks), load=load, batteries=batteries, **RUN, **kw)
+    return F.e4_ups_bridged(
+        gens or [cold()], list(blocks), load=load, batteries=batteries, **RUN, **kw
+    )
 
 
 def passes(res):
@@ -33,10 +44,24 @@ def passes(res):
 # ── the hour's own load ────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("load, steps", [(6.0, [2.5, 2.5, 1.0]), (5.0, [2.5, 2.5]), (1.0, [1.0]), (9.0, [2.5, 2.5, 2.5, 1.5])])
-def test_the_hours_load_is_picked_up_in_the_order_of_the_blocks_the_last_one_cut(load, steps):
+@pytest.mark.parametrize(
+    "load, steps",
+    [
+        (6.0, [2.5, 2.5, 1.0]),
+        (5.0, [2.5, 2.5]),
+        (1.0, [1.0]),
+        (9.0, [2.5, 2.5, 2.5, 1.5]),
+    ],
+)
+def test_the_hours_load_is_picked_up_in_the_order_of_the_blocks_the_last_one_cut(
+    load, steps
+):
     res = start(load)
-    assert res.steps == pytest.approx(steps) and len(res.blocks) == len(steps) and passes(res)
+    assert (
+        res.steps == pytest.approx(steps)
+        and len(res.blocks) == len(steps)
+        and passes(res)
+    )
 
 
 def test_without_an_hourly_load_the_whole_list_is_picked_up():
@@ -46,7 +71,9 @@ def test_without_an_hourly_load_the_whole_list_is_picked_up():
 def test_a_load_above_the_sum_of_the_blocks_fails_and_says_so():
     res = start(6.0, blocks=(2.5, 2.5))
     assert res.steps == [2.5, 2.5] and not res.complete
-    assert res.short == "the pickup blocks add up to 5 MW, below the 6 MW of critical load"
+    assert (
+        res.short == "the pickup blocks add up to 5 MW, below the 6 MW of critical load"
+    )
 
 
 def test_an_hour_without_critical_load_has_nothing_to_pick_up_and_the_ups_waits_for_the_gensets():
@@ -60,7 +87,13 @@ def test_an_hour_without_critical_load_has_nothing_to_pick_up_and_the_ups_waits_
 
 def test_after_n_blocks_the_units_give_exactly_n_blocks(monkeypatch):
     seen, real = [], F._block_run
-    monkeypatch.setattr(F, "_block_run", lambda units, *a, **k: seen.append(sum(u.p0 for u in units)) or real(units, *a, **k))
+    monkeypatch.setattr(
+        F,
+        "_block_run",
+        lambda units, *a, **k: (
+            seen.append(sum(u.p0 for u in units)) or real(units, *a, **k)
+        ),
+    )
     assert passes(start(10.0))
     assert seen == pytest.approx([0.0, 2.5, 5.0, 7.5], abs=1e-9)
 
@@ -88,10 +121,14 @@ def test_the_settled_frequency_follows_the_droop_of_the_units_that_still_have_ro
 
 
 @pytest.mark.parametrize("load, ok", [(10.0, True), (10.1, False)])
-def test_gensets_that_are_exactly_enough_start_the_hour_and_0_1_mw_too_little_do_not(load, ok):
+def test_gensets_that_are_exactly_enough_start_the_hour_and_0_1_mw_too_little_do_not(
+    load, ok
+):
     res = start(load)
     assert res.complete is ok
-    assert res.short == ("" if ok else "the gensets left carry 10 MW of the 10.1 MW of critical load")
+    assert res.short == (
+        "" if ok else "the gensets left carry 10 MW of the 10.1 MW of critical load"
+    )
 
 
 # ── the ride-through batteries ─────────────────────────────────────────────
@@ -102,26 +139,44 @@ def test_a_charged_battery_gives_what_the_gensets_lack_and_an_empty_one_does_not
     assert passes(start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0))
     empty = start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=0.0)
     assert not empty.complete
-    assert empty.short == ("the gensets left lack 4 MWh of the critical load over the ride-through time, and the batteries "
-                           "hold 0 MWh for it")
+    assert empty.short == (
+        "the gensets left lack 4 MWh of the critical load over the ride-through time, and the batteries "
+        "hold 0 MWh for it"
+    )
 
 
 def test_a_battery_good_for_one_hour_does_not_cover_four():
     assert passes(start(11.0, [battery()], shortfall_mwh=1.0, ride_through_mwh=1.5))
-    assert not start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=1.5).complete
+    assert not start(
+        11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=1.5
+    ).complete
 
 
 def test_the_same_megawatt_hours_are_not_counted_for_the_load_steps_and_for_the_load():
-    """4 MWh are missing over the ride-through time. The battery also answers every load step by its droop, so exactly
-    4 MWh are too little by what those answers take, and 4.1 MWh are enough."""
+    """
+    4 MWh are missing over the ride-through time. The battery also answers every load step by its droop, so exactly
+    4 MWh are too little by what those answers take, and 4.1 MWh are enough.
+    """
     res = start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=4.0)
-    assert not res.complete and "cover the 4 MWh missing" in res.short and "but not the" in res.short
+    assert (
+        not res.complete
+        and "cover the 4 MWh missing" in res.short
+        and "but not the" in res.short
+    )
     assert passes(start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=4.1))
 
 
-def test_the_battery_carries_only_the_missing_megawatt_and_answers_each_step_on_top(monkeypatch):
+def test_the_battery_carries_only_the_missing_megawatt_and_answers_each_step_on_top(
+    monkeypatch,
+):
     seen, real = [], F._block_run
-    monkeypatch.setattr(F, "_block_run", lambda units, *a, **k: seen.append({u.name: u.p0 for u in units}) or real(units, *a, **k))
+    monkeypatch.setattr(
+        F,
+        "_block_run",
+        lambda units, *a, **k: (
+            seen.append({u.name: u.p0 for u in units}) or real(units, *a, **k)
+        ),
+    )
     res = start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0)
     assert [s["B"] for s in seen] == pytest.approx([0.0, 1.0, 1.0, 1.0, 1.0])
     assert [s["G"] for s in seen] == pytest.approx([0.0, 1.5, 4.0, 6.5, 9.0])
@@ -133,12 +188,20 @@ def test_the_battery_carries_only_the_missing_megawatt_and_answers_each_step_on_
 def test_a_start_with_nothing_to_spare_says_so():
     """10 + 1 MW for 10.98 MW: 0.02 MW are left, shown as none; without a battery there is nothing to say."""
     one = dataclasses.replace(battery(p_n=1.0), i_max_mw=1.0)
-    assert start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=5.0).leans == "rests on the battery B, with 0.0 MW to spare"
-    assert start(10.0, [one]).leans == "" and start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=0.0).leans == ""
+    assert (
+        start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=5.0).leans
+        == "rests on the battery B, with 0.0 MW to spare"
+    )
+    assert (
+        start(10.0, [one]).leans == ""
+        and start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=0.0).leans == ""
+    )
 
 
 def test_a_battery_takes_no_part_where_the_gensets_are_enough():
-    assert start(5.0, [battery()], shortfall_mwh=0.0, ride_through_mwh=5.0).blocks[0].df_qss_hz == pytest.approx(-0.5, abs=1e-3)
+    assert start(5.0, [battery()], shortfall_mwh=0.0, ride_through_mwh=5.0).blocks[
+        0
+    ].df_qss_hz == pytest.approx(-0.5, abs=1e-3)
 
 
 def test_the_lasting_share_and_the_answer_to_a_step_stay_within_the_batterys_power():
@@ -147,8 +210,11 @@ def test_the_lasting_share_and_the_answer_to_a_step_stay_within_the_batterys_pow
 
     def watched(units, *a, **k):
         tr = real(units, *a, **k)
-        seen.append(max(u.p0 + float(tr.dp[u.name].max()) for u in units if u.name == "B"))
+        seen.append(
+            max(u.p0 + float(tr.dp[u.name].max()) for u in units if u.name == "B")
+        )
         return tr
+
     F.simulate = watched
     try:
         small = dataclasses.replace(battery(p_n=1.0), i_max_mw=1.0)
@@ -159,21 +225,36 @@ def test_the_lasting_share_and_the_answer_to_a_step_stay_within_the_batterys_pow
 
 
 def test_a_shortfall_beyond_the_batteries_power_fails_and_says_so():
-    res = start(12.0, [dataclasses.replace(battery(p_n=1.0), i_max_mw=1.0)], shortfall_mwh=1.0, ride_through_mwh=9.0)
+    res = start(
+        12.0,
+        [dataclasses.replace(battery(p_n=1.0), i_max_mw=1.0)],
+        shortfall_mwh=1.0,
+        ride_through_mwh=9.0,
+    )
     assert not res.complete
-    assert res.short == "the gensets left and the batteries carry 11 MW of the 12 MW of critical load"
+    assert (
+        res.short
+        == "the gensets left and the batteries carry 11 MW of the 12 MW of critical load"
+    )
 
 
 def test_an_unknown_energy_is_not_counted_on():
     res = start(11.0, [battery()])
-    assert not res.complete and res.short.endswith("the batteries' stored energy is not known")
+    assert not res.complete and res.short.endswith(
+        "the batteries' stored energy is not known"
+    )
 
 
 def test_a_genset_that_is_half_available_counts_with_half():
     """The solve sees 5 of the 10 MW at this hour: 3 of the 8 MW are missing, which the nameplate does not show."""
     kw = dict(shortfall_mw=3.0, shortfall_mwh=12.0)
-    assert start(8.0, **kw).short == "the gensets left carry 5 MW of the 8 MW of critical load"
-    assert start(8.0, [battery()], ride_through_mwh=0.0, **kw).short.startswith("the gensets left lack 12 MWh")
+    assert (
+        start(8.0, **kw).short
+        == "the gensets left carry 5 MW of the 8 MW of critical load"
+    )
+    assert start(8.0, [battery()], ride_through_mwh=0.0, **kw).short.startswith(
+        "the gensets left lack 12 MWh"
+    )
     good = start(8.0, [battery()], ride_through_mwh=13.0, **kw)
     assert passes(good) and good.leans == "rests on the battery B, with 7.0 MW to spare"
 
@@ -183,22 +264,38 @@ def test_the_gensets_give_no_more_than_the_hour_makes_available(monkeypatch):
 
     def watched(units, *a, **k):
         tr = real(units, *a, **k)
-        seen.append(max(u.p0 + float(tr.dp[u.name].max()) for u in units if u.name == "G"))
+        seen.append(
+            max(u.p0 + float(tr.dp[u.name].max()) for u in units if u.name == "G")
+        )
         return tr
+
     monkeypatch.setattr(F, "_block_run", watched)
-    small = dataclasses.replace(battery(p_n=3.0), i_max_mw=3.0)          # full from the first blocks on
+    small = dataclasses.replace(
+        battery(p_n=3.0), i_max_mw=3.0
+    )  # full from the first blocks on
     start(8.0, [small], shortfall_mw=3.0, shortfall_mwh=12.0, ride_through_mwh=13.0)
     assert max(seen) == pytest.approx(5.0, abs=1e-6)
 
 
 def test_a_shortfall_beyond_the_load_leaves_the_whole_load_to_the_battery():
     """With the unit that is out counted whole, the solve can miss more than the load itself."""
-    res = start(8.0, [battery()], shortfall_mw=10.0, shortfall_mwh=10.0, ride_through_mwh=11.0)
+    res = start(
+        8.0, [battery()], shortfall_mw=10.0, shortfall_mwh=10.0, ride_through_mwh=11.0
+    )
     assert passes(res) and res.leans == "rests on the battery B, with 2.0 MW to spare"
 
 
-@pytest.mark.parametrize("p_n, unit_mw, engines", [(25.0, 10.0, 3), (30.0, 10.0, 3), (10.0, 10.0, 1), (10.0, 20.0, 1),
-                                                   (10.0, math.nan, 1), (10.0, 0.0, 1)])
+@pytest.mark.parametrize(
+    "p_n, unit_mw, engines",
+    [
+        (25.0, 10.0, 3),
+        (30.0, 10.0, 3),
+        (10.0, 10.0, 1),
+        (10.0, 20.0, 1),
+        (10.0, math.nan, 1),
+        (10.0, 0.0, 1),
+    ],
+)
 def test_a_genset_has_as_many_engines_as_its_unit_size_makes(p_n, unit_mw, engines):
     assert F._engines(cold(p_n=p_n, unit_mw=unit_mw)) == engines
 
@@ -210,7 +307,9 @@ def test_the_start_needs_the_pickup_blocks():
 
 def test_a_later_hour_of_the_ride_through_time_counts_as_well():
     """The gensets carry this hour; what the next hours lack must be stored all the same."""
-    assert not start(8.0, shortfall_mw=0.0, shortfall_mwh=2.0, ride_through_mwh=1.0).complete
+    assert not start(
+        8.0, shortfall_mw=0.0, shortfall_mwh=2.0, ride_through_mwh=1.0
+    ).complete
     assert passes(start(8.0, shortfall_mw=0.0, shortfall_mwh=2.0, ride_through_mwh=2.0))
 
 
@@ -221,29 +320,50 @@ def test_a_battery_empty_only_at_the_end_of_the_hour_still_counts_with_what_it_h
 
 def test_with_no_genset_left_the_start_fails_and_the_study_goes_on(monkeypatch):
     res = start(5.0, redundancy_n=1, ups=[("U", 1.0, 100.0)])
-    assert not res.complete and res.short == "no genset is left to start with G out" and not res.bridge[0].ok
+    assert (
+        not res.complete
+        and res.short == "no genset is left to start with G out"
+        and not res.bridge[0].ok
+    )
     assert start(0.0, redundancy_n=1).complete
     # a period in which the only genset built is the one that fails: the file's check counts all periods together
     monkeypatch.setattr(F, "_remove_units", lambda gens, k: ([], ["GEN1"]))
     ih, iu = tables([5.0, 0.0])
-    st = F.campus_frequency_study(campus(), hourly(), [(2030, 0), (2030, 1)],
-                                  island_unit_hourly=iu, island_hourly=ih)
+    st = F.campus_frequency_study(
+        campus(),
+        hourly(),
+        [(2030, 0), (2030, 1)],
+        island_unit_hourly=iu,
+        island_hourly=ih,
+    )
     a, b = st.events[st.events["event"] == "E4"].to_dict("records")
-    assert F.failed(a["ok"]) and a["binding"].startswith(f"{F.NOT_CARRIED}: no genset is left") and a["blocks"] == 2
+    assert (
+        F.failed(a["ok"])
+        and a["binding"].startswith(f"{F.NOT_CARRIED}: no genset is left")
+        and a["blocks"] == 2
+    )
     assert b["binding"] == F.NO_CRITICAL_LOAD
 
 
 def test_hours_that_share_blocks_keep_their_own_energy():
     cache = {}
-    assert start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0, cache=cache).complete
+    assert start(
+        11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0, cache=cache
+    ).complete
     n = len(cache)
-    assert not start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=1.0, cache=cache).complete
-    assert not start(11.0, [battery()], shortfall_mwh=9.0, ride_through_mwh=5.0, cache=cache).complete
-    assert start(11.0, [battery()], shortfall_mwh=1.0, ride_through_mwh=5.0, cache=cache).complete
-    assert n < len(cache)                                   # judged on the gensets alone, those are other blocks
+    assert not start(
+        11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=1.0, cache=cache
+    ).complete
+    assert not start(
+        11.0, [battery()], shortfall_mwh=9.0, ride_through_mwh=5.0, cache=cache
+    ).complete
+    assert start(
+        11.0, [battery()], shortfall_mwh=1.0, ride_through_mwh=5.0, cache=cache
+    ).complete
+    assert n < len(cache)  # judged on the gensets alone, those are other blocks
     before = len(cache)
     start(5.0, cache=cache)
-    start(7.0, cache=cache)                                 # its first two blocks are the 5 MW hour's
+    start(7.0, cache=cache)  # its first two blocks are the 5 MW hour's
     assert len(cache) == before + 1
 
 
@@ -253,9 +373,17 @@ def test_hours_that_share_blocks_keep_their_own_energy():
 def test_every_unit_is_synchronised_after_the_other_and_the_ups_has_to_last_for_all_of_them():
     """Three units of 5 MW, one out: 10 s start, then 2 x 5 s. A UPS good for one synchronising (15 s) is too small."""
     three = [cold(p_n=15.0, unit_mw=5.0)]
-    res = start(1.0, gens=three, redundancy_n=1, ups=[("ONE", 6.0, 6.0 * 16.0 / 3600.0), ("TWO", 6.0, 6.0 * 21.0 / 3600.0)])
+    res = start(
+        1.0,
+        gens=three,
+        redundancy_n=1,
+        ups=[("ONE", 6.0, 6.0 * 16.0 / 3600.0), ("TWO", 6.0, 6.0 * 21.0 / 3600.0)],
+    )
     assert res.ready_s == 20.0
-    assert [(b.ups, b.needed_s, b.ok) for b in res.bridge] == [("ONE", 20.0, False), ("TWO", 20.0, True)]
+    assert [(b.ups, b.needed_s, b.ok) for b in res.bridge] == [
+        ("ONE", 20.0, False),
+        ("TWO", 20.0, True),
+    ]
 
 
 # ── the study ──────────────────────────────────────────────────────────────
@@ -263,6 +391,7 @@ def test_every_unit_is_synchronised_after_the_other_and_the_ups_has_to_last_for_
 
 def campus(**req):
     from gridspine.ingest.campus import build_campus
+
     s = ups_campus_spec(scenarios=("ups_bridged",))
     s["campus"]["island"].update(pickup_blocks=t([2.5] * 5), **req)
     return build_campus(s)
@@ -270,40 +399,85 @@ def campus(**req):
 
 def tables(load, shortfall=0.0, held=0.0):
     ih, iu = island_tables(online=(1.0, 1.0))
-    ih = ih[ih["scenario"] == "seamless"].assign(scenario="ups_bridged", critical_load_mw=load, shortfall_mw=0.0, shortfall_mwh=shortfall,
-                                                 ride_through_mwh=held)
+    ih = ih[ih["scenario"] == "seamless"].assign(
+        scenario="ups_bridged",
+        critical_load_mw=load,
+        shortfall_mw=0.0,
+        shortfall_mwh=shortfall,
+        ride_through_mwh=held,
+    )
     return validate_island_hourly(ih[list(ISLAND_HOURLY_COLUMNS)]), iu
 
 
 def test_each_hour_of_the_study_picks_up_its_own_load():
     ih, iu = tables([4.0, 7.0])
-    st = F.campus_frequency_study(campus(), hourly(), [(2030, 0), (2030, 1)], island_unit_hourly=iu, island_hourly=ih)
+    st = F.campus_frequency_study(
+        campus(),
+        hourly(),
+        [(2030, 0), (2030, 1)],
+        island_unit_hourly=iu,
+        island_hourly=ih,
+    )
     e4 = st.events[st.events["event"] == "E4"]
-    assert {h: list(g["dp_mw"]) for h, g in e4.groupby("hour")} == {0: [2.5, 1.5], 1: [2.5, 2.5, 2.0]}
+    assert {h: list(g["dp_mw"]) for h, g in e4.groupby("hour")} == {
+        0: [2.5, 1.5],
+        1: [2.5, 2.5, 2.0],
+    }
     assert {h: set(g["blocks"]) for h, g in e4.groupby("hour")} == {0: {2}, 1: {3}}
     assert e4["pickup_complete"].all()
     notes = list(e4[e4["hour"] == 0]["note"])
-    assert notes[0].startswith("takes every genset unit left as synchronised before the first block") and notes[1] == ""
+    assert (
+        notes[0].startswith(
+            "takes every genset unit left as synchronised before the first block"
+        )
+        and notes[1] == ""
+    )
     # stated: 600 s, longer than the start and the pickup; where only 1 s is stated, the start decides
-    assert set(st.bridge["needed_for"]) == {F.NEEDED_STATED} and set(st.bridge["needed_s"]) == {600.0}
-    st = F.campus_frequency_study(campus(bridge_s=t(1.0)), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih)
-    assert set(st.bridge["needed_for"]) == {F.NEEDED_START} and st.bridge["needed_s"].iloc[0] > 15.0
+    assert set(st.bridge["needed_for"]) == {F.NEEDED_STATED} and set(
+        st.bridge["needed_s"]
+    ) == {600.0}
+    st = F.campus_frequency_study(
+        campus(bridge_s=t(1.0)),
+        hourly(),
+        [(2030, 0)],
+        island_unit_hourly=iu,
+        island_hourly=ih,
+    )
+    assert (
+        set(st.bridge["needed_for"]) == {F.NEEDED_START}
+        and st.bridge["needed_s"].iloc[0] > 15.0
+    )
 
 
 def test_an_hour_without_critical_load_is_not_judged_and_not_failed():
     ih, iu = tables([0.0, 0.0])
-    st = F.campus_frequency_study(campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih)
+    st = F.campus_frequency_study(
+        campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih
+    )
     (row,) = st.events[st.events["event"] == "E4"].to_dict("records")
-    assert row["binding"] == F.NO_CRITICAL_LOAD and not F.failed(row["ok"]) and not F.passed(row["ok"])
+    assert (
+        row["binding"] == F.NO_CRITICAL_LOAD
+        and not F.failed(row["ok"])
+        and not F.passed(row["ok"])
+    )
 
 
 def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energy_of_the_table():
     def e4(held):
         ih, iu = tables([11.0, 11.0], shortfall=4.0, held=held)
-        st = F.campus_frequency_study(campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih)
+        st = F.campus_frequency_study(
+            campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih
+        )
         return st.events[st.events["event"] == "E4"]
-    assert e4(9.0)["pickup_complete"].all() and "rests on the battery BESS1" in e4(9.0).iloc[-1]["note"]
-    for rows, lacks in ((e4(1.0), "the batteries hold 1 MWh"), (e4(math.nan), "energy is not known")):
+
+    assert (
+        e4(9.0)["pickup_complete"].all()
+        and "rests on the battery BESS1" in e4(9.0).iloc[-1]["note"]
+    )
+    for rows, lacks in (
+        (e4(1.0), "the batteries hold 1 MWh"),
+        (e4(math.nan), "energy is not known"),
+    ):
         assert not rows["pickup_complete"].any() and F.failed(rows.iloc[-1]["ok"])
         assert f"{F.NOT_CARRIED}: the gensets left" in rows.iloc[-1]["binding"]
         assert lacks in rows.iloc[-1]["binding"]
@@ -312,4 +486,6 @@ def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energ
 def test_a_table_from_before_the_ride_through_columns_still_reads():
     ih, _ = tables([4.0, 7.0])
     old = validate_island_hourly(ih.drop(columns=list(ISLAND_RIDE_COLUMNS)))
-    assert old["shortfall_mwh"].isna().all() and list(old.columns) == list(ISLAND_HOURLY_COLUMNS)
+    assert old["shortfall_mwh"].isna().all() and list(old.columns) == list(
+        ISLAND_HOURLY_COLUMNS
+    )

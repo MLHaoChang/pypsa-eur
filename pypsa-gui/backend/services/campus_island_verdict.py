@@ -239,7 +239,11 @@ def _stopped_early(events, blocks) -> dict:
             if row["binding"] == F.NO_CRITICAL_LOAD:
                 continue
             reached.setdefault(_hour(row), set()).add(row["block"])
-            asked[_hour(row)] = blocks if row["blocks"] != row["blocks"] or row["blocks"] is None else int(row["blocks"])
+            asked[_hour(row)] = (
+                blocks
+                if row["blocks"] != row["blocks"] or row["blocks"] is None
+                else int(row["blocks"])
+            )
             if F.failed(row["pickup_complete"]):
                 unsettled.add(_hour(row))
             if F.NOT_CARRIED in str(row["binding"]):
@@ -249,11 +253,15 @@ def _stopped_early(events, blocks) -> dict:
         for hour in unsettled
     }
     short = {hour: f"{EVENT_WORDS['E4']}, {F.NOT_CARRIED}" for hour in lacking}
-    return words | {
-        hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {asked[hour]}"
-        for hour, done in reached.items()
-        if len(done) < asked[hour]
-    } | short
+    return (
+        words
+        | {
+            hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {asked[hour]}"
+            for hour, done in reached.items()
+            if len(done) < asked[hour]
+        }
+        | short
+    )
 
 
 def _not_covered(
