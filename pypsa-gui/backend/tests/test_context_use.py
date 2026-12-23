@@ -76,6 +76,15 @@ def test_an_undo_step_names_its_user(ctx):
     assert cu.unsaved_by(ctx) == {A}
 
 
+def test_dropping_an_undo_step_names_nobody_more(ctx):
+    with cu.working(A, ctx):
+        first = undo_service.push(b"n", {})
+    with cu.working(B, ctx):
+        assert undo_service.discard(first) is True
+        assert undo_service.discard(first) is False
+    assert cu.unsaved_by(ctx) == {A}
+
+
 def test_a_change_with_no_work_is_unknown(ctx):
     dirty_state.mark_dirty(ctx)
     assert cu.unsaved_by(ctx) == {cu.UNKNOWN}
@@ -589,6 +598,26 @@ def test_a_tool_that_changes_another_marked_context_is_an_error(ctx):
             cu.checked_tool(lambda: dirty_state.bump_inputs(other), "add_component")()
         # The next tool starts clean.
         assert cu.checked_tool(lambda: "ok", "add_component")() == "ok"
+
+
+@pytest.mark.parametrize(
+    "tool,runs", [("run_fmea_sweep", False), ("get_component", True)]
+)
+def test_the_chat_checks_a_tool_that_writes(ctx, marked, monkeypatch, tool, runs):
+    from harness import confirm
+    from services import chat_service, chat_tools
+
+    ran = []
+    monkeypatch.setattr(confirm, "AUTO_APPROVE_TIERS", frozenset({"execution"}))
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, tool, lambda **k: ran.append(tool) or {"ok": True}
+    )
+    session = chat_service.ChatSession(owner_user_id=A)
+    call = {"id": "call-1", "name": tool, "input": {}}
+    with cu.working(A, ctx):
+        frames = list(chat_service._dispatch_real_tool_call(session, call, []))
+    assert frames
+    assert ran == ([tool] if runs else [])
 
 
 def test_a_tool_the_turn_left_behind_keeps_its_note(ctx):
