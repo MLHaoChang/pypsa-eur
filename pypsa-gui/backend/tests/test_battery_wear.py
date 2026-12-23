@@ -428,6 +428,10 @@ def test_each_period_shows_the_wear_of_its_years():
 
 def test_an_old_running_cost_is_named_before_the_solve_cleared_and_undone(client):
     """WEAR-OLD-1: a hybrid plant saved with the old 2 EUR/MWh. Named, cleared by the button's own call, undoable."""
+    import time
+
+    from services.undo_service import COALESCE_WINDOW_S
+
     got = client.post("/api/projects/from_template/eh_ipp_hybrid", params={"name": "t"})
     assert got.status_code in (200, 201), got.text
 
@@ -451,7 +455,94 @@ def test_an_old_running_cost_is_named_before_the_solve_cleared_and_undone(client
     (issue,) = named()
     assert (issue["name"], issue["severity"]) == ("bess", "warning")
     assert "2 EUR/MWh" in issue["message"]
+    # Edits closer than the app's coalescing window share one undo step; a press of the button comes later.
+    time.sleep(COALESCE_WINDOW_S + 0.1)
     put(0.0)
     assert named() == []
     assert client.post("/api/network/undo").json()["undone"]
     assert len(named()) == 1
+
+
+def _paid_by_the_lp(n) -> float:
+    """The objective's own terms without the wear, by hand: energy bought and the battery's yearly cost, per period."""
+    from services.solver.periodized_costs import fill_periodized_cost_defaults as fill
+
+    weight = (
+        n.investment_period_weightings["objective"]
+        if isinstance(n.snapshots, pd.MultiIndex)
+        else pd.Series({None: 1.0})
+    )
+    hours = n.snapshot_weightings["objective"]
+    energy = (n.generators_t.p * n.generators["marginal_cost"]).sum(axis=1) * hours
+    revert = fill(n, cfg())
+    try:
+        yearly = float(
+            n.storage_units.at["bat", "capital_cost"]
+            * n.storage_units.at["bat", "p_nom_opt"]
+        )
+    finally:
+        revert()
+    total = 0.0
+    for p, w in weight.items():
+        mine = energy if p is None else energy[energy.index.get_level_values(0) == p]
+        total += w * (float(mine.sum()) + yearly)
+    return total
+
+
+def test_the_lp_itself_weighs_each_periods_wear():
+    """The objective, not the record: it is the plain costs plus W at each period's own weight (5 and 3)."""
+    n = run(two_periods(), cfg(multi_investment_periods=True))
+    wear = sum(w["objective_eur"] for w in W.charged(n))
+    assert wear > 0
+    assert n.objective == pytest.approx(_paid_by_the_lp(n) + wear, rel=1e-6)
+
+
+def test_the_cells_give_more_than_the_battery_delivers():
+    """With a discharge loss the cells give 1/0.8 of what arrives, and the LP wears them by that."""
+    n = net()
+    n.storage_units["efficiency_dispatch"] = 0.8
+    n = run(n, cfg())
+    (w,) = W.charged(n)
+    out = float(
+        (
+            n.storage_units_t.p["bat"].clip(lower=0) * n.snapshot_weightings.objective
+        ).sum()
+    )
+    assert w["mwh_per_year"] == pytest.approx(out / 0.8)
+    assert n.objective == pytest.approx(
+        _paid_by_the_lp(n) + w["objective_eur"], rel=1e-6
+    )
+    # The LP's own variable, not only the record read back from the plan.
+    assert w["eur_per_year"] > 0
+
+
+def test_the_study_cost_is_the_money_paid_plus_the_wear_it_names():
+    from services.adequacy.eh_report import compute_tea
+    from services.adequacy.front import _annual_costs, _wear_per_year
+    from services.adequacy.report import build_adequacy_report
+
+    n = run(net(), cfg())
+    (w,) = W.charged(n)
+    rep = build_adequacy_report(n, cfg(), {}, {})
+    cost = rep["cost"]
+    assert cost["battery_wear_eur"] == pytest.approx(w["objective_eur"])
+    assert cost["total_system_cost_eur"] == pytest.approx(
+        _paid_by_the_lp(n) + cost["battery_wear_eur"], rel=1e-6
+    )
+    _capex, opex, _total = _annual_costs(n, rep)
+    assert _wear_per_year(n) == pytest.approx(w["eur_per_year"])
+    fuel = float(
+        (
+            (n.generators_t.p * n.generators["marginal_cost"]).sum(axis=1)
+            * n.snapshot_weightings.objective
+        ).sum()
+    )
+    assert opex == pytest.approx(fuel + w["eur_per_year"], rel=1e-6)
+    tea = compute_tea(
+        cost_eur=cost["total_system_cost_eur"],
+        served_energy_mwh=1460.0,
+        wear_eur=cost["battery_wear_eur"],
+    )
+    assert "wear of battery cells, not a payment" in tea.notes
+    plain = build_adequacy_report(run(net(), cfg("fixed")), cfg("fixed"), {}, {})
+    assert plain["cost"]["battery_wear_eur"] is None

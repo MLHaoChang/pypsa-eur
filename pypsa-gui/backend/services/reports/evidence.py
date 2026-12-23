@@ -174,7 +174,7 @@ NOTHING_MEASURED_DISCLOSURE = (
 
 HEADLINE_KEYS: tuple[str, ...] = (
     "archetype", "ens_cap_permyriad", "achieved_ens_permyriad",
-    "achieved_shed_hours", "mc_lole_h", "cost_at_target_eur", "period_basis",
+    "achieved_shed_hours", "mc_lole_h", "cost_at_target_eur", "battery_wear_eur", "period_basis",
     "excludes_shed_cost", "tea", "gates", "pack_hash", "assumptions_hash",
 )
 
@@ -459,6 +459,9 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
     if cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
+        if headline.get("battery_wear_eur"):
+            cost += (f"; {F.fmt_number(headline['battery_wear_eur'], unit='€')} of it is the wear of battery "
+                     "cells, not a payment")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
     if lcoh == F.NOT_ESTABLISHED and tea.get("lcoh_note"):
         lcoh = f"{F.NOT_ESTABLISHED} — {tea['lcoh_note']}"

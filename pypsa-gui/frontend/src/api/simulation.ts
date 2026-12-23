@@ -1005,6 +1005,8 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
+  /** The part of it sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur?: number | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null

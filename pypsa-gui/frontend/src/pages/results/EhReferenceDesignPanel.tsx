@@ -842,6 +842,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['achieved_shed_hours', r.achieved_shed_hours],
     ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
     ['cost_at_target_eur', r.cost_at_target_eur],
+    ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1673,6 +1674,11 @@ export function EhReferenceDesignPanel() {
                     {report.excludes_shed_cost !== false && (
                       <span className="text-muted"> excl. shed</span>
                     )}
+                    {report.battery_wear_eur ? (
+                      <span className="text-muted" data-testid="eh-report-wear">
+                        , incl. {eur(report.battery_wear_eur)} battery wear, not a payment
+                      </span>
+                    ) : null}
                   </span>
                 )}
                 {cert && (
@@ -1711,7 +1717,7 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
+                  <span data-testid="eh-report-lcoe" title={report.tea.notes ?? undefined}>
                     <span className="text-muted">LCOE </span>
                     <span className="text-text font-mono">
                       {eur(report.tea.lcoe_eur_per_mwh)}/MWh

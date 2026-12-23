@@ -336,6 +336,8 @@ class ReferenceDesignReport(BaseModel):
     # None when no LOLE target is set or certification is not established.
     certified: bool | None = None
     cost_at_target_eur: float | None = None
+    # The part of it charged for the wear of battery cells: no payment. None where none was charged.
+    battery_wear_eur: float | None = None
     period_basis: Literal["single_period", "npv_multi_period"] | None = None
     # The year a multi-period study's cost runs to, recorded at solve time (template-e2e 28).
     valued_to_year: int | None = None

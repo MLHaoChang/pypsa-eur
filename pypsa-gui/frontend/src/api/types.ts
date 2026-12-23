@@ -1436,6 +1436,7 @@ export interface InvestmentCaseReport {
   assumptions_hash: string
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
+  battery_wear_eur?: number | null
   excludes_shed_cost?: true
   haircut_pct?: number | null
   project_irr_pre_tax?: number | null
