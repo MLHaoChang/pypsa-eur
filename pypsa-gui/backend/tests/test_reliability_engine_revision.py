@@ -117,9 +117,9 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, True), (4, False)])
 def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held.
+    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 4: on supply without failure data.
     def rec(verdict):
         sections = {"certification": {"payload": {"verdict": verdict}}}
         report = {"mc_lole_h": 1.0, "sections": sections}
