@@ -635,3 +635,24 @@ it('says under a battery\'s size when its cells wear out before the life it was 
   expect(note.textContent).toContain('they last 7 years, so the battery may be too large')
   expect(note.closest('tr')!.previousElementSibling!.textContent).toContain('Battery')
 })
+
+describe('CapacityExpansion — an output above the reported size', () => {
+  const sentence = "'hp@2030' runs at an output that needs a size of 5, but the solve reports 0. Do not use this result; report it."
+  const entry = { capacity_field: 'p_nom', initial_capacity: 0, periods: [] }
+
+  it('says so above the costs', async () => {
+    vi.mocked(networkApi.listVintageResults).mockResolvedValue(
+      { results: { Link: { hp: { ...entry, output_above_size: [sentence] } } } })
+    renderPage()
+    const box = await screen.findByRole('alert')
+    expect(box.textContent).toContain('Some sizes and costs here cannot be right.')
+    expect(box.textContent).toContain(sentence)
+  })
+
+  it('says nothing when every size is right', async () => {
+    vi.mocked(networkApi.listVintageResults).mockResolvedValue({ results: { Link: { hp: entry } } })
+    renderPage()
+    await waitFor(() => expect(networkApi.listVintageResults).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

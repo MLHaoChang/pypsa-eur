@@ -159,6 +159,8 @@ export default function CapacityExpansion() {
     queryKey: nk(currentProject, 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
+  const outputAboveSize = Object.values(vintageResults?.results ?? {})
+    .flatMap(byAsset => Object.values(byAsset).flatMap(asset => asset.output_above_size ?? []))
   const vintagesFor = (componentClass: string, name: string) => {
     const periods = vintageResults?.results?.[componentClass]?.[name]?.periods
     if (!periods || periods.length === 0) return null
@@ -983,6 +985,13 @@ export default function CapacityExpansion() {
           <span className="font-medium">Annualised</span> for figures that do
           not depend on it; the reason for the failure is in{' '}
           <span className="font-mono">pypsa-gui.log</span>.
+        </div>
+      )}
+
+      {outputAboveSize.length > 0 && (
+        <div role="alert" className="rounded border border-warn/40 bg-warn/5 px-3 py-2 text-[11px] text-warn">
+          <span className="font-semibold">Some sizes and costs here cannot be right.</span>
+          {outputAboveSize.map(sentence => <p key={sentence}>{sentence}</p>)}
         </div>
       )}
 

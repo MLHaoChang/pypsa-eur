@@ -306,7 +306,8 @@ BUILT_RULE, BUILT_VERSION = "standing_plant_not_built", 1
 
 
 def touches(n, cfg=None) -> bool:
-    """Whether a stored plan can name a stage nobody built: an asset that stands has limits per period."""
+    """Whether a stored plan can hold a wrong size: an asset that stands has limits per period (it could name a
+    stage nobody built), or two of a kind have them (only the first was held to them)."""
     bounds = (n.meta or {}).get("vintage_bounds")
     if not isinstance(bounds, dict) or not isinstance(n.snapshots, pd.MultiIndex):
         return False
@@ -314,7 +315,10 @@ def touches(n, cfg=None) -> bool:
         limited = [a for a, by_year in (bounds.get(component) or {}).items() if by_year]
         size = "e_nom" if component == "Store" else "p_nom"
         g = n.c[component].static
-        if (pd.to_numeric(g.loc[g.index.isin(limited), size]) > 0).any():
+        limited = [a for a in limited if a in g.index]
+        if (pd.to_numeric(g.loc[limited, size]) > 0).any():
+            return True
+        if g.loc[limited[1:], f"{size}_extendable"].astype(bool).any():
             return True
     return False
 
@@ -499,6 +503,10 @@ def apply_vintage_bounds(
             continue  # skip the vintage-row path below for this component class
 
         for asset_name, periods_dict in by_asset.items():
+            # `n.add` below replaces the frame: take the current one for each
+            # asset, or the second asset stays free to grow on its own, past
+            # its limits and without a reported size (E1-43).
+            df = getattr(n, attr)
             if asset_name not in df.index:
                 continue
             # Template = the full attribute row, dropped to a plain dict so we
@@ -792,11 +800,13 @@ def apply_vintage_bounds(
                         # writes them to the freeze store), never a guess
                         # from the output (E1-43). Output that no reported
                         # size can give would be a fault: say it.
+                        too_small: list[str] = []
                         if all((cls, str(nm)) in frozen_store for nm in names):
                             for nm, held in ((parent, parent_existing), *per_vintage_opt.items()):
                                 needed = _size_its_output_needs(n, cls, nm)
                                 if needed > held * 1.01 + 1e-3:
                                     message = OUTPUT_ABOVE_SIZE.format(nm, needed, held)
+                                    too_small.append(message)
                                     logger.warning(message)
                                     phase(f"WARN: {message}")
                         cur_df.at[parent, opt_col] = total
@@ -821,6 +831,8 @@ def apply_vintage_bounds(
                             }
                             for entry in vintage_meta
                         ],
+                        # Present only when a size cannot be right.
+                        **({"output_above_size": too_small} if too_small else {}),
                     }
                     # 2) Aggregate per-snapshot output columns. PyPSA writes
                     #    p / p_dispatch / p_store / state_of_charge / spill /

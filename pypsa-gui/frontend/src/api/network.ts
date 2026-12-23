@@ -333,6 +333,8 @@ export const networkApi = {
       // `lifetime` since Phase 12d (the vintage row's, for the adequacy
       // engines); absent on older breakdowns and on myopic entries.
       periods: Array<{ build_year: number; lifetime?: number | null; p_nom_opt: number; p_nom_min: number; p_nom_max: number | null }>
+      // Sentences, only when an output cannot come from the reported size.
+      output_above_size?: string[]
     }>>
   }>('/network/vintage_results').then(r => r.data),
 
