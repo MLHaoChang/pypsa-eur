@@ -31,6 +31,7 @@ import math
 import pandas as pd
 
 from services.adequacy.sweep import _CAPACITY_ATTRS
+from services.solver import whole_numbers  # noqa: F401  (its HiGHS setting, E1-39)
 
 SURVIVES, FAILS, NOT_EVALUATED, NOT_SOLVED = (
     "survives",

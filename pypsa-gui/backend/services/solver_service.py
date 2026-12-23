@@ -97,6 +97,7 @@ from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
     _wrap_with_ens_cap,
@@ -1272,6 +1273,11 @@ def run_simulation(
                 if merged_solver_options != (config.solver_options or {}):
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
+                if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
+                    pinned = "presolve" in (config.solver_options or {})
+                    phase("Presolve is off wherever decisions are whole numbers (on/off units, modules): "
+                          "HiGHS can report a wrong optimum with it"
+                          + ("; your solver option for it doesn't change that." if pinned else "."))
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one
                 # construction with the sizing loop's inner solve: DC chain 25). The
                 # UC keywords the plan actually solved with (the full branch adds the

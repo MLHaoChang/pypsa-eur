@@ -16,11 +16,15 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from services.solver import whole_numbers
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:
