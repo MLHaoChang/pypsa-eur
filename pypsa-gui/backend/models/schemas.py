@@ -741,10 +741,11 @@ class SolverConfigSchema(BaseModel):
                                       "message": f"Discount rate {v} refused: {problem}. Nothing was changed."})
         return v
     # Expected inflation rate (decimal). Combined with `discount_rate` via the
-    # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real
-    # discount used in the cross-period PV factor when `auto_discount_periods`
-    # is enabled. Default 0.0 preserves prior behaviour (real ≡ nominal).
+    # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real rate of
+    # the annuity and of the cross-period PV factor. Default 0.0: real ≡ nominal.
     inflation_rate: float = 0.0
+    # "nominal" is a project from before REAL-RATE-1 (`SolverConfig.annuity_rate_basis`).
+    annuity_rate_basis: Literal["real", "nominal"] = "real"
     default_lifetime: float = 25.0
     co2_price: float = 0.0
     # Per-investment-period override of the scalar `co2_price`. Keyed by
@@ -1014,6 +1015,12 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+
+
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
 
 
 class ImportFolderRequest(BaseModel):
