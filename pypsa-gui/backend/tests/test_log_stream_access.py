@@ -387,6 +387,12 @@ def test_an_outcome_is_sent_unless_the_next_solve_has_begun(
     assert _names(frames) == names
 
 
+@pytest.mark.parametrize("run", ["queue job"], indirect=True)
+def test_a_draft_waits_for_no_queued_solve(run):
+    run.job.project_key = None
+    assert solve_queue.solve_awaits_context(None, BufferedLogQueue()) is False
+
+
 def test_the_project_of_a_stream_is_the_one_it_was_opened_for(as_user, shared):
     http = as_user(shared["editor"])
     _open(http, shared["P1"], "load")
