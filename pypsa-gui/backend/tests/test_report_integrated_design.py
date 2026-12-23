@@ -256,6 +256,27 @@ def two_goals():
     return view
 
 
+def test_units_are_added_up_only_when_there_are_several():
+    def units(view):
+        tables = collect(view).sections[D.ID].payload["tables"]
+        return [row[0] for row in tables[f"{D.ID}_adds"]["rows"]]
+
+    assert units(ALL["curve"]) == ["Diesel generator", "Gas engine", "Together"]
+    one = copy.deepcopy(ALL["curve"])
+    del one["answer"]["tables"]["adds"]["rows"][1:]
+    assert units(one) == ["Diesel generator"]
+    one["answer"]["tables"]["adds"]["more"] = 1
+    assert units(one) == ["Diesel generator", "Together"]
+
+
+@pytest.mark.parametrize(("n", "drawn"), [(1, False), (2, True)])
+def test_two_points_are_enough_for_the_picture(n, drawn):
+    view = copy.deepcopy(ALL["curve"])
+    for p in view["answer"]["curve"]["goals"]["rows"][0]["points"][n:]:
+        p["at"] = None
+    assert (collect(view).sections[D.ID].payload["curve"] is not None) == drawn
+
+
 def test_with_several_goals_a_better_design_names_its_goal():
     first = ALL["curve"]["answer"]["curve"]["goals"]["rows"][0]
     assert first["better"] in plain(printed(ALL["curve"])).split("\n")
