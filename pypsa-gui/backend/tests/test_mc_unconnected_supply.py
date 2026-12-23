@@ -425,8 +425,9 @@ def test_a_grid_area_offers_only_what_reaches_its_import_link():
         np.max(offered) == 70.0
     )  # the wind alone: the diesel is at the hub, the plant is in the town
     assert np.max(got.residual) < 500.0
-    # 70 MW of wind for a Link of 40 MW: the rest could only help the town, which isn't in the sum.
-    assert got.hidden is None
+    # 120 MW of wind for a Link of 40 MW and the hall: the rest could only help the town, which isn't in the sum.
+    n.generators.loc["wind", "p_nom"] = 120.0
+    assert snapshot_inputs(n, ports=ports).hidden is None
 
 
 def test_the_copt_recalculation_refuses_a_farm_that_is_cut_off_for_some_hours():
@@ -561,6 +562,8 @@ def test_wind_that_reaches_only_one_of_two_import_links_matters():
     second = n.links.loc["import"].to_dict() | {"bus0": "east"}
     n.add("Link", "second import", **second)
     n.links["eh_role"] = n.links["eh_role"].fillna("")
+    n.add("Generator", "east_wind", bus="east", p_nom=5.0, carrier="wind", outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
     assert reach_matters(n)
     n.links.at["tie", "p_min_pu"] = -1.0
     assert not reach_matters(n)
@@ -590,6 +593,38 @@ def test_a_backup_link_behind_a_shut_cable_does_not_count():
     assert any("fuel_cell" in u.name for u in fleet.units)
     assert _lole(n, 5) == 6.0
     assert "“fuel_cell” is not counted in 6 of 24" in " ".join(fleet.fleet_notes)
+
+
+def test_power_to_spare_from_an_import_or_a_backup_link_counts_too():
+    """The diesel's 50 MW leave nothing to spare for a second load that can't be reached; with the import, or with a
+    fuel cell of 70 MW, there is some."""
+
+    def annex(n):
+        n.add("Bus", "annex", carrier="AC")
+        n.add("Load", "annex", bus="annex", p_set=10.0)
+        n.add("Link", "one way", bus0="annex", bus1="site", p_nom=20.0, carrier="AC")
+        if "eh_role" in n.links.columns:
+            n.links["eh_role"] = n.links["eh_role"].fillna("")
+        return sampled_fleet(n).hidden
+
+    assert "“import”" in annex(hand_case(1.0, role=True)).phrase
+    assert annex(hand_case(0.0, role=True)) is None
+    n = hand_case(0.0, role=True)
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "gas_supply", bus="gas", p_nom=500.0, carrier="gas")
+    n.add(
+        "Link",
+        "fuel_cell",
+        bus0="gas",
+        bus1="site",
+        p_nom=70.0,
+        efficiency=1.0,
+        carrier="fuel_cell",
+        outage_rate_value=0.0,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    assert "“fuel_cell”" in annex(n).phrase
 
 
 def test_the_energy_range_of_loads_apart_reaches_all_their_demand():
@@ -660,6 +695,9 @@ def test_supply_beside_a_load_that_needs_nothing_hides_nothing():
     fleet = sampled_fleet(n)
     assert np.all(fleet.residual[:24] == 10.0)
     assert _hours(fleet.hidden.hours) == list(range(24, 48))
+    n.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0, carrier="battery", outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    assert _hours(sampled_fleet(n).hidden.hours) == list(range(24, 48))
 
 
 def test_supplies_that_share_a_load_are_taken_together():
@@ -841,9 +879,10 @@ def test_a_battery_with_no_way_in_is_found_and_part_of_the_keys():
     n.storage_units["bus"] = "shed"
     inputs = sampled_fleet(n)
     assert not inputs.storage[0].chargeable.any()
-    assert (
-        inputs.hidden is None
-    )  # nothing seems to charge it, so nothing is hidden there
+    spare = n.copy()
+    spare.generators.loc["diesel", "p_nom"] = 100.0
+    # 40 MW to spare that the battery can't take, and doesn't seem to either.
+    assert sampled_fleet(spare).hidden is None
     assert reach_matters(n)
     n.add("Bus", "yard", carrier="AC")
     n.add("Link", "next", bus0="site", bus1="yard", p_nom=60.0)
