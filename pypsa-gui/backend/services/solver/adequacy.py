@@ -1017,6 +1017,20 @@ def not_counted_message(not_counted: dict[str, list[str]], *, has_data: bool = F
     return f"{out} If {it} should count, {fix}."
 
 
+def limiting_loads_text(limiting: dict | None) -> str:
+    """One sentence on the loads that hold the margin down (``facts["limiting"]``), for the check."""
+    if not limiting:
+        return ""
+    buses = [f"“{b}”" for b in limiting["buses"][:20]]
+    more = " …" if len(limiting["buses"]) > 20 else ""
+    one = len(buses) == 1
+    return (
+        f" The load{'' if one else 's'} at bus{'' if one else 'es'} {', '.join(buses)}{more} "
+        f"limit{'s' if one else ''} it: {limiting['reaches_mw']:,.1f} MW can reach "
+        f"{'it' if one else 'them'}, and with the margin {'it needs' if one else 'they need'} "
+        f"{limiting['needs_mw']:,.1f} MW.")
+
+
 def left_out_messages(facts: dict) -> list[str]:
     """The texts for ``facts``' ``not_counted`` and ``cut_off``."""
     return [not_counted_message(facts[key], has_data=has_data,
@@ -1379,8 +1393,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
-         "limiting":        {period: [{"bus", "need_mw", "firm_mw"}]},  # loads the
-                            # supplies can't cover with the margin, at the largest sizes
+         "limiting":        {period: {"buses", "reaches_mw", "needs_mw"}},  # loads
+                            # that can't be covered with the margin, at the largest sizes
+        "imports_without_data": [grid imports taken as always available],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
@@ -1813,7 +1828,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             stash["assets"].append(asset_row)
             if not mem["extendable"]:
                 fixed_rows[f'{mem["kind"]}:{mem["name"]}'] = asset_row
-        flow, limiting_p, largest = None, [], {}
+        flow, limiting_p, largest = None, None, {}
         # Without a load the figure is what can arrive at the site, over its
         # imports; without an import, the plain sum.
         site = set() if peak > 0 else {
@@ -1848,7 +1863,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 at_most = flow.firm(largest)
                 max_achievable = at_most["firm_mw"]
                 if max_achievable < required:
-                    limiting_p = at_most["limiting"]
+                    limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
         terms[str(P)] = ext_here
         ext_sets.append(frozenset(m["name"] for m, _d in ext_here))
         stash["periods"][str(P)] = {
@@ -1894,6 +1909,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "stash": stash,
         "terms": terms,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
+        "imports_without_data": sorted(set(link_nodata) & used),
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,
         "carrier_default": carrier_default,

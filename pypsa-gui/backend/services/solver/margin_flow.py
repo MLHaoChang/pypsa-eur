@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -94,10 +94,26 @@ class PeriodFlow:
     groups: tuple[Group, ...]
     whole: bool
     simple: bool
+    load_buses: dict[str, tuple[str, ...]] = field(default_factory=dict)  # by the place they are joined in
 
     def firm(self, sizes: dict) -> dict:
         """``firm_capacity`` with the open sizes filled in from ``sizes``; one that is missing counts 0."""
         return firm_capacity([sized(g, sizes) for g in self.groups])
+
+
+def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
+    """The loads that hold the firm capacity ``got`` (``PeriodFlow.firm``) down: what reaches them and what they
+    need with the margin (``factor`` times their part of the peak). None when that is every load."""
+    need: dict[str, float] = {}
+    for g in flow.groups:
+        for at, mw in g.loads.items():
+            need[at] = need.get(at, 0.0) + g.hours * mw
+    held = [at for at in got["limiting"] if need.get(at)]
+    if not held or len(held) == len(need):
+        return None
+    mw = sum(need[at] for at in held)
+    buses = sorted({b for at in held for b in flow.load_buses.get(at, (at,))})
+    return {"buses": buses, "reaches_mw": got["factor"] * mw, "needs_mw": factor * mw}
 
 
 def sized(group: Group, sizes: dict) -> Group:
@@ -126,6 +142,7 @@ def period_flow(
     can ever have, so that a branch which passes it never binds."""
     total = sum(len(h) for h, _s in groups)
     out, whole, simple = [], True, True
+    load_buses: dict[str, set[str]] = {}
     for hours, members in groups:
         k = hours[0]
         arcs, sizes, joined = [], {}, _Joined()
@@ -147,6 +164,7 @@ def period_flow(
         loads: dict[str, float] = {}
         for b, mw in now.items():
             loads[joined.of(b)] = loads.get(joined.of(b), 0.0) + mw * scale
+            load_buses.setdefault(joined.of(b), set()).add(b)
         supplies = [
             Supply(key, joined.of(bus), mw, weight) for key, bus, mw, weight in members
         ]
@@ -168,7 +186,7 @@ def period_flow(
         )
         simple &= not any(mw is None for mw in out[-1].sizes.values())
         whole &= len(place) == 1 and all(s.bus in place for s in counted)
-    return PeriodFlow(tuple(out), whole, simple)
+    return PeriodFlow(tuple(out), whole, simple, {at: tuple(sorted(b)) for at, b in load_buses.items()})
 
 
 class _Joined:
@@ -208,7 +226,7 @@ def only_imports_bind(
 
     before = replace(flow, groups=tuple(free(g) for g in flow.groups))
     return all(
-        abs(flow.firm(at)["firm_mw"] - before.firm(at)["firm_mw"]) <= 1e-6
+        np.isclose(flow.firm(at)["firm_mw"], before.firm(at)["firm_mw"], rtol=0, atol=1e-6)
         for at in ({}, largest)
     )
 

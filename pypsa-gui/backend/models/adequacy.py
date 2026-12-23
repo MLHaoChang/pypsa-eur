@@ -182,6 +182,13 @@ class NetWindowBlock(BaseModel):
     firm_net_mw: float | None = None
 
 
+class LimitingLoads(BaseModel):
+    """The loads that hold the firm capacity down: what reaches them and what they need with the margin."""
+    buses: list[str]
+    reaches_mw: float
+    needs_mw: float
+
+
 class ReserveMarginPeriod(BaseModel):
     """One investment period's firm-capacity standard and what met it.
 
@@ -218,6 +225,8 @@ class ReserveMarginPeriod(BaseModel):
     max_achievable_mw: float | None = None
     max_achievable_unbounded: bool = False
     net_window: NetWindowBlock | None = None
+    # None when every load is held to the same figure (issue 07).
+    limiting_loads: LimitingLoads | None = None
 
 
 class ReserveMarginBlock(BaseModel):

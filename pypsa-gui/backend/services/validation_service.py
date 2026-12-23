@@ -2501,9 +2501,19 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    from services.solver.adequacy import left_out_messages
+    from services.solver.adequacy import left_out_messages, limiting_loads_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
+
+    no_rate = list(facts.get("imports_without_data") or [])
+    if no_rate:
+        names = ", ".join(f"“{lk}”" for lk in no_rate[:20])
+        issues.append(_warn(
+            "reserve_margin_import_without_outage_data", "", "",
+            f"The reserve margin takes these grid imports as always available, because they have no "
+            f"outage data: {names}{' …' if len(no_rate) > 20 else ''}. Enter an outage rate if they "
+            "can fail.",
+        ))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2540,8 +2550,10 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
                 f"{required:,.1f} MW of derated firm capacity against a "
                 f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
                 f"whole fleet — every extendable at its p_nom_max, derated — "
-                f"tops out at {reachable:,.1f} MW. Raise a p_nom_max, add "
-                "candidate capacity, or lower the margin. (This is a "
+                f"tops out at {reachable:,.1f} MW, counting what the connections "
+                f"let through to every load.{limiting_loads_text(per.get('limiting'))} "
+                "Raise a p_nom_max, add candidate capacity or a larger "
+                "connection, or lower the margin. (This is a "
                 "preflight error rather than an infeasible LP because every "
                 "term of it is a constant before the solve.)",
             ))

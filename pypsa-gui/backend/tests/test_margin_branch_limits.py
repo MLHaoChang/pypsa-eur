@@ -6,11 +6,13 @@ on both. The cable passes 10 MW, so 0.99 x (50 + 10) = 59.4 MW count.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from services.adequacy.report import reserve_margin_payload
 from services.solver.adequacy import reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
+from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _outage, _per
 from tests.test_margin_reach import SITE, _firm, _site
 
@@ -93,3 +95,55 @@ def test_a_way_back_out_of_the_site_makes_no_endless_loop():
     )
     assert len(program([group]).columns) < 10
     assert firm_capacity([group])["firm_mw"] == pytest.approx(40 * 0.99 * 0.998)
+
+
+def test_a_supply_without_a_size_limit_behind_a_cable_leaves_the_check_standing():
+    """PyPSA's default is no limit; the check must not disappear over it."""
+    n = _site(imports=False)
+    n.links["p_nom"] = np.inf
+    n.add(
+        "Generator",
+        "new",
+        bus="far",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+    )
+    _outage(n, "generators", "new", 0.02)
+    assert _per(reserve_margin_facts(n, _cfg()))["max_achievable_mw"] == np.inf
+
+
+def test_the_check_and_the_results_name_the_load_that_limits():
+    n = _site(0.0)
+    n.add("Load", "own", bus="far", p_set=5.0)
+    f = reserve_margin_facts(n, _cfg())
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(n, _cfg())
+        if i.code == "reserve_margin_unreachable"
+    ]
+    assert (
+        "The load at bus “site” limits it: 49.5 MW can reach it, and with the margin it needs 66.0 MW."
+        in issue.message
+    )
+    (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
+    assert row["limiting_loads"] == {
+        "buses": ["site"],
+        "reaches_mw": pytest.approx(49.5),
+        "needs_mw": pytest.approx(66.0),
+    }
+    n.remove("Load", "own")  # one load: the figure is its own
+    f = reserve_margin_facts(n, _cfg())
+    assert f["limiting"] == {}
+
+
+def test_an_import_without_outage_data_is_named():
+    n = _site()
+    n.links.at["poc", "outage_rate_value"] = np.nan
+    n.links.at["poc", "outage_rate_basis"] = ""
+    (issue,) = [
+        i
+        for i in _check_reserve_margin(n, _cfg())
+        if i.code == "reserve_margin_import_without_outage_data"
+    ]
+    assert "always available" in issue.message and "“poc”" in issue.message

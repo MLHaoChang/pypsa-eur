@@ -287,10 +287,21 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(screen.queryByTestId('rm-asset-reach-peaker-ALL')).toBeNull()
     expect(screen.queryByTestId('rm-asset-reach-wind-ALL')).toBeNull()
     expect(reachText({ peak_hours_reached: 0 }, 1)).toBe('cannot reach the site in the peak hour')
-    expect(reachText({ peak_hours_reached: 0, over_other_carrier: true }, 24))
-      .toBe('not counted: its way crosses another carrier and then a grid import')
-    expect(reachText({ peak_hours_reached: 6, over_other_carrier: true }, 24))
-      .toBe('counted in 6 of the 24 peak hours: its way crosses another carrier and then a grid import')
+  })
+
+  it('names the load that limits the firm capacity, and nothing when none does', async () => {
+    const [row] = PAYLOAD.by_period
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD,
+      by_period: [
+        { ...row, period: '2030', limiting_loads: { buses: ['site'], reaches_mw: 49.5, needs_mw: 66 } },
+        { ...row, period: '2035', limiting_loads: null },
+      ],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-limiting-2030')
+    expect(text('rm-limiting-2030')).toBe('limited by the load at site: 49.5 MW can reach it, 66.0 MW needed')
+    expect(screen.queryByTestId('rm-limiting-2035')).toBeNull()
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '

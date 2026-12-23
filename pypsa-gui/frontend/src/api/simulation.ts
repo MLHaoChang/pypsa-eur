@@ -1372,7 +1372,7 @@ export interface ReserveMarginAsset {
    *  did not) | "missing". */
   source: string
   extendable: boolean
-  /** derate × capacity_mw. */
+  /** derate × capacity_mw, or less where the connections let less through to the loads. */
   firm_mw: number
   /** A reservoir takes full POWER credit while its ENERGY limit is what binds
    *  it — recorded, not fixed (plan §1.4). */
@@ -1392,8 +1392,6 @@ export interface ReserveMarginAsset {
   derate_net?: number | null
   /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
   peak_hours_reached?: number | null
-  /** Its way to the site crosses another carrier and then a grid import: not counted. */
-  over_other_carrier?: boolean
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1447,6 +1445,8 @@ export interface ReserveMarginPeriod {
   max_achievable_unbounded: boolean
   /** Phase 12b. Optional: a payload persisted before 12b lacks it. */
   net_window?: NetWindowBlock | null
+  /** The loads that hold the firm capacity down, when it isn't all of them. Absent on an older result. */
+  limiting_loads?: { buses: string[]; reaches_mw: number; needs_mw: number } | null
 }
 
 export interface ReserveMarginPayload {

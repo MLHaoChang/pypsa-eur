@@ -213,7 +213,9 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         rows_by_period.setdefault(period, []).append((row, cap))
 
     # Issue 07: where a branch can bind, what the built sizes deliver together.
+    from services.solver.margin_flow import limiting_loads
     delivered: dict[str, float] = {}
+    limiting: dict[str, dict | None] = {}
     for P, per in (stash.get("periods") or {}).items():
         flow = per.get("flow")
         if flow is None or flow.simple:
@@ -225,6 +227,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 sizes[comp, str(name)] = _fin(mw, 0.0)
         built = flow.firm(sizes)
         delivered[str(P)] = built["firm_mw"]
+        if per.get("peak_mw"):
+            limiting[str(P)] = limiting_loads(flow, built, per["required_mw"] / per["peak_mw"])
         for row, _cap in rows_by_period.get(str(P), []):
             row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
 
@@ -406,6 +410,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             "peak_snapshots": [snapshot_label(x) for x in (per.get("peak_snapshots") or [])],
             "max_achievable_mw": float(per.get("max_achievable_mw", 0.0) or 0.0),
             "net_window": net_by_period.get(str(P)),
+            "limiting_loads": limiting.get(str(P)),
         })
 
     return {

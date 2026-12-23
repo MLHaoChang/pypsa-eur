@@ -134,16 +134,21 @@ export function peakHoursCell(stamps: string[], n: number): string {
 /** E1-31: a supply counts only in the peak hours in which an open connection leads from it to the site.
  *  Null when that is all of them, or when the stored result does not say. */
 export function reachText(
-  a: Pick<ReserveMarginAsset, 'peak_hours_reached' | 'over_other_carrier'>, peakHours: number | undefined,
+  a: Pick<ReserveMarginAsset, 'peak_hours_reached'>, peakHours: number | undefined,
 ): string | null {
   const reached = a.peak_hours_reached
   if (reached == null || !peakHours || reached >= peakHours) return null
-  if (a.over_other_carrier) {
-    const counted = reached === 0 ? 'not counted' : `counted in ${reached} of the ${peakHours} peak hours`
-    return `${counted}: its way crosses another carrier and then a grid import`
-  }
   if (reached === 0) return `cannot reach the site in ${peakHours === 1 ? 'the peak hour' : 'any peak hour'}`
   return `reaches the site in ${reached} of the ${peakHours} peak hours`
+}
+
+/** The loads that the connections and supplies cover least, with what reaches them and what they need. */
+export function limitingLoadsText(row: Pick<ReserveMarginPeriod, 'limiting_loads'>): string | null {
+  const l = row.limiting_loads
+  if (!l || l.buses.length === 0) return null
+  const more = l.buses.length > 3 ? ` and ${l.buses.length - 3} more` : ''
+  return `limited by the load at ${l.buses.slice(0, 3).join(', ')}${more}: `
+    + `${mw(l.reaches_mw)} can reach it, ${mw(l.needs_mw)} needed`
 }
 
 /** Phase 12b — the derate the row WOULD have had on the net-load window.
@@ -257,6 +262,11 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-firm-${r.period}`}>
                 {mw(r.firm_mw)}
+                {limitingLoadsText(r) && (
+                  <div className="font-sans text-muted" data-testid={`rm-limiting-${r.period}`}>
+                    {limitingLoadsText(r)}
+                  </div>
+                )}
               </td>
               <td className="py-1 pr-3 font-mono" data-testid={`rm-achieved-${r.period}`}>
                 {pct(r.margin_achieved)}

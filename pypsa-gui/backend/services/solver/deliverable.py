@@ -206,8 +206,8 @@ def firm_capacity(groups: list[Group]) -> dict:
         "method": "highs-ipm" if f > _LARGE else "highs-ds",
     }
     res = linprog(cost, bounds=[(0, u) for u in p.upper] + [(0, None)], **rows)
-    if res.status == 3:
-        raise ValueError("a supply or branch has no size limit")
+    if res.status in (3, 4) and "nbounded" in res.message:  # a supply or branch without a size limit
+        return {"firm_mw": np.inf, "factor": np.inf, "by_supply": {}, "limiting": []}
     if res.status != 0:
         raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
     factor = float(res.x[f])
