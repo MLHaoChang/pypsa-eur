@@ -117,7 +117,7 @@ from services.solver.island import (  # noqa: F401  (re-exported)
     _wrap_with_island,
 )
 from services.solver.island import solve_uc as _island_solve_uc
-from services.solver.split_storage import _wrap_with_split_storage
+from services.solver.split_storage import SplitStorageStagesError, _wrap_with_split_storage, broken_stages
 from services.solver.bess_roles import _wrap_with_bess_roles
 from services.solver.envelope_floors import _wrap_with_envelope_floors
 from services.solver.pcs_statcom import _wrap_with_pcs_statcom
@@ -1652,6 +1652,10 @@ def run_simulation(
                 # `plan_uc_kwargs`; `harness/solve_validity` reads this record.
                 _applied = _applied_record(
                     config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode)
+                if status in ("ok", "optimal") and (_broken := broken_stages(network)):
+                    # E1-21: a stored plan whose battery does not hold together is no result.
+                    phase(f"[STORAGE] ERROR: the stored sizes break a limit: {'; '.join(_broken)}")
+                    status, condition = "error", f"split_storage_check: {'; '.join(_broken)}"
                 # Persist the commercial price frame only for a solve that
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).
@@ -2081,6 +2085,15 @@ def run_simulation(
                 log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
         log_queue.put(f"[PHASE] Refused: {exc} [{exc.kind}]")
         status, condition = "error", f"reserve_refused: {exc.kind}: {exc}"
+    except SplitStorageStagesError as exc:
+        # A refusal, not a crash (E1-21): sizes fixed or already built break a limit of the storage in one period.
+        if restore_modelling is not None:
+            try:
+                restore_modelling()
+            except Exception as _rexc:
+                log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
+        log_queue.put(f"[PHASE] Refused: {exc}")
+        status, condition = "error", f"split_storage_refused: {exc}"
     except _operational.OperationalRefused as exc:
         # A refusal, not a crash (DC 07): the operational run cannot run as asked.
         if restore_modelling is not None:

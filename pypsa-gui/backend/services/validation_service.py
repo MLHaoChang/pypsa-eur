@@ -28,7 +28,7 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.split_storage import size_conflicts, stage_gaps, staged_refusals, tied_unpriced_members
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -2046,10 +2046,13 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                  f"Split storage {name}: {why}; change its sizes, bounds or hours.")
             for name, why in size_conflicts(n)]
     out += [_err("split_storage_stages", "Store", name,
-                 f"Split storage {name} has size limits per period, and the solve cannot yet keep its power and "
-                 "its energy together in each period. Remove the limits per period from its charger, discharger "
-                 "and cells, or use one battery per stage, each with its build year.")
-            for name in staged_members(n)]
+                 f"Split storage {name} has size limits per period, and {feature} cannot yet be sized per period. "
+                 "Remove the limits per period from its charger, discharger and cells, or switch that off.")
+            for name, feature in staged_refusals(n)]
+    out += [_warn("split_storage_gap", "Store", name,
+                  f"Split storage {name}: {line}. The plan can still pay for the parts that stand. "
+                  "Change the limits per period or the lifetimes if you need storage then.")
+            for name, line in stage_gaps(n)]
 
     # Links — Link.efficiency is a generic conversion coefficient (not
     # bounded by thermodynamics like Generator.efficiency). Heat pumps

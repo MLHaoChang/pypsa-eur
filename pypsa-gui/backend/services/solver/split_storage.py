@@ -10,12 +10,16 @@ custom columns, and `_wrap_with_split_storage` adds, per store:
   * min_hours x P <= E <= max_hours x P;
   * P <= c_rate_max x E.
 
+A part with saved limits per period is built in stages, one asset per period (`vintage_service`). The three rows
+then hold in each investment period, on the sums of the stages that stand in it (`_add_stage_rows`, E1-21).
+
 `migrate_storage_unit` turns a `StorageUnit` into the same layout with min_hours = max_hours = its `max_hours`,
 which leaves the LP, and so the objective, unchanged. Every limit below is a generic engineering value marked
 "assumed" (SAGC-1); the costs are in the defaults pack (`supercapacitor`, `high-c-battery`, `battery`).
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -325,8 +329,11 @@ def size_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
     if tagged is None:
         return []
     stores = n.stores
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str]] = stage_conflicts(n)
+    staged = set(staged_members(n))
     for name, s in tagged.iterrows():
+        if name in staged:
+            continue
         ch, dis = s["charger"], s["discharger"]
         if ch not in n.links.index or dis not in n.links.index:
             out.append((name, "its charger or discharger link is missing"))
@@ -366,17 +373,201 @@ def size_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
     return out
 
 
+def _limits(n) -> dict:
+    """{component: {asset: limits per period}} of the assets the solve builds in stages."""
+    return (getattr(n, "meta", None) or {}).get("vintage_bounds") or {}
+
+
+def _staged_parts(s, limits: dict) -> bool:
+    links, stores = limits.get("Link") or {}, limits.get("Store") or {}
+    return s.name in stores or s["charger"] in links or s["discharger"] in links
+
+
 def staged_members(n: "pypsa.Network") -> list[str]:
     """The split storages of a project with investment periods whose charger, discharger or cells have saved
-    limits per period. The solve then sizes one asset per period, while ``_add_rows`` ties the parent rows,
-    fixed at 0: nothing holds the stages together. Refused before the solve until the rows are per period (E1-21)."""
-    tagged = _tagged(n)
-    limits = (getattr(n, "meta", None) or {}).get("vintage_bounds") or {}
+    limits per period, so that the solve sizes one asset per period."""
+    tagged, limits = _tagged(n), _limits(n)
     if tagged is None or not limits or not len(n.investment_periods):
         return []
-    links, stores = limits.get("Link") or {}, limits.get("Store") or {}
     return [name for name, s in tagged.iterrows()
-            if name in stores or s["charger"] in links or s["discharger"] in links]
+            if _staged_parts(s, limits) and s["charger"] in n.links.index and s["discharger"] in n.links.index]
+
+
+def staged_refusals(n: "pypsa.Network") -> list[tuple[str, str]]:
+    """(store, feature) for each split storage in stages that a row family sizing one asset only also reads."""
+    staged = staged_members(n)
+    if not staged:
+        return []
+    from services.solver import envelope_floors, sizing_cuts
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    floors = {s for col in envelope_floors.STORE_COLUMNS for s in envelope_floors._flagged(n.stores, col)}
+    oversized, _links = pcs_statcom_tags(n)
+    _stores, cuts = sizing_cuts.sizing_cuts_tags(n)
+    bess = sizing_cuts._tagged(n.links, sizing_cuts.BESS_LINK_COLUMNS)
+    cut: set[str] = set()
+    if cuts is not None and "cut_gfm_mva_min" in cuts.columns and (cuts["cut_gfm_mva_min"] > 0).any():
+        cut |= set(sizing_cuts._gfm_stores(n))
+    if bess is not None:
+        for key, (group, _quantity) in sizing_cuts.BESS_FLOORS.items():
+            if f"cut_{key}" in bess.columns and (bess[f"cut_{key}"] > 0).any():
+                cut |= set(sizing_cuts.bess_group_stores(n, group))
+    out = []
+    for name in staged:
+        for feature, on in (("the smoothing or backup reserve", name in floors),
+                            ("the converter's reactive power oversize",
+                             oversized is not None and name in oversized.index),
+                            ("the grid-readiness sizing limits", name in cut)):
+            if on:
+                out.append((name, feature))
+    return out
+
+
+# ── stages: one asset per period ─────────────────────────────────────────────
+
+#: (component, size attribute) of each part, in the words of the messages.
+PARTS = {"charger": ("Link", "p_nom"), "discharger": ("Link", "p_nom"), "cells": ("Store", "e_nom")}
+
+
+@dataclass(frozen=True)
+class _Row:
+    """One asset of a part: the project's own (``stage`` None) or the one built in period ``stage``."""
+
+    name: str
+    stage: int | None
+    build_year: float
+    lifetime: float
+    lower: float
+    upper: float
+    extendable: bool
+
+    def stands(self, period: float) -> bool:
+        return self.build_year <= period < self.build_year + self.lifetime
+
+
+def _part_name(s, part: str) -> str:
+    return s.name if part == "cells" else s[part]
+
+
+def _row(frame, nom: str, name: str, stage: int | None) -> _Row:
+    ext = bool(frame.at[name, f"{nom}_extendable"])
+    lower, upper = ((float(frame.at[name, f"{nom}_min"]), float(frame.at[name, f"{nom}_max"])) if ext
+                    else (float(frame.at[name, nom]),) * 2)
+    life = float(frame.at[name, "lifetime"])
+    if not bool(frame.at[name, "active"]):
+        life = 0.0
+    return _Row(name, stage, float(frame.at[name, "build_year"]), life, lower, upper, ext)
+
+
+def _part_rows(n, part: str, name: str, limits: dict) -> list[_Row]:
+    """The assets of one part: during the solve as `vintage_service.apply_vintage_bounds` added them, before it as
+    it will. The project's own asset has no part in the sizing then; at size 0 it only holds the place of the
+    stages, so it does not count as standing."""
+    component, nom = PARTS[part]
+    frame = n.components[component].static
+    own = _row(frame, nom, name, None)
+    by_period = (limits.get(component) or {}).get(name)
+    if not by_period:
+        return [own]
+    fixed = float(frame.at[name, nom])
+    rows = [_Row(name, None, own.build_year, own.lifetime, fixed, fixed, False)] if fixed > 0 else []
+    periods = sorted(int(p) for p in n.investment_periods)
+    built = [p for p in periods if f"{name}@{p}" in frame.index]
+    if built:
+        return rows + [_row(frame, nom, f"{name}@{p}", p) for p in built]
+    life = own.lifetime if math.isfinite(own.lifetime) and own.lifetime > 0 else None
+    for p in periods:
+        bounds = by_period.get(str(p)) or {}
+        if "p_nom_min" in bounds or "p_nom_max" in bounds:
+            rows.append(_Row(f"{name}@{p}", p, p, life or periods[-1] - p + 1, float(bounds.get("p_nom_min", 0.0)),
+                             float(bounds.get("p_nom_max", math.inf)), True))
+    return rows
+
+
+def _stage_groups(n, s, limits: dict, periods) -> list[tuple[int, dict[str, list[_Row]]]]:
+    """(period, {part: the assets that stand in it})."""
+    parts = {part: _part_rows(n, part, _part_name(s, part), limits) for part in PARTS}
+    return [(p, {part: [r for r in rows if r.stands(p)] for part, rows in parts.items()}) for p in periods]
+
+
+def _tolerance(*sizes: float) -> float:
+    """What a size read back from a solve may differ by: 1e-3 MW (MWh) or 1e-5 of the size, whichever is larger,
+    but never more than 1 % of a size smaller than that (a supercapacitor holds a few kWh)."""
+    size = max((abs(x) for x in sizes if math.isfinite(x)), default=0.0)
+    return max(1e-5 * size, min(1e-3, 1e-2 * size), 1e-9)
+
+
+def _span(rows: list[_Row]) -> tuple[float, float]:
+    return sum(r.lower for r in rows), sum(r.upper for r in rows)
+
+
+def _group_problem(s, eff: float, group: dict[str, list[_Row]]) -> str | None:
+    """Why no size of the assets that stand in one period meets the power tie, the hours and the C-rate."""
+    if not (group["charger"] and group["discharger"]):
+        return None
+    (c_lo, c_hi), (d_lo, d_hi) = _span(group["charger"]), _span(group["discharger"])
+    p_lo, p_hi = max(c_lo, eff * d_lo), min(c_hi, eff * d_hi)
+    if p_lo > p_hi + _tolerance(p_lo, p_hi):
+        return (f"the charger can be {c_lo:g}–{c_hi:g} MW and the discharger can deliver {eff * d_lo:g}–"
+                f"{eff * d_hi:g} MW, but both must be equal")
+    if not group["cells"]:
+        return None
+    e_lo, e_hi = _span(group["cells"])
+    lo, hi, c = float(s["min_hours"]), float(s["max_hours"]), float(s["c_rate_max"])
+    p_hi = max(p_lo, p_hi)
+    sizes = f"its power is {p_lo:g}–{p_hi:g} MW and its cells hold {e_lo:g}–{e_hi:g} MWh"
+    for hours, limit in ((lo, f"its minimum of {lo:g} h"),
+                         (1.0 / c if math.isfinite(c) and c > 0 else 0.0, f"its C-rate limit of {c:g} per hour")):
+        if hours * p_lo > e_hi + _tolerance(hours * p_lo, e_hi):
+            return f"{sizes}, which breaks {limit}"
+    if e_lo > hi * p_hi + _tolerance(e_lo, hi * p_hi):
+        return f"{sizes}, which breaks its maximum of {hi:g} h"
+    return None
+
+
+def _gap(group: dict[str, list[_Row]], parts: dict[str, list[_Row]], period) -> str | None:
+    """The line for a period in which one part has nothing standing while another has."""
+    missing = [part for part, rows in group.items() if not rows]
+    if not missing or len(missing) == len(group):
+        return None
+    why = []
+    for part in missing:
+        ended = any(r.build_year <= period for r in parts[part])
+        plural = part == "cells"
+        have, are = ("have", "are") if plural else ("has", "is")
+        life = "their life" if plural else "its life"
+        why.append(f"its {part} {have} reached the end of {life}" if ended else f"its {part} {are} not built yet")
+    return f"no storage in {period}: {' and '.join(why)}"
+
+
+def _stage_reading(n):
+    """(store, tags, parts, groups) of each staged split storage, before the solve."""
+    tagged, limits = _tagged(n), _limits(n)
+    periods = sorted(int(p) for p in n.investment_periods)
+    for name in staged_members(n):
+        s = tagged.loc[name]
+        parts = {part: _part_rows(n, part, _part_name(s, part), limits) for part in PARTS}
+        yield name, s, parts, _stage_groups(n, s, limits, periods)
+
+
+def stage_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
+    """(store, reason) for each staged split storage whose limits leave no sizes in some period: `size_conflicts`,
+    per period."""
+    out = []
+    for name, s, _parts, groups in _stage_reading(n):
+        eff = float(n.links.at[s["discharger"], "efficiency"])
+        for period, group in groups:
+            why = _group_problem(s, eff, group)
+            if why is not None:
+                out.append((name, f"in {period} {why}"))
+                break
+    return out
+
+
+def stage_gaps(n: "pypsa.Network") -> list[tuple[str, str]]:
+    """(store, line) for each period in which a staged split storage pays for a part that it cannot use."""
+    return [(name, line) for name, _s, parts, groups in _stage_reading(n)
+            for period, group in groups if (line := _gap(group, parts, period)) is not None]
 
 
 def _wrap_with_split_storage(network: "pypsa.Network", user_fn, log_queue=None):
@@ -387,10 +578,13 @@ def _wrap_with_split_storage(network: "pypsa.Network", user_fn, log_queue=None):
     def emit(msg: str) -> None:
         _safe_log(log_queue, f"[STORAGE] {msg}")
 
+    limits = copy.deepcopy(_limits(network))   # PyPSA's optimize can reset `n.meta` between myopic periods
+    network._split_storage_stages = held = {}
+
     def split_storage_fn(n, snapshots):
         if user_fn is not None:
             user_fn(n, snapshots)
-        _add_rows(n, emit)
+        _add_rows(n, emit, snapshots, limits, held)
 
     return split_storage_fn
 
@@ -406,14 +600,21 @@ def _nominal(n, component: str, attr: str, name: str):
     return float(frame.at[name, attr])
 
 
-def _add_rows(n, emit) -> None:
+def _add_rows(n, emit, snapshots, limits: dict, held: dict) -> None:
     m = n.model
     rows: dict[str, list] = {"tie": [], "min_hours": [], "max_hours": [], "c_rate": []}
     tagged = _tagged(n)
+    # A stage carries its parent's tags; its rows are the parent's.
+    stages = {f"{name}@{p}" for name in (limits.get("Store") or {}) for p in n.investment_periods}
+    tagged = tagged[~tagged.index.isin(stages)]
+    staged_rows = 0
     for name, s in tagged.iterrows():
         ch, dis = s["charger"], s["discharger"]
         if ch not in n.links.index or dis not in n.links.index:
             emit(f"{name}: charger or discharger link is missing; no rows added")
+            continue
+        if isinstance(snapshots, pd.MultiIndex) and _staged_parts(s, limits):
+            staged_rows += _add_stage_rows(n, emit, s, snapshots, limits, held)
             continue
         p = _nominal(n, "Link", "p_nom", ch)
         p_dis = _nominal(n, "Link", "p_nom", dis)
@@ -437,4 +638,89 @@ def _add_rows(n, emit) -> None:
                 continue
             m.add_constraints(expr, sign, 0, name=f"split_storage_{kind}-{name}")
             added += 1
-    emit(f"{added} split-storage rows on {len(tagged)} store(s)")
+    emit(f"{added + staged_rows} split-storage rows on {len(tagged)} store(s)")
+
+
+def _add_stage_rows(n, emit, s, snapshots, limits: dict, held: dict) -> int:
+    """The tie, the hours and the C-rate of one storage built in stages: one row each per period of this LP, on the
+    sums of the assets that stand in it. Periods with the same assets share their rows. Without cells in a period
+    only the tie holds there; without a charger or a discharger none does.
+
+    A myopic run looks ahead at periods whose stages it has not decided yet and holds at 0: they get their rows in
+    their own turn. What it has already built enters as a fixed number, read back from the last solve, so a
+    remainder within `_tolerance` counts as 0. Sizes that break a limit beyond that stop the run."""
+    eff = float(n.links.at[s["discharger"], "efficiency"])
+    lo, hi, c = float(s["min_hours"]), float(s["max_hours"]), float(s["c_rate_max"])
+    periods = sorted({int(p) for p in snapshots.get_level_values(0)})
+    parts = {part: _part_rows(n, part, _part_name(s, part), limits) for part in PARTS}
+    seen, added = set(), 0
+    for period, group in _stage_groups(n, s, limits, periods):
+        rows = [r for part in group.values() for r in part]
+        if any(r.stage is not None and r.stage > periods[0] and not r.extendable for r in rows):
+            continue
+        why = _group_problem(s, eff, group)
+        if why is not None:
+            raise SplitStorageStagesError(f"{s.name}: in {period} {why}")
+        line = _gap(group, parts, period)
+        if line is not None:
+            emit(f"{s.name}: {line}")
+        held[(s.name, period)] = {part: [r.name for r in rows] for part, rows in group.items()}
+        key = tuple(tuple(r.name for r in part) for part in group.values())
+        if key in seen or not (group["charger"] and group["discharger"]):
+            continue
+        seen.add(key)
+        terms = [("tie", {"charger": 1.0, "discharger": -eff}, "==")]
+        if group["cells"]:
+            terms += [("min_hours", {"cells": 1.0, "charger": -lo}, ">="),
+                      ("max_hours", {"cells": 1.0, "charger": -hi}, "<=")]
+            if math.isfinite(c):
+                terms.append(("c_rate", {"charger": 1.0, "cells": -c}, "<="))
+        for kind, weights, sign in terms:
+            expr, fixed = None, []
+            for part, weight in weights.items():
+                component, nom = PARTS[part]
+                for r in group[part]:
+                    size = _nominal(n, component, nom, r.name)
+                    if size is None or isinstance(size, float):
+                        fixed.append(weight * (size or 0.0))
+                    else:
+                        expr = weight * size if expr is None else expr + weight * size
+            if expr is None:
+                continue     # every size is fixed, and `_group_problem` found them right
+            rest = sum(fixed)
+            if abs(rest) <= _tolerance(*fixed):
+                rest = 0.0
+            n.model.add_constraints(expr, sign, -rest, name=f"split_storage_{kind}-{s.name}-{period}")
+            added += 1
+    return added
+
+
+class SplitStorageStagesError(SplitStorageError):
+    """Fixed or already built sizes of a storage in stages that break one of its limits in a period."""
+
+
+def broken_stages(n: "pypsa.Network") -> list[str]:
+    """After a solve: each period in which the stored sizes of a storage in stages break its power tie, hours or
+    C-rate. Empty when all hold, as they must: the solve stored something else than it decided otherwise."""
+    results = (getattr(n, "meta", None) or {}).get("vintage_results") or {}
+    limits, tagged = _limits(n), _tagged(n)
+    out = []
+
+    def size(part: str, name: str) -> float:
+        component, nom = PARTS[part]
+        frame = n.components[component].static
+        if name in frame.index:
+            staged = name in (limits.get(component) or {})
+            return float(frame.at[name, nom if staged or not frame.at[name, f"{nom}_extendable"] else f"{nom}_opt"])
+        parent, _, period = name.rpartition("@")
+        return next((float(e["p_nom_opt"]) for e in (results.get(component) or {}).get(parent, {}).get("periods", [])
+                     if int(e["build_year"]) == int(period)), 0.0)
+
+    for (name, period), group in (getattr(n, "_split_storage_stages", None) or {}).items():
+        s = tagged.loc[name]
+        sizes = {part: [_Row(r, None, 0, math.inf, x, x, False) for r in rows for x in (size(part, r),)]
+                 for part, rows in group.items()}
+        why = _group_problem(s, float(n.links.at[s["discharger"], "efficiency"]), sizes)
+        if why is not None:
+            out.append(f"{name}: in {period} {why}")
+    return out

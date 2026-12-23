@@ -112,6 +112,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
     "split_storage_stages": "assets",
+    "split_storage_gap": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.
