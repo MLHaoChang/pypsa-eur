@@ -53,6 +53,11 @@ describe('the line under a check', () => {
     render(<LoadPfLines check="campus_voltage" base="fail" withMeasures="pass" results={results([row({ status: 'fail' })])} />)
     expect(screen.getByTestId('load-pf-measures-campus_voltage').textContent).toBe('The pass with measures was not checked at other load power factors.')
   })
+  it('writes the value as the table does, so that a fail never looks like a pass', () => {
+    const r = row({ check: 'pcc_reactive', status: 'fail', value: 21.8349, limit: 21.818, unit: 'Mvar' })
+    render(<LoadPfLines check="pcc_reactive" base="pass" results={results([r])} />)
+    expect(screen.getByTestId('load-pf-lower-pcc_reactive').textContent).toContain('fails at load power factor 0.9: 21.835 Mvar')
+  })
   it('is only under its own check', () => {
     expect(line(results([row({ check: 'pcc_reactive' })]))).toBeNull()
   })

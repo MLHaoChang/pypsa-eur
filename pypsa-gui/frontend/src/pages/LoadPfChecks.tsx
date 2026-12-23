@@ -4,6 +4,7 @@
 // said under the verdict they could turn. The equipment is the one the verdict is for; nothing is sized again.
 import type { CheckStatus, LoadPfCaseRow, LoadPfLoadRow, LoadPfResults } from '../api/campusElectrical'
 import { CHECK_LABEL, GENERIC_CHECK_LABEL } from '../components/gridReadiness/gridConnectionWords'
+import { num } from './campusNumbers'
 import { kindOption, samePf } from './loadKinds'
 
 const pf = (v: number) => String(Number(v.toFixed(3)))
@@ -28,7 +29,8 @@ function sentence(row: LoadPfCaseRow, base: CheckStatus, pfs: string): { text: s
     ? ` no solution in ${row.unsolved === 1 ? `1 case (${first})` : `${row.unsolved} cases, first ${first}`}`
     : null
   if (row.status === 'pass' || row.status === 'fail') {
-    const value = row.value == null ? null : `${Number(row.value.toPrecision(3))}${row.unit ? ` ${row.unit}` : ''}`
+    // the digits of the table's Worst column: 21.8 beside a limit of 21.818 would read as a pass
+    const value = row.value == null ? null : `${num(row.value, 3)}${row.unit ? ` ${row.unit}` : ''}`
     const facts = [value, at(row.worst_period, row.worst_hour)].filter(Boolean).join(', ')
     const verdict = row.status === 'pass' ? 'Also passes' : base === 'pass' ? 'Pass, but fails' : 'Fails'
     const own = row.status === 'pass' && row.own_mvar
