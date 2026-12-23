@@ -13,12 +13,6 @@ A line shut by the hour (`s_max_pu` 0) stays in PyPSA's cycle constraints, so no
 
 **Done when:** the ring delivers 100 MW; random rings match a separate solve per hour with the line taken out; all templates before and after, naming those with a ring or parallel transformers.
 
-## Wider than filed (2026-12-23, by the builder; GK A asked to confirm)
+## Not part of this issue: a line switched off (`active` = false)
 
-A line that is switched off (`active` = false) still blocks its ring in every solve without investment periods. Shown in the app's own solve on a ring of three lines, 100 MW load, 200 MW plant: weak line deleted, 100 MW arrive; weak line switched off, 0 MW arrive, status "optimal", no warning.
-
-Cause: PyPSA 1.1.2 builds the ring equations from all lines and drops only the switched-off line's own flow, so the others must add up to 0. With investment periods PyPSA leaves the line out and the result is right. Transformers use the same code (not tested yet). The nine templates have neither lines nor transformers in the plan. Way out today: delete the line.
-
-Order: before E1-42.
-
-Confirmed by GK A on master with own cases, rank A, GO given. Line or transformer switched off: wrong in one-year and rolling solves, right with investment periods; with N-1 a one-year solve stops with an error. Line shut by its hourly limit: wrong in every way of solving tried.
+Fixed by #3073 (open since 22 December): there a switched-off line gives the same as a deleted one, checked on @1edea544cbff8299cf2f744901ff6dd27eeb901e through the app's own solve. A line shut by the hour still blocks its ring with #3073 too; that is this issue. GK A confirmed it on master, rank A, GO given.
