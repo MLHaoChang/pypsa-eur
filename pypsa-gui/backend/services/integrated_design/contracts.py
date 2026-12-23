@@ -54,7 +54,7 @@ from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
 #: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
 #: No amount in a record is as large, so sums and products of them stay finite.
@@ -1703,10 +1703,13 @@ class Verdict:
 @dataclass(frozen=True)
 class TimeBasis:
     """The hours the model covers, and whether the yearly figures are scaled up from them. ``same_all_year``: no input
-    changes over the year, so the hours stand for all of it; with the reason."""
+    changes over the year, so the hours stand for all of it; with the reason. ``repeated_series``: the inputs whose year
+    is a shorter run in copies, by name; without a default, so that a run that never looked cannot pass for one that
+    found none."""
 
     hours: int
     scaled_to_year: bool
+    repeated_series: tuple[str, ...]
     same_all_year: bool = False
     reason: str | None = None
 
@@ -1715,6 +1718,11 @@ class TimeBasis:
         _need(
             self.scaled_to_year or self.hours >= HOURS_A_YEAR,
             "yearly figures from a part of the year are scaled up",
+        )
+        _texts(self.repeated_series, "each series that repeats")
+        _need(
+            not (self.same_all_year and self.repeated_series),
+            "a series that repeats is one that changes over the year",
         )
         if self.same_all_year:
             _text(self.reason, "why the hours stand for the whole year")
@@ -2232,6 +2240,7 @@ class Result:
             and self.compliance.status == PASS
             and not self.left_out
             and (not self.time.scaled_to_year or self.time.same_all_year)
+            and not self.time.repeated_series
             # Only a load flow judges the outage states.
             and self._ran(OUTAGE_LOAD_FLOW)
             and all(i.covered == 1 for i in judged)
@@ -2239,8 +2248,8 @@ class Result:
             and len({frozenset(x.id for x in i.sized) for i in judged}) <= 1
             and (not stated or all(common)),
             "a design is validated only when it reaches its goal, passes every check, the load flow is run, every "
-            "outage state is judged, this run left nothing out, the model covers the year, a stated common cause is "
-            "counted, and an effect of known size has one in each figure of the goal",
+            "outage state is judged, this run left nothing out, the model covers the year without copies, a "
+            "stated common cause is counted, and an effect of known size has one in each figure of the goal",
         )
 
     def to_dict(self) -> dict:

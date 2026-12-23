@@ -949,6 +949,8 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off. */
+  repair_note?: string
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -1345,6 +1347,8 @@ export interface EhLeverTable {
   skipped_kinds?: string[]
   honesty_notes?: string[]
   aborted?: boolean
+  /** True when a later solve cleared the stored table and this is the kept study report's copy. */
+  stale?: boolean
   /** The base design's cost at the same target, on the same basis as each
    *  option's `cost_at_target_eur` (template-e2e 22 S3). */
   base_cost_eur?: number | null

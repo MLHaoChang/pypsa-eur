@@ -1247,13 +1247,18 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             from services.adequacy import critical_feeders as cf
             snap.mc_pockets = cf.mc_pocket_specs(
                 network, scope.critical_feeders, snap.critical_pockets, inputs)
-            snap.critical_pockets += _hub_parts(
-                network, scope, snap.critical_pockets, inputs, cfg=cfg,
-                zonal=snap.zonal_inputs)
+            hub = _hub_read(network, scope, inputs, cfg=cfg,
+                            zonal=snap.zonal_inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
+    try:  # E4-29: can take a minute, so not under the lock
+        snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
+    except Exception as exc:  # noqa: BLE001 — as above
+        snap.mc_error = f"MC snapshot refused: {exc}"
+        snap.copt_error = snap.mc_error
+        return snap
     snap.scope = scope.as_payload()
     if not inputs.units and snap.zonal_inputs is not None:
         # Nothing sampled on the hub side, but the grid behind a firm Link
@@ -1322,27 +1327,33 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     return pockets
 
 
-def _hub_parts(network, scope: FleetScope, pockets: list, inputs, *, cfg,
-               zonal=None) -> list:
-    """E4-29: the parts of the hub that the Links inside it can leave short,
-    each a bound on top (``hub_parts``); ``scope.critical_parts`` says them.
-    Not looked for where a must-stay-on bus has no bound anyway: its row
-    withholds the pass."""
-    from services.adequacy import critical_feeders as cf
+def _hub_read(network, scope: FleetScope, inputs, *, cfg, zonal=None):
+    """What ``_hub_parts`` needs of the network, read under the lock. None where
+    a must-stay-on bus has no bound anyway: its row withholds the pass."""
     from services.adequacy.demand import load_by_bus
-    from services.adequacy.hub_parts import short_parts
+    from services.adequacy.hub_parts import _Hub
 
     rows = scope.critical_feeders
     if scope.critical_net is None or any(
             r.get("chained") or r.get("too_many") for r in rows):
-        return []
+        return None
     firm = {m.name: scope.link_grid[m.name]["delivered"]
             for m in scope.link_models if m.model == "firm_block"}
     areas = [(a, e["links"], sum(scope.link_grid[x]["delivered"] for x in e["links"]))
              for a, e in zip(zonal.areas, scope.grid_areas)] if zonal else []
-    found, why_not = short_parts(network, scope.critical_net, pockets, inputs,
-                                 load_by_bus(network, cfg), firm=firm,
-                                 zonal=areas)
+    return _Hub(network, scope.critical_net, inputs, load_by_bus(network, cfg),
+                firm, areas)
+
+
+def _hub_parts(hub, scope: FleetScope, pockets: list, inputs) -> list:
+    """E4-29: the parts of the hub that the Links inside it can leave short,
+    each a bound on top (``hub_parts``); ``scope.critical_parts`` says them."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.hub_parts import parts_of
+
+    if hub is None:
+        return []
+    found, why_not = parts_of(hub, scope.critical_net, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0) or 1.0
     w = np.asarray(inputs.weights, dtype=float)
     never_out = scope.critical_net.never_out

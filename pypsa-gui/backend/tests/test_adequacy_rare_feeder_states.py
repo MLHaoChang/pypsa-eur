@@ -22,6 +22,11 @@ from services.adequacy.rare_outages import (
 
 H = 6
 FEEDERS = (("a", 0.2, 3.0), ("b", 0.05, 2.0))
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+)
 
 
 def _brute(out, load):
@@ -113,6 +118,31 @@ def test_the_front_hears_of_a_rare_combination_behind_a_common_one():
     assert not left_out(_hub(FEEDERS, (12.0, 6.0)), 100000, states=often)
 
 
+def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
+    import types
+
+    from services.adequacy import eh_stages, front
+    from tests.test_adequacy_front import _cfg, _mc_result
+
+    # 5,000 draws hold "b" out alone some 15 times, both out some 4 times.
+    hub = _hub((("a", 0.2, 3.0), ("b", 1e-3, 2.0)), (6.0, 12.0))
+    frozen = types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    marks = []
+    for outs in ([["b"]], [["b"], ["a", "b"]]):
+        states = [{"out": out, "cells": 9} for out in outs]
+        res = {
+            **_mc_result(0.5),
+            "n_samples": 5000,
+            "pocket_states_drawn": {"crit": states},
+        }
+        monkeypatch.setattr(mc, "mc_adequacy", lambda *a, res=res, **k: res)
+        rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+        assert err is None
+        marks.append(rec.get("rare_outages_left_out", False))
+    assert marks == [False, True]
+
+
 def _pocket():
     w = np.ones(8760)
     return cf.Pocket(
@@ -160,3 +190,33 @@ def test_a_combination_drawn_rarely_is_carried_and_said():
     assert rows[0]["method"] == cf.RARELY_DRAWN_METHOD
     note = cf.certification_note(rows)
     assert "came up rarely or not at all in the simulation" in note
+
+
+def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus():
+    # A plant at the must-stay-on bus sends the hub the 5 MW it lacks 8 h a
+    # night; the feeder is out 1e-3, for 500 h at a time: 2.92 h/yr. The bus's
+    # own load runs 2 h a day, so its closed form has 0.73 h of them.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-3)
+    n.links.at["crit_feeder", "mttr_hours"] = 500.0
+    n.links.at["crit_feeder", "p_min_pu"] = -1.0
+    hour = np.arange(168) % 24
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [40.0, 1.0]
+    n.generators.loc[["gen_a", "gen_b"], "outage_rate_value"] = 1e-9
+    n.loads_t.p_set["town"] = np.where(hour < 8, 46.0, 5.0)
+    n.loads_t.p_set["hospital"] = np.where((hour == 12) | (hour == 13), 10.0, 0.0)
+    n.add(
+        "Generator",
+        "plant",
+        bus="crit",
+        carrier="gas",
+        p_nom=16.0,
+        marginal_cost=5.0,
+        outage_rate_value=1e-9,
+        outage_rate_basis="EFORd",
+        mttr_hours=8.0,
+    )
+    payload = _run(n, _pack(target_lole_h=2.0)).sections["certification"].payload
+    assert payload["critical_feeders"][0]["model"] == "sampled"
+    assert "crit_feeder" in [x["name"] for x in payload["rare_outages"]]
+    assert payload["lole_ci"][1] >= 2.92
+    assert payload["verdict"] == "inconclusive"

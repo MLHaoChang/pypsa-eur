@@ -1335,10 +1335,12 @@ def bounded_verdict(
         elif not said and not bounded:
             # Each too small to name: the sum is over the goal all the same.
             total = sum(x["lole_h"] for x in short["short"])
+            most = max(short["short"], key=lambda x: x["lole_h"])
             unbounded.append(
                 f"Parts of the hub can lack supply for up to {total:.3g} h/yr "
                 "together, which with the simulated hours exceeds the goal of "
-                f"{target_h / per_year:g} h/yr"
+                f"{target_h / per_year:g} h/yr. The largest is "
+                f"{_quoted(most['buses'])}{' together' if len(most['buses']) > 1 else ''}"
             )
     if unbounded:
         held["unbounded"] = unbounded
@@ -1387,10 +1389,13 @@ def bounded_verdict(
     return "inconclusive", ". ".join(said) + ".", held
 
 
-def certification_note(rows: list[dict], short: dict | None = None) -> str | None:
+def certification_note(
+    rows: list[dict], short: dict | None = None, rare=()
+) -> str | None:
     """One sentence per kind of row, naming the Links, one per part of the hub
     that can be short and one on the Links taken as never failing (``short``:
-    ``FleetScope.critical_parts``); None with none."""
+    ``FleetScope.critical_parts``); None with none. ``rare``: the result's
+    ``rare_outages``, of which the feeders' may count the bus's hours again."""
     never_out = (short or {}).get("never_out") or []
     if not rows and not _said_parts(short) and not never_out:
         return None
@@ -1502,6 +1507,16 @@ def certification_note(rows: list[dict], short: dict | None = None) -> str | Non
             + (", bounded: " + ", ".join(b) if b else "")
         )
     said = []  # E4-06: whole sentences
+    if again := [x for x in rare if x["kind"] == "feeder"]:
+        from services.adequacy.eh_review import _fmt
+
+        hours = _fmt(sum(x["upper_h_per_year"] for x in again))
+        said.append(
+            "The upper end of the range also holds what a rare outage of "
+            f"{', or of '.join(str(x['name']) for x in again)} may cost the rest of "
+            f"the hub, up to {hours} h/yr. The must-stay-on bus's own hours can be "
+            "in it a second time, which makes the range too high, never too low"
+        )
     partial: dict[tuple, list[dict]] = {}
     for r in rows:
         if r.get("partial"):

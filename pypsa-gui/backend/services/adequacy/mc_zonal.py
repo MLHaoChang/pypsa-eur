@@ -481,7 +481,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     """``simulate_zonal_blocks`` on the steps as they are; ``start``, ``end``
     and ``sizes``: as ``mc._run_blocks``'s, the hub first, then each area."""
     from services.adequacy import starts as _starts
-    from services.adequacy.run_up import counted
+    from services.adequacy.run_up import counted, stretches_in
 
     is_counted = counted(z.hub)
     hub = z.hub
@@ -552,14 +552,28 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
-        level = e_nom * float(initial_soc_frac) if start is None else start[label][0]
-        soc = np.repeat(level[:, None], draws, axis=1) if n_store else np.zeros((0, draws))
-        for k, a in enumerate(areas):
-            a.start_block(first, last, None if start is None else start[label][k + 1])
+        places = stretches_in(hub, label, first, last)
+        place = soc = None
+
+        def levels():
+            return [x[:, 0].copy() if draws == 1 else x.copy()
+                    for x in (soc, *(a.soc for a in areas))]
+
         if run is not None:
             run.start_block(all_stores, first, last, any_series=any_series)
         for h in range(first, last):
             _check_stop(stop_event)
+            if h in places:
+                if place is not None and end is not None:
+                    end[place] = levels()
+                place = places[h]
+                level = (e_nom * float(initial_soc_frac) if start is None
+                         else start[place][0])
+                soc = (np.repeat(level[:, None], draws, axis=1) if n_store
+                       else np.zeros((0, draws)))
+                for k, a in enumerate(areas):
+                    a.start_block(first, last,
+                                  None if start is None else start[place][k + 1])
             p_nom = power(h)
             for a in areas:
                 a.track = trace is not None and bool(is_counted[h])
@@ -626,10 +640,11 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
         if end is not None:
-            end[label] = [x[:, 0].copy() if draws == 1 else x.copy()
-                          for x in (soc, *(a.soc for a in areas))]
+            end[place] = levels()
         if sizes is not None:
-            sizes[label] = [x.copy() for x in (e_nom, *(a.e_nom for a in areas))]
+            sizes.update({
+                x: [y.copy() for y in (e_nom, *(a.e_nom for a in areas))]
+                for x in places.values()})
     if trace is not None:
         trace["areas"] = [{"own_mwh": a.own_mwh, "support_mwh": a.support_mwh,
                            "charge_mwh": a.charge_mwh} for a in areas]

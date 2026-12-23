@@ -14,9 +14,11 @@ import threading
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
+import pypsa
 import pytest
 
-from services.adequacy import mc, mc_zonal, rare_outages, run_up
+from services.adequacy import elcc, mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.surplus import Hidden
 from services.adequacy.copt import CoptUnit
@@ -77,7 +79,7 @@ def test_the_run_up_has_the_outages_of_a_chain_drawn_forwards(step_h):
     u, draws = _unit("a", 1.0, q=0.2, mttr=10.0), 40000
 
     def paths(seed, run_up_steps):
-        kw = {"run_up": (24,)} if run_up_steps else {}
+        kw = {"run_up": ((0, 24),)} if run_up_steps else {}
         return mc.sample_capacity((u,), 48, draws, seed, step_h=step_h, **kw) > 0
 
     back, forth = paths(1, True), paths(2, False)
@@ -101,7 +103,12 @@ def test_the_counted_hours_keep_their_outages_bit_for_bit():
     plain = mc.sample_capacity(units, 48, 200, 5, periods=(("x", 0, 20), ("y", 20, 48)))
     # 30 and 60 steps before them.
     more = mc.sample_capacity(
-        units, 138, 200, 5, periods=(("x", 0, 50), ("y", 50, 138)), run_up=(30, 60)
+        units,
+        138,
+        200,
+        5,
+        periods=(("x", 0, 50), ("y", 50, 138)),
+        run_up=((0, 30), (50, 110)),
     )
     assert np.array_equal(more[:, 30:50], plain[:, :20])
     assert np.array_equal(more[:, 110:], plain[:, 20:])
@@ -650,12 +657,144 @@ def test_the_templates_forget_where_their_run_up_began(name):
 # ── common events ───────────────────────────────────────────────────────────
 
 
+# ── several sampled days or weeks in one period ─────────────────────────────
+
+
+def _two_weeks(units, storage, loads=(10.0, 11.5), hours=168, **kw):
+    """A week of each load, each standing for half of the year."""
+    return _week(
+        units,
+        storage,
+        load=np.repeat(loads, hours),
+        hours=2 * hours,
+        weight=8760 / hours / 2,
+        stretches=(hours,),
+        **kw,
+    )
+
+
+def test_each_sampled_week_is_run_up_with_its_own_hours():
+    unit, bat = _unit("a", 12.0, 0.03), _store(10.0, 100.0)
+    got, _ = simulate(_two_weeks([unit], [bat]), draws=20000, seed=7)
+    want = np.zeros(20000)
+    for seed, load in ((8, 10.0), (9, 11.5)):
+        want += simulate(_week([unit], [bat], load=load), draws=20000, seed=seed)[0] / 2
+    noise = np.hypot(got.std(), want.std()) / 20000**0.5
+    assert abs(got.mean() - want.mean()) < 3.5 * noise
+
+
+def test_a_battery_does_not_carry_a_summer_week_into_a_winter_week():
+    # 12 MW: 4 to spare in one week, 1 short in the other. That one stands for
+    # half a year of such weeks, so nothing ever fills its battery: 4380 h.
+    apart = _two_weeks([_unit("a", 12.0)], [_store(10.0, 100.0)], (8.0, 13.0))
+    lole, eue = simulate(apart, draws=2, seed=0)
+    assert lole == pytest.approx([4380.0] * 2) and eue == pytest.approx([4380.0] * 2)
+    # As one week after the other it had 100 MWh of the first week's.
+    lole, _ = simulate(replace(apart, stretches=()), draws=2, seed=0)
+    assert lole == pytest.approx([68 * 4380 / 168] * 2)
+
+
+def test_a_grid_battery_is_run_up_in_each_week():
+    z = _two_areas()
+    both = _two_weeks([_unit("a", 12.0, 0.03)], [_store(10.0, 100.0)])
+    hub = replace(both, units=z.hub.units, storage=())
+    grid = replace(both, residual=np.zeros(336))
+    area = replace(
+        z.areas[0],
+        grid=grid,
+        firm_import_mw=np.zeros(336),
+        delivery_ratio=np.ones(336),
+    )
+    hub = replace(hub, units=(_unit("link:poc", 11.5, 1e-9),))
+    z = mc_zonal.ZonalInputs(hub=hub, areas=(area,))
+    got = mc_zonal.simulate_zonal_blocks(z, draws=20000, seed=1)["ALL"][0]
+    want, _ = simulate(both, draws=20000, seed=2)
+    noise = np.hypot(got.std(), want.std()) / 20000**0.5
+    # The Link takes at most 11.5 of the 12 MW: the battery fills with the rest.
+    assert abs(got.mean() - want.mean()) < 3.5 * noise
+
+
+def test_the_steps_and_the_outages_with_two_weeks():
+    units = (_unit("a", 5.0, 0.1), _unit("b", 7.0, 0.05, 20.0))
+    week = _two_weeks(units, [_store(5.0, 20.0)], hours=4)
+    x = run_up.extend(week, 2)
+    assert x.periods == (("ALL", 0, 24),)
+    assert x.run_up == ((0, 8), (12, 20)) and x.stretches == (12,)
+    assert x.residual.tolist() == [10.0] * 12 + [11.5] * 12
+    assert np.flatnonzero(run_up.counted(x)).tolist() == [8, 9, 10, 11, 20, 21, 22, 23]
+    # The second week's outages go on from the first's, as without a run-up.
+    plain = mc.sample_capacity(units, 8, 200, 5)
+    more = mc.sample_capacity(units, 24, 200, 5, run_up=x.run_up)
+    assert np.array_equal(more[:, run_up.counted(x)], plain)
+
+
+def test_the_run_ups_of_two_weeks_have_outages_of_their_own():
+    u = (_unit("a", 1.0, 0.3, 2.0),)
+    up = mc.sample_capacity(u, 202, 4000, 1, run_up=((0, 100), (101, 201))) > 0
+    first, second = up[:, 0], up[:, 101]
+    assert abs(np.corrcoef(first, second)[0, 1]) < 0.06
+
+
+def test_the_stretches_come_from_the_dates():
+    jan = pd.date_range("2030-01-07", periods=48, freq="h")
+    days = jan.append(pd.date_range("2030-07-01", periods=24, freq="h"))
+    one, w = (("ALL", 0, 72),), np.full(72, 8760 / 72)
+    starts = run_up.stretch_starts
+    assert starts(days, w, None, one) == (48,)
+    assert starts(days[::-1], w, None, one) == tuple(range(1, 72))
+    # Hours that stand for themselves are not repeated, so nothing restarts.
+    assert starts(days, np.ones(72), None, one) == ()
+    assert starts(pd.RangeIndex(72), w, None, one) == ()
+    # A longer step is no gap; a new period is a start already.
+    steps = np.where(np.arange(72) == 47, (days[48] - days[47]).days * 24 + 1.0, 1.0)
+    assert starts(days, w, steps, one) == ()
+    stages = pd.MultiIndex.from_arrays([[2030] * 48 + [2040] * 24, days])
+    assert starts(stages, w, None, ((2030, 0, 48), (2040, 48, 72))) == ()
+    # Three days in one stage, two of them apart, after a stage of two days.
+    last = days[:48].append(days)
+    stages = pd.MultiIndex.from_arrays([[2030] * 48 + [2040] * 72, last])
+    blocks = ((2030, 0, 48), (2040, 48, 120))
+    assert starts(stages, np.full(120, 8760 / 72), None, blocks) == (96,)
+
+
+def test_a_network_with_two_sampled_weeks_says_that_each_is_repeated():
+    n = pypsa.Network()
+    n.set_snapshots(
+        pd.date_range("2030-01-07", periods=168, freq="h").append(
+            pd.date_range("2030-07-01", periods=168, freq="h")
+        )
+    )
+    n.snapshot_weightings.loc[:] = WEEK_W / 2
+    n.add("Bus", "hub")
+    n.add("Load", "town", bus="hub", p_set=10.0)
+    n.add("Generator", "a", bus="hub", p_nom=12.0)
+    n.add("StorageUnit", "bat", bus="hub", p_nom=10.0, max_hours=10.0)
+    n.generators["outage_rate_value"] = 0.03
+    n.generators["outage_rate_basis"] = "EFORd"
+    n.generators["mttr_hours"] = 72.0
+    inputs = mc.snapshot_inputs(n)
+    assert inputs.stretches == (168,)
+    res = mc.mc_adequacy(inputs, draws=50, max_draws=50, seed=1)
+    assert res["run_up"]["stretches"] == 2
+    assert run_up.EACH_ALONE.format(n=2) in res["clock"]["notes"]
+
+
+def test_two_weeks_in_a_row_and_two_apart_are_two_keys():
+    def key(inputs):
+        return elcc.baseline_key(
+            inputs, draws=9, seed=1, cov_target=0.1, max_draws=9, batch=9
+        )
+
+    apart = _two_weeks([_unit("a", 12.0, 0.03)], [_store(10.0, 100.0)])
+    assert key(apart) != key(replace(apart, stretches=()))
+
+
 def test_a_common_event_is_run_up_with_its_units():
     # Two units that are only ever out together, for the same event.
     event = SharedEvent("cc", q=0.1, mttr_hours=20.0, members=(0, 1))
     units = (_unit("a", 1.0), _unit("b", 1.0))
     kw = dict(common_cause=(event,), step_h=None)
-    up = mc.sample_capacity(units, 72, 20000, 1, run_up=(48,), **kw)
+    up = mc.sample_capacity(units, 72, 20000, 1, run_up=((0, 48),), **kw)
     assert set(np.unique(up)) == {0.0, 2.0}
     assert (up == 0).mean(axis=0) == pytest.approx(0.1, abs=0.012)
     plain = mc.sample_capacity(units, 24, 20000, 1, **kw)
@@ -695,7 +834,7 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     week = np.array([0, 1, 2])
     index = np.concatenate([week, week, week, [3, 4, 5]])
     x = run_up.extend(inputs, 2, earlier=[((0, ramp < 1),), ((1, ramp == 2),)])
-    assert x.periods == (("x", 0, 9), ("y", 9, 12)) and x.run_up == (6, 0)
+    assert x.periods == (("x", 0, 9), ("y", 9, 12)) and x.run_up == ((0, 6),)
     assert np.array_equal(x.residual, index)
     assert np.array_equal(x.weights, [0.0] * 6 + [2000.0] * 3 + [1.0] * 3)
     assert np.array_equal(run_up.counted(x), x.weights > 0)

@@ -322,6 +322,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(repr(tuple(inputs.periods)).encode())
     # E4-40: the sets that can fail to start, only when there are any.
     h.update(starts_key(inputs))
+    if starts := getattr(inputs, "stretches", ()):  # E4-35, only when there are any
+        h.update(f"\x17{tuple(int(x) for x in starts)}".encode())
     # DC chain 72: the common-cause events, only when there are any, so a key
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.

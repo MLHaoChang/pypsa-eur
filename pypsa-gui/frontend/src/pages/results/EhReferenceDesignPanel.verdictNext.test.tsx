@@ -186,4 +186,16 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     expect(screen.getByTestId('eh-certification-feeders').textContent)
       .toBe('Must-stay-on feeders: added in closed form for Hospital feeder: …')
   })
+
+  it('shows the note on a long repair', async () => {
+    const note = 'The longest repair (1,000 h) is longer than the 168 h modelled at a time. It is cut off at the end.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note })
+    const line = screen.getByTestId('eh-certification-repair')
+    expect(line.textContent).toBe(note)
+  })
+
+  it('shows no line without that note', async () => {
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
+    expect(screen.queryByTestId('eh-certification-repair')).toBeNull()
+  })
 })
