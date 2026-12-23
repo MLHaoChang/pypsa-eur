@@ -2,6 +2,7 @@
 test campus solved directly in pandapower, never the code under test."""
 import copy
 import re
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -338,6 +339,44 @@ def test_a_pass_that_needs_the_inverters_says_how_many_mvar_and_on_what_rating()
     (row,) = [r for r in load_pf_cases(s, *args, WIDE, PROFILE, k=1)["checks"].to_dict("records")
               if r["check"] == "pcc_reactive" and r["case"] == "lower"]
     assert (row["status"], row["detail"]) == ("pass", "")
+
+
+def test_feeding_in_needs_the_inverters_too_and_the_hour_that_needs_them_most_is_named():
+    """At unity a capacitive cable feeds in; the inverters take the Mvar above the band, a little more at less load."""
+    s = spec(sn=80.0)
+    s["campus"]["cables"]["CB1"]["c_nf_per_km"] = t(60000.0)
+    for uid in ("BESS1", "GEN1"):
+        del s["campus"]["units"][uid]
+    hourly = table().query("unit_id in ('DC_LOAD', 'PV1')").copy()
+    hourly.loc[(hourly["unit_id"] == "PV1"), "p_mw"] = 10.0
+    metrics = METRICS[METRICS["hour"].isin([2, 3])]
+    free = check(load_pf_cases(s, hourly, metrics, SELECTION, WIDE, PROFILE, k=1), "unity", "pcc_reactive")
+    tight = ReactiveRequirement(free["value"] - 2.0, "band", "assumed")
+    row = check(load_pf_cases(s, hourly, metrics, SELECTION, tight, PROFILE, k=1), "unity", "pcc_reactive")
+    assert (row["status"], row["side"], row["own_units"]) == ("pass", "feeding", "inverters")
+    assert row["own_mvar"] == pytest.approx(2.0, abs=0.3)
+
+
+def test_the_hour_with_the_largest_need_gives_the_own_mvar():
+    q = pd.DataFrame({"period": 2030, "hour": [1, 2, 3], "converged": True})
+    units = pd.DataFrame({"kind": ["pv", "genset"], "p_mw": [9.0, 8.0], "s_mva": [10.0, 10.0]}, index=["PV1", "GEN1"])
+    params = pd.DataFrame({"element": ["PV1", "GEN1"], "param": "s_mva", "source": "assumed"})
+
+    def study(*mvar):
+        hours = {(2030, i): SimpleNamespace(q_inverters_mvar=x, unit_q={"PV1": x, "GEN1": 0.0})
+                 for i, x in enumerate(mvar, 1)}
+        return SimpleNamespace(q=q, reactive=hours, campus=SimpleNamespace(units=units, params=params))
+
+    drawing, feeding = clp._own_mvar(study(1.0, 4.0, -6.0), 1.0), clp._own_mvar(study(1.0, 4.0, -6.0), -1.0)
+    assert (drawing["own_mvar"], feeding["own_mvar"]) == (4.0, 6.0)
+    assert drawing["own_units"] == "inverters" and drawing["own_rating"] == "rated power factor 0.9, assumed"
+    assert clp._own_mvar(study(0.0, 0.0, 0.0), 1.0) == {}
+
+
+def test_an_exchange_no_correction_solves_is_not_judged():
+    study = SimpleNamespace(q=pd.DataFrame({"period": [2030], "hour": [1], "converged": [False],
+                                            "q_final_mvar": [float("nan")]}))
+    assert clp._exchange("lower", study, WIDE)["status"] == "unknown"
 
 
 def test_the_rating_names_every_power_factor_and_source_of_the_units_asked_for():
