@@ -77,15 +77,15 @@ def _line(tenor, start=None, key="contract:c:lease", cid="c"):
             5,
             2035,
             range(2035, 2040),
-            ["contract_starts:c:2035", "contract_ends:c:2039"],
+            ["contract_ends:c:2039"],
         ),
-        (10, 2035, range(2035, 2045), ["contract_starts:c:2035"]),
+        (10, 2035, range(2035, 2045), []),
         # Typed before the plant: the years in between are used up.
         (
             10,
             2030,
             range(2035, 2040),
-            ["contract_starts:c:2030", "contract_ends:c:2039"],
+            ["contract_ends:c:2039"],
         ),
         # Typed before the case, and over before the plant.
         (15, 2024, range(2035, 2039), ["contract_ends:c:2038"]),
@@ -96,7 +96,7 @@ def _line(tenor, start=None, key="contract:c:lease", cid="c"):
             20,
             2035,
             range(2035, 2045),
-            ["contract_starts:c:2035", "contract_cut_by_horizon:c:2044"],
+            ["contract_cut_by_horizon:c:2044"],
         ),
         # Counted from the case, as every contract was.
         (10, None, [2035, 2036], ["contract_ends:c:2036"]),
@@ -112,7 +112,6 @@ def test_a_contract_of_several_lines_is_one_contract():
     fee = _line(12, 2035, key="contract:c:fee")
     assert _op(_line(5, 2035), fee)[1] == [
         "contract_paid:c:2035:2044",
-        "contract_starts:c:2035",
         "contract_cut_by_horizon:c:2044",
     ]
 
@@ -231,7 +230,7 @@ def test_one_modelled_year_and_a_later_start_pay_the_typed_price_and_credit_from
         assert got(MARKET, year) == pytest.approx(-both * 1.02 ** (year - 2030))
     for year in (2030, 2034, 2043):
         assert got("contract:ppa1:ppa_energy", year) == got(MARKET, year) == 0.0
-    assert "contract_starts:ppa1:2035" in _flags(case)
+    assert "contract_paid:ppa1:2035:2042" in _flags(case)
 
 
 def _flags(case):

@@ -1532,20 +1532,33 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
 
 
 @pytest.mark.live_solve
-def test_eh_h2_hub_lifecycle_cost_is_pinned():
+@pytest.mark.parametrize(
+    ("basis", "total", "capital", "operation", "first"),
+    [
+        ("real", 75_100_030.561143, 63_656_933.63, 11_443_096.93, 60_024_312.85),
+        # REAL-RATE-1 moved it by the rate alone: on the old basis the old figures stand.
+        ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48, 54_477_573.17),
+    ],
+)
+def test_eh_h2_hub_lifecycle_cost_is_pinned(
+    monkeypatch, basis, total, capital, operation, first
+):
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
     bill, the new assets' FOM) booked only where they add cost."""
-    from tests.test_template_finance_defaults import _case
+    from tests.test_template_finance_defaults import T, _case
 
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
-    # The first investment, 54_477_573.17 of the 57_083_216.96 before, is paid a year before the
-    # case's year: / 1.02 (E5-24).
-    assert got.total == pytest.approx(67_731_671.72524147, rel=1e-9)
-    assert lines["capital"] == pytest.approx(
-        57_083_216.96 - 54_477_573.17 * (1 - 1 / 1.02), abs=0.02
-    )
-    assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
+    # E5-24: the first investment is paid a year before the case's year, so in money a 1.02nd less.
+    # `first` is that investment net of the value left after 15 years at 7 %, by hand from the sizes.
+    earlier = first * (1 - 1 / 1.02)
+    assert got.total == pytest.approx(total - earlier, abs=0.02)
+    assert lines["capital"] == pytest.approx(capital - earlier, abs=0.02)
+    assert lines["operation"] == pytest.approx(operation, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0

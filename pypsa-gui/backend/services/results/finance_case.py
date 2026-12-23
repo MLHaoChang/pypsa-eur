@@ -225,6 +225,8 @@ from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.solver.bess_roles import is_battery
+from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -609,8 +611,8 @@ def _indexed_from_first_year(parsed, first_years: dict[str, int]):
         if c.id in first_years and getattr(c, "indexation_pct_per_year", 0.0) and c.base_year is None:
             if getattr(c, "changes_dispatch", False):
                 raise FinanceRefused(f"contract_base_year_missing:{c.id}",
-                                     f"Contract {c.id} is indexed and sets the dispatch, and its first "
-                                     "year is not the only year modelled: give it a base year")
+                                     f"Contract “{c.id}” is indexed and sets the dispatch, and its first "
+                                     "year is not the only year modelled. Enter its base year (indexation).")
             c = c.model_copy(update={"base_year": first_years[c.id]})
         out.append(c)
     return parsed.model_copy(update={"contracts": out})
@@ -661,12 +663,13 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int
             named = {i: v for (i, q), v in gaps.items() if q == p and v > 0}
             listed = [f"Contract “{i}” sells {v:,.0f} MWh a year" for i, v in sorted(named.items())[:5]]
             if len(named) > 5:
-                listed.append(f"{len(named) - 5} more contracts sell energy")
+                listed.append("1 more contract sells energy" if len(named) == 6
+                              else f"{len(named) - 5} more contracts sell energy")
             raise FinanceRefused(
                 f"ppa_not_matched:{','.join(sorted(named))}",
                 " and ".join(listed)
-                + " that did not leave the site in the same hour, so the case cannot say what that "
-                  "energy earned. Settle the contract as financial, or lower the share of the "
+                + " that did not leave the site in the same hour, or that counts as another owner's "
+                  "export, so the case cannot say what that energy earned. Settle the contract as financial, or lower the share of the "
                   "output it covers")
     growth = fin.escalation.get(REFERENCE_CLASS)
     return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
@@ -2619,6 +2622,51 @@ def network_rules(n) -> dict[str, int]:
         return {"running_costs": 0}
 
 
+def short_lived_cells(n, cfg) -> list[dict]:
+    """The owner's batteries whose size the solve chose with a longer cell life than the finance step gives them:
+    `{"asset", "part", "sizing_years", "finance_years"}` each, read from the solved network, so a stored case says
+    it too. The sizing annuitises the cells over their stated life (the config's default when blank); the finance
+    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. Empty
+    under `replacement_rule` `fixed` and for cells the owner does not buy again. The caller holds the network lock."""
+    from models.finance import FinanceInputs
+
+    fin = FinanceInputs.model_validate(cfg.finance)
+    vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
+    owner, owned = _resolve_owner(vf, None)
+    owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
+             and _is_extendable(n, c, a)
+             and is_battery(getattr(n, _STORAGE_FRAMES[c][0]).at[a, "carrier"])]
+    if not owned:
+        return []
+    templates = []
+    for p in _periods(n):
+        year, hours, _majority = _period_year_and_hours(n, p)
+        per_year = 8760.0 / hours if hours > 0 else 1.0
+        storage = {}
+        for c, a in owned:
+            cycles, counts = _cycling(n, c, a, _mask(n, p), 0.0, [])
+            storage[a] = StorageYear(0.0, 0.0, None, None, cycles=cycles, cycle_counts=counts)
+        templates.append(Template(first_year=year, lines=(), storage=_scale_storage(storage, per_year, year)))
+    assets, _rates, _flags = _assets(n, owned, discount_rate=cfg.discount_rate)
+    cods, _flags = _asset_cods(n, fin, owned)
+    case = FinanceCase(inputs=fin, owner=owner, base_year=templates[0].first_year, cod=min(cods.values()),
+                       templates=tuple(templates), assets=assets, asset_cod=cods)
+    out = []
+    for d in apply_degradation(case)[0].degradation:
+        stated = d.stated_life_years
+        sizing = stated if stated is not None and math.isfinite(stated) else float(cfg.default_lifetime)
+        worn = d.cycling_life_years
+        if d.scheduled and worn is not None and worn < sizing:
+            out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn)})
+    return out
+
+
+def _is_extendable(n, comp: str, name: str) -> bool:
+    df = getattr(n, _STORAGE_FRAMES[comp][0])
+    column = "p_nom_extendable" if comp == "StorageUnit" else "e_nom_extendable"
+    return column in df.columns and bool(df.at[name, column])
+
+
 def degradation_digest(n, commercial) -> str | None:
     """The investment-case key's `degradation` part (DC chain 45, GK A C6):
     the curve's digest (`degradation.GENERIC_LFP` and its source) when some
@@ -3161,7 +3209,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
-                 asset_discount_rates=rates)
+                 asset_discount_rates=rates,
+                 annuity_rate_basis=basis_in_force(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
                        templates=tuple(templates), assets=assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
@@ -3246,6 +3295,9 @@ def _canon(o):
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]
+        # REAL-RATE-1: the annuity's basis is an input only where it moves the rate (`goal_free_config`).
+        if isinstance(o, LpBasis) and (o.annuity_rate_basis != "real" or not o.inflation_rate):
+            del out["annuity_rate_basis"]
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:
             del out["price_qty_mwh"]

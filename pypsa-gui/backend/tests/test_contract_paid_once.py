@@ -409,6 +409,7 @@ def test_the_refusal_names_five_contracts_at_most(reset_backend):
     text = str(refused.value)
     assert [i for i in range(7) if f"“ppa{i}”" in text] == [0, 1, 2, 3, 4]
     assert "and 2 more contracts sell energy that did not leave the site" in text
+    assert "or that counts as another owner's export" in text
 
 
 @pytest.mark.live_solve

@@ -276,7 +276,8 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     r = run_case(case)
     # Re-measured 2026-10-21 (GS-2b): the electrolysers cost the row's price per MW of electrical
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(-2_645_035.0, rel=0.01)
+    # REAL-RATE-1: sized at 4.9 % real it is +0.31 M; on the nominal basis -2 645 035 comes back exactly.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(307_936.0, rel=0.01)
 
 
 def _h2_case(n, cfg, state):
@@ -313,9 +314,12 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
                     * bn.generators_t.p["reference_supply:h2_offtake"]).sum())
     assert bought == pytest.approx(64_120.0, rel=0.05)              # MWh of H2 a year
     # The demo's NPV, pinned (measured 2026-10-28, live solve): re-derive it if the
-    # baseline or the solver changes, never loosen the tolerance. 7,823,212 before E5-24:
-    # the first investment is paid a year earlier, in that year's money, a 1.02nd less.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(8_891_400.0, rel=0.01)
+    # baseline or the solver changes, never loosen the tolerance.
+    # REAL-RATE-1: sized at 4.9 % real; on the nominal basis 7 823 212 comes back exactly, and below 11 440 773.
+    # E5-24: both rise by 1 176 947, since the first investment is paid a year earlier, in that year's money. Net of the
+    # value left after 15 years at 7 % it is 60 024 313 (wind 47.71 M x 0.7340, solar 21.61 M x 0.6832, cells and fuel
+    # cell 10.24 M), and a 1.02nd less of it is saved.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_662_651.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -330,7 +334,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_508_960.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_337_078.0, rel=0.01)
 
 
 @pytest.mark.live_solve
@@ -380,7 +384,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # degradation, which re-buys the battery's energy part at its cycling life;
     # 43,231,055 before it, 43,857,725 before the seamless event rows):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(37_279_553.0, rel=0.01)
+    # 37 279 553 before two rules: REAL-RATE-1 (sized at the real rate) adds 284 206, and E5-24 193 344: the first
+    # stage (solar 4.82 M net 0.7545 after 18 years at 7 %, battery 6.22 M) is paid a year earlier, a 1.02nd less.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(37_757_104.0, rel=0.01)
 
 
 

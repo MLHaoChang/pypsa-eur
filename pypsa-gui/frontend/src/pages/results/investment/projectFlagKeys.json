@@ -18,7 +18,6 @@
     "contract_ends",
     "contract_never_paid",
     "contract_paid",
-    "contract_starts",
     "contract_years_before_plant",
     "counterfactual_baseline_shed_unknown",
     "counterfactual_baseline_unserved",

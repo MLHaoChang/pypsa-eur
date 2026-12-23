@@ -26,6 +26,8 @@ export interface FieldSpec {
   note?: string
   /** The model's bounds on a number field (`Field(ge=…, le=…)`). */
   bounds?: Bounds
+  /** Shown beside the field in place of its bounds. */
+  hint?: string
 }
 
 /** The network classes each contract type's assets may be (the backend's
@@ -59,8 +61,8 @@ const SHARE: Bounds = { exclusiveMinimum: 0, maximum: 1 }
 const GT0: Bounds = { exclusiveMinimum: 0 }
 
 /** Where the contract's length starts to count (E5-20). */
-const START_YEAR: FieldSpec = { key: 'start_year', label: 'first year (empty: the first year of its plant)', kind: 'int',
-  bounds: { minimum: 1900, maximum: 2200 } }
+const START_YEAR: FieldSpec = { key: 'start_year', label: 'first year', kind: 'int',
+  hint: 'Empty: the year its plant starts, or the start of the case.', bounds: { minimum: 1900, maximum: 2200 } }
 
 const common = (extra: FieldSpec[]): FieldSpec[] => [
   { key: 'id', label: 'name', kind: 'text', required: true },

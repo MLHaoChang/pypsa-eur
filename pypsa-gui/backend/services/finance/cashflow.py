@@ -291,13 +291,11 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         lines[key] = arr if ok else None
         meta[key] = first
     horizon = tl.cod_year + tl.analysis_years - 1
-    for cid, (first_y, last_y) in sorted(contracts.items()):
+    for cid, (_first_y, last_y) in sorted(contracts.items()):
         if cid not in paying:
             flags.append(f"contract_never_paid:{cid}")
             continue
         flags.append(f"contract_paid:{cid}:{paying[cid]}:{min(last_y, horizon)}")
-        if first_y > tl.cod_year:
-            flags.append(f"contract_starts:{cid}:{first_y}")
         if last_y < horizon:
             flags.append(f"contract_ends:{cid}:{last_y}")
         elif last_y > horizon:
@@ -415,7 +413,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         terminal = None
         reasons["terminal"].append("book_value_needs_tax_basis")
     elif tv.method == "remaining_life_annuity":
-        # Each part's purchase alive at the horizon on the LP's annuity (IC S0b
+        # Each part's purchase alive at the horizon on an annuity at the LP's stated rate (IC S0b
         # plan S6, D10: GS's salvage), placed and taxed as `fixed`.
         terminal_terms, tv_reasons = remaining_life_terms(case, tl)
         if tv_reasons:

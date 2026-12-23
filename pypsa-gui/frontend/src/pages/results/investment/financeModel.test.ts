@@ -492,13 +492,20 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
   })
 
   it('names a contract as its form does in every sentence on its years', () => {
-    expect(projectFlagWords(['contract_starts:ppa_pv:2035', 'contract_never_paid:ppa_pv', 'contract_cut_by_horizon:ppa_pv:2049',
+    expect(projectFlagWords(['contract_never_paid:ppa_pv', 'contract_cut_by_horizon:ppa_pv:2049',
       'contract_years_before_plant:ppa_pv:1']).every(t => t.startsWith('Contract “ppa_pv” '))).toBe(true)
   })
 
   it('names the first and last paid year of a contract', () => {
     expect(projectFlagWords(['contract_paid:ppa_pv:2035:2044', 'contract_paid:lease:2030:2030'])).toEqual([
       'Contract “ppa_pv” is paid from 2035 to 2044.', 'Contract “lease” is paid in 2030 only.',
+    ])
+    // One line for each contract: how it ends, with no second line. A stored case without the paid years keeps its own.
+    expect(projectFlagWords(['contract_paid:a:2033:2042', 'contract_ends:a:2042', 'contract_paid:b:2033:2049', 'contract_cut_by_horizon:b:2049',
+      'contract_ends:old:2039'])).toEqual([
+      'Contract “a” is paid from 2033 to 2042. The case runs on after that without it.',
+      'Contract “b” is paid from 2033 to 2049, the last year of the case. Its later years are not counted.',
+      "Contract “old” pays until 2039, inside the case's horizon: its revenue stops after that year.",
     ])
   })
 
