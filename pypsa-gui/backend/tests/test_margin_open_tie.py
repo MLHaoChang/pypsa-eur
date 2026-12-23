@@ -98,6 +98,7 @@ def test_the_text_for_one_supply_and_for_several():
     assert "s5" not in several
     assert "“e”, “f”" not in not_counted_message({"s": list("abcdef")})
     assert "“e” and 1 more)" in not_counted_message({"s": list("abcdef")})
+    assert "“d”, “e”)" in not_counted_message({"s": list("abcde")})
 
 
 def test_the_other_supply_is_credited_as_if_the_open_one_were_not_there():
@@ -334,6 +335,24 @@ def test_a_port_that_draws_power_is_a_way_in():
         efficiency2=-0.1,
     )
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_port_with_an_efficiency_of_zero_is_no_way_in():
+    n = _open(_no_data(_net()))
+    n.add("Bus", "far", carrier="AC")
+    n.links["bus2"] = ""
+    n.links["efficiency2"] = 1.0
+    n.add(
+        "Link",
+        "idle_port",
+        bus0="far",
+        bus1="site",
+        bus2="grid",
+        efficiency2=0.0,
+        p_nom=5.0,
+        carrier="AC",
+    )
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
 
 
 def test_two_links_with_a_blank_port_are_not_joined_by_it():
