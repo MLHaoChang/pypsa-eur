@@ -534,6 +534,54 @@ def read_system(
     )
 
 
+def _links_of_store(n, store: str) -> list:
+    """The links at the bus of ``store`` when it has that bus for itself: nothing else there, and every link leads to
+    one and the same other bus. Else none: they serve the rest of the system."""
+    bus = str(n.stores.at[store, "bus"])
+    others = [n.generators["bus"], n.loads["bus"], n.storage_units["bus"]]
+    others += [n.stores["bus"].drop(store)]
+    others += [f[end] for f in (n.lines, n.transformers) for end in ("bus0", "bus1")]
+    if any((column.astype(str) == bus).any() for column in others):
+        return []
+    at = n.links[(n.links["bus0"] == bus) | (n.links["bus1"] == bus)]
+    ends = {str(b) for b in (*at["bus0"], *at["bus1"])} - {bus}
+    return list(at.index) if len(ends) == 1 else []
+
+
+def _limits_of_the_plan(n, cfg) -> list[str]:
+    """What binds the solved plan and not this simulation, one sentence each."""
+    said = []
+    limits = [f"“{x}”" for x in n.global_constraints.index]
+    if getattr(cfg, "co2_limit_t_per_yr", None) is not None:
+        limits.append("the CO2 limit of the goals")
+    if limits:
+        said.append(
+            f"Limits over the whole system are not counted: {', '.join(limits)}. The machines can run more here "
+            "than the plan allows."
+        )
+    fixed = []
+    for component, attrs in (
+        ("generators", ("p_set",)),
+        ("links", ("p_set",)),
+        ("stores", ("e_set", "p_set")),
+        ("storage_units", ("p_set", "state_of_charge_set")),
+    ):
+        frame, over_time = getattr(n, component), getattr(n, f"{component}_t")
+        names: dict = {}
+        for attr in attrs:
+            if attr in frame:
+                names |= dict.fromkeys(frame.index[frame[attr].notna()])
+            if over_time.get(attr) is not None:
+                has = over_time[attr].notna().any()
+                names |= dict.fromkeys(has.index[has])
+        fixed += [f"“{x}”" for x in names]
+    if fixed:
+        said.append(
+            f"The fixed operation of {', '.join(fixed)} is not counted. Here it runs as the site needs it."
+        )
+    return said
+
+
 def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[list, set]:
     """``mc.py``'s stores at this period's size, and the rows they are made of."""
     from services.adequacy.copt import solved_capacity
