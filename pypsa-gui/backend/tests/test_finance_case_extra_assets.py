@@ -433,7 +433,7 @@ def test_an_extra_asset_tax_class_comes_from_the_inputs(solved):
     common = dict(hebesatz_pct=400.0, acquisition_date=date(2029, 6, 1))
     missing = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10"}), extras=(_ext(kind="shunt_reactor"),)), pack)
-    assert "tax_input_missing:depreciation_class:trf" in missing.reasons["tax"]
+    assert "tax_input_missing:depreciation_class:trf:the German table has no line for it" in missing.reasons["tax"]
     # A transformer has a default life in the German pack (CAMPUS-DEPR-1), and the case says so.
     default = run_case(_build(n, cfg, _fin(**common, depreciation_class_by_asset={
         "pv": "afa_20", "bess": "afa_10"}), extras=(_ext(),)), pack)
