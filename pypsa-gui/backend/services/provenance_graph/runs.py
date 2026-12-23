@@ -321,6 +321,8 @@ class RunsRead:
     revision: int
     # The solve ran with the island limits on and recorded no island settings; its other inputs are unchanged.
     island_unrecorded: bool = False
+    # The solve rules the stored plan was not made under (`solve_rules.outdated`).
+    outdated_rules: tuple[str, ...] = ()
 
 
 def _records(ctx) -> dict:
@@ -354,7 +356,14 @@ def _records(ctx) -> dict:
         if done
         else None,
         "revision": revision,
+        "outdated_rules": _outdated_rules(ctx) if isinstance(solved, str) else (),
     }
+
+
+def _outdated_rules(ctx) -> tuple[str, ...]:
+    from services.solver import solve_rules
+
+    return solve_rules.outdated_in(ctx)
 
 
 def _is_active(ctx) -> bool:
@@ -506,6 +515,17 @@ def add_runs(b, r: RunsRead) -> None:
         )
     )
 
+    rules = r.outdated_rules
+    b.node(Node("input", "input:solve_rules", rules))
+    b.edge(
+        Edge(
+            "derived_from",
+            opt,
+            "input:solve_rules",
+            pins.Pin("the app's solve rules", (), lambda: rules),
+        )
+    )
+
     b.node(Node("run", run_id("loadflow"), r.loadflow_revision))
     b.node(Node("derived", lf))
     captured = r.loadflow_revision
@@ -608,9 +628,9 @@ def kept_run_stale(ctx=None) -> bool:
         state = results_verdicts(read)["optimisation"].state
         if read.dispatch == "none":
             return False
-        if (
-            state == "fresh" or read.island_unrecorded
-        ):  # nothing the solve recorded has changed
+        if state == "fresh" or (
+            read.island_unrecorded and state != "stale"
+        ):  # nothing the solve recorded has changed, and its rules are the app's
             n.meta.pop(EDIT_KEPT_KEY, None)
             return False
         return state != "fresh"

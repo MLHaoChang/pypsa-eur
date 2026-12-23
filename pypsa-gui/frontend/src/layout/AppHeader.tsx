@@ -1100,7 +1100,8 @@ export default function AppHeader() {
           A Study has no network canvas, so neither shows there, nor while the
           project kind is still loading (pio/12). */}
       {uiMode !== 'guided' && !isStudy && !kindPending && <>
-      <div className="inline-flex items-center bg-bg-2 border border-border rounded-lg p-0.5 shrink-0">
+      {/* On one narrow row (1280-1399 px) the reason the Run is blocked needs this place. */}
+      <div className="inline-flex xl:max-[1399px]:hidden items-center bg-bg-2 border border-border rounded-lg p-0.5 shrink-0">
         {([
           ['buses',  buses.length,                                      'var(--color-v-red)'],
           ['lines',  lines.length,                                      'var(--color-v-blue)'],
@@ -1209,8 +1210,11 @@ export default function AppHeader() {
       {/* Guided's one entry to sharing; Expert has it in the Workspace panel. */}
       {uiMode === 'guided' && currentProject && <ShareButton projectId={currentProject} className="shrink-0" />}
 
-      <div className="flex-1" />
+      <div className="flex-1 max-xl:h-8" />
 
+      {/* One group, held at the right edge. On a narrow window it has its own row from
+          the start, so that parts which load later do not push it there. */}
+      <div className={`flex items-center gap-2 min-w-0 min-h-8 max-xl:flex-wrap max-xl:gap-y-1 ${uiMode === 'guided' ? 'max-md:w-full' : 'max-xl:w-full'} justify-end`}>
       {/* Run simulation — smart Run/Queue/Cancel/Abort button. Clicking Run
           ENQUEUES the foreground project; the FIFO dispatcher solves it now if
           the slot is free, or queues it behind a running solve. Three states:
@@ -1244,7 +1248,7 @@ export default function AppHeader() {
             <button type="button" data-testid="run-blocker"
               onClick={() => bundleRunning ? openThreeFutures() : runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
               title={`${gateReason ?? ""} ${bundleRunning ? 'Open Three futures' : 'Show the field to fix'}`}
-              className={`shrink-0 text-[11px] text-warn underline-offset-2 hover:underline ${bundleRunning ? 'max-w-[22rem] leading-tight text-left' : 'max-w-[18rem] truncate'}`}>
+              className={`min-w-0 text-[11px] text-warn underline-offset-2 hover:underline ${bundleRunning ? 'max-w-[22rem] leading-tight text-left' : 'max-w-[18rem] truncate'}`}>
               {gateReason}
             </button>
           )}
@@ -1310,8 +1314,6 @@ export default function AppHeader() {
 
       <RunsIndicator />
 
-      <UiModeSwitch />
-
       {/* Status indicator — bordered pill with a glowing LED (design system).
           A queued (not-yet-running) job shows "Queued #N" instead of "Idle"
           without disturbing the simulationStore `status` semantics; a running
@@ -1341,6 +1343,9 @@ export default function AppHeader() {
         )
       })()}
 
+      {/* Only fixed-width controls stand to the right of the switch, so it never moves. */}
+      <UiModeSwitch />
+
       {/* Right panel toggle */}
       <button aria-label={rightPanelOpen ? 'Hide properties panel' : 'Show properties panel'}
         onClick={toggleRightPanel}
@@ -1355,6 +1360,7 @@ export default function AppHeader() {
       {/* User menu — identity + assign members / back to projects / sign out.
           Auth mode only; the legacy single-user workbench has no account. */}
       {authEnabled && <UserMenu />}
+      </div>
     </header>
   )
 }

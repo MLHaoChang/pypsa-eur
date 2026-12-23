@@ -787,6 +787,19 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False):
     return recorded if recorded is not None and recorded in digests else current
 
 
+def solve_is_current(ctx, *, exact=False) -> bool | None:
+    """Whether the last solve's figures are those of today's inputs AND of the solve rules the app has today
+    (`solve_rules`); None when no solve recorded its inputs. A reader that judges a stored solve asks this one
+    function, so it cannot forget one half. `exact`: against the exact fingerprint."""
+    from services.solver import solve_rules
+
+    key = "assistant_solve_exact_input_fingerprint" if exact else "assistant_solve_input_fingerprint"
+    recorded = (getattr(ctx.network, "meta", None) or {}).get(key)
+    if not recorded:
+        return None
+    return recorded == matching_input_fingerprint(ctx, recorded, exact=exact) and not solve_rules.outdated_in(ctx)
+
+
 def _digest_sets(ctx, forms):
     """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
     vouching = vouching_recipes()
@@ -1333,3 +1346,6 @@ def _record_solve_inputs(network, config):
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
+    from services.solver import solve_rules
+
+    solve_rules.record(network, config)

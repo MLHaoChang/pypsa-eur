@@ -13,7 +13,7 @@ import openpyxl
 import pypsa
 import pytest
 
-from routers.io import OUT_OF_DATE_KEY, OUT_OF_DATE_TEXT
+from routers.io import OUT_OF_DATE_KEY, OUT_OF_DATE_TEXT, RULES_OUT_OF_DATE_TEXT
 from tests.test_pg13_edit_keeps_run import _solved_site
 from tests.test_project_flow import site  # noqa: F401
 
@@ -47,6 +47,27 @@ def _said(client, tmp_path, fmt) -> str | None:
         path.write_bytes(r.content)
         meta = pypsa.Network(path).meta
     return meta.get(OUT_OF_DATE_KEY)
+
+
+def test_a_corrected_solve_rule_is_not_called_a_changed_input(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+    monkeypatch,
+):
+    from services.results.headline_kpis import RULES_CHANGED
+    from services.solver import solve_rules
+
+    _solved_site(client, site, "exports_solve_rule")
+    cost = float(session_ctx(client).network.generators.at["g", "marginal_cost"])
+    monkeypatch.setitem(solve_rules.RULES, "a rule", (1, lambda n, cfg: True))
+    assert _said(client, tmp_path, "csv") == RULES_OUT_OF_DATE_TEXT
+    assert (
+        RULES_CHANGED[1].split(".")[0][1:] in RULES_OUT_OF_DATE_TEXT
+    )  # the page's words
+    _edit(client, cost + 900.0)  # with an edit too, the inputs did change
+    assert _said(client, tmp_path, "csv") == OUT_OF_DATE_TEXT
 
 
 def _settings(client, **change):

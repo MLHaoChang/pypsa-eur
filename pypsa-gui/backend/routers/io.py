@@ -58,6 +58,9 @@ def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
 OUT_OF_DATE_KEY = "out_of_date"
 OUT_OF_DATE_TEXT = ("Out of date: the inputs changed after this run. The results in this file are the earlier "
                     "run's and do not match its inputs.")
+# The same file where only the app's way to solve this project changed (`solve_rules`), with the page's words.
+RULES_OUT_OF_DATE_TEXT = ("Out of date: the app now solves this project more accurately. The results in this file are "
+                          "the earlier run's. Run it again.")
 
 
 def _out_of_date() -> str | None:
@@ -70,7 +73,10 @@ def _out_of_date() -> str | None:
     read = runs.read(ctx, cached=True)
     if read.dispatch == "none":
         return None
-    if runs.results_verdicts(read)["optimisation"].state == "stale" or runs.kept_run_stale(ctx):
+    verdict = runs.results_verdicts(read)["optimisation"]
+    if verdict.broken and all(b.dst == "input:solve_rules" for b in verdict.broken):
+        return RULES_OUT_OF_DATE_TEXT
+    if verdict.state == "stale" or runs.kept_run_stale(ctx):
         return OUT_OF_DATE_TEXT
     return f"Out of date: {runs.ISLAND_UNRECORDED}." if read.island_unrecorded else None
 

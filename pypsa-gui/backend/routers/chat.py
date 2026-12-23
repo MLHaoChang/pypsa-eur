@@ -24,6 +24,7 @@ import asyncio
 import logging
 import threading
 import time
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -34,12 +35,12 @@ from sqlalchemy.orm import Session as DBSession
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
-from db.models import Session as SessionRow
+import local_mode
 from db.models import User
 from db.session import get_db
-from deps import current_session, optional_user, require_user
+from deps import optional_user, require_user, resolve_request_session
 from harness import loop as chat_service
-from harness import mcp_client
+from harness import mcp_client, turn_pool
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
 from services import shutdown as shutdown_service
@@ -479,6 +480,15 @@ def _clear_namespaced_slot(profile_id: str) -> None:
         app_secrets.clear_secret(slot)
 
 
+def _record_key_format(profile_id: str, *, saved: bool) -> None:
+    """The key itself is already stored or cleared, so a failure here is logged
+    and does not fail the request."""
+    try:
+        llm_config.record_key_format(profile_id, saved)
+    except (OSError, llm_config.ProfileValidationError) as exc:
+        logger.warning("llm profiles: key format not recorded (%s)", type(exc).__name__)
+
+
 @router.get("/settings/llm")
 def get_llm_settings(
     user: User | None = Depends(optional_user),
@@ -527,7 +537,15 @@ def put_llm_profile(
         fallback_model=body.fallback_model,
         max_output_tokens=body.max_output_tokens,
     )
+    problem = llm_config.endpoint_problem(profile)
+    if problem is not None:
+        raise HTTPException(status_code=422, detail=f"The model was not saved: {problem}.")
     profiles, active_id = llm_config.load_profiles()
+    if profile.key_env == llm_config.namespaced_key_env(profile_id):
+        # The key stays in its slot, so what is noted about it stays too.
+        previous = next((p for p in profiles if p.id == profile_id), None)
+        if previous is not None:
+            profile = replace(profile, key_format=previous.key_format)
     file_profiles = _file_profiles_excluding(profiles, profile_id)
     file_profiles.append(profile)
     try:
@@ -615,6 +633,7 @@ def put_llm_profile_key(
         status = app_secrets.set_secret(profile.key_env, body.value)
     except app_secrets.SecretValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _record_key_format(profile_id, saved=True)
     return {
         "key_present": bool(status["configured"]),
         "key_hint": status["hint"],
@@ -636,6 +655,7 @@ def delete_llm_profile_key(
             detail=f"profile {profile_id!r} has auth=none and takes no key",
         )
     status = app_secrets.clear_secret(profile.key_env)
+    _record_key_format(profile_id, saved=False)
     return {
         "key_present": bool(status["configured"]),
         "key_hint": status["hint"],
@@ -1886,14 +1906,71 @@ class _DisconnectWatcher:
             pass
 
 
+def _acting_session_id(request: Request, db: DBSession = Depends(get_db)) -> Any:
+    """
+    The acting session's id, after which the request holds no DB connection.
+
+    The close is explicit because FastAPI ends a `yield` dependency only once
+    the response has been sent. `Depends(get_db, scope="function")` here would not be
+    enough: `bind_active_project` and the other app-level dependencies share
+    this same `db` and keep theirs for the whole request. They have finished
+    by now, because FastAPI resolves them before a route's own dependencies.
+
+    Only the id leaves: the row is detached by the close. Nothing later in the
+    request may use `db`; a closed SQLAlchemy session silently takes a new
+    connection when it is used again.
+    """
+    try:
+        return getattr(resolve_request_session(request, db), "id", None)
+    finally:
+        db.close()
+
+
 @router.post("/stream")
 async def chat_stream(
     body: StreamRequest,
     request: Request,
-    acting_session: SessionRow | None = Depends(current_session),
+    acting_session_id: Any = Depends(_acting_session_id),
+) -> Response:
+    """
+    Open an SSE stream for one chat turn, or refuse it when no place is free.
+
+    The place (`harness/turn_pool.py`) is taken before any session is looked
+    up or created. From then on it is given back on every way out: here when
+    `_start_turn` raises, otherwise by the response once the turn has ended.
+    """
+    user_id = getattr(getattr(request.state, "auth_user", None), "id", None)
+    try:
+        place = turn_pool.take(
+            None if user_id is None else str(user_id),
+            # The desktop app has one user, who may use every place.
+            share=not local_mode.is_local_mode(),
+        )
+    except turn_pool.NoPlace as exc:
+        # Frames, not an HTTP error: the panel shows an `error` frame as a banner.
+        return Response(
+            chat_service.sse_frame(
+                "error", {"error_kind": "chat_server_busy", "message": str(exc)}
+            )
+            + chat_service.sse_frame("session_done", {"reason": "chat_server_busy"}),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform"},
+        )
+    try:
+        return await _start_turn(body, request, acting_session_id, place)
+    except BaseException:
+        place.release()
+        raise
+
+
+async def _start_turn(
+    body: StreamRequest,
+    request: Request,
+    acting_session_id: Any,
+    place: turn_pool.Place,
 ) -> StreamingResponse:
     """
-    Open an SSE stream for one chat turn. The Phase 2 stub drives the
+    Bind the turn and return its stream. The Phase 2 stub drives the
     script-provided frame sequence; Phase 3 will replace the inner loop
     with an Anthropic Messages-API call but keep this entry shape stable.
 
@@ -1906,26 +1983,26 @@ async def chat_stream(
     sleeping laptop, a dropped connection — is covered by
     `_DisconnectWatcher`, which polls `request.is_disconnected()` from THIS
     handler's event loop and flips the same `abort_event`. `_gen()` stays a
-    plain sync generator running in the standard threadpool; nothing here
-    needs `asyncio.run` from a worker thread.
+    plain sync generator, stepped in a worker thread by `TurnResponse`;
+    nothing here needs `asyncio.run` from a worker thread.
     """
     # Bind the acting identity for this turn's tools (Step 0a). The project
     # tools call `routers.projects` handlers in-process and must authorize
     # against the same user the request did; `chat_tools` reads this contextvar
     # and opens its own short-lived DB session per call, because this request's
-    # session is closed the moment the handler returns and the SSE generator
-    # outlives it. STEP 0b: this becomes the session row's own identity.
+    # session is already closed (`_acting_session_id`) and the SSE generator
+    # must hold no connection while it waits. STEP 0b: this becomes the session row's own identity.
     #
-    # THIS HANDLER MUST STAY `async def`. As a sync `def` FastAPI runs it via
+    # THIS FUNCTION AND `chat_stream` MUST STAY `async def`. As a sync `def` FastAPI runs it via
     # `run_in_threadpool`, which copies the context per submit, so the bind
     # below lands on a worker-thread copy discarded when the handler returns —
-    # and `_gen()` (driven by `iterate_in_threadpool`, which copies the task
+    # and `_gen()` (driven by `turn_pool.TurnResponse`, which copies the task
     # context afresh for EVERY yielded item) then reads the default `None`, so
     # every project-scoped tool answers 401 `no_acting_user`. Binding from the
     # event-loop task instead mutates the context those per-item copies descend
     # from, so it survives all of them. Corollary: nothing blocking may be added
     # to this handler body — it runs on the event loop now. `_gen()` itself is
-    # still sync and still runs off-loop in the threadpool.
+    # still sync and still runs off-loop, in the turn's own worker thread.
     from harness import assurance
     strict_assurance = assurance.admission(body.assurance)
     if body.source_gap_ref is not None:
@@ -1971,13 +2048,12 @@ async def chat_stream(
     _chat_tools.set_acting_user(getattr(getattr(request.state, "auth_user", None), "id", None))
     # STEP 0b: the SESSION too, so a chat-driven save or activate moves the
     # active-project pointer exactly as the UI path does. Bound as an ID only —
-    # `_route` re-fetches the row inside its own short-lived DB session, since
-    # the row `current_session` returns belongs to the DB session this handler
-    # closes on return. `current_session` is a SYNC dependency, so FastAPI has
-    # already resolved it in the threadpool: no I/O is added to this body, which
-    # the note above requires. None (local mode issues no cookie) is legal and
-    # is what the HTTP path passes there too.
-    _chat_tools.set_acting_session(getattr(acting_session, "id", None))
+    # `_route` re-fetches the row inside its own short-lived DB session.
+    # `_acting_session_id` is a SYNC dependency, so FastAPI has already resolved
+    # it in the threadpool: no I/O is added to this body, which the note above
+    # requires. None (local mode issues no cookie) is legal and is what the HTTP
+    # path passes there too.
+    _chat_tools.set_acting_session(acting_session_id)
     # And the PROJECT, for the same reason and from the same place: a tool that
     # switches the active project (activate, load, an import, an undo) publishes
     # through a ContextVar, and `_gen()`'s per-item copies would drop that
@@ -2142,7 +2218,7 @@ async def chat_stream(
 
     # F2 — bind the turn's profile for the tool layer FROM THE EVENT-LOOP
     # TASK, for the identical reason `set_acting_user` is bound up there
-    # rather than inside `_gen()`: `iterate_in_threadpool` copies the task
+    # rather than inside `_gen()`: `TurnResponse` copies the task
     # context afresh for every yielded item, so a `set()` performed inside
     # `_run_turn_body` lands on a throwaway per-item copy and every later
     # tool dispatch reads the default `None`.
@@ -2226,8 +2302,10 @@ async def chat_stream(
             # GeneratorExit when the consumer stops pulling.
             watcher.disarm()
 
-    return StreamingResponse(
+    return turn_pool.TurnResponse(
         _gen(),
+        place,
+        on_unstarted=watcher.disarm,
         media_type="text/event-stream",
         # Disable proxy buffering hints — the chat panel's SSE consumer
         # depends on flushing each event individually.
