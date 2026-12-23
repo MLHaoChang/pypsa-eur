@@ -225,13 +225,13 @@ def test_a_size_the_solve_chose_is_a_result_and_a_fixed_one_is_the_projects():
     assert _hub_with(p_nom=5.0)["e_mwh"] == {"value": 5.0, "source": "calculated"}
 
 
-@pytest.mark.parametrize(("efficiency", "mark"), [(0.5, "project"), (1.0, "calculated")])
+@pytest.mark.parametrize(("efficiency", "mark"), [(0.5, "project"), (1.0, "calculated"), (0.0, "calculated")])
 def test_a_source_links_rating_is_the_projects_only_with_a_stated_efficiency(efficiency, mark):
     n = hub()
     n.add("Bus", "gas", carrier="gas")
     n.add("Link", "gas_engine", bus0="gas", bus1="dc_mv", carrier="gas", p_nom=10.0, efficiency=efficiency)
     g = _by_pypsa(draft_campus(n).spec["campus"]["units"])["gas_engine"][1]
-    assert g["p_mw"] == {"value": 10.0 * efficiency, "source": mark}
+    assert g["p_mw"] == {"value": 10.0 * (efficiency or 1.0), "source": mark}      # 0: none given
 
 
 @pytest.mark.parametrize(
@@ -248,6 +248,7 @@ def test_a_lines_values_are_the_projects_only_where_it_has_them(line, length, r,
     n.add("Line", "ohl", bus0="dc_mv", bus1="far", x=0.4, s_nom=30.0, **line)
     c = _by_pypsa(draft_campus(n).spec["campus"]["cables"])["ohl"][1]
     assert [c[f]["source"] for f in ("length_km", "r_ohm_per_km", "c_nf_per_km", "max_i_ka")] == [length, r, b, "project"]
+    assert c["max_i_ka"]["value"] == pytest.approx(30.0 / (3**0.5 * 33.0))
 
 
 def test_names_are_canonical_unique_and_keep_the_project_name():
@@ -362,6 +363,21 @@ def test_a_normally_open_tie_at_the_pcc_gives_its_rating_as_the_connection_capac
     pcc = draft_campus(n).spec["campus"]["pcc"]
     assert pcc["p_connection_mw"] == {"value": 40.0, "source": "project"} and pcc["tie_normally_open"] is True
     assert build_campus(draft_campus(n).spec).tie_normally_open
+
+
+def test_the_open_ties_rating_is_the_solves_only_when_the_solve_sized_that_tie():
+    n = hub()
+    n.links.loc["grid_import", "p_max_pu"] = 0.0
+    n.links.loc["site_transformer", ["p_nom_extendable", "p_nom_opt"]] = [True, 70.0]      # another link's size
+    assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"] == {"value": 40.0, "source": "project"}
+    n.links.loc["grid_import", ["p_nom_extendable", "p_nom_opt"]] = [True, 55.0]
+    assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"] == {"value": 55.0, "source": "result"}
+
+
+@pytest.mark.parametrize("given", [0.0, float("nan")])
+def test_no_fault_level_in_the_project_is_the_typical_one_and_assumed(given):
+    pcc, plain = (draft_campus(hub(sk)).spec["campus"]["pcc"]["sk_max_mva"] for sk in (given, None))
+    assert pcc == plain and pcc["source"] == "assumed" and pcc["value"] > 0
 
 
 def test_a_tie_that_conducts_leaves_the_connection_capacity_to_the_peak_import():
