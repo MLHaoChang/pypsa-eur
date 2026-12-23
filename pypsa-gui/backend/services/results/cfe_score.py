@@ -197,6 +197,9 @@ def _words(n, d: Definition, per_period: dict) -> list[str]:
     def mwh(key: str) -> str:
         return f"{most[key]:,.0f} MWh" if len(per_period) == 1 else f"Up to {most[key]:,.0f} MWh a year"
 
+    if conv.unfollowed:
+        return [f"{_names(conv.unfollowed)} join too many buses in too many ways to follow what the "
+                "site's electricity made. The share is therefore not shown."]
     if draws:
         out.append(f"Counts the electricity {_names(draws)} drew, in the hour it was drawn.")
     if d.left_out:
@@ -266,6 +269,9 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
 
     # What the converters draw, and the electricity behind what they give back.
     conv = d.converters
+    if conv.unfollowed:
+        flags.append("converter_paths_not_followed")
+        load_nan[:] = True
     p0 = _frame(n, "links_t", "p0")
     draw_mw = np.zeros(len(sns))
     back_mw = np.zeros(len(sns))

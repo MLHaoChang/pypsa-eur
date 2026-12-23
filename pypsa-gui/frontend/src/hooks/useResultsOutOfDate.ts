@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { csvExportMark, useResultsOutOfDateFlag } from '../store/resultsOutOfDate'
 import { useUIStore } from '../store/uiStore'
-import { useOutOfDateByApp, useStaleRunKinds } from './useStaleRunKinds'
+import { useOnlyRulesChanged } from './useOnlyRulesChanged'
+import { useStaleRunKinds } from './useStaleRunKinds'
 
 /** Whether the open project's results are out of date because its inputs changed after the last run: its
  *  figures withheld, or served from the last run (`useOutOfDateFiguresServed`). */
@@ -12,11 +13,11 @@ export function useResultsOutOfDate(): boolean {
   const served = useResultsOutOfDateFlag(s => s.served)
   const outOfDate = !!project && flagged === project && stale
   // Every surface that reads this keeps the CSV export mark in step with what it shows.
-  const byApp = useOutOfDateByApp()
+  const rulesOnly = useOnlyRulesChanged()
   useEffect(() => {
-    csvExportMark.byApp = byApp
-    csvExportMark.outOfDate = byApp || (outOfDate && served)
-  }, [byApp, outOfDate, served])
+    csvExportMark.rulesOnly = rulesOnly
+    csvExportMark.outOfDate = rulesOnly || (outOfDate && served)
+  }, [rulesOnly, outOfDate, served])
   return outOfDate
 }
 
@@ -26,6 +27,6 @@ export function useResultsOutOfDate(): boolean {
 export function useOutOfDateFiguresServed(): boolean {
   const outOfDate = useResultsOutOfDate()
   const served = useResultsOutOfDateFlag(s => s.served)
-  const byApp = useOutOfDateByApp()
-  return outOfDate ? served : byApp
+  const rulesOnly = useOnlyRulesChanged()
+  return outOfDate ? served : rulesOnly
 }

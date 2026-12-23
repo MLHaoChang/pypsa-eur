@@ -527,6 +527,64 @@ def test_a_converter_without_a_result_column_leaves_the_share_open(columns):
     assert got["score"] is None and "load_not_established:electrolyser" in got["flags"]
 
 
+def test_an_hourly_efficiency_counts_each_way_at_its_dearest_hour():
+    """0.5 then 0.8: the 4 MWh burnt may be 8 MWh of power. (50 − 8) of (60 − 8) MWh.
+    A mill on that hydrogen takes 0.1 then 0.3 of it, and 1 then 2 of power, per 0.5 then 0.25 made."""
+    n = _site()
+    _electrolyser(n, eff=[0.5, 0.8])
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    _dispatch(
+        n,
+        gen={"pv": [50.0, 0.0]},
+        links={"electrolyser": [40.0, 0.0], "fuel_cell": [0.0, 4.0]},
+        loads={"mill": 10.0},
+    )
+    got = _score(n)
+    assert got["returned_mwh"] == pytest.approx(8.0)
+    assert got["score"] == pytest.approx(42.0 / 52.0)
+
+    n.add("Bus", ["iron", "iron_ore"], carrier="iron")
+    n.add(
+        "Link",
+        "furnace",
+        bus0="iron_ore",
+        bus1="iron",
+        bus2="h2",
+        bus3="site",
+        efficiency=[0.5, 0.25],
+        efficiency2=[-0.1, -0.3],
+        efficiency3=[-1.0, -2.0],
+        p_nom=1.0,
+    )
+    d = definition(n, CC._commercial(SolverConfig(commercial=COMMERCIAL)))
+    assert d.converters.product["iron"] == pytest.approx((2.0 + 0.3 * 2.0) / 0.25)
+
+
+def test_a_mesh_of_two_way_pipes_ends_and_leaves_the_share_open():
+    """Ten hydrogen buses, each joined to every other: too many ways round to follow."""
+    import time
+
+    n = _hub()
+    buses = [f"p{i}" for i in range(9)]
+    for b in buses:
+        n.add("Bus", b, carrier="H2")
+    buses.append("h2")
+    for i, a in enumerate(buses):
+        for b in buses[i + 1 :]:
+            n.add("Link", f"{a}-{b}", bus0=a, bus1=b, p_nom=1.0, p_min_pu=-1.0)
+    _dispatch(n, gen={"pv": 5.0}, links={"electrolyser": 1.0}, loads={"mill": 1.0})
+    before = time.monotonic()
+    got = _score(n)
+    assert time.monotonic() - before < 10.0
+    assert got["score"] is None and "converter_paths_not_followed" in got["flags"]
+    assert got["words"][0].startswith("“p0-p1”, “p0-p2”, ")
+    n.optimize.create_model()
+    with pytest.raises(CC.CfeShareRefusal, match="and 40 more join too many") as no:
+        CC._build(n, n.snapshots, 0.5, SolverConfig(commercial=COMMERCIAL), None)
+    assert no.value.code == CC.CONVERTER_PATHS
+
+
 def test_a_converter_that_makes_nothing_has_no_way_back():
     n = _site()
     _electrolyser(n, eff=0.0)

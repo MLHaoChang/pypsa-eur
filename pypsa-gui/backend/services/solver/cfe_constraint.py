@@ -77,6 +77,7 @@ NO_DISPATCH = "min_cfe_share_no_dispatch"
 LOAD_UNKNOWN = "min_cfe_share_load_not_established"
 INVALID = "min_cfe_share_invalid"
 CONVERTER_REVERSIBLE = "min_cfe_share_converter_reversible"
+CONVERTER_PATHS = "min_cfe_share_converter_paths"
 MATCHED = "CfeShare-matched"
 # The facts the rows were built from, kept on the network while they exist.
 _BUILT = "_min_cfe_share_rows"
@@ -220,6 +221,13 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     c = _commercial(cfg)
     d = definition(n, c)
     conv = d.converters
+    if conv.unfollowed:
+        raise CfeShareRefusal(
+            CONVERTER_PATHS,
+            f"{LABEL}: the target of {_pct(f)} cannot be written: {_names(conv.unfollowed)} join "
+            "too many buses in too many ways to follow what the site's electricity made. Join "
+            "the buses with fewer links, or unset the target.",
+        )
     if conv.reversible:
         one = len(conv.reversible) == 1
         raise CfeShareRefusal(

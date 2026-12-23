@@ -40,6 +40,9 @@ class Converters:
     mixed: list = field(
         default_factory=list
     )  # returning links that burn bought fuel too
+    unfollowed: list = field(
+        default_factory=list
+    )  # links between product buses, joined in too many ways to follow
     product: dict = field(
         default_factory=dict
     )  # {non-electric bus: electricity per unit on it}
@@ -75,11 +78,23 @@ def _storage_cost(n) -> dict:
     return out
 
 
+# The ways round a net of two-way pipes multiply with each bus: ten joined to each other take minutes.
+MAX_STEPS = 100_000
+
+
+class TooManyPaths(ValueError):
+    """The product buses are joined in more ways than `MAX_STEPS` follows."""
+
+
 def _electricity_per_unit(ways, storage_cost) -> dict:
     """{bus: the most electricity a unit there can have taken}, over ``ways``
     [(electricity drawn, {bus: input}, {bus: output})], never round a loop."""
 
+    steps = iter(range(MAX_STEPS))
+
     def cost(bus: str, path: frozenset) -> float:
+        if next(steps, None) is None:
+            raise TooManyPaths
         best = 0.0
         for drawn, ins, outs in ways:
             if bus not in outs:
@@ -134,7 +149,11 @@ def converters(n, c, site_buses) -> Converters:
                 if (made > 0).any():
                     outs[b] = outs.get(b, 0.0) + made[made > 0].min()
             ways.append((max((sign * e).max(), 0.0), ins, outs))
-    out.product = _electricity_per_unit(ways, _storage_cost(n))
+    try:
+        out.product = _electricity_per_unit(ways, _storage_cost(n))
+    except TooManyPaths:
+        out.unfollowed = [k for k, (products, _) in links.items() if len(products) > 1]
+        return out
 
     fuel = _lp._converting_links(n, c)
     for link, e in out.electric.items():

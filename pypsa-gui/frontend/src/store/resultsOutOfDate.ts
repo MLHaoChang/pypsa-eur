@@ -45,7 +45,7 @@ export function noteResultsResponse(url: string | undefined, status: number, hea
 
 /** Whether the figures a results surface shows are a stale run's (kept current by `useResultsOutOfDate`),
  *  so a CSV export says "Out of date" in it (`pages/results/shared.downloadCSV`, UX 42 on provenance-graph 14). */
-export const csvExportMark = { outOfDate: false, byApp: false }
+export const csvExportMark = { outOfDate: false, rulesOnly: false }
 /** Starts with "# " so a reader's comment handling (pandas `comment="#"`, R `comment.char`) skips it (UX 42). */
 export const OUT_OF_DATE_EXPORT_LINE = '# Out of date: these figures are from the last run, before your latest edits.'
-export const OUT_OF_DATE_BY_APP_EXPORT_LINE = '# Out of date: these figures are from the last run; the app now solves this project more accurately.'
+export const RULES_CHANGED_EXPORT_LINE = '# Out of date: these figures are from the last run; the app now solves this project more accurately.'

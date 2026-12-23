@@ -19,7 +19,7 @@ import { NET_REVENUE_BASIS } from '../../results/costBasis'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 import { RUN_NAME } from '../../../utils/runStatus'
-import { OUT_OF_DATE_BY_APP_FIGURES_REASON, OUT_OF_DATE_BY_APP_REASON, OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
 // The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
@@ -59,9 +59,9 @@ const IPP = { id: 'eh_ipp_hybrid', name: 'Renewables IPP with battery' }
 const solved = (objective: number) => vi.mocked(simulationApi.getStatus).mockResolvedValue(
   { status: 'completed', objective, solve_time: 10, dispatch: 'fresh', solved_at: '2026-11-28T18:26:00Z',
     objective_basis: 'lp_objective', objective_discounted_to: null } as never)
-const optimisation = (freshness: string, byApp = {}) => vi.mocked(useProjectFlow).mockReturnValue({ flow: { deferred: false,
+const optimisation = (freshness: string, extra = {}) => vi.mocked(useProjectFlow).mockReturnValue({ flow: { deferred: false,
   run_request: { optimisation: true, study: false, loadflow: false },
-  sections: [{ section: 'results', freshness_by_kind: { optimisation: freshness, study: null, loadflow: null }, ...byApp }] },
+  sections: [{ section: 'results', freshness_by_kind: { optimisation: freshness, study: null, loadflow: null }, ...extra }] },
 } as unknown as ReturnType<typeof useProjectFlow>)
 // A plain solve: the decomposition shows nothing in the objective but revenue and cost.
 const DEC = { n_objective: -4.552e6, n_objective_constant: 0, existing_asset_constant: 0, lp_total: -4.552e6,
@@ -310,13 +310,13 @@ describe('Guided Results on a plant with no load', () => {
   })
 
   it('no edit, the app now solves the project otherwise: the cause is the app, never "your latest edits"', async () => {
-    optimisation('stale', { outdated_by_app: true })
+    optimisation('stale', { only_rules_changed: true })
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
     mount()
     const net = await screen.findByTestId('hub-plant-net-revenue')
-    await waitFor(() => expect(net.textContent).toContain(OUT_OF_DATE_BY_APP_FIGURES_REASON))
-    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain(OUT_OF_DATE_BY_APP_REASON))
+    await waitFor(() => expect(net.textContent).toContain('The app now solves this project more accurately. These figures are from the last run.'))
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain('The app now solves this project more accurately. Run again to see the figures.'))
   })
 
   it('the optimisation current but the case out of date: NPV and IRR out of date only', async () => {
