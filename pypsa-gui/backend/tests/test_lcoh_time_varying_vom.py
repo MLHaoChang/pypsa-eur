@@ -316,3 +316,11 @@ def test_the_output_follows_the_links_hourly_efficiency():
     assert row["h2_produced_mwh"] == pytest.approx(made)
     assert row["efficiency"] == pytest.approx(made / float(p0.sum() * GENERATORS_W))
     assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
+
+
+def test_an_idle_link_with_an_hourly_efficiency_shows_the_typed_one():
+    n = _network()
+    n.links_t.efficiency["electrolyser"] = [0.5, 0.8, 0.7, 0.6]
+    n.links_t.p0["electrolyser"] = 0.0
+    row = _lcoh_row(n)
+    assert row["h2_produced_mwh"] == 0.0 and row["efficiency"] == pytest.approx(EFF)
