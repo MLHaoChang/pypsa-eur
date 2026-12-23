@@ -1649,3 +1649,21 @@ def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(client, insta
     said = "The bad case of the assumed failure data of “firm” is used throughout"
     assert body["status"] == "met"
     assert said in started[0] and said in body["warning"]
+
+
+def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
+    client, install_network, monkeypatch
+):
+    """The loop still sizes the plan, but its verdict names the condition it holds under."""
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    n = _network()
+    n.add("Generator", "Solar 1", bus=n.buses.index[0], carrier="my source", p_nom=1.0)
+    n.generators_t.p_max_pu["Solar 1"] = 0.5
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["Solar 1"]
+    assert "This holds only if “Solar 1” never fails" in body["verdict"]

@@ -229,7 +229,18 @@ def corrected_since_field(record, *, ctx=None) -> dict:
 
     if not corrected_since(record, ctx=ctx):
         return {}
-    return {"corrected_since_study": True, "corrected_since_text": cause_text(record)}
+    text = cause_text(record)
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if n is not None and (proven := cause_text(record, n)) != text:
+        # The network proves that the corrected calculation changes nothing here, if it is the study's own.
+        if not _inputs_moved(record, ctx):
+            text = proven
+    return {"corrected_since_study": True, "corrected_since_text": text}
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:

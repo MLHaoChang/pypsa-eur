@@ -21,7 +21,7 @@ from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
-from services.adequacy.range_text import sizing_note
+from services.adequacy.range_text import met_condition, sizing_note, without_data
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
@@ -251,6 +251,7 @@ def start_margin_loop(
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
         sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -1058,7 +1059,9 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + met_condition(status, no_data),
+                no_failure_data=no_data,
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

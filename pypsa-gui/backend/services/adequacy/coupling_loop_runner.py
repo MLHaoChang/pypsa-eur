@@ -22,7 +22,7 @@ from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
-from services.adequacy.range_text import sizing_note
+from services.adequacy.range_text import met_condition, sizing_note, without_data
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
@@ -313,6 +313,7 @@ def start_coupling_loop(
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
         sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -791,7 +792,9 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_condition(status, no_data)
                 + ram_floor_copy(status, record.get("ram")),
+                no_failure_data=no_data,
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

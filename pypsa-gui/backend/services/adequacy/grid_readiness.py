@@ -2507,7 +2507,9 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_corrected:
         from services.adequacy.engine_revision import cause_text
         from services.adequacy.front_words import corrected_text
-        return unknown(corrected_text(cause_text(inp.eh_study)))
+        from services.study_state import corrected_since_field
+        cause = corrected_since_field(inp.eh_study).get("corrected_since_text") or cause_text(inp.eh_study)
+        return unknown(corrected_text(cause))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
