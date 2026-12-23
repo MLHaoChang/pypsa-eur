@@ -12,6 +12,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from services.adequacy import critical_feeders as cf
 from services.adequacy import mc, rare_outages
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
@@ -399,3 +400,46 @@ def test_the_sets_are_those_that_cost_more_than_every_smaller_one():
             )
         }
         assert {x for x, _ in rare_outages._feeder_cuts(pocket, inputs)} == want
+
+
+def _pocket(**kw):
+    kw = {"buses": ["p"], "feeders": ["f", "g"], "u": 1e-4, **kw}
+    return cf.Pocket(load=np.full(H, 5.0), **kw)
+
+
+def test_what_a_line_holds_is_not_added_again():
+    """Two periods; the line of "f" stands in the second only."""
+    lines = {"p": [(frozenset({"f"}), (False, True))]}
+    states = [("f",), ("g",), ("f", "g")]
+    pocket = _pocket(feeder_mw={"f": flat, "g": flat}, only_out=states)
+    assert cf._without_lines([pocket], lines, 0) == [pocket]
+    [left] = cf._without_lines([pocket], lines, 1)
+    assert left.only_out == [("g",)]
+    # Without sizes the bus is cut off with both out, which holds "f" out.
+    assert cf._without_lines([_pocket()], lines, 1) == []
+    # A line of an outlet says nothing of the feeders alone.
+    other = {"p": [(frozenset({"o"}), (True, True))]}
+    assert cf._without_lines([_pocket()], other, 1) != []
+    # Sizes, but no list of the combinations: it stays.
+    whole = _pocket(feeder_mw={"f": flat, "g": flat})
+    assert cf._without_lines([whole], lines, 1) == [whole]
+
+
+def test_the_lines_of_a_pocket_with_the_periods_they_stand_in():
+    inputs = _two_links((10.0, 10.0), (0.0, 0.0))
+    inputs = replace(inputs, periods=((2030, 0, 24), (2040, 24, H)))
+    both = frozenset({"f", "g"})
+    assert rare_outages.lines_of_pockets(inputs, 500) == {"p": [(both, (True, True))]}
+    # Load and battery in the second period only.
+    late = replace(
+        inputs,
+        storage=(replace(_bat("b"), capacity_series=late_mw),),
+        pockets=(replace(inputs.pockets[0], load=late_mw),),
+    )
+    assert rare_outages.lines_of_pockets(late, 500) == {"p": [(both, (False, True))]}
+    bare = replace(inputs, pockets=(replace(inputs.pockets[0], stores=()),))
+    assert rare_outages.lines_of_pockets(bare, 500) == {}
+
+
+flat = np.full(H, 10.0)
+late_mw = np.where(np.arange(H) < H // 2, 0.0, 5.0)

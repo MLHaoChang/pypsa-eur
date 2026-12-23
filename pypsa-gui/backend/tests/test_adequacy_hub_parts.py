@@ -1014,3 +1014,34 @@ def test_a_part_needs_what_its_load_grows_to(monkeypatch):
     ways, payload, note = _held(n)
     hours = 438.0 * (1 - 1e-4) * 10 / 15
     assert ways.get(("crit", "mid")) == pytest.approx(hours, rel=1e-5), note
+
+
+def test_the_largest_of_the_small_parts_is_named():
+    short = {
+        "short": [
+            {"buses": [x], "links": [], "no_data": [], "lole_h": h}
+            for x, h in (("a", 0.001), ("b", 0.004), ("c", 0.002))
+        ]
+    }
+    parts = [
+        cf.Pocket(
+            buses=["b"],
+            feeders=[],
+            u=float("nan"),
+            load=np.zeros(1),
+            bound=True,
+            unmet=np.array([0.007]),
+        )
+    ]
+    _, note, _ = cf.bounded_verdict(
+        "pass",
+        "",
+        hi=1.999,
+        pockets=parts,
+        rows=[],
+        weights=np.ones(1),
+        target_h=2.0,
+        years=1.0,
+        short=short,
+    )
+    assert "The largest is “b”." in note

@@ -433,6 +433,21 @@ def _apart(inputs, areas) -> list[RareOutage]:
     return out
 
 
+def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
+    """``{pocket: [(Links, per period whether they have a line)]}`` of the lines of ``rare_outages``. Such a line is
+    simulated with those Links out, so it holds what the pocket itself lacks then as well, and
+    ``critical_feeders.bound_undrawn`` need not add that again."""
+    out: dict = {}
+    if not any(p.units or p.stores for p in inputs.pockets):
+        return out
+    for line in rare_outages(inputs, n_samples, areas=areas):
+        if line.place[0] == "pockets":
+            _, k, (names, _q, _mttr) = line.place
+            has = tuple(x > 0.0 for x in line.chance)
+            out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
+    return out
+
+
 def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     """``res`` (an MC result) with every line of ``rare`` on the upper end of ``lole_ci`` and ``eue_ci``, per period
     and in total, capped at the period; ``res`` itself when there is none. The lines go out as ``rare_outages``."""
