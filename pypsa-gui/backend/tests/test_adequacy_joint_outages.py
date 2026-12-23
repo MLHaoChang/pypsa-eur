@@ -350,6 +350,15 @@ def test_a_grid_link_that_only_a_shared_event_takes_down():
     assert J.figures(site, (_area(),))[0][0] == pytest.approx(24 * 0.05)
 
 
+def test_what_the_grid_can_spare_arrives_less_its_losses():
+    """The grid has 13 MW beyond its load with both units and 11 without the small one, of which 0.8 arrive: 10.4 and
+    8.8 MW for the 10 MW of the hub."""
+    grid = _site([_unit("g1", 12.0, 0.0), _unit("g2", 2.0, 0.1)], 1.0, 24)
+    area = replace(_area(grid=grid), delivery_ratio=np.full(24, 0.8))
+    site = _site([_unit("poc", 20.0, 0.0)], 10.0, 24)
+    assert J.figures(site, (area,))[0] == pytest.approx((2.4, 2.4 * 1.2))
+
+
 def test_after_everything_was_out_the_chance_falls_to_the_usual_one():
     chain = J._Chain(0.1, 0.5)
     assert [chain.out(x) for x in (0, 1, 2)] == pytest.approx([1.0, 0.55, 0.325])
@@ -526,6 +535,14 @@ def test_a_period_with_enough_short_years_counts_with_its_own_end():
     few = {**res, "short_draws": {"per_period": [40, 40, 40, 40, 0], "looks": 1}}
     out = rare_outages.with_joint_line(few, site)
     assert out["lole_ci"] == [3.0, pytest.approx(4 * 1.5 + 0.876)]
+    # Halfway from 10 to 30 short years the total rises halfway, although no
+    # period's own end is below its figure.
+    ends = {k: {"lole_ci": [0.5, 0.876], "eue_ci": [5.0, 8.76]} for k in range(5)}
+    half = {"lole_ci": [1.0, 2.0], "eue_ci": [10.0, 60.0], "by_period": ends}
+    half = {**few, **half, "short_draws": {"per_period": [20] * 5, "looks": 1}}
+    out = rare_outages.with_joint_line(half, site)
+    assert out["lole_ci"][1] == pytest.approx(2.0 + 0.5 * (4.38 - 2.0))
+    assert out["eue_ci"][1] == 60.0
     none = {**res, "short_draws": {"per_period": [40] * 5, "looks": 1}}
     assert rare_outages.with_joint_line(none, site) is none
 
