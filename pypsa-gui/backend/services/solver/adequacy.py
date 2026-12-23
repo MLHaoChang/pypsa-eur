@@ -623,30 +623,6 @@ def _sccs(nodes: set[str], fwd: dict[str, set[str]]) -> dict[str, int]:
     return comp
 
 
-def _ways_by_other_carriers(open_ways, elec_buses: set[str], imports: list[str],
-                            links, free: set[str], rev: dict) -> list[tuple[str, str]]:
-    """``(from, to)`` pairs of electrical buses for those with no electrical
-    way to the site or to an import, but one over buses of other carriers,
-    such as hydrogen: a supply there sends its power that way, so the import
-    caps it too. A way to the site itself (``free``) comes before one to an
-    import."""
-    if all(a in elec_buses and b in elec_buses for a, b in open_ways):
-        return []
-    to_import = {str(links.at[lk, "bus0"]) for lk in imports}
-    lost = elec_buses - free - _reach(to_import, rev)
-    back: dict[str, set[str]] = {b: set() for way in open_ways for b in way}
-    back.update({b: set() for b in elec_buses if b not in back})
-    for a, b in open_ways:
-        back[b].add(a)
-    out: list[tuple[str, str]] = []
-    for ends in (free, to_import - free):
-        for end in sorted(ends):
-            found = _reach({end}, back) & lost
-            out += [(b, end) for b in sorted(found)]
-        lost = lost - {b for b, _end in out}
-    return out
-
-
 def _import_topology(n, elec_buses: set[str], imports: list[str], open_ways,
                      active) -> dict:
     """Which buses reach the site only through ``grid_import`` Links in ONE
@@ -654,8 +630,7 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], open_ways,
 
     ``open_ways`` are the ``(from bus, to bus)`` pairs the ordinary branches
     can carry power over (``supply_reach.open_hours``); the imports are left
-    out. ``active(comp)`` is the period's activity mask. A bus with no
-    electrical way on is followed over other carriers (``_ways_by_other_carriers``).
+    out. ``active(comp)`` is the period's activity mask.
 
     **The site** (G2, GK A (38)) is every bus flagged ``eh_critical``. With
     no flagged bus, it is the chain ends: each ``grid_import`` Link's
@@ -701,10 +676,6 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], open_ways,
     for a, outs in fwd.items():
         for b in outs:
             rev[b].add(a)
-    free = _reach(site & set(fwd), rev)
-    for a, b in _ways_by_other_carriers(open_ways, elec_buses, imports, links, free, rev):
-        fwd[a].add(b)
-        rev[b].add(a)
     free = _reach(site & set(fwd), rev)
     rest = set(fwd) - free
     scc = _sccs(rest, fwd)
@@ -786,6 +757,8 @@ def supply_paths(n, imports: list[str] | None) -> dict:
          "arrives":   {bus: bool per hour}, the branches as they are,
          "local":     the same without the ``grid_import`` Links,
          "connected": the same with every ``grid_import`` Link taken as open,
+         "over_other": {bus: bool per hour}, see ``_only_over_other_carriers``;
+                       the other three are False in these hours,
          "import_ways", "served"}
 
     A bus is reached when an open path leads from it, over buses of any
@@ -815,17 +788,65 @@ def supply_paths(n, imports: list[str] | None) -> dict:
         arrives = reach_through(n, [*ways.values(), *import_ways.values()], targets)
         connected = reach_through(
             n, [*ways.values(), *import_ways.values(), *taken_open], targets)
-    return {"ways": ways, "import_ways": import_ways, "served": targets,
-            "arrives": arrives, "local": local, "connected": connected}
+    paths = {"ways": ways, "import_ways": import_ways, "served": targets,
+             "arrives": arrives, "local": local, "connected": connected, "over_other": {}}
+    if imp:
+        over = _only_over_other_carriers(n, imports, paths)
+        paths["over_other"] = over
+        for key in ("arrives", "local", "connected"):
+            paths[key] = {b: when & ~over[b] if b in over else when
+                          for b, when in paths[key].items()}
+    return paths
+
+
+def _electrical_ways(paths: dict, elec_buses: set[str]) -> list[tuple[tuple, np.ndarray]]:
+    """``[((from, to), bool per hour)]`` of the ordinary branches between
+    electrical buses: what ``_import_topology`` follows."""
+    return [(way, when) for branch in paths["ways"].values()
+            for way, when in branch.items()
+            if way[0] in elec_buses and way[1] in elec_buses]
+
+
+def _only_over_other_carriers(n, imports: list[str], paths: dict) -> dict[str, np.ndarray]:
+    """``{electrical bus: bool per hour}``: when a bus reaches a load or a
+    critical bus only over another carrier, such as hydrogen, and then a
+    ``grid_import`` Link. Its supply counts 0 (GK A on E1-31): what arrives
+    depends on the size and losses of the plants on the way, and the import's
+    cap follows electrical branches only. Buses for which it never holds are
+    left out."""
+    from services.adequacy.activity import period_blocks
+
+    elec_buses = _electrical_buses(n.buses)
+    all_ways = [(way, when) for branch in paths["ways"].values() for way, when in branch.items()]
+    elec_ways = _electrical_ways(paths, elec_buses)
+    if len(elec_ways) == len(all_ways):
+        return {}
+    out: dict[str, np.ndarray] = {}
+    for P, start, end in period_blocks(n.snapshots):
+        for h in _states([when for _way, when in all_ways], np.arange(start, end)):
+            behind = set(_import_topology(
+                n, elec_buses, imports, {way for way, when in elec_ways if when[h[0]]},
+                lambda comp, P=P: active_mask(n, comp, P))["stage_of"])
+            back: dict[str, set[str]] = {str(b): set() for b in n.buses.index}
+            beside: dict[str, set[str]] = {b: set() for b in back}      # past no bus behind it
+            for (a, b), when in all_ways:
+                if when[h[0]] and a in back and b in back:
+                    back[b].add(a)
+                    if not {a, b} & behind:
+                        beside[b].add(a)
+            by_itself = _reach(paths["served"] - behind, beside)
+            for bus in (elec_buses & _reach(behind, back)) - behind - by_itself:
+                if paths["connected"][bus][h[0]]:
+                    out.setdefault(bus, np.zeros(len(n.snapshots), dtype=bool))[h] = True
+    return out
 
 
 def reach_changes_the_margin(n, cfg) -> bool:
     """Whether a margin or firm-power figure from before E1-31 can differ
     from today's (``solve_rules``): a supply that runs in an hour in which it
     reaches no load, or, beside a ``grid_import`` Link, an ordinary branch
-    that was read otherwise (open in some hours only, on an energization
-    schedule, or a Link with a port that is not fed), or a supply that reaches
-    the import, or a load, only over another carrier or only through the import."""
+    that was read otherwise (open in some hours of its own periods only, on an
+    energization schedule, or a Link with a port that is not fed)."""
     from services.solver import firm_power
 
     if _prm_margin(cfg) is None and not firm_power.enabled(cfg):
@@ -849,26 +870,14 @@ def reach_changes_the_margin(n, cfg) -> bool:
                 return True
     if imports is None:
         return False
-    all_ways = {way for ways in paths["ways"].values() for way in ways}
-    elec_ways = {(a, b) for a, b in all_ways if a in elec_buses and b in elec_buses}
-    for P, start, end in blocks:
-        before, now = (
-            _import_topology(n, elec_buses, imports, ways,
-                             lambda comp, P=P: active_mask(n, comp, P))["stage_of"]
-            for ways in (elec_ways, all_ways))
-        for comp in ("generators", "storage_units"):
-            on = active_mask(n, comp, P)
-            for name, bus in getattr(n, comp)["bus"].astype(str).items():
-                if bus in elec_buses and bus not in before and bool(on.get(name, False)) \
-                        and _branch_rated(n, comp, name, "p_nom") \
-                        and (bus in now or not paths["local"][bus][start:end].all()):
-                    return True
     for (comp, name), ways in paths["ways"].items():
         df = getattr(n, comp)
         ends = [str(df.at[name, c]) for c in df.columns if c.startswith("bus") and c[3:].isdigit()]
         if sum(b in elec_buses for b in ends) < 2:
             continue
-        if any(not when.all() for when in ways.values()):
+        here = [(start, end) for P, start, end in blocks
+                if bool(active_mask(n, comp, P).get(name, False))]
+        if any(not when[a:b].all() for when in ways.values() for a, b in here):
             return True
         if comp == "links" and _branch_rated(n, comp, name, "p_nom") and (
                 energized_mw_by_period(n, str(name)) is not None
@@ -975,9 +984,24 @@ def not_counted_message(not_counted: dict[str, list[str]], *, has_data: bool = F
     return f"{out} If {it} should count, {fix}."
 
 
+def over_other_message(names: list[str]) -> str:
+    """The text for supplies whose only way to the site crosses another
+    carrier and then a grid import (``_only_over_other_carriers``)."""
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    one = len(names) == 1
+    return ("The reserve margin leaves out supply that reaches the site only over another "
+            "carrier, such as hydrogen, and then through a grid import: "
+            + ", ".join(f"“{name}”" for name in names[:5]) + more
+            + ". How much of it arrives depends on the size and losses of the plants on the "
+            f"way, so {'it counts' if one else 'they count'} 0 MW. If {'it' if one else 'they'} "
+            f"should count, connect {'it' if one else 'them'} to the import or the site by an "
+            "electrical connection.")
+
+
 def left_out_messages(facts: dict) -> list[str]:
-    """The texts for ``facts``' ``not_counted`` and ``cut_off``."""
-    return [not_counted_message(facts[key], has_data=has_data,
+    """The texts for ``facts``' ``not_counted``, ``cut_off`` and ``over_other``."""
+    over = [over_other_message(facts["over_other"])] if facts.get("over_other") else []
+    return over + [not_counted_message(facts[key], has_data=has_data,
                                 rated_zero=facts["rated_zero"], imports=facts["imports"])
             for key, has_data in (("not_counted", False), ("cut_off", True)) if facts.get(key)]
 
@@ -1463,6 +1487,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "not_counted":     {name: [branches]},  # no outage data, no way in
          "cut_off":         {name: [branches]},  # outage data, no way in at peak
          "rated_zero":      {branches of the two that are rated 0},
+         "over_other":      [names whose way crosses another carrier, then an import],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
@@ -1490,7 +1515,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     its row says how many. A fixed member without outage data that no path
     lets in in any hour is not unpriceable: it keeps a row at derate 0 and is
     named in ``not_counted``; one with data that is shut off in every peak
-    hour is named in ``cut_off``.
+    hour is named in ``cut_off``. One whose only way crosses another carrier
+    and then a grid import counts 0 too and is named in ``over_other``.
 
     This is deliberately ONE function rather than two, because §3's preflight
     must answer "can any plan built from this candidate set reach the margin?"
@@ -1648,6 +1674,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     import_group_extendable: list[dict] = []
     import_link_extendable: list[str] = []
     not_counted: dict[str, list[str]] = {}
+    over_other: set[str] = set()
+
+    def _over_other(bus: str, hours: np.ndarray) -> bool:
+        return bus in paths["over_other"] and bool(paths["over_other"][bus][hours].any())
+
     if no_data:
         shut_out: set[tuple[str, str]] = set()
         for m in members:
@@ -1658,6 +1689,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     if bool(_active(m["comp"], P).get(m["name"], False))]
             if runs and not any(paths["arrives"][m["bus"]][h].any() for h in runs):
                 shut_out.add(key)
+                if _over_other(m["bus"], np.concatenate(runs)):
+                    over_other.add(m["name"])
+                    continue
                 not_counted[m["name"]] = sorted({
                     *not_counted.get(m["name"], ()),
                     *_shut_branches(n, m["bus"], paths, np.concatenate(runs))})
@@ -1668,9 +1702,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     groups_of: dict = {}
     rows_seen = [paths["connected"][b] for b in sorted({m["bus"] for m in members})]
     if imports is not None:
-        all_ways = [(way, when) for branch in paths["ways"].values()
-                    for way, when in branch.items()]
-        rows_seen += [when for _way, when in all_ways]
+        elec_ways = _electrical_ways(paths, elec_buses)
+        rows_seen += [when for _way, when in elec_ways]
     for P in periods:
         at_peak = n.snapshots.get_indexer(peak_idx_of[P])
         groups_of[P] = [(None, h) for h in
@@ -1683,7 +1716,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             groups_of[P] = [
                 (_import_topology(
                     n, elec_buses, imports,
-                    {way for way, when in all_ways if when[h[0]]},
+                    {way for way, when in elec_ways if when[h[0]]},
                     lambda comp, P=P: _active(comp, P)), h)
                 for _none, h in groups_of[P]]
             for topo, h in groups_of[P]:
@@ -1881,6 +1914,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # reaches the site, and its availability without a profile.
                 asset_row["reaches"] = pd.Series(connected[hours_of[P]], index=demand_p.index)
                 asset_row["avail"] = avail_flat
+            if any(_over_other(mem["bus"], grp["hours"]) for grp in groups_p):
+                asset_row["over_other_carrier"] = True
             stash["assets"].append(asset_row)
             for grp, stage, d_g in staged:
                 st = grp["stages"].setdefault(stage, {"U": 0.0, "dU": 0.0, "rows": []})
@@ -1932,13 +1967,18 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
 
+    over_other |= {mem["name"] for key, mem in never_reached.items()
+                   if key not in ever_reached
+                   and _over_other(mem["bus"], np.concatenate(peaks_missed[key]))}
     cut_off = {
         mem["name"]: _shut_branches(n, mem["bus"], paths, np.concatenate(peaks_missed[key]))
         for key, mem in never_reached.items()
-        if key not in ever_reached and mem["name"] not in not_counted}
+        if key not in ever_reached and mem["name"] not in not_counted
+        and mem["name"] not in over_other}
     left_out = {
         "not_counted": not_counted,
         "cut_off": cut_off,
+        "over_other": sorted(over_other),
         "rated_zero": _rated_zero(n, sorted({b for d in (not_counted, cut_off)
                                              for bs in d.values() for b in bs})),
         "imports": list(imports or []),

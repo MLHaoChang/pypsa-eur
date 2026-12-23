@@ -287,6 +287,10 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(screen.queryByTestId('rm-asset-reach-peaker-ALL')).toBeNull()
     expect(screen.queryByTestId('rm-asset-reach-wind-ALL')).toBeNull()
     expect(reachText({ peak_hours_reached: 0 }, 1)).toBe('cannot reach the site in the peak hour')
+    expect(reachText({ peak_hours_reached: 0, over_other_carrier: true }, 24))
+      .toBe('not counted: its way crosses another carrier and then a grid import')
+    expect(reachText({ peak_hours_reached: 6, over_other_carrier: true }, 24))
+      .toBe('counted in 6 of the 24 peak hours: its way crosses another carrier and then a grid import')
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '

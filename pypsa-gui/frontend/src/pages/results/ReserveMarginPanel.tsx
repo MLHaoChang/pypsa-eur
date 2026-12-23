@@ -134,10 +134,14 @@ export function peakHoursCell(stamps: string[], n: number): string {
 /** E1-31: a supply counts only in the peak hours in which an open connection leads from it to the site.
  *  Null when that is all of them, or when the stored result does not say. */
 export function reachText(
-  a: Pick<ReserveMarginAsset, 'peak_hours_reached'>, peakHours: number | undefined,
+  a: Pick<ReserveMarginAsset, 'peak_hours_reached' | 'over_other_carrier'>, peakHours: number | undefined,
 ): string | null {
   const reached = a.peak_hours_reached
   if (reached == null || !peakHours || reached >= peakHours) return null
+  if (a.over_other_carrier) {
+    const counted = reached === 0 ? 'not counted' : `counted in ${reached} of the ${peakHours} peak hours`
+    return `${counted}: its way crosses another carrier and then a grid import`
+  }
   if (reached === 0) return `cannot reach the site in ${peakHours === 1 ? 'the peak hour' : 'any peak hour'}`
   return `reaches the site in ${reached} of the ${peakHours} peak hours`
 }

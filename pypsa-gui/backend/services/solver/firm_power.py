@@ -69,6 +69,7 @@ NO_CREDIT = {
     "energy_limited": "energy-limited unit (inflow): not firm for a duration",
     "store": "Store: no power rating, so no firm-power credit",
     "cut_off": "is cut off from the site in at least one hour: a connection on its way is shut, rated 0 or missing",
+    "over_other": "reaches the site only over another carrier, such as hydrogen, and then through a grid import",
     "behind_import": "reaches the site only through a grid_import Link: firm power is on-site supply",
 }
 
@@ -253,7 +254,7 @@ def facts(
         )
 
     # Which units each period counts: active in the period (A1: an unreadable mask is refused by name)
-    # and not behind a grid_import Link. Only a counted unit is held to the rating, whole-unit and
+    # and not behind a grid_import Link in any of its hours. Only a counted unit is held to the rating, whole-unit and
     # outage-rate rules (GK A (60) A2): a unit the rows never count is not refused.
     # Nor one that the site's own network does not reach in every hour (E1-31), as a unit with an hourly
     # profile earns nothing.
@@ -268,35 +269,40 @@ def facts(
         hours = n.snapshots.get_indexer(snaps[in_p])
         behind: set[str] = set()
         if imports is not None:
-            topo = _adequacy._import_topology(
-                n,
-                elec,
-                imports,
-                {
-                    way
-                    for branch in paths["ways"].values()
-                    for way, when in branch.items()
-                    if when[hours].all()
-                },
-                lambda comp, P=P: _active(n, comp, P),
-            )
-            behind = {
-                r["name"]
-                for r in credited
-                if topo["stage_of"].get(r["bus"]) is not None
-            }
+            elec_ways = _adequacy._electrical_ways(paths, elec)
+            for group in _adequacy._states([when for _way, when in elec_ways], hours):
+                topo = _adequacy._import_topology(
+                    n,
+                    elec,
+                    imports,
+                    {way for way, when in elec_ways if when[group[0]]},
+                    lambda comp, P=P: _active(n, comp, P),
+                )
+                behind |= {
+                    r["name"]
+                    for r in credited
+                    if topo["stage_of"].get(r["bus"]) is not None
+                }
+        over = {
+            r["name"]
+            for r in credited
+            if r["name"] not in behind
+            and r["bus"] in paths["over_other"]
+            and paths["over_other"][r["bus"]][hours].any()
+        }
         cut = {
             r["name"]
             for r in credited
-            if r["name"] not in behind and not paths["local"][r["bus"]][hours].all()
+            if r["name"] not in behind | over
+            and not paths["local"][r["bus"]][hours].all()
         }
         here = [
             r
             for r in credited
             if bool(active[r["comp"]].get(r["name"], False))
-            and r["name"] not in behind | cut
+            and r["name"] not in behind | over | cut
         ]
-        scoped.append((P, in_p, behind, cut, here))
+        scoped.append((P, in_p, behind, over, cut, here))
     counted = {r["name"] for *_x, here in scoped for r in here}
 
     for raw in credited:
@@ -342,7 +348,7 @@ def facts(
                 )
 
     out_periods: dict[str, dict] = {}
-    for P, in_p, behind, cut, here in scoped:
+    for P, in_p, behind, over, cut, here in scoped:
         demand_p = scope["demand"][in_p]
         peak = float(demand_p.max()) if len(demand_p) else 0.0
         if not here:
@@ -399,6 +405,7 @@ def facts(
             "fixed_credit_mw": fixed,
             "terms": terms,
             "behind_import": sorted(behind),
+            "over_other": sorted(over),
             "cut_off": sorted(cut),
             "fleet": [
                 r["name"]
@@ -406,7 +413,7 @@ def facts(
                 if r["kind"] == "generator" and r["rating"] is not None
             ],
         }
-    for why in ("behind_import", "cut_off"):
+    for why in ("behind_import", "over_other", "cut_off"):
         for name in sorted({b for per in out_periods.values() for b in per[why]}):
             not_credited.append({"name": name, "reason": NO_CREDIT[why]})
 

@@ -45,6 +45,12 @@ GK A's four cases in the simulation (24 h, 4,000 draws) and the analytic table, 
 
 By hand for the first two: 50 + 10 MW cover the load exactly, so it is short when either unit is out, (1 − 0.99²) × 24 h.
 
+## A way over another carrier
+
+A supply can reach the grid import over another carrier: an electrolyser at its bus, hydrogen, a fuel cell at the grid bus. Issue 06 counts such a supply as 0 and names it, because what arrives depends on the size and losses of the plants on the way, and the import's cap follows electrical branches only. With the 70 MW of the first table behind such a way, the margin counts 49.5 MW.
+
+A way over another carrier straight to the site still counts in full, whatever the size and losses of the plants on it.
+
 ## The nine templates
 
 Four have an ordinary branch between their supply and a critical bus. None of these branches is smaller than the peak load behind it, as shipped.
@@ -60,6 +66,7 @@ Four have an ordinary branch between their supply and a critical bus. None of th
 ## Acceptance
 
 - The four cases above give the right column.
+- A supply that comes over another carrier counts with the sizes and efficiencies of the plants on its way, and stays under the import's cap. This replaces the 0 of issue 06.
 - An extendable branch enters with its size as a variable, or is refused by name; it is never taken as built.
 - The simulation, the analytic table and the co-optimisation count no more of a supply than its way to the load can carry: the 1 MW case gives 24 h.
 - The constraint in the solve and the check before it use the same figure, and so does the firm-power rule.

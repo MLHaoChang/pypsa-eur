@@ -354,6 +354,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
                 "peak_hours_reached": row.get("peak_hours_reached"),
+                "over_other_carrier": bool(row.get("over_other_carrier", False)),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
