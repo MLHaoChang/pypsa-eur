@@ -174,8 +174,10 @@ def test_exactly_enough_draws_are_enough():
         (2.5, 0.5, 0.1, 0.3, (2.5 - WIDTH * 0.5, 2.5 + 0.3 + 2 * WIDTH * 0.5)),
         # One more heavy draw is more than the error.
         (2.5, 0.5, 6.0, 0.3, (2.5 - WIDTH * 0.5, 2.5 + 0.3 + 6.0)),
-        # Above the goal: the error as drawn.
-        (12.0, 0.5, 0.1, 0.0, (12.0 - WIDTH * 0.5, 12.0 + WIDTH * 0.5)),
+        # Above the goal, undecided: the error as drawn.
+        (11.0, 0.5, 0.1, 0.0, (11.0 - WIDTH * 0.5, 11.0 + WIDTH * 0.5)),
+        # Never below 0.
+        (0.5, 0.5, 0.1, 0.0, (0.0, 0.5 + WIDTH * 0.5 * math.sqrt(10 / 0.5))),
         # Nothing drawn: up to one draw, never below 0.
         (0.0, 0.0, 0.5, 0.2, (0.0, 0.7)),
         # Never more than the 168 hours there are.
@@ -195,8 +197,28 @@ def test_the_range_shown_and_the_verdict_never_disagree():
         low, high = res["lole_ci"]
         assert res["goal"]["range_h"] == [low, high]
         assert res["goal"]["verdict"] == ("miss" if low > goal else "pass")
-        assert res["goal"]["confident"] is (high <= goal)
-        assert low < EXACT < high
+        assert (high is None) is (res["goal"]["verdict"] == "miss")
+        assert res["goal"]["confident"] is (high is not None and high <= goal)
+        assert low < EXACT < (high or math.inf)
+
+
+def test_a_miss_at_an_early_look_claims_no_upper_end():
+    """GK A2's case: the units alone miss 1 h a year, long before the 5 MW cable,
+    out once in 1,000 years for 1,500 h, is drawn often enough."""
+    q = 1500.0 / (1000 * 8760.0)
+    pocket = mc.PocketSpec("P", (("cable", q, 1500.0),), np.full(8760, 5.0))
+    hub = mc.MCInputs(
+        units=tuple(CoptUnit(f"u{i}", 10.0, 0.02, mttr_hours=24.0) for i in range(2)),
+        residual=np.full(8760, 10.0), weights=np.ones(8760), periods=(("ALL", 0, 8760),),
+        pockets=(pocket,), nyears=1.0)  # fmt: skip
+    true = 8760 * (1 - (1 - 0.02**2) * (1 - q))
+    plan = E.PlanDraws(hub, 1.0)
+    res = _draw(hub, 1.0)
+    assert res["goal"]["verdict"] == "miss" and res["n_samples"] < plan.need
+    assert not plan.lines  # not too rare for 256,000 draws, so on no upper end
+    low, high = res["lole_ci"]
+    assert low < true and high is None and res["goal"]["range_h"] == [low, None]
+    assert lv.range_text(res["goal"], 1.0) == f"almost surely above {low:.3g} h"
 
 
 def test_the_verdict_and_the_gate_say_the_range():

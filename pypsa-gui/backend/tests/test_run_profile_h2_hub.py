@@ -350,8 +350,8 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
       the run completes: 0.68 h/yr (0 to 1.92) in 2,000 draws; 256,000 draws
       give 1.66;
     - eh_h2_hub_staged misses on the import's outages alone and no lever moves
-      them, so the rule reads fail and the run stops at the result gate: 38.7 h
-      (36.3 to 41.0) in 128,000 draws against a goal of 36 over the horizon. 500
+      them, so the rule reads fail and the run stops at the result gate: 38.7 h,
+      above 36.3, in 128,000 draws against a goal of 36 over the horizon. 500
       draws gave 32.0 h and "not decided" (E4-27).
     The solve count is the loop's own: solves used + probe solves + the
     closing re-solve."""

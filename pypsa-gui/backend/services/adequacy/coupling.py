@@ -189,7 +189,8 @@ def _mc_block(metrics: dict) -> dict:
         "engine": "mc",
         "fidelity": "sequential_mc",
         "lole_hours": float(metrics["lole_hours"]),
-        "lole_ci": [float(lo), float(hi)],
+        # No upper end for a plan that misses (`enough_draws`).
+        "lole_ci": [float(lo), None if hi is None else float(hi)],
         "eue_mwh": float(metrics.get("eue_mwh") or 0.0),
         "eue_ci": [float(elo), float(ehi)],
         "n_samples": int(metrics.get("n_samples") or 0),

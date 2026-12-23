@@ -466,8 +466,8 @@ export interface CouplingMcBlock {
   fidelity: string
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
-   *  (E4-27), or a 95 % one in a loop without `draws_limit`. */
-  lole_ci: [number, number] | null
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number

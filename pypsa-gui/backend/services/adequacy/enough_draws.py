@@ -161,9 +161,13 @@ class PlanDraws:
         by_event = n * float(event or 0.0) / gap
         return max(self.need, math.ceil(max(by_range, by_event)))
 
-    def _range(self) -> list[float]:
+    def _range(self) -> list[float | None]:
+        """No upper end for a miss: it is settled at an early look, before a rare, long outage was drawn often
+        enough, and such an outage could add hours (GK A2 (14))."""
         _n, mean, sem, event = self._at
         low, high = lv.deciding_range(mean, sem, event, self.target, self.width, self.line_h)  # fmt: skip
+        if self.verdict == "miss":
+            return [low, None]
         return [low, max(mean, min(high, self._horizon_h))]
 
     def _held_by(self) -> list[str]:

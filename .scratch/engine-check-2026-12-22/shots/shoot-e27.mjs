@@ -25,7 +25,7 @@ for (const k of Object.keys(resultsApi)) if (k.startsWith('get')) (resultsApi as
 const MC = {"engine": "mc", "fidelity": "sequential_mc", "lole_hours": 1.982, "lole_ci": [1.943, 2.021], "eue_mwh": 14.2, "eue_ci": [13.9, 14.5], "n_samples": 256000, "by_period": {}, "converged": false, "goal": {"verdict": "not_confident", "confident": false, "event_h": 0.0004, "settle_draws": 2300000, "settle_reason": null, "limit_draws": 256000, "range_h": [1.943, 2.021]}}
 const row = (m, cost, mc) => ({ lever_value: m, solve_status: 'ok', condition: 'optimal', cost_eur: cost, ens_mwh: 0, firm_mw: 120, binding: true, plateau: false, mc })
 const near = row(0.182, 4_310_000, MC)
-const missed = row(0.15, 4_190_000, { ...MC, lole_hours: 3.4, lole_ci: [2.90, 3.90], n_samples: 4000, goal: { ...MC.goal, verdict: 'miss' } })
+const missed = row(0.15, 4_190_000, { ...MC, lole_hours: 3.4, lole_ci: [2.90, null], n_samples: 4000, goal: { ...MC.goal, verdict: 'miss' } })
 Object.assign(resultsApi, { getMarginLoop: async () => ({
   study: 'margin_loop', lever: 'reserve_margin', lever_label: 'planning reserve margin', lever_unit: '%', target_lole_h: 2, basis: 'hours_per_year', horizon_years: 1,
   draws: 500, draws_limit: 256000, seed: 0, margin0: 0.15, margin_tight: 0.14, margin_ceiling: 0.6, max_solves: 8, restore: 'base', base_restored: !running, base_restore_status: running ? null : 'not_needed (private copy)', confident: false,

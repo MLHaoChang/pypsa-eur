@@ -170,7 +170,10 @@ export function loleCell(
   decides = false,
 ): string {
   if (!mc) return '—'
-  if (decides && mc.lole_ci) return `${trim(mc.lole_hours)} (${ciRange(mc.lole_ci)}) ${unit}`
+  if (decides && mc.lole_ci) {
+    const [low, high] = mc.lole_ci
+    return `${trim(mc.lole_hours)} (${high == null ? `above ${trim(low)}` : ciRange([low, high])}) ${unit}`
+  }
   if (mc.lole_hours <= 0) {
     if (floor != null && isFinite(floor) && floor > 0) {
       return `< ${trim(floor)} ${unit}`
@@ -178,13 +181,14 @@ export function loleCell(
     return `${trim(mc.lole_hours)} ${unit} — unknown resolution (this horizon `
       + 'carries no positive weight, so the sampler cannot state a floor)'
   }
-  return ciRange(mc.lole_ci, unit) ?? `${trim(mc.lole_hours)} ${unit}`
+  return ciRange(mc.lole_ci as [number, number] | null, unit) ?? `${trim(mc.lole_hours)} ${unit}`
 }
 
 /** The head of that column. A loop from before E4-27 has no `draws_limit` and still shows a 95 % range. */
-export const loleRangeHead = (decides: boolean) => (decides ? '(almost surely between)' : '(95% CI)')
+export const loleRangeHead = (decides: boolean) => (decides ? '(almost surely)' : '(95% CI)')
 export const DECIDING_RANGE_HINT = 'The estimate, and the range that decides: a plan meets the goal when the whole '
-  + 'range lies at or below it, and misses it when the whole range lies above.'
+  + 'range lies at or below it, and misses it when the whole range lies above. '
+  + 'A plan that misses has no upper end: it is settled before rare outages are drawn often enough.'
 
 /**
  * Which LEVER a loop drives, in the words the restore sentence needs.

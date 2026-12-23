@@ -312,6 +312,11 @@ describe('loleCell', () => {
     expect(s).not.toContain('±')
   })
 
+  it('gives a plan that misses no upper end', () => {
+    expect(loleCell({ ...mc, lole_hours: 3.4, lole_ci: [2.9, null] }, 'h/yr', 0.002, true)).toBe('3.4 (above 2.9) h/yr')
+    expect(loleCell({ ...mc, lole_hours: 1.98, lole_ci: [1.94, 2.02] }, 'h/yr', 0.002, true)).toBe('1.98 (1.94–2.02) h/yr')
+  })
+
   it('renders a dash for an iterate that was never evaluated', () => {
     expect(loleCell(null, 'h/yr', 0.002)).toBe('—')
   })
@@ -756,7 +761,7 @@ describe('LoopPanel run controls', () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
     await openPanel()
     const table = await screen.findByTestId('loop-iterations')
-    expect(table.textContent).toContain('(almost surely between)')
+    expect(table.textContent).toContain('(almost surely)')
     expect(table.textContent).not.toContain('95% CI')
     expect(screen.getByTestId('loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
   })

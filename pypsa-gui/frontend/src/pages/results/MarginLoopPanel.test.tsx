@@ -787,7 +787,7 @@ describe('MarginLoopPanel run controls', () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
     await openPanel()
     const table = await screen.findByTestId('margin-loop-iterations')
-    expect(table.textContent).toContain('(almost surely between)')
+    expect(table.textContent).toContain('(almost surely)')
     expect(table.textContent).not.toContain('95% CI')
     expect(screen.getByTestId('margin-loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
   })

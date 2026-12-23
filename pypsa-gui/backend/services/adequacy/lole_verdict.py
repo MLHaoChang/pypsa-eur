@@ -205,6 +205,8 @@ def range_text(goal: dict, years: float) -> str:
     if goal.get("range_h") is None:
         return ""
     low, high = goal["range_h"]
+    if high is None:
+        return f"almost surely above {low:.3g} h{_span(years)}"
     return f"almost surely between {low:.3g} and {high:.3g} h{_span(years)}"
 
 

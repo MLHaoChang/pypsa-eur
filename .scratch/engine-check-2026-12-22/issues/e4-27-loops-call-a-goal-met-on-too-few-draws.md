@@ -8,7 +8,7 @@ Rank: A. Reviewer's ruling: GK A2 (14), 23 December 2026.
 Both sizing loops drew outages 500 times for each plan and held the result against the goal. For a plan close to the
 goal, or one whose hours come from a rare outage, 500 draws are chance. On the shipped hydrogen hub, "met" at a goal of
 2 h/yr rested on two sampled events (1.46 h/yr). It is 2.27 h/yr (1.97 to 2.56). With the sizes of the real rate (#3116) it is
-1.66 h/yr, and the staged hub misses: 38.7 h (36.3 to 41.0) against 36, where
+1.66 h/yr, and the staged hub misses: 38.7 h, above 36.3, against 36, where
 500 draws gave 32.0 h.
 
 ## What it does now
@@ -26,7 +26,8 @@ goal, or one whose hours come from a rare outage, 500 draws are chance. On the s
 
 A loop shows the range that decides, not the usual 95 % one: from mean − 2.81 SE to the value held against the goal.
 Drawing stops when an estimate looks good, so the 95 % range missed the true hours in up to 12 % of GK's plans, mostly
-above; the deciding range missed in 0.2 %. It is `lole_ci` of each iterate and `range_h` of the record. A loop from
+above; the deciding range missed in 0.2 %. A plan that misses has no upper end: it is settled early, before a rare, long
+outage is drawn often enough, and such an outage could add hours. It is `lole_ci` of each iterate and `range_h` of the record. A loop from
 before this change keeps its 95 % range and its name.
 
 ## Numbers of chance
