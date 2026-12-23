@@ -237,6 +237,13 @@ def test_the_caption_explains_only_the_marks_that_are_there():
     assert caption("curve").startswith("Cost against reliability: Expected shortfall of the critical load, 9 designs. Black: This design. ")  # fmt: skip
 
 
+def test_the_caption_says_when_a_design_that_breaks_a_rule_beats_another():
+    view, words = copy.deepcopy(ALL["curve"]), "(also one that breaks a rule)"
+    assert words not in printed(view)
+    view["answer"]["curve"]["goals"]["rows"][0]["beaten_by_broken"] = True
+    assert f"Hollow: another design {words} is cheaper" in printed(view)
+
+
 def test_a_design_without_a_figure_or_a_cost_is_not_drawn():
     view = copy.deepcopy(ALL["curve"])
     curve = view["answer"]["curve"]

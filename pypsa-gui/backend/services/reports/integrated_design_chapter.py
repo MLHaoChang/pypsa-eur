@@ -32,7 +32,7 @@ _SHORT = 40
 
 #: What the picture can show beside the plain points, in the words of the page's key.
 _KEY = (
-    ("hollow", "hollow: another design is cheaper or more reliable, and no worse in the other"),
+    ("hollow", "hollow: another design{by} is cheaper or more reliable, and no worse in the other"),
     ("breaks", "triangle: breaks a rule of the project"),
     ("partial", "arrow up: costs more than drawn, a price is missing"),
     ("open", "arrow to the side: can be less reliable than drawn, not every failure is counted"),
@@ -328,6 +328,8 @@ def _picture(curve: Mapping, goal: Mapping) -> dict | None:
         shown.add("range")
     key = [f"Black: {chosen}."] if chosen else []
     key += [f"{words[0].upper()}{words[1:]}." for k, words in _KEY if k in shown]
+    by = " (also one that breaks a rule)" if goal["beaten_by_broken"] else ""
+    key = [x.replace("{by}", by) for x in key]
     name = f"Cost against reliability: {goal['name']}, {len(points)} designs."
     worst = (
         ", each in its worst period" if any(p["period"] for p in goal["points"]) else ""
