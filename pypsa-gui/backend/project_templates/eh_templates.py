@@ -1612,8 +1612,9 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.add("Store", "h2_storage", bus="h2", carrier="H2", e_nom=2000.0,
           e_cyclic=True)
     # Extendable fuel cell: the H₂ chain is the hub's firm backup when the
-    # grid connection is lost (DtC planning sizes it).
-    n.add("Link", "fuel_cell", bus0="h2", bus1="hub", p_nom=10.0,
+    # grid connection is lost (DtC planning sizes it). It is bought, so it starts at 0:
+    # a start size is plant the site already has (E1-14).
+    n.add("Link", "fuel_cell", bus0="h2", bus1="hub", p_nom=0.0,
           p_nom_extendable=True, p_nom_min=10.0, p_nom_max=80.0,
           efficiency=0.50, carrier="fuel cell")
     _price(n, "links", "fuel_cell", "fuel-cell")
@@ -1648,7 +1649,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     _outage(n, "links", "fuel_cell", 0.05, 36.0)
     # The hub as it stands is in service and sunk, as the island's below:
     # the investment case's site today. None is extendable, so the LP is
-    # unchanged; the fuel cell is a candidate (its 10 MW floor included).
+    # unchanged; the fuel cell is bought (at least 10 MW).
     for frame in ("generators", "storage_units", "links", "stores"):
         df = getattr(n, frame)
         rows = [a for a in H2_HUB_EXISTING if a in df.index]
