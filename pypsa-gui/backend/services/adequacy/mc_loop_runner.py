@@ -97,6 +97,7 @@ def start_mc(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        BatchStopped,
         mc_adequacy,
         transition_probs,
     )
@@ -433,6 +434,10 @@ def start_mc(
                     **({"maintenance": maintenance_block}
                        if maintenance_block["summary"] else {}),
                 })
+        except BatchStopped as exc:
+            write_if_current(study_ctx, KEY, record, status="aborted",
+                             result=None, error=str(exc),
+                             finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
                              result=None, error=str(exc),
