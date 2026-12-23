@@ -1807,7 +1807,8 @@ def test_pilot_on_v4_stops_where_the_loop_leaves_out_the_critical_feeders(
     [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
     assert lole["verdict"] == "not_evaluated"
     assert "“critical_feeder” and “critical_feeder_2”" in lole["reason"]
-    assert "energy hub study takes them into account" in lole["reason"]
+    own = "This run's own energy hub study takes them into account."
+    assert own in lole["reason"]
 
 
 def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(

@@ -2,4 +2,5 @@
 
   - If a load can't be fully supplied without a line, transformer or link whose outages are counted nowhere yet, nothing says "met", the energy hub study included, and the verdict names it. A second cable that is too small or switched off is no replacement. A feed without outage data is named beside the verdict.
   - On a project with common-cause groups or maintenance windows, both loops read "not decided", because they don't count them yet. The Monte Carlo run does.
+  - An automatic run whose loop leaves out such a feeder stops at the results check and asks you. It names the feeder and points to the run's own energy hub study, which counts it. On the microgrid templates that is every run, until the loops count feeders themselves.
   - The estimated hours don't change. A "met" that an assistant run stored earlier no longer counts if such outages were left out.

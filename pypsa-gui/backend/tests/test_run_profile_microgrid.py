@@ -1780,6 +1780,7 @@ def test_the_run_stops_where_its_loop_leaves_out_the_hospitals_feeder(
     rules = run["stages"]["result_gate"]["gate"]["rules"]
     [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
     assert lole["verdict"] == "not_evaluated" and "“hospital_feeder”" in lole["reason"]
+    assert "This run's own energy hub study takes them" in lole["reason"]
 
 
 @pytest.mark.live_solve
