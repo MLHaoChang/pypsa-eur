@@ -15,9 +15,7 @@ from __future__ import annotations
 from services.period_utils import (
     active_period_years,
     is_multi_period,
-    period_years_map,
     snapshot_weights,
-    years_for_period,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -143,7 +141,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     # `fleet_capex_per_year` is the sum of annualised €/yr CAPEX across
     # links (the value surfaced in the response for backwards display
     # compatibility). `fleet_capex_total` is the horizon-total CAPEX used
-    # in the LCOH numerator — see total_years_factor comment below.
+    # in the LCOH numerator — see the active_years comment below.
     fleet_capex_per_year = 0.0
     fleet_fom_per_year = 0.0
     fleet_capex_total = 0.0
@@ -162,34 +160,28 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         try:
             unique_periods = sorted({int(p) for p in sns.get_level_values(0)})
             period_level = sns.get_level_values(0)
-            _years_map = period_years_map(n)
-            period_year_factor = {
-                int(p): years_for_period(_years_map, p) for p in unique_periods
-            }
         except Exception:
             unique_periods = []
             period_level = None
-            period_year_factor = {}
     else:
         unique_periods = []
         period_level = None
-        period_year_factor = {}
 
-    # Horizon-total years multiplier. Per-row OPEX, electricity, and H₂
+    # Years each Link is charged for. Per-row OPEX, electricity, and H₂
     # totals are already weighted by `weights = sw * years_s` (line ~1567),
     # so they accumulate ACROSS investment periods (e.g. multi-period run
     # over [2030(years=5), 2040(years=10)] yields totals that span 15
     # operational years). CAPEX is computed as `capital_cost × p_nom_opt`
     # which is PyPSA's ANNUALISED value (€/yr). To keep the LCOH numerator
     # consistent — apples-to-apples integration across the same horizon —
-    # scale CAPEX by the same total-years factor before mixing it with
+    # scale CAPEX by the horizon's years before mixing it with
     # OPEX/elec. Without this, a 15-year-horizon LCOH would have ~1× CAPEX
     # divided by ~15× H₂ and silently understate by an order of magnitude.
     # Flat networks (no investment periods) get factor=1.0, preserving
     # the legacy per-row formula `1-yr CAPEX + 1-yr OPEX`.
-    total_years_factor = float(sum(period_year_factor.values())) if is_multi and period_year_factor else 1.0
-    # Of those years, the ones each Link is in service: the solve charges no other (E1-26).
-    active_years = active_period_years(n, "Link") if is_multi and period_year_factor else None
+    # Of those years each Link pays for the ones it is in service: the solve
+    # charges no other (E1-26).
+    active_years = active_period_years(n, "Link")
 
     for name in candidate_names:
         try:
@@ -281,7 +273,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # years the Link is in service across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
         capex_total_eur = capex_eur_per_year * (
-            total_years_factor if active_years is None else float(active_years.loc[name].sum()))
+            1.0 if active_years is None else float(active_years.loc[name].sum()))
 
         total_cost = capex_total_eur + vom_cost + elec_cost
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
