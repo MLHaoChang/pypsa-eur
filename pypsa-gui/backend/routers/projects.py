@@ -2265,8 +2265,12 @@ def _dropped_goal(cfg_data: dict) -> list[dict]:
 
 
 def _json_finite(v) -> bool:
-    """A value a JSON response can carry as-is (no NaN / inf)."""
-    return not (isinstance(v, float) and not math.isfinite(v))
+    """A value a JSON response can carry as-is (no NaN / inf, at any depth)."""
+    try:
+        json.dumps(v, allow_nan=False)
+    except ValueError:
+        return False
+    return True
 
 
 def _unique_project_name(base: str) -> str:

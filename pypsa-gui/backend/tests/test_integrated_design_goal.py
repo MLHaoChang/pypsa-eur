@@ -33,6 +33,10 @@ def goal(*targets, **more):
 
 
 def read(stored=None, offer=EVERY, template=None, **settings):
+    return everything(stored, offer, template, **settings).goal
+
+
+def everything(stored=None, offer=EVERY, template=None, **settings):
     return G.read({G.FIELD: stored, **settings}, template, offer)
 
 
@@ -46,7 +50,7 @@ def limits(g: C.Goal) -> list:
 def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
     full = {**SHARE, "duration": "long", "make_up_days": 7.0, "source": {"kind": "library", "text": "a contract"}}  # fmt: skip
     assert G.validate(goal(HOURS, full)) == {"minimise": "capex", "targets": [HOURS, full]}  # fmt: skip
-    assert G.validate({"minimise": "lifetime_cost"}) == {"minimise": "lifetime_cost", "targets": []}  # fmt: skip
+    assert G.validate({"minimise": "lifetime_cost"}) == {"minimise": "lifetime_cost"}  # fmt: skip
     assert G.validate(goal({**HOURS, "product": None})) == G.validate(goal(HOURS))
 
 
@@ -67,6 +71,9 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**HOSPITAL, "subject": {}}), "a subject the app knows"),
         (goal({**SHARE, "product": 3}), "product must be a text"),
         (goal({**SHARE, "product": "x" * 201}), "product must be a text"),
+        (goal({**SHARE, "product": "\ud800"}), "product must be a text"),
+        (goal({**SHARE, "product": " "}), "product must be a text"),
+        (goal({**HOSPITAL, "source": {"kind": "user", "text": "\udfff"}}), "a target's source"),
         (goal({**HOSPITAL, "subject": "product", "product": "h2"}), "no meaning for product"),
         (goal({"index": "outage_frequency", "subject": "all_load", "limit": 1}), "no simulation can judge"),
         (goal({**HOURS, "limit": 3.0}), "target_lole_h"),
@@ -80,6 +87,10 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**SHARE, "share_of": "budget"}), "a share of"),
         (goal({**SHARE, "make_up_days": -1}), "make-up period"),
         (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
+        (goal({**SHARE, "make_up_source": {"kind": "user", "text": "x"}}), "needs the days"),
+        (goal({**SHARE, "make_up_days": 1, "make_up_source": "me"}), "a target's source"),
+        (goal({**HOSPITAL, "off": 1}), "off is true or false"),
+        (goal({**HOSPITAL, "confirmed": "yes"}), "confirmed is true or false"),
         (goal({**HOSPITAL, "duration": "weekly"}), "duration"),
         (goal({**HOSPITAL, "source": ["kind", "text"]}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "user", "text": "x", "by": "me"}}), "a target's source"),
@@ -94,6 +105,11 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
     with pytest.raises(G.GoalError, match=why):
         G.validate(raw)
     assert not G.valid(raw)
+
+
+def test_what_says_nothing_is_not_stored():
+    more = {**HOSPITAL, "off": False, "confirmed": False, "duration": "any"}
+    assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))
 
 
 # ── how it is read ───────────────────────────────────────────────────────────
@@ -171,6 +187,53 @@ def test_a_limit_that_counts_but_has_no_value_is_refused():
         read(goal(HOURS))
 
 
+def test_the_make_up_days_have_a_source_of_their_own():
+    said = {"kind": "assumed", "text": "template value"}
+    t = read(goal({**SHARE, "source": said, "make_up_days": 7.0})).targets[0]
+    assert (t.source, t.make_up.source) == (ASSUMED, G._BY_USER)
+    t = read(goal({**SHARE, "make_up_days": 7.0, "make_up_source": said})).targets[0]
+    assert (t.source, t.make_up.source) == (G._BY_USER, ASSUMED)
+
+
+def test_a_confirmed_value_stays_assumed_and_says_so():
+    said = {"kind": "assumed", "text": "template value"}
+    hospital = {**HOSPITAL, "source": said, "confirmed": True}
+    got = read(goal({**HOURS, "confirmed": True}, hospital), site_archetype="off_grid")
+    assert [t.source for t in got.targets] == [
+        C.Source("assumed", "site type default, confirmed"),
+        C.Source("assumed", "template value, confirmed"),
+    ]
+    own = read(goal({**HOURS, "confirmed": True}), target_lole_h=2.0)
+    assert own.targets[0].source == G._BY_USER
+
+
+@pytest.mark.parametrize(("field", "name"), [("co2_limit_t_per_yr", "CO2 limit"), ("target_lole_h", "allowed shortfall")])  # fmt: skip
+def test_a_setting_too_large_for_a_goal_is_named_and_blocks_only_where_it_counts(field, name):  # fmt: skip
+    entry = CO2 if name == "CO2 limit" else HOURS
+    with pytest.raises(G.GoalError, match=f"the {name}: .* finite number"):
+        read(goal(entry), **{field: 1e16})
+    assert everything(goal(HOSPITAL), **{field: 1e16}).left_out == (name,)
+
+
+def test_a_target_that_is_off_keeps_its_value_and_does_not_count():
+    off = {**SHARE, "product": "nh3", "off": True}
+    assert G.validate(goal(off))["targets"] == [off]
+    got = read(goal(HOSPITAL, off, {**CO2, "off": True}))
+    assert limits(got) == [("lole", "critical_load", 1.0, "h/yr")]
+
+
+def test_a_limit_the_user_set_that_does_not_count_is_named():
+    both = dict(target_lole_h=2.0, co2_limit_t_per_yr=0)
+    assert everything(goal(HOURS, CO2), **both).left_out == ()
+    assert everything(goal(CO2), **both).left_out == ("allowed shortfall",)
+    assert everything(goal(), **both).left_out == ("allowed shortfall", "CO2 limit")
+    assert everything(None, **both).left_out == ()
+    no_load = G.Offer(frozenset({C.EXPORT, C.WHOLE_SITE}))
+    assert everything(None, no_load, **both).left_out == ("allowed shortfall",)
+    # A default nobody typed is no limit of the user.
+    assert everything(goal(), site_archetype="off_grid").left_out == ()
+
+
 # ── without a stored goal ────────────────────────────────────────────────────
 
 
@@ -179,6 +242,8 @@ def test_without_a_stored_goal_the_settings_hold_and_the_proposals_stand_beside_
     assert limits(got) == [("lole", "all_load", 2.0, "h/yr"), ("share_delivered", "product", 0.99, "share")]  # fmt: skip
     assert [t.source.kind for t in got.targets] == ["user", "assumed"]
     assert limits(read(co2_limit_t_per_yr=0))[0] == ("co2", "site", 0, "t/yr")
+    both = read(offer=LOAD_ONLY, co2_limit_t_per_yr=0, site_archetype="off_grid")
+    assert [t.index for t in both.targets] == ["lole", "co2"]
 
 
 def test_a_proposal_never_takes_the_place_of_a_limit_the_project_has():
@@ -191,6 +256,12 @@ def test_a_proposal_never_takes_the_place_of_a_limit_the_project_has():
 def test_a_proposal_for_a_product_the_site_does_not_make_is_refused():
     with pytest.raises(G.GoalError, match="h2 is not a product"):
         read(offer=dataclasses.replace(EVERY, products=()))
+
+
+def test_only_a_choice_of_what_is_minimised_keeps_the_proposed_goal():
+    got = read({"minimise": "lifetime_cost"}, site_archetype="off_grid")
+    assert got.minimise == C.LIFETIME_COST
+    assert limits(got) == [("lole", "all_load", 3.0, "h/yr"), ("share_delivered", "product", 0.99, "share")]  # fmt: skip
 
 
 def test_a_template_value_is_assumed():
@@ -244,6 +315,9 @@ def test_a_stored_goal_survives_a_save_and_a_load_and_a_damaged_one_is_named():
     raw[G.FIELD] = {"targets": [{"index": "lole"}]}
     assert _solver_config_from_dict(raw).design_goal is None
     assert _dropped_goal(raw) == [{"field": G.FIELD, "value": raw[G.FIELD]}]
+    # What JSON cannot carry is sent as text, or the project could not be opened.
+    raw[G.FIELD] = goal({**HOSPITAL, "limit": float("nan")})
+    assert _dropped_goal(raw) == [{"field": G.FIELD, "value": str(raw[G.FIELD])}]
 
 
 def test_the_goal_moves_no_solve_and_puts_a_stored_design_out_of_date():
