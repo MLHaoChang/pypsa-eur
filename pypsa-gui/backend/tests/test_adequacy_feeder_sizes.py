@@ -213,6 +213,16 @@ def test_the_note_names_a_bus_that_can_send_more_than_its_feeders_take(
     assert ("The units and batteries of “crit” can give more than" in note) is said
 
 
+def test_a_feeder_laid_from_the_bus_takes_back_what_it_carries_forwards():
+    # From crit to the hub, 20 MW in reverse and nothing forwards: one way.
+    n = _own_unit(_hub_with_one_critical_feeder(), mw=12.0)
+    n.links.at["crit_feeder", "p_min_pu"] = -1.0
+    _second(n, bus0="crit", bus1="island", p_min_pu=-1.0, p_max_pu=0.0)
+    n.links["active"] = n.links.index != "crit_feeder"
+    note = _run(n, _pack()).sections["certification"].payload["critical_feeder_note"]
+    assert "The units and batteries of “crit” can give more than" in note
+
+
 def test_a_battery_counts_in_what_a_bus_can_send_back():
     n = _hub_with_one_critical_feeder()
     n.add(
@@ -703,7 +713,7 @@ def test_counting_the_combinations_of_twelve_feeders_stays_small():
     spec = PocketSpec(
         name="it",
         feeders=tuple((f"f{i}", 0.1, 10.0) for i in range(n_f)),
-        load=np.full(hours, 50.0),
+        load=np.where(np.arange(hours) < 1000, 50.0, 0.0),
         feeder_mw=tuple(np.full(hours, s) for s in size),
     )
     sink = {}
@@ -714,7 +724,9 @@ def test_counting_the_combinations_of_twelve_feeders_stays_small():
     assert peak < 100e6
     # The same count straight from the paths.
     left = np.tensordot(size, up, axes=1)
-    assert sink["it"] == np.count_nonzero(50.0 - left > mc.SHORTFALL_TOL)
+    short = spec.load[:, None] - left > mc.SHORTFALL_TOL
+    assert sink["it"] == np.count_nonzero(short)
+    assert sum(c for k, c in sink.items() if k != "it") == sink["it"]
 
 
 @pytest.mark.parametrize("draw_seed", [1, 2])
