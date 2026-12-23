@@ -22,6 +22,7 @@ import {
   type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
+  type EhRareOutagesHeld,
   type EhRedundancyTable,
   type EhReferenceDesignReport,
   type EhScrVerdict,
@@ -352,6 +353,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
+        : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
+          ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
