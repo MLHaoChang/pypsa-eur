@@ -261,6 +261,20 @@ def test_each_investment_period_has_its_own_factor():
     assert "January counts 6.56 times, February counts 5.44 times" in note
 
 
+def test_periods_with_the_same_months_share_one_sentence():
+    info = {
+        "items": ["a"],
+        "month_factors": {
+            "2027": {"2027-07": 12.0},
+            "2030": {"2030-07": 12.0},
+            "2035": {"2035-01": 12.0},
+        },
+    }
+    note = L.demand_bill_note(info)
+    assert note.count("covers only the modelled months") == 2
+    assert note.startswith("2027, 2030: The monthly") and " 2035: The monthly" in note
+
+
 def _old_record(n, items):
     spec = _spec(n, *items)
     info = {

@@ -1503,7 +1503,7 @@ def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
     number of billing months where it holds them all; None when it did nothing."""
     info = info or {}
     shared = set(info.get("items") or []) - set(info.get("seasonal_items") or [])
-    out = []
+    out: dict[str, list[str]] = {}  # periods with the same sentence share it
     for p, by_month in sorted((info.get("month_factors") or {}).items()):
         if all_months(by_month):
             said = touched.format(count=len(by_month))
@@ -1513,8 +1513,8 @@ def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
             parts = [f"{pd.Period(m, freq='M').strftime('%B')} counts {_times(f)} times"
                      for m, f in sorted(by_month.items())]
             said = estimated.format(months=", ".join(parts))
-        out.append(said if p == "_" else f"{p}: {said}")
-    return " ".join(out) or None
+        out.setdefault(said, []).append(p)
+    return " ".join(said if ps == ["_"] else f"{', '.join(ps)}: {said}" for said, ps in out.items()) or None
 
 
 def demand_bill_note(info: dict | None) -> str | None:
