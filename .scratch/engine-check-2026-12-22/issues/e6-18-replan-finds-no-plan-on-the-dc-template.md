@@ -17,3 +17,19 @@ With the data centre template's own load swing, 250 MVA short-circuit power (the
 4. The same run on the other eight templates.
 
 **Done when:** each template as shipped either converges or stops with the true reason and the input that would help.
+
+## Cause found (2026-12-23, by the builder)
+
+The sizing rules for flicker skip the data centre template's own smoothing battery, because it is stored in a form they don't read. With it counted, the run finds a plan in round 1 (27 MW bought; every grid check that ran passes). The site itself can be planned.
+
+No template completes the integrated run as shipped:
+
+| Template | What stops it |
+|---|---|
+| Data centre, one year | this fault; load data and two firm-power settings missing |
+| Microgrid, one year | ramp limit, connection rating, reliability goal and unit rating missing |
+| Hydrogen hub, one year | commercial terms are not applied in this loop |
+| Five staged templates | the sizing handles one investment period only |
+| IPP hybrid | refused, because its connection carries no load |
+
+Plan (no code before the GO of GK A2 and GridSpine): PR 1 from master counts the battery and names a flicker limit that can't be met; PR 2 on #3059 refuses at the start with all missing inputs at once and fills in labelled defaults. Staged plans, commercial terms and the hybrid's delivery goal are a package of their own (ALL-TEMPLATES-1), planned by the planning lead.
