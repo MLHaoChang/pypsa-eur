@@ -173,21 +173,28 @@ def _feeder_cuts(p, inputs):
     fail = [j for j, x in enumerate((*p.feeders, *p.outlets)) if float(x[1]) > 0.0]
     alone = len(fail) > MAX_JOINT_FEEDERS
     found = []
+    # Per set of the size before: the most it or a smaller set in it costs, each way for itself. A large loss one way
+    # must not hide the loss of two together the other way.
+    before = {(): np.zeros((len(ways), H))}
     for size in range(1, 2 if alone else len(fail) + 1):
-        smaller = list(found)
+        costs = {}
         for some in itertools.combinations(fail, size):
             rest = [j for j in range(len(links)) if j not in some]
-            lost = np.zeros(H)
-            for mw, most, lossy in ways:
-                left = 0.0 if alone else arrives(mw, most, rest, lossy)
-                lost = np.maximum(lost, arrives(mw, most, every, lossy) - left)
-            done = np.zeros(H)
-            for less, already in smaller:
-                if set(less) < set(some):
-                    done = np.maximum(done, already)
-            lost = np.where(lost > done + 1e-6, lost, 0.0)
-            if lost.any():
-                found.append((some, lost))
+            lost = np.stack(
+                [
+                    arrives(mw, most, every, lossy)
+                    - (0.0 if alone else arrives(mw, most, rest, lossy))
+                    for mw, most, lossy in ways
+                ]
+            )
+            done = np.max(
+                [before[x] for x in itertools.combinations(some, size - 1)], axis=0
+            )
+            more = np.where(lost > done + 1e-6, lost, 0.0).max(axis=0)
+            if more.any():
+                found.append((some, more))
+            costs[some] = np.maximum(lost, done)
+        before = costs
     return found
 
 

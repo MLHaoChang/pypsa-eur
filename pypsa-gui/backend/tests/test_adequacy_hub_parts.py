@@ -25,6 +25,7 @@ from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
     _pack,
     _run,
+    _staged,
 )
 
 FEEDER = 0.876  # h/yr: the feeder's own outages, 1e-4
@@ -982,3 +983,32 @@ def test_too_many_groups_of_buses_give_no_figure():
     n.remove("Bus", f"b{hp.MAX_GROUPS}")
     del links[f"l{hp.MAX_GROUPS}"]
     assert hp.short_parts(n, _net(n, links), [], inputs, {}) == ([], None)
+
+
+def test_a_part_over_several_years_gives_its_hours_per_year():
+    ways, payload, _ = _held(_staged(_on_the_way(0.1)))
+    assert payload["horizon_years"] == pytest.approx(15.0)
+    assert ways[("crit", "mid")] == pytest.approx(438.0 * (1 - 1e-4), rel=1e-5)
+
+
+def test_a_part_needs_what_its_load_grows_to(monkeypatch):
+    """12 MW on the way carry the 10 MW of 2030, not the 15 MW of 2035, which is
+    10 of the 15 years."""
+    from tests import test_energy_hub_critical_feeder as hub
+
+    n = _staged(_on_the_way(12.0))
+    n.links["p_nom"] = 60.0
+    for x in n.loads.index:
+        n.loads_t.p_set[x] = n.get_switchable_as_dense("Load", "p_set")[x]
+    assert _held(n)[0] == {}
+    config = hub.SolverConfig
+    monkeypatch.setattr(
+        hub,
+        "SolverConfig",
+        lambda **kw: config(
+            multi_investment_periods=True, load_scalers={"2035": 1.5}, **kw
+        ),
+    )
+    ways, payload, note = _held(n)
+    hours = 438.0 * (1 - 1e-4) * 10 / 15
+    assert ways.get(("crit", "mid")) == pytest.approx(hours, rel=1e-5), note
