@@ -13,6 +13,7 @@ import { failureLine, runningLine } from '../campusRunProgress'
 import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { FROM_EARLIER_SOLVE } from './flow'
 
 export type ChapterId = Exclude<ResultsGroup, 'summary'>
@@ -60,6 +61,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
+                 /** It is out of date because an app update corrected its calculation, not only because of an edit. */
+                 corrected?: boolean
                  /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
@@ -239,7 +242,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
   return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
-    reason: r.stale ? STALE_TILE_REASON : undefined, fromStudy: r.solved === false && !r.stale }
+    reason: r.stale ? (r.corrected ? CORRECTED_REASON : STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
 /** Why a "capacity is needed" verdict will not show in a hub solve (UX review N7). */
