@@ -304,7 +304,11 @@ def test_a_genset_sets_the_strictest_row_of_the_campus_and_a_ups_does_not(tmp_pa
             unit = next(u for u in units.values() if u["pypsa_name"] == "bess")
             unit["kind"] = "ups"
             del unit["k_sc"], unit["rx_sc"]  # a UPS feeds no fault
-            unit["island"] = {"it_load": [load], "walk_in_s": assumed(15.0), "f_window_hz": assumed(2.0)}
+            unit["island"] = {
+                "it_load": [load],
+                "walk_in_s": assumed(15.0),
+                "f_window_hz": assumed(2.0),
+            }
 
         run, _ = _run(tmp_path / name, n, as_ups)
         return tdd_campus(run).iloc[0], harmonic_filter_campus(run).rows.iloc[0]
