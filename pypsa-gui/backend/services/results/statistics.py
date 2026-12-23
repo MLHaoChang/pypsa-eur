@@ -80,7 +80,8 @@ def _with_standing_curtailment(n, stats):
         return stats
     per_period = frame.mul(n.snapshot_weightings["generators"], axis=0).groupby(level=0).sum().T
     carrier = groupers.carrier(n, "Generator").reindex(per_period.index).fillna("-").astype(str)
-    per_period = per_period.groupby(carrier).sum()
+    # No figure for a carrier with a plant of unlimited size.
+    per_period = per_period.groupby(carrier).sum().replace(float("inf"), float("nan"))
     stats = stats.copy()
     for component, name in stats.index:
         if component == "Generator" and name in per_period.index:

@@ -34,8 +34,11 @@ def standing_capacity(n, names, index):
     (`ActivityContext.capacity_by_period`): zero before the build year and
     after the lifetime, and each vintage in its own years rather than the
     parent's aggregated `p_nom_opt` in all of them. A name the network does
-    not hold (possible after carrier edits) stands nowhere.
+    not hold (possible after carrier edits) stands nowhere. A plant of
+    unlimited size (an infinite `p_nom`), which that rule reads as 0 MW, is
+    unlimited here in the periods it stands, so no figure comes out of it.
     """
+    import numpy as _np
     import pandas as _pd
 
     from services.adequacy.activity import ActivityContext
@@ -48,9 +51,17 @@ def standing_capacity(n, names, index):
     period_of = index.get_level_values(0).astype(int)
     periods = list(dict.fromkeys(period_of))
     rule = ActivityContext(n, "generators", [(period, 0, 0) for period in periods])
+
+    def unlimited(row) -> bool:
+        opt = row.get("p_nom_opt", row["p_nom"])
+        return bool(_np.isinf(opt) or (_np.isinf(row["p_nom"]) and not row.get("p_nom_extendable", False)))
+
     by_period = _pd.DataFrame(
         {g: rule.capacity_by_period(g, gens.loc[g]) if g in gens.index else 0.0 for g in names},
         index=periods, dtype=float)
+    for g in names:
+        if g in gens.index and unlimited(gens.loc[g]):
+            by_period[g] = [float("inf") if rule.is_active(g, period) else 0.0 for period in periods]
     return by_period.reindex(period_of).set_axis(index)
 
 
