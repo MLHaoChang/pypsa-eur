@@ -108,6 +108,7 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
+    from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
@@ -1442,6 +1443,7 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_planning_pins(d),
         _layout_pin(project, d),
     ])
 
@@ -3827,6 +3829,16 @@ def _background_used(run: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return used if isinstance(used, dict) else None
+
+
+def _planning_pins(d: Path) -> list[Pin]:
+    """The rule the run's planning screen judged by against this version's: a run whose screen read the
+    loading at one end only reads out of date. None for a run without a readable planning summary."""
+    try:
+        meta = json.loads((d / "run" / PLANNING_META).read_text())
+    except (OSError, ValueError):
+        return []
+    return [Pin("planning_rules", meta.get("rules"), lambda: JUDGING_RULES)] if isinstance(meta, dict) else []
 
 
 def _background_pins(project, d: Path) -> list[Pin]:
