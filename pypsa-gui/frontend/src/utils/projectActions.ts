@@ -50,6 +50,8 @@ export const ALL_NETWORK_KEYS = [
   'undoInfo',
   // The project flow (`api/flow.ts`): section states over the network.
   'flow',
+  // The site's gas supply and the machines on it (`api/gasSupply.ts`).
+  'gasSupply',
 ] as const
 
 // Matches every per-project diagram-state localStorage key written by

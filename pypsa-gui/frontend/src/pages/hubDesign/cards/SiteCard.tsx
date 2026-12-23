@@ -32,6 +32,7 @@ import { energizationRows } from '../../../components/gridReadiness/Energization
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
 import { GridConnectionCard } from '../../../components/gridReadiness/GridConnectionCard'
+import { GasSupplyCard } from '../../../components/gasSupply/GasSupplyCard'
 import { GridReadinessScorecard, useGridReadiness, useScorecardOpen }
   from '../../../components/gridReadiness/GridReadinessScorecard'
 
@@ -365,6 +366,7 @@ export function SiteCard() {
         <GridConnectionCard mode="guided" offGrid={archetype === 'off_grid'}
           limits={archetype !== 'off_grid' ? <ConnectionLimitRows /> : undefined} />
       )}
+      {!running && <GasSupplyCard />}
       {!running && <SiteGridReadiness template={template} />}
     </CardShell>
   )

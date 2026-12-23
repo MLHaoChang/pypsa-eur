@@ -177,13 +177,15 @@ export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 export const ASSUMED_HELD_PILL = 'Verdict not decided'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
-export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null }: {
+export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, onlyWithGas = false, assumed = null }: {
   lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
   /** The figure counts supply without failure data as never failing, so under the goal is not a pass. */
   noFailureData?: boolean
+  /** The goal is reached only while the gas flows; the verdict above says so. */
+  onlyWithGas?: boolean
   /** Both cases of assumed failure data: the bar is the case that decides, or the good one when none does; the line runs
    *  from the good to the bad one. */
   assumed?: AssumedCases | null
@@ -262,7 +264,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
               : `The line marks the likely range: ${words(ci[0])} to ${words(ci[1])}.`}
           </p>
         )}
-        {noFailureData && (
+        {noFailureData && !onlyWithGas && (
           <p data-testid="hub-results-reliability-no-data" className="mt-1 text-[10.5px] text-muted">
             Supply without failure data is counted as never failing, so the real shortfall can be higher.
           </p>
@@ -340,7 +342,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       {reliability.lole != null && (
         <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} />
+          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} onlyWithGas={reliability.onlyWithGas === true} assumed={reliability.assumed} />
       )}
     </section>
   )

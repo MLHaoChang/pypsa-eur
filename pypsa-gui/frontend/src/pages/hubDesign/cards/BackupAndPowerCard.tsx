@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { campusApi } from '../../../api/campusElectrical'
 import { useReliabilityGoal, goalWords, RELIABILITY_GOAL_LABEL } from '../../../hooks/useReliabilityGoal'
 import { openReliabilityGoalFrom } from '../../../layout/flowNavigation'
+import { GasSupplyLine } from '../../../components/gasSupply/GasSupplyCard'
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import { BackupInputs } from './BackupInputs'
@@ -38,6 +39,7 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
         <button type="button" data-testid="backup-goal-open" className="text-link underline underline-offset-2"
           onClick={() => openReliabilityGoalFrom(origin)}>Set in Goal ›</button>
       </p>
+      <GasSupplyLine origin={origin} />
       <DcBackupArchFields embedded />
       <DcCandidateFields />
       <BackupInputs embedded />

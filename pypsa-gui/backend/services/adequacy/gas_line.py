@@ -103,7 +103,9 @@ def site_buses(n) -> list[str]:
     from services.adequacy.metrics import electrical_columns
 
     away = set(loop_scope(n).excluded_buses)
-    return [str(b) for b in electrical_columns(n, list(n.buses.index)) if str(b) not in away]
+    return [
+        str(b) for b in electrical_columns(n, list(n.buses.index)) if str(b) not in away
+    ]
 
 
 def state(n) -> dict:
@@ -125,7 +127,11 @@ def state(n) -> dict:
     data, code = failure_data(n, units)
     typed = isinstance(data, End)
     out["good"] = None if typed else end_row(data.good, GOOD_SOURCE)
-    out["bad"] = end_row(data, "Your values") if typed else end_row(data.bad, bad_source(data.bad))
+    out["bad"] = (
+        end_row(data, "Your values")
+        if typed
+        else end_row(data.bad, bad_source(data.bad))
+    )
     out["country_has_figure"] = code in _COUNTRIES
     out["countries_with_figures"] = sorted(_COUNTRIES)
     return out
@@ -269,26 +275,22 @@ def without_gas(n, buses=None, stated=("yes", "")):
 def answered(lines: list[str], reached: bool) -> list[str]:
     """The notes of a goal that was judged without gas too: whether the contract matters is then known."""
     said = [x for x in lines if x != UNSTATED]
-    return [*said, "The goal is reached without gas too."] if reached else said
+    return [*said, "Reached, also without gas."] if reached else said
 
 
 def held(doubt: dict[str, str], with_h: float, without_h: float | None) -> dict:
     """Why a goal that is reached only with gas is not decided, in the shape of ``range_certificate``'s missing data."""
-    dry = (
-        "the goal is missed"
-        if without_h is None
-        else f"the load is without electricity {_figure(without_h)} h a year"
+    figures = f"With gas the load is without electricity {_figure(with_h)} h a year, in a year without any gas "
+    figures += (
+        "the goal is missed." if without_h is None else f"{_figure(without_h)} h."
     )
     if "yes" in doubt.values():
         text = (
-            f"Not decided. The supplier may cut the gas. With gas the load is without electricity {_figure(with_h)} h a "
-            f"year; without gas {dry}. A contract that rules out cuts can settle it."
+            f"Not decided. The supplier may cut the gas. {figures} A contract that rules out cuts, or enough supply on the "
+            "site that needs no gas, can settle it."
         )
     else:
-        text = (
-            f"Reached, if the gas supply is firm (assumed, not answered). Without gas {dry}. State under Gas supply "
-            "whether the supplier may cut the gas."
-        )
+        text = f"Reached only if the supplier may not cut the gas, which is not stated. {figures} State it under Gas supply."
     return {
         "names": [u.removeprefix("link:") for u in doubt],
         "text": text,

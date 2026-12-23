@@ -12,6 +12,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
+import { WithGasSupplyLink } from '../../../components/gasSupply/GasSupplyCard'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
 import { CardShell } from '../shared/CardShell'
@@ -212,6 +213,7 @@ export function ResultsCard() {
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
     noFailureData: summary.no_failure_data_holds === true,
+    onlyWithGas: summary.no_failure_data_holds === true && summary.no_failure_data_cause === 'gas_supply_line',
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
@@ -295,7 +297,7 @@ export function ResultsCard() {
           </span>
           {!hasNoVerdict(template?.id) && (<>
             <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
-              {headline(review, report)}
+              <WithGasSupplyLink text={headline(review, report)} />
             </p>
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
               noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data}

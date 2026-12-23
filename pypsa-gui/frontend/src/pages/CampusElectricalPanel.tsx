@@ -54,6 +54,7 @@ import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageK
 import EmptyState from '../components/EmptyState'
 import ResultState from '../components/ResultState'
 import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
+import { GasSupplyCard } from '../components/gasSupply/GasSupplyCard'
 import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
@@ -265,6 +266,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <CampusFileSection name={name} state={state.data} onChange={refresh} />
         <GridConnectionSection name={name} state={state.data} />
         <GridConnectionCard mode="expert" />
+        <GasSupplyCard />
         <ConnectionLimits />
         <CampusGridCodeSection
           name={name}

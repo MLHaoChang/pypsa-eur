@@ -1258,6 +1258,8 @@ export type EhReview =
         no_failure_data?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
+        /** What the goal hangs on where it is not missing data: the site's gas supply. */
+        no_failure_data_cause?: string | null
         /** What the hours leave out whatever the verdict: ready sentences. */
         not_counted?: string[]
         mc_lole_h_per_year?: number | null

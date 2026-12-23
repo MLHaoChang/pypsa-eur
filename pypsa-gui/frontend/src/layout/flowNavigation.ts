@@ -576,6 +576,15 @@ export function openBackgroundHarmonicsEditor(): void {
   else openFlowTargetInPlace(BACKGROUND_HARMONICS_TARGET)
 }
 
+/** The site's gas supply (E4-42): one card. Guided opens it in the field drawer, Expert in the section's panel. */
+export const GAS_SUPPLY_TARGET: FlowTarget = {
+  section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: 'gas_supply',
+}
+export function openGasSupply(origin?: string): void {
+  const guided = useUIStore.getState().uiMode !== 'expert'
+  withReturn(GAS_SUPPLY_TARGET, () => (guided ? openFlowTargetInPlaceNow : openFlowTargetNow)(GAS_SUPPLY_TARGET), false, origin)
+}
+
 /** The TSO contingency list (grid-compliance 37): a line under Connection limits. Expert opens the
  *  section's panel; Guided the field drawer over the Site card. */
 export const CONTINGENCY_LIST_TARGET: FlowTarget = {

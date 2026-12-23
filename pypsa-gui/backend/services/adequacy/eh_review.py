@@ -213,6 +213,8 @@ def review_report(report: dict, record: dict | None = None,
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
+    from services.adequacy import gas_line
+    on_gas = data_holds and cert["no_failure_data"].get("cause") == gas_line.KEY
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -221,7 +223,9 @@ def review_report(report: dict, record: dict | None = None,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
     if data_holds:
-        add("certification_inconclusive", "medium", "Certification not decided: some supply has no failure data", ev, no_data)
+        add("certification_inconclusive", "medium",
+            "Certification not decided: it depends on the gas supply" if on_gas
+            else "Certification not decided: some supply has no failure data", ev, no_data)
     elif verdict == "inconclusive" and assumed and assumed["text"]:
         # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
         add("certification_inconclusive", "medium",
@@ -683,6 +687,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
+        **({"no_failure_data_cause": gas_line.KEY} if on_gas else {}),
         **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,

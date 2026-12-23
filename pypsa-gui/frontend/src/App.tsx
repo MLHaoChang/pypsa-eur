@@ -48,6 +48,7 @@ import HubDesignPanel from './pages/hubDesign/HubDesignPanel'
 import { FieldDrawer } from './components/FieldDrawer'
 import { FlowReturnButton } from './layout/FlowReturnButton'
 import { ConnectionLimits } from './components/gridReadiness/ConnectionLimits'
+import { GasSupplyCard } from './components/gasSupply/GasSupplyCard'
 import { DispatchLimitsEditor, isDispatchLimitTarget } from './pages/hubDesign/cards/IslandRequirementsCard'
 import CommandPalette from './components/CommandPalette'
 import ShortcutsHelp from './components/ShortcutsHelp'
@@ -80,7 +81,7 @@ import { PanelChromeContext, PanelHeaderRow, type PanelChrome } from './componen
 import { NextSectionButton } from './components/NextSectionButton'
 import { PANEL_SECTION } from './layout/flowSections'
 import { PANEL_META } from './layout/panelMeta'
-import { POC_XR_TARGET, SITE_ANCHOR_TARGET, openSectionInExpert } from './layout/flowNavigation'
+import { GAS_SUPPLY_TARGET, POC_XR_TARGET, SITE_ANCHOR_TARGET, openSectionInExpert } from './layout/flowNavigation'
 import BackToHubResults from './components/BackToHubResults'
 import SiteAnchorField from './site3d/SiteAnchorField'
 
@@ -822,6 +823,8 @@ export default function App() {
                 // The grid-readiness limits' one editor (DC 03 slice 6): a to-check ramp or oscillation
                 // limit opens its line; the fault level's value and source are one line too.
                 ? <div className="px-3"><ConnectionLimits only={LIMIT_FIELDS[t.field ?? '']} /></div>
+                : t.field === GAS_SUPPLY_TARGET.field
+                ? <div className="px-3 py-2"><GasSupplyCard detailsOpen /></div>
                 : isDispatchLimitTarget(t)
                 // Control-strategy 03: an off-grid site's reserve or renewable-fraction row opens the
                 // Island requirements card's dispatch-limits editor.

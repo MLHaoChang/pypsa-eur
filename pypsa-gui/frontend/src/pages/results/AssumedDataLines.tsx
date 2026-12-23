@@ -1,4 +1,5 @@
 import type { EhAssumedRanges } from '../../api/simulation'
+import { WithGasSupplyLink } from '../../components/gasSupply/GasSupplyCard'
 
 /** What a reliability result leaves out: whatever the verdict, about assumed failure data, and the supply without any
  *  (`range_text` on the server). */
@@ -9,7 +10,7 @@ export function AssumedDataLines({ said, noData, notCounted, testId }: {
   return (
     <div className="flex flex-col gap-0.5 text-[11px]" data-testid={testId}>
       {noData && <p className="text-warn" data-testid={`${testId}-none`}>{noData}</p>}
-      {notCounted?.map(x => <p key={x} className="text-text">{x}</p>)}
+      {notCounted?.map(x => <p key={x} className="text-text"><WithGasSupplyLink text={x} /></p>)}
       {said?.notes?.map(x => <p key={x} className="text-muted">{x}</p>)}
     </div>
   )

@@ -352,7 +352,7 @@ def test_a_goal_reached_without_gas_too_is_reached(said_of_contract):
     """A diesel engine that never fails carries the load alone."""
     payload = _study(3.0, diesel=True, gas_supply_can_be_cut=said_of_contract)
     assert payload["verdict"] == "pass" and "no_failure_data" not in payload
-    assert "The goal is reached without gas too." in payload["not_counted"]
+    assert "Reached, also without gas." in payload["not_counted"]
     assert G.UNSTATED not in payload["not_counted"]
 
 
@@ -392,7 +392,11 @@ def _loop_goal(n, target=3.0):
 
     plan = snapshot(n)
     return draw_plan(
-        lambda hub, _areas, **kw: mc.mc_adequacy(hub, **kw), plan.inputs, target, seed=1, feeders=plan
+        lambda hub, _areas, **kw: mc.mc_adequacy(hub, **kw),
+        plan.inputs,
+        target,
+        seed=1,
+        feeders=plan,
     )["goal"]
 
 

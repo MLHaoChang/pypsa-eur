@@ -75,6 +75,7 @@ export interface ChapterInputs {
                  belowFloor?: boolean
                  /** Supply without failure data holds back a reached goal. */
                  noFailureData?: boolean
+                 onlyWithGas?: boolean
                  /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */
                  assumed?: AssumedCases | null }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
