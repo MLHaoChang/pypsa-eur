@@ -22,8 +22,10 @@ from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_reactive import (
     NONE_FOR_DEMAND,
     SIZED_FOR_DEMAND,
+    ReactiveRequirement,
     requirement_from,
 )
+from tests.gridspine import test_campus_invest as ci
 from tests.gridspine.test_campus_compliance import inputs, report
 from tests.gridspine.test_campus_hourly import solved_hub
 from tests.gridspine.test_campus_milp import CAP, PROFILE, TB, joint_case, joint_net
@@ -246,6 +248,30 @@ def test_an_unresolved_compensation_need_says_it_too(tmp_path, plant):
         plant,
         plant,
     )
+
+
+@pytest.mark.parametrize("mw, vk, low", [(40.0, 30.0, True), (25.0, 12.0, False)])
+def test_a_need_without_any_candidate_names_the_campus_voltage_it_leaves_too_low(
+    tmp_path, mw, vk, low
+):
+    """The voltage is the site's own limit, so the need is not only one for the limit of demand sites. The
+    investment page and the service tell the two apart by this text."""
+    spec = ci.single_spec()
+    spec["campus"]["pcc"]["generating_plant"] = True
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = ci.t(0.85)
+    spec["campus"]["transformers"]["TR1"].update(
+        existing=True, sn_mva=ci.t(80.0), vk_percent=ci.t(vk)
+    )
+    lib = ci.library(tmp_path, transformers=[ci.tr("T80", 80.0, 1.0e6, vk=vk)])
+    table, sel = ci.dark_hours((2030, mw))
+    req = ReactiveRequirement(10.0, "c", "code")
+    out = select_assets(spec, table, sel, lib, req, PROFILE)
+    voltage = out["compliance"].set_index("check").loc["campus_voltage"]
+    assert voltage["status_with_measures"] == ("fail" if low else "pass")
+    reason = out["investment"].set_index("need").loc["reactive", "reason"]
+    assert reason.startswith("no library combination")
+    assert reason.count("campus_voltage: ") == int(low)
+    assert reason.endswith(SIZED_FOR_DEMAND)
 
 
 def test_a_generating_plant_that_needs_no_compensation_gets_no_sentence(tmp_path):

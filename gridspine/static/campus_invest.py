@@ -1463,6 +1463,11 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 history.append({"iteration": it, "need": key, "from": label, "to": label, "check": check,
                                 "detail": detail})
         fails = [f for f in fails if f[1] != "pcc_voltage"]
+        if stop:                                         # the last re-check: an unresolved need names a voltage it fails
+            for key, check, detail, _ in fails:
+                need = next((n for n in needs if n.key == key), None)
+                if check == "campus_voltage" and need is not None and need.unresolved and check not in need.unresolved:
+                    need.unresolved = _also(need.unresolved, f"{check}: {detail}")
         if not fails or stop:
             break
         if it == max_iter:
