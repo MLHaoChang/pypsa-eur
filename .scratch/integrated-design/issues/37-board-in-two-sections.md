@@ -110,7 +110,11 @@ These rows use the typed 3 % for the gas engines. At their bad end, and by how t
 | Hospital's board, or the data centre's IT board | 198,800 |
 | Data centre, main board; second feeders for cooling and offices come on top (276,000 + 2 km of 33 kV cable) | 147,000 |
 
-**They hold for a new board only. For a board that already stands: "price not known", and never offered as the cheapest.**
+**They hold for a new board only. For a board that already stands** (coordinator, 23 December; the owner has been told):
+- The design is shown with its hours and the price "at least EUR ..., the rebuild and its outage are not in it".
+- Empty fields take the rebuild's price and the length of its outage. Until both are filled in, the design is never called the cheapest.
+- If no design with a complete price reaches the goal, the answer says that first and then shows this one.
+- Whether a board stands is a fact of the site, shown and editable.
 
 ## Until it is there (P0)
 
@@ -121,6 +125,7 @@ The result names the remedy without a figure or a price, and says how much of th
 - Two sections, load on one: that section's fault still counts for it.
 - Load on both: one section's fault does not count, a coupler fault that takes both does.
 - A site with one unit on the board: not offered.
+- A board that stands: never the cheapest while the price or the outage of the rebuild is empty; with both filled in it is ranked by its full cost.
 
 ## Templates (ALL-TEMPLATES-1)
 

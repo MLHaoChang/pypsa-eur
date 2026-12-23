@@ -94,8 +94,9 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 4. **Records typed in:** per group of engines the number of engines, years, failures, hours out and failed starts. The app uses the upper end of the two-sided 95 % range for the rate **and** for the hours per repair, never an average. Without a single failure: rate up to 3.7 / engine-years, hours from the published 478. Example: 4 engines, 5 years, 3 failures of 48 h: up to 0.44 a year and 233 h, so 1.2 %. Joint failures stay the published ones; a site's records can't show them. A record too short to beat the published bad end says so.
 5. **The result names the reason and the figure to enter,** when the engines' range alone decides. Draft for UX: "Not decided: published records put engines like these out of service between 0.2 and 12 % of the time. The goal is reached with your records at 3 % or less. Enter: failures and hours out per engine and year." The 3 % is worked out for the design shown, not a fixed text.
 6. The result shows both ways side by side: the cheapest design that holds at the bad end, and what the records would have to show for the cheaper one.
-7. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
-8. **How the engines are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
+7. Designs that split a board that already stands carry the price note of issue 37, "at least EUR ..., the rebuild and its outage are not in it", and follow its order in the answer. On both example sites every design that reaches the goal is one of these.
+8. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
+9. **How the engines are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
 
 ## Tests, each with a mutant that fails it
 
@@ -104,6 +105,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - Engines hit per year equal m x one engine's rate, for groups of 2, 3, 4 and 6; the mutant uses m/k.
 - The figure to enter: with it the design is just under the goal, one step above it is not.
 - Records of 1 engine and 1 year without a failure do not prove 0 %.
+- **The grid connection never carries more than its rating.** By hand: grid 40 MW, out 18.4 h/yr (0.21 %); load 45 MW; two engines of 10 MW, each out 10 % of the time, independent, no battery. Short whenever the grid is out, or both engines are: 0.0021 + 0.9979 x 0.01 = 1.208 %, **105.8 h/yr**. The mutant without the limit gives 18.4. A second case with the engines' board section lost and one engine beside the grid: short 10 % of that time; the mutant gives 0.
 - A site without engines: neither offer nor sentence.
 
 ## Templates (ALL-TEMPLATES-1)
