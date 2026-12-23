@@ -555,7 +555,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 and math.isfinite(mttr0) and mttr0 > 0
                 and str(lk) not in boundary_excluded):
             import_units.append(CoptUnit(
-                name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
+                name=f"link:{lk}", component="Link", capacity_mw=0.0, q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
                 source=src))
             models.append(ImportLinkModel(
@@ -590,7 +590,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             if math.isfinite(mttr) and mttr > 0:
                 constant = bool(np.all(delivered == delivered[0]))
                 unit = CoptUnit(
-                    name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
+                    name=f"link:{lk}", component="Link", capacity_mw=cap_max,
+                    q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
                     source=src,
                     capacity_series=None if constant else delivered.copy())
@@ -810,8 +811,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
 
     One area per grid-side connected component that a LIVE import Link
     reaches (surplus in one grid cannot reach another except through the
-    hub), in the order the Links are listed; area ``k`` samples from
-    substream ``GRID_STREAM_KEY − k``. An area whose snapshot has no sampled
+    hub), in the order the Links are listed. An area whose snapshot has no sampled
     unit (or refuses) keeps ``grid=None``: its Links see an unbounded
     surplus, i.e. v1 for those Links, and the payload says why. Zonal
     applies when at least one area is sampled; otherwise the certification
@@ -885,8 +885,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                 if float(e["rate"]) <= 0.0:
                     continue  # q = 0: no chain, no engine switch
                 area_cm.append(CommonMode(link=e["link"], q=float(e["rate"]),
-                                          mttr_hours=float(e["mttr_hours"]),
-                                          stream=len(cm_seen)))
+                                          mttr_hours=float(e["mttr_hours"])))
                 cm_seen.append(e["link"])
         areas.append(GridArea(
             common_mode=tuple(area_cm),
@@ -894,8 +893,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             import_idx=tuple(unit_pos[f"link:{lk}"] for lk in links
                              if lk in sampled_links),
             firm_import_mw=np.ascontiguousarray(firm),
-            delivery_ratio=np.ascontiguousarray(ratio),
-            stream=k))
+            delivery_ratio=np.ascontiguousarray(ratio)))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None, "reason": why,
                  "copt_surplus_fraction_min": None}

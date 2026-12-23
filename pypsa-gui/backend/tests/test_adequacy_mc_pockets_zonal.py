@@ -241,7 +241,7 @@ def _z3_fixture(pockets):
         pockets=pockets,
         grid=grid,
         h=h,
-        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0, stream=0),),
+        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0),),
     )
 
 
@@ -493,8 +493,7 @@ def _golden_zonal():
         import_idx=(0,),
         firm_import_mw=np.zeros(GH),
         delivery_ratio=np.full(GH, 0.98),
-        stream=0,
-        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0, stream=0),),
+        common_mode=(CommonMode(link="link:imp", q=0.02, mttr_hours=6.0),),
     )
     return ZonalInputs(hub=hub, areas=(area,))
 

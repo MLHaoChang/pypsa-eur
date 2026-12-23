@@ -89,6 +89,9 @@ class CoptUnit:
     # P7: citation from CARRIER_DEFAULTS when ``source == "carrier_default"``.
     # Empty for asset overrides / missing — never invent a library line.
     library_citation: str = ""
+    # The network class the name belongs to: a generator and a link may share a
+    # name, and each draws its own outages (``mc._named_streams``).
+    component: str = "Generator"
     # Availability fraction per modelled hour, ``(H,)``, or None for a plain
     # two-state unit. Excluded from equality and hashing: an ndarray has no
     # scalar truth value, and the identity of a unit is its name and numbers.

@@ -247,12 +247,47 @@ def _check_pockets(inputs) -> None:
 _POCKET_STREAM_KEY = 0x0FEED28
 
 
+#: The spawn key the machines' own streams sit under, apart from the pockets'.
+_UNIT_STREAM_KEY = 0x0FA11ED
+
+
+def _named_streams(rng, who) -> list:
+    """One generator per ``(class, name)`` of ``who``, under ``(key, hash of
+    both, number)`` from ``rng``'s seed: what a machine draws depends on what
+    it is called and the seed, never on the other machines or on their order.
+    The number counts units of the same class and name, which only the units
+    of one machine share."""
+    import hashlib
+    from collections import Counter
+
+    base = rng.bit_generator.seed_seq
+    seen: Counter = Counter()
+    out = []
+    for kind, name in who:
+        label = f"{kind}\0{name}"
+        digest = hashlib.sha256(label.encode()).digest()
+        # Two 32-bit words, so every key has the same length.
+        words = (int.from_bytes(digest[k:k + 4], "big") for k in (0, 4))
+        out.append(np.random.default_rng(np.random.SeedSequence(
+            entropy=base.entropy, pool_size=base.pool_size,
+            spawn_key=(*base.spawn_key, _UNIT_STREAM_KEY, *words, seen[label]))))
+        seen[label] += 1
+    return out
+
+
+def _unit_streams(rng, units) -> list:
+    """``_named_streams`` of a fleet's units."""
+    return _named_streams(
+        rng, ((getattr(u, "component", "Generator"), u.name) for u in units))
+
+
 def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
     """Per pocket, ``(H, draws)`` bool, hour-major: every feeder down. Each
     feeder runs ``_unit_chain`` on its own stream, under
     ``(_POCKET_STREAM_KEY, crc32(pocket name))`` from ``seed``'s sequence (the
     batch's own child) without advancing it: a pocket's draws do not depend
-    on the other pockets or on their order (GK A C1)."""
+    on the other pockets or on their order (GK A C1), nor a feeder's on the
+    other feeders."""
     import zlib
     from types import SimpleNamespace
 
@@ -265,10 +300,10 @@ def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
             entropy=base.entropy,
             spawn_key=(*base.spawn_key, _POCKET_STREAM_KEY,
                        zlib.crc32(str(p.name).encode())))
-        streams = iter(root.spawn(len(p.feeders)))
+        streams = _named_streams(np.random.default_rng(root),
+                                 (("Link", f[0]) for f in p.feeders))
         cut = np.ones((H, draws), dtype=bool)
-        for name, q, mttr in p.feeders:
-            stream = np.random.default_rng(next(streams))
+        for stream, (name, q, mttr) in zip(streams, p.feeders):
             if float(q) <= 0.0:
                 cut[:] = False
                 continue
@@ -727,9 +762,8 @@ def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
 
 def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
     """Each common-cause event's up path ``(H, draws)`` and the event index of
-    each member unit. The events' streams are spawned from ``rng`` AFTER the
-    units', so every unit keeps its own stream (the CRN contract) and a fleet
-    without events draws exactly what it drew before."""
+    each member unit. The events' streams are named too, apart from the
+    units', so every unit keeps its own stream (the CRN contract)."""
     common_cause = tuple(common_cause)
     if not common_cause:
         return [], {}
@@ -744,7 +778,8 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
                                  "one common-cause event")
             member_of[int(i)] = j
     paths = []
-    for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
+    streams = _named_streams(rng, (("event", ev.name) for ev in common_cause))
+    for stream, ev in zip(streams, common_cause):
         path = np.ones((H, draws), dtype=bool)
         if float(ev.q) > 0.0:
             _unit_chain(stream, ev, H, draws, blocks, path)
@@ -774,18 +809,18 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     the same paths, so no extra draw is taken.
 
     THE CRN STREAM CONTRACT (spec §2.3 — load-bearing, not an optimisation).
-    Every unit owns its own RNG substream keyed by its POSITION in the FULL
-    fleet: ``children = rng.spawn(len(units))`` and ``children[i]`` is unit
-    *i*'s stream whether or not unit *i* is excluded. An excluded unit's path
-    is still GENERATED — and discarded — so every other unit's draws are
-    bitwise identical across exclusion sets. If instead a ``(draws × units)``
-    matrix were sampled jointly, changing the unit count would shift every
-    other unit's draws and common random numbers would silently die exactly
-    where ELCC leans on them (plan [e2e] finding on the stream-keying trap).
+    Every unit owns its own RNG substream keyed by its class and
+    NAME (``_named_streams``), whether or not it is excluded, so its draws are the
+    same in every fleet that holds it: two versions of a plan differ by what
+    changed, never by chance. An excluded unit's path is still GENERATED — and
+    discarded — so every other unit's draws are bitwise identical across
+    exclusion sets. If instead a ``(draws × units)`` matrix were sampled
+    jointly, changing the unit count would shift every other unit's draws and
+    common random numbers would silently die exactly where ELCC leans on them
+    (plan [e2e] finding on the stream-keying trap).
 
-    A ``q = 0`` unit still occupies its slot and consumes NOTHING: identity is
-    positional and consumption is per-stream, so the other units are unaffected
-    either way.
+    A ``q = 0`` unit consumes NOTHING: consumption is per-stream, so the other
+    units are unaffected either way.
 
     ``planned_out`` (``MCInputs.planned_out``) takes a unit out in its masked
     hours, after any common-cause shock and before both the total and every
@@ -814,7 +849,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         return acc, parts
 
     rng = np.random.default_rng(seed)
-    children = rng.spawn(len(units))
+    children = _unit_streams(rng, units)
     shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
     state_path = np.empty((H, draws), dtype=bool)
     planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
@@ -899,7 +934,7 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
     """Per-unit up/down paths, ``(units, draws, H)`` bool (True = up).
 
     The same chains as ``sample_capacity`` under the same CRN stream contract
-    (unit *i* owns ``rng.spawn(len(units))[i]``), kept per unit instead of
+    (every unit owns the stream of its name), kept per unit instead of
     summed: a reliability-block diagram needs WHICH units are up, not how many
     MW. For the same ``seed`` and fleet, ``(paths * capacity).sum(0)`` is
     ``sample_capacity``'s total. A ``q = 0`` unit is up throughout and draws
@@ -913,7 +948,7 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
     if not units or draws <= 0 or H <= 0:
         return out
     rng = np.random.default_rng(seed)
-    children = rng.spawn(len(units))
+    children = _unit_streams(rng, units)
     shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):

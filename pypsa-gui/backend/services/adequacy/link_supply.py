@@ -484,6 +484,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
         units.append(
             CoptUnit(
                 name=f"link:{lk}",
+                component="Link",
                 capacity_mw=max(c_max, 0.0),
                 q=float(occ["rate"]),
                 basis=str(occ["basis"] or "FOR"),
