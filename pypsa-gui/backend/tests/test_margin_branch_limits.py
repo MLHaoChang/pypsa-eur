@@ -193,6 +193,30 @@ def test_the_results_name_the_hour_its_cause_and_the_next_one():
     assert not payload.get("judged_by_average")
 
 
+def test_the_next_hour_has_another_cause_than_the_one_that_decides():
+    """The cable is shut in two hours that differ in another connection only: the next cause is in neither."""
+    n = _site([1.0] * 7 + [0.0] * 2 + [1.0] * 15, imports=False)
+    n.links_t.p_max_pu["poc"] = [1.0] * 8 + [0.5] + [1.0] * 15
+    f = reserve_margin_facts(n, _cfg())
+    assert len(f["stash"]["periods"]["ALL"]["flow"].groups) == 3
+    (row,) = reserve_margin_payload(n, f["stash"])["by_period"]
+    d = row["deciding"]
+    assert (d["hour"], d["shut"]) == ("2030-01-01 07:00:00", ["cable"])
+    assert (d["next"]["shut"], d["next"]["at_limit"]) == ([], ["poc"])
+
+
+def test_of_alike_hours_the_one_with_the_largest_load_stands_for_all():
+    from services.solver.margin_flow import period_flow
+
+    supply = [("unit", "site", 45.0, 1.0)]
+    load = np.array([50.0, 60.0])
+    for order in ([0, 1], [1, 0]):
+        hours = [(np.array([h]), supply) for h in order]
+        flow = period_flow(hours, [], {"site": load}, 60.0, 45.0)
+        assert len(flow.groups) == 1 and list(flow.hours[0]) == [1, 0]
+        assert flow.firm({})["firm_mw"] == pytest.approx(45.0)
+
+
 def test_the_rows_add_up_to_what_arrives_in_a_deciding_hour_below_the_peak():
     """The cable is shut while the load is 50 of 60 MW: 45 MW from the diesel cover 0.9 of it."""
     n = _site([0.0] + [1.0] * 23)
