@@ -396,7 +396,8 @@ MG_TRANSITION_ROCOF = 2.0
 #: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
 #: four results fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
 #: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
-#: passes both with the stiffer droop and the higher inertia.
+#: passed both then, with the stiffer droop and the higher inertia. With the stored
+#: energy counted (E3-02) both fail again; no setting mends an empty battery.
 MG_GFM_DROOP_PCT = 2.0
 MG_GFM_TAU_F_S = 0.3
 

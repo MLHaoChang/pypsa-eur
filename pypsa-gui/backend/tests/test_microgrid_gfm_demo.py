@@ -121,8 +121,10 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
     from services.campus_island_report import island_report
 
     # The demo starts from the grid-forming settings the template shipped
-    # before study-harness 40 (4 % droop, τ_f 0.1 s): the retuned ones pass
-    # the check, so the recommender would have nothing to recommend.
+    # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
+    # to improve: the retuned ones were already chosen for this check. As shipped
+    # the template fails it in 26 of 33 island hours for lack of stored energy
+    # (E3-02), which no setting mends; hence the half-full batteries.
     monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
     monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])
     monkeypatch.setitem(T.ISLAND_CONFIG, TID, H._mg_island(T))
