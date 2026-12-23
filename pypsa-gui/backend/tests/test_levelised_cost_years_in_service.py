@@ -141,5 +141,7 @@ def test_a_hub_report_from_before_reads_out_of_date():
     flat = _stored("single_period", before | {"idle_electrolysers": []})
     assert mark_legacy_report(flat) == flat
     # No such figure: nothing to withhold.
-    none = _stored("npv_multi_period", {"lcoe_eur_per_mwh": 1.0, "electricity_only": True})
+    none = _stored(
+        "npv_multi_period", {"lcoe_eur_per_mwh": 1.0, "electricity_only": True}
+    )
     assert mark_legacy_report(none) == none
