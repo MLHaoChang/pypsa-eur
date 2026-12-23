@@ -58,6 +58,31 @@ def test_a_passing_campus_without_a_stated_maximum_is_not_cleared(tmp_path):
     assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MAX in row["note"]
 
 
+def test_a_typical_minimum_clears_nothing_until_someone_states_it(tmp_path):
+    def stated(also_minimum):
+        def edit(spec):
+            pcc = spec["campus"]["pcc"]
+            pcc["sk_max_mva"] = {"value": 90000.0, "source": "datasheet"}
+            if also_minimum:
+                pcc["sk_min_mva"]["source"] = "measured"
+
+        return edit
+
+    def row(name, also_minimum):
+        n = _hub(rated=(0.01, 0.01))
+        n.buses = n.buses.drop(columns="eh_sk_mva")
+        run, _ = _run_as_drafted(tmp_path / name, n, stated(also_minimum))
+        return harmonic_filter_campus(run).rows.iloc[0]
+
+    typical = row("a", False)
+    assert typical["verdict"] == hf.NOT_EVALUATED
+    assert hf.SK_MIN_TYPICAL in typical["note"]
+    # the same number, stated: the text above can be acted on
+    known = row("b", True)
+    assert hf.SK_MIN_TYPICAL not in known["note"]
+    assert known["verdict"] == hf.NO_FILTER_NEEDED, known["note"]
+
+
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
     run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     d = harmonic_filter_campus(run)

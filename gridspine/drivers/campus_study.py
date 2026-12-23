@@ -1074,10 +1074,12 @@ def _stated_sk_max(pcc: dict) -> float | None:
     """The PCC's highest fault level when someone stated it. The draft copies one fault level into both ends,
     or takes a typical one, and marks them ``assumed``: that is no maximum, whatever its number. A campus file
     drafted before this rule carries the same mark, so it reads the same."""
-    v = pcc.get("sk_max_mva")
-    if not isinstance(v, dict) or v.get("source") not in ("measured", "datasheet"):
-        return None
-    return float(v["value"])
+    return float(pcc["sk_max_mva"]["value"]) if _is_stated(pcc.get("sk_max_mva")) else None
+
+
+def _is_stated(value) -> bool:
+    """Whether someone stated this campus value, rather than the draft assuming it."""
+    return isinstance(value, dict) and value.get("source") in ("measured", "datasheet")
 
 
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
@@ -1097,7 +1099,7 @@ def _sk_source(campus: dict, n) -> tuple[str, bool]:
     if math.isfinite(given) and given > 0:
         if math.isclose(sk, given, rel_tol=1e-9):
             return SK_FROM_NETWORK, False
-    elif math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
+    elif not _is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
         return SK_TYPICAL, True
     return SK_CAMPUS, False
 

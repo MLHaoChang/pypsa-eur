@@ -48,6 +48,8 @@ The 500/900 MVA case must not choose 7.05 Mvar. It fails today, so it stays out 
 
 - The maximum is known only when the campus file marks it Measured or Datasheet. The draft writes one fault level into both ends and marks both Assumed, so its copy is no maximum. Files from before this change carry the same marks and read the same.
 - No stated maximum: a pass becomes "not judged", a fail at the known level stays a fail. The filter block, the schedule and the export note ask for "Maximum short-circuit power (MVA)".
+- The minimum counts too: when it is only the typical value for the voltage and nobody stated it, a pass becomes "not judged" and the text asks for "Minimum short-circuit power (MVA)".
+- The harmonic voltage at the connection point is judged with the plant's current entering there and at each filter bus, and the worse counts. A set on the medium-voltage bus can cancel the transformer's reactance and lift the voltage, which the first view alone hides.
 - Each level is held to the row of its own Isc/IL, and to both rows at an edge. A fail that rests on that alone says so, since IEEE 519 takes the row from the maximum.
 - The sum of each order's own worst level is used for the duty first. Only when that is over a limit is the worst single level searched.
 - A parallel resonance is followed between the two ends, so one that crosses an order only in between is found.
