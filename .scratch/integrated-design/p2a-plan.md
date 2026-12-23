@@ -10,7 +10,7 @@
 1. **An interruption is a change from supplied to short.** Counted per year and period, on the same draws as hours and energy.
 2. **The ruling in condition 5 is not enough once there is a battery.** Leaving out what is short in the week's first hour works without one. With one, the week starts with a full battery while the outage is already running; the battery runs empty a few hours later and that looks like a new interruption. Measured: eight times too many.
 3. **A run-in cures both.** The hours before the week are simulated too, from the same outage paths continued backwards, and nothing in them is counted. One week was enough in every case tried.
-4. **The run-in also changes the hours short:** today's figures are too low with a battery. The plan of issue 16 calls it E4-35 (I did not find its file); decided on its own (question 2).
+4. **The run-in also changes the hours short:** today's figures are too low with a battery. That is E4-35, which already has a builder and GK A2's GO; the start of the week is built once, there, and issue 04 uses it (question 2).
 
 ## Measured
 
