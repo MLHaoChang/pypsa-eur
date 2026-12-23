@@ -387,6 +387,16 @@ def test_only_a_plan_whose_figure_changed_reads_out_of_date():
     assert not touched(n)
 
 
+def _campus():
+    """The import leads to a bus with a load that is cut off from the critical bus."""
+    n = _site()
+    n.add("Bus", "campus", carrier="AC")
+    n.add("Load", "campus_load", bus="campus", p_set=5.0)
+    n.buses["eh_critical"] = n.buses.index == "site"
+    n.links.at["poc", "bus1"] = "campus"
+    return n
+
+
 def _over_hydrogen(import_open=1.0, upstream_load=0.0):
     """The hand case with a hydrogen bus between the 70 MW and the import."""
     n = _site()
@@ -409,6 +419,10 @@ def test_a_supply_that_comes_over_hydrogen_and_the_import_counts_nothing(
     f = reserve_margin_facts(n, _cfg())
     assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
     assert _asset(f, "unit")["peak_hours_reached"] == 0
+    rows = {r["name"]: r for r in reserve_margin_payload(n, f["stash"])["assets"]}
+    assert (
+        rows["unit"]["over_other_carrier"] and not rows["diesel"]["over_other_carrier"]
+    )
     assert (f["over_other"], f["cut_off"], f["not_counted"]) == (["unit"], {}, {})
     (text,) = left_out_messages(f)
     assert "only over another carrier, such as hydrogen" in text and "“unit”" in text
@@ -417,6 +431,28 @@ def test_a_supply_that_comes_over_hydrogen_and_the_import_counts_nothing(
     n.generators.at["unit", "outage_rate_value"] = np.nan
     f = reserve_margin_facts(n, _cfg())
     assert (f["over_other"], f["unpriceable"], f["not_counted"]) == (["unit"], [], {})
+
+
+def test_a_load_beyond_the_grid_bus_makes_no_other_way():
+    """The grid bus also feeds a load one way: the unit reaches it only through the grid bus."""
+    n = _over_hydrogen()
+    n.add("Bus", "beyond", carrier="AC")
+    n.add("Load", "beyond_load", bus="beyond", p_set=1.0)
+    n.add("Link", "feeder", bus0="grid", bus1="beyond", p_nom=5.0, eh_role="")
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE)
+    assert f["over_other"] == ["unit"]
+
+
+def test_only_a_way_over_another_carrier_is_named_as_one():
+    """All of this unit's way is electrical; the hydrogen elsewhere has nothing to do with it."""
+    n = _campus()
+    before = _firm(n)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=5.0, eh_role="")
+    f = reserve_margin_facts(n, _cfg())
+    assert f["over_other"] == []
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(before)
 
 
 def test_the_firm_power_rule_leaves_such_a_supply_out_with_its_reason():
@@ -554,13 +590,7 @@ def test_two_direct_cables_that_take_turns_count_for_the_firm_power_rule():
 
 
 def test_a_load_reached_through_an_import_beside_the_site_is_no_way_for_firm_power():
-    """The import leads to a bus with a load that is cut off from the critical bus."""
-    n = _site()
-    n.add("Bus", "campus", carrier="AC")
-    n.add("Load", "campus_load", bus="campus", p_set=5.0)
-    n.buses["eh_critical"] = n.buses.index == "site"
-    n.links.at["poc", "bus1"] = "campus"
-    period, left_out = _firm_power(n)
+    period, left_out = _firm_power(_campus())
     assert left_out["unit"] == firm_power.NO_CREDIT["cut_off"]
 
 
