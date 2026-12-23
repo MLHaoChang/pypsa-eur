@@ -347,20 +347,44 @@ def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the
     assert lp_scaled_load_frame(n, None, from_state=False) is None
 
 
-def test_a_reserve_margin_report_from_before_reads_as_old(monkeypatch):
-    from services.adequacy.portfolio import network_fingerprint
+def _hashed(monkeypatch, module, call) -> bytes:
+    """Everything `call` puts into a sha256 of `module`."""
+    from types import SimpleNamespace
 
-    for static, moved in ((True, True), (False, False)):
-        n = two_period_network(static_load=static)
-        now = network_fingerprint(n)
-        with monkeypatch.context() as m:
-            m.setattr(D, "has_constant_loads", lambda n: False)
-            assert (network_fingerprint(n) != now) is moved
+    seen = []
+
+    class Spy:
+        def __init__(self, data=b""):
+            self.h = hashlib.sha256()
+            self.update(data)
+
+        def update(self, data):
+            seen.append(bytes(data))
+            self.h.update(data)
+
+        def hexdigest(self):
+            return self.h.hexdigest()
+
+    with monkeypatch.context() as m:
+        m.setattr(module, "hashlib", SimpleNamespace(sha256=Spy))
+        call()
+    return b"".join(seen)
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_a_reserve_margin_report_from_before_reads_as_old(static, monkeypatch):
+    from services.adequacy import portfolio
+
+    n = two_period_network(static_load=static)
+    text = _hashed(monkeypatch, portfolio, lambda: portfolio.network_fingerprint(n))
+    assert (b"constant-load-growth/1" in text) is static
 
 
 def test_a_constant_load_without_a_factor_or_a_value_gets_no_column():
     n = two_period_network(static_load=True)
-    n.add("Load", "none", bus=n.loads.at["l", "bus"], p_set=0.0)
+    n.add("Load", "none", bus=n.loads.at["l", "bus"], p_set=0.0, carrier="heat")
+    n.add("Load", "blank", bus=n.loads.at["l", "bus"], carrier="heat")
+    n.loads.loc["blank", "p_set"] = np.nan  # an emptied cell; PyPSA fills one only on add
     n.add("Load", "heat", bus=n.loads.at["l", "bus"], p_set=5.0, carrier="heat")
     cfg = SolverConfig(multi_investment_periods=True,
                        load_scalers_by_carrier={"heat": {"2035": 2.0}})
@@ -371,7 +395,7 @@ def test_a_constant_load_without_a_factor_or_a_value_gets_no_column():
     assert D.scaled_constant_loads(n, flat) == [] and D.lp_demand_frame(n, flat) is n.loads_t.p_set
 
 
-def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load():
+def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load(monkeypatch):
     """The input fingerprint carries the rule's mark for such a network alone."""
     from types import SimpleNamespace
 
@@ -380,10 +404,8 @@ def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load(
     def marked(n, cfg):
         ctx = SimpleNamespace(network=n, solver_state={"solver_config": cfg}, storage_dir=None,
                               user_ts={}, network_revision=0)
-        now = W._network_input_fingerprint(ctx)
-        with pytest.MonkeyPatch.context() as m:
-            m.setattr(D, "scaled_constant_loads", lambda *a: [])
-            return W._network_input_fingerprint(ctx) != now
+        text = _hashed(monkeypatch, W, lambda: W._network_input_fingerprint(ctx))
+        return b"constant-load-growth/1" in text
 
     cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
     assert marked(two_period_network(static_load=True), cfg)
