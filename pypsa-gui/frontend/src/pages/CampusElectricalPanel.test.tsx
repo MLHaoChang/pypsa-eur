@@ -815,6 +815,17 @@ describe('CampusElectricalPanel', () => {
       }
     })
 
+    it('does not start with a usable cable current that is not a share', async () => {
+      api.state.mockResolvedValue(leastCost())
+      renderPanel()
+      const start = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
+      await waitFor(() => expect(start.disabled).toBe(false))
+      const share = screen.getByLabelText('Usable cable current (% of rated)')
+      await userEvent.clear(share)
+      await userEvent.type(share, '120')
+      expect(start.disabled).toBe(true)
+    })
+
     it('says where a fresh result is shown', async () => {
       api.state.mockResolvedValue({ ...leastCost(), milp: { status: null, results: null, stale: false } })
       api.milpStatus.mockResolvedValue(record({ state: 'done', stop: 'converged', finished_at: 2 }))

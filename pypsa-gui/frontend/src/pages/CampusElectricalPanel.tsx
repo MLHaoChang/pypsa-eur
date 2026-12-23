@@ -516,7 +516,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         </Btn>
         <Btn
           onClick={startMilp}
-          disabled={!hasLeastCost || busy}
+          disabled={!hasLeastCost || busy || shareError != null}
           title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
