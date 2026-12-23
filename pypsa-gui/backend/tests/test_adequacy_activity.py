@@ -313,7 +313,7 @@ def test_E5b_a_store_at_a_partial_vintage_dispatches_partial_energy():
 
 # ── E4: a must-take farm built later; the portfolio agrees with the margin ─
 
-E4_ELCC_MW = 83.203125     # draws 32 seed 1 AND draws 128 seed 0, on the code
+E4_ELCC_MW = 83.0078125    # draws 32 seed 1 AND draws 128 seed 0, on the code
 
 
 def test_E4_a_farm_built_in_2035_is_netted_nowhere_in_2030_and_the_block_is_ok():

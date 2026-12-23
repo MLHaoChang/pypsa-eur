@@ -101,9 +101,12 @@ MAX_ELCC_ASSETS = 10
 # convergence criterion (see the module docstring on the [v1.1] amendment).
 _NEVER_CONVERGE = -1.0
 
-# Bisection on [0, nameplate] to a tolerance of at least 0.5 MW needs
-# ceil(log2(nameplate/tol)) steps — 12 for a 2 GW asset at 0.5 MW. The guard is
-# a loop-safety net, not a policy: it can only trip if tol is denormal.
+#: The credit is found to this share of the nameplate.
+TOL_SHARE = 0.001
+
+# Bisection on [0, nameplate] needs ceil(log2(nameplate/tol)) steps: 10 at
+# TOL_SHARE. The guard is a loop-safety net, not a policy: it can only trip if
+# a caller's tol is denormal.
 _MAX_BISECTION_STEPS = 64
 
 _KINDS = ("generator", "storage_unit", "vre")
@@ -229,18 +232,13 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
 
 
 def default_tol_mw(nameplate_mw) -> float:
-    """``max(0.5, 0.001·nameplate)`` (spec §3).
-
-    RELATIVE, so a 5 GW nuclear unit is not bisected to half a megawatt (each
-    halving is a full MC evaluation; 0.1 % is ~10 steps, 0.5 MW would be ~13).
-    With an ABSOLUTE FLOOR, so a 10 MW asset is not "resolved" to 10 kW — a
-    precision the sampler's own resolution floor cannot support and which would
-    read as false confidence in the payload.
-    """
+    """``TOL_SHARE`` of the nameplate at every size: ten halvings, each a full
+    MC evaluation. A floor of 0.5 MW gave every asset of 0.5 MW or less a
+    credit of 100 % (E8-36)."""
     nameplate = float(nameplate_mw)
     if not math.isfinite(nameplate):
         raise ValueError(f"nameplate {nameplate_mw!r} is not a capacity")
-    return max(0.5, 0.001 * abs(nameplate))
+    return TOL_SHARE * abs(nameplate) or TOL_SHARE
 
 
 def _ci_of(metrics: dict, period) -> tuple:

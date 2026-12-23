@@ -34,7 +34,7 @@ from services.project_context import (
     STUDY_LABELS,
     record_is_running,
 )
-from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+from services.adequacy.private_study import ADEQUACY_RULE, ADEQUACY_RULE_KEY, FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -181,6 +181,18 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
+def calculated_differently(record) -> bool:
+    """Whether a stored study holds an outage table (the EH study's report) or
+    a firm credit (an MC study's) calculated by an earlier rule than today's
+    (``ADEQUACY_RULE``)."""
+    if not isinstance(record, dict) or record.get(ADEQUACY_RULE_KEY) == ADEQUACY_RULE:
+        return False
+    if record.get("study") == "eh_study":
+        return bool(record.get("report"))
+    result = record.get("result")
+    return isinstance(result, dict) and bool(result.get("elcc") or result.get("elcc_portfolio"))
+
+
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
@@ -188,7 +200,9 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     `dirty_state.capture` (the only capture path; a loop's own hold re-captures
     through `dirty_state.hold`): in the study worker, under the ctx lock,
     immediately before the private copy is taken, or for a decision study in
-    the caller's thread before its thread starts. This compares it with the
+    the caller's thread before its thread starts. A study whose outage table or
+    firm credit an earlier rule calculated (``calculated_differently``) reads
+    True as well. This compares it with the
     current counter (`!=`, not `>`: a Saved-snapshot
     restore moves the counter back together with the record it belongs to).
 
@@ -232,7 +246,7 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
         from services import dirty_state
 
         revision = dirty_state.revision()
-    if int(revision) != captured:
+    if int(revision) != captured or calculated_differently(record):
         return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.

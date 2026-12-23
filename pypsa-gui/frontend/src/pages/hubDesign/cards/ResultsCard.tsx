@@ -69,10 +69,10 @@ const RUN_STUDY_LINK = { label: RUN_STUDY_LABEL, onClick: goToRun }
 export const STALE_TEXT =
   'The verdict, expected shortfall, design cost and risks are from an earlier study; the network was solved since. Run again to refresh.'
 
-/** P33b (D-2): an edit seam was crossed since the study started. Says
- *  "edited", never "changed" — that is all the counter carries. */
+/** P33b (D-2): an edit seam was crossed since the study started, or an earlier app version calculated
+ *  its reliability by another rule (E4-44). The server's flag is true for both, so the sentence names both. */
 export const EDITED_TEXT =
-  'The network has been edited since this study, so its verdict, expected shortfall, design cost and risks describe the design as it was. Run again to refresh.'
+  'The network was edited, or an app update changed the calculation, since this study. Its verdict, expected shortfall, design cost and risks may not describe the current design. Run again to refresh.'
 
 /** GK B F1 (rulings #1170, #1390 F2): the server says `edited_since_study` is null when it could not
  *  compare, such as a study saved before revisions were captured. Unknown never reads as current. */

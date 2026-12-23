@@ -4180,7 +4180,7 @@ def suite_S26():
            f"(payload rows sum {credit_hand:.4f})")
 
     # ── S26.2 — the period row prices the group at its hand value, 10 MW
-    # (the step edge; tolerance max(0.5, 0.1 % of the 90 MW bracket) = 0.5),
+    # (the step edge; tolerance 0.1 % of the 90 MW bracket),
     # and the portfolio is NOT a row in `elcc`.
     elcc_names = [r_.get("name") for r_ in (res.get("elcc") or [])]
     record("S26.2",

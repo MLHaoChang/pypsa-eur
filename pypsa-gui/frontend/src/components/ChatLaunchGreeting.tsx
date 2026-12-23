@@ -78,7 +78,7 @@ function solveLine(status: SimulationStatus | undefined, guided = false,
     // was edited). Live dispatch the backend marks stale still falls through
     // to the pre-P28 stale-dispatch sentence below (gate R-1 wording).
     // Otherwise the done sentence claims nothing about the current network.
-    if (editedSince) return 'The network has been edited since the last study — run it again in Hub design.'
+    if (editedSince) return 'The last study is out of date: the network was edited, or an app update changed the calculation. Run it again in Hub design.'
     if (reviewStale) return 'A study has run, but the network was solved since — run it again in Hub design.'
     if (status.dispatch !== 'stale') return 'The last study’s results are in Hub design.'
   }

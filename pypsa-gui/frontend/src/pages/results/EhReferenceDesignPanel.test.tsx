@@ -1356,7 +1356,7 @@ describe('P18 — pipeline table and whole-report export', () => {
       { ...WITH_PIPE, stale: true, edited_since_study: true } as never)
     await openPanel()
     const note = await screen.findByTestId('eh-report-stale')
-    expect(note.textContent).toMatch(/^Out of date: the network changed after the study ran/)
+    expect(note.textContent).toMatch(/^Out of date: the network was edited, or an app update changed the calculation, after the study ran/)
     expect(note.className).toMatch(/text-warn/)
   })
 

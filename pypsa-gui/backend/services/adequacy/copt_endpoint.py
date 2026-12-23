@@ -33,6 +33,12 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
+def _step_mw(dist) -> float | None:
+    """The widest step of the table, or of the tables of a fleet that changes by period."""
+    steps = [d.delta_mw for d in (dist.values() if isinstance(dist, dict) else [dist])]
+    return None if None in steps else max(steps, default=1.0)
+
+
 def build_copt_payload(
     n,
     cfg,
@@ -82,8 +88,7 @@ def build_copt_payload(
     priced = voll_is_set(cfg)
     # Phase 12c-pre: split, net the remainder, table, mixture, attribution —
     # one call so this route and the engine tests see the same arithmetic.
-    analysis = screening_analysis(units, residual, weights=w, voll=voll,
-                                  delta_mw=1.0)
+    analysis = screening_analysis(units, residual, weights=w, voll=voll)
     metrics = analysis["metrics"]
     rows = analysis["rows"]
     split = analysis["split"]
@@ -125,7 +130,8 @@ def build_copt_payload(
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
-            "delta_mw": 1.0,
+            # The step the table is calculated on; None: every state of the fleet is kept as it is.
+            "delta_mw": _step_mw(analysis["dist"]),
             # Phase 12c-pre disclosure: which units carry a profile INTO the
             # sampled fleet, which of those were netted beyond the exact
             # cap, and the sentence that says so. `fidelity` above stays the

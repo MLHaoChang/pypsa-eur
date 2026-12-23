@@ -18,6 +18,8 @@ from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
+    ADEQUACY_RULE,
+    ADEQUACY_RULE_KEY,
     FRESHNESS_KEY,
     FRESHNESS_STUDY_BASIS,
     write_if_current,
@@ -292,6 +294,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    ADEQUACY_RULE_KEY: ADEQUACY_RULE,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 

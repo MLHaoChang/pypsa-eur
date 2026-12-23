@@ -317,7 +317,7 @@ describe('greeting: edited since the study (P33b)', () => {
     objective: null, solve_time: null, dispatch: 'none' } as const
   const STALE_DISPATCH = { running: false, status: 'completed', condition: 'optimal',
     objective: 1, solve_time: 3, dispatch: 'stale' } as const
-  const EDITED = 'The network has been edited since the last study — run it again in Hub design.'
+  const EDITED = 'The last study is out of date: the network was edited, or an app update changed the calculation. Run it again in Hub design.'
   const SOLVED_SINCE = 'A study has run, but the network was solved since — run it again in Hub design.'
   const DONE = 'The last study’s results are in Hub design.'
   const review = (stale: boolean, edited: boolean | null = null) => ({ status: 'ok', source: 's',

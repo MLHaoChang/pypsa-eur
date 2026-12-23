@@ -401,7 +401,7 @@ describe('ResultsCard: Set a goal (P26 gate)', () => {
 // banner subsumes the solved-since one; `false` / `null` / absent say nothing of an edit, and
 // `null` / absent say the freshness is unknown (GK B F1).
 describe('ResultsCard: edited since the study (P33b)', () => {
-  const EDITED = 'The network has been edited since this study, so its verdict, expected shortfall, design cost and risks describe the design as it was. Run again to refresh.'
+  const EDITED = 'The network was edited, or an app update changed the calculation, since this study. Its verdict, expected shortfall, design cost and risks may not describe the current design. Run again to refresh.'
 
   it('edited_since_study: true → the edited banner', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true })
