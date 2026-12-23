@@ -552,6 +552,24 @@ def test_a_common_cause_is_one_chain_that_takes_out_all_its_members():
     assert all(0.0 < c.chain.q < 0.02 for c in own)
 
 
+def test_a_machine_that_never_fails_has_no_chain_but_keeps_its_common_cause():
+    """Else the worst state would begin with it out."""
+    n = _pair()
+    n.links.loc["second", "outage_rate_value"] = 0.0
+    machines = read_system(n).machines
+    assert [c.machines for c in chains_of(machines)] == [("link:electrolyser",)]
+    assert [c.machines for c in chains_of(machines, [_room()])] == [
+        ("link:electrolyser",),
+        ("link:electrolyser", "link:second"),
+    ]
+
+
+def test_a_common_cause_that_only_hurts_is_on_at_first():
+    system = read_system(_pair())
+    chains = chains_of(system.machines, [_room()])
+    assert G._states(system, system.products["h2"][0], chains) == [frozenset()]
+
+
 def test_a_common_cause_is_on_or_off_at_first_as_the_state_says():
     system = read_system(_pair(), terms=[ProductTerms("h2", make_up_hours=0)])
     event = chains_of(system.machines, [_room()])[-1]
@@ -625,6 +643,7 @@ def test_the_worst_state_owes_every_contract_in_the_order_it_was_missed(monkeypa
 def test_a_range_ends_at_nothing_and_everything_and_needs_two_years():
     assert G.share_range(np.ones(20), 1.0, 0.1)[1] == 1.0
     assert G.share_range(np.zeros(20), 0.02, 0.0)[0] == 0.0
+    assert G.share_range(np.zeros(2), 0.02, 0.0)[1] <= 0.04
     with pytest.raises(ValueError, match="two years"):
         G.share_range(np.zeros(1), 0.02, 0.0)
 
