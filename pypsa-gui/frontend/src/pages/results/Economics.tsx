@@ -1342,6 +1342,8 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
   const fleetLcohKg = usePeriodView ? fleetPeriod!.lcoh_eur_per_kg_h2 : (fleet?.lcoh_eur_per_kg_h2 ?? null)
 
   const scopeLabel = usePeriodView ? `period ${periodInt}` : 'horizon (all periods)'
+  // Built and paid, but never run (`lcoh.py::idle_electrolysers`): the fleet's cost includes them.
+  const idle = lcoh.rows.filter(r => r.h2_produced_mwh <= 1e-6 && r.capex_eur > 0).map(r => r.name)
 
   return (
     <section>
@@ -1380,6 +1382,11 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
                sub="corrected bus0 price × consume"
                hint="Cost of electrons fed into the electrolysers, priced at merit-order (curtailment-subsidy-removed) bus duals — same correction the per-asset economics use" />
         </div>
+      )}
+      {fleet && idle.length > 0 && (
+        <p data-testid="economics-lcoh-idle" className="text-[11px] text-muted mb-2.5">
+          The fleet LCOH includes the fixed cost of electrolysers that are built but never run: {idle.join(', ')}.
+        </p>
       )}
       <div className="rounded-card border border-border bg-bg overflow-hidden">
         <div className="overflow-x-auto">

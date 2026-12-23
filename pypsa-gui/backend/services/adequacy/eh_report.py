@@ -583,7 +583,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
         block.lcoh_note = "LCOH skipped: the network has no electrolyser Links"
         return
     try:
-        from services.results.lcoh import compute_lcoh
+        from services.results.lcoh import compute_lcoh, idle_electrolysers
         from services.solver_service import SolverConfig
 
         payload = compute_lcoh(network, cfg or SolverConfig(),
@@ -612,6 +612,10 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     block.lcoh_note = (
         f"LCOH = fleet (CAPEX + VOM + electricity) / H₂ produced over "
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
+    block.idle_electrolysers = idle_electrolysers(payload)
+    if block.idle_electrolysers:
+        block.lcoh_note += (". It includes the fixed cost of electrolysers that are built but never run: "
+                            + ", ".join(block.idle_electrolysers))
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
 
@@ -773,6 +777,9 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
 OLD_COST_PER_MWH_NOTE = (
     "The study worked its cost per MWh out by an older rule, which can be several times too high. "
     "Run the study again.")
+OLD_IDLE_NOTE = (
+    "The study left out the cost of any electrolyser that is built but never runs, so the cost of "
+    "hydrogen could come out too low. Run the study again.")
 OLD_COST_AT_TARGET_NOTE = (
     "The study took too much off its cost for unserved energy, so the cost could come out too low. "
     "Run the study again.")
@@ -783,7 +790,8 @@ OLD_UNIT_COST_NOTE = (
 
 def _withhold_old_unit_costs(tea, periods: bool):
     """A ``tea`` block without the figures an older rule worked out: the cost per MWh from before
-    E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27."""
+    E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27;
+    the cost of hydrogen also from before it counted idle electrolysers."""
     if not isinstance(tea, dict):
         return tea
     out = dict(tea)
@@ -791,11 +799,16 @@ def _withhold_old_unit_costs(tea, periods: bool):
         out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
                     "notes": OLD_COST_PER_MWH_NOTE, "lcoe_out_of_date": True})
     for product, unit in (("lcoh", "eur_per_kg"), ("lcoa", "eur_per_t")):
-        if periods and not tea.get("years_in_service") and tea.get(f"{product}_{unit}") is not None:
+        old = None
+        if periods and not tea.get("years_in_service"):
+            old = OLD_UNIT_COST_NOTE
+        elif product == "lcoh" and tea.get("idle_electrolysers") is None:
+            old = OLD_IDLE_NOTE
+        if old and tea.get(f"{product}_{unit}") is not None:
             out.update({f"{product}_{unit}": None, f"{product}_status": "not_established",
-                        f"{product}_note": OLD_UNIT_COST_NOTE})
+                        f"{product}_note": old})
             # The notes quote the formula and the amounts behind the withheld figure.
-            out.update({"notes": OLD_UNIT_COST_NOTE, "unit_costs_out_of_date": True})
+            out.update({"notes": old, "unit_costs_out_of_date": True})
     return out
 
 

@@ -25,6 +25,17 @@ MWH_PER_KG_H2 = 0.03333
 
 
 
+#: Hydrogen below this (MWh) is a solver's rounding, not a run.
+_IDLE_MWH = 1e-6
+
+
+def idle_electrolysers(payload: dict) -> list[str]:
+    """The built and paid Links of a `compute_lcoh` payload that made no hydrogen: their fixed cost
+    is in the fleet's cost (finance ruling, 23 December 2026), so a reader of it is told."""
+    return [r["name"] for r in payload.get("rows") or []
+            if r["h2_produced_mwh"] <= _IDLE_MWH and r["capex_eur"] > 0]
+
+
 def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     """
     Levelised cost of hydrogen per electrolyser Link.
@@ -234,24 +245,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
         h2_t = link_output_t(disp, eff, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
-        if h2_produced_mwh <= 0:
-            # Link wasn't dispatched as a consumer during this run.
-            rows.append({
-                "name": name,
-                "carrier": str(links_df.at[name, "carrier"] or ""),
-                "p_nom_opt_mw": p_nom_opt,
-                "efficiency": eff,
-                "capex_eur_per_year": capex_eur_per_year,
-                "fom_eur_per_year": fom_eur_per_year,
-                "capex_eur": capex_eur_per_year * years_in_service,
-                "vom_cost_eur": 0.0,
-                "electricity_cost_eur": 0.0,
-                "h2_produced_mwh": 0.0,
-                "lcoh_eur_per_mwh_h2": None,
-                "lcoh_eur_per_kg_h2": None,
-            })
-            continue
-
+        # A built Link that made no H2 still carries its fixed cost into the fleet, as in the cost of
+        # ammonia (finance ruling, 23 December 2026): it has no figure of its own.
         # Variable OPEX (€): Σ |p0| × marginal_cost × weight. Use |p0| so
         # reverse-flow snapshots still attract their marginal cost (PyPSA's
         # convention).

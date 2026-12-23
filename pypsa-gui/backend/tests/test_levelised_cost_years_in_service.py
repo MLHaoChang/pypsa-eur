@@ -138,7 +138,7 @@ def test_a_hub_report_from_before_reads_out_of_date():
     assert before["lcoa_eur_per_t"] == 400.0  # the record itself is not rewritten
 
     # One period: nothing is built later, so the old figure is right.
-    flat = _stored("single_period", before)
+    flat = _stored("single_period", before | {"idle_electrolysers": []})
     assert mark_legacy_report(flat) == flat
     # No such figure: nothing to withhold.
     none = _stored("npv_multi_period", {"lcoe_eur_per_mwh": 1.0, "electricity_only": True})

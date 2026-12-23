@@ -318,6 +318,9 @@ class TeaBlock(BaseModel):
     #: The costs of hydrogen and ammonia count each plant for its years in service only (E1-27).
     #: False on a report stored before that.
     years_in_service: bool = False
+    #: Electrolysers built but never run: their fixed cost is in the cost of hydrogen.
+    #: None when that cost is not worked out, or on a report stored before it counted them.
+    idle_electrolysers: list[str] | None = None
     #: The cost per MWh is over the electricity served, with the years and discounting of the cost
     #: (E1-28). False on a report stored before that.
     electricity_only: bool = False

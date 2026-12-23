@@ -285,6 +285,16 @@ it('shows the fixed cost of hydrogen over the years in service, so that the part
   expect(section.textContent).not.toContain('€1.0')
 })
 
+it('names the electrolysers that are built but never run, whose fixed cost the fleet LCOH includes', async () => {
+  const row = { h2_produced_mwh: 100, capex_eur_per_year: 1000, capex_eur: 1000, vom_cost_eur: 0, electricity_cost_eur: 0,
+    lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33, carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }
+  const idle = { ...row, h2_produced_mwh: 0, lcoh_eur_per_mwh_h2: null, lcoh_eur_per_kg_h2: null }
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: row,
+    rows: [{ ...row, name: 'runs' }, { ...idle, name: 'spare' }, { ...idle, name: 'free', capex_eur: 0 }] })
+  renderPage()
+  expect((await screen.findByTestId('economics-lcoh-idle')).textContent).toMatch(/never run: spare\.$/)
+})
+
 it('A5.2 S6b: an unreadable LCOH says so under the table, never hides as "no electrolysers"', async () => {
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('500'))
   renderPage()

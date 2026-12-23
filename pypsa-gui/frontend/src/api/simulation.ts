@@ -763,7 +763,9 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
-  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  /** Electrolysers built but never run: their fixed cost is in the cost of hydrogen. */
+  idle_electrolysers?: string[] | null
+  /** A cost above is withheld: an older rule worked it out, and its note says which. */
   unit_costs_out_of_date?: boolean
   /** Why there is no cost per MWh. */
   lcoe_note?: string | null

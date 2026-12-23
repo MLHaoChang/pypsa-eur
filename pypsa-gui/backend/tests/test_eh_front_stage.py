@@ -505,6 +505,7 @@ def test_a_study_without_front_is_masters():
         "lcoa_note",
         "currency",
         "years_in_service",
+        "idle_electrolysers",
         "electricity_only",
         "lcoe_note",
     }
@@ -514,6 +515,7 @@ def test_a_study_without_front_is_masters():
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
         "years_in_service": True,
+        "idle_electrolysers": None,
         "electricity_only": True,
         "lcoe_note": None,
     }
