@@ -106,7 +106,7 @@ describe('ChaptersSection', () => {
     const fold = await screen.findByTestId('hub-switchgear-bays')
     await user.click(screen.getByText('Switchgear bays'))
     expect((await screen.findByLabelText('Rated current per switchgear bay at 11 kV (A)') as HTMLInputElement).value).toBe('1250')
-    expect(fold.textContent).toContain('assumed')
+    expect(fold.textContent).toContain('Assumed')
   })
 
   it('no bay settings for a project without a hub', async () => {
