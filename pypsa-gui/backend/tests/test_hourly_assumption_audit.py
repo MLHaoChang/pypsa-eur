@@ -36,8 +36,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                   "per year, a unit); hour_of_year's 1 h step REFUSES a "
                                   "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
-    "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
-                                "weights in hours) — a unit"),
+    "adequacy/eh_study.py": (2, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
+                                "weights in hours); a repair of up to 8760 h fits in a full year "
+                                "(repair_note), in hours — units"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
                                           "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
