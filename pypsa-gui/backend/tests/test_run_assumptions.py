@@ -908,3 +908,24 @@ def test_an_assumed_range_is_one_row_with_both_cases():
         if r["key"].startswith(("outage_rate:", "mttr:"))
         and g in r["entity"].split(", ")
     ]
+
+
+def test_units_of_one_kind_and_the_same_cases_are_one_row():
+    """UX (68): one row per kind, at most five names; a unit with other values has its own row."""
+    n = _net()
+    for i in range(7):
+        n.add("Generator", f"e{i}", bus=n.buses.index[0], carrier="gas", p_nom=1.0)
+    n.add("Generator", "diesel", bus=n.buses.index[0], carrier="diesel", p_nom=1.0)
+    n.generators["outage_range"] = ""
+    n.generators.loc[[f"e{i}" for i in range(7)], "outage_range"] = "gas_engine"
+    n.generators.loc["diesel", "outage_range"] = "diesel_engine"
+    rows = [
+        r
+        for r in run_assumptions(n, {}, None)
+        if r["key"].startswith("outage_range:Generator:")
+    ]
+    assert [r["label"] for r in rows] == [
+        "Failure data, gas engine (e0, e1, e2, e3, e4 and 2 more)",
+        "Failure data, diesel engine (diesel)",
+    ]
+    assert rows[0]["entity"] == "e0, e1, e2, e3, e4, e5, e6"

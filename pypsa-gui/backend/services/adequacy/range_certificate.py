@@ -448,6 +448,8 @@ def _said(
         "cause": found.cause,
         "deciding": [[name for _c, name in group] for group in found.deciding],
         "every_mix": found.proven,
+        "settles": found.settles,
+        "matter_too": [name for _c, name in found.matter_too],
     }
     return {
         **said,

@@ -127,8 +127,16 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
-def _range_row(component: str, name: str, found, *, own: bool) -> dict:
-    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it. ``own``: they are typed on the asset."""
+def _range_row(component: str, names: list[str], choice: str, found) -> dict:
+    """The units of one kind on one assumed range (ASSUMED-RANGE-1): both cases of it. ``choice``: their class, or
+    "own" where the cases are typed on the asset."""
+    from services.adequacy.assumed_ranges import CLASSES, OWN
+
+    own = choice == OWN
+    who = ", ".join(names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else ""
+    )
+    kind = CLASSES[choice].label if choice in CLASSES else None
 
     def case(end) -> str:
         return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
@@ -139,22 +147,25 @@ def _range_row(component: str, name: str, found, *, own: bool) -> dict:
         bad = "no bad case" if found.bad is None else f"bad case {case(found.bad)}"
         shown = f"good case {case(found.good)}; {bad}"
     return _row(
-        f"outage_range:{component}:{name}",
-        f"Failure data of {name}",
+        f"outage_range:{component}:{names[0]}",
+        f"Failure data, {kind[:1].lower()}{kind[1:]} ({who})"
+        if kind
+        else f"Failure data of {who}",
         None if found is None or found.bad is None else found.bad.out,
         shown,
         RANGE_SOURCE,
-        "a good and a bad case are entered on it, and both are simulated"
+        f"a good and a bad case are entered on {'it' if len(names) == 1 else 'them'}, and both are simulated"
         if own
         else "no failure data was entered, so both cases are simulated",
         ASSET_SECTION,
         component=component,
-        entity=name,
+        entity=", ".join(names),
         field="outage_range",
     )
 
 
 def _outage_rows(n) -> list[dict]:
+    from services.adequacy.assumed_ranges import OWN
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
         _is_set,
@@ -175,6 +186,8 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        # One row per kind and pair of cases: units with other values have a row of their own.
+        ranged: dict[tuple, list[str]] = {}
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
@@ -182,9 +195,10 @@ def _outage_rows(n) -> list[dict]:
             if params.at[name, "outages_in_availability"]:
                 continue
             if src == RANGE_SOURCE:
-                own = str(df.at[name, "outage_range"]).strip() == "own"
-                out.append(
-                    _range_row(component, str(name), params.at[name, "range"], own=own)
+                choice = str(df.at[name, "outage_range"]).strip()
+                same = (choice, carriers[name] if choice == OWN else "")
+                ranged.setdefault((*same, params.at[name, "range"]), []).append(
+                    str(name)
                 )
             elif src == "carrier_default":
                 groups.setdefault(("rate", carriers[name]), []).append(str(name))
@@ -203,6 +217,8 @@ def _outage_rows(n) -> list[dict]:
                 else None
             ):
                 no_basis.append(str(name))
+        for (choice, _carrier, found), names in ranged.items():
+            out.append(_range_row(component, names, choice, found))
         for (kind, carrier), names in groups.items():
             d = CARRIER_DEFAULTS[carrier]
             what = _carrier_label(n, carrier)

@@ -833,10 +833,11 @@ def get_asset_schema(component: str) -> dict:
 
 
 @router.get("/assumed_ranges")
-def get_assumed_ranges() -> dict:
+def get_assumed_ranges(replacement_hours: float | None = None) -> dict:
     """The machine classes that can stand in for a missing outage rate: each with its good and its bad case and what
-    they rest on (services/adequacy/assumed_ranges.py). The same for every project."""
-    return {"classes": assumed_ranges.class_rows()}
+    they rest on (services/adequacy/assumed_ranges.py). The same for every project. ``replacement_hours``: what the
+    user entered for the classes that ask for it, so that they have both cases too."""
+    return {"classes": assumed_ranges.class_rows(replacement_hours)}
 
 
 @router.get("/asset_schema/{component}/units/{name}")

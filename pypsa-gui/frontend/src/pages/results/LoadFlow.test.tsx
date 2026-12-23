@@ -446,9 +446,18 @@ describe('carrier KPIs on an integer solve', () => {
     expect(tr.textContent).not.toContain('NaN')
   })
 
+  it('shows a dash for a row without a curtailment figure, never 0', async () => {
+    vi.mocked(resultsApi.getCarrierKpis).mockResolvedValue({
+      rows: [{ ...row('gas', 42.5, 21250), curtailment_mwh: null, curtailment_pct: null }],
+    })
+    renderPage()
+    const cells = within((await screen.findByText('gas')).closest('tr')!).getAllByRole('cell')
+    expect([cells[5].textContent, cells[6].textContent]).toEqual(['—', '—'])
+  })
+
   it('writes an empty CSV cell for a withheld figure, not 0', async () => {
     vi.mocked(resultsApi.getCarrierKpis).mockResolvedValue({
-      rows: [row('gas', null, null)], price_limit: 'mip_duals_not_marginal',
+      rows: [{ ...row('gas', null, null), curtailment_mwh: null, curtailment_pct: null }], price_limit: 'mip_duals_not_marginal',
     })
     const parts: string[] = []
     const origBlob = globalThis.Blob
@@ -462,7 +471,7 @@ describe('carrier KPIs on an integer solve', () => {
     await userEvent.click(within(section).getByRole('button', { name: /CSV/ }))
     vi.unstubAllGlobals()
     const csv = parts.find(p => p.startsWith('component,'))!
-    expect(csv.split('\r\n')[1]).toMatch(/,,\s*$/)
+    expect(csv.split('\r\n')[1]).toMatch(/,,,,\s*$/)
   })
 
   it('keeps an LP payload\'s numbers as before', async () => {

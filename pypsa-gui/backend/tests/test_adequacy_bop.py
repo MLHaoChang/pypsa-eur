@@ -34,7 +34,8 @@ def data_centre_by_hand(balance_of_plant=True) -> float:
     engine = typed(2.26, 478.0) * library(0.0062 * bop_on, 336.0)
     gas_line = library(bop_on, 0.0064 * 176.1 / 60 + 4 / 60)
     supply = 1 - (1 - grid) * (1 - engine**4 * gas_line)
-    total = supply * library(1 / 65, 1178.5)
+    transformer = typed(0.0283, 3311)  # no spare on site: 93.7 h/yr in the bad case
+    total = supply * transformer
     if balance_of_plant:
         cooling, controls = library(1.0, 24.0), library(0.1, 8.0)
         total *= library(0.0036, 83.0) * library(0.05, 2.0)
@@ -43,7 +44,7 @@ def data_centre_by_hand(balance_of_plant=True) -> float:
         # One in a hundred failures of ten zones is not cleared: 4 h each.
         engines = 4 * (2.26 / typed(2.26, 478.0) + 0.0062)
         connection = (0.0283 + 1 / 24) / typed(1, 0.0283 * 3311 + 95 / 24)
-        total *= library(0.01 * (engines + connection + 1 / 65), 4.0)
+        total *= library(0.01 * (engines + connection + 0.0283 / transformer), 4.0)
     return total
 
 

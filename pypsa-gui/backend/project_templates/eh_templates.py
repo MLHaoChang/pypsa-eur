@@ -902,7 +902,7 @@ def _dc_backup(n, template_id: str, load_spec, planning: Planning | None):
     if load_spec is None or load_spec.backup.mode == "genset" or base is None:
         return base, None
     plan = planning or NATIVE_PLANNING[template_id]
-    g, _ = firm(n, base)
+    g, _ = firm(n, base, load_spec.redundancy)
     sizing = dc_backup.size_bess(named_load(n, dc_backup.critical_loads(base)), firm_genset_mw=g,
                                  backup=load_spec.backup, redundancy=load_spec.redundancy,
                                  years=plan.analysis_years)

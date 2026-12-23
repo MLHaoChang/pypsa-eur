@@ -39,6 +39,16 @@ def _enter(names: list[str]) -> str:
     )
 
 
+def _settles(said: dict) -> str:
+    """Whether the named machines' own data can settle a goal; a record between the two cases may still miss it."""
+    if said["settles"]:
+        return "That can settle it."
+    others = said["matter_too"]
+    if not others:
+        return "That alone may not settle it."
+    return f"That alone doesn't settle it: {quoted(others)} {'matters' if len(others) == 1 else 'matter'} too."
+
+
 def verdict_text(verdict: str | None, said: dict) -> str | None:
     """The verdict and what it rests on; None where the ranges are not what it says something about: without a goal,
     and where a single case is not decided by itself."""
@@ -54,7 +64,7 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
     if said["cause"] == "units":
         return (
             f"Not decided. It depends on {quoted(named)}: in the good case the goal is reached, in the bad case it is "
-            f"missed. {_enter(named)} to settle it."
+            f"missed. {_enter(named)}. {_settles(said)}"
         )
     if said["cause"] == "several":
         return (
@@ -228,12 +238,15 @@ def without_data(n, *, buses=None, storage=()) -> dict | None:
     }
 
 
-def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
+def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[str]:
     """What the hours without electricity leave out at any site, whatever the verdict: a failure of the gas supply, and
-    the output of process machines. ``buses`` limits the machines to one side; ``gas_counted`` are the units whose
-    shared gas supply the simulation does let fail."""
+    the output of process machines and the failures of a battery as a whole. ``storage`` are the simulated stores; ``buses`` limits the machines
+    to one side; ``gas_counted`` are the units whose shared gas supply the simulation does let fail; ``cfg`` holds the
+    demand growth."""
+    from services.adequacy.activity import active_mask, period_blocks
     from services.adequacy.bop import fuel_kind
     from services.adequacy.copt import _membership_walk, solved_capacity
+    from services.adequacy.demand import demand_frame_for
     from services.adequacy.metrics import electrical_columns
     from services.solver.assumptions import _canonical_load_carrier_key
     from services.solver.process_uc import process_mask
@@ -247,7 +260,9 @@ def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
         if str(gens.at[g, "bus"]) in side
         and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
     ]
-    built = [x for x, row in links.iterrows() if solved_capacity(row) > 0]
+    stages = [p for p, *_ in period_blocks(n.snapshots)]
+    on = {x for p in stages for x in links.index[active_mask(n, "links", p)]}
+    built = [x for x, row in links.iterrows() if x in on and solved_capacity(row) > 0]
     ports = [c for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
     process = process_mask(links)
     makers = []
@@ -277,17 +292,25 @@ def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
             f"A failure of the gas supply line is not counted. It would stop {quoted(gas)}"
             f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
         )
+    batteries = [str(s.name) for s in storage if s.q > 0 and s.p_nom_mw > 0]
+    if batteries:
+        out.append(
+            f"The failures of {quoted(batteries)} are counted on average only: they always take a share off the power "
+            "and energy, and never stop a battery altogether, so the real shortfall can be higher."
+        )
     if makers:
         loads = [
             x
             for x in electrical_columns(n, list(n.loads.index))
             if str(n.loads.at[x, "bus"]) in side
         ]
-        peak = (
-            float(n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1).max())
-            if loads
-            else 0.0
-        )
+        live = n.loads.index[active_mask(n, "loads", "ALL")]
+        loads = [x for x in loads if x in live]
+        served = n.get_switchable_as_dense("Load", "p_set")[loads]
+        scaled = demand_frame_for(n, cfg, demand_scaled_in_place=False)
+        for x in scaled.columns.intersection(served.columns):
+            served[x] = scaled[x]
+        peak = float(served.sum(axis=1).max()) if loads else 0.0
         out.append(
             f"The hours without electricity cover only the site's fixed electricity demand, at most {peak:,.4g} MW. "
             f"Lost production of {quoted(makers)} is not counted."

@@ -498,12 +498,20 @@ def test_a_study_without_front_is_masters():
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
-    new = {"lcoa_eur_per_t", "lcoa_status", "lcoa_note", "currency"}
+    # So is the mark that the unit costs count years in service only (E1-27).
+    new = {
+        "lcoa_eur_per_t",
+        "lcoa_status",
+        "lcoa_note",
+        "currency",
+        "years_in_service",
+    }
     skipped = {
         "lcoa_eur_per_t": None,
         "lcoa_status": "skipped",
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
+        "years_in_service": True,
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped
@@ -522,6 +530,11 @@ def test_a_study_without_front_is_masters():
             "step as 1095 h for the batteries, so the two can differ."
         ],
     }
+    # Issue 32: the repairs outlast the 8 h modelled at a time; pinned by value, the digest sees the rest.
+    assert report.sections["certification"].payload.pop("repair_note") == (
+        "The longest repair (100 h) is longer than the 8 h modelled at a time. "
+        "It is cut off at the end. The yearly hours stay right on average."
+    )
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
