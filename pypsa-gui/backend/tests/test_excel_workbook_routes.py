@@ -833,7 +833,13 @@ def test_a_project_s_own_outage_columns_round_trip_with_nothing_left_out(
         40.0,
     )
     assert g["investment_lifetime"] == 10.0
-    assert got.generators.loc["G2", ["outage_rate_value", "mttr_hours", "investment_lifetime"]].isna().all()
+    assert (
+        got.generators.loc[
+            "G2", ["outage_rate_value", "mttr_hours", "investment_lifetime"]
+        ]
+        .isna()
+        .all()
+    )
     s = got.storage_units.loc["s"]
     assert (s["outage_rate_value"], s["mttr_hours"]) == (0.02, 12.0)
 
