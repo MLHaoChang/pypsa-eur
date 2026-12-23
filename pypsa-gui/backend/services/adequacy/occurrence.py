@@ -258,8 +258,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
         default = CARRIER_DEFAULTS.get(carrier)
         rate = row.get("outage_rate_value")
         mttr = row.get("mttr_hours")
-        # Beside the library's rate only a length of time: 0 h there would let
-        # the unit fail for no time at all.
+        # Beside the library's rate only a length of time: from 0 h the sampler
+        # makes one-hour outages, which a battery bridges (1 h of shortfall for 56).
         if _is_set(mttr) and (_is_set(rate) or is_repair_time(mttr)):
             repair = (_as_float(mttr), "asset")
         elif default is not None:
@@ -429,7 +429,7 @@ def validate_outage_params(params: pd.DataFrame) -> list[str]:
                 "probability-like unavailability, not a percentage or count."
             )
             continue
-        if not (math.isfinite(mttr) and mttr > 0):
+        if not is_repair_time(mttr):
             warnings.append(
                 f"'{name}': MTTR must be a positive number of hours "
                 f"(got {mttr:g})."
@@ -448,9 +448,12 @@ def validate_outage_params(params: pd.DataFrame) -> list[str]:
                 warnings.append(
                     f"'{name}': rate {rate:g} with MTTR {mttr:g} h implies "
                     f"{events_per_year:.1f} outage events/yr "
-                    f"(MTTF ≈ {implied_mttf:.0f} h) — the rate and MTTR are "
-                    "over-determined and this pair is implausible; check "
-                    "whether the rate is EFORd on an annual basis while the "
-                    "MTTR describes single events."
+                    f"(MTTF ≈ {implied_mttf:.0f} h) — "
+                    + ("the rate is the library's, so check the repair time."
+                       if row["source"] == "carrier_default" else
+                       "the rate and MTTR are "
+                       "over-determined and this pair is implausible; check "
+                       "whether the rate is EFORd on an annual basis while the "
+                       "MTTR describes single events.")
                 )
     return warnings

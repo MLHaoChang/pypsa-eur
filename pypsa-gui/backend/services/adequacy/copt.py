@@ -1221,8 +1221,6 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         }
         if u.source == "carrier_default" and u.library_citation:
             fm["library_citation"] = u.library_citation
-        if u.source == "carrier_default" and u.mttr_source == "asset":
-            fm["mttr_source"] = u.mttr_source
         # P29 (B3): why a €0 row is €0 — additive, no number changes.
         fm["zero_reason"] = zero_reason(
             severity_eur=severity, delta_eue_mwh=delta_eue,

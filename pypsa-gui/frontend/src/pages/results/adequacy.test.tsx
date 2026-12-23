@@ -336,7 +336,7 @@ describe('ramChipText / ramChipTitle', () => {
       { name: 'h', rate_source: 'carrier_default' },
     ] }
     expect(ramChipTitle(p)).toBe(
-      'Outage-rate provenance: g: carrier_default (NERC), repair time your own; h: carrier_default')
+      "Outage-rate provenance: g: carrier_default (NERC), the asset's own repair time; h: carrier_default")
   })
 
   it('is empty without provenance lists', () => {

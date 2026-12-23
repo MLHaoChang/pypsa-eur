@@ -147,7 +147,7 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
-        unused_basis: list[str] = []
+        unused_basis: set[str] = set()
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
@@ -159,7 +159,7 @@ def _outage_rows(n) -> list[dict]:
                 own = params.at[name, "mttr_source"] == "asset"
                 groups.setdefault(("rate_only" if own else "rate", carriers[name]), []).append(str(name))
                 if "outage_rate_basis" in df.columns and _is_set(df.at[name, "outage_rate_basis"]):
-                    unused_basis.append(str(name))
+                    unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
             elif (
@@ -185,6 +185,10 @@ def _outage_rows(n) -> list[dict]:
             if kind != "mttr":
                 own = kind == "rate_only"
                 repair = "" if own else f", repair {_number(d.mttr_hours)} h"
+                if own:
+                    reason += "; the repair time is the asset's own"
+                if ignored := [x for x in names if x in unused_basis]:
+                    reason += f"; the rate basis entered on {', '.join(ignored)} is not used"
                 out.append(
                     _row(
                         f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",
@@ -192,7 +196,7 @@ def _outage_rows(n) -> list[dict]:
                         d.rate,
                         f"{_number(d.rate * 100)} % {_basis(d.basis)}{repair}",
                         "carrier_default",
-                        f"{reason}; the repair time is the asset's own" if own else reason,
+                        reason,
                         ASSET_SECTION,
                         component=component,
                         entity=entity,
@@ -214,22 +218,6 @@ def _outage_rows(n) -> list[dict]:
                         field="mttr_hours",
                     )
                 )
-        if unused_basis:
-            out.append(
-                _row(
-                    f"outage_basis_unused:{component}",
-                    f"Outage rate basis of {noun} ({', '.join(unused_basis)})",
-                    None,
-                    "the library's",
-                    "carrier_default",
-                    "the basis on the asset is not used, because the asset has no outage "
-                    "rate of its own",
-                    ASSET_SECTION,
-                    component=component,
-                    entity=", ".join(unused_basis),
-                    field="outage_rate_basis",
-                )
-            )
         if no_basis:
             # resolve_outage_params reads an asset rate without a basis as FOR.
             out.append(

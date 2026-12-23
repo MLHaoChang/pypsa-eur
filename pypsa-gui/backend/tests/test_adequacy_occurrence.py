@@ -507,7 +507,12 @@ def test_an_implausible_repair_time_is_flagged_without_a_rate_too():
     from services.validation_service import _check_outage_params
 
     n = _gas_units(mttr_hours=0.5)
-    assert {i.code for i in _check_outage_params(n)} == {"outage_params_implausible"}
+    issues = _check_outage_params(n)
+    assert {i.code for i in issues} == {"outage_params_implausible"}
+    assert issues[0].message.endswith("the rate is the library's, so check the repair time.")
+    n.generators["outage_rate_value"] = 0.05
+    assert "over-determined" in _check_outage_params(n)[0].message
+    n.generators["outage_rate_value"] = float("nan")
     n.generators["mttr_hours"] = float("nan")
     assert _check_outage_params(n) == []
 
@@ -523,10 +528,24 @@ def test_a_repair_time_that_is_no_length_of_time_is_not_used(hours):
     assert (row["mttr_hours"], row["mttr_source"]) == (50.0, "carrier_default")
     messages = [i.message for i in _check_outage_params(n)]
     assert messages == [
-        f"'{g}': the repair time is not a length of time above 0 h, so the library's 50 h is used."
+        f"“{g}”: the repair time is not a length of time above 0 h, so the library's 50 h is used."
         for g in ("g1", "g2", "g3")]
     n.generators["outage_rate_basis"] = "FOR"
     found = asset_health.provenance_report(n, [])["unsourced"][0]
     assert found["used"] is False
     assert "own rate basis is not used, because the asset has no outage rate" in found["reason"]
     assert found["reason"].endswith("; the library's repair time is used instead.")
+
+
+def test_the_reliability_diagram_says_whose_repair_time_it_shows():
+    from services.adequacy.rbd import _component
+
+    def leaf(**typed):
+        params = occurrence.resolve_outage_params(_gas_units(**typed), "generators")
+        return _component("g1", params, 10.0)
+
+    assert leaf().note == ""
+    own = leaf(mttr_hours=500.0)
+    assert (own.source, own.mttr_hours) == ("carrier_default", 500.0)
+    assert own.note == "the repair time is the asset's own"
+    assert leaf(mttr_hours=500.0, outage_rate_value=0.05).note == ""

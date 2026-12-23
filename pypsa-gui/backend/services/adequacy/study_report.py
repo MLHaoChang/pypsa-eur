@@ -355,10 +355,9 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
                 "subject": _assets(unused),
                 "detail": (
                     f"{'has' if unused == 1 else 'have'} a rate basis or a repair time "
-                    f"of {'its' if unused == 1 else 'their'} own that is not used, for "
-                    "want of an outage rate: the library's values, if it has any, are "
-                    f"used instead. To use {'its' if unused == 1 else 'their'} own, enter "
-                    "an outage rate too."),
+                    f"of {'its' if unused == 1 else 'their'} own that is not used. "
+                    "The outage-data record gives the reason for each asset: most often "
+                    "the outage rate is missing beside it."),
             })
         if drifted := counts.get("drifted", 0):
             gaps.append({

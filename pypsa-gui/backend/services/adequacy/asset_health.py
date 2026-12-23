@@ -45,6 +45,7 @@ from services.adequacy.occurrence import (
     VALID_BASES,
     _as_float,
     _is_set,
+    is_repair_time,
     resolve_outage_params,
 )
 from services.atomic_io import atomic_write_text
@@ -322,32 +323,46 @@ def _differs_sentence(differs: list[dict]) -> str:
     return f"The recorded {recorded} {verb} the study uses ({used})."
 
 
-def _unused(typed: dict, resolved) -> list[str]:
-    """The values that stand on the asset and that no engine reads: without a
-    rate of its own the asset runs on the library's rate and basis, and on its
-    own repair time only where the library has a rate for it."""
-    if typed["outage_rate_value"] is not None:
-        return []
-    return [f for f, v in typed.items() if v is not None
-            and not (f == "mttr_hours" and resolved["mttr_source"] == "asset")]
+def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
+    """``{field: why}`` for the values that stand on the asset and that no
+    engine reads. Without a rate of its own the asset runs on the library's
+    rate and basis, and on its own repair time only beside a library rate. No
+    engine samples outages of a storage: they take its rate as a loss."""
+    own_rate = typed["outage_rate_value"] is not None
+    out = {}
+    for f, value in typed.items():
+        if value is None or f == "outage_rate_value":
+            continue
+        if f == "mttr_hours" and component in ("storage_units", "stores"):
+            out[f] = "storage"
+        elif f == "mttr_hours" and not own_rate and not is_repair_time(value):
+            out[f] = "no_time"
+        elif not own_rate and (f != "mttr_hours" or resolved["mttr_source"] != "asset"):
+            out[f] = "no_rate"
+    return out
 
 
-def _unused_sentence(names: list[str], resolved) -> str | None:
-    if not names:
-        return None
-    if "mttr_hours" in names and resolved["source"] != "missing":
-        # Only a repair time that is no length of time ends here.
-        own = [f for f in names if f != "mttr_hours"]
-        return _sentences(
-            _unused_sentence(own, resolved),
-            "The asset's own repair time is not used, because it is not a length of time above 0 h; the "
-            "library's repair time is used instead.")
-    several = len(names) > 1
-    instead = ("the library has none for it either" if resolved["source"] == "missing"
-               else f"the library's {_names(names)} {'are' if several else 'is'} used instead")
-    return (f"The asset's own {_names(names)} {'are' if several else 'is'} not used, "
-            f"because the asset has no outage rate of its own; {instead}. "
-            f"To use {'them' if several else 'it'}, enter an outage rate too.")
+def _unused_sentence(unused: dict[str, str], resolved) -> str | None:
+    missing = resolved["source"] == "missing"
+    parts = []
+    if no_rate := [f for f, why in unused.items() if why == "no_rate"]:
+        several = len(no_rate) > 1
+        verb = "are" if several else "is"
+        instead = ("the library has none for it either" if missing
+                   else f"the library's {_names(no_rate)} {verb} used instead")
+        parts.append(
+            f"The asset's own {_names(no_rate)} {verb} not used, because the asset has no "
+            f"outage rate of its own; {instead}. To use {'them' if several else 'it'}, enter "
+            "an outage rate too.")
+    if why := unused.get("mttr_hours"):
+        if why == "no_time":
+            parts.append(
+                "The asset's own repair time is not used, because it is not a length of time "
+                + ("above 0 h." if missing else
+                   "above 0 h; the library's repair time is used instead."))
+        elif why == "storage":
+            parts.append("The studies do not use the repair time of a storage, only its outage rate.")
+    return _sentences(*parts) or None
 
 
 def provenance_report(n, entries: list[dict]) -> dict:
@@ -396,8 +411,8 @@ def provenance_report(n, entries: list[dict]) -> dict:
             recorded = {f: (entry or {}).get(f) for f in _WORDS}
             typed = {f: _typed(row, f) for f in _WORDS}
             read = _engine_values(resolved.loc[name])
-            not_used = _unused(typed, resolved.loc[name])
-            unused = _unused_sentence(not_used, resolved.loc[name])
+            unused = _unused(component, typed, resolved.loc[name])
+            why_unused = _unused_sentence(unused, resolved.loc[name])
 
             unrecorded = {f: v for f, v in typed.items()
                           if v is not None and recorded[f] is None}
@@ -406,10 +421,10 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     **asset,
                     "outage_rate_value": _json_value(unrecorded.get("outage_rate_value")),
                     "values": {f: _json_value(v) for f, v in unrecorded.items()},
-                    "used": not set(unrecorded) <= set(not_used),
+                    "used": not set(unrecorded) <= set(unused),
                     "reason": _sentences(
                         f"There is no recorded source for the asset's own {_names(unrecorded)}.",
-                        unused),
+                        why_unused),
                 })
 
             differs = [{"field": f, "recorded": recorded[f], "on_network": read[f]}
@@ -425,7 +440,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     "differs": differs,
                     "reason": _sentences(
                         _differs_sentence(differs),
-                        unused),
+                        why_unused),
                 })
             elif entry is not None and not unrecorded:
                 sourced.append({
@@ -434,7 +449,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     "method": entry["method"],
                     "measured_at": entry["measured_at"],
                     "confidence": entry["confidence"],
-                    **({"note": unused} if unused else {}),
+                    **({"note": why_unused} if unused else {}),
                 })
 
     for key, entry in by_key.items():

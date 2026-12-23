@@ -351,6 +351,28 @@ def test_text_in_a_number_field_is_reported_as_no_number():
     assert "is not a length of time above 0 h; the library's" in row["reason"]
 
 
+def test_a_repair_time_of_nothing_is_not_blamed_on_the_missing_rate():
+    n = _set(_network(rate=None), mttr_hours=0.0)
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert row["used"] is False and "enter an outage rate" not in row["reason"]
+    n.generators["carrier"] = "no such carrier"
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert row["reason"].endswith("because it is not a length of time above 0 h.")
+
+
+@pytest.mark.parametrize("rate", [None, 0.03])
+def test_no_study_uses_the_repair_time_of_a_storage(rate):
+    n = _network()
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=10.0)
+    n.storage_units["mttr_hours"] = 500.0
+    if rate:
+        n.storage_units["outage_rate_value"] = rate
+    rows = [r for r in H.provenance_report(n, [])["unsourced"] if r["name"] == "bat"]
+    assert rows[0]["used"] is bool(rate)  # the rate is used
+    assert rows[0]["reason"].endswith(
+        " The studies do not use the repair time of a storage, only its outage rate.")
+
+
 def test_a_repeated_name_is_counted_once():
     """A broken import; the report must still open."""
     n = _network()

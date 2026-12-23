@@ -297,7 +297,7 @@ export function ramChipTitle(
   const lines: string[] = []
   const fmt = (e: RateProvenanceEntry) => {
     const cite = e.library_citation ? ` (${e.library_citation})` : ''
-    const own = e.mttr_source === 'asset' ? ', repair time your own' : ''
+    const own = e.mttr_source === 'asset' ? ", the asset's own repair time" : ''
     return `${e.name}: ${e.rate_source}${cite}${own}`
   }
   const units = p?.units_provenance ?? []

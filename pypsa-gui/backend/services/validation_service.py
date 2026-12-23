@@ -2797,7 +2797,7 @@ def _check_outage_params(n) -> list[Issue]:
             messages = validate_outage_params(params)
             if "mttr_hours" in df.columns:
                 messages += [
-                    f"'{name}': the repair time is not a length of time above 0 h, so the library's "
+                    f"“{name}”: the repair time is not a length of time above 0 h, so the library's "
                     f"{all_params.at[name, 'mttr_hours']:g} h is used."
                     for name in df.index[all_params["mttr_source"] == "carrier_default"]
                     if _is_set(df.at[name, "mttr_hours"])]

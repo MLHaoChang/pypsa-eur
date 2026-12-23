@@ -129,11 +129,14 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     row = _row(rows, "outage_rate:Generator:gas:own_repair_time")
     assert row["shown"] == "5 % forced outage rate on demand"
     assert row["reason"].endswith("; the repair time is the asset's own")
-    assert "outage_basis_unused:Generator" not in _keys(rows)
-    n.generators["outage_rate_basis"] = "FOR"
-    row = _row(run_assumptions(n, {}, None), "outage_basis_unused:Generator")
-    assert (row["entity"], row["shown"]) == ("gt", "the library's")
-    assert "is not used, because the asset has no outage rate" in row["reason"]
+    # A basis on its own changes the reason, never the rows a stored study is
+    # compared by (``provenance_graph.eh_study``).
+    n.generators.loc["gt", "outage_rate_basis"] = "FOR"
+    with_basis = run_assumptions(n, {}, None)
+    assert [(r["key"], r["value"]) for r in with_basis] == [(r["key"], r["value"]) for r in rows]
+    row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
+    assert row["reason"].endswith(
+        "; the repair time is the asset's own; the rate basis entered on gt is not used")
 
 
 def test_an_asset_rate_without_a_basis_is_assumed_forced_outage():
