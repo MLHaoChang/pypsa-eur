@@ -1,8 +1,0 @@
-{"site": "eh_datacenter", "limit": 19.2, "intact": [3.69, "intact", 2030, 158, 15.51], "outage": [2.01, "unit GENSET_4", 2030, 158, 17.19], "solved": 1848, "unsolved": 0}
-{"site": "eh_microgrid", "limit": 9.6, "intact": [7.8, "intact", 2030, 19, 1.8], "outage": [7.66, "unit BESS_NEW", 2030, 67, 1.94], "solved": 1680, "unsolved": 0}
-{"site": "eh_h2_hub_staged", "limit": 42.71, "intact": [17.94, "intact", 2035, 51, 24.78], "outage": [15.11, "unit WIND_FARM", 2035, 144, 27.6], "solved": 3192, "unsolved": 0}
-{"site": "eh_microgrid_staged", "limit": 9.6, "intact": [7.13, "intact", 2035, 163, 2.47], "outage": [6.96, "unit BESS_NEW_202", 2035, 69, 2.64], "solved": 6552, "unsolved": 0}
-{"site": "eh_ammonia_staged", "limit": 45.82, "intact": [13.81, "intact", 2035, 71, 32.01], "outage": [5.4, "unit WIND_FARM", 2035, 50, 40.42], "solved": 2520, "unsolved": 0}
-{"site": "eh_concentrator_staged", "limit": 16.8, "intact": [6.61, "intact", 2035, 0, 10.19], "outage": [6.61, "unit PV_NEW_2027", 2035, 0, 10.19], "solved": 14420, "unsolved": 0}
-{"site": "eh_datacenter_staged", "limit": 26.4, "intact": [9.41, "intact", 2035, 125, 16.99], "outage": [8.01, "trafo SITE_TRANSFO", 2035, 125, 18.39], "solved": 5544, "unsolved": 0}
-{"site": "eh_h2_hub", "limit": 41.38, "intact": [12.83, "intact", 2030, 50, 28.55], "outage": [6.98, "unit WIND_FARM", 2030, 50, 34.4], "solved": 1176, "unsolved": 0}
