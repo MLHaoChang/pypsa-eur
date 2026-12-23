@@ -439,12 +439,9 @@ def test_a_reader_that_wants_the_machines_alone_gets_no_motor_at_either_end():
     alone = campus_fault_levels(c, {"MILL"}, motors=False).set_index("bus").loc["A"]
     assert alone["ikss_max_high_ka"] == alone["ikss_max_ka"]
     assert alone["ikss_max_ka"] == pytest.approx(GRID_KA, rel=1e-9)
-    stated = machine_net(
-        _bus(_motor(), extra=_battery()), {"BESS", "MILL"}, island=True, motors=False
-    )
-    assert len(stated.sgen) == len(
-        machine_net(c, {"BESS", "MILL"}, island=True, motors=False).sgen
-    )
+    c, online = _bus(_motor(), extra=_battery()), {"BESS", "MILL"}
+    assert len(machine_net(c, online, island=True).motor) == 1
+    assert machine_net(c, online, island=True, motors=False).motor.empty
 
 
 def test_a_rating_without_a_value_is_not_a_pass():
