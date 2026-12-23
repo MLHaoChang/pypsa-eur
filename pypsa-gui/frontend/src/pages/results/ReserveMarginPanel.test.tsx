@@ -300,9 +300,11 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
         { ...row, n_peak_hours: 24, period: '2045', limiting_loads: { buses: ['far'], reaches_mw: 0, needs_mw: 5, hours: 2, uncounted: ['tank'] } },
       ],
       imports_without_data: ['poc'],
+      warning: 'The margin can be too high.',
     })
     renderPanel()
     await screen.findByTestId('rm-limiting-2030')
+    expect(text('rm-warning')).toBe('The margin can be too high.')
     expect(text('rm-limiting-2030')).toBe('limited by the load at site, most of all in 6 of the 24 peak hours: 49.5 MW can reach it, 66.0 MW needed')
     expect(screen.queryByTestId('rm-limiting-2035')).toBeNull()
     expect(text('rm-limiting-2040')).toBe('nothing feeds the load at far in 2 of the 24 peak hours')

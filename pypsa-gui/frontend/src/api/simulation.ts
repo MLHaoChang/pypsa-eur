@@ -1465,6 +1465,8 @@ export interface ReserveMarginPayload {
   derating_bases: Record<string, number>
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
+  /** What the figure can't show: lines in a ring can make it too high. */
+  warning?: string | null
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */

@@ -423,6 +423,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "by_period": by_period,
         "assets": assets,
         "imports_without_data": list(stash.get("imports_without_data") or []),
+        "warning": stash.get("warning"),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
     }
 

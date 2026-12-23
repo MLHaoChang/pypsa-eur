@@ -24,8 +24,10 @@ SLOW_IN_SOLVE = 50_000
 def too_large_message(flows: int, groups: int) -> str:
     return (
         f"The solve can't choose sizes under the reserve margin on this network: with {groups:,} different peak "
-        f"hours it needs {flows:,} flows, and it can hold {MOST_IN_SOLVE:,}. Set a lower number of peak hours, or "
-        "fix the sizes of the connections and of the supplies behind them."
+        f"hours it needs {flows:,} flows, and its memory is planned for {MOST_IN_SOLVE:,}. A lower number of peak "
+        "hours makes it smaller, and so do fixed sizes for the connections and the supplies behind them. Both "
+        "change what is calculated: fewer hours count towards the margin, or the solve no longer chooses those "
+        "sizes."
     )
 
 
@@ -276,23 +278,37 @@ def seen(
     return rows
 
 
-def ring_branches(n) -> list[str]:
-    """The Lines and Transformers that are part of a ring, where the flow can't choose its way."""
+def ring_branches(ways: list[Way], hours: np.ndarray, most: float) -> list[str]:
+    """The Lines and Transformers in a ring in which the figure can be too high: one of the ring can reach its
+    limit (it carries less than ``most``, what all supplies have, in one of ``hours``, or its size is open).
+    Read from the network as it is, before any buses are taken as one."""
     import networkx as nx
 
-    g = nx.MultiGraph()
-    for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
-        g.add_edges_from(
-            (str(a), str(b), str(name))
-            for name, a, b in zip(df.index, df["bus0"], df["bus1"])
-        )
-    simple = nx.Graph(g)
-    apart = {frozenset(e) for e in nx.bridges(simple)}
-    return sorted(
-        name
-        for a, b, name in g.edges(keys=True)
-        if frozenset((a, b)) not in apart or g.number_of_edges(a, b) > 1
+    g, weak = nx.MultiGraph(), set()
+    for w in ways:
+        (comp, name), mw = w.branch, w.mw[hours]
+        if comp == "links" or not (mw > 0).any():
+            continue
+        g.add_edge(w.a, w.b, key=name)
+        if w.extendable or (mw < most).any():
+            weak.add(name)
+    out: set[str] = set()
+    for nodes in nx.biconnected_components(nx.Graph(g)):
+        ring = {name for *_ends, name in g.subgraph(nodes).edges(keys=True)}
+        if len(ring) > 1 and ring & weak:
+            out |= ring
+    return sorted(out)
+
+
+def ring_text(names: list[str]) -> str | None:
+    """The warning that goes wherever the figure goes."""
+    if not names:
+        return None
+    first = ", ".join(f"“{b}”" for b in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return (
+        f"The margin can be too high, because power in a ring can't choose its way: {first}. The margin counts "
+        "every connection up to its own limit. In the network, power splits by impedance, so a weak connection "
+        "can hold back the strong ones beside it."
     )
 
 

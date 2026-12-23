@@ -490,6 +490,10 @@ export function ReserveMarginPanel() {
               {scopeSentence(payload.horizon_wide)}
             </p>
 
+            {payload.warning && (
+              <p className="text-[11px] text-danger" data-testid="rm-warning">{payload.warning}</p>
+            )}
+
             <PeriodTable rows={payload.by_period} />
 
             {payload.imports_without_data && payload.imports_without_data.length > 0 && (

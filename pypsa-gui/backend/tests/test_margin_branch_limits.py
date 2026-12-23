@@ -294,7 +294,7 @@ def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
     n = _narrow()
     n.links.at["cable", "p_nom_extendable"] = True
     monkeypatch.setattr("services.solver.margin_flow.MOST_IN_SOLVE", 3)
-    with pytest.raises(ReserveMarginError, match="it can hold 3"):
+    with pytest.raises(ReserveMarginError, match="planned for 3"):
         reserve_margin_facts(n, _cfg())
     (issue,) = [
         i
@@ -302,6 +302,7 @@ def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
         if i.code == "reserve_margin_unreadable"
     ]
     assert "lower number of peak hours" in issue.message
+    assert "change what is calculated" in issue.message
     n.links.at["cable", "p_nom_extendable"] = False  # nothing to choose: hour by hour
     assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
 
@@ -336,11 +337,15 @@ def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
     n.add("Line", "ac", bus0="far", bus1="grid", x=0.1, s_nom=100.0)
     n.add("Line", "cb", bus0="grid", bus1="site", x=0.1, s_nom=100.0)
     (text,) = said(n)
-    assert "“ab”, “ac”, “cb”" in text and "too high" in text
-    n.remove("Line", "ac")
+    assert "“ab”, “ac”, “cb”" in text and "can't choose its way" in text
+    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+    assert payload["warning"] == text
+    n.lines.at["ac", "active"] = False
     assert said(n) == []
-    n.add("Line", "beside", bus0="far", bus1="site", x=0.1, s_nom=10.0)
+    n.add("Line", "beside", bus0="far", bus1="site", x=0.2, s_nom=10.0)
     assert "“ab”, “beside”" in said(n)[0]
+    n.lines["s_nom"] = 1e4  # no line in the ring can reach its limit
+    assert said(n) == []
 
 
 def _by_cuts(n, hour):

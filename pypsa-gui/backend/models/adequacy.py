@@ -261,6 +261,8 @@ class ReserveMarginBlock(BaseModel):
     derating_bases: dict[str, int] = Field(default_factory=dict)
     # Grid imports without outage data, counted as always available.
     imports_without_data: list[str] = Field(default_factory=list)
+    # What the figure can't show and must not be passed on without: a ring of lines.
+    warning: str | None = None
 
 
 class MetricsBlock(BaseModel):

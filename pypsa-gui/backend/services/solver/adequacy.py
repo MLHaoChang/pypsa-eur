@@ -1436,7 +1436,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "limiting":        {period: {"buses", "reaches_mw", "needs_mw", "hours", "uncounted"}},  # loads
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
-        "ring":            [lines and transformers in a ring, where a branch can bind],
+        "warning":         what the figure can't show (a ring), or None,
         "too_slow":        [periods whose figure took longer than ``seconds``],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
@@ -1884,8 +1884,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             largest = {f'{m["kind"]}:{m["name"]}': m["p_nom_max"] if m["extendable"] else m["p_nom"]
                        for m in members}
             for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
-                for name, most in getattr(n, comp).get(f"{nom}_max", pd.Series(dtype=float)).items():
-                    largest[comp, str(name)] = _finite(most, math.inf)
+                for name, bound in getattr(n, comp).get(f"{nom}_max", pd.Series(dtype=float)).items():
+                    largest[comp, str(name)] = _finite(bound, math.inf)
             flow = margin_flow.period_flow(
                 [(grp["hours"], feed) for grp, feed in zip(groups_p, feeds)],
                 [*ways, *margin_flow.import_ways(n, caps), *margin_flow.site_ways(site, len(n.snapshots))],
@@ -1943,6 +1943,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # One horizon-wide variable set ⇒ one horizon-wide standard at the
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
+    stash["warning"] = margin_flow.ring_text(sorted({
+        name for P in periods for name in margin_flow.ring_branches(
+            ways, np.concatenate([h for _t, h in groups_of[P]]), most)}))
     stash["imports_without_data"] = sorted(set(link_nodata) & used)
 
     cut_off = {
@@ -1966,8 +1969,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "terms": terms,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
         "imports_without_data": stash["imports_without_data"],
-        "ring": margin_flow.ring_branches(n) if any(
-            per["flow"] or per["too_slow"] for per in stash["periods"].values()) else [],
+        "warning": stash["warning"],
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,
