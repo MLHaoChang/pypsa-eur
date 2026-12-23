@@ -2015,7 +2015,9 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             if (
                 b.bus != name.get(a.bus)
                 or not rounded(b.p_nom, size[gen])
-                or not rounded(b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(size[gen]))
+                or not rounded(
+                    b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(size[gen])
+                )
                 or not rounded(b.marginal_cost, a.marginal_cost)
             ):
                 return False
