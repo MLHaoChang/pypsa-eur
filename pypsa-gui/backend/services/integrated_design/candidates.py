@@ -291,7 +291,7 @@ def _not_offered(n, df: str, name: str, kind: str, row) -> str | None:
         role = bess_roles.role_of(n.storage_units, name)
         if not bess_roles.hourly_credit(role):
             return "it only smooths the load within the hour"
-    if False:
+    if not bool(row.active):
         return "it is switched off"
     # Amounts for the whole plant, not per MW: copied to every unit, each would have all of it.
     series = getattr(n, f"{df}_t")
