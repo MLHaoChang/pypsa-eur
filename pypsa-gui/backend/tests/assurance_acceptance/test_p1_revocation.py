@@ -141,6 +141,8 @@ MESSAGES = {
     "assurance_access_revoked": "No answer was published. If your access comes back, open the project again from Projects.",
     "assurance_project_deleted": "No answer was published. Open another project from Projects.",
     "assurance_publication_failed": "The checked answer could not be saved. No answer was published.",
+    # Before the answer is ready the turn ends as every chat turn does.
+    "chat_access_ended": "Your sign-in or your access to this project may have ended. Reload the page to check.",
 }
 
 
@@ -277,9 +279,8 @@ def test_tool_called_after_revocation_returns_no_values(
     ]
     ending = frames[-3:]
     assert [event for event, _ in ending] == ["tool_preparing", "error", "session_done"]
-    assert ending[1][1]["error_kind"] == "chat_access_ended"
     assert "p_set" not in json.dumps(ending) and "5.0" not in json.dumps(ending)
-    assert_nothing_published(frames, owner, before)
+    assert_nothing_published(frames, owner, before, "chat_access_ended")
 
 
 READ_PATHS = (
