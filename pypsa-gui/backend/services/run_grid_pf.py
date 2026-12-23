@@ -38,7 +38,8 @@ INTERNAL_ERROR = "an internal error; the solver log has the details"
 
 def flow_error(exc: BaseException) -> str:
     """The flow's failure in words for a user. Any other exception's text is code (a KeyError's is the missing key)."""
-    text = str(exc)
+    # What UTF-8 can't write (half a surrogate pair in a name) is written out as its code.
+    text = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
     if isinstance(exc, (RuntimeError, ValueError)) and text:
         return text
     return INTERNAL_ERROR
@@ -49,7 +50,14 @@ def failure_reason(state: dict) -> str | None:
     its own leaves the solve's condition alone; one that followed a solve is named in it."""
     condition = state.get("condition")
     chained = condition.partition(_FAILED)[2] if isinstance(condition, str) else ""
-    return stored_flow.reason(state.get("ac_pf_error")) or stored_flow.reason(chained)
+    return _reason(state.get("ac_pf_error")) or _reason(chained)
+
+
+def _reason(stored) -> str | None:
+    """A stored reason. A text that can't be written is still a failure: it names no cause."""
+    if not isinstance(stored, str) or not stored:
+        return None
+    return stored_flow.reason(stored) or INTERNAL_ERROR
 
 
 def lp_solved(state: dict) -> bool:
@@ -63,8 +71,7 @@ def lp_solved(state: dict) -> bool:
 def flow_failed(state: dict) -> bool:
     """Whether the job itself, an AC power flow that the user started on its own, failed."""
     return (
-        state.get("kind") == "ac_pf"
-        and stored_flow.reason(state.get("ac_pf_error")) is not None
+        state.get("kind") == "ac_pf" and _reason(state.get("ac_pf_error")) is not None
     )
 
 

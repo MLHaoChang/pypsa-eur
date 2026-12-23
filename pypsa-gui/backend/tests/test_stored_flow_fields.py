@@ -13,11 +13,18 @@ import pytest
 
 from services.pypsa_service import PyPSAService
 from services.results import stored_flow
-from services.run_grid_pf import failure_reason, flow_failed
+from services.run_grid_pf import (
+    AC_PF_FAILED,
+    INTERNAL_ERROR,
+    failure_reason,
+    flow_error,
+    flow_failed,
+)
 from tests.test_ac_pf_honest_hours import _two_buses
 from tests.test_project_flow import site  # noqa: F401  (fixture)
 from tests.test_run_separability import _wait_idle
 
+UNNAMED = {"failed": INTERNAL_ERROR, "failed_internally": True}
 NOTES = {
     "unserved": {"hours": 1, "peak_mw": 20.5, "carried_mw": 0},
     "no_balance": 2,
@@ -101,15 +108,31 @@ def test_a_stored_value_it_cannot_read_leaves_every_view_answering(client, site,
     assert client.get("/api/results/losses?source=ac_pf").status_code == 200
 
     state.update(ac_pf_results=None)
-    assert client.get("/api/results/ac_pf/status").json() == {"available": False}
+    status = client.get("/api/results/ac_pf/status").json()
+    assert status == (
+        {"available": False} | (UNNAMED if isinstance(value, str) else {})
+    )
     assert client.get("/api/results/loadflow-view?source=ac_pf").status_code == 200
 
 
 @pytest.mark.parametrize("value", _odd())
 def test_a_reason_it_cannot_read_is_no_reason(value):
     state = {"kind": "ac_pf", "condition": "optimal", "ac_pf_error": value}
-    assert failure_reason(state) is None
-    assert flow_failed(state) is False
+    failed = isinstance(value, str)
+    assert failure_reason(state) == (INTERNAL_ERROR if failed else None)
+    assert flow_failed(state) is failed
+
+
+@pytest.mark.parametrize(
+    "stored", [flow_error(RuntimeError("bus \udce9 has no voltage")), "bus \udce9"]
+)
+def test_a_text_that_cannot_be_written_is_still_a_failure(stored):
+    readable = "\udce9" not in stored
+    why = "bus \\udce9 has no voltage" if readable else INTERNAL_ERROR
+    state = {"kind": "ac_pf", "condition": "optimal", "ac_pf_error": stored}
+    assert flow_failed(state) is True
+    assert failure_reason(state) == why
+    assert failure_reason({"condition": f"{AC_PF_FAILED}{stored}"}) == why
 
 
 def test_a_long_reason_is_cut():
