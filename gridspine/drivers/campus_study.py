@@ -53,7 +53,7 @@ derives I7's frequency cuts for the hub (``campus_freq_cuts.csv``,
 gain each failing hour needs, for the user to apply (plan Q6).
 
 ``island_static_campus`` runs the island steady state and short circuit at
-the same hours (plan I4, I5, I5b, ``gridspine.static.island_hours``): the
+every hour of the run (plan I4, I5, I5b, E9-01; ``gridspine.static.island_hours``): the
 island flow after the gensets join (``campus_island_flow*.csv``), and the
 fault levels, relays, unbalanced faults, earth reference and earth-fault
 relays as the island forms and once it is steady (``campus_island_sc.csv``,
