@@ -173,6 +173,17 @@ def test_a_unit_out_all_year_is_the_study_without_it():
     assert got == pytest.approx((8760.0, 6.0 * 8760.0))
 
 
+def test_a_run_without_windows_below_zero_takes_the_cut_off_copy_back():
+    # 53 copies touch the year, 1.6 % more than it has: the run without
+    # windows has that share below 0. 8 of 10 MW with the unit, 4 without.
+    units = [_unit("a", mw=4.0, q=0.0), _unit("b", mw=4.0, q=0.0)]
+    inputs, _ = _apply(_inputs(units=units), _windows(("a", 0, 8760)))
+    share, out = inputs.planned_states[0]
+    assert out == () and share == pytest.approx(1 - 53 * 168 / 8760)
+    got = _exact([10.0], [("a", 0, 8760)], units=units)
+    assert got == pytest.approx((8760.0, 6.0 * 8760.0))
+
+
 def test_the_states_are_mixed_draw_by_draw_on_the_same_outages():
     one = _inputs()
     got, _ = _apply(one, _windows(("a", 0, 840)))  # five whole weeks
