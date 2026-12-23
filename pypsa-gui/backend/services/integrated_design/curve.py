@@ -31,7 +31,11 @@ def curve(t: W._Told) -> dict | None:
         return None
     up = C.cut(t.r, MOST_SETS).upgrade
     unpriced = (c for row in up.simulated for c in row.unpriced)
-    notes = [_without(t.label(c) for c in unpriced), SEARCHED if up.confirmed else ""]
+    notes = [
+        _without(t.label(c) for c in unpriced),
+        _not_judged(t, up),
+        SEARCHED if up.confirmed else "",
+    ]
     return {
         "cost": "Lifetime cost" if _over_life(t) else "Investment in upgrades",
         "currency": W._clean(t.r.currency, 10),
@@ -52,6 +56,26 @@ def _over_life(t: W._Told) -> bool:
 def _amount(t: W._Told, row: C.Evaluated) -> float | None:
     """What the search orders the sets by. A lifetime cost can be missing beside a missing price."""
     return row.lifetime_cost_eur if _over_life(t) else row.capex_eur
+
+
+def _drawn(t: W._Told, row: C.Evaluated) -> float | None:
+    """The cost on the chart. A set of which no cost is known is not drawn: it would look free."""
+    return _amount(t, row) or (None if row.unpriced else _amount(t, row))
+
+
+def _open(t: W._Told, row: C.Evaluated) -> list[str]:
+    return [t.limits[x.limit] for x in row.limits if x.state == C.NOT_JUDGED]
+
+
+def _not_judged(t: W._Told, up: C.Upgrade) -> str:
+    """The chart draws such a design as one that keeps every rule."""
+    found = [names for row in up.simulated if (names := _open(t, row))]
+    rules = list(dict.fromkeys(x for names in found for x in names))
+    if not rules:
+        return ""
+    was = "was not judged" if len(rules) == 1 else "were not all judged"
+    of = "any" if len(found) == len(up.simulated) else len(found)
+    return f"{W._quoted(rules)} {was} for {of} of these designs; the table names them."
 
 
 def _count(up: C.Upgrade) -> str:
@@ -76,7 +100,7 @@ def _set(t: W._Told, row: C.Evaluated, chosen: bool) -> dict:
         tag = "Closest design" if t.missed and not t.lost else "This design"
     else:
         tag = "" if row.units.counts else name
-    open_ = [t.limits[x.limit] for x in row.limits if x.state == C.NOT_JUDGED]
+    open_ = _open(t, row)
     rules = [
         f"breaks {W._quoted(t.limits[x] for x in row.breaks)}" if row.breaks else "",
         f"{W._quoted(open_)} not judged" if open_ else "",
@@ -86,7 +110,7 @@ def _set(t: W._Told, row: C.Evaluated, chosen: bool) -> dict:
         # Written on the point itself.
         "tag": tag,
         "chosen": chosen,
-        "amount": _amount(t, row),
+        "amount": _drawn(t, row),
         "cost": _cost(t, row),
         # The chart marks a cost that is only a part of the real one.
         "partial": bool(row.unpriced),
@@ -101,7 +125,7 @@ def _goal(t: W._Told, up: C.Upgrade, n: int) -> dict:
     g = t.goals[n]
     lines = _lines(t, up, n)
     points = [_point(t, g, row) | {"line": x} for row, x in zip(up.simulated, lines)]
-    drawn = [p["at"] is not None and _amount(t, r) is not None for p, r in zip(points, up.simulated)]  # fmt: skip
+    drawn = [p["at"] is not None and _drawn(t, r) is not None for p, r in zip(points, up.simulated)]  # fmt: skip
     less = drawn.count(False)
     has = "design has no figure or no cost and stands" if less == 1 else "designs have no figure or no cost and stand"  # fmt: skip
     return {
@@ -112,7 +136,8 @@ def _goal(t: W._Told, up: C.Upgrade, n: int) -> dict:
         "at": g.target.limit * g.scale,
         "lower": g.at_most,
         "points": points,
-        "better": _better(t, up, g),
+        "beaten_by_broken": _beaten_by_broken(t, up, n, lines),
+        "better": _better(t, g),
         "left_out": f"{less} {has} only in the table." if less else "",
     }
 
@@ -141,6 +166,24 @@ def _lines(t: W._Told, up: C.Upgrade, n: int) -> list[int | None]:
         return order.index(alike) if places[alike][at] and not beaten else None
 
     return [line(*key) if key else None for key in keys]
+
+
+def _beaten_by_broken(t: W._Told, up: C.Upgrade, n: int, lines: list) -> bool:
+    """Whether a set that breaks no rule is beaten by one that does: a reader could drop a good design for it."""
+    g = t.goals[n]
+    found = [
+        (row, _amount(t, row), _worse(g, i))
+        for row in up.simulated
+        if (i := _judged(t, g, row)) and _amount(t, row) is not None
+    ]
+    beaten = {id(row) for row, x in zip(up.simulated, lines) if x is None}
+    return any(
+        a <= cost and v <= worse and C.alike(by, g.target) == C.alike(row, g.target)
+        for row, cost, worse in found
+        if id(row) in beaten and not row.breaks
+        for by, a, v in found
+        if by.breaks
+    )
 
 
 def _worse(g: W._Of, i: C.Index) -> float:
@@ -186,13 +229,14 @@ def _point(t: W._Told, g: W._Of, row: C.Evaluated) -> dict:
     return out
 
 
-def _better(t: W._Told, up: C.Upgrade, g: W._Of) -> str:
+def _better(t: W._Told, g: W._Of) -> str:
     """The next set that costs more and whose whole range is better for this goal, when the chosen one is an answer.
     Not for a lifetime cost, which has a range of its own."""
-    full, now = up.row, _judged(t, g, up.row)
+    full, now = t.up.row, _judged(t, g, t.up.row)
     if now is None or t.fits is not True or _over_life(t):
         return ""
-    for row in up.simulated:
+    # Of all sets, also those left out above.
+    for row in t.up.simulated:
         dearer = row.capex_eur - full.capex_eur
         like = C.alike(row, g.target) == C.alike(full, g.target)
         if dearer <= 0 or row.fits() is not True or not like:
@@ -200,6 +244,8 @@ def _better(t: W._Told, up: C.Upgrade, g: W._Of) -> str:
         # An answer has a figure in every period.
         i = _judged(t, g, row)
         if not (i.high < now.value if g.at_most else i.low > now.value):
+            continue
+        if g.show(i.value) == g.show(now.value):
             continue
         one, two = (f"{g.show(x.value)} {g.short}{t.in_(x.period)}" for x in (i, now))
         return f"For {t.money(dearer)} more, {W._clean(t.units(row), MOST_NAME)} would give {one} instead of {two}."  # fmt: skip

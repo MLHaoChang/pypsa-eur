@@ -72,6 +72,41 @@ describe('IntegratedDesignCurve', () => {
     expect(screen.getByTestId('design-curve-key').textContent).toContain('can be less reliable than drawn')
   })
 
+  it('says in the key when a design that breaks a rule beats another', () => {
+    const c = structuredClone(curve('curve')), words = 'hollow: another design (also one that breaks a rule) is cheaper'
+    show(c)
+    expect(screen.getByTestId('design-curve-key').textContent).not.toContain(words)
+    cleanup()
+    c.goals.rows[0].beaten_by_broken = true
+    show(c)
+    expect(screen.getByTestId('design-curve-key').textContent).toContain(words)
+  })
+
+  it('draws no design without any known cost', () => {
+    const c = curve('no_price'), names = c.sets.filter(s => s.cost === 'not known').map(s => s.name)
+    expect(names).toEqual(['Gas engine', '2 × Gas engine'])
+    expect(dotsOf(c.sets, c.goals.rows[0]).map(d => d.set.name)).toEqual(c.sets.filter(s => !names.includes(s.name)).map(s => s.name))
+    show(c)
+    expect(screen.getByTestId('design-curve').textContent).toContain('2 designs have no figure or no cost and stand only in the table.')
+  })
+
+  it.each([[true, 'lower', 'h10 m-3.5 -3'], [false, 'higher', 'h-10 m3.5 -3']] as const)(
+    'points the arrow to the worse side and says which side is better (at most: %s)', (lower, better, arrow) => {
+      const c = structuredClone(curve('curve')), goal = c.goals.rows[0]
+      goal.lower = lower
+      goal.points.forEach(p => { p.open = true })
+      const { container } = show(c)
+      expect([...screen.getByTestId('design-curve-key').querySelectorAll('path')].map(p => p.getAttribute('d')).join()).toContain(arrow)
+      expect(container.innerHTML).toContain(`${goal.axis}: ${better} is more reliable`)
+    })
+
+  it('counts the goals that are left out', () => {
+    const c = structuredClone(curve('curve'))
+    c.goals.more = 3
+    show(c)
+    expect(screen.getByText('Showing the first 1 of 4 goals.')).toBeTruthy()
+  })
+
   it('has the key colour only in a result that fits the project', () => {
     const html = (current: boolean) => { cleanup(); show(curve('curve'), current); return screen.getByTestId('design-curve-key').innerHTML }
     expect(html(true)).toContain('--color-chart-key')
