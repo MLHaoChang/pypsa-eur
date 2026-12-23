@@ -192,7 +192,11 @@ def priced(first, upgrades, missing=()):
     assets = [C.Dimensioned(f"Asset {i}", 1.0, "pc", x, M.CALC) for i, x in enumerate(first)]  # fmt: skip
     t.r = SimpleNamespace(baseline=SimpleNamespace(dimensioned=assets), currency="EUR")
     t.answer = R(t.answer, capex_eur=upgrades, unpriced=missing)
-    return {x["name"].removeprefix("Investment"): x["after"] for x in B._costs(t)}
+    said = {x["name"].removeprefix("Investment"): x for x in B._costs(t)}
+    if assets:
+        # Before the upgrades it is the first dimensioning alone.
+        assert said[", together"]["before"] == said[", first dimensioning"]["after"]
+    return {k: x["after"] for k, x in said.items()}
 
 
 @pytest.mark.parametrize(
@@ -527,6 +531,12 @@ def test_a_check_that_says_the_same_in_several_periods_is_one_row(monkeypatch):
     first, second = B._checks(X.W._Told(r))["rows"]
     assert (first["word"], first["period"]) == ("Not decided", "z")
     assert second["period"] == X.W._and(names)
+
+
+def test_a_check_without_a_unit_and_a_study_without_a_reason_say_nothing_odd():
+    x = B._check(check("v", value=0.97, low_limit=0.95))
+    assert (x["value"], x["limit"]) == ("0.97", "at least 0.95")
+    assert B._reason(SimpleNamespace(reason=None, checks=(check("a"),))) == ""
 
 
 def test_two_checks_of_one_name_are_two_rows():
