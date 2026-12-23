@@ -64,7 +64,7 @@ Upper end, read from the network:
 
 **So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for EUR 198,800 more. Condition 1 covers it: any board, also one behind another.
 
-These rows use the typed 3 % for the gas engines. At their bad end, and by how the engines are dealt to the two sections: issue 38. **Dealing them in turn is not good enough there:** 4 + 3 engines of two kinds give 2.8 with 3 beside the grid connection and 1.9 with 1. **The feeder cables' own outage is not counted in any row of this issue yet;** once the shared table has it, all rows rise, those with one feeder most.
+These rows use the typed 3 % for the gas engines. At their bad end, and by how the engines are dealt to the two sections: issue 38. **Dealing them in turn is not good enough there:** 4 + 3 engines of two kinds give 2.8 with 3 beside the grid connection and 2.0 with 1. **The feeder cables' own outage is not counted in any row of this issue yet;** once the shared table has it, all rows rise, those with one feeder most.
 
 **Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Figures of GK A2, 23 December, 14:07Z; they replace all earlier ones. One board fault in 650 years:
 

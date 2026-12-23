@@ -70,23 +70,25 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 
 | Engines | none beside the grid connection | 1 | 2 | 3 |
 |---|---|---|---|---|
-| 6 of one kind | 8.3 | 7.2 (4.9) | 7.6 | 7.8 |
-| 7 of one kind | 4.9 | 3.4 (2.2) | 3.6 | 4.3 |
-| 8 of one kind | 3.9 | 2.3 (1.3) | 2.2 | 2.6 |
-| 4 + 2 of another kind | 5.5 | 4.4 | 4.9 | 5.0 |
-| **4 + 3 of another kind** | 3.4 | **1.9** (1.8) | 2.1 | 2.8 |
-| 4 + 4 of another kind | 2.8 | 1.1 | 1.1 | 1.4 |
+| 6 of one kind | 8.4 | 7.4 (5.1) | 7.8 | 7.8 |
+| 7 of one kind | 4.8 | 3.5 (2.3) | 3.7 | 4.3 |
+| 8 of one kind | 3.9 | 2.3 (1.4) | 2.3 | 2.6 |
+| 4 + 2 of another kind | 5.6 | 4.7 | 5.0 | 5.1 |
+| **4 + 3 of another kind** | 3.3 | **2.0** (1.9) | 2.2 | 2.8 |
+| 4 + 4 of another kind | 2.7 | 1.2 | 1.2 | 1.5 |
 
-- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 1.9,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.2 to 2.3) needs no such assumption and costs about 11.6 million more. 7 of one kind is not decided (GK A2).
-- **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.4 h/yr with 7.
+**The solar plant is lost with the section it hangs on** (P0's finding, 23 December): without sun the load reaches 52.5 MW, and in 27 % of the hours five engines are not enough. The table takes the better section for the plant in each cell: the grid's with none or 1 engine beside it, mostly the engines' with 2 or 3. The hours of both main sections agree with P0's own code within 0.01 (6 engines, coupler included: 1.92, 1.00, 1.35, 1.40). GK A2 confirmed the method and the table before this change (4 + 3: 1.9).
+
+- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 2.0,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.3) needs no such assumption and costs about 11.6 million more, as does 4 + 4 (1.2). 7 of one kind is not decided (GK A2).
+- **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.5 h/yr with 7.
 - **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
-- The sun's breaker on the grid's section is not in the table yet: + 0.02 h/yr with 7 engines and 1 beside the grid, up to + 0.14 with 3 (GK A2). All engines out at once is rare: more years are drawn before 7 of one kind is ever called reached.
-- 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.04; grid's section lost 0.16; engines' section lost 0.20; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
-- **Little room on the grid's side:** 18.4 h/yr is the published average. Twice as much brings 4 + 3 to about 2.8. **No "reached" on this site before the shared table has a bad end for the grid connection.**
+- All engines out at once is rare: more years are drawn before 7 of one kind is ever called reached.
+- 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.07; grid's section lost 0.29; engines' section lost 0.19; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
+- **Little room on the grid's side:** 18.4 h/yr is the published average. Twice as much brings 4 + 3 to 2.96, right at the goal; 4 + 4 to 1.4. **No "reached" on this site before the shared table has a bad end for the grid connection.**
 - **Feeder cables' outage not counted yet.** Bad end 5.0 h/yr per km plus 0.40 per termination (GK A2, 23 December; normal value 1.95 per km). With two separate feeders per load it is almost nothing.
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
-- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, confirmed by GK A2, 1 engine beside the grid: 7 of one kind 0.95 + 0.16 + 0.57 = 1.7, and 2.6 with the grid out twice as long; 6 of one kind 2.97 + 0.45 + 0.57 = 4.0, so 6 do not reach the goal even then.
+- **A larger grid connection is one more measure,** offered only when the user has typed its cost and the size the operator allows (issue 06, condition 10). Sized for the load without sun and with its losses (52.5 MW, so **53 MW**), and with both transformers or feeders on the grid's section able to carry it, both lines that need an engine beside the grid fall away. By hand, 1 engine beside the grid, solar plant lost with the grid's section: 7 of one kind 0.95 + 0.29 + 0.57 = 1.8, and 2.8 with the grid out twice as long; 6 of one kind 2.97 + 0.67 + 0.57 = 4.2, so 6 do not reach the goal even then (GK A2 confirmed 1.7, 2.6 and 4.0 before the sun was taken out).
 
 ## Conditions
 
@@ -98,7 +100,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 6. The result shows both ways side by side: the cheapest design that holds at the bad end, and what the records would have to show for the cheaper one.
 7. Designs that split a board that already stands carry the price note of issue 37, "at least EUR ..., the rebuild and its outage are not in it", and follow its order in the answer. On both example sites every design that reaches the goal is one of these.
 8. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
-9. **How the engines are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
+9. **How the engines and the sun are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
 10. **Grid and engine outages are counted together, with the connection's real size.** The search never assumes that one of them carries the site (GK A2).
 
 ## Tests, each with a mutant that fails it
@@ -108,6 +110,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 - Engines hit per year equal m x one engine's rate, for groups of 2, 3, 4 and 6; the mutant uses m/k.
 - The figure to enter: with it the design is just under the goal, one step above it is not.
 - Records of 1 engine and 1 year without a failure do not prove 0 %.
+- What hangs on a lost section is gone, sun and wind included; the mutant leaves the solar plant in.
 - **The grid connection never carries more than its rating.** By hand: grid 40 MW, out 18.4 h/yr (0.21 %); load 45 MW; two engines of 10 MW, each out 10 % of the time, independent, no battery. Short whenever the grid is out, or both engines are: 0.0021 + 0.9979 x 0.01 = 1.208 %, **105.8 h/yr**. The mutant without the limit gives 18.4. A second case with the engines' board section lost and one engine beside the grid: short 10 % of that time; the mutant gives 0.
 - A site without engines: neither offer nor sentence.
 

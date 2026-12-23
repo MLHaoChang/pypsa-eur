@@ -39,7 +39,7 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 
 8. **Sources found, 23 December:** `.scratch/assumed-ranges/gensets.md` on `claude/assumed-range-templates`, 0.2 to 12.3 % out of service; GK A2 chose 12.31 % x 478 h as the bad end. What follows for the designs: issue 38. The task was: **Diesels and gensets: a source instead of the typed value.** It alone keeps the microgrid's best design at "not decided" (issue 37: 2.73 at the typed 5 %, 3.09 at 6 %). Published values exist (Bollen 93-E-276, pp. 71 and 75; US Army TM 5-698-5; NRC and INL), found by `.scratch/assumed-ranges/template-table.md` on `claude/assumed-range-templates`. Wanted: rate and hours of failures while running, failures to start per demand, and the share of several failing together, kept apart so that nothing counts twice; standby and continuous duty apart; bad end by the rule of point 7, chosen before any result. Review: GK A2.
 
-9. **A bad end for the grid connection,** by the rule of point 7. Today 0.0362 a year x 509.2 h = 18.4 h/yr is the published average. It decides the data centre: at twice that, its best design goes from 1.9 to about 2.8 (issue 38). Every template with a grid connection needs it. Review: GK A2.
+9. **A bad end for the grid connection,** by the rule of point 7. Today 0.0362 a year x 509.2 h = 18.4 h/yr is the published average. It decides the data centre: at twice that, its cheapest design goes from 2.0 to 2.96 (issue 38). Every template with a grid connection needs it. Review: GK A2.
 
 ## What each template lacks (22 December 2026)
 
