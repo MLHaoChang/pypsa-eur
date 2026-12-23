@@ -545,3 +545,75 @@ def test_a_missing_source_only_ever_adds_distortion():
         for added in ({3: 1.0}, {5: 9.0, 7: 2.0}, {11: 0.5, 13: 6.0}):
             after = hm._i_h([*known, (10.0, added)], law)
             assert all(after[h] >= v for h, v in before.items())
+
+
+def test_only_a_link_that_feeds_the_site_can_be_a_synchronous_machine():
+    n = _net()
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    # it starts on the AC side and can run backwards: a converter, whatever its carrier
+    n.add(
+        "Link",
+        "reversible",
+        bus0="ac",
+        bus1="fuel",
+        carrier="gas",
+        p_min_pu=-1.0,
+        p_nom=5.0,
+    )
+    # a gas boiler that draws auxiliary power through its third port
+    n.add(
+        "Link",
+        "boiler",
+        bus0="fuel",
+        bus1="heat",
+        bus2="ac",
+        carrier="gas",
+        efficiency2=-0.1,
+        p_nom=5.0,
+    )
+    n.add("StorageUnit", "pumped", bus="ac", carrier="hydro", p_nom=5.0)
+    assert _keys(n) == [
+        ("Link", "reversible"),
+        ("Link", "boiler"),
+        ("StorageUnit", "pumped"),
+    ]
+    assert synchronous_generation(n) == ()
+
+
+def test_a_link_is_generation_only_when_it_brings_power_to_the_site():
+    n = _net()
+    n.add(
+        "Link", "station", bus0="ac", bus1="mv", carrier="DC", p_min_pu=-1.0, p_nom=5.0
+    )
+    n.add("Link", "none", bus0="h2", bus1="dc", bus2="ac", efficiency2=0.0, p_nom=5.0)
+    units = harmonic_units(n, "P").set_index("unit")["generation"]
+    assert units.to_dict() == {"station": False, "none": False}
+
+
+def test_a_load_on_a_dc_bus_that_no_listed_link_feeds_is_counted_once():
+    n = _net()
+    n.add("Load", "rack", bus="dc", p_set=5.0)
+    n.add("Load", "it", bus="ac", p_set=5.0)
+    n.add("Link", "rectifier", bus0="ac", bus1="dc", p_nom=0.0)  # not built
+    assert not harmonic_units(n, "P")["behind_converter"].any()
+
+
+def test_synchronous_generation_is_never_named_twice_nor_off_the_electrical_side():
+    n = _net()
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Generator", "gas supply", bus="fuel", carrier="gas", p_nom=5.0)
+    n.add("Link", "engine", bus0="fuel", bus1="ac", carrier="gas", p_nom=5.0)
+    n.add("Link", "process engine", bus0="fuel", bus1="ac", carrier="gas", p_nom=5.0)
+    n.links["eh_process"] = [False, True]
+    assert _keys(n) == [("Link", "process engine")]
+    assert synchronous_generation(n) == ({"component": "Link", "unit": "engine"},)
+
+
+def test_the_process_list_takes_a_link_that_states_a_source():
+    n = _net()
+    n.add("Link", "tie", bus0="ac", bus1="mv", p_nom=5.0)
+    n.add("Link", "drive", bus0="ac", bus1="mv", p_nom=5.0)
+    n.add("Load", "it", bus="ac", p_set=5.0)
+    _state(n, "links", "drive", harmonic_source="6-pulse")
+    assert list(harmonic_units(n, "P", process_only=True)["unit"]) == ["drive"]
