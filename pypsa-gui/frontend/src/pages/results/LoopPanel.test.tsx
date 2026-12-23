@@ -107,9 +107,9 @@ function iterate(
 // held in the FIXTURE and never in the component: a backend re-wording must
 // reach the user without a frontend edit.
 const UNREACHABLE_COPY_V1 =
-  'This search did not reach the goal; a larger plan may. It only tightened the limit on '
+  'This search did not reach the target; a larger plan may. It only tightened the limit on '
   + 'unserved energy, and it does not try spare units or a second transformer. '
-  + 'Three mechanisms produce this, and they call for '
+  + 'Three mechanisms can produce this, and they call for '
   + 'different responses: (a) the LP has perfect FORESIGHT over storage while '
   + 'the MC dispatches greedily, so a plan that leans on storage looks '
   + 'adequate to the solver and is not; (b) demand response serves the LP\'s '

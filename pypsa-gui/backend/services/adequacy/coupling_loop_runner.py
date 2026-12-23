@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.adequacy.rare_outages import against_goal
@@ -62,16 +62,19 @@ MULTI_PERIOD_WARNING_V1 = (
 # name is worse than no pointer at all.
 MARGIN_LOOP_PANEL_LABEL = "Reliability-targeted reserve margin loop"
 
+#: Unserved energy up to this is a rounding of the solver: the plan serves all demand.
+SERVED_MWH = 1e-3
+
 # No sentence may say that no plan can reach the goal: this search moves one lever.
 SEARCH_MISSED_COPY = (
-    "This search did not reach the goal; a larger plan may. It only tightened "
+    "This search did not reach the target; a larger plan may. It only tightened "
     "the limit on unserved energy, and it does not try spare units or a second "
     "transformer. "
 )
 _NEVER_BOUND = (
-    SEARCH_MISSED_COPY + "The limit never bound: as long as every machine "
-    "works, the plan already serves all demand, so a tighter limit changes "
-    "nothing. "
+    SEARCH_MISSED_COPY + "The limit never took effect: as long as every "
+    "machine works, the plan already serves all demand, so a tighter limit "
+    "changes nothing. "
 )
 
 NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
@@ -89,8 +92,15 @@ NEVER_BOUND_COPY_V1 = (
     + '" on this tab searches for that margin, with the same target.'
 )
 
+NO_SOLUTION_COPY = (
+    "It ended because one of these limits has no solution: "
+    "even with every machine working, the supply and connections you allow "
+    "cannot keep the unserved energy that low. Allow more supply, then run the "
+    "search again."
+)
+
 UNREACHABLE_COPY_V1 = (
-    SEARCH_MISSED_COPY + "Three mechanisms produce this, and they call for "
+    SEARCH_MISSED_COPY + "Three mechanisms can produce this, and they call for "
     "different responses: (a) the LP has perfect FORESIGHT over storage while "
     "the MC dispatches greedily, so a plan that leans on storage looks "
     "adequate to the solver and is not; (b) demand response serves the LP's "
@@ -633,10 +643,24 @@ def start_coupling_loop(
             # already covers demand — and telling that user to check storage
             # foresight and DSR sends them after mechanisms that are not
             # happening. It is diagnosable from the rows, so diagnose it.
+            no_solution = any(
+                _is_infeasible(r.get("solve_status"), r.get("condition"))
+                for r in rows or []
+            )
             solved = [
                 r for r in (rows or []) if r.get("solve_status") in ("ok", "optimal")
             ]
-            if solved and not any(r.get("binding") == "system_cap" for r in solved):
+            bound = any(r.get("binding") == "system_cap" for r in solved)
+            if no_solution and not bound:
+                return SEARCH_MISSED_COPY + NO_SOLUTION_COPY
+            if (
+                solved
+                and not bound
+                and all(
+                    r.get("ens_mwh") is not None and r["ens_mwh"] <= SERVED_MWH
+                    for r in solved
+                )
+            ):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
                 # is what actually shaped the plan. Prescribing a margin to a
@@ -647,7 +671,7 @@ def start_coupling_loop(
                 if _margin_bound:
                     return NEVER_BOUND_WITH_MARGIN_COPY_V1
                 return NEVER_BOUND_COPY_V1
-            return UNREACHABLE_COPY_V1
+            return UNREACHABLE_COPY_V1 + (f" {NO_SOLUTION_COPY}" if no_solution else "")
         if status == "met" and eps_star is not None:
             # `format_lever_value`, never `%g` — and never the badge's two
             # significant figures either. The panel's own restore explainer
