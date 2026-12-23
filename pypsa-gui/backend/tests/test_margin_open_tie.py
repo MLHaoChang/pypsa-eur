@@ -202,7 +202,7 @@ def test_an_import_the_solve_sizes_counts_at_what_it_may_become(most, unpriceabl
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
 
 
-@pytest.mark.parametrize("kind", ["line", "reverse"])
+@pytest.mark.parametrize("kind", ["line", "forward", "reverse"])
 @pytest.mark.parametrize("best, unpriceable", [(1.0, ["up"]), (0.0, [])])
 def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceable):
     n = _open(_no_data(_net()))
@@ -210,6 +210,9 @@ def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceabl
     if kind == "line":
         n.add("Line", "round", bus0="grid", bus1="site", s_nom=5.0, x=0.1, r=0.01)
         n.lines_t.s_max_pu["round"] = hours
+    elif kind == "forward":
+        n.add("Link", "round", bus0="grid", bus1="site", p_nom=5.0, carrier="AC")
+        n.links_t.p_max_pu["round"] = hours
     else:
         n.add("Link", "round", bus0="site", bus1="grid", p_nom=5.0, carrier="AC")
         n.links.at["round", "p_max_pu"] = 0.0
