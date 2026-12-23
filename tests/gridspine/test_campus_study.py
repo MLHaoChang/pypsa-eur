@@ -382,9 +382,9 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
         got = json.loads((run / INVEST_SCOPE_JSON).read_text())
         assert got["horizon"]["period_years"] == {"2030": 1, "2040": 1}                  # plan C14
         return {k: v for k, v in got.items() if k != "horizon"}
-    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", "not_costed": 0}
     assert bays(invest_campus(run)) == 2
-    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", "not_costed": 0}
     # the rules for adding units next to existing ones are passed on and written with the run (plan C13)
     invest_campus(run, parallel=ParallelRules(uk_tol=0.075))
     written = json.loads((run / INVEST_SCOPE_JSON).read_text())["parallel"]

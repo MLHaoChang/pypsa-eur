@@ -372,7 +372,8 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
         assert out["spec"]["campus"]["buses"][bus]["ik_rated_ka"]["value"] == ratings[final][0]
         assert out["history"][out["history"]["need"] == f"switchgear {bus}"].iloc[0]["from"] == "SG20 per bay"
     assert set(out["history"]["check"]) == {"switchgear"}
-    assert "switchgear PCC" not in set(out["investment"]["need"])        # no 110 kV switchgear in this library
+    pcc = row(out, "switchgear PCC")                                     # no 110 kV switchgear in this library
+    assert pcc["status"] == "not_costed" and pd.isna(pcc["capex_eur"]) and pd.isna(pcc["library_id"])
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["switchgear", "status_as_is"] == "not_rated"
     assert comp_.at["switchgear", "status_with_measures"] == "not_rated"  # the PCC stays unrated
@@ -385,7 +386,8 @@ def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)], switchgear=[sg("SG20", 20.0, 20.0, 10e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
-    assert "switchgear MV2" not in set(out["investment"]["need"])
+    mv2 = row(out, "switchgear MV2")
+    assert mv2["status"] == "not_costed" and pd.isna(mv2["capex_eur"]) and pd.isna(mv2["library_id"])
     assert out["spec"]["campus"]["buses"]["MV2"]["ik_rated_ka"]["value"] == 40.0
 
 
@@ -578,9 +580,10 @@ def test_only_the_grid_side_bay_is_left_to_the_grid_operator(tmp_path):
 
 def test_a_bus_without_a_bay_of_the_site_needs_no_switchgear(tmp_path, monkeypatch):
     """The grid operator's bay alone is not the site's to buy: no row with zero bays."""
-    from gridspine.static import campus_invest
+    from gridspine.static import campus_invest, campus_not_costed
     real = campus_invest.feeders
-    monkeypatch.setattr(campus_invest, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
+    for module in (campus_invest, campus_not_costed):
+        monkeypatch.setattr(module, "feeders", lambda c, bus, *a: [] if bus == "PCC" else real(c, bus, *a))
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   switchgear=[sg("SG110", 110.0, 31.5, 100e3), sg("SG20", 20.0, 31.5, 20e3)])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
@@ -1214,8 +1217,9 @@ def test_an_existing_asset_without_a_year_is_at_mid_life_and_one_past_its_life_i
     assert tr_rows.at[2, "commissioned_source"] == "datasheet"
     assert "overdue" in tr_rows.at[3, "reason"] and "2020" in tr_rows.at[3, "reason"]
     assert tr_rows.at[3, "invest_period"] == 2030 and tr_rows.at[2, "service_to"] == 2030
-    # an existing cable without a library_id is not a need and has no row
-    assert "cable CB1" not in set(inv["need"])
+    # an existing cable without a library_id is not a need: it is kept, its replacement unpriced
+    cb1 = row(out, "cable CB1")
+    assert (cb1["status"], cb1["action"]) == ("kept", "keep") and pd.isna(cb1["capex_eur"])
     notes = " ".join(out["scope"]["horizon"]["notes"])
     assert "TR1" in notes and "mid-life" in notes and "TR2" in notes and "overdue" in notes
     cost = out["cost"].set_index("period")
