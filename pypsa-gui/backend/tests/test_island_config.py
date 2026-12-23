@@ -192,4 +192,4 @@ def test_the_single_year_microgrid_ships_an_island_sidecar_that_matches_its_netw
         df = getattr(n, frame)
         df["p_nom_opt"] = df["p_nom"].where(df["p_nom"] > 0, 10.0)
     build_campus(draft_campus(n, island=cfg).spec)
-    assert not T.solver_config("eh_microgrid").get("island_constraints")
+    assert T.solver_config("eh_microgrid")["island_constraints"] is True

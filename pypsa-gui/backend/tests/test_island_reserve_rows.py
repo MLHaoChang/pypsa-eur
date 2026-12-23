@@ -164,6 +164,7 @@ def test_the_losses_enlarge_every_step_once_on_its_unfavourable_side():
     moved = {k: some[k] - none[k] for k in some if some[k] != pytest.approx(none[k])}
     bridge = 0.5 * 15.0 / 3600.0
     assert moved == {
+        "Island-deficit-lower": pytest.approx(0.5),
         "Island-headroom-up": pytest.approx(0.5),
         "Island-headroom-down": pytest.approx(0.5),
         "Island-e2-up": pytest.approx(0.5),
