@@ -603,14 +603,14 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,
                       **kw, **sim_kwargs)
     # E4-03: the step note names the grid side's fast repairs too.
-    res.update(clock_field(z.hub, [
+    clock = clock_field(z.hub, [
         x for a in z.areas for x in (
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
-                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
+                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))])
     res.update(disclosure(run_up_plan(z, **{
         k: v for k, v in sim_kwargs.items()
-        if k in ("storage_enabled", "grid_storage_enabled")}), z.hub))
+        if k in ("storage_enabled", "grid_storage_enabled")}), clock))
     return res
 
 

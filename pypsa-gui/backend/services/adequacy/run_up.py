@@ -33,15 +33,13 @@ import numpy as np
 YEAR_H = 8760.0
 #: The run-up in longest repair times: 0.7 % of outages last longer.
 REPAIRS = 5.0
-#: Repeats after which a store that has not found its level is given up.
-MAX_REPEATS = 52
 #: Of a store's size: two levels that count as the same.
 LEVEL_TOL = 1e-6
 
 
 NOT_REFILLED = (
     "Storage does not refill within the modelled hours: whether it starts full or "
-    f"empty still makes a difference after {MAX_REPEATS} repeats. The simulation starts "
+    "empty still makes a difference after a year of them. The simulation starts "
     "it at the level it reaches from full."
 )
 
@@ -122,6 +120,11 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     which = repeated(inputs)
     if not any(which):
         return None
+    shortest = min(
+        _hours(inputs, a, b) for (_, a, b), x in zip(inputs.periods, which) if x
+    )
+    # A store that has not found its level after a year of them is given up.
+    most = math.ceil(YEAR_H / shortest)
     quiet, calm = _quiet(inputs), _quiet_areas(areas)
     full: dict = {}
     end: dict = {}
@@ -137,7 +140,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
         )
 
     def settle(level: dict, until: dict | None) -> tuple:
-        for k in range(1, MAX_REPEATS + 1):
+        for k in range(1, most + 1):
             after: dict = {}
             run(quiet, calm, level, after, None)
             if same(after, level if until is None else until):
@@ -150,10 +153,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     _, refill = settle(nothing, level)
     refills = found is not None and refill is not None
     repair = _longest_repair(inputs, areas)
-    shortest = min(
-        _hours(inputs, a, b) for (_, a, b), x in zip(inputs.periods, which) if x
-    )
-    repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or MAX_REPEATS)
+    repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or most)
     if from_level is not None:
         level = {lab: [x * float(from_level) for x in v] for lab, v in full.items()}
     else:
@@ -298,18 +298,21 @@ def histories(planned_states, planned_year, repeats: int) -> list:
     return out
 
 
-def disclosure(plan: Plan | None, inputs) -> dict:
-    """What a result says of it: ``run_up``, and where the storage does not
-    refill a line in ``storage_notes``."""
+def disclosure(plan: Plan | None, fields: dict) -> dict:
+    """``fields`` (``mc.clock_field``) with the run-up of the result, and where
+    the storage does not refill a line in the notes on its clock, which every
+    reader of a result shows."""
     if plan is None:
-        return {}
+        return fields
     out = {
+        **fields,
         "run_up": {
             "repeats": plan.repeats,
             "longest_repair_h": plan.longest_repair_h,
             "refills": plan.refills,
-        }
+        },
     }
     if not plan.refills:
-        out["storage_notes"] = [*inputs.storage_notes, NOT_REFILLED]
+        clock = fields.get("clock") or {}
+        out["clock"] = {**clock, "notes": [*clock.get("notes", ()), NOT_REFILLED]}
     return out

@@ -350,7 +350,7 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
             else:
                 _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
                                                     mttr_hours=float(mttr)),
-                            H, draws, blocks, up, step_h, run_up)
+                            H, draws, blocks, up, step_h, **_with(run_up))
             if i < len(p.feeders):
                 cut &= ~up
             if paths is not None:
@@ -872,6 +872,12 @@ def transition_probs(q, mttr_hours, *, name: str = "",
 
 # ── §2.3 sampling: the CRN stream contract ────────────────────────────────
 
+def _with(run_up) -> dict:
+    """``run_up`` for a sampler, only where there is one: a stand-in without
+    the keyword still runs."""
+    return {"run_up": run_up} if any(run_up) else {}
+
+
 def _run_up_chain(stream, u, first: int, start: int, out, step_h) -> None:
     """E4-35: fill ``out[first:start]`` backwards from ``out[start]``. A
     two-state chain with a stationary start has the same chances in both
@@ -1018,7 +1024,7 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
         if float(ev.q) > 0.0:
-            _unit_chain(stream, ev, H, draws, blocks, path, step_h, run_up)
+            _unit_chain(stream, ev, H, draws, blocks, path, step_h, **_with(run_up))
         paths.append(path)
     return paths, member_of
 
@@ -1091,7 +1097,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     rng = np.random.default_rng(seed)
     children = rng.spawn(len(units))
     shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks,
-                                    step_h, run_up)
+                                    step_h, **_with(run_up))
     state_path = np.empty((H, draws), dtype=bool)
     planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
     for i, m in planned.items():
@@ -1154,7 +1160,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         # the unit is included — that identity IS the bit-identity guarantee.
         if q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h,
-                        run_up)
+                        **_with(run_up))
         else:
             state_path.fill(True)
         if event is not None:
@@ -1666,8 +1672,8 @@ class _PocketRun:
         return cap_t, cls(pockets, own_t,
                           _pocket_cuts(
             pockets, H, draws, seed, blocks,
-            **({} if step_h is None else {"step_h": step_h}), **sink,
-            run_up=run_up), paths)
+            **({} if step_h is None else {"step_h": step_h}),
+            **_with(run_up), **sink), paths)
 
     def start_block(self, stores, start: int, end: int, *, any_series: bool):
         names = _block_store_names(stores, start, end, any_series=any_series)
@@ -1827,12 +1833,12 @@ class _PocketRun:
             load[counted] = np.asarray(p.load, dtype=float)[counted]
             on = load > 0.0
             if p.feeder_mw:
-                self._count_states(p, load, sink)
+                self._count_states(p, sink, load)
                 continue
             sink[p.name] = sink.get(p.name, 0) + int(
                 np.count_nonzero(self.cuts[k][on]))
 
-    def _count_states(self, p, load, sink) -> None:
+    def _count_states(self, p, sink, load=None) -> None:
         """E4-06: the cells per combination of feeders out that leaves less
         than the pocket's load, under ``(name, feeders out)``, and their sum
         under the name."""
@@ -1843,6 +1849,7 @@ class _PocketRun:
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
         ever = np.zeros(n_state, dtype=bool)
+        load = np.asarray(p.load if load is None else load, dtype=float)
         # A block of hours at a time: all of them at once is 2 GB with 12
         # feeders and three years.
         for start in range(0, len(load), 256):
@@ -2355,11 +2362,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **clock_field(inputs),
+        **(disclosure(run_up_plan(inputs, **_storage_kw(sim_kwargs)),
+                      clock_field(inputs)) if blocks_fn is None else clock_field(inputs)),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
-        # E4-35: the run-up of storage; the zonal engine adds its own.
-        **(disclosure(run_up_plan(inputs, **_storage_kw(sim_kwargs)), inputs)
-           if blocks_fn is None else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
     }

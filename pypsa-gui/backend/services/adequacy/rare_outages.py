@@ -26,7 +26,7 @@ import sys
 
 import numpy as np
 
-from services.adequacy.run_up import plan_of, repeated
+from services.adequacy.run_up import YEAR_H, plan_of, repeated
 
 __all__ = [
     "MIN_DRAWN",
@@ -59,7 +59,8 @@ MAX_STATE_FEEDERS = 7
 @dataclasses.dataclass(frozen=True)
 class RareOutage:
     """One unit or event too rarely drawn. ``chance`` / ``hours`` / ``mwh``: per period, in the order of
-    ``MCInputs.periods``. ``place``: where its chain sits in the inputs (``_with_certain``)."""
+    ``MCInputs.periods``. ``place``: where its chain sits in the inputs (``_with_certain``). ``counted``: the part of
+    ``chance`` that is an outage in the counted hours, the rest one in the run-up alone (E4-35)."""
 
     name: str
     kind: str
@@ -68,6 +69,7 @@ class RareOutage:
     mwh: tuple
     draws_needed: int
     place: tuple = ()
+    counted: tuple = ()
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -145,6 +147,19 @@ def _marked(chains, i: int) -> tuple:
     return tuple(with_certain_outage(c) if j == i else c for j, c in enumerate(chains))
 
 
+def _draws(n: int, rare, inputs, plan) -> int:
+    """Draws for a run with an outage of every one of ``rare`` in every draw. With a run-up only a part of them have it
+    in the counted hours, so it takes more draws, until they are as many steps as ``n`` draws of a year have (E4-35)."""
+    if plan is None:
+        return n
+    spread = max(p / c for r in rare for p, c in zip(r.chance, r.counted) if c > 0.0)
+    steps = sum(
+        (end - start) * (plan.repeats + 1 if twice else 1)
+        for (_, start, end), twice in zip(inputs.periods, repeated(inputs))
+    )
+    return math.ceil(n * min(spread, max(1.0, YEAR_H / steps)))
+
+
 def _with_certain(inputs, areas, place: tuple) -> tuple:
     """``(inputs, areas)`` with an outage of the chain at ``place`` in every draw."""
     where, *at = place
@@ -214,6 +229,7 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
                     tuple(mwh),
                     needed,
                     place,
+                    tuple(counted),
                 )
             )
     return out
@@ -256,7 +272,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
         {
             "name": r.name.removeprefix("link:"),
             "kind": r.kind,
-            "expected_draws": min(p for p in r.chance if p > 0.0)
+            "expected_draws": min(p for p in r.counted or r.chance if p > 0.0)
             * int(res["n_samples"]),
             "draws_needed": r.draws_needed,
             "upper_h_per_year": sum(r.hours) / years,
@@ -314,19 +330,22 @@ def with_rare_outages(
             return True
         return passes is not None and passes(raise_upper_end(res, lines, inputs))
 
-    def simulated(hub, sides):
+    plan = plan_of(inputs, areas) if _stores(inputs, areas) else None
+
+    def simulated(hub, sides, lines):
+        draws = _draws(n, lines, inputs, plan)
         try:
-            again = run(hub, sides, n)
+            again = run(hub, sides, draws)
         except BatchStopped:
             return None
-        return again if int(again["n_samples"]) >= n else None
+        return again if int(again["n_samples"]) >= draws else None
 
     runs_left = MAX_EXTRA_RUNS
     if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
         hub, sides = inputs, areas
         for line in rare:
             hub, sides = _with_certain(hub, sides, line.place)
-        together = simulated(hub, sides)
+        together = simulated(hub, sides, rare)
         if together is None:
             return raise_upper_end(res, rare, inputs)
         runs_left -= 1
@@ -336,7 +355,7 @@ def with_rare_outages(
     for i in range(min(len(rare), runs_left)):
         if settled(rare):
             break
-        alone = simulated(*_with_certain(inputs, areas, rare[i].place))
+        alone = simulated(*_with_certain(inputs, areas, rare[i].place), rare[i : i + 1])
         if alone is None:
             break
         ends = _upper_ends(raise_upper_end(alone, rare[i + 1 :], inputs), inputs)

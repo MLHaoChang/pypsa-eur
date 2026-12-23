@@ -244,14 +244,17 @@ def test_a_store_that_does_not_refill_is_said():
     flat = _week([_unit("a", 10.0, 0.01)], [_store(10.0, 100.0)])
     res = mc.mc_adequacy(flat, draws=50, max_draws=50, seed=1)
     assert res["run_up"]["refills"] is False
-    assert res["storage_notes"] == [run_up.NOT_REFILLED]
+    assert res["clock"]["notes"] == [run_up.NOT_REFILLED]
+    zonal = mc_zonal.ZonalInputs(hub=flat, areas=())
+    again = mc_zonal.zonal_mc_adequacy(zonal, draws=50, max_draws=50, seed=1)
+    assert (again["clock"], again["run_up"]) == (res["clock"], res["run_up"])
     good = mc.mc_adequacy(CASES["one unit"](), draws=50, max_draws=50, seed=1)
     assert good["run_up"] == {
         "repeats": 4,
         "longest_repair_h": 72.0,
         "refills": True,
     }
-    assert "storage_notes" not in good
+    assert "clock" not in good
 
 
 def test_each_stage_is_run_up_with_its_own_hours():
