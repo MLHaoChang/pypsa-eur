@@ -125,6 +125,7 @@ def test_several_budgets_that_leave_an_asset_out_are_refused_by_name():
     assert "new0" not in issue.message and "2030, 2035" in issue.message
     assert _solve(n, budget) == ("error", "validation_failed")
     # A caller that skips the check gets the same sentence from the solve.
+    n.generators["discount_rate"] = 0.07
     n.optimize.create_model()
     with pytest.raises(ValueError, match="new1.*new2"):
         _wrap_with_capex_budget(n, None, _cfg(budget))(n, n.snapshots)
