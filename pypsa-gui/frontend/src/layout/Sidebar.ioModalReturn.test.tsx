@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Toaster } from 'react-hot-toast'
+import { useSimulationStore } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
 import { slidePanelClickShouldClose } from '../utils/slidePanelDismiss'
 import Sidebar from './Sidebar'
@@ -34,7 +36,11 @@ vi.mock('../api/solveQueue', async (importOriginal) => {
 vi.mock('../api/localSettings', () => ({
   fetchLocalSettings: vi.fn().mockResolvedValue({ api_key_hint: null, log_path: '/tmp/app.log' }),
 }))
-vi.mock('../pages/ImportExport', () => ({ ImportZone: () => <div /> }))
+vi.mock('../pages/ImportExport', () => ({
+  ImportZone: ({ onSuccess }: { onSuccess: (s: unknown, f: string) => void }) => (
+    <button onClick={() => onSuccess({ buses: 14, notes: ['The file states no voltage for 14 buses.'] }, 'case14.m')}>take the file</button>
+  ),
+}))
 vi.mock('./NewProjectWizard', () => ({ default: () => <div /> }))
 vi.mock('../components/ProjectPicker', () => ({ default: () => <div /> }))
 vi.mock('../utils/projectActions', async (importOriginal) => {
@@ -98,6 +104,16 @@ describe('Export requests open Results › Hand-off › Exports (R6)', () => {
     await renderSidebar()
     act(() => { useUIStore.getState().requestIoModal('import') })
     expect(await screen.findByTestId('io-modal')).toBeTruthy()
+  })
+
+  it('an import says what the reader had to assume, and the log keeps it', async () => {
+    seed('expert')
+    await renderSidebar()
+    act(() => { useUIStore.getState().requestIoModal('import') })
+    render(<Toaster />)
+    fireEvent.click(await screen.findByRole('button', { name: 'take the file' }))
+    expect(await screen.findByText('The file states no voltage for 14 buses.')).toBeTruthy()
+    expect(useSimulationStore.getState().logs.some(l => /WARN The file states no voltage for 14 buses/.test(l))).toBe(true)
   })
 
   it('the Export… row in the Project menu opens Hand-off › Exports, not a dialog', async () => {

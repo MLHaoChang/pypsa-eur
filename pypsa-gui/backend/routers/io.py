@@ -11,7 +11,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ExcelImportSummary, ImportSummary
+from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
 from services import active_project, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
@@ -711,15 +711,16 @@ async def import_matpower(
     session: SessionRow | None = Depends(current_session),
 ):
     data = await read_capped(file)
+    notes: list[str] = []
     # No `_refuse_invalid_names`: every MATPOWER name is built from an int.
     n = _parse_candidate(
-        "MATPOWER case", lambda c: _parse_matpower(c, data.decode("utf-8")),
+        "MATPOWER case", lambda c: notes.extend(_parse_matpower(c, data.decode("utf-8"))),
         check_names=False,
     )
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = _build_summary(n, flagged)
+    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), notes=notes)
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",
@@ -728,7 +729,8 @@ async def import_matpower(
     return summary
 
 
-def _parse_matpower(n, text: str) -> None:
+def _parse_matpower(n, text: str) -> list[str]:
+    """Read a case into ``n``. Returns what had to be assumed, in sentences for the user."""
     import re
 
 
@@ -750,15 +752,14 @@ def _parse_matpower(n, text: str) -> None:
     if not math.isfinite(base_mva) or base_mva <= 0:
         raise HTTPException(422, "MATPOWER baseMVA must be positive and finite")
     buses_data = _section("bus")
-    bus_map, bus_types = {}, {}
+    bus_map, bus_types, unstated = {}, {}, 0
     for row in buses_data:
         bus_i = int(row[0])
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
         bus_types[bus_i] = row[1] if len(row) > 1 else 1
         # MATPOWER's own cases state 0 kV where the voltage is not given; per unit it makes no difference.
-        v_nom = (row[9] if len(row) > 9 else 0.0) or 1.0
-        n.add("Bus", bus_name, v_nom=v_nom,
+        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
               v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
@@ -808,3 +809,10 @@ def _parse_matpower(n, text: str) -> None:
               r=float(row[2]) * impedance_base, x=float(row[3]) * impedance_base,
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
               s_nom=float(row[5]) if len(row) > 5 else 0.0, active=active)
+
+    if not unstated:
+        return []
+    # Entered later in the app, the voltage would not fit the lines' ohms, which are worked out here.
+    who = "1 bus, so it is" if unstated == 1 else f"{unstated} buses, so they are"
+    return [f"The file states no voltage for {who} set to 1 kV. The load flow per unit is right, but currents and "
+            "fault levels in kA are not. To get them right, enter the voltages in the file (baseKV) and import it again."]

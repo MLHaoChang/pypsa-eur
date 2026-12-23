@@ -1016,6 +1016,12 @@ class ExcelImportSummary(ImportSummary):
     report: dict
 
 
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
+
+
 class ImportFolderRequest(BaseModel):
     """
     A folder the desktop user points at, to import pre-desktop projects from.
