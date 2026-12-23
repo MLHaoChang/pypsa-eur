@@ -317,6 +317,12 @@ def test_a_target_the_page_would_not_offer_keeps_its_meaning():
     of_plant = dataclasses.replace(P99, share_of="no_failures")
     v = page(offer=dataclasses.replace(EVERY, proposed=(of_plant,)), energy=dict(on=True, value="5"))  # fmt: skip
     assert next(t for t in v["patch"]["design_goal"]["targets"] if t["subject"] == "product")["share_of"] == "no_failures"  # fmt: skip
+    # What is stored counts, not what is proposed today, also for a target that is off.
+    said = {"index": "share_delivered", "subject": "product", "product": "h2", "share_of": "contract", "limit": 0.9, "source": {"kind": "library", "text": "x"}}  # fmt: skip
+    for off in ({}, {"off": True}):
+        v = page({"design_goal": {"targets": [{**said, **off}]}}, dataclasses.replace(EVERY, proposed=(of_plant,)), energy=dict(on=True, value="5"))  # fmt: skip
+        stored = next(t for t in v["patch"]["design_goal"]["targets"] if t["subject"] == "product")  # fmt: skip
+        assert {k: stored.get(k) for k in {**said, **off}} == {**said, **off}
     missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
     v = page({"design_goal": {"targets": [missing]}})
     assert row(v, "not_delivered/product/h2/any")["unit"].startswith("t ")
