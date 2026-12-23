@@ -15,7 +15,7 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 | E8-09 | "unreachable" without solving the largest margin | the largest margin is solved once, and the verdict gives its result |
 | E8-32 | each run of the margin loop on its own kept result makes the plan bigger: 26,280 EUR to 340,959 EUR after six runs | a second and third run change neither setting, sizes nor cost. One shared test for both loops |
 | E8-31 | after a loop keeps its plan, the status bar shows the cost of the run before | shows what solving by hand gives; no cost when the closing solve gives no plan |
-| E8-30 | after "Use this design" with an asset left unbuilt, every solve is refused | the asset is set inactive, its limits stay, and the page and the assistant name it |
+| E8-30 | after "Use this design" with an asset left unbuilt, every solve is refused | the asset is set inactive with a solved size of 0, so no cost counts the size of an earlier plan; its limits stay, and the page and the assistant name it |
 
 **Rules**
 - Both loops solve the user's own plan first. If it meets the goal, the loop says so, stops and changes nothing. With a cap or margin set by the user, the text adds: "The plan was not checked for a cheaper one." There is no button for that search yet.
