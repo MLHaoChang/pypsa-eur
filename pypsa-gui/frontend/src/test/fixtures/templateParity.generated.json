@@ -18994,7 +18994,7 @@
      "inv_power_lifetime": 10.0,
      "inv_power_overnight": 213927.9,
      "lifetime": 25.0,
-     "marginal_cost": 2.0,
+     "marginal_cost": 0.0,
      "max_hours": 2.0,
      "name": "bess",
      "p_nom": 0.0,
