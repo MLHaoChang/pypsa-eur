@@ -103,7 +103,9 @@ def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so(tmp_pat
         "the site passes." in after["note"]
         and f"It fails {td.READING_ONLY}." in after["note"]
     )
-    assert "to be confirmed in the standard" in after["note"]
+    assert f" {td.READING}. " in after["note"]
+    assert "IEEE 519 (note c of its limit tables)" in td.READING
+    assert "still to be confirmed" in td.READING
 
 
 def test_a_linear_unit_without_a_rating_leaves_the_summed_load_current_unknown(

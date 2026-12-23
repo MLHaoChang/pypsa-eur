@@ -1114,7 +1114,7 @@ def _tdd_row(inp: _Inputs) -> dict:
             elif poc["reading_only_orders"]:
                 notes.append("Over the limit " + td.READING_ONLY + ": "
                              + ", ".join(f"order {h}" for h in poc["reading_only_orders"]) + ".")
-            notes.append(td.READING[0].upper() + td.READING[1:] + ".")
+            notes.append(td.READING + ".")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_TDD, limit=limit, unit=_TDD_UNIT, source=source,

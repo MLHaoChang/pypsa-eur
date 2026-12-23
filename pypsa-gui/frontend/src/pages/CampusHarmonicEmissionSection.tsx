@@ -30,6 +30,25 @@ const CHIP: Record<Verdict, { word: string; cls: string }> = {
 }
 const verdictOf = (r: HarmonicEmissionRow): Verdict => (r.verdict === 'pass' || r.verdict === 'fail' ? r.verdict : 'unknown')
 
+/** What the table lists: every load, generator, battery and link of a site can be a source. */
+export const ROWS_SHOWN = 50
+/** The connection point first, then what needs attention. */
+const RANK: Record<Verdict, number> = { fail: 1, unknown: 2, pass: 3 }
+const rank = (r: HarmonicEmissionRow): number => (r.level === 'poc' ? 0 : RANK[verdictOf(r)])
+
+/** A connection point with a source without inputs: its figures are of the known sources only. */
+const partOnly = (r: HarmonicEmissionRow): boolean =>
+  r.level === 'poc' && (Array.isArray(r.no_input_units) ? r.no_input_units.length > 0 : /[^[\]\s]/.test(r.no_input_units ?? ''))
+
+/** The figures of a row: none for a part that decides nothing, a floor for a part that is over the limit. */
+function figures(r: HarmonicEmissionRow): { thd: string; worst: string } {
+  const part = partOnly(r)
+  if (part && verdictOf(r) !== 'fail') return { thd: '—', worst: '—' }
+  const floor = part ? 'at least ' : ''
+  const of = (v: number | null | undefined) => (fig(v) === '—' ? '—' : `${floor}${fig(v)}`)
+  return { thd: of(r.thd_pct), worst: `${r.worst_order != null ? `order ${r.worst_order}: ` : ''}${of(r.worst_u_h_pct)}` }
+}
+
 /** The background line in words: what the run took, never the status code. */
 export function backgroundText(b: HarmonicBackground): string {
   if (b.status === 'used') return `Background: ${b.citation}, used.`
@@ -65,6 +84,7 @@ export default function CampusHarmonicEmissionSection({ emission }: { emission: 
   const count = (v: Verdict) => rows.filter(r => verdictOf(r) === v).length
   const notJudged = rows.filter(r => verdictOf(r) === 'unknown')
   const none = emission.background.status === 'none'
+  const shown = [...rows].sort((a, b) => rank(a) - rank(b)).slice(0, ROWS_SHOWN)
   return (
     <PageSection title={TITLE}
       hint={`${count('pass')} pass · ${count('fail')} fail · ${notJudged.length} not judged`}>
@@ -81,6 +101,7 @@ export default function CampusHarmonicEmissionSection({ emission }: { emission: 
         {rows.length === 0 ? (
           <p data-testid="emission-none" className="text-[12px] text-muted">No harmonic source in this campus.</p>
         ) : (
+          <>
           <TableScroll>
             <table className="w-full text-[12px]">
               <thead>
@@ -92,26 +113,30 @@ export default function CampusHarmonicEmissionSection({ emission }: { emission: 
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r, i) => {
+                {shown.map((r, i) => {
                   const v = verdictOf(r)
+                  const f = figures(r)
                   return (
                     <tr key={i} data-testid="emission-row" className="border-t border-border">
                       <td className="py-1 pr-3 align-top">
                         {rowName(r)}
                         {r.level === 'poc' && r.label && <span className="block text-muted">{r.label}</span>}
+                        {r.spectrum_source === 'declared linear' && (
+                          <span data-testid="emission-linear" className="block text-muted">declared linear, counted as no emission</span>
+                        )}
                       </td>
                       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
-                        {fig(r.thd_pct)} · limit {fig(r.thd_limit_pct)}
+                        {f.thd} · limit {fig(r.thd_limit_pct)}
                       </td>
                       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
-                        {r.worst_order != null ? `order ${r.worst_order}: ` : ''}{fig(r.worst_u_h_pct)} · limit {fig(r.worst_limit_pct)}
+                        {f.worst} · limit {fig(r.worst_limit_pct)}
                       </td>
                       <td className="align-top">
                         <span data-testid="emission-chip" data-verdict={v}
                           className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${CHIP[v].cls}`}>
                           {CHIP[v].word}
                         </span>
-                        {v === 'unknown' && r.note && <span data-testid="emission-reason" className="block text-muted">{r.note}</span>}
+                        {(v === 'unknown' || (v === 'fail' && partOnly(r))) && r.note && <span data-testid="emission-reason" className="block text-muted">{r.note}</span>}
                       </td>
                     </tr>
                   )
@@ -119,6 +144,10 @@ export default function CampusHarmonicEmissionSection({ emission }: { emission: 
               </tbody>
             </table>
           </TableScroll>
+          {rows.length > shown.length && (
+            <p data-testid="emission-more" className="text-[11px] text-muted">and {rows.length - shown.length} more</p>
+          )}
+          </>
         )}
         <p data-testid="emission-key" className="text-[11px] text-muted">
           Pass: within the limit. Fail: over it. Not judged: an input is missing, so the screen gives no verdict.
