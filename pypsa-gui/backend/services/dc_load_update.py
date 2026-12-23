@@ -324,7 +324,7 @@ def update_dc_load(
                 None,
                 "dc_series_edited",
             )
-        if share_now_follows_it and spec.cooling is None:
+        if share_now_follows_it:
             needed = _series_of(
                 network,
                 tpl,

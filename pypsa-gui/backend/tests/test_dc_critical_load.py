@@ -183,7 +183,7 @@ def test_the_cost_caveat_reads_no_data_centre_share():
 
 @pytest.fixture
 def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx):
-    def make(tid=SINGLE, typed=False, share=0.75, curtailable=0.0):
+    def make(tid=SINGLE, typed=False, share=0.75, curtailable=0.0, loss=0.03):
         """A project whose stored share is ``share``, the template's or typed."""
         name = _make(client, tmp_path, monkeypatch, tid, "dc_before")
         ctx = session_ctx(client)
@@ -193,6 +193,7 @@ def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, sessio
         meta = json.loads(path.read_text())
         meta["dc_load"]["spec"]["critical_share"] = share
         meta["dc_load"]["spec"]["curtailable_share"] = curtailable
+        meta["dc_load"]["spec"]["ups_distribution_loss_share"] = loss
         assumed = [f for f in FIELDS if not (typed and f == "critical_share")]
         meta["dc_load"]["assumed"] = assumed
         path.write_text(json.dumps(meta))
@@ -368,11 +369,26 @@ def test_turning_the_plant_off_reports_no_move_when_the_bus_is_the_same(
     assert _marker(client, name)["spec"]["critical_share"] is None
 
 
+def test_turning_the_plant_off_with_a_smaller_it_load_reports_no_shortfall(
+    client, project
+):
+    """Before it the bus carried what the plant left, so it was not short."""
+    name, _ctx = project()
+    assert _put(client, name, cooling={"type": "dry"}).status_code == 200
+    r = _put(client, name, cooling=None, phases=_less_it(client, name))
+    assert r.status_code == 200, r.text
+    assert r.json()["critical_bus"]["short_mw"] == 0.0
+
+
+def _less_it(client, name):
+    phases = _marker(client, name)["spec"]["phases"]
+    return [{"it_mw": p["it_mw"] * 0.9} for p in phases]
+
+
 def test_a_bus_that_follows_the_it_load_already_reports_no_move(client, project):
     name, ctx = project(share=None)
     before = _loads(ctx)
-    phases = _marker(client, name)["spec"]["phases"]
-    r = _put(client, name, phases=[{"it_mw": p["it_mw"] * 0.9} for p in phases])
+    r = _put(client, name, phases=_less_it(client, name))
     assert r.status_code == 200, r.text
     assert not np.allclose(_loads(ctx)["it_load"], before["it_load"])
     assert "critical_bus" not in r.json()
@@ -493,7 +509,10 @@ def test_a_project_without_its_two_load_series_never_counts_as_unchanged():
     from services.dc_load_update import _series_stay
 
     assert _series_stay(None, T, SINGLE, None, None) is False
-    n = T.build_eh_datacenter()
+    spec = T.dc_load_create(SINGLE, {})[0]
+    n = T.build_eh_datacenter(load_spec=spec)
+    n.loads_t.p_set = n.loads_t.p_set[["it_load", "cooling"]]
+    assert _series_stay(n, T, SINGLE, spec, None) is True
     n.loads_t.p_set = n.loads_t.p_set.iloc[:, :0]
     assert _series_stay(n, T, SINGLE, None, None) is False
 
@@ -970,6 +989,46 @@ def test_opening_a_project_without_a_data_centre_changes_nothing(tmp_path):
     from services.dc_load_update import due_on_opening
 
     assert due_on_opening(tmp_path, T) is False
+
+
+def test_clearing_a_share_that_moves_no_load_reports_no_move(
+    client, project, monkeypatch
+):
+    name, _ctx = project(typed=True)
+    # The route loads its own copy of the templates.
+    monkeypatch.setattr("routers.campus_electrical._eh_templates", lambda: T)
+    monkeypatch.setattr(T, "apply_dc_profile_to_network", lambda *_a, **_k: None)
+    r = _put(client, name, critical_share=None)
+    assert r.status_code == 200, r.text
+    assert "critical_bus" not in r.json()
+
+
+def test_after_the_undo_a_typed_share_is_checked_as_any_other(client, project):
+    name, _ctx = project()
+    _open(client, name)
+    assert client.post("/api/network/undo").status_code == 200
+    marker = _marker(client, name)
+    r = _put(client, name, critical_share=0.5)
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["field"] == "dc_load.critical_share"
+    assert _marker(client, name) == marker
+
+
+@pytest.mark.parametrize("undone", [True, False])
+def test_a_kept_share_accepts_the_lowest_pue_that_holds_the_losses(
+    client, project, undone
+):
+    """A PUE of exactly 1 + the losses, which a new set-up accepts too."""
+    name, _ctx = project(curtailable=0.0 if undone else 0.25, loss=0.1)
+    if undone:
+        _open(client, name)
+        assert client.post("/api/network/undo").status_code == 200
+    r = _put(client, name, pue_at_design=1.09)
+    assert r.status_code == 422, r.text
+    assert "UPS and distribution losses need" in r.json()["detail"]["message"]
+    r = _put(client, name, pue_at_design=1.1)
+    assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["critical_share"] == 0.75
 
 
 def test_clearing_the_share_in_the_card_says_by_how_much_the_bus_moved(client, project):
