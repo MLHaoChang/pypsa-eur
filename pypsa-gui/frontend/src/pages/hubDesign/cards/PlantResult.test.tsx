@@ -215,6 +215,16 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
   })
 
+  it('the NPV without end value beside the project NPV (END-VALUE-1)', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { project_post_tax_npv_without_end_value: 23_400_000 } } } } as never)
+    mount()
+    const bare = await screen.findByTestId('hub-plant-npv-no-end-value')
+    expect(bare.textContent).toContain('Project NPV after tax, without end value')
+    expect(bare.textContent).toContain(signedMoney(23_400_000, 'EUR'))
+  })
+
   it('no equity NPV beside a pre-tax project NPV (no tax pack): never two tax bases side by side', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null,

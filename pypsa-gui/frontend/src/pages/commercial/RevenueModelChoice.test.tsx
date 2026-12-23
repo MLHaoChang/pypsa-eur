@@ -151,10 +151,12 @@ describe('BusinessCaseTile', () => {
     api.getInputs.mockResolvedValue(stored)
     api.getStudy.mockResolvedValue({ status: 'done', report: { currency: 'EUR', kpis: {
       project_npv: { value: 18400000, status: 'ok', reason: null, unit: 'EUR' },
+      project_npv_without_end_value: { value: 9000000, status: 'ok', reason: null, unit: 'EUR' },
       payback_years: { value: 6.5, status: 'ok', reason: null } } } })
     wrap(<BusinessCaseTile />)
     expect((await screen.findByTestId('hub-results-bc-payback_years')).textContent).toContain('6.5 years')
     expect(screen.getByTestId('hub-results-bc-project_npv').textContent).toContain('€\u00a018\u00a0m')
+    expect(screen.getByTestId('hub-results-bc-project_npv_without_end_value').textContent).toContain('€\u00a09')
     expect(screen.getByTestId('hub-results-bc-basis').textContent).toContain('not summed')
     expect(screen.getByTestId('hub-results-bc-show').textContent).toBe('Show the business case ›')
   })

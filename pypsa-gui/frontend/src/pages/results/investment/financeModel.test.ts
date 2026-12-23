@@ -318,6 +318,20 @@ describe('headlines: of which avoided CO2 cost (H2e)', () => {
   })
 })
 
+describe('headlines: the NPV without end value (END-VALUE-1)', () => {
+  it('stands right after each NPV, and only where the case counts an end value', () => {
+    const rows = (p: object) => headlines({ sections: { project: { status: 'ok', payload: p } } } as never)
+    const all = rows({ project_pre_tax_npv: 4, project_pre_tax_npv_without_end_value: 3,
+      project_post_tax_npv: 2, project_post_tax_npv_without_end_value: 1 })
+    for (const [npv, bare, value] of [['project_npv_pre_tax', 'project_npv_pre_tax_no_end_value', 3],
+      ['npv_at_wacc', 'project_npv_no_end_value', 1]] as const) {
+      const i = all.findIndex(h => h.id === npv)
+      expect([all[i + 1].id, all[i + 1].value]).toEqual([bare, value])
+    }
+    expect(rows({ project_pre_tax_npv: 4, project_post_tax_npv: 2 }).some(h => h.id.endsWith('no_end_value'))).toBe(false)
+  })
+})
+
 describe('campus wording', () => {
   it('names an asset by its display name, else by its id in words', () => {
     expect(assetLabel('campus:TR_132_33_40#1', 'Main transformer')).toBe('Main transformer')

@@ -175,6 +175,16 @@ describe('the served row reason (BC 17)', () => {
 })
 
 describe('the KPI row (UX 6)', () => {
+  it('shows the NPV without end value beside the NPV, only where the case counts one', () => {
+    const at = (k?: object) => {
+      cleanup()
+      mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, ...(k ? { project_npv_without_end_value: k } : {}) } } as BusinessCaseReport })
+      return screen.queryByTestId('bc-kpi-project_npv_without_end_value')
+    }
+    expect(at({ value: 900, status: 'ok', reason: null, unit: 'EUR' })!.textContent).toContain('900')
+    expect(at({ value: null, status: 'n/a', reason: 'no_end_value' })).toBeNull()
+    expect(at()).toBeNull()
+  })
   it('reads ok values, and n/a or not established with the reason in words, never 0', () => {
     mount(DONE)
     expect(screen.getByTestId('bc-kpi-project_npv').textContent ?? '').toContain('EUR')
