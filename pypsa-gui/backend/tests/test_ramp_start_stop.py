@@ -195,17 +195,12 @@ def test_a_plant_of_modules_costs_what_its_modules_cost_apart(seed):
         _solve(_net(load, modules=count, **limits))[0],
         _apart(load, count, **limits),
     )
-    if (
-        seed == 3
-    ):  # its running modules swap load among each other, which the rows on their sum cannot see
-        assert plant < apart
-    else:
-        assert plant == pytest.approx(apart)
+    assert plant == pytest.approx(apart)
 
 
 def test_a_module_that_stops_gave_no_more_than_its_stop_limit():
-    """2 x 10 MW give 14 MW at most in the hour before one stops at 4, not 16 (974 then). Apart they cost 1,568: the
-    one that stops could not come down from 8 to 4 in an hour, which the rows on the sum cannot see."""
+    """2 x 10 MW give 14 MW at most in the hour before one stops at 4, not 16 (974 then), and the one that stops has
+    to come down from 10 by 2 an hour."""
     load = [18.0, 20.0, 10.0, 20.0, 16.0, 8.0]
     limits = {
         "ramp_limit_up": 0.1,
@@ -215,9 +210,8 @@ def test_a_module_that_stops_gave_no_more_than_its_stop_limit():
         "start_up_cost": 30.0,
     }
     cost, plan = _solve(_net(load, modules=2, **limits))
-    assert plan[1] == 14.0
-    assert cost == pytest.approx(1172.0)
-    assert _apart(load, 2, **limits) == pytest.approx(1568.0)
+    assert plan[1] <= 14.0
+    assert cost == pytest.approx(1568.0) == pytest.approx(_apart(load, 2, **limits))
 
 
 def test_a_module_that_starts_gives_no_more_than_its_start_limit():

@@ -27,8 +27,9 @@ several modules one may stop while an idle one starts in its place, which books 
 its minimum load and what starts takes it (the terms in ``Pmin``, written for several modules and for a relaxed
 plan), so neither hides a ramp of the modules that stay on. Several modules have two rows more (`_module_rows`):
 what starts gives at most ``RSU · P``, and what stops gave at most ``RSD · P`` the hour before. The rows know the
-sum of the modules only, so where a ramp limit binds within one step the plan may still be cheaper than the modules
-apart, never dearer: that needs each module as a unit of its own.
+sum of the modules only, so where a ramp limit binds within one step they alone give a plan cheaper than the modules
+apart. `module_units` then plans each module as a unit of its own (E1-40), and corrects PyPSA's rows that read such
+a plant as one unit (E1-33, E1-44).
 
 **A relaxed plan** (``linearized_unit_commitment``) has more rows from PyPSA for a unit whose start and stop cost
 the same, 0 included (`RELAXED`). Two are the rows above, but the one on a stop has the wrong sign on its start

@@ -1,5 +1,5 @@
 """
-Plants of several on/off modules: PyPSA's rows that read them as one unit (E1-33, `correct_plant_rows`), and each
+Plants of several on/off modules: PyPSA's rows that read them as one unit (E1-33, E1-44, `correct_plant_rows`), and each
 module of an on/off plant as a unit of its own (E1-40, `add`).
 
 PyPSA plans a plant of several modules as a number of modules that run and one output. That is exact as long as a
@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 from xarray import DataArray
 
-#: The solve rule (`solve_rules`) that makes a plan from before E1-33 and E1-40 read out of date.
+#: The solve rule (`solve_rules`) that makes a plan from before E1-33, E1-40 and E1-44 read out of date.
 RULE, VERSION = "module_units", 1
 #: The most modules planned one by one: each adds a variable for on or off in every hour.
 MOST = 12
@@ -78,7 +78,7 @@ def touches(n, cfg=None) -> bool:
 
 
 def correct_plant_rows(n, comp: str) -> None:
-    """Three rows of PyPSA 1.1.2 read a plant of several modules as one unit (E1-33). For such a plant:
+    """Three rows of PyPSA 1.1.2 read a plant of several modules as one unit (E1-33, E1-44). For such a plant:
 
     - ``com-p-lower``: the minimum load of the whole plant for each module that runs. ``com-mod-p-lower`` holds it
       per module, so the plant leaves the first.
@@ -177,6 +177,7 @@ def add(
     was_out = out.shift(snapshot=1) + held * first
     kept, ended = on - begun, begun - on + was_on
     rows("start-is-on", begun - on <= 0)
+    # Not needed for the right cost (the plant's rows leave an idle module for each start), but it helps the solver.
     rows("start-was-off", begun + was_on <= 1)
     rows("stop", ended >= 0)
     rows("stops", ended.sum("module") - m[f"{comp}-shut_down"].sel(**at) <= 0, None)
