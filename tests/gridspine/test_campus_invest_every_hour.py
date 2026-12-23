@@ -456,7 +456,8 @@ def _stopped_with_a_design(
 
     def judged(out, *a):
         cand = recheck({}, *a)
-        if worse is not None:  # the open needs as the least-cost choice leaves them, but for this much more
+        if worse is not None:
+            # the open needs as the least-cost choice leaves them, but for this much more
             misses = {key: miss + worse for key, miss in cand.misses.items()}
             assert misses
             return dataclasses.replace(cand, joint=True, misses=misses)
@@ -586,7 +587,9 @@ def test_a_cheaper_design_that_loads_an_open_need_more_does_not_win(
     out = _joint(run, library=path)
     s = out["summary"]
     assert [u["need"] for u in s["unmet"]] == ["transformer TR1+TR2"]
-    assert (s["fallback"], s["milp_cost"]) == ((True, 100.0) if stands else (False, 90.0))
+    assert (s["fallback"], s["milp_cost"]) == (
+        (True, 100.0) if stands else (False, 90.0)
+    )
     if stands:
         assert "comes closer to what transformer TR1+TR2 needs" in out["fallback"]
 
