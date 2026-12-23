@@ -424,3 +424,15 @@ Tests: `datasheet` with a lower stated demand; `measured` with another one: the 
 Splitting into two PRs: no objection. The first alone must hold no result that only the second makes right: if the lower case is in the second, the first says at the affected rows that part-load hours are not covered. Both merge together; I review them as one, with the second's difference to the first.
 
 State: built on the local PR 2 branch.
+
+### Words for an assumed value, agreed with the integrated design pages (session_01G7qCunx2hNyejGpc4bR1LY), 23 December
+
+UX (68) has the last word on the wording; both points were sent.
+
+- **A default the user confirms** still counts as assumed and stays in every list and count, because confirming adds no evidence: "Confirmed: the result still lists it as assumed." This completes section (b), which only said that it reads "Library · confirmed" without a chip.
+- **"Assumed" with its source:** "Assumed, library value" in a sentence; in a table column "Source" the plain word with name and year, for example "Library, 2026".
+- **Name of an input:** kind and name where several kinds share it ("Generator: failures"), else its own name.
+- **Lists:** at most five names on a card, then "and N more"; every one in the report.
+- A calculated value counts as assumed as soon as one of its inputs is.
+- "Pass, on 2 assumed values" stays provisional until the owner has seen it; the pages do not copy it yet.
+- The pages' sentences come from `services/integrated_design/words.py`, which imports the source words from `services/value_sources.py` once PR 1a is merged. Tell that session when it is.
