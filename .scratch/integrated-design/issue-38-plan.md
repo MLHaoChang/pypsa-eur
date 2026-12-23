@@ -68,6 +68,7 @@ The result shows A and B: "if they shared every cause: ... h/yr".
 | First stock of spare parts | purchase once, with the engines; no upkeep, no renewal |
 | Extra service contract: **only what a second supplier costs on top** (in the label) | yearly expense from the year the engines come |
 
+- **The run does not empty the store yet** (E4-43): today an engine with a tank for 24 h runs through an outage of any length, so hours short can be too low, for the second type most of all. Until E4-43 is in, every result that rests on a store says "This assumes the fuel lasts through every outage." The exact chain and the tables below assume it too. After E4-43 the store's size is judged by the run, not only by the rule here; several engines on one store share its level.
 - **Size of the store:** what the engines of the second type that are **needed for the load** burn at full load until the next delivery; that is a cautious start and the text says so. A spare engine adds nothing. The delivery time is the site's own value, without a default; missing, it blocks "cheapest". The first type's store does not count. By hand, two engines of 10 MW, efficiency 0.46, 9.96 MWh/m3: 105 m3 a day; 7 days 734 m3, EUR 0.89 million. Note at the price: it comes from tanks of about 76 m3, so a large store probably costs less per m3.
 - **First filling:** size x fuel price, once, with the store, on a line of its own. The example: 7,300 MWh at 88.2 EUR/MWh (the microgrid's 260 EUR/MWh of power without its 8.01 of variable upkeep, efficiency as there), EUR 0.64 million. While size or fuel price is missing, it is named as missing.
 - **Fuel price:** the project's for that fuel; missing, it blocks the ranking like the four fields.
@@ -114,6 +115,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - Two types, nothing shared, against the exact product; both as one group against the group's own figure. Mutant: one group in both.
 - 3 + 2 on the microgrid is not decided, 3 + 3 is reached with the condition. Mutant: judged on A alone.
 - **Reference for the hours: the exact chain** (`repro/engine_chain.py`), not drawn figures: data centre with two transformers 4 + 2 1.28 and 6 of one type 4.00; staged 2027 4 + 1 1.65 and 5 of one type 3.84.
+- Fuel store: the sentence "This assumes the fuel lasts through every outage." stands at every design that rests on a store, until E4-43. After it: a store too small for the delivery time raises the hours; a very large one gives today's figures.
 - Gas supply, data centre, grid there: one type is short in all of its hours, 4 + 2 in 1.95 % of them, 4 + 1 in 12.8 %. Mutant: it takes one engine only. Changing the country changes the figure; with a contract that lets the supplier cut the gas, gas engines count as absent. Question not answered, country not entered: each sentence is there.
 - A battery that makes a set worse through its breaker is not ruled out wrongly. A set that misses without joint failures and added breakers rules out its smaller sets.
 - **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word is one of exactly two texts, the full sentence or the short form, and the short form never stands where it is not allowed. A filter for "Reached" does not return such a design. Mutant: one output writes the word itself.
@@ -160,6 +162,6 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 
 ## Open
 
-1. E4-42: the reliability run draws the gas supply.
+1. E4-42: the reliability run draws the gas supply. E4-43: it follows the level of a fuel tank through each outage, with refilling at the stated delivery time (built after E4-35 and E4-36/34; rank A proposed). Both use the store of the second type.
 2. Data: a source for diesel engines of 2 to 5 MW; until then 458, assumed.
 3. Prices to look for: the store's building, spare parts, the extra service.
