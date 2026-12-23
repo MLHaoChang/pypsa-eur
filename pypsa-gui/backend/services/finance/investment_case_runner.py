@@ -117,7 +117,8 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
 
 
 # A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
-_CHANGED_WORDS = {"case_rules": "how the app works out this case"}
+_CHANGED_WORDS = {"case_rules": "how the app works out this case",
+                  "solve_rules": "how the app solves this project"}
 
 
 def changed_words(part: str) -> str:
