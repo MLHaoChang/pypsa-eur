@@ -1,0 +1,257 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-20 (owner, PROOF-SPARE-1): the backup proof runs with the spare gensets
+out, as it always did for the battery strings."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from services.adequacy import dc_backup
+from services.adequacy.site_peak import firm_genset_mw, gensets_out
+from tests.test_dc_backup import _bk, _flat_site, _run
+
+
+def _site(sizes, *, unit_mw=None, spare=None):
+    """10 MW of critical load for 24 h; one genset per entry of ``sizes``."""
+    n, island = _flat_site()
+    n.remove("Generator", "g1")
+    island["units"].pop("g1")
+    for i, mw in enumerate(sizes, 1):
+        n.add("Generator", f"g{i}", bus="site", p_nom=mw, marginal_cost=200.0)
+        island["units"][f"g{i}"] = {"kind": "genset"}
+        if unit_mw:
+            island["units"][f"g{i}"]["unit_mw"] = {
+                "value": unit_mw,
+                "source": "assumed",
+            }
+    if spare is not None:
+        island["requirements"]["genset_redundancy_n"] = {
+            "value": spare,
+            "source": "assumed",
+        }
+    return n, island
+
+
+def _out(sizes, tier, **kw):
+    n, island = _site(sizes, **kw)
+    return gensets_out(n, island, tier)
+
+
+@pytest.mark.parametrize(
+    "sizes,tier,out",
+    [
+        ([2.0, 3.0, 4.0], "N", {}),
+        ([2.0, 3.0, 4.0], "N+1", {"g3": 4.0}),
+        ([2.0] * 6, "2N", {"g1": 2.0, "g2": 2.0, "g3": 2.0}),
+        # five units are not two complete halves: the larger half is out
+        ([2.0] * 5, "2N", {"g1": 2.0, "g2": 2.0, "g3": 2.0}),
+        ([], "N+1", {}),
+    ],
+)
+def test_the_tier_says_how_many_units_are_out(sizes, tier, out):
+    assert _out(sizes, tier).mw == out
+
+
+def test_a_genset_of_several_units_loses_one_unit():
+    got = _out([10.0, 4.0], "N+1", unit_mw=5.0)
+    assert got.mw == {"g1": 5.0}
+    # 12 MW of 5 MW units is 5 + 5 + 2; the largest go first
+    assert _out([12.0], "2N", unit_mw=5.0).mw == {"g1": 10.0}
+    # 25 MW of 10 MW units: 10, 10, then 5
+    for spare, mw in ((1, 10.0), (2, 20.0), (3, 25.0)):
+        assert _out([25.0], "N", unit_mw=10.0, spare=spare).mw == {"g1": mw}
+
+
+def test_a_halved_fleet_of_unequal_units_says_what_it_assumes():
+    assert "assumed: the largest units" in _out([4.0, 3.0], "2N").rule
+    assert "assumed" not in _out([4.0, 4.0], "2N").rule
+
+
+def test_a_genset_without_a_size_is_no_spare_and_an_unknown_size_stays_unknown():
+    n, island = _site([0.0, 5.0], spare=1)
+    assert gensets_out(n, island, "N+1").mw == {"g2": 5.0}
+    n.generators.loc["g1", "p_nom"] = float("nan")
+    assert np.isnan(firm_genset_mw(n, island)[0])
+
+
+def _staged(sizes, retired=(), **kw):
+    """The site in 2030 and 2040; the gensets ``retired`` have reached their end by 2040."""
+    import pandas as pd
+
+    n, island = _site(sizes, **kw)
+    n.set_snapshots(
+        pd.MultiIndex.from_product([[2030, 2040], n.snapshots], names=["period", "t"])
+    )
+    n.investment_periods = [2030, 2040]
+    n.generators.loc[list(retired), ["build_year", "lifetime"]] = [2025, 10.0]
+    return n, island
+
+
+def test_a_retired_genset_is_no_spare():
+    n, island = _staged([9.0, 5.0, 4.0], ["g1"], spare=1)
+    assert gensets_out(n, island, "N+1", period=2030).mw == {"g1": 9.0}
+    assert gensets_out(n, island, "N+1", period=2040).mw == {"g2": 5.0}
+    assert firm_genset_mw(n, island, period=2030)[0] == 9.0
+    # without a period: the one with the least
+    assert firm_genset_mw(n, island)[0] == 4.0
+
+
+@pytest.mark.parametrize(
+    "tier,spare,count", [("N+1", 2, 2), ("N+1", 0, 1), ("N", 1, 1)]
+)
+def test_two_settings_that_differ_take_the_stricter_and_say_so(tier, spare, count):
+    got = _out([2.0] * 6, tier, spare=spare)
+    assert sum(got.mw.values()) == 2.0 * count
+    assert tier in got.conflict and str(spare) in got.conflict
+
+
+@pytest.mark.parametrize("spare", [None, 1])
+def test_settings_that_agree_or_are_not_stated_are_no_conflict(spare):
+    got = _out([2.0] * 6, "N+1", spare=spare)
+    assert got.conflict is None and got.mw == {"g1": 2.0}
+
+
+def test_the_firm_gensets_are_the_fleet_less_the_same_units():
+    n, island = _site([5.0, 4.0, 3.0], spare=1)
+    assert firm_genset_mw(n, island)[0] == 7.0
+    assert firm_genset_mw(n, island, "2N")[0] == 3.0
+
+
+def _proof(sizes, tier, mode="genset", energy_scale=1.0, **kw):
+    n, island = _site(sizes, **kw)
+    load = np.full(24, 10.0)
+    bk = _bk(mode=mode, autonomy_h=4.0, ride_through_s=0.0)
+    sizing = dc_backup.size_bess(
+        load,
+        firm_genset_mw=firm_genset_mw(n, island, tier)[0],
+        backup=bk,
+        redundancy=tier,
+        years=10,
+    )
+    window = dc_backup.outage_window(load, np.ones(24), 4.0)
+    return dc_backup._proof(
+        n, island, sizing, bk, window, energy_scale=energy_scale, **_run()
+    )
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "count,tier,verdict,short",
+    [
+        (5, "N", "pass", 0.0),
+        (5, "N+1", "fail", 2.0 * 4),
+        (6, "N+1", "pass", 0.0),
+        (10, "2N", "pass", 0.0),
+        (9, "2N", "fail", 2.0 * 4),
+        (1, "N+1", "fail", 10.0 * 4),
+    ],
+)
+def test_the_genset_row_is_proved_with_its_spare_out(count, tier, verdict, short):
+    """Units of 2 MW against 10 MW for 4 h (one unit of 10 MW in the last case)."""
+    sizes = [2.0] * count if count > 1 else [10.0]
+    proof = _proof(sizes, tier)
+    assert proof["verdict"] == verdict
+    assert proof["window_unserved_mwh"] == pytest.approx(short, abs=1e-5)
+    # the fleet the cost leg prices keeps the spare
+    assert proof["genset_fleet_mw"] == pytest.approx(sum(sizes))
+    out = sum(u["mw"] for u in proof["gensets_out"])
+    assert proof["genset_in_service_mw"] == pytest.approx(sum(sizes) - out)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("scale,verdict", [(1.0, "pass"), (0.99, "fail")])
+def test_the_hybrid_row_is_proved_in_the_case_its_strings_were_sized_for(
+    scale, verdict
+):
+    proof = _proof([5.0, 5.0], "N+1", "hybrid", energy_scale=scale)
+    assert proof["verdict"] == verdict
+    assert [u["name"] for u in proof["gensets_out"]] == ["g1"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("last,verdict", [(5.0, "fail"), (10.0, "pass")])
+def test_the_proof_takes_out_a_genset_that_can_still_run(last, verdict):
+    """2040: g1 (12 MW) has retired. The largest left (10 MW) is out, so ``last`` carries 10 MW."""
+    n, island = _staged([12.0, 10.0, last], ["g1"])
+    bk = _bk(mode="genset", autonomy_h=4.0, ride_through_s=0.0)
+    load = np.full(48, 10.0)
+    sizing = dc_backup.size_bess(
+        load, firm_genset_mw=0.0, backup=bk, redundancy="N+1", years=10
+    )
+    proof = dc_backup._proof(
+        n, island, sizing, bk, {"start": 24, "snapshots": 4, "hours": 4.0}, **_run()
+    )
+    assert proof["verdict"] == verdict
+    assert [u["name"] for u in proof["gensets_out"]] == ["g2"]
+    assert proof["genset_in_service_mw"] == last
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("mode", ["genset", "bess", "hybrid"])
+def test_a_genset_fed_from_a_fuel_bus_is_never_a_pass(mode):
+    """A Link from a fuel bus stays in the copy and would run through the
+    outage: with 1 % of the strings' energy the battery row passed."""
+    n, island = _site([])
+    n.add("Carrier", "gas")
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Generator", "gas supply", bus="fuel", p_nom=100.0)
+    n.add("Link", "engine", bus0="fuel", bus1="site", p_nom=50.0, efficiency=0.4)
+    island["units"]["engine"] = {"kind": "genset"}
+    load = np.full(24, 10.0)
+    bk = _bk(mode=mode, autonomy_h=4.0, ride_through_s=0.0)
+    sizing = dc_backup.size_bess(
+        load, firm_genset_mw=0.0, backup=bk, redundancy="N+1", years=10
+    )
+    window = dc_backup.outage_window(load, np.ones(24), 4.0)
+    proof = dc_backup._proof(n, island, sizing, bk, window, energy_scale=0.01, **_run())
+    assert proof["verdict"] == "not_shown" and "engine" in proof["reason"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("unit,gone", [(2.0, ("g1", 5.0)), (None, ("g2", 6.0))])
+def test_a_candidate_goes_out_in_the_unit_it_was_sized_in(unit, gone):
+    n, island = _site([5.0, 0.0])
+    n.generators.loc["g2", "p_nom_extendable"] = True
+    load = np.full(24, 10.0)
+    bk = _bk(mode="genset", autonomy_h=4.0, ride_through_s=0.0)
+    sizing = dc_backup.size_bess(
+        load, firm_genset_mw=0.0, backup=bk, redundancy="N+1", years=10
+    )
+    proof = dc_backup._proof(
+        n,
+        island,
+        sizing,
+        bk,
+        dc_backup.outage_window(load, np.ones(24), 4.0),
+        candidate_mw={"g2": 6.0},
+        candidate_unit_mw=unit,
+        **_run(),
+    )
+    (out,) = proof["gensets_out"]
+    assert (out["name"], out["mw"]) == gone
+    assert ("counted as one unit" in proof["gensets_out_rule"]) is (unit is None)
+
+
+def test_the_outage_reserve_counts_the_units_of_a_genset():
+    """10 MW of load, one spare: 1 x 30 MW leaves nothing firm (10 MW x 2 h), 3 x 10 MW leave 20 MW."""
+    from services.adequacy.site_peak import outage_reserve_mwh
+
+    for unit, mwh in ((None, 20.0), (10.0, 0.0)):
+        n, island = _site([30.0], unit_mw=unit, spare=1)
+        n.add("StorageUnit", "bat", bus="site", p_nom=5.0, max_hours=10.0)
+        island["units"]["bat"] = {"kind": "bess"}
+        island["requirements"] |= {
+            "ride_through_storage": ["bat"],
+            "sustained_h": {"value": 2.0, "source": "assumed"},
+        }
+        assert outage_reserve_mwh(n, island)[0] == pytest.approx(mwh)
+
+
+@pytest.mark.live_solve
+def test_a_conflict_is_proved_with_the_stricter_setting():
+    proof = _proof([2.0] * 6, "N+1", spare=2)
+    assert proof["verdict"] == "fail"
+    assert "2 spare" in proof["gensets_out_conflict"]
