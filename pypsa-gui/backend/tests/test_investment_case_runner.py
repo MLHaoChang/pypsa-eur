@@ -545,7 +545,7 @@ def test_the_tax_note_names_each_missing_input_in_words():
         "tax losses are not set: choose how they are used in Finance inputs › Tax losses; "
         "no tax pack is set: choose one in Finance inputs › Tax pack")
     assert tax_note(["tax_input_missing:depreciation_class:pv:no rule for 2019"]) == (
-        "the tax pack needs a depreciation class for pv (no rule for 2019): set it in Finance inputs")
+        "the tax pack needs a depreciation class for “pv” (no rule for 2019): set it in Finance inputs")
     assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
         "the tax pack needs hebesatz pct: set it in Finance inputs")
     assert tax_note([]) == "not established"

@@ -421,8 +421,14 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
 })
 
 it('says that the German declining balance was taken as a default, and how to change it', () => {
-  const [text] = projectFlagWords(['degressive_afa_elected'])
-  expect(text).toMatch(/German declining balance, because its acquisition date .+ set its depreciation class in the finance inputs\.$/)
+  const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
+  expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
+    + 'declining balance, because its acquisition date falls in a period that allows it. '
+    + 'To use straight-line instead, set its depreciation class in the finance inputs.'])
+  const [many, ...rest] = said(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  expect(rest).toEqual([])
+  expect(many).toMatch(/^“a”, “b”, “c”, “d”, “e” and 2 more have no .+ set their depreciation classes in the finance inputs\.$/i)
+  expect(projectFlagWords(['degressive_afa_elected'])[0]).toMatch(/^An asset has no depreciation class of its own/)
 })
 
 describe('the data-centre case flags in plain words (IBA-02)', () => {
