@@ -18,12 +18,13 @@ the run's own tie state (``campus_pcc.csv`` ``tie_open``): on every island
 hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
-OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts,
-which the passes above rested on, and since E3-09 every island hour is judged,
-not the critical ones only. 56 of 168 hours then failed in ``eh_microgrid`` and
-316 of 504 in ``eh_microgrid_staged``. Since MG-REPAIR-1 (2026-12-23) both plans
-hold their own events, the island's losses and 60 s of each battery's rating
-(E3-10), the staged one with 1.5 % droop and τ_f 0.316 s, and no hour fails.
+OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
+The passes above rested on such diesels. Since E3-09 the check judges every
+island hour, not the critical ones only: 18 results in 16 of 168 hours fail in
+``eh_microgrid`` and 48 in 48 of 504 in ``eh_microgrid_staged``, exactly those
+in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+templates pass again, is
+``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
 
 from __future__ import annotations
@@ -41,8 +42,44 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
-#: ``(droop %, tau_f s)`` of each template's grid-forming batteries (owner, MG-REPAIR-1).
-SETTINGS = {"eh_microgrid": (2.0, 0.3), "eh_microgrid_staged": (1.5, 0.316)}
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
+FAILS = {
+    "eh_microgrid": {
+        ("E2", 2030): [44, 68, 141, 165],
+        ("E3", 2030): [11, 12, 13, 14, 15, 37, 44, 68, 107, 108, 109, 110, 111, 132],
+    },
+    "eh_microgrid_staged": {
+        ("E5", 2027): [15, 39, 159],
+        ("E5", 2030): [15, 38, 39, 110, 112, 133, 136, 157, 158],
+        ("E5", 2035): [
+            15,
+            16,
+            36,
+            37,
+            38,
+            39,
+            40,
+            60,
+            61,
+            62,
+            85,
+            87,
+            88,
+            110,
+            111,
+            112,
+            132,
+            133,
+            134,
+            135,
+            136,
+            156,
+            157,
+            158,
+            159,
+        ],
+    },
+}
 
 
 @pytest.mark.parametrize("tid", MICROGRIDS)
@@ -51,16 +88,9 @@ def test_every_grid_forming_battery_ships_the_retuned_settings(tid):
     gfm = {name: u for name, u in units.items() if u.get("control") == "gfm_droop"}
     assert gfm and all(u["kind"] == "bess" for u in gfm.values())
     for u in gfm.values():
-        assert u["droop_pct"] == {"value": SETTINGS[tid][0], "source": "assumed"}
-        assert u["tau_f_s"] == {"value": SETTINGS[tid][1], "source": "assumed"}
-
-
-@pytest.mark.parametrize("tid", MICROGRIDS)
-def test_the_plan_holds_the_losses_and_a_minute_in_each_battery(tid):
-    assert T.solver_config(tid)["island_constraints"] is True
-    req = T.ISLAND_CONFIG[tid]["requirements"]
-    assert req["island_loss_mw"] == {"value": 0.025, "source": "assumed"}
-    assert req["battery_reserve_s"] == {"value": 60.0, "source": "assumed"}
+        assert u["droop_pct"] == {"value": H.MG_GFM_DROOP_PCT, "source": "assumed"}
+        assert u["tau_f_s"] == {"value": H.MG_GFM_TAU_F_S, "source": "assumed"}
+    assert (H.MG_GFM_DROOP_PCT, H.MG_GFM_TAU_F_S) == (2.0, 0.3)
 
 
 def test_the_single_year_ledger_states_the_shipped_battery_settings():
@@ -109,7 +139,7 @@ def test_the_shipped_metadata_file_is_the_built_one(tid):
 @pytest.mark.live_solve
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", MICROGRIDS)
-def test_the_template_passes_its_island_frequency_check_at_every_hour(
+def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     tid,
     user_and_db,  # noqa: F811
     reset_backend,
@@ -128,11 +158,11 @@ def test_the_template_passes_its_island_frequency_check_at_every_hour(
     assert summary["island_hours"]  # the check judged some hours
     events = pd.read_csv(run / "campus_freq_events.csv")
     failing = events[events["ok"].map(failed) & events["i_max_pu"].isna()]
-    assert failing[["event", "period", "hour"]].values.tolist() == []
-    assert summary["failing_hours"] == []
-    # the check found no larger losses and no longer time than the plan holds
-    assert summary["plan_reserve"]["seconds"] == 60.0
-    assert summary["reserve_short"] == []
+    expected = sorted((e, p, h) for (e, p), hours in FAILS[tid].items() for h in hours)
+    assert sorted(zip(failing["event"], failing["period"], failing["hour"])) == expected
+    assert summary["failing_hours"] == [
+        list(x) for x in sorted({(p, h) for _, p, h in expected})
+    ]
     assert summary["planned_infeasible_hours"] == []
     # SH40-BRIDGE-2: the subsea tie is open (p_max_pu 0), so there is no
     # islanding step: E1 and the bridge are not judged, never failing.
