@@ -31,55 +31,47 @@ RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
 NO_RULE = "this build has no rule for loads without reactive power, so they count as power factor 1"
 
 
+def defaults() -> dict:
+    """The power factors assumed for a load nobody gave one: of an IT load, and of any other."""
+    return {} if gl is None else {"it": gl.IT_LOAD_PF, "other": gl.LOAD_PF}
+
+
 def _folder(ctx) -> Path | None:
     d = getattr(ctx, "storage_dir", None)
     return Path(d) if d else None
 
 
 @functools.lru_cache(maxsize=32)
-def _read_campus(path: str, _mtime: int, _size: int) -> dict:
-    """One version of a campus file is read once: the staleness check below is polled."""
-    table = gl.campus_load_pf(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
-    return {str(i): (float(r["pf"]), bool(r["typed"])) for i, r in table.iterrows()}
+def _read_campus(path: str, _mtime: int, _size: int) -> pd.DataFrame:
+    """One version of a campus file is read once: the staleness check below is polled. The caller changes nothing."""
+    return gl.campus_load_pf(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
-def _campus(folder: Path | None) -> dict:
-    """``{load: (pf, typed)}`` from the campus file; empty without a file. A file that cannot be read raises."""
+def _campus(folder: Path | None) -> pd.DataFrame | None:
+    """What the campus file says of the loads; None without a file. A file that cannot be read raises."""
     from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
 
     path = folder / SUBDIR / CAMPUS_FILE if folder else None
     if path is None or not path.is_file():
-        return {}
+        return None
     st = path.stat()
     return _read_campus(str(path), st.st_mtime_ns, st.st_size)
 
 
-def _stamp(campus: dict | None) -> dict:
-    """What a flow records of the campus file: its power factors, or that it could not be read (None)."""
-    if campus is None:
-        return {"readable": False, "pf": {}}
-    return {
-        "readable": True,
-        "pf": {name: [round(pf, 9), typed] for name, (pf, typed) in campus.items()},
-    }
-
-
 def campus_changed(ctx, state: dict) -> list[str]:
-    """The loads whose power factor in the campus file changed since the load flow in ``state`` ran. A load that takes
-    the project's own number is not among them: the campus file does not move its result."""
+    """The loads for which a run now would take another power factor from the campus file than the load flow in
+    ``state`` did. A load that takes the project's own number is not among them: the file does not move its result."""
     recorded, table = state.get(CAMPUS_KEY), state.get(RESULT_KEY)
     if gl is None or not recorded or not table:
         return []
+    rows = [r for r in table["rows"] if r["source"] != gl.STATED]
     try:
-        now = _stamp(_campus(_folder(ctx)))
-    except Exception:  # noqa: BLE001 - any unreadable file is one state, compared like the others
-        now = _stamp(None)
-    if now == recorded:
-        return []
-    open_ = [r["load"] for r in table["rows"] if r["source"] != gl.STATED]
-    if now["readable"] != recorded["readable"] and not now["readable"]:
-        return open_
-    return [name for name in open_ if now["pf"].get(name) != recorded["pf"].get(name)]
+        campus = _campus(_folder(ctx))
+        now = {} if campus is None else campus["pf"].to_dict()
+    except Exception:  # noqa: BLE001 - any unreadable file is one state: it may hold a number for any of them
+        return [r["load"] for r in rows] if recorded["readable"] else []
+    without = recorded["without"]
+    return [r["load"] for r in rows if abs(now.get(r["load"], without[r["load"]]) - r["pf"]) > gl.PF_SAME]
 
 
 def counted_at_one(ctx, state: dict) -> list[str]:
@@ -152,10 +144,10 @@ def applied(n, ctx, phase):
         phase(
             f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
         )
-    typed = pd.DataFrame.from_dict(
-        campus or {}, orient="index", columns=["pf", "typed"]
-    )
-    q, table = gl.load_mvar(n, _kinds(folder, n), typed, _imported(folder))
+    kinds = _kinds(folder, n)
+    q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
+    # each load's power factor were the campus file to say nothing of it: what `campus_changed` compares with
+    without = {name: gl.default_load_pf(kinds.get(name)) for name in table["load"]}
     assumed = int((table["source"] == gl.DEFAULT).sum())
     if assumed:
         phase(
@@ -168,8 +160,8 @@ def applied(n, ctx, phase):
         )
         rows = json.loads(table.to_json(orient="records"))
         yield {
-            RESULT_KEY: {"rows": rows, "error": error, "campus_file": bool(campus)},
-            CAMPUS_KEY: _stamp(campus),
+            RESULT_KEY: {"rows": rows, "error": error, "campus_file": campus is not None},
+            CAMPUS_KEY: {"readable": error is None, "without": without},
         }
     finally:
         n.loads_t["q_set"] = before

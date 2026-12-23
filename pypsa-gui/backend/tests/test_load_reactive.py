@@ -40,7 +40,7 @@ def ctx(tmp_path, monkeypatch):
     return c
 
 
-def _campus(ctx, pf, source):
+def _campus(ctx, pf, source, **more):
     d = ctx.storage_dir / ces.SUBDIR
     d.mkdir(exist_ok=True)
     unit = {
@@ -48,6 +48,7 @@ def _campus(ctx, pf, source):
         "pypsa_name": "mill",
         "p_mw": {"value": 60.0, "source": "project"},
         "pf": {"value": pf, "source": source},
+        **more,
     }
     (d / ces.CAMPUS_FILE).write_text(
         yaml.safe_dump({"campus": {"units": {"MILL": unit}}})
@@ -196,3 +197,11 @@ def test_a_flow_from_before_the_rule_is_out_of_date_only_where_a_load_states_not
     assert load_reactive.outdated(ctx, {}) is None  # no flow at all
     ctx.network = _net(q_set=20.0)
     assert load_reactive.outdated(ctx, old) is None
+
+
+def test_a_new_draft_with_the_same_power_factor_does_not_outdate_the_flow(ctx):
+    out, _ = _flow(_net())
+    _campus(ctx, 0.95, "assumed", load_kind={"value": "other", "source": "assumed"})
+    assert load_reactive.campus_changed(ctx, out) == []
+    _campus(ctx, 0.98, "assumed", load_kind={"value": "it", "source": "user"})
+    assert load_reactive.campus_changed(ctx, out) == ["mill"]

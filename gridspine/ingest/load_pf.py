@@ -40,6 +40,7 @@ FROM_FILE, TYPED = "file", "user"
 RAW_LOAD = "p_constant_power_mw"
 #: Where ``load_mvar`` took a load's Mvar from.
 STATED, CAMPUS_FILE, DEFAULT = "project", "campus file", "assumed"
+CAMPUS_COLUMNS = ("pf", "typed", "kind")
 MVAR_TABLE = ("load", "source", "pf", "pf_campus_file", "kind")
 DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
@@ -65,26 +66,28 @@ def stated_loads(n, imported=()) -> pd.Series:
 
 
 def campus_load_pf(spec) -> pd.DataFrame:
-    """What a campus file says of the power factor of the project's loads, by project name: ``pf`` and ``typed``. Only
-    a number someone put into the file counts; the draft's own come from the project or are assumed. A load split over
-    several units: their MW and Mvar added up, and typed only when every one of them is. A load with no typed number
-    is left out."""
+    """What a campus file says of the power factor of the project's loads, by project name: ``pf``, ``typed`` and
+    ``kind``. Only a number someone put into the file counts; the draft's own come from the project or are assumed, and
+    then the default of the kind the file names applies. A load split over several units: their MW and Mvar added up,
+    and typed only when every one of them is. A load with neither a typed number nor a kind is left out."""
     parts = {}
     for u in spec["campus"]["units"].values():
         if u.get("kind") == "load" and u.get("pypsa_name") is not None:
             pf, source, kind = u["pf"]["value"], u["pf"].get("source"), u.get("load_kind")
+            kind = kind.get("value") if isinstance(kind, dict) else kind
             typed = not is_assumed(source) and source not in WRITTEN_BY_DRAFT
             if not typed:
-                pf = default_load_pf(kind.get("value") if isinstance(kind, dict) else kind)
+                pf = default_load_pf(kind)
             p = float(u["p_mw"]["value"])
-            parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed))
+            parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind))
     rows = {}
     for name, units in parts.items():
-        if any(typed for *_, typed in units):
+        typed, kinds = [u[3] for u in units], {u[4] for u in units}
+        if any(typed) or kinds != {None}:
             p, q = sum(u[0] for u in units), sum(u[1] for u in units)
             rows[name] = {"pf": p / math.hypot(p, q) if p > 0 and len(units) > 1 else units[0][2],
-                          "typed": all(typed for *_, typed in units)}
-    return pd.DataFrame.from_dict(rows, orient="index", columns=["pf", "typed"])
+                          "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None}
+    return pd.DataFrame.from_dict(rows, orient="index", columns=list(CAMPUS_COLUMNS))
 
 
 def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -104,15 +107,16 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
     rows, series = [], {}
     for name in names:
         file = campus.loc[name] if campus is not None and name in campus.index else None
+        typed = file is not None and bool(file["typed"])
         if stated[name]:
             series[name], source = q_all[name].astype(float), STATED
             pf = own.at[name, "pf"] if name in own.index else math.nan
         else:
             pf = float(file["pf"]) if file is not None else default_load_pf(kinds.get(name))
-            source = CAMPUS_FILE if file is not None and bool(file["typed"]) else DEFAULT
+            source = CAMPUS_FILE if typed else DEFAULT
             series[name] = p_all[name].astype(float).clip(lower=0.0) * math.tan(math.acos(pf))
-        rows.append((name, source, pf, float(file["pf"]) if source == STATED and file is not None else math.nan,
-                     kinds.get(name)))
+        rows.append((name, source, pf, float(file["pf"]) if source == STATED and typed else math.nan,
+                     (file["kind"] if file is not None else None) or kinds.get(name)))
     return (pd.DataFrame(series, index=n.snapshots, columns=names, dtype=float),
             pd.DataFrame(rows, columns=list(MVAR_TABLE)))
 

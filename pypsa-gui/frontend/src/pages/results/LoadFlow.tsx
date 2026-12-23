@@ -24,6 +24,7 @@ import ResultState, { StatePill } from '../../components/ResultState'
 import { nk } from '../../utils/queryKeys'
 import { acPfConvergenceText } from '../../utils/acPfConvergence'
 import { openPanel } from './openPanel'
+import LoadPfNote from './LoadPfNote'
 import { withheldCell } from './sectionWords'
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
 import { useHubTemplate } from '../hubDesign/useHubData'
@@ -502,6 +503,7 @@ export default function LoadFlow() {
             </div>
           )}
         </div>
+        {resultSource === 'ac_pf' && acPfStatus?.available && <LoadPfNote status={acPfStatus} />}
         <BranchLoading from={win.from} to={win.to} enabled={winValid} />
       </section>
 

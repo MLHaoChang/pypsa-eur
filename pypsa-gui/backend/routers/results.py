@@ -929,6 +929,7 @@ def get_ac_pf_status():
         "load_mvar": s.get("ac_pf_load_mvar"),
         # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
         "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_defaults": load_reactive.defaults(),
         "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map

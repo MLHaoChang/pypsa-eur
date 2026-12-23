@@ -158,3 +158,11 @@ def test_the_project_and_the_campus_study_take_the_same_mvar(pf):
             hourly[hourly["unit_id"] == uid]["p_mw"].abs().to_numpy(),
         )
         assert mw * tan(v["pf"]["value"]) == pytest.approx(q[name].to_numpy())
+
+
+def test_the_kind_the_campus_file_names_sets_the_default():
+    """The campus study takes it too, so the two load flows stay on one figure."""
+    file = campus_load_pf(spec(unit("hall", 10, 0.98, "assumed", load_kind={"value": "it", "source": "user"})))
+    q, table = load_mvar(net(hall={"p_set": 10.0}), {}, file)
+    assert (table.at[0, "source"], table.at[0, "kind"]) == (DEFAULT, "it")
+    assert q["hall"].iloc[0] == pytest.approx(10 * tan(0.98))

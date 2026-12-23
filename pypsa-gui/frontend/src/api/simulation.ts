@@ -1584,6 +1584,26 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
   return !!x && typeof x === 'object' && (x as { status?: unknown }).status === 'unavailable'
 }
 
+/** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
+export interface LoadPfRow {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  /** At the load's peak MW; negative = leading; null = the load never draws power. */
+  pf: number | null
+  /** What the campus file says where the project's own number won over it. */
+  pf_campus_file: number | null
+  kind: string | null
+}
+export interface LoadPfStatus {
+  /** null = a run from before the loads' power factors were recorded. */
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean } | null
+  /** Loads whose power factor in the campus file changed since the run. */
+  load_pf_changed?: string[]
+  /** Loads an older run counted at power factor 1, because nothing gave one. */
+  loads_at_pf_one?: string[]
+  load_pf_defaults?: { it?: number, other?: number }
+}
+
 export const resultsApi = {
   // The strip says so itself when this fails (one message, not a toast as well).
   // The CO₂ limit goal of the last solve (DC review 02); null when it had none. After an
@@ -2103,6 +2123,7 @@ export const resultsApi = {
     stripped_voll_slacks?: string[]
     // Shifting transformers that made lpf() seed the flow (DGS-SEED-1); empty = flat start.
     seeded_by?: string[]
+  } & LoadPfStatus & {
     // Legacy `{iso: bool}` dict — ambiguous on multi-period (same iso under
     // different periods collapses). Kept for backward compatibility.
     // `null` = PyPSA did not report convergence for that snapshot (AA-12).
