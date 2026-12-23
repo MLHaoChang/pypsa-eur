@@ -609,7 +609,9 @@ def test_a_stored_budget_that_cannot_be_read_is_named_and_not_applied(stored, he
     solve_rules.touching(n, cfg)
 
 
-@pytest.mark.parametrize("stored", [None, {}, {"2030": 0}, {"2030": None}, {"2030": 5e6}])
+@pytest.mark.parametrize(
+    "stored", [None, {}, {"2030": 0}, {"2030": None}, {"2030": 5e6}]
+)
 def test_a_budget_that_can_be_read_or_is_empty_gets_no_such_warning(stored):
     cfg = SolverConfig(capex_budget_per_period=stored)
     assert not capex_budget.unreadable(cfg)
