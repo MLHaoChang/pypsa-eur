@@ -277,8 +277,9 @@ def test_a_removal_credit_has_its_own_disclosure_and_it_still_closes(reset_backe
         assert res.periods[p].ok is True, _checks(res, p)
         years = 1.0 if p == "_" else float(n.investment_period_weightings.years[int(p)])
         paid += ledger.disclosures[p]["co2_removal_credit"] * years
-        assert ledger.disclosures[p]["co2_price"] > 0          # another plant emits: its cost stays whole
-    assert {"co2_removal_credit_not_a_cash_flow", "co2_price_not_a_cash_flow"} <= set(ledger.flags)
+        assert "co2_price" not in ledger.disclosures[p]          # no plant emits: the credit is all there is
+    assert "co2_removal_credit_not_a_cash_flow" in ledger.flags
+    assert "co2_price_not_a_cash_flow" not in ledger.flags
     assert paid == pytest.approx(compute_cost_breakdown(n, cfg)["co2_removal_credit"]) and paid < 0
 
 

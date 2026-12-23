@@ -291,7 +291,7 @@ def co2_removal_items(n, cfg) -> list[tuple[str, object, float]]:
 def _co2_items(
     n, cfg
 ) -> tuple[list[tuple[str, object, float]], list[tuple[str, object, float]]]:
-    """(costs, removal credits). Each hour and each fuel counts by its own sign, so a credit never nets a cost."""
+    """(costs, removal credits). The sign of the intensity decides, hour by hour, so a removing plant never nets an emitter. What a plant takes back (output below 0) stays in its own part."""
     from services import fuel_curve
 
     p, cfg = n.generators_t.p, _solved_price(n, cfg)
