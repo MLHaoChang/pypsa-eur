@@ -423,6 +423,7 @@ def _run_planning(r: StageRun) -> None:
             r.stop_event,
             queue.SimpleQueue(),
             state_update=lambda **kw: None,
+            uc_check=False,
         )
     if r.stop_event.is_set():
         raise StepAborted()
