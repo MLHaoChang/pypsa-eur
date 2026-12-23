@@ -179,7 +179,8 @@ def test_a_ups_whose_walk_in_is_not_known_is_not_counted_and_said_so(tmp_path, m
     monkeypatch.setattr(smoothing, "_walk_in_s", lambda block: None)
     row = _storage_row(_mk(tmp_path, "weak"), _hours(4.0))
     assert row["verdict"] == "unknown" and row["project_value"] == pytest.approx(1.189, abs=1e-3)
-    assert "ups_battery not counted for smoothing: UPS walk-in not known" in row["note"]
+    # The reason alone, without the smoothing screen's own figures.
+    assert "ups_battery not counted for smoothing: UPS walk-in not known. " in row["note"] + " "
     # Below the limit without the battery: it passes, whatever the battery adds.
     monkeypatch.setitem(globals(), "WEAK_GRID_MVA", 10000.0)
     assert _storage_row(_mk(tmp_path, "strong"), _hours(4.0))["verdict"] == "pass"
@@ -190,6 +191,19 @@ def test_without_a_readable_ramp_limit_the_battery_is_not_counted(tmp_path, monk
     row = _storage_row(tmp_path, _hours(4.0))
     assert row["verdict"] == "unknown"
     assert "not counted for smoothing: no connection ramp limit to smooth to" in row["note"]
+
+
+def test_without_an_island_sidecar_nothing_is_smoothed_in_any_phase(tmp_path):
+    def change(meta):
+        env = meta["dc_load"]["envelope"]
+        env["phases"] = env["phases"] * 2
+        env["max"].pop("tan_phi_swing")          # an envelope stored before the reactive swing: none is assumed
+
+    def edit(n):
+        next(tmp_path.rglob("island_config.json")).unlink()
+
+    env = _storage_row(tmp_path, edit, change)["flicker"]["envelope"]
+    assert (env["p_sm_mw"], env["p_res_mw"], env["q_res_mvar"]) == (0.0, pytest.approx(27.0), 0.0)
 
 
 def test_a_process_unit_only_row_has_no_envelope_part(tmp_path):
