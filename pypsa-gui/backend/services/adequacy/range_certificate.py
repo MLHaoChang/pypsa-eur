@@ -270,19 +270,70 @@ def certify(st, once, fixed_plan) -> None:
     if status != "ok" or payload["verdict"] != "pass":
         return
     missing = payload.get("no_failure_data")
-    if not missing:
+    if missing:
+        why = {**missing, "text": range_text.hold_text(missing["names"]), "holds": True}
+    else:
+        why = _only_with_gas(st, once, fixed_plan, payload)
+    if not why:
         return
-    note = range_text.hold_text(missing["names"])
-    payload.update(
-        verdict="inconclusive",
-        confident=False,
-        no_failure_data={**missing, "text": note, "holds": True},
-    )
+    note = why["text"]
+    payload.update(verdict="inconclusive", confident=False, no_failure_data=why)
     if "assumed_ranges" in payload:
         payload["assumed_ranges"] = _undecided(payload["assumed_ranges"])
     st.certified = False
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
+
+
+def _only_with_gas(st, once, fixed_plan, payload) -> dict | None:
+    """Why the reached goal of ``payload`` is not decided: the plan reaches it only while the gas flows, and the supplier
+    may cut the gas or nobody has said. The same stage on the plan without those machines, at the same ends."""
+    boundary, frozen = fixed_plan(st)
+    side = boundary["hub_buses"]
+    doubt = gas_line.in_doubt(st.network, _hub(frozen), side)
+    if not doubt:
+        return None
+    case = copy.copy(st)
+    case.sections = {}
+    case.network, case.fixed_plan = gas_line.without_gas(st.network, side), None
+    once(case)
+    st.aborted = case.aborted
+    status, dry, _note = case.sections["certification"]
+    reached = status == "ok" and dry["verdict"] == "pass"
+    payload["not_counted"] = gas_line.answered(
+        payload.get("not_counted") or [], reached
+    )
+    if reached:
+        return None
+    years = payload["horizon_years"]
+    return gas_line.held(
+        doubt,
+        payload["lole_h_per_horizon"] / years,
+        dry["lole_h_per_horizon"] / years if status == "ok" else None,
+    )
+
+
+def check_without_gas(
+    goal, missing, doubt: dict, run, left_out: list[str], lole_h: float
+):
+    """``(goal, missing, notes)`` of the reliability check by the same rule. ``run()`` gives ``(hours a year, goal)`` of
+    the fleet without the machines ``doubt`` names, ``lole_h`` the hours a year with them."""
+    if not doubt or not goal or goal["verdict"] != "pass":
+        return goal, missing, left_out
+    dry, judged = run()
+    reached = judged["verdict"] == "pass"
+    left_out = gas_line.answered(left_out, reached)
+    if reached:
+        return goal, missing, left_out
+    why = gas_line.held(doubt, lole_h, dry)
+    goal = {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "the goal is reached only while the gas flows",
+    }
+    return goal, why, left_out
 
 
 def _undecided(said: dict) -> dict:

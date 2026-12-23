@@ -264,7 +264,13 @@ def not_confident_copy(
         names = quoted(goal["held_by"])
         event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
-    if goal.get("limit_draws"):
+    if goal.get("without_gas_h") is not None:
+        said = (
+            f"Not decided: the plan at {lever} meets the goal of at most {target_h:g} h of shortfall{_span(years)} only if "
+            f"the gas supply is firm. Without gas it is short for {float(goal['without_gas_h']):,.0f} h. State under Gas "
+            "supply whether the supplier may cut the gas. "
+        )
+    elif goal.get("limit_draws"):
         said = _undecided_text(mc, goal, target_h, lever, years)
     else:
         said = (

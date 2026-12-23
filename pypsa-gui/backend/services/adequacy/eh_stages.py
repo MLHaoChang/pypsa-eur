@@ -1185,7 +1185,6 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.gas_line import counted
     from services.adequacy.link_supply import assemble_fleet
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
@@ -1193,7 +1192,6 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
     snap = FixedPlanSnapshot(voll=float(getattr(cfg, "voll", 0.0) or 0.0))
     with lock:
         try:
-            network = counted(network)
             scope = (hub_fleet_scope(network, overlay,
                                      sample_links=import_model != "firm_block",
                                      boundary=boundary)

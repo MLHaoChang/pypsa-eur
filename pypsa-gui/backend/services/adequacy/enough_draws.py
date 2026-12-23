@@ -251,6 +251,12 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     goal = plan.goal(res)
     if feeders is None:
         return {**res, "lole_ci": goal["range_h"], "goal": goal}
+    if goal["verdict"] == "pass" and feeders.without_gas is not None:
+        other = feeders.without_gas
+        dry = draw_plan(simulate, other.inputs, target_h, first=first, seed=seed, stop_event=stop_event,
+                        progress=progress, feeders=other)  # fmt: skip
+        if dry["goal"]["verdict"] != "pass":
+            goal = loop_feeders.only_with_gas(goal, dry)
     res = compose(res, feeders.pockets, weights=inputs.weights, periods=inputs.periods)
     out = {**res, "lole_ci": goal["range_h"], "goal": goal}
     return loop_feeders.judged(out, feeders, target_h)

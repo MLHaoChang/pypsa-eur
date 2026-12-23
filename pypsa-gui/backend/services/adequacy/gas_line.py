@@ -5,7 +5,8 @@ The gas supply of a site: one line and one pressure station that every machine o
 
 A failure of it is one shared event of the simulation (``common_cause.SharedEvent``) beside each machine's own
 failures. How often it fails is an assumed range by the site's country (``.scratch/assumed-ranges/gas-supply.md``) or
-what the user typed. A supplier who may cut the gas makes the machines no backup at all (``counted``).
+what the user typed. Whether the supplier may cut the gas is a question
+to the user; a goal that is reached only with gas is decided by the answer (``held``).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import End, Range, together
 from services.adequacy.bop import BOP_LIBRARY, fuel_kind
 from services.adequacy.common_cause import SharedEvent
+from services.adequacy.metrics import HOURS_PER_YEAR
 
 KEY = "gas_supply_line"
 NAME = "gas supply line"
@@ -28,6 +30,11 @@ COUNTRY_COL = "country"
 #: "yes": the contract lets the supplier cut the gas; "no"; empty: not stated.
 CONTRACT_COL = "gas_supply_can_be_cut"
 RATE_COL, HOURS_COL = "gas_outages_per_year", "gas_outage_hours"
+
+UNSTATED = (
+    "It is not stated whether the supplier may cut the gas. This result assumes not, so the real shortfall can be higher. "
+    "State it under Gas supply."
+)
 
 _STATION = End(1.0 / 32.0, 4.0 / 60.0 * 32.0)
 #: Highest rate and longest mean duration of any year, per country (CEER and ECRB 2022; CEER 2018).
@@ -90,9 +97,28 @@ def contract(n, bus: str) -> str:
     return said if said in ("yes", "no") else ""
 
 
-def _cut(n, units: dict) -> dict:
-    """The machines of ``units`` whose supplier may cut the gas."""
-    return {u: at for u, at in units.items() if contract(n, at[1]) == "yes"}
+def in_doubt(n, inputs, buses=None) -> dict[str, str]:
+    """``{unit name: "yes" or ""}`` of the machines on gas in the fleet ``inputs`` whose gas may be cut or whose contract is
+    not stated. A goal that is reached is then judged once more without them (GAS-CONTRACT-1)."""
+    from services.adequacy.copt import must_take_generators
+
+    units = on_gas(n, buses)
+    if not units:
+        return {}
+    given = {str(u.name) for u in inputs.units if _gives(u)} | {
+        str(g) for g in must_take_generators(n)
+    }
+    said = {u: contract(n, bus) for u, (_c, bus) in units.items() if u in given}
+    return {u: x for u, x in said.items() if x != "no"}
+
+
+def _gives(u) -> bool:
+    series = getattr(u, "capacity_series", None)
+    return (
+        bool(np.any(np.asarray(series) > 0.0))
+        if series is not None
+        else float(u.capacity_mw) > 0.0
+    )
 
 
 def country(n, units=None) -> str:
@@ -144,12 +170,7 @@ def _chain(end: End | None) -> tuple[float, float]:
 def with_line(n, inputs):
     """``inputs`` with the line's event over its machines on gas, at the bad case; as they are without such a machine."""
     units = on_gas(n)
-    cut = _cut(n, units)
-    members = tuple(
-        i
-        for i, u in enumerate(inputs.units)
-        if str(u.name) in units and str(u.name) not in cut
-    )
+    members = tuple(i for i, u in enumerate(inputs.units) if str(u.name) in units)
     if not members:
         return inputs
     mine = {
@@ -196,10 +217,10 @@ def type_in(n, end: End | None) -> None:
     n.buses[HOURS_COL] = 1.0 if end is None else end.hours_to_repair
 
 
-def counted(n):
-    """``n`` as the reliability runs read it: machines whose supplier may cut the gas give nothing in any hour. Each keeps
-    its place in the fleet, so every other machine draws what it drew."""
-    cut = _cut(n, on_gas(n))
+def without_gas(n, buses=None, stated=("yes", "")):
+    """``n`` with nothing in any hour from its machines on gas on ``buses`` whose contract is one of ``stated``. Each
+    keeps its place in the fleet, so every other machine draws what it drew."""
+    cut = {u: at for u, at in on_gas(n, buses).items() if contract(n, at[1]) in stated}
     if not cut:
         return n
     out = n.copy()
@@ -211,8 +232,43 @@ def counted(n):
     return out
 
 
-def _hours(end: End) -> str:
-    return f"{end.failures_per_year * end.hours_to_repair:.1f}".removesuffix(".0")
+def answered(lines: list[str], reached: bool) -> list[str]:
+    """The notes of a goal that was judged without gas too: whether the contract matters is then known."""
+    said = [x for x in lines if x != UNSTATED]
+    return [*said, "The goal is reached without gas too."] if reached else said
+
+
+def held(doubt: dict[str, str], with_h: float, without_h: float | None) -> dict:
+    """Why a goal that is reached only with gas is not decided, in the shape of ``range_certificate``'s missing data."""
+    dry = (
+        "the goal is missed"
+        if without_h is None
+        else f"the load is without electricity {_figure(without_h)} h a year"
+    )
+    if "yes" in doubt.values():
+        text = (
+            f"Not decided. The supplier may cut the gas. With gas the load is without electricity {_figure(with_h)} h a "
+            f"year; without gas {dry}. A contract that rules out cuts can settle it."
+        )
+    else:
+        text = (
+            f"Reached, if the gas supply is firm (assumed, not answered). Without gas {dry}. State under Gas supply "
+            "whether the supplier may cut the gas."
+        )
+    return {
+        "names": [u.removeprefix("link:") for u in doubt],
+        "text": text,
+        "holds": True,
+        "cause": KEY,
+        "with_gas_h_per_year": with_h,
+        "without_gas_h_per_year": without_h,
+    }
+
+
+def _figure(hours: float) -> str:
+    from services.adequacy.range_text import _hours
+
+    return _hours(hours)
 
 
 def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
@@ -228,15 +284,11 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
     if not units:
         return []
     out = []
-    cut = _cut(n, units)
-    if cut:
-        names = [u.removeprefix("link:") for u in cut]
-        one = len(names) == 1
+    stated = {contract(n, bus) for _c, bus in units.values()}
+    if "yes" in stated:
         out.append(
-            f"The supplier may cut the gas, so {quoted(names)} {'doesn’t' if one else 'don’t'} count as backup. A second "
-            f"fuel stored on site would let {'it' if one else 'them'} count."
+            "The supplier may cut the gas. The energy, cost and CO₂ shown are those of a year in which the gas flows."
         )
-    units = {u: at for u, at in units.items() if u not in cut}
     line = line_of(inputs)
     on_line = {str(inputs.units[int(i)].name) for i in line.members} if line else set()
     left = [
@@ -253,21 +305,9 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
         )
     if on_line:
         out += _of_the_line(n, {u: units[u] for u in units if u in on_line}, line)
-    if any(contract(n, bus) == "" for _c, bus in units.values()):
-        out.append(
-            "It is not stated whether the supplier may cut the gas. This result assumes not, so the real shortfall can be "
-            "higher. State it under Gas supply."
-        )
+    if "" in stated:
+        out.append(UNSTATED)
     return out
-
-
-def _gives(u) -> bool:
-    series = getattr(u, "capacity_series", None)
-    return (
-        bool(np.any(np.asarray(series) > 0.0))
-        if series is not None
-        else float(u.capacity_mw) > 0.0
-    )
 
 
 def _of_the_line(n, units: dict, line: SharedEvent) -> list[str]:
@@ -276,7 +316,7 @@ def _of_the_line(n, units: dict, line: SharedEvent) -> list[str]:
     out = []
     if line.range is not None:
         code = country(n, units)
-        bad = f"so the bad case counts {_hours(line.range.bad)} h a year without gas."
+        bad = f"so the bad case counts {_figure(line.range.bad.out * HOURS_PER_YEAR)} h a year without gas."
         if not code:
             out.append(
                 f"The country of the site is not set, {bad} Set the country under Gas supply."

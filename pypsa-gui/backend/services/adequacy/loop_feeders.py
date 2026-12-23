@@ -36,6 +36,8 @@ class Plan:
     inputs: object
     rows: list = field(default_factory=list)
     pockets: list = field(default_factory=list)
+    #: The same plan without the machines whose gas contract is not stated; None without one.
+    without_gas: Plan | None = None
 
     @property
     def added(self) -> list:
@@ -65,12 +67,25 @@ class Plan:
 
 
 def snapshot(n, *, cfg=None) -> Plan:
-    """The plan ``n`` holds now. Call under the PyPSAService lock."""
+    """The plan ``n`` holds now. Machines whose gas the supplier may cut give nothing, so that a loop never buys them to
+    reach the goal (GAS-CONTRACT-1). Call under the PyPSAService lock."""
+    from services.adequacy.gas_line import in_doubt, without_gas
+    from services.adequacy.link_supply import loop_scope
+
+    away = loop_scope(n, keep_zero_capacity=True).excluded_buses
+    side = [str(b) for b in n.buses.index if str(b) not in away]
+    plan = _snapshot(without_gas(n, side, ("yes",)), cfg)
+    if "" in in_doubt(n, plan.inputs, side).values():
+        return dataclasses.replace(
+            plan, without_gas=_snapshot(without_gas(n, side), cfg)
+        )
+    return plan
+
+
+def _snapshot(n, cfg) -> Plan:
     from services.adequacy.eh_stages import _critical_pockets
-    from services.adequacy.gas_line import counted
     from services.adequacy.link_supply import assemble_fleet, loop_scope
 
-    n = counted(n)
     scope = loop_scope(n, keep_zero_capacity=True)
     rows = scope.critical_feeders
     scope.loop_note = cf.counted_note(rows)
@@ -184,3 +199,15 @@ def judged(res: dict, plan: Plan, target_h: float) -> dict:
                 settle_reason="the hours behind a feeder can't be simulated",
             )
     return {**res, "lole_ci": goal["range_h"], "goal": goal}
+
+
+def only_with_gas(goal: dict, dry: dict) -> dict:
+    """``goal`` of a plan that reaches it only while the gas flows, which nobody has stated. ``dry``: its result without."""
+    return {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "it is not stated whether the supplier may cut the gas",
+        "without_gas_h": float(dry["lole_hours"]),
+    }

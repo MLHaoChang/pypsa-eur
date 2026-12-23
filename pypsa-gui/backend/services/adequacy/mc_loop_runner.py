@@ -194,7 +194,7 @@ def start_mc(
             scope = loop_scope(n)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        side = fleet_side(gas_line.counted(n), scope)
+        side = fleet_side(n, scope)
         grid_side = grid_side_assets(n, scope)
         # Drawn by the reliability study, not here (E4-49).
         from services.adequacy.critical_feeders import depended_on
@@ -245,7 +245,10 @@ def start_mc(
         left_out = not_counted(
             side, storage=inputs.storage, cfg=solver_state.get("solver_config"),
             gas=gas_line.notes(side, inputs, _on_a_gas_group(project_dir, common_cause_block)))
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        doubt = gas_line.in_doubt(side, inputs)
+        fleet_with = _ram_steps(n, project_dir) if ranged or doubt else None
+        no_gas = assemble_fleet(
+            n, scope, side=gas_line.without_gas(side), cfg=solver_state.get("solver_config")) if doubt else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -394,6 +397,16 @@ def start_mc(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+
+            def dry():
+                case = fleet_with(no_gas)
+                m = judged(mc_adequacy(case, draws=draws, seed=seed, cov_target=cov_target,
+                                       stop_event=stop_event), case)
+                return m["lole_hours"] / years, goal_of(m)
+
+            years = float(inputs.nyears) or 1.0
+            goal, missing, notes = range_certificate.check_without_gas(
+                goal, missing, doubt, dry, left_out, metrics["lole_hours"] / years)
             goal = range_certificate.hold_feeders(goal, feeders)
             write_if_current(
                 study_ctx, KEY, record,
@@ -416,7 +429,7 @@ def start_mc(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
                     **({"no_failure_data": missing} if missing else {}),
-                    **({"not_counted": left_out} if left_out else {}),
+                    **({"not_counted": notes} if notes else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,

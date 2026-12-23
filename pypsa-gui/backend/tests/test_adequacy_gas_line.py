@@ -42,7 +42,6 @@ def site(engines=1, *, load=1.0, carrier="gas", q=0.05, mw=1.0, **bus):
 
 
 def fleet(n):
-    n = G.counted(n)
     return assemble_fleet(n, loop_scope(n))
 
 
@@ -186,7 +185,7 @@ def test_a_group_of_another_kind_and_the_line_both_stop_their_machines():
 # ── The contract ───────────────────────────────────────────────────────────
 
 
-def test_a_supplier_who_may_cut_the_gas_makes_the_engines_no_backup():
+def test_without_gas_the_other_machines_keep_their_place():
     n = site(2, gas_supply_can_be_cut="yes")
     n.add(
         "Generator",
@@ -199,8 +198,7 @@ def test_a_supplier_who_may_cut_the_gas_makes_the_engines_no_backup():
         outage_rate_basis="FOR",
         mttr_hours=20.0,
     )
-    inputs = fleet(n)
-    assert inputs.common_cause == ()
+    inputs = fleet(G.without_gas(n))
     assert [u.name for u in inputs.units] == [
         "engine_1",
         "engine_2",
@@ -211,9 +209,9 @@ def test_a_supplier_who_may_cut_the_gas_makes_the_engines_no_backup():
     assert got == pytest.approx(H * 0.05, rel=0.04)
 
 
-def test_an_engine_without_failure_data_is_no_backup_either():
+def test_without_gas_an_engine_without_failure_data_gives_nothing_either():
     n = site(1, carrier="biogas", gas_supply_can_be_cut="yes", q=float("nan"))
-    assert np.allclose(fleet(n).residual, 1.0)
+    assert np.allclose(fleet(G.without_gas(n)).residual, 1.0)
 
 
 @pytest.mark.parametrize(
@@ -223,13 +221,19 @@ def test_what_is_stated_of_the_contract(said, want):
     assert G.contract(site(gas_supply_can_be_cut=said), "hub") == want
 
 
-def test_only_the_machines_of_that_contract_are_no_backup():
-    n = site(2, country="DE", gas_supply_can_be_cut="yes")
-    n.add("Bus", "grid_side", carrier="AC", gas_supply_can_be_cut="no", country="DE")
-    n.generators.loc["engine_2", "bus"] = "grid_side"
-    inputs = fleet(n)
-    assert G.line_of(inputs).members == (1,)
-    assert inputs.units[0].profile.max() == 0.0 and inputs.units[1].profile is None
+def test_only_the_machines_of_the_site_and_of_that_contract_are_left_out():
+    n = site(3, country="DE")
+    for bus, said in (("firm", "no"), ("grid_side", "yes")):
+        n.add("Bus", bus, carrier="AC", gas_supply_can_be_cut=said, country="DE")
+    n.generators.loc["engine_2", "bus"], n.generators.loc["engine_3", "bus"] = (
+        "firm",
+        "grid_side",
+    )
+    dry = G.without_gas(n, ["hub", "firm"])
+    assert list(dry.generators_t.p_max_pu.columns) == ["engine_1"]
+    assert G.in_doubt(n, fleet(n), ["hub", "firm"]) == {"engine_1": ""}
+    assert G.in_doubt(n, fleet(n)) == {"engine_1": "", "engine_3": "yes"}
+    assert G.without_gas(n, ["firm"]) is n
 
 
 # ── What the result says ───────────────────────────────────────────────────
@@ -257,10 +261,9 @@ def test_the_result_of_a_stated_site():
     assert said(site(country="ES", gas_supply_can_be_cut="no"))[0] == (
         "There is no figure for the country ES, so the bad case counts 9.3 h a year without gas."
     )
-    assert said(site(2, country="DE", gas_supply_can_be_cut="yes")) == [
-        "The supplier may cut the gas, so “engine_1” and “engine_2” don’t count as backup. A second fuel stored on site "
-        "would let them count."
-    ]
+    assert said(site(2, country="DE", gas_supply_can_be_cut="yes"))[0] == (
+        "The supplier may cut the gas. The energy, cost and CO₂ shown are those of a year in which the gas flows."
+    )
     assert said(site(carrier="diesel")) == []
 
 
@@ -282,13 +285,26 @@ def test_an_engine_without_failure_data_is_outside_the_line_and_the_result_says_
 # ── The study and the reliability check ────────────────────────────────────
 
 
-def _study(target, **bus):
+def _study(target, *, diesel=False, **bus):
     from tests.test_energy_hub_mc_certify import _cert, _cert_network, _pack, _run
 
     n = _cert_network(units=1, unit_mw=100.0, load_mw=100.0, hours=H)
     n.generators["outage_rate_value"], n.generators["outage_rate_basis"] = 0.0, "FOR"
     n.generators["mttr_hours"] = 10.0
     n.buses = n.buses.drop(columns=[G.RATE_COL, G.HOURS_COL])
+    if diesel:
+        n.add("Carrier", "diesel")
+        n.add(
+            "Generator",
+            "diesel",
+            bus="hub",
+            carrier="diesel",
+            p_nom=100.0,
+            marginal_cost=500.0,
+            outage_rate_value=0.0,
+            outage_rate_basis="FOR",
+            mttr_hours=10.0,
+        )
     for k, v in bus.items():
         n.buses[k] = v
     return _cert(_run(n, _pack(target=target))).payload
@@ -307,10 +323,47 @@ def test_entering_the_country_changes_the_verdict():
     assert unit["label"] == "Gas supply line" and "Germany" in unit["bad"]["source"]
 
 
-def test_the_study_says_that_the_engines_are_no_backup():
+def test_a_goal_reached_only_with_gas_is_not_decided_where_the_supplier_may_cut_it():
     payload = _study(3.0, country="DE", gas_supply_can_be_cut="yes")
-    assert payload["verdict"] == "fail"
-    assert payload["not_counted"][0].startswith("The supplier may cut the gas, so “local0” doesn’t count as backup.")
+    assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
+    why = payload["no_failure_data"]
+    assert (why["cause"], why["holds"], why["names"]) == (G.KEY, True, ["local0"])
+    assert why["without_gas_h_per_year"] == pytest.approx(
+        H
+    )  # nothing else feeds the load
+    assert why["text"].startswith(
+        "Not decided. The supplier may cut the gas. With gas "
+    )
+    assert "without gas the load is without electricity 8,760 h a year." in why["text"]
+
+
+def test_a_goal_reached_only_with_gas_is_reached_on_a_condition_where_nobody_said():
+    payload = _study(3.0, country="DE")
+    assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
+    text = payload["no_failure_data"]["text"]
+    assert text.startswith(
+        "Reached, if the gas supply is firm (assumed, not answered). Without gas "
+    )
+    assert G.UNSTATED not in payload["not_counted"]
+
+
+@pytest.mark.parametrize("said_of_contract", ["yes", ""])
+def test_a_goal_reached_without_gas_too_is_reached(said_of_contract):
+    """A diesel engine that never fails carries the load alone."""
+    payload = _study(3.0, diesel=True, gas_supply_can_be_cut=said_of_contract)
+    assert payload["verdict"] == "pass" and "no_failure_data" not in payload
+    assert "The goal is reached without gas too." in payload["not_counted"]
+    assert G.UNSTATED not in payload["not_counted"]
+
+
+def test_a_goal_missed_with_gas_is_not_judged_without():
+    payload = _study(
+        0.05,
+        gas_supply_can_be_cut="yes",
+        gas_outages_per_year=30.0,
+        gas_outage_hours=14.6,
+    )
+    assert payload["verdict"] == "fail" and "no_failure_data" not in payload
 
 
 def test_the_line_beside_an_import_that_the_two_area_simulation_draws():
@@ -322,7 +375,43 @@ def test_the_line_beside_an_import_that_the_two_area_simulation_draws():
     link = CoptUnit("link:import", 1.0, 0.1, 10.0)
     hub = dataclasses.replace(hub, units=(*hub.units, link))
     area = Z.GridArea(None, (1,), np.zeros(H), np.ones(H))
-    got = Z.zonal_mc_adequacy(Z.ZonalInputs(hub, (area,)), draws=1000, max_draws=1000, seed=3)
+    got = Z.zonal_mc_adequacy(
+        Z.ZonalInputs(hub, (area,)), draws=1000, max_draws=1000, seed=3
+    )
     low, high = got["lole_ci"]
     assert low <= H * 0.05 * 0.1 <= high
     assert got["lole_hours"] == pytest.approx(43.8, rel=0.1)
+
+
+# ── The sizing loops ───────────────────────────────────────────────────────
+
+
+def _loop_goal(n, target=3.0):
+    from services.adequacy.enough_draws import draw_plan
+    from services.adequacy.loop_feeders import snapshot
+
+    plan = snapshot(n)
+    return draw_plan(
+        lambda hub, _areas, **kw: mc.mc_adequacy(hub, **kw), plan.inputs, target, seed=1, feeders=plan
+    )["goal"]
+
+
+def test_a_loop_never_counts_gas_that_the_supplier_may_cut():
+    n = site(1, q=0.0, country="DE", gas_supply_can_be_cut="yes")
+    assert _loop_goal(n)["verdict"] == "miss"
+
+
+def test_a_loop_does_not_end_on_met_while_nobody_said_whether_the_gas_may_be_cut():
+    n = site(1, q=0.0, country="DE")
+    goal = _loop_goal(n)
+    assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
+    assert goal["without_gas_h"] == pytest.approx(H)
+    n.buses["gas_supply_can_be_cut"] = "no"
+    assert _loop_goal(n)["verdict"] == "pass"
+
+
+def test_a_loop_ends_on_met_where_the_plan_reaches_the_goal_without_gas():
+    n = site(1, q=0.0, country="DE")
+    n.add("Generator", "diesel", bus="hub", carrier="diesel", p_nom=1.0, p_nom_opt=1.0,
+          outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=20.0)  # fmt: skip
+    assert _loop_goal(n)["verdict"] == "pass"

@@ -1078,3 +1078,22 @@ def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network)
     said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
     assert [u["name"] for u in said["units"]] == ["b1"]
     assert said["good_case"]["lole_h_per_year"] < said["bad_case"]["lole_h_per_year"]
+
+
+def _on_gas(contract):
+    n = _ranged()
+    n.generators["carrier"] = "gas"
+    n.buses["country"], n.buses["gas_supply_can_be_cut"] = "DE", contract
+    return n
+
+
+def test_the_check_reaches_a_goal_on_gas_only_where_the_supply_is_firm(client, install_network):
+    # 0.78 h a year without gas in Germany's bad case; the engines themselves never fail.
+    result = _check(client, install_network, _on_gas("no"), target=100.0)
+    assert result["goal"]["verdict"] == "pass"
+    assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["gas supply line"]
+    result = _check(client, install_network, _on_gas("yes"), target=100.0)
+    assert (result["goal"]["verdict"], result["goal"]["confident"]) == ("not_confident", False)
+    assert result["no_failure_data"]["text"].startswith("Not decided. The supplier may cut the gas.")
+    result = _check(client, install_network, _on_gas(""), target=100.0)
+    assert result["no_failure_data"]["text"].startswith("Reached, if the gas supply is firm (assumed, not answered).")
