@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import queue
 import threading
-import time
 
 import numpy as np
 import pandas as pd
@@ -16,7 +15,6 @@ import pypsa
 import pytest
 
 from models.energy_hub import (
-    EH_PIPELINE_STAGES,
     AvailabilityTarget,
     default_off_grid_pack,
     default_strong_grid_pack,
