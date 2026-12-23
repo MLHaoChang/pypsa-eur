@@ -465,7 +465,7 @@ def _burner(n, island):
 
 @pytest.mark.live_solve
 def test_the_plan_sizes_every_tank_for_the_genset_that_is_out():
-    """fuel has two gensets of 6 MW, fuel2 one of 10. That one out: 600 MWh from fuel. One of 6 MW out: the
+    """The bus fuel has two gensets of 6 MW, fuel2 one of 10. That one out: 600 MWh from fuel. One of 6 MW out: the
     other gives 6 MW, and fuel2 the last 4: 240 MWh."""
     n = _net(SIZED, eta=(0.4, 0.4, 0.4), mw=6.0, supply=50.0)
     n.links.loc["g1", "p_nom"] = 10.0 / 0.4
