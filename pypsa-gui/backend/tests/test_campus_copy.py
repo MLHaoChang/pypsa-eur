@@ -6,6 +6,7 @@ tests need no solve."""
 from __future__ import annotations
 
 import io
+import contextlib
 import json
 import os
 import shutil
@@ -622,6 +623,63 @@ def test_save_as_over_a_project_with_a_running_grid_study_says_that_one_is_still
         got = _save(client, other, rebind=False)
     assert got["grid_study_warning"] == CC.NOT_COPIED_OLD_KEPT
     assert _tree(project_storage_dir(other)) == FILES
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_a_save_whose_source_is_gone_takes_the_replaced_projects_grid_study_out(
+    client, studied, api_project, project_storage_dir, monkeypatch, running
+):
+    """The two reasons reach the user side by side: one never takes the place of the other."""
+    from fastapi import HTTPException
+    from routers import projects
+
+    other = api_project("grid study replaced")
+    _write(project_storage_dir(other), FILES)
+    _ok(client.get(f"/api/projects/{studied}"))
+    find, ended = projects._source_project, []
+
+    def refused_after_the_save(*args):
+        if ended:
+            raise HTTPException(404, "gone")
+        return find(*args)
+
+    carry = projects._carry_sidecars_on_move
+
+    def access_ends_first(*args, **kwargs):
+        ended.append(True)
+        return carry(*args, **kwargs)
+
+    monkeypatch.setattr(projects, "_source_project", refused_after_the_save)
+    monkeypatch.setattr(projects, "_carry_sidecars_on_move", access_ends_first)
+    lock = ce._lock(project_storage_dir(other) / "campus_electrical" / "run")
+    with lock if running else contextlib.nullcontext():
+        got = _save(client, other, rebind=False)
+    assert "were not copied" in got["side_files_warning"]
+    assert got.get("grid_study_warning") == (CC.NOT_REMOVED if running else None)
+    assert _tree(project_storage_dir(other)) == (FILES if running else {})
+
+
+def test_the_grid_study_comes_from_the_bound_project_not_from_its_name(
+    studied, api_project, project_row, _auth_db, seeded_identity, tmp_path
+):
+    """As the other side files: the binding decides, also when another project has that name by now."""
+    from db.models import User
+    from routers import projects
+
+    api_project("another project")
+    row = project_row(studied)
+    (tmp_path / "copy").mkdir()
+    with _auth_db[1]() as db:
+        user = db.get(User, seeded_identity["user_id"])
+        why = projects._carry_grid_study(
+            loaded="another project",
+            name="copy",
+            dest=tmp_path / "copy",
+            db=db,
+            user=user,
+            source_uuid=str(row.id),
+        )
+    assert why is None and _tree(tmp_path / "copy") == FILES
 
 
 @pytest.mark.parametrize("how", ["replaced", "own", "busy"])

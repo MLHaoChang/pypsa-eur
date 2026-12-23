@@ -111,9 +111,10 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "process_heat.py": (1, "the two-level heat demo builds its OWN network on an hourly axis "
                            "(`hours` snapshots); user snapshots are never assumed hourly, a "
                            "flat demand on non-whole-hour snapshots is refused"),
-    "results/finance_case.py": (2, "IC P4 C3: a period is a year when its represented hours "
+    "results/finance_case.py": (3, "IC P4 C3: a period is a year when its represented hours "
                                    "(Σ snapshot weights, any resolution) are 8760 h (8784 in a leap "
-                                   "year); `annualise` scales by 8760 / those hours — units"),
+                                   "year); `annualise` scales by 8760 / those hours, and so does the "
+                                   "note on short-lived battery cells its cycles — units"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
@@ -223,6 +224,7 @@ def test_the_inventory_is_pinned():
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
-    assert sum(c for c, _ in ALLOWED.values()) == 122
+    # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
+    assert sum(c for c, _ in ALLOWED.values()) == 123
     assert len(ALLOWED) == 64
     assert all(reason for _, reason in ALLOWED.values())
