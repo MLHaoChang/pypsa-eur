@@ -465,3 +465,31 @@ def test_a_fail_stays_a_fail_there():
     )
     sec = _run(n, _pack()).sections["certification"]
     assert sec.payload["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("p_min, hours", [(0.0, 62.9), (-1.0, 57.4)])
+def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours):
+    # The one change of the template in which the rule shows: with its gensets
+    # the hub's 5 MW beside the IT bus are never the problem.
+    from project_templates import eh_templates as T
+    from tests.test_energy_hub_critical_feeder import _dc_pack
+
+    n = T.BUILDERS["eh_datacenter"]()
+    n.add(
+        "StorageUnit",
+        "fixed_bess",
+        bus="it_bus",
+        carrier=n.storage_units.at["ups_battery", "carrier"],
+        p_nom=50.0,
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+    )
+    n.links.at["site_transformer", "p_min_pu"] = p_min
+    sets = [x for x in n.generators.index if x.startswith("genset")]
+    n.generators.loc[sets[1:], "active"] = False
+    n.generators.loc[sets[:1], ["p_nom", "p_nom_extendable"]] = [1.0, False]
+    report = _run(n, _dc_pack())
+    [row] = report.sections["certification"].payload["critical_feeders"]
+    assert row["model"] == "sampled"
+    assert report.mc_lole_h == pytest.approx(hours, abs=0.05)
