@@ -1071,11 +1071,11 @@ def ranged(figure, *args, **kw):
 @pytest.mark.parametrize(
     ("cause", "deciding", "said"),
     [
-        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed, with a good and a bad case. That alone decides whether the goal is reached."),
-        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Each of them alone decides whether the goal is reached."),
-        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone."),
+        (C.ONE_ALONE, ((M.GAS,),), "The failure data of “gas_1” are assumed. The figures are those of the bad case. That alone decides whether the goal is reached."),
+        (C.ONE_ALONE, ((M.GAS, M.MORE_GAS), (M.OIL,)), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Each of them alone decides whether the goal is reached."),
+        (C.SEVERAL_TOGETHER, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. Together they decide whether the goal is reached, and none does alone."),
         (C.NO_BAD_CASE, ((M.GAS,),), "For “gas_1” no failures in operation are published, so only a good case was counted. The figures may be too good."),
-        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached."),
+        (C.CASE_NOT_DECIDED, (), "The failure data of “gas_1”, “gas_2” and “oil_1” are assumed. The figures are those of the bad case. In the good or the bad case the simulation cannot decide yet whether the goal is reached."),
         (C.NOT_ALL_TRIED, (), "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone."),
     ],
 )  # fmt: skip
@@ -1092,6 +1092,16 @@ def test_every_cause_of_the_contract_is_said():
     for cause in C.RANGE_CAUSES:
         named = ((M.GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
         assert texts(ranged(HIT, (M.GAS,), cause, named)["why"])
+
+
+def test_a_machine_without_a_bad_case_is_not_said_to_stand_at_it():
+    said = lambda *a, **kw: texts(ranged(HIT, *a, **kw)["why"])[0]  # noqa: E731
+    bad = "The figures are those of the bad case."
+    both, one = (M.GAS, M.OIL), ((M.OIL,),)
+    assert bad not in said(both, C.ONE_ALONE, one, good_only=(M.OIL,))
+    assert bad in said(both, C.ONE_ALONE, one, good_only=(M.GAS,))
+    assert bad in said(both, C.SEVERAL_TOGETHER, good_only=(M.OIL,))
+    assert bad not in said(both, C.SEVERAL_TOGETHER, good_only=both)
 
 
 def test_a_figure_that_may_be_too_good_says_so_whatever_the_goal_is():

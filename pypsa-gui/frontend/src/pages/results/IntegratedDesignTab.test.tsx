@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import examples from './__fixtures__/integratedDesign.json'
 import source from './IntegratedDesignTab.tsx?raw'
+import api from '../../api/integratedDesign.ts?raw'
 import type { IntegratedDesign } from '../../api/integratedDesign'
 import { useUIStore } from '../../store/uiStore'
 
@@ -51,13 +52,14 @@ describe('IntegratedDesignView', () => {
     expect(screen.queryByTestId('design-answer')).toBeNull()
   })
 
-  it('says what changed above a result that is out of date, and shows no mark of it in green', () => {
+  it('says what changed above a result that is out of date, and judges none of its marks by colour', () => {
     const { container } = show('out_of_date')
     const note = screen.getByTestId('design-changed')
     expect(note.textContent).toContain('Out of date')
     expect(note.textContent).toContain('IT load: 55 MW, now 60 MW')
     expect(note.compareDocumentPosition(screen.getByTestId('design-answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(container.querySelector('[data-mark="reached"]')?.className).not.toContain('success')
+    for (const m of container.querySelectorAll('[data-mark]')) expect(m.className).toContain(markTone('no_goal', true))
+    expect(screen.getByRole('heading', { level: 2 }).className).toContain('text-muted')
     cleanup()
     show('app_updated')
     expect(screen.getByTestId('design-changed').textContent).toContain(`Changed: ${all.app_updated.because[0]}`)
@@ -67,16 +69,19 @@ describe('IntegratedDesignView', () => {
     expect(screen.getByTestId('design-changed').textContent).toBe(all.unknown.text)
   })
 
-  it('colours a mark by its id and the state of the result only', () => {
-    expect(markTone('reached', 'current')).toContain('success')
-    expect(markTone('validated', 'current')).toContain('success')
-    for (const s of ['out_of_date', 'unknown'] as const) {
-      expect(markTone('reached', s)).not.toContain('success')
-      expect(markTone('not_reached', s)).toContain('danger')
-    }
-    expect(markTone('not_decided', 'current')).toBe(markTone('no_goal', 'current'))
+  it('colours a mark by its id, and only for a result that is current', () => {
+    const plain = markTone('no_goal', true)
+    expect(markTone('reached', true)).toContain('success')
+    expect(markTone('validated', true)).toContain('success')
+    expect(markTone('not_reached', true)).toContain('danger')
+    expect(markTone('check_fails', true)).toContain('danger')
+    expect(markTone('not_validated', true)).toContain('warn')
+    expect(markTone('not_decided', true)).toBe(plain)
+    for (const id of ['reached', 'validated', 'not_reached', 'check_fails', 'not_validated'] as const) expect(markTone(id, false)).toBe(plain)
     // A mark that a later version adds is shown without a judgement.
-    expect(markTone('new' as never, 'current')).toBe(markTone('no_goal', 'current'))
+    expect(markTone('new' as never, true)).toBe(plain)
+    const { container } = show('check_fails')
+    expect(container.querySelector('[data-mark="check_fails"]')?.className).toBe(`rounded-full px-2 py-0.5 text-[11px] font-semibold ${markTone('check_fails', true)}`)
   })
 
   it('has a row for each goal and period of several, and one line for a single goal', () => {
@@ -128,7 +133,7 @@ describe('IntegratedDesignView', () => {
     const design = structuredClone(all.reached)
     design.answer!.missing.more = 1200
     render(<IntegratedDesignView design={design} />)
-    expect(screen.getByTestId('design-missing').textContent).toContain('and 1,200 more')
+    expect(screen.getByTestId('design-missing').textContent).toContain(`Showing the first ${design.answer!.missing.rows.length} of ${(1200 + design.answer!.missing.rows.length).toLocaleString('en-US')} reasons.`)
   })
 
   it('opens the place a line names, and Back returns to this result', () => {
@@ -149,7 +154,7 @@ describe('IntegratedDesignView', () => {
   })
 
   it('names no type of site', () => {
-    expect(source.toLowerCase()).not.toMatch(/data ?cent|microgrid|hydrogen|ammonia|concentrator|hybrid|eh_/)
+    expect((source + api).toLowerCase()).not.toMatch(/data ?cent|microgrid|hydrogen|ammonia|concentrator|hybrid|eh_/)
   })
 })
 
@@ -167,6 +172,19 @@ describe('IntegratedDesignTab', () => {
     const { container } = withClient(<IntegratedDesignTab />)
     await screen.findByText(DESIGN_READ_FAILED)
     expect(container.textContent).not.toContain('Not run yet')
+  })
+
+  it('names a refused read as one, and drops an answer that can no longer be checked', async () => {
+    get.mockResolvedValueOnce({ data: all.reached })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(<QueryClientProvider client={client}><IntegratedDesignTab /><IntegratedDesignLine open={() => {}} /></QueryClientProvider>)
+    await screen.findByTestId('design-summary-line')
+    get.mockRejectedValue({ response: { status: 409 } })
+    // What every edit and run refreshes.
+    await client.invalidateQueries({ queryKey: ['results', 'My site'] })
+    await waitFor(() => expect(container.querySelector('[data-state="unavailable"]')).toBeTruthy())
+    expect(screen.queryByTestId('design-answer')).toBeNull()
+    expect(screen.queryByTestId('design-summary-line')).toBeNull()
   })
 
   it('asks for nothing without a project', () => {

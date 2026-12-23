@@ -63,4 +63,5 @@ export const integratedDesignApi = {
       .then(r => r.data),
 }
 
-export const integratedDesignKey = (project: string | null) => nk(project, 'integrated-design')
+/** Under `results`, so that every edit and run that refreshes the results asks again whether this one still fits. */
+export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')

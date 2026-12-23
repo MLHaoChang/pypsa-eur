@@ -48,6 +48,17 @@ def examples(monkeypatch) -> dict:
 
     changed = (S.Changed("load.it_load", "IT load", "MW", 55.0, 60.0, True),)
     missed = M.result(M.rows(*[X.MISS] * 6), C.UNREACHABLE, 0)
+    where = M.design(M.G)
+    bad = C.Check(
+        "f",
+        "Fault level",
+        C.FAIL,
+        "Above the rating.",
+        "campus study",
+        M.CALC,
+        assumed=(),
+    )
+    failed = M.compliance(where, C.FAIL, checks=(bad,))
     out = {
         "none": W.view(S.Design(S.NONE)),
         "unreadable": W.view(S.Design(S.UNREADABLE)),
@@ -57,7 +68,8 @@ def examples(monkeypatch) -> dict:
         "reached": X.told(M.result()),
         "validated": X.told(M.valid()),
         "not_reached": X.told(missed),
-        "check_fails": X.told(template("eh_datacenter")),
+        "check_fails": X.told(M.result(compliance=failed)),
+        "no_upgrade": X.told(template("eh_datacenter")),
         "no_failure_data": X.told(X.held_back(template("eh_datacenter"))),
         "two_goals_staged": X.told(X.held_back(template("eh_concentrator_staged"))),
         "export": X.told(X.held_back(template("eh_ipp_hybrid"))),

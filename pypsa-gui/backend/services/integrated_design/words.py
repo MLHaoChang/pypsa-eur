@@ -556,27 +556,20 @@ def _range_causes(t: _Told, x: C.AssumedRange | None) -> list[dict]:
     """Why assumed failure data leave a figure open, and what the reader can do: one sentence for each cause."""
     if x is None:
         return []
-    out = []
-    if x.cause == C.ONE_ALONE:
-        names = t.machines(m for group in x.deciding for m in group)
-        each = "That alone decides" if len(names) == 1 else "Each of them alone decides"
-        out.append(
-            f"The failure data of {_quoted(names)} are assumed, with a good and a bad case. {each} whether the goal is reached"
-        )
-    elif x.cause == C.SEVERAL_TOGETHER:
-        out.append(
-            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. Together they decide whether the goal is reached, and none does alone"
-        )
-    elif x.cause == C.CASE_NOT_DECIDED:
-        out.append(
-            f"The failure data of {_quoted(t.machines(x.machines))} are assumed, with a good and a bad case. For one of the two the simulation cannot decide yet whether the goal is reached"
-        )
-    elif x.cause == C.NOT_ALL_TRIED:
-        out.append(
-            "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone"
-        )
-    lines = [_line(text, "assets") for text in out]
-    return [*lines, *_good_only(t, x)]
+    alone = [m for group in x.deciding for m in group]
+    machines = alone if x.cause == C.ONE_ALONE else x.machines
+    # A machine without a bad case is not said to stand at it; ``_good_only`` has its own line.
+    ranged = any(m not in x.good_only for m in machines)
+    bad = " The figures are those of the bad case." if ranged else ""
+    assumed = f"The failure data of {_quoted(t.machines(machines))} are assumed.{bad}"
+    each = "That alone decides" if len(alone) == 1 else "Each of them alone decides"
+    said = {
+        C.ONE_ALONE: f"{assumed} {each} whether the goal is reached",
+        C.SEVERAL_TOGETHER: f"{assumed} Together they decide whether the goal is reached, and none does alone",
+        C.CASE_NOT_DECIDED: f"{assumed} In the good or the bad case the simulation cannot decide yet whether the goal is reached",
+        C.NOT_ALL_TRIED: "Assumed failure data decide whether the goal is reached. Which machine does is not known: not every one was tried alone",
+    }.get(x.cause)
+    return [*([_line(said, "assets")] if said else []), *_good_only(t, x)]
 
 
 def _good_only(t: _Told, x: C.AssumedRange | None) -> list[dict]:
