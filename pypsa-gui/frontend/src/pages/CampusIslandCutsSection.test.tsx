@@ -105,7 +105,7 @@ describe('frequency cuts: the preview', () => {
   })
 
   it('says beside the unit what its estimated cost alone does not', async () => {
-    const note = 'No cost is entered for “G1”, so the solve counts it as free. Cheapest with a cost: “bess”, 10 MW, 1,000 EUR per year.'
+    const note = 'No cost is entered for “G1”, so the solve counts it as free.'
     api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [cut({ candidate: 'G1', added_mw: 4, estimate: null, estimate_note: note })] })
     renderSection()
     const table = await screen.findByTestId('cuts-proposed')

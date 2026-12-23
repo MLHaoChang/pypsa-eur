@@ -1137,8 +1137,9 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     ``required − current`` met by the cheapest extendable candidate,
     ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
     project's solver config, for a unit without its own rate or life). A cut
-    already met costs 0; one no candidate can meet has no estimate, nor has a
-    candidate without a cost, which the solve counts as free.
+    already met costs 0; one no candidate can meet has no estimate. A unit
+    without a cost, which the solve counts as free, is the candidate only when
+    no other has a cost, and then without an estimate.
     ``estimate_note`` says what the figure alone does not."""
     from services.solver.periodized_costs import periodized_capital_costs
 
@@ -1170,18 +1171,15 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
             row["estimate_note"] = " ".join(notes) or "No estimate: no unit that can still grow helps with this cut."
             row["label"] = row["estimate_note"]
             continue
-        cost, name, comp, mw = min(priced, key=lambda c: c[0])
-        row.update(candidate=name, added_mw=mw, estimate=cost)
+        free = [c for c in priced if c[0] == 0.0 and _no_cost_entered(n, c[2], c[1])]
+        cost, name, comp, mw = min([c for c in priced if c not in free] or free, key=lambda c: c[0])
+        row.update(candidate=name, added_mw=mw, estimate=None if len(free) == len(priced) else cost)
         limit = _beyond_its_limit(n, comp, name, mw)
         if limit:
             notes.insert(0, limit)
-        if cost == 0.0 and _no_cost_entered(n, comp, name):
-            row["estimate"] = None
-            text = f"No cost is entered for {_named([name])}, so the solve counts it as free."
-            paid = min((c for c in priced if c[0] > 0), key=lambda c: c[0], default=None)
-            if paid:
-                text += f" Cheapest with a cost: {_named([paid[1]])}, {paid[3]:.3g} MW, {paid[0]:,.0f} EUR per year."
-            notes.insert(0, text)
+        if free:
+            notes.append(f"No cost is entered for {_named([c[1] for c in free])}, so the solve counts "
+                         f"{'it' if len(free) == 1 else 'them'} as free.")
         row["estimate_note"] = " ".join(notes)
     return rows
 

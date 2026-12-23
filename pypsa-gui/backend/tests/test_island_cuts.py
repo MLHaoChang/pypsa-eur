@@ -217,13 +217,15 @@ def test_a_blank_rate_and_life_come_from_the_projects_settings():
     assert row["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
 
 
-def test_a_unit_without_a_cost_is_named_so_beside_the_cheapest_that_has_one():
+def test_a_unit_without_a_cost_is_named_but_never_the_cheapest_while_another_has_one():
     row = _two({"capital_cost": 0.0})
-    assert (row["candidate"], row["estimate"], row["added_mw"]) == ("g", None, pytest.approx(12.5 / 1.875))
+    assert (row["candidate"], row["estimate"], row["added_mw"]) == ("bess", pytest.approx(1000.0), pytest.approx(10.0))
     free = "No cost is entered for “g”, so the solve counts it as free."
-    assert row["estimate_note"] == f"{free} Cheapest with a cost: “bess”, 10 MW, 1,000 EUR per year."
+    assert row["estimate_note"] == free
     none = _two({"capital_cost": 0.0}, capital_cost=0.0)
-    assert none["estimate"] is None and none["estimate_note"] == free.replace("“g”", f"“{none['candidate']}”")
+    assert none["candidate"] in ("g", "bess") and none["estimate"] is None and none["added_mw"] > 0.0
+    assert "“g”" in none["estimate_note"] and "“bess”" in none["estimate_note"]
+    assert none["estimate_note"].endswith("so the solve counts them as free.")
     assert _two({"capital_cost": 120.0})["estimate_note"] == ""
 
 
