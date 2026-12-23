@@ -578,6 +578,10 @@ def _loadflow(source: str, limit: int, window_from: int | None,
     if skipped:
         missing.append(f"{len(skipped)} branch(es) not ranked; see skipped.")
 
+    # LOAD-PF-2: the solve is current here, but the AC flow may have taken power factors that no longer hold. The
+    # figures stay readable (the Load Flow page shows them with the reason); they are never called fresh.
+    outdated = (load_reactive.outdated(active, PyPSAService.get_solver_state() if state is None else state)
+                if source == "ac_pf" else None)
     out = {
         "status": "ok",
         "scope": "current",
@@ -586,7 +590,8 @@ def _loadflow(source: str, limit: int, window_from: int | None,
         "window": {"from": start, "to": end, "snapshots": len(win_index),
                    "of": len(n.snapshots), "start": str(win_index[0]), "end": str(win_index[-1]),
                    "weighted_hours": _r(window_weights.sum(), 2)},
-        "freshness": "fresh",
+        "freshness": "stale" if outdated else "fresh",
+        **({"out_of_date": outdated} if outdated else {}),
         "source_provenance": "recorded_exact_inputs",
         "solve": solve,
         "claims": {"full_ac_thermal_compliance": False, "reason": LIMITS_CLAIM},

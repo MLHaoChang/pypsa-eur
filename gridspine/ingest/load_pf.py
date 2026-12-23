@@ -34,6 +34,8 @@ PART_LOAD_FROM = 0.1
 ROUNDING = 0.001
 #: Two power factors closer than this are the same one.
 PF_SAME = 1e-6
+#: A Link that never draws more than this (MW) is idle: the solver's rounding.
+DRAWS_MW = 1e-3
 #: ``Q_SET_SOURCE`` of a demand read from a grid file.
 FROM_FILE = "file"
 #: Column the RAW reader fills on each load it reads: the proof for a network imported before ``Q_SET_SOURCE``.
@@ -121,6 +123,17 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
                      (file["kind"] if file is not None else None) or kinds.get(name)))
     return (pd.DataFrame(series, index=n.snapshots, columns=names, dtype=float),
             pd.DataFrame(rows, columns=list(MVAR_TABLE)))
+
+
+def links_at_pf_one(n) -> list[str]:
+    """The Links that draw power from an AC bus into another carrier in the solved dispatch (an electrolyser, a
+    compressor). The campus study drafts each as a load at ``LOAD_PF``; PyPSA gives a Link no Mvar, so in the project's
+    own load flow it counts at power factor 1. The charger of a marked storage is a converter, not a load."""
+    ac = n.buses["carrier"].fillna("").astype(str).isin(["AC", ""])
+    chargers = set(n.stores["charger"].dropna()) if "charger" in n.stores else set()
+    p0 = n.links_t["p0"]
+    return [x for x in n.links.index if x in p0 and x not in chargers and ac.get(n.links.at[x, "bus0"], False)
+            and not ac.get(n.links.at[x, "bus1"], True) and p0[x].max() > DRAWS_MW]
 
 
 def stated_demands(n, imported=()) -> pd.DataFrame:

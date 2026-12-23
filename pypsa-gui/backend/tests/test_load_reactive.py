@@ -91,6 +91,7 @@ def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
         ],
         "error": None,
         "campus_file": False,
+        "links": [],
     }
     assert (
         "1 of 1 loads have no reactive power in the project; their power factor is assumed"
@@ -258,6 +259,7 @@ def test_a_build_without_the_engine_says_so_and_judges_nothing(ctx, monkeypatch)
         "rows": [],
         "error": load_reactive.NO_RULE,
         "campus_file": False,
+        "links": [],
     }
     assert (
         load_reactive.defaults() == {}
@@ -267,4 +269,30 @@ def test_a_build_without_the_engine_says_so_and_judges_nothing(ctx, monkeypatch)
     assert (
         load_reactive.outdated(ctx, out) is None
         and load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
+    )
+
+
+def test_an_electrolyser_is_named_also_where_no_load_is_assumed(ctx):
+    n = _net(q_set=20.0)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="b", bus1="h2", p_nom=30.0, efficiency=0.7)
+    n.add("Load", "offtake", bus="h2", p_set=14.0)
+    n.add(
+        "Generator", "backup", bus="h2", p_nom=20.0, marginal_cost=1e4
+    )  # the flow needs a slack on each bus
+    n.optimize(solver_name="highs", log_to_console=False)
+    out, _ = _flow(n)
+    assert out["ac_pf_load_mvar"]["links"] == ["electrolyser"]
+    assert (
+        load_reactive.assumed_line(out)
+        == "Counts 1 link that draws power at power factor 1."
+    )
+    both = {
+        "ac_pf_load_mvar": {
+            "rows": _state("assumed")["ac_pf_load_mvar"]["rows"],
+            "links": ["a", "b"],
+        }
+    }
+    assert load_reactive.assumed_line(both) == (
+        "Assumes a power factor for 1 of 1 load. Counts 2 links that draw power at power factor 1."
     )
