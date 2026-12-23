@@ -128,9 +128,10 @@ try:
     CAMPUS_AVAILABLE = True
     CAMPUS_IMPORT_ERROR = None
 except ImportError as exc:                      # pragma: no cover - build-shape branch
+    drawn_as = None
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
-    cs = drawn_as = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
+    cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
 
     class ContractError(Exception):
