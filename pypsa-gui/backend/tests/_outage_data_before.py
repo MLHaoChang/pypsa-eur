@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""The failure data that OUTAGE-DATA-1 replaced.
+"""The failure data that OUTAGE-DATA-1 and ASSUMED-RANGE-1 replaced.
 
 Several tests compare a template's build with a digest recorded on an earlier
 master, to prove that some other feature changed nothing. They put these values
@@ -12,10 +12,25 @@ from __future__ import annotations
 
 FORMER = {"site_transformer": (0.005, 72.0), "hospital_feeder": (0.01, 8.0)}
 
+# The typed values of the machines that now name a class; the others had none.
+FORMER_OF_CLASS = {
+    "gas_engine": (0.03, 24.0),
+    "diesel_engine": (0.05, 48.0),
+    "electrolyser": (0.04, 48.0),
+    "fuel_cell": (0.05, 36.0),
+    "grid_connection": (0.002, 12.0),
+    "grid_connection_without_transformer": (0.002, 12.0),
+}
+
 
 def with_former_outage_data(n):
-    """A copy of ``n`` whose replaced links have their former failure data."""
+    """A copy of ``n`` whose components have their former failure data, and no class."""
     n = n.copy()
+    for frame in (n.generators, n.links, n.storage_units, n.stores):
+        for name, key in frame.get("outage_range", {}).items():
+            if key in FORMER_OF_CLASS:
+                frame.loc[name, ["outage_rate_value", "mttr_hours"]] = FORMER_OF_CLASS[key]
+        frame.drop(columns="outage_range", errors="ignore", inplace=True)
     for link, values in FORMER.items():
         if link in n.links.index:
             n.links.loc[link, ["outage_rate_value", "mttr_hours"]] = values

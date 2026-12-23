@@ -258,8 +258,11 @@ def test_template_rbd_builds_from_tags_without_input(dc_network):
     )
     peak = m.assumptions["critical_peak_mw"]
     assert supply.threshold_mw == pytest.approx(peak / 0.99)
-    # Before/after for the template: none before (new engine).
-    assert rbd.availability(m.root) == pytest.approx(0.9977047539680663, abs=1e-12)
+    from tests.test_adequacy_bop import data_centre_by_hand
+
+    assert rbd.availability(m.root) == pytest.approx(
+        data_centre_by_hand(balance_of_plant=False), abs=1e-9
+    )
 
 
 def test_template_rbd_mc_agrees_within_the_band(dc_network):
@@ -299,8 +302,8 @@ def test_rbd_table_rows(dc_network):
             )
     g1 = next(r for r in rows if r["name"] == "genset_1")
     assert g1["path"] == "System / Supply at dc_mv / genset_1"
-    assert g1["depth"] == 2 and g1["mttr_hours"] == 24.0
-    assert g1["unavailability"] == pytest.approx(0.03)
+    assert g1["depth"] == 2 and g1["mttr_hours"] == 478.0
+    assert g1["unavailability"] == pytest.approx(2.26 * 478.0 / 8760)
     supply = next(r for r in rows if r["name"] == "Supply at dc_mv")
     assert supply["kind"] == "k-of-n" and supply["rule"].startswith("≥ ")
     tail = [r for r in rows if r["kind"] == "not credited"]
@@ -374,6 +377,7 @@ def test_ctmc_stationary_refuses_bad_input():
 
 def test_template_rbd_leaves_slack_generators_out(dc_network):
     from services.adequacy.slack import DSR_SLACK_CARRIER
+    from tests.test_adequacy_bop import data_centre_by_hand
 
     n = dc_network.copy()
     n.add("Carrier", DSR_SLACK_CARRIER)
@@ -388,7 +392,9 @@ def test_template_rbd_leaves_slack_generators_out(dc_network):
     names = {c.name for c in rbd.components(m.root)}
     assert "dsr_slack_mv" not in names
     assert "dsr_slack_mv" not in {r["name"] for r in m.not_credited}
-    assert rbd.availability(m.root) == pytest.approx(0.9977047539680663, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(
+        data_centre_by_hand(balance_of_plant=False), abs=1e-9
+    )
 
 
 def test_grid_interface_upstream_units_are_redundant_not_in_series(dc_network):

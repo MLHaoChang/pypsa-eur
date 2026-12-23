@@ -677,11 +677,12 @@ def _payload(n, groups=()):
         )
 
 
-def test_fmeca_without_groups_is_unchanged(dc_network):
+def test_fmeca_without_groups_is_unchanged(dc_network, monkeypatch):
     from services.adequacy import rbd
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
+    pin.former_gas_line(monkeypatch)
     n = with_former_outage_data(dc_network)
     body = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.

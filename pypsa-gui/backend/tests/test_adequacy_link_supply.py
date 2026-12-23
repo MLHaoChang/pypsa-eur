@@ -169,6 +169,9 @@ def test_eh_h2_hub_names_its_firm_grid_import():
 
     n = T.BUILDERS["eh_h2_hub"]()
     n.links.loc["grid_import", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.links.loc["grid_import", "outage_range"] = ""
+    # Without classes the wind and solar parks have no data either, so nothing is sampled.
+    n.generators["outage_range"] = ""
     b = sampled_fleet(n, keep_zero_capacity=True)
     assert (
         "grid import taken as never failing: no outage data for grid_import"

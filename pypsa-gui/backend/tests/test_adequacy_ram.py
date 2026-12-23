@@ -381,8 +381,10 @@ def test_template_table_ends_with_the_system_row(dc_model):
     assert sys["inherent_availability"] == pytest.approx(
         rbd.availability(dc_model.root), abs=1e-12
     )
-    # No support data on the template: Ao = Ai = issue 14's pin (22.6 h/yr).
-    assert sys["inherent_availability"] == pytest.approx(0.9974228180653114, abs=1e-12)
+    # No support data on the template: Ao = Ai = issue 14's value (59.1 h/yr).
+    from tests.test_adequacy_bop import data_centre_by_hand
+
+    assert sys["inherent_availability"] == pytest.approx(data_centre_by_hand(), abs=1e-9)
     assert sys["operational_availability"] == pytest.approx(
         sys["inherent_availability"], abs=1e-15
     )

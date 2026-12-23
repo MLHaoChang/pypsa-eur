@@ -19,6 +19,34 @@ def _c(name, q, mttr=10.0, cap=0.0):
     return Component(name, q, mttr, cap)
 
 
+def data_centre_by_hand(balance_of_plant=True) -> float:
+    """The data centre's availability from the numbers alone, at the bad ends (h/yr = failures x hours): the grid
+    connection or all four engines carry the load, behind one site transformer."""
+
+    def typed(failures, hours):
+        return 1 - failures * hours / 8760
+
+    def library(failures, hours):  # a rate per year of running time
+        return 8760 / (8760 + failures * hours)
+
+    bop_on = float(balance_of_plant)
+    grid = (1 - 7.506e-6) * typed(1, 0.0283 * 3311 + 95 / 24)
+    engine = typed(2.26, 478.0) * library(0.0062 * bop_on, 336.0)
+    gas_line = library(bop_on, 0.0064 * 176.1 / 60 + 4 / 60)
+    supply = 1 - (1 - grid) * (1 - engine**4 * gas_line)
+    total = supply * library(1 / 65, 1178.5)
+    if balance_of_plant:
+        cooling, controls = library(1.0, 24.0), library(0.1, 8.0)
+        total *= library(0.0036, 83.0) * library(0.05, 2.0)
+        total *= cooling**3 + 3 * cooling**2 * (1 - cooling)
+        total *= 1 - (1 - controls) ** 2
+        # One in a hundred failures of ten zones is not cleared: 4 h each.
+        engines = 4 * (2.26 / typed(2.26, 478.0) + 0.0062)
+        connection = (0.0283 + 1 / 24) / typed(1, 0.0283 * 3311 + 95 / 24)
+        total *= library(0.01 * (engines + connection + 1 / 65), 4.0)
+    return total
+
+
 # ── the library ───────────────────────────────────────────────────────────
 
 
@@ -32,7 +60,7 @@ def test_every_row_has_a_sourced_rate_and_repair_time(kind):
     assert row.rate_source.strip() and row.repair_source.strip()
     assert row.label.strip()
     assert row.provenance == "assumed"
-    assert "IEEE" in row.source or "EGIG" in row.source or "judgement" in row.source
+    assert any(x in row.source for x in ("IEEE", "Netbeheer Nederland", "judgement"))
 
 
 def test_the_issue_classes_are_all_in_the_library():
@@ -269,11 +297,13 @@ def test_template_gains_the_balance_of_plant(dc_network):
 def test_template_before_and_after(dc_network):
     bare = rbd.template_rbd(dc_network, balance_of_plant=False)
     full = rbd.template_rbd(dc_network)
-    # Without the balance of plant: 20.1 h/yr down (45.8 with the 0.005
-    # transformer before OUTAGE-DATA-1).
-    assert rbd.availability(bare.root) == pytest.approx(0.9977047539680663, abs=1e-12)
-    # With it: 22.6 h/yr down (48.3 before OUTAGE-DATA-1).
-    assert rbd.availability(full.root) == pytest.approx(0.9974228180653114, abs=1e-12)
+    # Without the balance of plant: 58.0 h/yr down, at the bad ends of the assumed
+    # failure data (20.1 with the typed values before ASSUMED-RANGE-1).
+    assert rbd.availability(bare.root) == pytest.approx(
+        data_centre_by_hand(balance_of_plant=False), abs=1e-9
+    )
+    # With it: 59.1 h/yr down (22.6 before).
+    assert rbd.availability(full.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
 
 
 def test_template_with_bop_agrees_with_the_mc(dc_network):
@@ -425,7 +455,7 @@ def test_rows_used_and_the_system_note(dc_network):
         "protection_spurious_trip",
         "step_up_transformer",
     }
-    assert "10 km" in b["library_rows"]["gas_supply_line"]["rate_source"]
+    assert "PDF p. 3" in b["library_rows"]["gas_supply_line"]["rate_source"]
     assert "336 h" in b["library_rows"]["step_up_transformer"]["repair_source"]
     assert (
         "no on-site spare" in b["library_rows"]["step_up_transformer"]["repair_source"]
@@ -473,7 +503,7 @@ def test_the_default_1_kv_fails_closed_and_below_it_is_lv(dc_network):
     n.buses["v_nom"] = 1.0
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is True
-    assert rbd.availability(m.root) == pytest.approx(0.9974228180653114, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
     n.buses.loc["dc_mv", "v_nom"] = 0.99
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is False
@@ -486,7 +516,7 @@ def test_a_model_without_explicit_step_ups_still_builds(dc_network):
     m = bop.with_balance_of_plant(
         rbd.RBDModel(bare.root, bare.not_credited, a), dc_network
     )
-    assert rbd.availability(m.root) == pytest.approx(0.9974228180653114, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
 
 
 def test_hydro_units_have_no_fuel_path_and_are_not_flagged(dc_network):
