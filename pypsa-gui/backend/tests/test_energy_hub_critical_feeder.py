@@ -15,6 +15,7 @@ from __future__ import annotations
 import queue
 import threading
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -1148,6 +1149,28 @@ def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range():
     assert row["method"] == cf.RARELY_DRAWN_METHOD
     assert 0.0 < pay["lole_h_per_year"] < 3.0 < pay["lole_ci"][1]
     assert pay["verdict"] == "inconclusive"
+
+
+def test_a_rare_outage_with_its_own_line_is_in_the_range_once():
+    """By hand: units of 60 MW and a grid of 1 MW at the hub; the town needs 50 MW in the first half and 70 in the second. A unit of
+    30 MW behind the feeder runs in the second half only, beside the hospital's 10 MW. So all is well with the feeder
+    in. With it out (1e-5 of the time) the hospital is short in the first half, the hub in the second: 0.0876 h/yr
+    together. The line holds it all, and the closed form as well (it gives the unit no credit): 0.1752 would be twice."""
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=1e-5))
+    second = (np.arange(HOURS) >= HOURS // 2).astype(float)
+    n.generators.loc[["gen_a", "gen_b", "crit_backup"], "p_nom"] = 30.0
+    n.links.loc["import_poc", "p_nom"] = 1.0
+    n.links.loc["crit_feeder", ["p_nom", "p_min_pu"]] = 30.0, -1.0
+    n.generators_t.p_max_pu["crit_backup"] = second
+    n.loads_t.p_set["town"] = 50.0 + 20.0 * second
+    stages = ("apply_pack", "ens_solve", "mc_certify", "assemble")
+    pay = _run_stages(n, _pack(), stages).sections["certification"].payload
+    assert pay["lole_h_per_year"] == 0.0
+    lines = {x["name"]: x["upper_h_per_year"] for x in pay["rare_outages"]}
+    feeder = lines.pop("crit_feeder")
+    assert feeder == pytest.approx(0.0876, rel=0.1)
+    hi = pay["lole_ci"][1] / pay["horizon_years"]
+    assert hi == pytest.approx(feeder + sum(lines.values()), abs=1e-6)
 
 
 def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
