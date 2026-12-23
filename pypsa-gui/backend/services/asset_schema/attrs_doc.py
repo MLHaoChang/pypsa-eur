@@ -168,7 +168,7 @@ ATTRS_DOC = (
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
     "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
     "Generator, Link, StorageUnit, Store also: "
-    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_feeders|fuel_cell|battery|ammonia_synthesis|own,failures_per_year_good"
+    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|own,failures_per_year_good"
     " (per year),repair_hours_good (h),failures_per_year_bad (per year),repair_hours_bad (h)."
 )
 # END GENERATED

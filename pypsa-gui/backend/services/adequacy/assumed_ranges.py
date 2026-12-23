@@ -137,7 +137,7 @@ CLASSES: dict[str, MachineClass] = {
         "Two cells in Peru, one year, per cell, used here for a line (Gamboa 2018, PDF pp. 20-21)",
         "Four wet magnetic separators, 2 years, a comparable machine (Coelho 2023, PDF pp. 13-15)",
     ),
-    "stockpile_feeders": MachineClass(
+    "stockpile_with_feeders_and_belts": MachineClass(
         "Stockpile with feeders and belts",
         Range(End(12.0, 1.1), End(127.5, 3.3)),
         "Best feeder and best belt of a copper plant in Chile, 3 years, added up (Venegas 2025, table 31, PDF p. 73)",

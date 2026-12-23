@@ -3,7 +3,7 @@ import type { AssetFieldSpec, AssetSchema, ProvenanceEntry } from '../../api/ass
 import { provenanceTitle, staleNote } from '../../components/ProvenanceChip'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { fuelSlopeHint } from './fuelSlopeHint'
-import { AssumedRangeNote } from './AssumedRangeNote'
+import { AssumedRangeNote, rangeName } from './AssumedRangeNote'
 import type { Bus, Carrier } from '../../api/types'
 import { ReferenceApplyDrawer } from '../../pages/results/investment/ReferenceApplyDrawer'
 import { SuggestionChips, useParameterSuggestions } from '../../components/memory/ParameterMemory'
@@ -109,7 +109,8 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
       })
       continue
     }
-    if (v !== null && v !== undefined && v !== '') push(f, { label: f.label, value: String(v), tip: f.help })
+    const shown = f.key === 'outage_range' ? rangeName(String(v)) : String(v)
+    if (v !== null && v !== undefined && v !== '') push(f, { label: f.label, value: shown, tip: f.help })
   }
   return out
 }

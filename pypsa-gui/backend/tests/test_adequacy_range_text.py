@@ -161,9 +161,14 @@ def test_the_review_gives_the_sentence_instead_of_more_runs():
         "figure": "3 h a year",
         "notes": ["A note."],
     }
+    cases = {
+        "good_case": {"lole_h_per_year": 3.0},
+        "bad_case": {"lole_h_per_year": 41.0},
+    }
     review = review_report(
         _report(
-            assumed_ranges=said, no_failure_data={"names": ["s"], "text": "No data."}
+            assumed_ranges={**said, **cases},
+            no_failure_data={"names": ["s"], "text": "No data."},
         )
     )
     found = {f["id"]: f for f in review["findings"]}
@@ -172,12 +177,21 @@ def test_the_review_gives_the_sentence_instead_of_more_runs():
     )
     assert found["certification_inconclusive"]["actions"] == []
     assert found["certification_no_failure_data"]["recommendation"] == "No data."
-    assert review["summary"]["assumed_ranges"] == said
+    assert review["summary"]["assumed_ranges"] == {
+        **said,
+        "good_h_per_year": 3.0,
+        "bad_h_per_year": 41.0,
+    }
     assert review["summary"]["no_failure_data"] == "No data."
 
 
 @pytest.mark.parametrize(
-    "bad", ["x", {"text": 3, "figure": [], "notes": "x"}, {"notes": [1, None]}]
+    "bad",
+    [
+        "x",
+        {"text": 3, "figure": [], "notes": "x"},
+        {"notes": [1, None], "good_case": 3, "bad_case": {}},
+    ],
 )
 def test_an_unreadable_stored_sentence_does_not_stop_the_review(bad):
     review = review_report(_report(assumed_ranges=bad, no_failure_data=bad))

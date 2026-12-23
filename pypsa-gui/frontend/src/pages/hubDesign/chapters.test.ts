@@ -45,6 +45,16 @@ describe('chapterTiles', () => {
       basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
+  it.each([
+    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+  ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
+      assumed: { good: 3.2, bad: 41, verdict } } })
+    expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
+  })
+
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis

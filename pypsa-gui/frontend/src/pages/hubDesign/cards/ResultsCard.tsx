@@ -4,6 +4,7 @@
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
 import { AssumedDataLines } from '../../results/AssumedDataLines'
+import { assumedCases } from '../../results/assumedData'
 import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
@@ -206,6 +207,7 @@ export function ResultsCard() {
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
+    assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
 

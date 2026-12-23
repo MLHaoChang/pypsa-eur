@@ -883,6 +883,9 @@ export interface EhAssumedRanges {
   text: string | null
   figure: string
   notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
 }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData { names: string[]; text: string }

@@ -3,6 +3,13 @@ import { assumedRangesApi, type RangeEnd } from '../../api/assumedRanges'
 import { AssumedChip } from '../../components/AssumedChip'
 import type { FS } from './cardKit'
 
+/** The choice as its list names it; a test on the server holds each class's label to this form of its key. */
+export function rangeName(choice: string): string {
+  if (choice === 'own') return 'My own good and bad case'
+  const words = choice.replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 const HOURS_PER_YEAR = 8760
 const LINE = 'col-span-2 -mt-0.5 text-[9px]'
 

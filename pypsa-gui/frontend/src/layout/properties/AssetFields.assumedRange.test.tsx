@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import fixture from '../../test/fixtures/assetSchema.json'
 import type { AssetSchema } from '../../api/assetSchema'
 import { assumedRangesApi } from '../../api/assumedRanges'
-import { AssetFieldsEdit } from './AssetFields'
+import { AssetFieldsEdit, assetReadoutItems } from './AssetFields'
 import type { FS } from './cardKit'
 
 const SCHEMA = (fixture as Record<string, unknown>).Link as AssetSchema
@@ -77,5 +77,12 @@ describe('the choice "Without failure data, assume"', () => {
   it('takes fewer failures with much longer repairs as the worse case', () => {
     card({ ...OWN, failures_per_year_good: '3.17', repair_hours_good: '67', failures_per_year_bad: '2.82', repair_hours_bad: '1687' })
     expect(screen.getByTestId('assumed-range-own')).toBeTruthy()
+  })
+
+  it('reads by its name on the closed card', () => {
+    const shown = (choice: string) => assetReadoutItems(SCHEMA, { ...BASE, outage_range: choice }).find(i => i.field === 'outage_range')?.value
+    expect(shown('grinding_mill')).toBe('Grinding mill')
+    expect(shown('own')).toBe('My own good and bad case')
+    expect(shown('')).toBeUndefined()
   })
 })

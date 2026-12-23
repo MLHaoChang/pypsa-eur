@@ -329,6 +329,17 @@ describe('ReliabilityBullet', () => {
     // The axis names its unit (UX #1342).
     expect(ticks.textContent).toBe('0 h/yrGoal 3 h/yr')
   })
+  it.each([
+    ['pass', 50, 'Expected shortfall 41 h/yr, goal 50 h/yr', 'Within goal', 'bg-success'],
+    ['fail', 2, 'Expected shortfall 3.2 h/yr, goal 2 h/yr', 'Above goal', 'bg-danger'],
+    ['inconclusive', 25, 'Expected shortfall 3.2 h/yr to 41 h/yr, goal 25 h/yr', 'Verdict not decided', 'bg-muted'],
+  ])('assumed failure data, %s: the case that decides, never a colour the verdict does not carry', (verdict, target, title, pill, tone) => {
+    render(<ReliabilityBullet lole={41} target={target} ci={[30, 45]} stale={false} assumed={{ good: 3.2, bad: 41, verdict }} />)
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent!.replace(/41\.0/g, '41')).toContain(title)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe(pill)
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain(tone)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toMatch(/from the good case .* to the bad case/)
+  })
   it('a goal close to zero drops the 0 tick rather than overlap it', () => {
     render(<ReliabilityBullet lole={40} target={3} ci={null} stale={false} />)
     expect(screen.getByTestId('hub-results-reliability-ticks').textContent).toBe('Goal 3 h/yr')

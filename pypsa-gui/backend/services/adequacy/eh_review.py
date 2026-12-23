@@ -67,7 +67,13 @@ def _assumed(cert: dict) -> dict | None:
     if not isinstance(said, dict):
         return None
     notes = said.get("notes")
-    return {"text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
+
+    def hours(case: str) -> float | None:
+        return _num(said[case].get("lole_h_per_year")) if isinstance(said.get(case), dict) else None
+
+    return {"good_h_per_year": hours("good_case"),
+            "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
             "notes": [x for v in (notes[:10] if isinstance(notes, list) else []) if (x := _stored_text(v, 1000))]}
 
 

@@ -1845,6 +1845,7 @@ export function EhReferenceDesignPanel() {
                         <span className="text-text font-mono">
                           {Number(certification.mc_lole_h).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}

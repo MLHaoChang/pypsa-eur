@@ -300,7 +300,7 @@ HOURS_OUT = {
     "primary_crusher": (76.63, 2255.0),
     "grinding_mill": (33.6, 644.1),
     "flotation_line": (34.02, 290.55),
-    "stockpile_feeders": (13.2, 420.75),
+    "stockpile_with_feeders_and_belts": (13.2, 420.75),
     "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
     "battery": (10.0, 1008.0),
     "ammonia_synthesis": (43.04, 143.915),
@@ -328,3 +328,9 @@ def test_long_repairs_do_not_make_a_bad_end_look_better():
     r = A.CLASSES["fuel_cell"].range
     assert r.bad.failures_per_year < r.good.failures_per_year
     assert r.bad.per_running_hour == pytest.approx(1 / 1417)
+
+
+def test_a_class_reads_as_its_key_does():
+    """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
+    for key, c in R.CLASSES.items():
+        assert c.label == key.replace("_", " ").capitalize()

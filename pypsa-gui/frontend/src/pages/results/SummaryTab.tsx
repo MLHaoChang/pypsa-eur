@@ -242,7 +242,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const studyAssumed = review?.status === 'ok' ? review.summary?.assumed_ranges : null
   const studyFigure = studyLole == null ? null
+    : studyAssumed ? `${figureName('expected_shortfall')}: ${studyAssumed.figure}, on assumed failure data`
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
     + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
