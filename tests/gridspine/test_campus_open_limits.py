@@ -242,6 +242,8 @@ def test_the_loops_own_result_names_the_open_limit(tmp_path):
     assert [u["need"] for u in out["unresolved"]] == ["reactive"]
     assert out["investment"].iloc[-1]["status"] == "unresolved"
     assert out["scope"]["band_distance"][0]["band_mvar"] == pytest.approx(0.05)
+    assert list(out["history"].columns)[:3] == ["iteration", "need", "from"]
+    assert out["short_circuit"] is not None and len(out["short_circuit"])
 
 
 def _joint_of(tmp_path, profile, **kwargs):

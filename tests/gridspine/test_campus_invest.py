@@ -186,6 +186,7 @@ def test_the_chosen_transformers_are_the_cheapest_combination_that_passes_an_ind
     assert set(_judged(comp)["status_with_measures"]) <= {"pass", "not_rated"}
     assert "not_rechecked" not in set(comp["status_with_measures"])
     assert out["history"].empty and out["unresolved"] == []
+    assert out["state"].feasible and out["state"].else_feasible
 
 
 def test_the_invested_campus_file_builds_and_round_trips_through_yaml(tmp_path):
@@ -283,6 +284,7 @@ def test_a_need_that_runs_out_of_candidates_is_reported_unresolved_not_passed(tm
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["pcc_reactive", "status_with_measures"] == "fail"           # the re-solve, not a pass
     assert out["cost"]["annualised_eur_per_a"].sum() == 0.0                        # unresolved is not counted
+    assert not out["state"].feasible and not out["state"].else_feasible
 
 
 def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_reason(tmp_path):
@@ -296,6 +298,7 @@ def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_re
     # the campus keeps its own 40 MVA unit, which the re-solve finds overloaded
     assert comp.at["transformer_loading", "status_with_measures"] == "fail"
     assert out["spec"]["campus"]["transformers"]["TR1"]["sn_mva"]["value"] == 40.0
+    assert not out["state"].feasible and not out["state"].else_feasible
 
 
 # --------------------------------------------------------------------------
