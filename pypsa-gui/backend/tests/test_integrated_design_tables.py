@@ -327,7 +327,7 @@ def test_one_fewer_is_compared_within_one_simulation():
     fresh = M.row(M.G, M.index(3.6, 3.3, 4.0, draws=M.FRESH))
     r = M.result(up=M.upgrade(sets, C.UNDECIDED, 2, confirmed=fresh))
     (x,) = tables(r)["adds"]["rows"]
-    assert x["without"]["rows"] == ["Without it: 3.4 h a year instead of 2.4, both in the search."]  # fmt: skip
+    assert x["without"]["rows"] == ["Without it: 3.4 h a year instead of 2.4 (both from the first simulation; the table shows the second)."]  # fmt: skip
 
 
 def test_several_goals_and_periods_are_named(monkeypatch):
@@ -357,7 +357,9 @@ def test_an_effect_that_the_table_cannot_show_says_where_it_is_from():
     t = X.W._Told(M.result())
     t.worst = [R(t.worst[0], state=C.NOT_JUDGED, reason="x", value=None, low=None, high=None, draws=None, counted=())]  # fmt: skip
     said = B._fewer(t, {frozenset(): t.up.simulated[0]}, "g", 1)
-    assert said == ["Without it: 9.0 h a year instead of 1.0, both in the search."]
+    assert said == [
+        "Without it: 9.0 h a year instead of 1.0 (both from the first simulation; the table shows the second)."
+    ]
     # The search did not judge the design itself.
     row = R(t.up.row, indices=(M.not_judged(),), target_states=(C.NOT_DECIDED,), goal_state=C.NOT_DECIDED)  # fmt: skip
     t.up = SimpleNamespace(row=row, simulated=t.up.simulated)

@@ -17,7 +17,7 @@ from services.integrated_design.tables import BEFORE, NO_VALUE, _without
 
 #: Bounded so that the whole answer stays small: the sets, and the goals that each have a figure for every set.
 MOST_SETS, MOST_GOALS, MOST_NAME = 50, 5, 120
-SEARCHED = "The figures are those of the search. The chosen design was simulated again on fresh draws, and the answer uses those."  # fmt: skip
+SEARCHED = "The figures are from the first simulation. The chosen design was simulated a second time, on fresh draws, and the answer uses that one."  # fmt: skip
 NOT_SERVED = "cannot serve its load"
 NOT_SOLVED = "not solved"
 
@@ -144,7 +144,7 @@ def _point(t: W._Told, g: W._Of, row: C.Evaluated) -> dict:
 def _more(t: W._Told, up: C.Upgrade, g: W._Of) -> str:
     """The next set that costs more and is clearly better for this goal, when the chosen one is an answer."""
     full, now = up.row, _judged(t, g, up.row)
-    if now is None or t.state != C.REACHED or full.fits() is not True:
+    if now is None or t.fits is not True:
         return ""
     for row in up.simulated:
         dearer = _amount(t, row) - _amount(t, full)

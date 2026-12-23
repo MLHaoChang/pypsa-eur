@@ -108,6 +108,14 @@ describe('IntegratedDesignTables', () => {
     expect(cost.children[0].textContent).toBe('Investment in upgradesWithout “Gas engine”: no price yet.')
   })
 
+  it('has a sum only for several kinds of units', () => {
+    show(tables('no_price'))
+    expect(screen.getByTestId('design-adds').textContent).toContain('Together')
+    cleanup()
+    show(tables('reached'))
+    expect(screen.getByTestId('design-adds').textContent).not.toContain('Together')
+  })
+
   it('says so when nothing is added', () => {
     show(tables('no_upgrade'))
     expect(screen.getByText('Nothing: this is the site without upgrades.')).toBeTruthy()

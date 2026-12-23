@@ -112,7 +112,9 @@ function Adds({ of: { adds, after }, current }: { of: DesignTables; current: boo
               <Left of={r.without} />
             </li>
           ))}
-          <li className="flex justify-between gap-4 py-1.5 font-semibold"><span>Together</span><span className={amount(adds.total)}>{adds.total}</span></li>
+          {adds.rows.length + adds.more > 1 && (
+            <li className="flex justify-between gap-4 py-1.5 font-semibold"><span>Together</span><span className={amount(adds.total)}>{adds.total}</span></li>
+          )}
         </ul>
       )}
       <More of={adds} what="kinds of units" />

@@ -129,6 +129,17 @@ def test_the_next_clearly_better_design_has_its_price(monkeypatch):
     assert c["sets"][3]["breaks"] == "“Island limits”"
 
 
+def test_a_design_that_missed_on_fresh_draws_is_neither_closest_nor_improved():
+    better = (0.2, 0.1, 0.3)
+    fresh = M.row(M.G, M.index(3.5, 3.1, 4.0, draws=M.FRESH))
+    sets_ = M.rows(X.MISS, X.MISS, X.HIT, X.HIT, X.HIT, better)
+    kept = curve(M.result(up=M.upgrade(sets_, C.PROVEN, 2)))
+    assert kept["goals"]["rows"][0]["more"].startswith("For € 14 more, ")
+    c = curve(M.result(up=M.upgrade(sets_, C.UNDECIDED, 2, confirmed=fresh)))
+    assert c["goals"]["rows"][0]["more"] == ""
+    assert sets(c, "tag")[2] == "This design"
+
+
 def test_no_better_design_is_named_without_one_or_without_an_answer():
     assert curve(M.result())["goals"]["rows"][0]["more"] == ""
     missed = X.made(*[X.MISS] * 6, outcome=C.UNREACHABLE, chosen=0)
