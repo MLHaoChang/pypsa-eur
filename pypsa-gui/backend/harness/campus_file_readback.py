@@ -6,7 +6,7 @@ result (RESULT-KEY-NOT-EVIDENCE-1):
 
 - `campus_save_campus`, `campus_draft_campus`: `campus_electrical/campus_input.yaml`
   (the draft also `draft_notes.json`) against the text the service plans;
-- `campus_set_library`, `campus_reset_library`: `campus_assets.yaml`, the
+- `campus_set_library`, `campus_reset_library`, `campus_set_switchgear_bays`: `campus_assets.yaml`, the
   uploaded text, or absent;
 - `campus_set_island_config`: the island sidecar against the text the
   service's own checker gives, and the stale `island_study.json` gone;
@@ -50,6 +50,7 @@ _OWN = {
     "campus_draft_campus": {_CAMPUS, _NOTES},
     "campus_set_library": {_LIBRARY},
     "campus_reset_library": {_LIBRARY},
+    "campus_set_switchgear_bays": {_LIBRARY},
     "campus_set_island_config": {_ISLAND, _STUDY},
     "campus_run_island_study": {_STUDY},
     "campus_set_grid_limit": {_LIMITS},
@@ -147,6 +148,10 @@ def _expectation(tool: str, args: dict, project, files: dict) -> dict:
         return text(_LIBRARY, args["yaml"])
     if tool == "campus_reset_library":
         return {"bytes": {_LIBRARY: None}}
+    if tool == "campus_set_switchgear_bays":
+        from services import campus_bay_ratings as B
+
+        return text(_LIBRARY, B.library_with_ratings(project, B.by_voltage(args.get("levels"))))
     if tool == "campus_draft_campus":
         planned, skipped = C.planned_draft(project, bool(args.get("overwrite")))
         return {

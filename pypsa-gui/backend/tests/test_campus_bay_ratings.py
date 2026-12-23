@@ -91,6 +91,8 @@ def test_an_older_library_without_the_field_gets_it(hub, flow):  # noqa: F811
     out = _levels(br.save_bay_ratings(hub, {20.0: 1600, 132.0: 4000}))
     assert (out[20.0]["i_rated_a"], out[132.0]["i_rated_a"]) == (1600.0, 4000.0)
     assert out[11.0]["i_rated_a"] is None
+    # no rated current is not a changed one
+    assert (out[11.0]["differs"], out[11.0]["price_unchanged"]) == (False, False)
     kept = yaml.safe_load(ce.get_library(hub)["yaml"])
     for e in kept["switchgear"]:
         assert ("i_rated_ka" in e) is (e["vn_kv"]["value"] in (20.0, 132.0))
@@ -186,3 +188,34 @@ def test_the_schedule_says_which_bays_have_no_price(tmp_path):
         "MV1 switchgear": False,
         "MV2 switchgear": False,
     }
+
+
+# ── the assistant's two tools ───────────────────────────────────────────────
+
+
+def test_a_voltage_given_twice_is_refused():
+    with pytest.raises(HTTPException) as e:
+        br.by_voltage(
+            [{"vn_kv": 11, "i_rated_a": 1000}, {"vn_kv": 11.0, "i_rated_a": 2000}]
+        )
+    assert e.value.status_code == 422 and "11 kV is given twice" in e.value.detail
+
+
+def test_the_assistant_reads_and_sets_only_the_voltage_it_names(hub):  # noqa: F811
+    from services import chat_tools
+
+    before = chat_tools.DISPATCHERS["campus_get_switchgear_bays"](project_id=hub.name)
+    assert before == br.get_bay_ratings(hub)
+    out = _levels(
+        chat_tools.DISPATCHERS["campus_set_switchgear_bays"](
+            project_id=hub.name, levels=[{"vn_kv": 11, "i_rated_a": 2500}]
+        )
+    )
+    assert (out[11.0]["i_rated_a"], out[11.0]["source"]) == (2500.0, "declared")
+    assert out[33.0] == _levels(before)[33.0]
+    with pytest.raises(HTTPException) as e:
+        chat_tools.DISPATCHERS["campus_set_switchgear_bays"](
+            project_id=hub.name, levels=[{"vn_kv": 11, "i_rated_a": 0}]
+        )
+    assert e.value.status_code == 422
+    assert _levels(br.get_bay_ratings(hub))[11.0]["i_rated_a"] == 2500.0

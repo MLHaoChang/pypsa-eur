@@ -54,7 +54,7 @@ def _level(kv: float, entries: list, shipped: list) -> dict:
         # None: no rated current, or not the same one in every entry of this voltage
         "i_rated_a": one,
         "source": rated[0]["source"] if one is not None else None,
-        "differs": bool(amps) and one is None,
+        "differs": bool(amps),  # one value alone was taken out above
         "price_eur_per_bay": [min(prices), max(prices)],
         # the rating is not the shipped one and the prices still are
         "price_unchanged": one is not None
@@ -64,21 +64,41 @@ def _level(kv: float, entries: list, shipped: list) -> dict:
     }
 
 
+def by_voltage(levels) -> dict[float, float]:
+    """``{kV: A}`` of the request's ``[{vn_kv, i_rated_a}]``; a voltage given twice is refused."""
+    out = {}
+    for x in levels or []:
+        if float(x["vn_kv"]) in out:
+            _refuse(
+                f"The rated current per switchgear bay at {x['vn_kv']:g} kV is given twice."
+            )
+        out[float(x["vn_kv"])] = x["i_rated_a"]
+    return out
+
+
+def library_levels(project) -> list[dict]:
+    """Every voltage of the library a study buys from, whether the campus has it or not."""
+    library = _by_level(
+        ce.cs.load_asset_library(ce.effective_library(ce.campus_dir(project)))
+    )
+    shipped = _by_level(ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH))
+    return [
+        _level(kv, entries, shipped.get(kv, []))
+        for kv, entries in sorted(library.items(), reverse=True)
+    ]
+
+
 def get_bay_ratings(project) -> dict:
     """``{levels, not_priced_kv}``: the rated current and price of a bay per voltage of the campus (of the library
     when there is no campus file), and the campus voltages the library has no switchgear for."""
     ce.require_capacity_expansion(project)
-    d = ce.campus_dir(project)
-    library = _by_level(ce.cs.load_asset_library(ce.effective_library(d)))
-    shipped = _by_level(ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH))
-    campus = _campus_levels(d)
+    levels = library_levels(project)
+    campus = _campus_levels(ce.campus_dir(project))
+    if campus is None:
+        return {"levels": levels, "not_priced_kv": []}
     return {
-        "levels": [
-            _level(kv, entries, shipped.get(kv, []))
-            for kv, entries in sorted(library.items(), reverse=True)
-            if campus is None or kv in campus
-        ],
-        "not_priced_kv": sorted((campus or set()) - set(library), reverse=True),
+        "levels": [x for x in levels if x["vn_kv"] in campus],
+        "not_priced_kv": sorted(campus - {x["vn_kv"] for x in levels}, reverse=True),
     }
 
 
@@ -128,8 +148,8 @@ def _with_ratings(text: str, amps: dict[float, float]) -> str:
     return text
 
 
-def save_bay_ratings(project, amps: dict[float, float]) -> dict:
-    """Keep the user's rated current per bay, ``{kV: A}``, in the project's asset library."""
+def library_with_ratings(project, amps: dict[float, float]) -> str:
+    """The text of the project's library with these ratings, after every check; nothing is written."""
     ce.require_capacity_expansion(project)
     text = ce.get_library(project)["yaml"]
     levels = _by_level(yaml.safe_load(text))
@@ -153,5 +173,10 @@ def save_bay_ratings(project, amps: dict[float, float]) -> dict:
         _refuse(
             "The rated current could not be written into this library's text. Change it in the equipment library."
         )
-    ce.save_library(project, new)
+    return new
+
+
+def save_bay_ratings(project, amps: dict[float, float]) -> dict:
+    """Keep the user's rated current per bay, ``{kV: A}``, in the project's asset library."""
+    ce.save_library(project, library_with_ratings(project, amps))
     return get_bay_ratings(project)

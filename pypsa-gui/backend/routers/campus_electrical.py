@@ -1146,7 +1146,7 @@ def save_switchgear_bays(
 ):
     """Keep the user's rated current per bay in the project's copy of the library; 422 says which value is wrong."""
     _check_lock(proj, db, user)
-    return campus_bay_ratings.save_bay_ratings(_row(proj, db), {x.vn_kv: x.i_rated_a for x in body.levels})
+    return campus_bay_ratings.save_bay_ratings(_row(proj, db), campus_bay_ratings.by_voltage(body.model_dump()["levels"]))
 
 
 # ── the equipment schedule (DC review 09) ─────────────────────────────────

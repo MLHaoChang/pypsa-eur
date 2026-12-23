@@ -542,6 +542,7 @@ CAMPUS_FILE_TOOLS = frozenset(
         "campus_draft_campus",
         "campus_set_library",
         "campus_reset_library",
+        "campus_set_switchgear_bays",
         "campus_set_island_config",
         "campus_run_island_study",
         "campus_set_grid_limit",

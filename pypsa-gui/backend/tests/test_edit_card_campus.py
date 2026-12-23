@@ -327,6 +327,36 @@ def test_library_no_op_and_refusals(island_hub):
     assert not [r for r in card["rows"] if r["role"] == "note"]
 
 
+# ── campus_set_switchgear_bays ──────────────────────────────────────────────
+
+def test_the_bay_current_card_shows_old_to_new_per_voltage(grid, island_hub):
+    args = {"project_id": "Island Hub", "levels": [{"vn_kv": 11, "i_rated_a": 2500}, {"vn_kv": 33, "i_rated_a": 1250}]}
+    frames, cards, result = _dispatch(grid, "campus_set_switchgear_bays", args)
+    card = cards[0]["edit_card"]
+    rows = _rows(card)
+    # 33 kV keeps its number: only its source changes, from assumed to the user's own
+    assert {k: (r["label"], r["old"], r["new"], r["unit"]) for k, r in rows.items()} == {
+        "11": ("Rated current per switchgear bay at 11 kV", 1250.0, 2500.0, "A"),
+        "33": ("Rated current per switchgear bay at 33 kV", 1250.0, 1250.0, "A")}
+    assert any("price per bay stays" in r["note"] for r in card["rows"] if r["role"] == "note")
+    _verified(result, grid)
+    _refused("campus_set_switchgear_bays", args, "empty_edit")
+
+
+def test_the_bay_current_card_says_when_the_entries_differ(island_hub):
+    library = _shipped_library()
+    next(e for e in library["switchgear"] if e["vn_kv"]["value"] == 11)["i_rated_ka"]["value"] = 2.0
+    chat_tools.campus_set_library("Island Hub", yaml.safe_dump(library, sort_keys=False))
+    card = edit_card.preview("campus_set_switchgear_bays",
+                             {"project_id": "Island Hub", "levels": [{"vn_kv": 11, "i_rated_a": 2500}]})
+    assert _rows(card)["11"]["words"] == {"old": "not the same in every entry", "new": "2500"}
+
+
+@pytest.mark.parametrize("levels", [[], [{"vn_kv": 11, "i_rated_a": 0}], [{"vn_kv": 12, "i_rated_a": 1250}]])
+def test_the_bay_current_card_refuses_what_the_save_refuses(island_hub, levels):
+    _refused("campus_set_switchgear_bays", {"project_id": "Island Hub", "levels": levels}, "invalid_edit_value", 422)
+
+
 # ── campus_draft_campus ─────────────────────────────────────────────────────
 
 def test_draft_first_time_says_not_set_and_what_is_created(grid, hub):
