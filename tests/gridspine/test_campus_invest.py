@@ -306,6 +306,18 @@ def test_a_need_without_a_candidate_does_not_stop_the_others(tmp_path, rating):
     assert len(buses) == 3 and {u["need"] for u in out["unresolved"]} == (set() if rating > 30 else buses)
 
 
+def test_the_way_back_goes_to_the_cheapest_of_the_closest_without_a_new_failure():
+    """Candidates 0 to 3 of one need. 1 and 2 miss the voltage least and alike;
+    1 fails the PCC band, which passes now, so it is no way back."""
+    from gridspine.static.campus_invest import _closest
+    volt, band = ("reactive", "campus_voltage"), ("reactive", "pcc_reactive")
+    tried = [({"reactive": 0}, {volt: 0.05}), ({"reactive": 1}, {volt: 0.02, band: 3.0}),
+             ({"reactive": 2}, {volt: 0.02}), ({"reactive": 3}, {volt: 0.02 - 5e-5}), ({"reactive": -1}, {volt: 0.0})]
+    assert _closest(tried, *volt, now={volt: 0.02}) == 2
+    assert _closest(tried, *volt, now={volt: 0.02, band: 1.0}) == 1
+    assert _closest([({"reactive": -1}, {})], *volt, now={}) is None
+
+
 def test_nothing_is_bought_in_vain_for_a_voltage_that_an_unmet_need_causes(tmp_path):
     """The campus keeps an overloaded 30 % unit, for which the library has no
     replacement, and MV2 is below 0.90 pu behind it. A STATCOM is tried for

@@ -24,6 +24,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_invest, campus_joint, parallel
 from gridspine.static.campus_joint import JointLimit
 from gridspine.static.campus_milp import HISTORY_COLUMNS
+from gridspine.templates.campus_assets import DEFAULT_PATH
 
 MOTORS = [10, 10.1, 10.2, 5, 5, 5, 5, 28, 5, 5, 5, 5]
 ELY = [20, 20, 20, 5, 5, 5, 5, 0, 5, 5, 5, 5]
@@ -507,6 +508,23 @@ def test_a_least_cost_choice_that_fails_is_not_compared(run, monkeypatch):
     monkeypatch.setattr(campus_joint, "select_assets", failing)
     s = _joint(run)["summary"]
     assert (s["fallback"], s["milp_cost"], s["comparable"]) == (False, 110.0, False)
+
+
+def test_a_need_the_library_has_nothing_for_does_not_end_the_joint_search(
+    run, tmp_path
+):
+    """E8-27 at every hour: no transformer in the library, and the present two are short of the margin."""
+    library = yaml.safe_load(DEFAULT_PATH.read_text())
+    library["transformers"] = []
+    path = tmp_path / "no_transformers.yaml"
+    path.write_text(yaml.safe_dump(library))
+    out = _joint(run, library=path)
+    s = out["summary"]
+    assert (s["stop"], s["finished"], s["rounds"]) == ("converged", True, 1)
+    assert "no purchase that holds at every hour is cheaper" in out["fallback"]
+    assert [u["need"] for u in s["unmet"]] == ["transformer TR1+TR2"]
+    assert (s["complete"], s["comparable"]) == (False, True)
+    assert _bought(out) == {"CAP_20_5M": 1}
 
 
 def test_a_design_with_an_open_need_never_beats_a_complete_one_on_cost(
