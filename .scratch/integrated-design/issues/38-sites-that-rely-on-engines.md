@@ -126,7 +126,7 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 - **Prices (ENGINE-PRICE-1, 23 December, under the night rule; confirmed by finance, marked assumed):** 633 EUR/kW for every 10 MW engine in the cost column, gas or diesel, marked assumed. The library's 581 for the gas engine is a gas turbine's price (E5-31). Two fuels: 655, which adds 0.4 million to 4 + 2. The 458 stays for the microgrid's 3 MW class.
 - **Break-even against one type: about 950 EUR/kW, its fuel store included** (3 x 633 / 2). Below it 4 + 2 costs less than 7 gas engines, both with two transformers; above it, more. In other words: at 633 the store with its building, spare parts and first filling may cost up to 6.3 million, with two fuels at 655 up to 5.9. The published range of the engine alone goes up to 1,765, so the answer depends on a quote. The store itself is 1,210 EUR/m3, assumed: about EUR 0.9 million for 7 days of two engines at full load, and 0.7 million for the first filling. The second circuit and the operator's charge are the same for both.
 - **Without drawing** (`../repro/engine_chain.py`, GK A2's method, both agree within 0.02), two transformers: 4 + 2 1.28, 6 of one type 4.00, 4 + 3 0.76, 7 and 8 of one type 1.87, 4 + 4 0.63; 4 + 1 is 3.47, over the goal. These hold where the drawn ranges above are wider.
-- **With engines of one type: 7 with two transformers,** once the gas line that they all share has a bad end (GK A2).
+- **With engines of one type: 7 with two transformers,** if the site's country keeps the gas supply's bad end low enough: next point.
 - **One transformer and no spare stated: only 4 + 4 is under 3,** and by the plan's step 4 (half way to 8 of one type: 3.1 to 3.2) not decided. So the data centre as it stands needs a second transformer or a spare first.
 - **A spare counts only when the user has entered or confirmed its time** (GK A2): it is the site's own promise, not a failure figure. Until then the row counts as without one. 192 h (IEEE 1979) is shown as an example, marked as an estimate.
 - **The length of the line has no value in the template.** The user types it; until then the result names it as missing and two transformers read "not decided". In the example the line matters little: 5 km add 0.02 h/yr with 4 + 2.
@@ -134,7 +134,16 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 - **Both circuits share one limit of 40 MW** in the table. Two rows of 40 MW must not add up to 80. **What they share as an outage:** the line (both circuits at once) and one cause in both transformers; a single transformer or breaker takes one circuit only.
 - Each transformer has its own breaker, and the price holds it: the added one brings a 132 kV and a 33 kV bay, the standing one keeps its own.
 - **Price, library, 2025 euros:** 132/33 kV 50 MVA 1,548,000 plus bays 343,600 and 69,000: **EUR 1.96 million,** plus or minus 30 %. 50 MVA because 40 MW need more than 40 MVA at a power factor below 1. Another published price for a 110 kV transformer bay is 2.0 million (`../cost-path.md`): then about 3.6 million, still below one engine. A spare costs at most the 1.55 million of the unit.
-- Not in the table: the gas line that all gas engines share (0.10 h/yr, library, assumed), the engines' own feeder cables, the UPS battery.
+- **The gas supply is not in the table; it decides for one type.** Bad end (GK A2, `gas-supply.md`, `claude/assumed-range-templates` @e08d42dbb7): by the site's country, Germany 0.78 h/yr, country not stated 9.3. It stops every gas engine at once, and the grid's 40 MW do not carry the site, so for one type it counts in full. With a second type on its own store it counts only while those engines are down too (`../repro/engine_chain.py`, with the 0.03 above):
+
+  | Two transformers | Germany | Country not stated |
+  |---|---|---|
+  | 7 gas engines | 1.90 + 0.78 = **2.7** | 11.2, not decided |
+  | 4 + 2, half way | 2.67 + 0.02 = **2.7** | 2.67 + 0.18 = **2.9** |
+
+  Neither has room for much more. Until the engine draws the gas supply (E4-42), one type on the gas line reads "not decided: the gas supply line isn't in this figure".
+- **With a contract that lets the supplier cut the gas, the gas engines are no backup** (GK A2): a yes-or-no question to the user. Extreme cold and a gas shortage are not counted; the result names them.
+- Not in the table either: the engines' own feeder cables, the UPS battery.
 - 3 + 3 (GK A2: 1.1 to 1.2) would replace a standing engine here; on the microgrid it is the design offered first.
 - **For the owner, in one line (GK A2):** the published 18.4 h/yr is an average of sites; in a bad year of the largest fleet counted, transformers were out five times as long.
 

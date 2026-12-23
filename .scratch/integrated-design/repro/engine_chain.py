@@ -46,3 +46,10 @@ if __name__ == '__main__':
             for kinds in ([4, 1], [4, 2], [3, 3], [4, 3], [4, 4]):
                 a, b = case(net, cap, y, kinds, two), case(net, cap, y, [sum(kinds)], two)
                 print(f'{name}, {"two transformers" if two else "one, no spare"}, {kinds}: A {a:.2f}, B (one type of {sum(kinds)}) {b:.2f}, half way {(a + b) / 2:.2f}')
+    # The gas supply takes every gas engine at once (GK A2: 0.78 h/yr Germany, 9.3 country unknown, bad ends). kinds[0] is on the gas line, kinds[1] has its own store.
+    print('gas supply: share of its outages that is short, grid there; and the hours it adds')
+    for name, net, cap, y in [('data centre', d, 39.8, None)] + [(f'staged {y}', s, float(E.loc[y].min()), y) for y in (2027, 2030, 2035)]:
+        D = net.loads_t.p_set.sum(axis=1); S = 4 * net.generators_t.p_max_pu['rooftop_pv']; D, S = (D.loc[y], S.loc[y]) if y else (D, S); l = (D - S).to_numpy(float)
+        for kinds in ([4, 0], [4, 1], [4, 2], [4, 3]):
+            p = down(kinds[1]) if kinds[1] > 1 else np.array([1 - Q, Q]) if kinds[1] else np.array([1.0])
+            sh = sum(pj * (cap + 10.0 * (kinds[1] - j) < l - 1e-6).mean() for j, pj in enumerate(p)); print(f'  {name} {kinds}: short {sh:.4f}, adds {.78 * sh:.2f} (Germany), {9.3 * sh:.2f} (unknown)')

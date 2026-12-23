@@ -36,7 +36,7 @@ The search may add engines of a second type, with their own fuel store, on every
     - a set that misses even **without joint failures and without the added breakers** rules out every smaller set for certain;
     - beside it, a set may be ruled out by one with the same number per type.
     - All others are run (`_Run.worse_seen` already has that path).
-- Each store fails on its own (0.05 a year, 24 h, library, assumed), the gas line once for all engines on it (0.0014 x 72 h = 0.10 h/yr, library, assumed). **The gas line needs a bad end before a design reads "reached" that loses all its engines with it** (GK A2; asked for): every design of one type on the line, and two types on the same line. A second type with its own store does not wait for it.
+- Each store fails on its own (0.05 a year, 24 h, library, assumed), the gas supply once for all engines on it, by the site's country (GK A2: bad end 0.78 h/yr for Germany, 9.3 if no country is stated; E4-42 draws it). Until E4-42 is in, a design that loses all its engines with the gas supply reads "not decided: the gas supply line isn't in this figure". A second type with its own store does not wait for it, but its own hours count the gas supply while its engines are down. **If the supplier may cut the gas by contract, the gas engines are no backup:** a yes-or-no question.
 - A store also has a size. With the grid out for weeks, the design needs deliveries: the result names the days it holds without one.
 
 **4. When it counts as reached.** GK A2 left 3 + 2 on the microgrid undecided, because there is too little room for the assumption. One rule for every site instead of a list of designs, **agreed by GK A2 and the coordinator:** each such design is judged twice, with nothing shared between the types (A) and with both types as one failure group (B). It counts only if the point half way, (A + B) / 2, is within the goal. In numbers: the share of common causes between the types is set to 0.5, where 0 is none and 1 is as within one type. **0.5 is assumed and the user can change it** (a setting with that name and note); no record across types is known. It gives these verdicts:
@@ -114,7 +114,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - Two types, nothing shared, against the exact product; both as one group against the group's own figure. Mutant: one group in both.
 - 3 + 2 on the microgrid is not decided, 3 + 3 is reached with the condition. Mutant: judged on A alone.
 - **Reference for the hours: the exact chain** (`repro/engine_chain.py`), not drawn figures: data centre with two transformers 4 + 2 1.28 and 6 of one type 4.00; staged 2027 4 + 1 1.65 and 5 of one type 3.84.
-- One type on the gas line without a bad end for it never reads "reached"; a second type with its own store does.
+- Gas supply, data centre, grid there: one type is short in all of its hours, 4 + 2 in 1.95 % of them, 4 + 1 in 12.8 %. Mutant: it takes one engine only. Changing the country changes the figure; with a contract that lets the supplier cut the gas, gas engines count as absent.
 - A battery that makes a set worse through its breaker is not ruled out wrongly. A set that misses without joint failures and added breakers rules out its smaller sets.
 - **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word is one of exactly two texts, the full sentence or the short form, and the short form never stands where it is not allowed. A filter for "Reached" does not return such a design. Mutant: one output writes the word itself.
 - A record without the condition is refused, also when read from a file.
@@ -152,12 +152,13 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 | 4 + 4, one transformer, no spare | 0.59 / 1.53 / 1.06 | 0.8 / 1.1 / 0.9 | 2.06 / 2.43 / 2.25 |
 
 - **One engine of a second type and a second transformer, both in 2027, count by the rule, with 0.25 h/yr to spare and no feeder cable in it.** So the design on offer is 4 + 1 with those cables counted, or 4 + 2 (GK A2).
-- With one type: 6 engines, 2.71, just as little room, and it waits for the gas line's bad end; about EUR 6.3 million more than 4 + 1 (633 EUR/kW).
+- **The gas supply changes 2027** (0.03 for the circuits included): 4 + 1 half way 2.85 in Germany, 3.6 without a country, so not decided there; 4 + 2 1.8 and 1.9. With one type 6 engines give 3.3 in Germany, over the goal, and 7 give 2.0; without a country none is decided. From 2030 the grid carries the site alone and the gas supply no longer matters.
+- **So 4 + 2 is the design that holds in every country,** and one type needs 7 engines, one more than 4 + 2 (EUR 6.3 million at 633 EUR/kW, before the store).
 - **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides, and the type of engine no longer matters.
-- Not in it: feeder cables, the gas line, the battery, and 0.03 h/yr for one circuit down while the other's section is lost (issue 38).
+- Not in the table: feeder cables, the gas supply, the battery, and 0.03 h/yr for one circuit down while the other's section is lost (issue 38).
 
 ## Open
 
-1. Failure data: a bad end for the gas line.
+1. E4-42: the reliability run draws the gas supply.
 2. Data: a source for diesel engines of 2 to 5 MW; until then 458, assumed.
 3. Prices to look for: the store's building, spare parts, the extra service.
