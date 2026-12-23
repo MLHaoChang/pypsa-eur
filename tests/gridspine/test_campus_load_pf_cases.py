@@ -480,4 +480,14 @@ def test_a_leading_demand_reaches_the_written_verdicts(tmp_path, q):
     n.loads.loc[name, "q_set"] = 0.0
     n.export_to_netcdf(str(nc))
     cs.prepare_campus(run, cs.draft_from_project(nc).spec, nc)
-    assert not (run / cs.LOAD_DEMANDS_CSV).exists()
+    assert len(pd.read_csv(run / cs.LOAD_DEMANDS_CSV)) == 0 and len(cs._load_demands(run)) == 0
+
+
+def test_a_missing_demand_table_is_refused_and_an_older_run_has_none(tmp_path):
+    from gridspine.drivers import campus_study as cs
+
+    (tmp_path / cs.CAMPUS_MANIFEST).write_text('{"load_demands": true}')
+    with pytest.raises(ContractError, match="campus_load_demands.csv is missing"):
+        cs._load_demands(tmp_path)
+    (tmp_path / cs.CAMPUS_MANIFEST).write_text("{}")
+    assert cs._load_demands(tmp_path) is None

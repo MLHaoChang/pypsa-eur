@@ -253,6 +253,8 @@ SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
 COMPLIANCE_CSV = "campus_compliance.csv"
 #: The reactive demands the project states on the campus loads, beside the file's power factors.
 LOAD_DEMANDS_CSV = "campus_load_demands.csv"
+#: In the manifest of a run whose ``prepare_campus`` wrote that table.
+LOAD_DEMANDS_KEY = "load_demands"
 #: IEEE 2800's IBR reactive capability, when the profile states it.
 IBR_CAPABILITY_CSV = "campus_ibr_capability.csv"
 IBR_Q_CURVE_CSV = "campus_ibr_q_curve.csv"
@@ -378,6 +380,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_weightings": {str(p): weightings.get(p) for p in periods},
         "period_years": {str(p): w for p, w in spans.items()},
         "period_years_source": {str(p): src for p, src in span_source.items()},
+        LOAD_DEMANDS_KEY: True,
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -385,10 +388,8 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / HOURLY_CSV, hourly.to_csv(index=False))
     _write_text_atomic(run_dir / PCC_CSV, pcc.to_csv(index=False))
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
-    demands = demand_table(campus, stated_demands(n))
-    (run_dir / LOAD_DEMANDS_CSV).unlink(missing_ok=True)
-    if len(demands):
-        _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demands.to_csv(index=False))
+    # always written, only the header when no load states a demand: a table that is missing is then a mistake
+    _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demand_table(campus, stated_demands(n)).to_csv(index=False))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
     from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
@@ -1078,9 +1079,14 @@ LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
 
 
 def _load_demands(run_dir):
-    """The run's ``LOAD_DEMANDS_CSV`` (``prepare_campus``), or None: no load of the project states a demand."""
+    """The run's ``LOAD_DEMANDS_CSV``, or None for a run prepared before there was one. A table that should be there
+    and is not is refused: without it a leading demand would pass unseen."""
     path = Path(run_dir) / LOAD_DEMANDS_CSV
-    return pd.read_csv(path, dtype={"unit": str, "load": str}) if path.is_file() else None
+    if not path.is_file():
+        if json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text()).get(LOAD_DEMANDS_KEY):
+            raise ContractError(f"{path} is missing, so a reactive demand the project states could go unseen; run the study again")
+        return None
+    return pd.read_csv(path, dtype={"unit": str, "load": str})
 
 
 def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
