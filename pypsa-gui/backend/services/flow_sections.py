@@ -134,6 +134,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "timeseries_spike": "profiles",
     # 7 Commercial & parties.
     "discount_rate_no_effect": "commercial",
+    "real_rate_unusable": "commercial",
     "tariff_export_exceeds_import": "commercial",
     "tariff_export_exceeds_import_via_storage": "commercial",
     "study_network_tariff_in_links": "commercial",

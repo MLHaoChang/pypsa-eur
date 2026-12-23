@@ -20,7 +20,10 @@ plant instead of putting ``(1 − critical_share) × facility`` on ``cooling``:
   discharge ≤ Q, and ≥ Q − capacity). The plant's thermal output,
   Q − discharge + charge, stays within ``chiller_mw_th`` in every hour.
 * Evaporative plants use ``water_l_per_mwh_th`` litres per MWh of heat rejected,
-  free-cooling hours included (the tower rejects the heat either way). The LP
+  free-cooling hours included (the tower rejects the heat either way). In
+  mechanical hours the tower also rejects the chiller's electricity (heat out =
+  heat in + work in); in free-cooling hours the fan and pump power is left out,
+  one number for both and the fans' part leaves with the air. The LP
   carries the part storage moves (on the two Links); the Q(t) part is a constant
   ``outputs`` adds back, so water volume × price = water cost from one formula.
 
@@ -61,6 +64,8 @@ FIELDS = tuple(CoolingPlantSpec.model_fields)
 #: Storage feasibility: passes of the cyclic fill before giving up on a fixed point.
 _MAX_PASSES = 200
 _TOL = 1e-9
+#: Relative: an hour's efficiency read back from the network against 1 ÷ the fan ratio.
+_MODE_TOL = 1e-9
 
 SOURCES: dict[str, str] = {
     "type": "assumed: dry coolers (no water)",
@@ -167,6 +172,20 @@ def efficiency(plant: CoolingPlantSpec, t_reject: np.ndarray) -> np.ndarray:
         1.0 / plant.free_cooling_fan_mw_e_per_mw_th,
         cop(plant, t_reject),
     )
+
+
+def _fan_ratio(plant: CoolingPlantSpec) -> float | None:
+    """The ratio ``_chiller_hours`` tells a free-cooling hour by; None when a chiller
+    hour can reach the same efficiency, and every hour then counts as a chiller's."""
+    ratio = plant.free_cooling_fan_mw_e_per_mw_th
+    low, high = plant.cop_min * (1 - _MODE_TOL), plant.cop_design * (1 + _MODE_TOL)
+    return None if low <= 1.0 / ratio <= high else ratio
+
+
+def _chiller_hours(eff: pd.Series, fan: pd.Series) -> pd.Series:
+    """1.0 in the hours whose efficiency is not 1 ÷ the fan ratio ``fan`` (NaN: none
+    is), 0.0 in the free-cooling hours."""
+    return ((eff * fan - 1.0).abs() > _MODE_TOL).astype(float).where(fan.notna(), 1.0)
 
 
 def water_l_per_mwh_th(plant: CoolingPlantSpec) -> float:
@@ -457,6 +476,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         "water_price_eur_per_m3": {
             k: s.plant.water_price_eur_per_m3 for k, s in labels.items()
         },
+        "free_cooling_fan_ratio": {k: _fan_ratio(s.plant) for k, s in labels.items()},
         "chiller_mw_th": {k: s.cap_mw_th for k, s in labels.items()},
         "type": {k: s.plant.type for k, s in labels.items()},
         "assumed": {
@@ -471,6 +491,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
     charge_nom = float((spare / eff).max()) or 1.0
     discharge_nom = float(heat.max())
     water_eur = water / 1000.0 * price  # € per MWh thermal rejected
+    work = _chiller_hours(eff, _per_row(n, n.meta[META_KEY]["free_cooling_fan_ratio"]))
     tables = ("carriers", "buses", "links", "stores")
     dtypes = {t: getattr(n, t).dtypes.copy() for t in tables}
     multi = isinstance(n.snapshots, pd.MultiIndex)
@@ -496,7 +517,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         p_nom=charge_nom,
         efficiency=eff,
         p_max_pu=spare / eff / charge_nom,
-        **({"marginal_cost": eff * water_eur} if water_cost else {}),
+        **({"marginal_cost": (eff + work) * water_eur} if water_cost else {}),
     )
     n.add(
         "Link",
@@ -508,7 +529,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         efficiency=1.0 / eff,
         p_max_pu=heat / discharge_nom,
         p_min_pu=(heat - cap).clip(lower=0.0) / discharge_nom,
-        **({"marginal_cost": -water_eur} if water_cost else {}),
+        **({"marginal_cost": -(1.0 + work / eff) * water_eur} if water_cost else {}),
     )
     for t in tables:
         _keep_bool_columns(getattr(n, t), dtypes[t])
@@ -595,26 +616,30 @@ def _periods(n) -> list[tuple[str, np.ndarray]]:
 
 def _per_row(n, by_period: dict) -> pd.Series:
     if "ALL" in by_period:
-        return pd.Series(float(by_period["ALL"]), index=n.snapshots)
+        return pd.Series(by_period["ALL"], index=n.snapshots, dtype=float)
     periods = n.snapshots.get_level_values(0).astype(str)
-    return pd.Series([float(by_period[p]) for p in periods], index=n.snapshots)
+    return pd.Series([by_period[p] for p in periods], index=n.snapshots, dtype=float)
 
 
 def flows(n) -> dict[str, pd.Series] | None:
     """The plant's solved flows per snapshot (MW): ``electricity`` (the no-storage
-    cooling plus charging less the chiller electricity discharging saves) and
-    ``heat_rejected`` (IT heat less discharge plus charge, thermal). None
-    without a plant."""
+    cooling plus charging less the chiller electricity discharging saves),
+    ``heat_removed`` (the plant's thermal output: IT heat less discharge plus
+    charge) and ``heat_rejected`` (that plus the electricity in mechanical
+    hours). None without a plant. A network from before
+    ``free_cooling_fan_ratio`` keeps the figure without that electricity."""
     if META_KEY not in n.meta:
         return None
     p = n.get_switchable_as_dense("Load", "p_set")
+    # The hour's mode is the plant's as built, whatever was served; no heat, no mode.
+    built = p[IT_LOAD] / p[COOLING_LOAD].where(p[COOLING_LOAD] > 0)
     served = n.loads_t.p
     if {IT_LOAD, COOLING_LOAD} <= set(served.columns) and served.index.equals(
         n.snapshots
     ):
         p = served  # a solved run: what the loads drew, unserved hours included
     heat, cooling = p[IT_LOAD], p[COOLING_LOAD]
-    electricity, rejected = cooling.copy(), heat.copy()
+    electricity, removed = cooling.copy(), heat.copy()
     if CHARGE in n.links.index:
         eff = n.get_switchable_as_dense("Link", "efficiency")
         # Unsolved (no link flows yet): the store has not moved any heat.
@@ -622,8 +647,18 @@ def flows(n) -> dict[str, pd.Series] | None:
         charge_el = p0[CHARGE].fillna(0.0)
         discharge_th = p0[DISCHARGE].fillna(0.0)
         electricity = electricity + charge_el - discharge_th * eff[DISCHARGE]
-        rejected = rejected + charge_el * eff[CHARGE] - discharge_th
-    return {"it": heat, "electricity": electricity, "heat_rejected": rejected}
+        removed = removed + charge_el * eff[CHARGE] - discharge_th
+        built = eff[CHARGE]
+    fan = n.meta[META_KEY].get("free_cooling_fan_ratio")
+    rejected = removed
+    if fan is not None:
+        rejected = removed + electricity * _chiller_hours(built, _per_row(n, fan))
+    return {
+        "it": heat,
+        "electricity": electricity,
+        "heat_removed": removed,
+        "heat_rejected": rejected,
+    }
 
 
 def outputs(n) -> dict | None:
@@ -672,8 +707,35 @@ def outputs(n) -> dict | None:
             "water cost: only the water the chilled-water store moves is priced in the "
             "dispatch; the water for the base heat (water_cost_eur) is not in the "
             "objective, opex, LCOE or NPV",
+            *_heat_notes(meta),
         ],
     }
+
+
+def _heat_notes(meta: dict) -> list[str]:
+    """What the water of an evaporative plant leaves out of the heat rejected."""
+    wet = [k for k, litres in meta["water_l_per_mwh_th"].items() if litres > 0]
+    if not wet:
+        return []
+    fan = meta.get("free_cooling_fan_ratio")
+    if fan is None:
+        return [
+            "water leaves out the chiller's own heat; build the project again for the "
+            "full figure"
+        ]
+    ratios = [fan[k] for k in wet if fan[k] is not None]
+    notes = []
+    if ratios:
+        notes.append(
+            "water counts the chiller's own heat; it leaves out fan and pump power, up "
+            f"to {max(ratios):g} of the heat in free-cooling hours"
+        )
+    if len(ratios) < len(wet):
+        notes.append(
+            "water counts free-cooling hours as chiller hours where both can have the "
+            "same efficiency: the higher figure"
+        )
+    return notes
 
 
 def view(n) -> dict:
