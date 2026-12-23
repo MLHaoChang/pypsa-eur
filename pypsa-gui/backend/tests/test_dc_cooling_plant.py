@@ -177,7 +177,7 @@ PINNED = {
 
 
 @pytest.mark.parametrize("tid", [SINGLE, STAGED])
-def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid):
+def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid, monkeypatch):
     import hashlib
 
     from services.workflow_tools import _network_input_fingerprint
@@ -185,7 +185,9 @@ def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid):
         at_the_nominal_rate,
         config_at_the_nominal_rate,
     )
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
+    before_the_engine(monkeypatch, T)  # E5-31 moved the gas gensets alone
     spec = _spec(tid)
     n = at_the_nominal_rate(_build(spec, tid))  # as before REAL-RATE-1
     fp = _network_input_fingerprint(

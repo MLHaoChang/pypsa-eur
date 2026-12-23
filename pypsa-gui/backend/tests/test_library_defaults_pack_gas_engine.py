@@ -32,6 +32,7 @@ def before_the_engine(monkeypatch, *modules):
     for m in (eh_templates, *modules):
         monkeypatch.setattr(m, "TEMPLATE_PACK_VERSION", "2026-12-07")
         monkeypatch.setattr(m, "genset_marginal_cost", lambda load_spec=None: 165.0)
+        monkeypatch.setattr(m, "_genset_vom", lambda: 0.0)  # that pack has no such row
 
 
 def _files(version):
