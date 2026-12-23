@@ -208,6 +208,8 @@ from gridspine.static.campus_ratings import (
     thermal_current,
 )
 from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.motor_fault import CABLE_BASIS as MOTOR_CABLE_BASIS
+from gridspine.static.motor_fault import feeds_fault
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
 from gridspine.templates.campus_assets import load_asset_library
@@ -979,6 +981,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions = assumptions_table(switchgear, cables) + [
         {"applies_to": "cables", "name": "design_cases", "value": CABLE_DESIGN_BASIS, "unit": "", "source": "computed"},
         {"applies_to": "both", "name": "margin", "value": criteria.margin, "unit": "", "source": "declared"}]
+    if feeds_fault(campus):
+        assumptions.append({"applies_to": "cables", "name": "motor_fault_current", "value": MOTOR_CABLE_BASIS, "unit": "",
+                            "source": "assumed"})
     if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
         if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
             assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),

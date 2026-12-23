@@ -138,6 +138,7 @@ ASSUMPTION_LABELS = {
     "bays": "Switchgear bays",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
+    "motor_fault_current": "Motors in the fault current",
 }
 
 

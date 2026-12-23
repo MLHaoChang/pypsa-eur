@@ -7,13 +7,16 @@ bus."""
 import math
 
 import pytest
+import yaml
 
+from gridspine.drivers import campus_study as D
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import motor_fault as MF
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.island_sc import island_fault_levels, machine_net
 from tests.gridspine.test_campus import campus_spec, t
+from tests.gridspine.test_campus_ratings import _run
 
 SQ3 = math.sqrt(3.0)
 OWN_KA = 1.1 * 6.0 * 6.0 / 0.85 / (SQ3 * 20.0)
@@ -257,3 +260,14 @@ def test_the_unbalanced_faults_of_the_island_count_the_motors_too(genset):
         assert now.at[bus, "ik2_max_ka"] > (two if genset else 0.0) + 0.75 * OWN_KA
     for col in ("ik3_min_ka", "ik2_min_ka", "ik1_min_ka"):
         assert now[col].tolist() == pytest.approx(was[col].tolist(), nan_ok=True)
+
+
+@pytest.mark.parametrize("motor, says", [(None, False), (_motor(), True), (_motor("vfd", drive_feeds_back=False), False)])
+def test_the_cable_choice_says_that_the_motors_count_for_the_whole_clearing_time(tmp_path, motor, says):
+    run = _run(tmp_path)
+    path = run / D.CAMPUS_YAML
+    spec = yaml.safe_load(path.read_text())
+    next(u for u in spec["campus"]["units"].values() if u["kind"] == "load").update(motor or {})
+    path.write_text(yaml.safe_dump(spec))
+    beside = [a["value"] for a in D.rate_campus(run)["assumptions"] if a["name"] == "motor_fault_current"]
+    assert beside == ([MF.CABLE_BASIS] if says else [])

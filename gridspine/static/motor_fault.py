@@ -48,6 +48,10 @@ LEDGER = (
 )
 
 
+#: What the cable choice says beside itself where a motor feeds the fault.
+CABLE_BASIS = "counted for the whole clearing time (their current fades sooner, so a cable is never too small for it)"
+
+
 def fault_multiple(motor: dict) -> tuple[float, bool]:
     """``(k, assumed)``: a stated motor's fault current over its rated
     current, and whether that is an assumption."""
@@ -106,6 +110,11 @@ def _names(uids) -> str:
     uids = sorted(map(str, uids))
     more = len(uids) - NAMED
     return ", ".join(uids[:NAMED]) + (f" and {more} more" if more > 0 else "")
+
+
+def feeds_fault(campus) -> bool:
+    """Whether any stated motor feeds a fault."""
+    return any(fault_multiple(m)[0] for m in campus.motors.values())
 
 
 def motor_note(campus) -> str:
