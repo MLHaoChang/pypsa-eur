@@ -372,6 +372,11 @@ def _period_basis(value: Any) -> str:
     return _PERIOD_BASIS.get(value, F.fmt_text(value))
 
 
+def _shed_unit(payload: dict) -> str:
+    """The solve weighs shed hours by each period's years, so only a one-period study's count is per year."""
+    return "h, sum over all years of the horizon" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
+
+
 # ── disclosures and the negative space ───────────────────────────────────
 
 
@@ -481,7 +486,7 @@ def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> 
         ("Archetype", F.fmt_text(headline.get("archetype"))),
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
-        ("Achieved shed hours (h/yr)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
+        (f"Achieved shed hours ({_shed_unit(headline)})", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
         (FW.label("expected_shortfall"), _headline_shortfall(headline, certification or {})),
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
@@ -545,10 +550,11 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
 
 
 def _t_certification(payload: dict) -> EvidenceTable:
-    # ``lole_ci`` holds hours over the whole plan; the rows here are h/yr.
+    # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
     years, ci = finite(payload.get("horizon_years")) or 0.0, payload.get("lole_ci")
     ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) else []
-    ci = [x / years for x in ends] if years > 0 and None not in ends else None
+    ci = None if None in ends or not ends else [x / years for x in ends] if years > 0 else ends
+    whole = f" over {years:g} years" if years > 0 and years != 1 else ""
     # E4-11: no verdict stands on periods that cannot be read.
     verdict = None if read_stages(payload) is None else payload.get("verdict")
     average = " on average over the plan" if payload.get("stages") else ""
@@ -558,11 +564,12 @@ def _t_certification(payload: dict) -> EvidenceTable:
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
          + average),
-        ("LOLE interval", F.fmt_ci(ci, unit="h/yr") + (average if ci else "")),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if years > 0 else "h over the whole horizon")
+         + (average if ci and years > 0 else "")),
         # E4-11: a staged plan is judged period by period; the figure above is the average.
         *_stage_rows(payload),
-        ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
-        ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
+        (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
+        (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
@@ -578,6 +585,8 @@ def _t_certification(payload: dict) -> EvidenceTable:
         notes = notes if isinstance(notes, list) else []
         rows.append(("Time steps", F.fmt_text(
             " ".join(x for x in notes if isinstance(x, str)))))
+    if payload.get("repair_note"):
+        rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
@@ -603,7 +612,7 @@ def _t_frontier(payload: dict) -> EvidenceTable:
     return EvidenceTable(
         table_id="frontier",
         columns=["Target (‱)", "Status", "Total system cost", "ENS (MWh)",
-                 "Shed hours (h/yr)"],
+                 f"Shed hours ({_shed_unit(payload)})"],
         rows=rows,
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "

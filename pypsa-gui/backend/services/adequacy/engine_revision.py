@@ -18,7 +18,11 @@ Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
 
-Revision 4 (E4-11): a staged plan reaches its goal in every stage, not on the
+Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
+MW. The hours themselves change, so an older study with such feeders is marked
+whatever it says.
+
+Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 """
@@ -27,7 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -58,10 +62,13 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if _may_have_passed(record["report"]):
-        before_3 = not (isinstance(made_with, int) and made_with >= 3)
-        return before_3 or _stage_count(record["report"]) != 1
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    made = made_with if isinstance(made_with, int) else 0
+    passed = _may_have_passed(record["report"])
+    if made < 4 and (passed or _has_critical_feeders(record["report"])):
+        return True
+    if passed and _stage_count(record["report"]) != 1:
+        return True
+    return made < 2 and not _unaffected(n)
 
 
 def corrected_text(record) -> str:
@@ -123,6 +130,15 @@ def _stage_count(report: dict) -> int | None:
         part = part.get(key) if isinstance(part, dict) else None
     by_period = part
     return len(by_period) if isinstance(by_period, dict) and by_period else None
+
+
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus; only
+    asked where its payload was readable (``_may_have_passed``)."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = (part or {}).get(key)
+    return bool((part or {}).get("critical_feeders"))
 
 
 def _unaffected(n) -> bool:

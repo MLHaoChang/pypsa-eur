@@ -30,6 +30,8 @@ import queue
 import threading
 from typing import Any, Iterable
 
+import numpy as np
+
 from models.energy_hub import (
     DEFAULT_EH_BUDGET_SOLVES,
     DEFAULT_EH_FMEA_TOP_N,
@@ -415,6 +417,30 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
+def _holds_stores(inputs, zonal) -> bool:
+    """Whether the draws hold a battery or a tank, in the hub or in a grid area."""
+    grids = [area.grid for area in (getattr(zonal, "areas", None) or ())]
+    return bool(inputs.storage) or any(g is not None and g.storage for g in grids)
+
+
+def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
+    """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
+    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
+    ``stores``: ``_holds_stores``."""
+    n = np.asarray(inputs.residual).size
+    step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    blocks = inputs.periods or (("ALL", 0, n),)
+    modelled = min(float(step[a:b].sum()) for _label, a, b in blocks)
+    if max_mttr <= modelled:
+        return None
+    note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
+            "It is cut off at the end")
+    if stores:
+        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
+                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
+    return note + ". The yearly hours stay right on average."
+
+
 def min_draws_to_resolve(resolution_floor_h, n_samples,
                          target_h) -> int | None:
     """The fewest MC draws whose resolution floor is at or under ``target_h``
@@ -710,6 +736,7 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
+    stores = _holds_stores(inputs, zonal)
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -769,12 +796,16 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.lole_verdict import stage_verdicts
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
+        expected_state_outages,
         with_rare_outages,
     )
 
     sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
                    if mc_pockets else inputs)
     pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
+    # E4-06: the same per combination of feeders out, where their MW are known.
+    state_draws = expected_state_outages(
+        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -782,7 +813,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws)
+                               years=horizon_years, expected=pocket_draws,
+                               expected_states=state_draws)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -802,7 +834,8 @@ def _stage_mc_certify(st: _Study) -> None:
                 draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
-                                years=horizon_years, expected=pocket_draws)
+                                years=horizon_years, expected=pocket_draws,
+                                expected_states=state_draws)
 
     def _passes(r):
         def judge(row, target_h):
@@ -902,6 +935,10 @@ def _stage_mc_certify(st: _Study) -> None:
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
+        # Only when there is one: a study without it keeps the keys it had.
+        # ``repair_low``: the figure can come out too low, so the note is a warning.
+        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
+           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,
