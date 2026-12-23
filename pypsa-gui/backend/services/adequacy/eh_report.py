@@ -529,7 +529,7 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoa_status = "ok"
     block.lcoa_note = (
-        f"Cost of ammonia = (fixed + VOM + electricity + H2 at their bus prices) / NH3 made, over "
+        f"Cost of ammonia: fixed cost, VOM, electricity and H2 at their bus prices, divided by the NH3 made, over "
         f"{len(payload.get('rows') or [])} ammonia-synthesis Link(s), {total.get('nh3_t', 0.0):,.0f} t "
         f"({'; '.join(total.get('t_basis') or [])})")
     block.notes = f"{block.notes}; {block.lcoa_note}"
@@ -557,7 +557,9 @@ def compute_tea(*, cost_eur: float | None,
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
             energy_rule=ENERGY_RULE,
-            notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
+            # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
+            notes="LCOE: the cost at the reliability target, without the cost of shed load, "
+                  "divided by the energy served",
         )
     if network is None:
         return block
@@ -605,7 +607,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     block.currency = payload.get("currency") or block.currency
     block.lcoh_status = "ok"
     block.lcoh_note = (
-        f"LCOH = fleet (CAPEX + VOM + electricity) / H₂ produced over "
+        f"LCOH: the electrolyser fleet's CAPEX, VOM and electricity cost, divided by the H₂ produced, over "
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
     block.notes = f"{block.notes}; {block.lcoh_note}"
 

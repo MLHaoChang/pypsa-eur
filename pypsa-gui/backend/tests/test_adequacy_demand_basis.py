@@ -494,20 +494,18 @@ def test_a_constant_load_without_a_factor_or_a_value_gets_no_column():
     assert D.scaled_constant_loads(n, flat) == [] and D.lp_demand_frame(n, flat) is n.loads_t.p_set
 
 
-def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load(monkeypatch):
-    """The input fingerprint carries the rule's mark for such a network alone."""
-    from types import SimpleNamespace
-
-    from services import workflow_tools as W
+def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load():
+    """The solve rule reaches such a network alone."""
+    from services.solver import solve_rules
 
     def marked(n, cfg):
-        ctx = SimpleNamespace(network=n, solver_state={"solver_config": cfg}, storage_dir=None,
-                              user_ts={}, network_revision=0)
-        text = _hashed(monkeypatch, W, lambda: W._network_input_fingerprint(ctx))
-        return b"constant-load-growth/1" in text
+        return "constant-load-growth" in solve_rules.outdated(n, cfg)
 
     cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
-    assert marked(two_period_network(static_load=True), cfg)
+    n = two_period_network(static_load=True)
+    assert marked(n, cfg)
+    solve_rules.record(n, cfg)
+    assert not marked(n, cfg)
     assert not marked(two_period_network(static_load=False), cfg)
     assert not marked(two_period_network(static_load=True), SolverConfig(multi_investment_periods=True))
 
