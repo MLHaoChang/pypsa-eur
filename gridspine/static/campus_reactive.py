@@ -481,7 +481,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
 def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria(),
                       q_dyn_mvar: float = 0.0) -> pd.DataFrame:
     """One row per direction (``capacitive``, ``inductive``). ``required_mvar``
-    is the worst selected hour. ``recommended_mvar`` adds the sizing margin
+    is the worst hour. ``recommended_mvar`` adds the sizing margin
     and rounds up to whole Mvar. A direction never needed is 0. A
     ``q_dyn_mvar`` > 0 (the STATCOM's dynamic slice for flicker, AS-05) adds a
     ``dynamic`` row of its own, so it is never summed into the steady rows."""

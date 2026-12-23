@@ -7,7 +7,7 @@ check (``CHECKS``):
     The PCC reactive exchange against the study's band (C4b). The clause
     and tag are the requirement's.
 ``pcc_voltage``
-    The PCC voltage, in every selected hour and case, against the profile's
+    The PCC voltage, in every hour and case, against the profile's
     band for its nominal voltage. The clause and tag are the band's.
 ``campus_voltage``
     Every other bus. If the profile carries a ``campus_voltage`` band, that
@@ -45,7 +45,7 @@ fail.
 An hour or an N-1 case whose load flow has no solution is not evidence of
 anything: it withdraws a ``pass`` of every check that reads it (``READS``) to
 ``unknown``, never touches a ``fail``, and is named in the row's detail. When
-no selected hour has a solution at all the study is refused
+no hour has a solution at all the study is refused
 (``require_solved``).
 
 Signs are the study's at the connection point: ``p_mw`` is the ``ext_grid``
@@ -168,13 +168,14 @@ def withdraw_unsolved(row, unsolved: Unsolved) -> dict:
 
 
 def require_solved(pcc) -> None:
-    """Refuse a study none of whose selected hours has a solution."""
+    """Refuse a study none of whose hours has a solution."""
     intact = pcc[pcc["case"].astype(str) == "intact"]
     if len(intact) and not intact["converged"].astype(bool).any():
-        hours = [(int(r.period), int(r.hour)) for r in intact.itertuples(index=False)]
+        hours = [f"period {int(r.period)} hour {int(r.hour)}" for r in intact.itertuples(index=False)]
+        more = f" and {len(hours) - NAMED_CASES} more" if len(hours) > NAMED_CASES else ""
         raise ContractError(
-            f"no selected hour has a load-flow solution, so nothing can be sized or checked: "
-            f"{', '.join(f'period {p} hour {h}' for p, h in hours)}. Check the loads against the transformers and the grid connection")
+            f"no hour has a load-flow solution, so nothing can be sized or checked: "
+            f"{', '.join(hours[:NAMED_CASES])}{more}. Check the loads against the transformers and the grid connection")
 
 
 def _true(flag) -> bool:
@@ -184,24 +185,29 @@ def _true(flag) -> bool:
 
 #: Columns added after the others were in use: they come last, here and in the
 #: invested table (``campus_invest.with_measures``).
-ADDED = ("worst_case", "limit_min", "limit_max")
+ADDED = ("worst_case", "limit_min", "limit_max", "hours_judged", "hours_failing", "hours_unsolved")
 COLUMNS = ["check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
            "clause", "source", "detail", *ADDED]
 
 
-def _row(check, as_is, with_measures, value, limit, unit, where, clause, source, detail, case=None, band=None):
+def _row(check, as_is, with_measures, value, limit, unit, where, clause, source, detail, case=None, band=None,
+         hours=None):
+    """``hours``: the ``(period, hour)`` judged and those of them that fail as is, as two sets; None for a check of no hour."""
     period, hour = where if where else (None, None)
     lo, hi = (band["v_min"], band["v_max"]) if band else (None, None)
     return {"check": check, "status_as_is": as_is, "status_with_measures": with_measures,
             "value": value, "limit": limit, "unit": unit, "worst_period": period, "worst_hour": hour,
-            "worst_case": case, "clause": clause, "source": source, "detail": detail, "limit_min": lo, "limit_max": hi}
+            "worst_case": case, "clause": clause, "source": source, "detail": detail, "limit_min": lo, "limit_max": hi,
+            "hours_judged": hours and len(hours[0]), "hours_failing": hours and len(hours[1]), "hours_unsolved": None,
+            "_hours": hours}
 
 
 def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
-    """Worst voltage against its band: ``(status, value, limit, where, band)``.
+    """Worst voltage against its band: ``(status, value, limit, where, band,
+    bus, case, (hours judged, hours failing))``, the hours as sets.
     The worst is the largest excursion outside a band, or else the reading
     closest to its band edge. ``fixed_band`` replaces the per-voltage lookup."""
-    worst = None
+    worst, judged, failing = None, set(), set()
     for r in rows.itertuples(index=False):
         band = fixed_band or band_for(profile, bus_kv[r.bus])
         over, under = r.vm_pu - band["v_max"], band["v_min"] - r.vm_pu
@@ -209,12 +215,15 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
             key, limit = over, band["v_max"]
         else:
             key, limit = under, band["v_min"]
+        judged.add((int(r.period), int(r.hour)))
+        if key > 1e-9:
+            failing.add((int(r.period), int(r.hour)))
         if worst is None or key > worst[0]:
             worst = (key, float(r.vm_pu), limit, (int(r.period), int(r.hour)), band, r.bus, r.case)
     if worst is None:
         return None
     key, value, limit, where, band, bus, case = worst
-    return ("fail" if key > 1e-9 else "pass"), value, limit, where, band, bus, case
+    return ("fail" if key > 1e-9 else "pass"), value, limit, where, band, bus, case, (judged, failing)
 
 
 def _sized_without(group, n_minus_1, unsolved) -> str:
@@ -249,7 +258,13 @@ def _transformer_row(trafo, sizing, held=frozenset(), unsolved=Unsolved()):
             clause += OPEN_TIE_CLAUSE
     return _row("transformer_loading", as_is, after, peak, 100.0, "%",
                 (int(trafo.at[j, "period"]), int(trafo.at[j, "hour"])), clause, "assumed", detail,
-                str(trafo.at[j, "case"]))
+                str(trafo.at[j, "case"]), hours=_loaded_hours(trafo))
+
+
+def _loaded_hours(rows) -> tuple:
+    """``(hours judged, hours over 100 %)`` of a per-case loading table, as sets."""
+    peak = rows.groupby(["period", "hour"])["loading_pct"].max().astype(float).dropna()
+    return tuple({(int(p), int(h)) for p, h in x.index} for x in (peak, peak[peak > 100.0 + 1e-9]))
 
 
 def _unknown(check, unit, clause, source, detail):
@@ -297,27 +312,31 @@ def _why_unknown(lim, hours, p_ref):
 
 
 def _q_band_status(lim, hours, p_ref, q_col):
-    """``(status, worst, out_of_range)`` of the Q band for the ``_Hour`` Q
+    """``(status, worst, out_of_range, hours)`` of the Q band for the ``_Hour`` Q
     field ``q_col`` (``"q0"`` as is, ``"q_final"`` with measures). ``worst``
     is ``(key, period, hour, p, q, lo, hi, limit)`` in MW/Mvar over the hours
     inside the band's P range; ``out_of_range`` the first ``_Hour`` outside
-    it."""
-    worst, outside = None, None
+    it; ``hours`` those judged and those of them that fail, as sets."""
+    worst, outside, judged, failing = None, None, set(), set()
     for h in hours:
         period, hour, p, q = h.period, h.hour, h.p, getattr(h, q_col)
         if math.isnan(q):
             continue
+        judged.add((period, hour))
         band = q_band_at(lim, p / p_ref)
         if band is None:
+            failing.add((period, hour))
             outside = outside or h
             continue
         lo, hi = band[0] * p_ref, band[1] * p_ref
         over, under = q - hi, lo - q
         key, limit = (over, hi) if over >= under else (under, lo)
+        if key > Q_TOL:
+            failing.add((period, hour))
         if worst is None or key > worst[0]:
             worst = (key, period, hour, p, q, lo, hi, limit)
     fail = outside is not None or (worst is not None and worst[0] > Q_TOL)
-    return ("fail" if fail else "pass"), worst, outside
+    return ("fail" if fail else "pass"), worst, outside, (judged, failing)
 
 
 def _mvar(x):
@@ -330,7 +349,7 @@ def _q_band_row(profile, hours, p_ref):
     why = _why_unknown(lim, hours, p_ref)
     if why:
         return _unknown("pcc_q_band", "Mvar", lim["clause"] if lim else "", lim["source"] if lim else "assumed", why)
-    as_is, worst, outside = _q_band_status(lim, hours, p_ref, "q0")
+    as_is, worst, outside, counts = _q_band_status(lim, hours, p_ref, "q0")
     after = _q_band_status(lim, hours, p_ref, "q_final")[0]
     if outside is not None:
         p = outside.p
@@ -341,21 +360,23 @@ def _q_band_row(profile, hours, p_ref):
             detail += (f"; worst inside the P range: Q {_mvar(q)} Mvar at ({period}, {hour}), "
                        f"band {_mvar(lo)} to {_mvar(hi)} Mvar")
         return _row("pcc_q_band", as_is, after, p, math.nan, "MW", (outside.period, outside.hour), lim["clause"],
-                    lim["source"], detail)
+                    lim["source"], detail, hours=counts)
     key, period, hour, p, q, lo, hi, limit = worst
     detail = f"worst at P {p:.2f} MW ({p / p_ref:.3f} pu); band {_mvar(lo)} to {_mvar(hi)} Mvar there"
     if as_is == "pass" and key > 0:
         detail += f"; passes within the solver tolerance of {Q_TOL:g} Mvar"
-    row = _row("pcc_q_band", as_is, after, q, limit, "Mvar", (period, hour), lim["clause"], lim["source"], detail)
+    row = _row("pcc_q_band", as_is, after, q, limit, "Mvar", (period, hour), lim["clause"], lim["source"], detail,
+               hours=counts)
     row["limit_min"], row["limit_max"] = lo, hi
     return row
 
 
 def _pf_status(profile, hours, q_col):
-    """``(status, worst)`` of the power factor for the ``_Hour`` Q field
+    """``(status, worst, hours)`` of the power factor for the ``_Hour`` Q field
     ``q_col``; ``worst`` is ``(margin, period, hour, p, q, pf, limit, side)``.
-    When no hour has a limit on its side nothing was judged: ``unknown``."""
-    worst = None
+    When no hour has a limit on its side nothing was judged: ``unknown``.
+    ``hours``: those judged and those of them that fail, as sets."""
+    worst, judged, failing = None, set(), set()
     for h in hours:
         period, hour, p, q = h.period, h.hour, h.p, getattr(h, q_col)
         side = "pf_min_lagging" if q > 0 else "pf_min_leading" if q < 0 else None
@@ -363,11 +384,14 @@ def _pf_status(profile, hours, q_col):
             continue
         pf = abs(p) / math.hypot(p, q)
         limit = float(profile[side]["value"])
+        judged.add((period, hour))
+        if pf - limit < -1e-9:
+            failing.add((period, hour))
         if worst is None or pf - limit < worst[0]:
             worst = (pf - limit, period, hour, p, q, pf, limit, side)
     if worst is None:
-        return "unknown", None
-    return ("fail" if worst[0] < -1e-9 else "pass"), worst
+        return "unknown", None, (set(), set())
+    return ("fail" if worst[0] < -1e-9 else "pass"), worst, (judged, failing)
 
 
 def _pf_row(profile, hours, p_ref):
@@ -383,7 +407,7 @@ def _pf_row(profile, hours, p_ref):
             "left out") if len(kept) < len(hours) else ""
     if not kept:
         return _unknown("pcc_power_factor", "", lim["clause"], lim["source"], note)
-    as_is, worst = _pf_status(profile, kept, "q0")
+    as_is, worst, counts = _pf_status(profile, kept, "q0")
     after = _pf_status(profile, kept, "q_final")[0]
     unset = [k.removeprefix("pf_min_") for k in ("pf_min_lagging", "pf_min_leading") if k not in profile]
     extra = [x for x in (note, f"no {unset[0]} limit set" if unset else "") if x]
@@ -393,7 +417,8 @@ def _pf_row(profile, hours, p_ref):
     margin, period, hour, p, q, pf, limit, side = worst
     own = profile[side]
     detail = "; ".join([f"{side.removeprefix('pf_min_')} at P {p:.2f} MW, Q {q:.2f} Mvar", *extra])
-    return _row("pcc_power_factor", as_is, after, pf, limit, "", (period, hour), own["clause"], own["source"], detail)
+    return _row("pcc_power_factor", as_is, after, pf, limit, "", (period, hour), own["clause"], own["source"], detail,
+                hours=counts)
 
 
 def _reactive_row(reactive, comp, requirement, unsolved):
@@ -418,13 +443,17 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     if q_edge > lim:
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
+    judged = {(int(r.period), int(r.hour)): bool(r.compliant_without) for r in as_known.itertuples(index=False)}
     return _row("pcc_reactive", as_is, after, float(as_known.at[i, "q0_mvar"]), lim, "Mvar",
                 (int(as_known.at[i, "period"]), int(as_known.at[i, "hour"])), requirement["clause"],
-                requirement["source"], detail)
+                requirement["source"], detail,
+                hours=(set(judged), {h for h, holds in judged.items() if not holds}))
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, hours=None) -> pd.DataFrame:
+    """The table of the module docstring. ``hours`` are the hours the study had to judge: a check that judged fewer never
+    passes. ``attrs["failing"]`` of the result is ``{check: its failing hours}``."""
     if pcc is not None and "converged" in pcc:
         require_solved(pcc)
     unsolved = unsolved_cases(reactive, pcc)
@@ -443,7 +472,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
             rows.append(_row(check, "pass", "pass", math.nan, math.nan, "pu", None, "", "assumed",
                              "no bus of this kind"))
             continue
-        status, value, limit, where, band, b, case = v
+        status, value, limit, where, band, b, case, found = v
         after = "not_rechecked" if measures else status
         # The code band applied inside the campus is a design choice, so
         # assumed; but a band nobody has confirmed stays extracted, so an
@@ -455,7 +484,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         detail = (f"worst at {b} ({case}); {what}"
                   f"; band {band['v_min']:g}-{band['v_max']:g} pu")
         rows.append(_row(check, status, after, value, limit, "pu", where, band["clause"], source, detail, str(case),
-                         band))
+                         band, found))
 
     # transformers: none on a campus that runs at the grid's voltage
     tie_open = bool(requirement.get("tie_open"))
@@ -494,15 +523,35 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
 
     # P-dependent Q band and power factor at the PCC
     p_ref = requirement.get("p_ref_mw")
-    hours = _pcc_hours(reactive, pcc, p_ref)
-    rows.append(_q_band_row(profile, hours, p_ref))
-    rows.append(_pf_row(profile, hours, p_ref))
+    at_pcc = _pcc_hours(reactive, pcc, p_ref)
+    rows.append(_q_band_row(profile, at_pcc, p_ref))
+    rows.append(_pf_row(profile, at_pcc, p_ref))
     if tie_open:
         for r in rows[-2:]:
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
-    rows = [withdraw_unsolved(r, unsolved) for r in rows]
-    return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
+    rows = [count_hours(withdraw_unsolved(r, unsolved), unsolved, hours) for r in rows]
+    out = no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
+    out.attrs["failing"] = {r["check"]: sorted(r["_hours"][1]) for r in rows if r["_hours"]}
+    return out
+
+
+def count_hours(row, unsolved, hours=None) -> dict:
+    """``row`` with the hours of which a case it reads has no solution counted, and its ``pass`` withdrawn when neither
+    a reading nor such a case accounts for each of the ``hours`` of the study. The power factor's row leaves hours out
+    by its own rule and says how many, so the reactive row, which reads the same hours, stands for it."""
+    if row["_hours"] is None:
+        return row
+    lost = {(p, h) for p, h, _ in unsolved.of(row["check"])[0]}
+    row["hours_unsolved"] = len(lost)
+    missing = set() if hours is None or row["check"] == "pcc_power_factor" else set(hours) - row["_hours"][0] - lost
+    if missing:
+        for col in ("status_as_is", "status_with_measures"):
+            if row[col] == "pass":
+                row[col] = "unknown"
+        said = f"{row['detail'].rstrip('.')}. " if row["detail"] else ""
+        row["detail"] = f"{said}Not judged in {_count(len(missing), 'hour')} of {len(hours)}."
+    return row
 
 
 #: What a row reads when it would pass without a limit to pass against.
