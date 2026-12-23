@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -479,6 +480,7 @@ def start_coupling_loop(
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,
@@ -500,7 +502,9 @@ def start_coupling_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + LOOP_WARNING_V1,
+        "warning": with_loads_off(
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+        ),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -755,7 +759,9 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
+            warning = with_loads_off(
+                MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+            )
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
             ):

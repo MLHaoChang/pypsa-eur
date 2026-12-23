@@ -239,6 +239,7 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.connected import connected
+    from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
@@ -249,6 +250,10 @@ def assemble_fleet(
     firm = None
     if side is None:
         side = fleet_side(n, scope)
+    refuse_no_load(side)
+    off = tuple(loads_off(side))
+    if off:
+        notes.append(loads_off_note(off))
     if scope.mode == "hub_side":
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
@@ -292,6 +297,7 @@ def assemble_fleet(
         residual=residual,
         fleet_notes=tuple(notes + firm_notes) + tuple(inputs.fleet_notes),
         supply_links=tuple(candidates + firm_cands),
+        loads_off=off,
     )
 
 

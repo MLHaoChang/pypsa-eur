@@ -955,6 +955,7 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
     import numpy as np
 
     from services.adequacy import critical_feeders as cf
+    from services.adequacy.copt import CoptUnit
 
     n = _with_backup(_hub_with_one_critical_feeder())
     row = {
@@ -975,7 +976,8 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         own_units=True,
         pocket_buses=["crit"],
     )
-    inputs = SimpleNamespace(units=(SimpleNamespace(name="crit_backup"),), storage=())
+    unit = CoptUnit(name="crit_backup", capacity_mw=10.0, q=0.01, mttr_hours=8.0)
+    inputs = SimpleNamespace(units=(unit,), storage=())
     specs = cf.mc_pocket_specs(n, [row], [pocket], inputs)
     if chained:
         assert specs == ()

@@ -18,6 +18,14 @@ Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
 
+Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
+MW. The hours themselves change, so an older study with such feeders is marked
+whatever it says.
+
+Revision 5 (E4-35): where a week stands for the year, storage enters it as the
+outages before left it (``run_up``), not full. An older study is spared only
+when its network has no storage, or none of its hours stand for others.
+
 Revision 6 (E4-38): a supply counts only while an open branch path joins it to
 a load, and loads that nothing open joins hold a pass back. An older study is
 marked when that is so for some supply or load of its network
@@ -52,27 +60,26 @@ def outdated(record, n=None) -> bool:
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     made_with = record.get(ENGINE_KEY)
-    made_with = made_with if isinstance(made_with, int) else 0
-    if made_with >= ENGINE_REVISION:
+    if not isinstance(made_with, int):
+        made_with = 1
+    if made_with >= ENGINE_REVISION or not _has_mc_figures(record.get("report")):
         return False
-    if not _has_mc_figures(record.get("report")):
-        return False
-    if made_with < 3 and _may_have_passed(record["report"]):
-        return True
-    if made_with < 2 and not _unaffected(n):
-        return True
-    return _reach_matters(n)
+    report = record["report"]
+    return (
+        (made_with < 2 and not _proved(_unaffected, n))
+        or (
+            made_with < 4
+            and (_may_have_passed(report) or _has_critical_feeders(report))
+        )
+        or (made_with < 5 and not _proved(_no_run_up, n))
+        or not _proved(_reach_does_not_matter, n)
+    )
 
 
-def _reach_matters(n) -> bool:
-    if n is None:
-        return True
+def _reach_does_not_matter(n) -> bool:
     from services.adequacy.link_supply import reach_matters
 
-    try:
-        return reach_matters(n)
-    except Exception:  # noqa: BLE001  unreadable proves nothing
-        return True
+    return not reach_matters(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -115,21 +122,50 @@ def _may_have_passed(report) -> bool:
     return part == "pass"
 
 
-def _unaffected(n) -> bool:
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus; only
+    asked where its payload was readable (``_may_have_passed``)."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = (part or {}).get(key)
+    return bool((part or {}).get("critical_feeders"))
+
+
+def _proved(claim, n) -> bool:
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return claim(n)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 
 
-def _hourly(n) -> bool:
+def _unaffected(n) -> bool:
+    return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_run_up(n) -> bool:
+    """No storage, or every period's hours are a year or only themselves."""
+    from types import SimpleNamespace
+
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.run_up import repeated
+
+    if not len(n.storage_units) and not len(n.stores):
+        return True
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    hours = SimpleNamespace(
+        periods=period_blocks(n.snapshots), weights=weights, step_h=_step_h(n)
+    )
+    return not any(repeated(hours))
+
+
+def _step_h(n):
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
 
     weights = n.snapshot_weightings["stores"].to_numpy(dtype=float)
-    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0] is None
+    return step_clock(n.snapshots, weights, period_blocks(n.snapshots))[0]
 
 
 def _whole_mw(n) -> bool:

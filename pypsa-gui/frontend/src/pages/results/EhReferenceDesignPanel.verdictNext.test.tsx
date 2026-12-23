@@ -74,6 +74,13 @@ describe('certificationHeadline.next', () => {
     expect(next).not.toMatch(/raise the MC draws/)
   })
 
+  it('feeders that can fail together → what the note says, not a second feeder', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } }))!.next
+    expect(next).toMatch(/as the note says/)
+    expect(next).not.toMatch(/second feeder/)
+  })
+
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],
