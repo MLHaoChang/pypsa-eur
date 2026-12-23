@@ -98,8 +98,9 @@ def electrical_columns(n, columns) -> list[str]:
     electricity-only target scope of spec §4.3.
 
     Columns may be **Load ids** (P6(b) per-Load capture) or **bus ids** of a
-    legacy capture; for names that are buses use ``electrical_buses``. Load columns use ``loads.carrier`` when set,
-    otherwise the Load's bus carrier. Bus columns use ``buses.carrier``.
+    legacy capture; for names that are buses use ``electrical_buses``. Load
+    columns use ``loads.carrier`` when set, otherwise the Load's bus carrier.
+    Bus columns use ``buses.carrier``.
     Classifier is ``_canonical_load_carrier_key`` (AC aliases and blank →
     "electrical"), matching the load-scaling machinery.
 
