@@ -22,7 +22,8 @@ output P0, then opens the PCC and solves the island the units form:
 * **Limits** (outer loop). pandapower's distributed slack ignores
   ``max_p_mw`` (plan spike 1), so a reference beyond its P range is fixed at
   its limit, and a GFM, on the slack or not, beyond ``i_max_pu`` times its
-  S_n becomes a PQ source at that current; the flow is re-solved. With no
+  S_n becomes a PQ source at that current; the flow is re-solved. The
+  currents are judged only in a round that takes no new P limit. With no
   unsaturated reference left, the island is not viable.
 * **Grid-following units** keep their law: ``gfl_pq`` holds its dispatch;
   ``gfl_qu`` follows its Q(U) curve at its terminal voltage; ``gfl_pf`` holds
@@ -32,8 +33,8 @@ output P0, then opens the PCC and solves the island the units form:
   unit stays inside its range. The common Δf is a fixed point that includes
   that response.
 * **Range of P** (``p_range``). Solar, wind and a fuel cell, grid-forming or
-  not, stay between 0 MW and their dispatch: power that was curtailed is not
-  counted. A battery stays within plus and minus its rating, a genset between
+  not, stay between 0 MW and their dispatch: curtailed power, or fuel for
+  more, is not counted. A battery stays within plus and minus its rating, a genset between
   0 MW and its rating.
 * **Steep Q(U) curves.** On a weak bus the undamped law can jump between two
   Q values. The hour is then solved again with Q damped and the limits judged
@@ -183,9 +184,10 @@ def _build(campus, rows, online, settings, island=True):
 def p_range(kind, p_n, p0):
     """``(lowest, highest)`` P of a source in the island (MW); ``frequency.py``
     uses it too. A battery charges or discharges up to its rating and a genset
-    gives up to its rating. Any other converter can only curtail: the hourly
-    table holds its dispatch, not the available power, so power that was
-    curtailed is not counted as reserve."""
+    gives up to its rating. Any other converter can only go down, because the
+    hourly table holds its dispatch and nothing about what it has beyond that:
+    for solar and wind the power that was curtailed, for a fuel cell whether
+    there is fuel for more."""
     if kind == "bess":
         return -p_n, p_n
     return 0.0, p_n if kind == "genset" else p0
@@ -332,13 +334,11 @@ def _solve(campus, rows, online, settings, damped):
                 net.sgen.at[i, "p_mw"] = p
                 net.sgen.at[i, "q_mvar"] += share[uid] * now
             continue
-        # limits on every reference in service: one that holds its P0 beside an isochronous genset, or
-        # its P limit, still has a current limit
-        for uid in refs.index:
-            if saturated[uid] == "current_limit":
-                continue
+        # P limits first: a source held at one moves the others, a battery off its P0 beside an isochronous
+        # genset among them, so the currents of this round are not the ones they end up at
+        for uid in active:
             gi = gen_idx[uid]
-            p, q = float(net.res_gen.at[gi, "p_mw"]), float(net.res_gen.at[gi, "q_mvar"])
+            p = float(net.res_gen.at[gi, "p_mw"])
             lo, hi = _p_range(refs.loc[uid])
             if p > hi + settings.tol_mw or p < lo - settings.tol_mw:
                 net.gen.at[gi, "p_mw"] = hi if p > hi else lo
@@ -346,7 +346,13 @@ def _solve(campus, rows, online, settings, damped):
                 net.gen.at[gi, "slack_weight"] = 0.0
                 saturated[uid] = "p_limit"
                 changed = True
+        # then the current limit of every reference in service: one that holds its P0 beside an isochronous
+        # genset, or its P limit, has one too
+        for uid in () if changed else refs.index:
+            if saturated[uid] == "current_limit":
                 continue
+            gi = gen_idx[uid]
+            p, q = float(net.res_gen.at[gi, "p_mw"]), float(net.res_gen.at[gi, "q_mvar"])
             block = refs.at[uid, "block"]
             if refs.at[uid, "kind"] in CONVERTER_KINDS and "i_max_pu" in block["values"]:
                 # the converter's current is S / V at its TERMINAL, not behind x_v

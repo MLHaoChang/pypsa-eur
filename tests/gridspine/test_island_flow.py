@@ -641,6 +641,33 @@ def test_when_the_genset_cannot_take_the_rest_the_hour_fails():
     assert not res.viable and "every grid-forming source" in res.reason
 
 
+@pytest.mark.parametrize("load,pf,bess,gen,pv,i_max,p_mw,s_mva", [
+    (10.5, 0.7, -20.0, 5.0, 0.0, 1.0, 0.56, 6.28),       # charging: over its limit until the genset is held
+    (20.6, 0.7, 20.0, 8.0, 5.0, 1.0, 15.86, 19.6),       # discharging
+    (14.8, 0.5, 20.0, 8.0, 10.0, 1.1, 5.01, 15.2),
+])
+def test_a_battery_that_takes_over_from_an_isochronous_genset_is_judged_where_it_ends_up(
+        load, pf, bess, gen, pv, i_max, p_mw, s_mva):
+    """The genset passes its P limit while the battery, still at its
+    dispatch, is over its current limit. Held at its limit, the genset leaves
+    the balance to the battery, which moves to ``p_mw`` with room to spare."""
+    iso, b = genset(), gfm_bess()
+    iso["governor"] = "isochronous"
+    del iso["droop_pct"]
+    b["i_max_pu"] = t(i_max)
+    s = spec(gen_island=iso, bess_island=b)
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(pf)
+    s["campus"]["units"]["PV1"].update(p_mw=t(40.0), s_mva=t(40.0))
+    res = IF.island_flow(build_campus(s), rows(load=load, bess=bess, gen=gen, pv=pv))
+    assert res.viable, res.reason
+    assert unit(res, "GEN1").saturated == "p_limit"
+    b = unit(res, "BESS1")
+    assert (b.role, b.saturated) == ("reference", "none")
+    assert b.p_mw == pytest.approx(p_mw, abs=0.01)
+    assert math.hypot(b.p_mw, b.q_mvar) == pytest.approx(s_mva, abs=0.05)
+    assert IF.check_gate(res)["ok"]
+
+
 def at_the_p_limit(i_max):
     """BESS1 discharges its 20 MW and GEN1's droop takes the rest."""
     b = {**gfm_bess(), "droop_pct": t(0.5)}
