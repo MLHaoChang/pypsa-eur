@@ -66,12 +66,16 @@ def revoke(_auth_db, seeded_identity):
             db.get(User, user_id).status = "disabled"
             db.commit()
 
-    yield {"membership": membership, "disabled": disable}
-    with session_local() as db:
-        for row_id, role in removed:
-            db.add(OrgMembership(id=row_id, role=role, **membership_of))
-        db.get(User, user_id).status = "active"
-        db.commit()
+    def give_back():
+        with session_local() as db:
+            while removed:
+                row_id, role = removed.pop()
+                db.add(OrgMembership(id=row_id, role=role, **membership_of))
+            db.get(User, user_id).status = "active"
+            db.commit()
+
+    yield {"membership": membership, "disabled": disable, "give_back": give_back}
+    give_back()
     with session_local() as db:
         assert db.get(User, user_id).status == "active"
         assert db.query(OrgMembership).filter_by(**membership_of).one().role == "admin"
@@ -252,35 +256,140 @@ def test_access_revoked_during_commit_publishes_nothing(
             assert value not in logged, (value, record.name)
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_tool_called_after_revocation_returns_no_values(
-    baseline, harness, revoke, seeded_identity, kind
-):
-    owner = str(seeded_identity["user_id"])
+@pytest.fixture
+def runs(monkeypatch):
+    """The names `get_component` was run for, in order."""
+    from services import chat_tools
+
+    real, seen = chat_tools.DISPATCHERS["get_component"], []
+
+    def counted(**args):
+        seen.append(args["name"])
+        return real(**args)
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "get_component", counted)
+    return seen
+
+
+def two_reads():
     draft = observed_draft()
-    turns = [
+    return [
         get_component(),
         get_component("again"),
         text_turn(draft),
         text_turn(draft),
     ]
+
+
+def assert_second_read_shows_nothing(frames, owner, before):
+    again = [event for event, d in frames if d.get("tool_use_id") == "again"]
+    assert "tool_result" not in again and "tool_error" not in again
+    ending = frames[-2:]
+    assert [event for event, _ in ending] == ["error", "session_done"]
+    assert "p_set" not in json.dumps(ending) and "5.0" not in json.dumps(ending)
+    assert_nothing_published(frames, owner, before, "chat_access_ended")
+    return again
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_tool_called_after_revocation_returns_no_values(
+    baseline, harness, revoke, runs, seeded_identity, kind
+):
+    owner = str(seeded_identity["user_id"])
     # Positive control: without revocation the same second call returns values.
-    control = parse_sse(harness.request(RevokingProvider(turns, lambda: None)).text)
+    control = parse_sse(
+        harness.request(RevokingProvider(two_reads(), lambda: None)).text
+    )
     assert [d["tool_use_id"] for event, d in control if event == "tool_result"] == [
         "read-load",
         "again",
     ]
+    assert runs == ["L1", "L1"]
+    runs.clear()
     before = answer_records(owner)
-    response = harness.request(RevokingProvider(turns, revoke[kind]))
-    frames = parse_sse(response.text)
-    # The call is never requested or run: the turn ends with the refusal.
-    assert [e for e, d in frames if d.get("tool_use_id") == "again"] == [
-        "tool_preparing"
+    response = harness.request(RevokingProvider(two_reads(), revoke[kind]))
+    # The second call is never requested or run: the turn ends first.
+    again = assert_second_read_shows_nothing(parse_sse(response.text), owner, before)
+    assert again == ["tool_preparing"]
+    assert runs == ["L1"]
+
+
+REFUSED_AS = {"membership": "project_access_denied", "disabled": "inactive_acting_user"}
+
+
+@pytest.fixture
+def ends_as_the_tool_starts(revoke, runs, monkeypatch):
+    """Ends access after the turn's own check of the second call and before the
+    tool's. Returns the kinds the tool refused with."""
+    from harness import restrictions
+
+    real, refused = restrictions.require_current, []
+
+    def install(kind):
+        def end_access_first(snapshot, session):
+            if runs != ["L1"] or refused:
+                return real(snapshot, session)
+            revoke[kind]()
+            try:
+                return real(snapshot, session)
+            except HTTPException as refusal:
+                refused.append(refusal.detail["error_kind"])
+                raise
+
+        monkeypatch.setattr(restrictions, "require_current", end_access_first)
+        return refused
+
+    return install
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_access_that_ends_as_the_tool_starts_returns_no_values(
+    baseline, harness, ends_as_the_tool_starts, runs, seeded_identity, kind
+):
+    owner = str(seeded_identity["user_id"])
+    refused = ends_as_the_tool_starts(kind)
+    before = answer_records(owner)
+    frames = parse_sse(harness.request(FakeProvider(two_reads())).text)
+    again = assert_second_read_shows_nothing(frames, owner, before)
+    assert again == ["tool_preparing", "tool_request"]
+    assert refused == [REFUSED_AS[kind]]
+    assert runs == ["L1"]
+
+
+def blocks_of(message, kind):
+    content = message["content"]
+    return [
+        b
+        for b in (content if isinstance(content, list) else [])
+        if isinstance(b, dict) and b.get("type") == kind
     ]
-    ending = frames[-3:]
-    assert [event for event, _ in ending] == ["tool_preparing", "error", "session_done"]
-    assert "p_set" not in json.dumps(ending) and "5.0" not in json.dumps(ending)
-    assert_nothing_published(frames, owner, before, "chat_access_ended")
+
+
+@pytest.mark.parametrize("when", ["before-the-call", "as-the-tool-starts"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_chat_goes_on_once_access_is_back(
+    baseline, harness, revoke, ends_as_the_tool_starts, runs, kind, when
+):
+    if when == "before-the-call":
+        harness.request(RevokingProvider(two_reads(), revoke[kind]))
+    else:
+        ends_as_the_tool_starts(kind)
+        harness.request(FakeProvider(two_reads()))
+    assert runs == ["L1"]
+    revoke["give_back"]()
+    provider = FakeProvider(two_reads())
+    sid = harness.session_ids[-1]
+    frames = parse_sse(harness.request(provider, session_id=sid).text)
+    assert any(event == "answer_approved" for event, _ in frames)
+    # Every call in the history the model gets is followed by its result.
+    history = provider.requests[0].messages
+    asked = 0
+    for message, following in zip(history, history[1:] + [{"content": []}]):
+        calls = [b["id"] for b in blocks_of(message, "tool_use")]
+        results = [b["tool_use_id"] for b in blocks_of(following, "tool_result")]
+        assert calls == results
+        asked += len(calls)
+    assert asked
 
 
 READ_PATHS = (
