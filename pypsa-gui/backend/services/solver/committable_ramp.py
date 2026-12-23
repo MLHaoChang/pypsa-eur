@@ -25,8 +25,10 @@ cells of the unit and writes them from the units kept on and started. ``P`` is t
 with ``N`` the number of modules (1 for a whole unit). For a whole unit ``u`` is then exactly 1 at a start. Of
 several modules one may stop while an idle one starts in its place, which books a start. What stops gave at least
 its minimum load and what starts takes it (the terms in ``Pmin``, written for several modules and for a relaxed
-plan), so neither hides a ramp of the modules that stay on. The rows know the
-sum of the modules only: running modules may still swap load among each other faster than each could ramp.
+plan), so neither hides a ramp of the modules that stay on. Several modules have two rows more (`_module_rows`):
+what starts gives at most ``RSU · P``, and what stops gave at most ``RSD · P`` the hour before. The rows know the
+sum of the modules only, so where a ramp limit binds within one step the plan may still be cheaper than the modules
+apart, never dearer: that needs each module as a unit of its own.
 
 **A relaxed plan** (``linearized_unit_commitment``) has more rows from PyPSA for a unit whose start and stop cost
 the same, 0 included (`RELAXED`). Two are the rows above, but the one on a stop has the wrong sign on its start
@@ -148,8 +150,8 @@ def _own_values(c, attr, names) -> pd.DataFrame:
 def _relaxed_reach(n, cfg) -> bool:
     """Whether a relaxed plan reads other rows than before E1-32: one with a unit whose start and stop cost the
     same and that is sized without modules, has a ramp limit or has bounds that vary by hour. Without settings
-    the plan counts as on/off. An island's generators are committed during its solve only, so a ramp limit on
-    one of a fixed size is enough there."""
+    the plan counts as on/off. An island's generators are committed during its solve only, so a ramp limit or
+    bounds that vary by hour on one of a fixed size are enough there."""
     from services.solver.process_uc import planning_uc_mode
 
     if cfg is None:
@@ -164,10 +166,11 @@ def _relaxed_reach(n, cfg) -> bool:
             continue
         cost = g.reindex(columns=["start_up_cost", "shut_down_cost"]).fillna(0.0)
         limited = _has(c, _UP_LIMITS) | _has(c, _DOWN_LIMITS)
-        reached = _sized(g) | limited | g.index.isin(_timed(c))
+        timed = g.index.isin(_timed(c))
+        reached = _sized(g) | limited | timed
         reached &= _flag(g["committable"])
         if island:
-            reached |= limited & ~_flag(g["p_nom_extendable"])
+            reached |= (limited | timed) & ~_flag(g["p_nom_extendable"])
         if (reached & (cost.iloc[:, 0] == cost.iloc[:, 1])).any():
             return True
     return False
@@ -367,6 +370,20 @@ def _component_rows(n, sns, comp: str) -> int:
     either = mask_up | mask_down
     m.add_constraints(start_up - s <= 0, name=f"{comp}-com-start-is-on", mask=either)
     _only_the_off_start(n, m, comp, g, module, start_up + s_prev, either)
+    modular = names[several.values]
+    if len(modular):
+        at = {"name": modular}
+        _module_rows(
+            m,
+            comp,
+            p.sel(**at)
+            - (most * size).sel(**at) * kept.sel(**at)
+            - (start * size).sel(**at) * start_up.sel(**at),
+            _stop_row(p, kept, stopped, most * size, shut * size).sel(
+                snapshot=sns[1:], **at
+            ),
+            active.sel(**at),
+        )
     ours = names[names.isin(relaxed)]
     if len(ours) and len(sns) > 1:
         _relaxed_rows(
@@ -406,6 +423,25 @@ def _relaxed(m, comp: str) -> pd.Index:
     """The units with PyPSA's `RELAXED` rows."""
     key = f"{comp}-{RELAXED[0]}"
     return m.constraints[key].indexes["name"] if key in m.constraints else pd.Index([])
+
+
+def _stop_row(p, kept, stopped, most, shut):
+    """``p_{t−1} − Pmax_{t−1} · P · kept_t − RSD · P · stopped_t``, at most 0 from the second hour on."""
+    return (
+        p.shift(snapshot=1) - most.shift(snapshot=1).fillna(0.0) * kept - shut * stopped
+    )
+
+
+def _module_rows(m, comp, start_row, stop_row, active) -> None:
+    """Of several modules, the ones that start and the ones that stop next hour are held to their limits by the
+    plant's output itself; the ramp rows hold only its change."""
+    m.add_constraints(start_row <= 0, name=f"{comp}-com-modules-start-up", mask=active)
+    if active.sizes["snapshot"] > 1:
+        m.add_constraints(
+            stop_row <= 0,
+            name=f"{comp}-com-modules-shut-down",
+            mask=active.isel(snapshot=slice(1, None)),
+        )
 
 
 def _relaxed_rows(
@@ -464,8 +500,8 @@ def _started_first(m, comp, start_up, s, s_init, first):
 
 
 def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> None:
-    """``u_t + s_{t−1} ≤ N``. The first snapshot's row is left out for a size the solve chooses: the unit that
-    PyPSA takes as running before it (``up_time_before``) may not be built."""
+    """``u_t + s_{t−1} ≤ N``. A module that PyPSA takes as running before the first snapshot (``up_time_before``)
+    is one it builds, so the row holds from there on."""
     name = f"{comp}-com-only-the-off-start"
     chosen = g.index[_flag(g["p_nom_extendable"])]
     given = g.index.difference(chosen, sort=False)
@@ -478,13 +514,11 @@ def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> N
             mask=mask.sel(name=given),
         )
     if len(chosen):
-        later = mask.sel(name=chosen).copy()
-        later[{"snapshot": 0}] = False
         m.add_constraints(
             on_before_and_started.sel(name=chosen) - m[f"{comp}-n_mod"].sel(name=chosen)
             <= 0,
             name=f"{name}-modules",
-            mask=later,
+            mask=mask.sel(name=chosen),
         )
 
 
