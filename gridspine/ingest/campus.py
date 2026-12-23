@@ -208,7 +208,7 @@ import pandapower as pp
 import pandas as pd
 import yaml
 
-from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
+from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models, clipped
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import (
     EARTHINGS,
@@ -574,6 +574,9 @@ def _fields(where, spec, required, structural=()):
     unknown = sorted(set(spec) - set(required) - set(structural))
     if unknown:
         raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(set(required) | set(structural))}")
+    if not isinstance(spec.get("pypsa_name"), (str, type(None))):
+        raise ContractError(f"{clipped(where)}.pypsa_name must be text, the element's name in the project, got a "
+                            f"{type(spec['pypsa_name']).__name__}")
 
 
 def _stands_for(where, spec):
@@ -582,11 +585,11 @@ def _stands_for(where, spec):
     if "pypsa_names" not in spec:
         return
     names = spec["pypsa_names"]
-    if (not isinstance(names, list) or len(names) < 2 or len(set(map(str, names))) != len(names)
-            or not all(isinstance(x, str) and x.strip() for x in names)):
-        raise ContractError(f"{where}.pypsa_names must list two or more different project links, got {names!r}")
+    if (not isinstance(names, list) or len(names) < 2 or not all(isinstance(x, str) and x.strip() for x in names)
+            or len(set(names)) != len(names)):
+        raise ContractError(f"{clipped(where)}.pypsa_names must list the names of two or more different project links")
     if "pypsa_name" in spec:
-        raise ContractError(f"{where}: give pypsa_name or pypsa_names, not both")
+        raise ContractError(f"{clipped(where)}: give pypsa_name or pypsa_names, not both")
 
 
 def _share(where, us):
