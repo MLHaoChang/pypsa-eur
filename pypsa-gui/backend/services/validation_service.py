@@ -2395,6 +2395,9 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+_MARGIN_CHECK_SECONDS = 10.0
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2474,7 +2477,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     from services.solver.adequacy import ReserveMarginError
 
     try:
-        facts = reserve_margin_facts(n, solver_config)
+        facts = reserve_margin_facts(n, solver_config, seconds=_MARGIN_CHECK_SECONDS)
     except ReserveMarginError as exc:
         # Not a crashed diagnosis: the margin cannot read the network, and the
         # solve would refuse the same way. Say so here, by name (DC 20 b).
@@ -2504,6 +2507,15 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     from services.solver.adequacy import left_out_messages, limiting_loads_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
+
+    if facts.get("too_slow"):
+        issues.append(_warn(
+            "reserve_margin_left_to_the_solve", "", "",
+            f"This check stopped after {_MARGIN_CHECK_SECONDS:.0f} s: with this many connections and "
+            "different hours, what reaches every load takes longer to work out. The solve works it out "
+            "in full. If the reserve margin can't be reached, the solve fails or the results show the "
+            "margin as not met.",
+        ))
 
     no_rate = list(facts.get("imports_without_data") or [])
     if no_rate:

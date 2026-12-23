@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 
 import numpy as np
 import pandas as pd
@@ -860,16 +861,19 @@ def branch_limits_change_the_margin(n, cfg) -> bool:
         return False
     elec_buses = _electrical_buses(n.buses)
     imports = set(_grid_imports(n, elec_buses) or ())
-    if len(n.lines) + len(n.transformers) + len(n.links) - len(imports) > 300:
-        return True
     from services.solver.margin_flow import only_imports_bind
 
-    periods = reserve_margin_facts(n, cfg)["stash"]["periods"].values()
-    return any(
-        per["flow"] is not None and per["required_mw"] > 0
-        and (per["import_averaged"] or not only_imports_bind(
-            per["flow"], per["largest"], imports, elec_buses))
-        for per in periods)
+    facts = reserve_margin_facts(n, cfg, seconds=1.0)
+    if facts["too_slow"]:
+        return True
+    try:
+        return any(
+            per["flow"] is not None and per["required_mw"] > 0
+            and (per["import_averaged"] or not only_imports_bind(
+                per["flow"], per["largest"], imports, elec_buses, time.monotonic() + 1.0))
+            for per in facts["stash"]["periods"].values())
+    except TimeoutError:
+        return True
 
 
 def reach_changes_the_margin(n, cfg) -> bool:
@@ -1381,7 +1385,8 @@ def unpriceable_reason(unpriceable: list[str],
 
 
 def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
-                         demand_scaled_in_place: bool = False) -> dict | None:
+                         demand_scaled_in_place: bool = False,
+                         seconds: float | None = None) -> dict | None:
     """
     Everything the firm-capacity standard knows BEFORE an LP exists (§2, §3).
 
@@ -1396,6 +1401,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "limiting":        {period: {"buses", "reaches_mw", "needs_mw"}},  # loads
                             # that can't be covered with the margin, at the largest sizes
         "imports_without_data": [grid imports taken as always available],
+        "too_slow":        [periods whose figure took longer than ``seconds``],
          "imports":         [grid_import Links],
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
@@ -1444,6 +1450,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     margin = _prm_margin(cfg)
     if margin is None:
         return None
+    until = None if seconds is None else time.monotonic() + seconds
 
     # Reference duration for the storage haircut. Bounded on the schema; the
     # dataclass validates nothing, so a nonsense value falls back rather than
@@ -1573,6 +1580,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     #    that period's active branches. No such Link: nothing below runs.
     link_q: dict[str, float] = {}
     link_nodata: list[str] = []
+    used: set[str] = set()                       # imports with a supply behind them
     link_bad: list[str] = []
     energized: dict[str, dict | None] = {}
     import_group_extendable: list[dict] = []
@@ -1852,15 +1860,20 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 sum(largest[key] for key in {k for feed in feeds for k, *_r in feed}))
             if flow.whole:
                 flow = None
+        late = False
+        try:
+            built = at_most = flow.firm({}, until) if flow is not None else None
+            if flow is not None and flow.open and not flow.simple:
+                at_most = flow.firm(largest, until)
+        except TimeoutError:
+            late, flow, max_achievable = True, None, math.inf
         if flow is not None:
-            built = flow.firm({})
             firm_fixed = built["firm_mw"]
             for key, row in fixed_rows.items():
                 row["credit_mw"] = built["by_supply"].get(key, 0.0)
             if flow.simple:
                 max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
             else:
-                at_most = flow.firm(largest)
                 max_achievable = at_most["firm_mw"]
                 if max_achievable < required:
                     limiting_p = margin_flow.limiting_loads(flow, at_most, 1.0 + margin)
@@ -1876,6 +1889,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             "flow": flow,                       # issue 07; None: the plain sum
             "largest": largest,                 # sizes the solve can reach at most
             "limiting": limiting_p,
+            "too_slow": late,                   # only with ``seconds``
             "import_averaged": len(behind_at) > 1 or bool(behind_at) and len(imports) > 1,
             # Phase 12b: the scaled demand series itself, so the payload can
             # select a net-load window on the SAME demand the constraint was
@@ -1910,6 +1924,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "terms": terms,
         "limiting": {P: per["limiting"] for P, per in stash["periods"].items() if per["limiting"]},
         "imports_without_data": sorted(set(link_nodata) & used),
+        "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,
         "carrier_default": carrier_default,

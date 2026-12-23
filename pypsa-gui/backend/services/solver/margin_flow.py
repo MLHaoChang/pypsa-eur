@@ -94,11 +94,20 @@ class PeriodFlow:
     groups: tuple[Group, ...]
     whole: bool
     simple: bool
-    load_buses: dict[str, tuple[str, ...]] = field(default_factory=dict)  # by the place they are joined in
+    load_buses: dict[str, tuple[str, ...]] = field(
+        default_factory=dict
+    )  # by the place they are joined in
 
-    def firm(self, sizes: dict) -> dict:
+    @property
+    def open(self) -> bool:
+        """Whether the solve still has a size to choose."""
+        return any(s.mw is None for g in self.groups for s in g.supplies) or any(
+            mw is None for g in self.groups for mw in g.sizes.values()
+        )
+
+    def firm(self, sizes: dict, until: float | None = None) -> dict:
         """``firm_capacity`` with the open sizes filled in from ``sizes``; one that is missing counts 0."""
-        return firm_capacity([sized(g, sizes) for g in self.groups])
+        return firm_capacity([sized(g, sizes) for g in self.groups], until)
 
 
 def limiting_loads(flow: PeriodFlow, got: dict, factor: float) -> dict | None:
@@ -186,7 +195,12 @@ def period_flow(
         )
         simple &= not any(mw is None for mw in out[-1].sizes.values())
         whole &= len(place) == 1 and all(s.bus in place for s in counted)
-    return PeriodFlow(tuple(out), whole, simple, {at: tuple(sorted(b)) for at, b in load_buses.items()})
+    return PeriodFlow(
+        tuple(out),
+        whole,
+        simple,
+        {at: tuple(sorted(b)) for at, b in load_buses.items()},
+    )
 
 
 class _Joined:
@@ -207,7 +221,11 @@ class _Joined:
 
 
 def only_imports_bind(
-    flow: PeriodFlow, largest: dict, imports: set[str], electrical: set[str]
+    flow: PeriodFlow,
+    largest: dict,
+    imports: set[str],
+    electrical: set[str],
+    until: float | None = None,
 ) -> bool:
     """Whether the firm capacity, as it stands and at the largest sizes, is the one with every other branch
     between electrical buses taken as endless and lossless, as before issue 07. No with a branch to be sized."""
@@ -226,7 +244,12 @@ def only_imports_bind(
 
     before = replace(flow, groups=tuple(free(g) for g in flow.groups))
     return all(
-        np.isclose(flow.firm(at)["firm_mw"], before.firm(at)["firm_mw"], rtol=0, atol=1e-6)
+        np.isclose(
+            flow.firm(at, until)["firm_mw"],
+            before.firm(at, until)["firm_mw"],
+            rtol=0,
+            atol=1e-6,
+        )
         for at in ({}, largest)
     )
 
@@ -235,6 +258,7 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
     """The period's equations as constraints: every load covered ``factor`` times, with the sizes the solve chooses
     as variables. False when it chooses none, so that there is nothing to constrain."""
     import xarray as xr
+    from linopy import LinearExpression
 
     from services.solver.deliverable import program
 
@@ -247,34 +271,53 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
             else (VARIABLE[key[0]], key[1])
         )
         if var in n.model.variables and at in n.model.variables[var].indexes["name"]:
-            size[key] = n.model.variables[var].sel(name=at)
+            size[key] = int(n.model.variables[var].labels.sel(name=at))
     if not size:
         return False
-    cols = np.arange(len(p.columns))
-    x = n.model.add_variables(
-        lower=0.0,
-        upper=xr.DataArray(p.upper, dims="flow", coords={"flow": cols}),
-        name=f"{name}_flow",
-    )
-
-    def total(terms: dict[int, float]):
-        at = np.fromiter(terms, int)
-        return (
-            x.sel(flow=at)
-            * xr.DataArray(list(terms.values()), dims="flow", coords={"flow": at})
-        ).sum()
-
-    for i, terms in enumerate(p.balance):
-        n.model.add_constraints(total(terms) == 0, name=f"{name}_balance_{i}")
-    for i, (terms, key, mw) in enumerate(p.limits):
-        row = total(terms) if key not in size else total(terms) - size[key]
-        n.model.add_constraints(row <= mw, name=f"{name}_limit_{i}")
-    for bus, mw in p.loads.items():
+    for bus in p.loads:
         if not p.arrive.get(bus):
             raise ValueError(
                 f"The reserve margin can't hold: no supply reaches the load at bus “{bus}”."
             )
-        n.model.add_constraints(
-            total(p.arrive[bus]) >= factor * mw, name=f"{name}_{bus}"
+    cols = np.arange(len(p.columns))
+    upper = xr.DataArray(p.upper, dims="flow", coords={"flow": cols})
+    x = n.model.add_variables(
+        lower=0.0, upper=upper, name=f"{name}_flow"
+    ).labels.to_numpy()
+
+    def add(rows: list[dict[int, float]], sign: str, rhs, what: str, sizes=None):
+        """All ``rows`` as one constraint: adding them one by one takes minutes for a year of hours."""
+        if not rows:
+            return
+        width = max(map(len, rows)) + 1
+        labels, coeffs = (
+            np.full((len(rows), width), -1),
+            np.full((len(rows), width), np.nan),
         )
+        for i, terms in enumerate(rows):
+            labels[i, : len(terms)] = x[list(terms)]
+            coeffs[i, : len(terms)] = list(terms.values())
+            if sizes and sizes[i] is not None:
+                labels[i, -1], coeffs[i, -1] = sizes[i], -1.0
+        dims, at = ("row", "_term"), {"row": np.arange(len(rows))}
+        data = xr.Dataset({"coeffs": (dims, coeffs), "vars": (dims, labels)}, coords=at)
+        right = xr.DataArray(np.asarray(rhs, dtype=float), dims="row", coords=at)
+        n.model.add_constraints(
+            LinearExpression(data, n.model), sign, right, name=f"{name}_{what}"
+        )
+
+    add(p.balance, "=", np.zeros(len(p.balance)), "balance")
+    add(
+        [t for t, _s, _mw in p.limits],
+        "<=",
+        [mw for *_t, mw in p.limits],
+        "limits",
+        [size.get(key) for _t, key, _mw in p.limits],
+    )
+    add(
+        [p.arrive[b] for b in p.loads],
+        ">=",
+        [factor * mw for mw in p.loads.values()],
+        "loads",
+    )
     return True

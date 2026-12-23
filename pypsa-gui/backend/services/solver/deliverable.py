@@ -20,6 +20,7 @@ rates of ordinary branches. The power that hydrogen or heat demand takes from th
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -82,11 +83,22 @@ def _weight(w: float) -> float:
     return round(w, 9)
 
 
-def program(groups: list[Group]) -> Program:
+def program(groups: list[Group], until: float | None = None) -> Program:
+    """``until``: the ``time.monotonic()`` at which it gives up with ``TimeoutError``."""
     out = Program()
     for g, group in enumerate(groups):
+        _left(until)
         _add_group(out, g, group)
     return out
+
+
+def _left(until: float | None) -> float | None:
+    if until is None:
+        return None
+    left = until - time.monotonic()
+    if left <= 0:
+        raise TimeoutError
+    return left
 
 
 def _add_group(out: Program, g: int, group: Group) -> None:
@@ -170,7 +182,7 @@ def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, floa
     return set(taken)
 
 
-def firm_capacity(groups: list[Group]) -> dict:
+def firm_capacity(groups: list[Group], until: float | None = None) -> dict:
     """``{"firm_mw", "factor", "by_supply": {name: MW}, "limiting": [load buses]}`` with every size known.
     The parts of the supplies add up to ``firm_mw``."""
     from scipy.optimize import linprog
@@ -178,7 +190,7 @@ def firm_capacity(groups: list[Group]) -> dict:
 
     whole = groups
     groups = [_merged(g) for g in groups]
-    p = program(groups)
+    p = program(groups, until)
     peak = sum(p.loads.values())
     dark = sorted(b for b in p.loads if not p.arrive.get(b))
     if peak <= 0 or dark:
@@ -205,8 +217,23 @@ def firm_capacity(groups: list[Group]) -> dict:
         "b_eq": np.zeros(len(buses) + len(p.balance)),
         "method": "highs-ipm" if f > _LARGE else "highs-ds",
     }
-    res = linprog(cost, bounds=[(0, u) for u in p.upper] + [(0, None)], **rows)
-    if res.status in (3, 4) and "nbounded" in res.message:  # a supply or branch without a size limit
+
+    def solve(c, factor_bounds):
+        left = _left(until)
+        res = linprog(
+            c,
+            bounds=[(0, u) for u in p.upper] + [factor_bounds],
+            options=None if left is None else {"time_limit": left},
+            **rows,
+        )
+        if res.status == 1 and left is not None:
+            raise TimeoutError
+        return res
+
+    res = solve(cost, (0, None))
+    if (
+        res.status in (3, 4) and "nbounded" in res.message
+    ):  # a supply or branch without a size limit
         return {"firm_mw": np.inf, "factor": np.inf, "by_supply": {}, "limiting": []}
     if res.status != 0:
         raise RuntimeError(f"the firm capacity could not be worked out: {res.message}")
@@ -228,7 +255,7 @@ def firm_capacity(groups: list[Group]) -> dict:
             if col[1] == "supply":
                 first[c] = -groups[col[0]].hours * (1 - at[col[2]] / len(at))
         kept = (factor * (1 - 1e-9), factor)
-        ordered = linprog(first, bounds=[(0, u) for u in p.upper] + [kept], **rows)
+        ordered = solve(first, kept)
         if ordered.status == 0:
             x = ordered.x
     return {

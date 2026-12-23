@@ -147,3 +147,13 @@ def test_an_import_without_outage_data_is_named():
         if i.code == "reserve_margin_import_without_outage_data"
     ]
     assert "always available" in issue.message and "“poc”" in issue.message
+
+
+def test_a_check_that_would_take_too_long_leaves_the_figure_to_the_solve(monkeypatch):
+    n = _narrow()
+    monkeypatch.setattr("services.validation_service._MARGIN_CHECK_SECONDS", 0.0)
+    codes = {i.code for i in _check_reserve_margin(n, _cfg())}
+    assert "reserve_margin_left_to_the_solve" in codes
+    assert "reserve_margin_unreachable" not in codes
+    # The solve and the results never stop early.
+    assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
