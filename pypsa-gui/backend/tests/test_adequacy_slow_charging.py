@@ -159,6 +159,47 @@ def test_a_rare_outage_of_the_link_to_a_plant_counts_for_the_hub(bus):
     assert _held(n, target=6.0)[1]["verdict"] == "pass"
 
 
+def _renamed(n, names: dict, *, reverse: bool):
+    """The same site with other bus and Link names, listed the other way round."""
+    out = n.copy()
+    out.buses = out.buses.rename(index=names["buses"])
+    out.links = out.links.rename(index=names["links"])
+    for table, ends in (
+        ("generators", ["bus"]),
+        ("loads", ["bus"]),
+        ("storage_units", ["bus"]),
+        ("links", ["bus0", "bus1"]),
+    ):
+        df = getattr(out, table)
+        for end in ends:
+            df[end] = df[end].replace(names["buses"])
+    if reverse:
+        for table in ("buses", "links", "generators", "storage_units"):
+            setattr(out, table, getattr(out, table).iloc[::-1])
+    return out
+
+
+@pytest.mark.parametrize("site", ["plant", "shop"])
+def test_other_names_and_another_order_give_the_same_figures(site):
+    # The Links are never out here, so no draw hangs on their streams' names.
+    n = _plant("side", rate=1e-9) if site == "plant" else _shop()
+    link = "plant_link" if site == "plant" else "side_link"
+    keep = ("mc_lole_h", "eue_mwh", "verdict", "critical_pocket_bound_h_per_year")
+    first = _held(n)[1]
+    for side, hub, wire, reverse in (("a", "z", "z1", False), ("z", "a", "a1", True)):
+        names = {"buses": {"side": side, "island": hub}, "links": {link: wire}}
+        again = _held(_renamed(n, names, reverse=reverse))[1]
+        assert again["critical_parts"]["simulated"] == [
+            {"buses": [side], "links": [wire]}
+        ]
+        for key in keep:
+            same = first.get(key)
+            if isinstance(same, float):
+                same = pytest.approx(same, rel=1e-9)
+            assert again.get(key) == same, key
+        assert again["lole_ci"] == pytest.approx(first["lole_ci"], rel=1e-6)
+
+
 def test_a_link_that_brings_the_hub_nothing_adds_no_line():
     # The same battery and load, but nothing can come back over the Link.
     n = _shop(rate=1e-4)
