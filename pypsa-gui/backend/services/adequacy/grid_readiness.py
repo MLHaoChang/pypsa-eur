@@ -521,7 +521,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
     if any(r["all_off"] for r in checked):
         return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
                      project_value=None, verdict="unknown", assumed=True,
-                     note=f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])})",
+                     note=(f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])}). "
+                           "Switch one on to check the peak."),
                      section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 

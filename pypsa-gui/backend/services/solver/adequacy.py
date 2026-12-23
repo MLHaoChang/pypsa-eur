@@ -41,7 +41,7 @@ from services.solver.runtime import _safe_log
 logger = logging.getLogger(__name__)
 
 #: Every electrical load is switched off: there is no demand to hold a standard against.
-NO_LOAD_IN_SERVICE = "No load in service (switched off: {names}) — {what}."
+NO_LOAD_IN_SERVICE = "Every load is switched off ({names}), so {what} is skipped."
 
 
 def _prm_margin(cfg) -> float | None:
@@ -330,7 +330,7 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         on = set(map(str, loads_in_service(n)))
         elec_loads = [l for l in wired if l in on]
         if wired and not elec_loads:
-            _emit(NO_LOAD_IN_SERVICE.format(what="cap skipped", names=off_words(wired)))
+            _emit(NO_LOAD_IN_SERVICE.format(what="the limit on unserved energy", names=off_words(wired)))
             return
         if len(elec_loads) < len(wired):
             _emit(with_loads_off(None, [l for l in wired if l not in on]))
@@ -1326,7 +1326,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     if scope["all_off"]:
         if emit is not None:
             emit(NO_LOAD_IN_SERVICE.format(
-                what="reserve margin skipped", names=off_words(scope["off"])))
+                what="the reserve margin", names=off_words(scope["off"])))
         return None
     if scope["off"] and emit is not None:
         emit(with_loads_off(None, scope["off"]))

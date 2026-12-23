@@ -65,7 +65,7 @@ class NoLoadInService(ValueError):
 
 
 def off_words(names) -> str:
-    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return ", ".join(f"“{x}”" for x in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def loads_off_note(names) -> str:
@@ -98,7 +98,8 @@ def refuse_no_load(n, names=None, what: str = "load") -> None:
     names = [str(x) for x in names]
     if names and all(x in off for x in names):
         raise NoLoadInService(
-            f"not evaluated: every {what} is switched off ({off_words(names)})")
+            f"not evaluated: every {what} is switched off ({off_words(names)}). "
+            "Switch one on to run this study.")
 
 
 def load_scale_factors(n, cfg) -> list[tuple]:
