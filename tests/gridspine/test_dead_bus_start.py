@@ -540,7 +540,11 @@ def test_an_hour_whose_shortfall_the_solve_did_not_give_is_not_checked():
     ih, iu = tables([1.0, 1.0])
     ih.loc[ih["hour"] == 1, "shortfall_mw"] = math.nan
     st = F.campus_frequency_study(
-        campus(), hourly(), [(2030, 0), (2030, 1)], island_unit_hourly=iu, island_hourly=ih
+        campus(),
+        hourly(),
+        [(2030, 0), (2030, 1)],
+        island_unit_hourly=iu,
+        island_hourly=ih,
     )
     last = st.events[st.events["event"] == "E4"].groupby("hour").tail(1)
     assert [r["ok"] for r in last.to_dict("records")] == [True, None]
