@@ -1,6 +1,6 @@
 # Process units planned with real starts and stops (E1-30, part 2)
 
-Status: needs-review (GK A, GK finance)
+Status: GO from GK A on 0411f197 (23 December), with rulings at the end, which outrank the text above them. GK finance: open
 
 The issue and GK A's measurements are in `.scratch/engine-check-2026-12-22/issues/e1-30-*.md` on the coordinator's branch. E1-32 (ramp rows) lands first; without it a unit with a ramp limit starts at too high a load.
 
@@ -100,3 +100,22 @@ For GK finance:
 1. The NPV is a difference of two solves, each 0.1 % off at most. Is showing that possible error next to the NPV enough, or do you want a tighter gap for the investment case?
 2. The comparison site of `eh_ammonia_staged` can't run in 2027 at all (minimum 2.67 t/h, delivery 2.08). The IRR of 219 % or 532 % follows from that. Should the app withhold the IRR and say why, until you have ruled?
 3. Prices leave out starting and minimum-load cost. Is that acceptable for income priced at these prices, if it is said?
+
+## Rulings of GK A, 23 December
+
+Questions: (1) use the solver's own plan with its gap; above 2 %, also solve today's sizes with real starts and keep the cheaper real plan. (2) Plans with gas turbines only: second PR; one with a process unit too takes the new path now. (3) Measure first, set the time limit from the number of solves in the whole chain inside 24 h, and record when it was reached.
+
+Conditions:
+
+1. The window base is in this PR (`eh_concentrator_staged`), measured at 0.1 %. Only the full year waits for its measurement, as the first follow-up.
+2. Better fallback: today's sizes with real starts are a real plan. If that solve finishes, it is the plan. The relaxed plan is used only when this fails too; without an upper limit, say so. Lower limit: the higher of the relaxed cost and the solver's bound.
+3. If the plan is relaxed, the comparison site is solved relaxed. If only the comparison site has no real plan, the case is withheld with the reason. A stored plan is never planned again unasked. This replaces the last row of the fallback table.
+4. A cost difference smaller than both gaps together decides nothing in a ranking: say so, or solve those options more tightly.
+5. The second solve may not cost more than the first (beyond tolerance). If it fails or differs, prices stay withheld and the plan stays. Dispatch, sizes and prices come from the same solve. The shown gap is from the first solve's bound, in % and EUR.
+6. A price also leaves out units bought in whole numbers. List every reader and what it then says.
+7. Rolling and year-by-year solves: real starts with prices, or exactly today's method.
+8. List every caller of `run_simulation` and `full_solve_uc`, its number of solves on both examples, and the time.
+9. More tests: the comparison site keeps the plan's method in all three outcomes; a set `mip_gap` or `process_uc` stays; a unit with a ramp limit starts at its minimum load.
+10. Checks before and after through #3244's comparison tool, if landed.
+
+Expected plan costs of `eh_ammonia_staged` on master 4b07bcfc: 124,581,903 today, 126,622,455 with real starts, 128,489,859 with today's sizes and real starts.
