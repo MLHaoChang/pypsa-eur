@@ -282,6 +282,13 @@ def test_the_result_says_which_links_count_as_separate_connections():
     n.links[["outage_rate_value", "mttr_hours"]] = np.nan
     n.links["outage_rate_basis"] = ""
     assert not any("separate connections" in x for x in _words(_fleet(n)))
+    # The connection itself is not known, or no battery is counted beside it.
+    n = _site()
+    n.add("Line", "tie", bus0="grid", bus1="site", x=0.1, s_nom=10.0)
+    assert not any("separate connections" in x for x in _words(_fleet(n)))
+    n = _site()
+    n.storage_units["eh_bess_role"] = "load_side"
+    assert not any("separate connections" in x for x in _words(_fleet(n)))
 
 
 # ── the stated control ─────────────────────────────────────────────────────

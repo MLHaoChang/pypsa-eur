@@ -416,6 +416,15 @@ def test_a_shortage_in_the_grid_area_holds_the_battery_beyond_its_planned_part(s
     _is(_zonal(hub, _area(hub, grid)), 5.0, 5 * 30.0)
 
 
+def test_a_section_cut_off_leaves_the_planned_part_with_a_grid_area_too(states):
+    """``test_a_section_cut_off_takes_its_load_out_of_the_planned_part`` through the grid area's own hour loop."""
+    states(f=range(4), a=range(4))
+    hub = _inputs(
+        [_unit("a", 40.0), _unit("b", 40.0)], 100.0, [_bat()], pockets=(_pocket(30.0),)
+    )
+    _is(_zonal(hub, _area(hub, None)), 4.0, 4 * (30.0 + 30.0))
+
+
 def _with_ratio(area, ratio):
     return dataclasses.replace(area, delivery_ratio=np.full(H, ratio))
 
