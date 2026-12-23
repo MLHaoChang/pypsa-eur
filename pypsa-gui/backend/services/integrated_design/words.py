@@ -332,7 +332,7 @@ class _Told:
         self.answer = r.upgrade.answer
         self.base = r.baseline.result
         self.offered = {c.id: c for c in r.candidates}
-        self._at: dict[tuple[int, int], tuple[C.Evaluated, dict[str, C.Index]]] = {}
+        self._at: dict[tuple[int, int], tuple[tuple, dict[str, C.Index]]] = {}
         self.none = not self.answer.units.counts
         self.goals = [_Of(t, r) for t in r.goal.targets]
         self.many = len(self.goals) > 1
@@ -377,9 +377,9 @@ class _Told:
             return None
         key = id(row), id(g)
         if key not in self._at:
-            # The first of a period, and the row kept, so that its id stays its own.
+            # The first of a period; the row and the goal are kept, so that their ids stay their own.
             of = {i.period: i for i in reversed(self.found(row, g))}
-            self._at[key] = row, of
+            self._at[key] = (row, g), of
         return self._at[key][1].get(period)
 
     def row_state(

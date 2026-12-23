@@ -188,6 +188,81 @@ def test_more_delivered_is_better(low, offered):
     assert bool(c["goals"]["rows"][0]["better"]) == offered
 
 
+@pytest.mark.parametrize(
+    ("now", "next_", "offered"),
+    [
+        ((1.04, 0.9, 1.3), (1.01, 0.9, 1.03), True),
+        ((0.04, 0.02, 0.06), (0.01, 0.005, 0.02), False),
+        ((1.0, 0.9, 1.1), (0.9998, 0.9, 0.9999), True),
+    ],
+)
+def test_a_design_with_the_same_printed_figure_is_not_offered(now, next_, offered):
+    """The next dearer one that a reader can tell apart is."""
+    last = BETTER if offered else (0.005, 0.002, 0.01)
+    rows = M.rows(X.MISS, X.MISS, now, next_, next_, last)
+    better = curve(M.result(up=M.upgrade(rows, C.PROVEN, 2)))["goals"]["rows"][0]["better"]  # fmt: skip
+    said = "For € 14 more, Generator + 2 × Generator would give 0.2 h a year instead of 1.0 h a year."  # fmt: skip
+    assert better == (said if offered else "")
+
+
+def test_a_better_design_at_the_same_cost_is_not_offered_for_nothing_more():
+    offer = (M.candidate("b", capex_eur=10.0, max_units=1), M.candidate("g", capex_eur=10.0, max_units=1))  # fmt: skip
+    rows = [M.row(M.NOTHING, M.index(*X.MISS), capex=0.0)]
+    rows += [M.row(M.B, M.index(*X.HIT), capex=10.0), M.row(M.G, M.index(*BETTER), capex=10.0)]  # fmt: skip
+    rows += [M.row(M.GB, M.index(*X.HIT), capex=20.0)]
+    r = M.result(up=M.upgrade(rows, C.PROVEN, 1, of=4), candidates=offer)
+    assert curve(r)["goals"]["rows"][0]["better"] == ""
+
+
+def test_the_next_better_design_is_looked_for_among_all(monkeypatch):
+    ranges = (X.MISS, (8.0, 7.0, 8.8), (1.0, 0.5, 2.0), (0.9, 0.5, 1.5), BETTER, (0.1, 0.05, 0.15))  # fmt: skip
+    r = M.result(up=M.upgrade(M.rows(*ranges), C.PROVEN, 2))
+    all_ = curve(r)["goals"]["rows"][0]["better"]
+    monkeypatch.setattr(V, "MOST_SETS", 4)
+    c = curve(r)
+    assert "2 × Generator" not in sets(c, "name")
+    assert c["goals"]["rows"][0]["better"] == all_ != ""
+
+
+@pytest.mark.parametrize(
+    ("states", "said"),
+    [
+        ([C.HELD] * 6, None),
+        ([C.HELD] * 5 + [C.NOT_JUDGED], "for 1 of these designs"),
+        ([C.HELD, C.BROKEN, C.HELD] + [C.NOT_JUDGED] * 3, "for 3 of these designs"),
+        ([C.NOT_JUDGED] * 6, "for any of these designs"),
+    ],
+)
+def test_a_rule_that_was_not_judged_is_named_under_the_chart(states, said):
+    ranges = (X.MISS, X.MISS, X.HIT, X.HIT, X.HIT, X.HIT)
+    c = X.under_a_rule(
+        ranges, states, C.UNDECIDED if states[2] == C.NOT_JUDGED else C.PROVEN, 2
+    )["curve"]
+    found = [x for x in c["notes"] if "judged" in x]
+    want = f"“{X.ISLAND.label}” was not judged {said}; the table names them."
+    assert found == ([want] if said else [])
+
+
+def test_a_good_design_beaten_by_one_that_breaks_a_rule_is_said_to_be():
+    ranges = (X.MISS, X.HIT, X.HIT, X.HIT, X.HIT, BETTER)
+
+    def said(chosen, *states):
+        c = X.under_a_rule(ranges, states, C.PROVEN, chosen, free=1)["curve"]
+        return c["goals"]["rows"][0]["beaten_by_broken"]
+
+    held, broken = C.HELD, C.BROKEN
+    assert said(2, held, broken, held, held, held, held)
+    assert not said(1, held, held, held, held, held, held)
+    # The one that breaks a rule beats nobody, or only such as break one too.
+    assert not said(1, held, held, held, held, held, broken)
+    assert not said(5, held, broken, broken, broken, broken, held)
+    # A cheaper one that is worse beats nobody.
+    c = X.under_a_rule(
+        (X.MISS, X.MISS, *[X.HIT] * 4), (held, broken, *[held] * 4), C.PROVEN, 2
+    )["curve"]
+    assert not c["goals"]["rows"][0]["beaten_by_broken"]
+
+
 def test_two_designs_are_enough_for_a_curve():
     offer = (M.candidate("g", max_units=1),)
     rows = M.rows(X.MISS, X.HIT, sets=(M.NOTHING, M.G))

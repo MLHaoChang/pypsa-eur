@@ -471,6 +471,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -913,6 +914,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -1353,6 +1355,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -1810,6 +1813,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -2359,6 +2363,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -2728,7 +2733,7 @@
       "name": "Gas engine",
       "tag": "",
       "chosen": false,
-      "amount": 0.0,
+      "amount": null,
       "cost": "not known",
       "partial": true,
       "breaks": false,
@@ -2748,7 +2753,7 @@
       "name": "2 × Gas engine",
       "tag": "",
       "chosen": false,
-      "amount": 0.0,
+      "amount": null,
       "cost": "not known",
       "partial": true,
       "breaks": false,
@@ -2848,8 +2853,9 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
-       "left_out": ""
+       "left_out": "2 designs have no figure or no cost and stand only in the table."
       }
      ],
      "more": 0
@@ -3366,6 +3372,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": "1 design has no figure or no cost and stands only in the table."
       }
@@ -5126,6 +5133,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -5638,6 +5646,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       },
@@ -5722,6 +5731,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -6399,6 +6409,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -6856,6 +6867,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -7309,6 +7321,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -7760,6 +7773,7 @@
          "line": null
         }
        ],
+       "beaten_by_broken": false,
        "better": "",
        "left_out": ""
       }
@@ -8310,6 +8324,7 @@
          "line": 0
         }
        ],
+       "beaten_by_broken": false,
        "better": "For € 6.2 m more, Diesel generator + 2 × Gas engine would give 0.6 h a year instead of 1.4 h a year.",
        "left_out": ""
       }

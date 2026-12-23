@@ -131,7 +131,7 @@ function Key({ dots, goal, current }: { dots: Dot[]; goal: CurveGoal; current: b
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted" data-testid="design-curve-key">
       {chosen && item(chosen.set.tag, { colour: lookOf(chosen, goal, current).colour })}
       {dots.some(d => !d.set.chosen) && item('other designs', {})}
-      {looks.some(l => !l.filled) && item('hollow: another design is cheaper or more reliable, and no worse in the other', { filled: false })}
+      {looks.some(l => !l.filled) && item(`hollow: another design${goal.beaten_by_broken ? ' (also one that breaks a rule)' : ''} is cheaper or more reliable, and no worse in the other`, { filled: false })}
       {looks.some(l => l.breaks) && item('breaks a rule of the project', { breaks: true })}
       {looks.some(l => l.partial) && item('costs more than drawn: a price is missing', { partial: true })}
       {open && item('can be less reliable than drawn: not every failure is counted', { open })}
