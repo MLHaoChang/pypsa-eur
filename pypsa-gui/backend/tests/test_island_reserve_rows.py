@@ -1,0 +1,236 @@
+"""The island plan keeps room for the site's losses and energy in each
+grid-forming battery (E3-10; owner decisions MG-REPAIR-1 and RESERVE-TIME-1).
+
+By hand, for a battery of 10 MW that delivers and stores at 0.9 and has to
+last 20 s: 10 · 20 / 3600 / 0.9 = 0.0617 MWh above its floor, and room for
+10 · 20 / 3600 · 0.9 = 0.05 MWh.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pypsa
+import pytest
+
+from gridspine.static import frequency as F
+from services.solver import island as I
+from tests.test_island_rows import _BESS, _a, _genset, _island
+
+OUT_20S, IN_20S = 10.0 * 20.0 / 3600.0 / 0.9, 10.0 * 20.0 / 3600.0 * 0.9
+
+
+def _net(*, holding=1.0, sizable=False, cyclic=True, initial=0.0, floor=None, load=0.0, hours=4):
+    """A battery of 10 MW and 20 MWh; each MWh·h it holds costs ``holding``."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
+    n.add("Bus", "site")
+    n.add("Load", "crit", bus="site", p_set=load)
+    n.add("Generator", "grid", bus="site", p_nom=100.0, marginal_cost=10.0)
+    # sizable, as the rows are left out of a solve that sizes nothing; 20 MW all the same
+    n.add(
+        "Generator",
+        "g",
+        bus="site",
+        p_nom_extendable=True,
+        p_nom_min=20.0,
+        p_nom_max=20.0,
+        marginal_cost=1000.0,
+    )
+    n.add(
+        "StorageUnit",
+        "b",
+        bus="site",
+        p_nom=10.0,
+        max_hours=2.0,
+        efficiency_dispatch=0.9,
+        efficiency_store=0.9,
+        cyclic_state_of_charge=cyclic,
+        state_of_charge_initial=initial,
+        marginal_cost_storage=holding,
+    )
+    if sizable:  # 10 MW all the same; a row without a variable is checked, not added
+        n.storage_units.loc["b", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = True, 10.0, 10.0
+    if floor is not None:
+        n.storage_units.loc["b", "e_min_pu"] = floor
+    return n
+
+
+def _sidecar(genset=None, **req):
+    island = _island(
+        units={
+            "crit": {"kind": "load", "critical": True},
+            "b": dict(_BESS),
+            "g": genset or _genset(start_s=10.0, sync_s=5.0, unit_mw=_a(5.0)),
+        },
+        k=0,
+        scenarios=("seamless",),
+        rocof=1e6,
+        qss=1e6,
+        sustained_h=1.0,
+        bridge_s=1.0,
+    )
+    values = island["requirements"]["values"]
+    del values["island_loss_mw"], values["battery_reserve_s"]  # the defaults
+    values.update(req)
+    return island
+
+
+def _solve(n, island, dp=0.0):
+    status, cond = n.optimize(
+        solver_name="highs",
+        extra_functionality=I.island_extra_functionality(island, delta_p_plus=dp),
+    )
+    assert (status, cond) == ("ok", "optimal")
+    return n.storage_units_t.state_of_charge["b"]
+
+
+def test_every_hour_keeps_the_energy_to_last_until_the_event_settles():
+    assert _solve(_net(), _sidecar()).tolist() == pytest.approx([OUT_20S] * 4, abs=1e-6)
+
+
+def test_the_energy_stands_above_the_batterys_own_floor():
+    soc = _solve(_net(floor=0.1), _sidecar())
+    assert soc.min() == pytest.approx(2.0 + OUT_20S, abs=1e-6)
+
+
+def test_every_hour_keeps_room_to_take_as_much():
+    soc = _solve(_net(holding=-1.0), _sidecar())
+    assert soc.max() == pytest.approx(20.0 - IN_20S, abs=1e-6)
+
+
+def test_the_slowest_genset_sets_the_time_when_it_takes_longer():
+    n = _net()
+    soc = _solve(n, _sidecar(_genset(start_s=30.0, sync_s=10.0, unit_mw=_a(5.0))))
+    assert soc.min() == pytest.approx(2.0 * OUT_20S, abs=1e-6)
+    assert n._island_facts["reserve"]["seconds"] == 40.0
+    assert "g" in n._island_facts["reserve"]["for"]
+
+
+def test_the_time_is_the_checks_own(monkeypatch):
+    """One function for the plan and the check: change it, and the plan follows."""
+    monkeypatch.setattr(F, "battery_must_last", lambda gensets, *a: (50.0, "a test"))
+    assert _solve(_net(), _sidecar()).min() == pytest.approx(2.5 * OUT_20S, abs=1e-6)
+
+
+def test_the_user_can_set_a_longer_time_and_the_facts_say_whose_it_is():
+    n = _net()
+    assert _solve(n, _sidecar(battery_reserve_s=60.0)).min() == pytest.approx(
+        3.0 * OUT_20S, abs=1e-6
+    )
+    said = n._island_facts["reserve"]
+    assert said["seconds"] == 60.0 and said["needed_s"] == 20.0
+
+
+def test_a_first_hour_that_starts_without_the_energy_is_refused_with_what_it_lacks():
+    with pytest.raises(I.IslandRefusal, match="b.*start.*MWh.*short by 0.06173"):
+        _solve(_net(cyclic=False, initial=0.0), _sidecar())
+    _solve(_net(cyclic=False, initial=OUT_20S + 1e-6), _sidecar())
+
+
+@pytest.mark.parametrize("loss, charging", [(0.0, 0.0), (0.5, 0.3)])
+def test_the_losses_are_held_on_top_of_the_step(loss, charging):
+    """The battery's 10 MW cover a step of 9.8 MW; with 0.5 MW of losses it
+    has to take 0.3 MW in every hour to have the room."""
+    n = _net()
+    _solve(n, _sidecar(island_loss_mw=loss), dp=9.8)
+    assert n.storage_units_t.p["b"].tolist() == pytest.approx([-charging] * 4, abs=1e-6)
+
+
+def test_without_an_amount_one_percent_of_the_peak_load_is_held():
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    assert n._island_facts["reserve"]["loss_mw"] == {"None": pytest.approx(0.08)}
+    n = _net(load=8.0)
+    _solve(n, _sidecar(island_loss_mw=0.025))
+    assert n._island_facts["reserve"]["loss_mw"] == {"None": 0.025}
+
+
+def _rows_of(n, island):
+    """``{row: its right-hand side in the first hour}`` of the rows a solve adds."""
+    n.optimize.create_model()
+    I.add_island_rows(n, n.snapshots, island, delta_p_plus=1.0)
+    return {
+        str(name): float(n.model.constraints[name].rhs.values.ravel()[0])
+        for name in n.model.constraints
+        if str(name).startswith("Island-")
+    }
+
+
+def test_the_losses_enlarge_every_step_once_on_its_unfavourable_side():
+    """In MW, except: the RoCoF rows, f0/RoCoF_max · ΔP; the bridge, ΔP⁺ over
+    the 15 s to the join; the MVA rows, the losses as load."""
+    none = _rows_of(_net(load=8.0, sizable=True), _sidecar(island_loss_mw=0.0))
+    some = _rows_of(_net(load=8.0, sizable=True), _sidecar(island_loss_mw=0.5))
+    moved = {k: some[k] - none[k] for k in some if some[k] != pytest.approx(none[k])}
+    bridge = 0.5 * 15.0 / 3600.0
+    assert moved == {
+        "Island-headroom-up": pytest.approx(0.5),
+        "Island-headroom-down": pytest.approx(0.5),
+        "Island-e2-up": pytest.approx(0.5),
+        "Island-e2-up-b": pytest.approx(0.5),
+        "Island-n1-up-g": pytest.approx(0.5),
+        "Island-rocof-up": pytest.approx(0.5 * 50.0 / 1e6),
+        "Island-rocof-down": pytest.approx(0.5 * 50.0 / 1e6),
+        "Island-qss-up": pytest.approx(0.5),
+        "Island-qss-down": pytest.approx(0.5),
+        "Island-mva-instant": pytest.approx(0.5),
+        "Island-mva-steady": pytest.approx(0.5),
+        "Island-energy": pytest.approx(bridge),
+    }
+
+
+def test_without_a_grid_forming_battery_or_the_seamless_scenario_no_reserve_row():
+    island = _sidecar()
+    island["requirements"]["scenarios"] = ["planned"]
+    rows = _rows_of(_net(), island)
+    assert not [r for r in rows if "reserve" in r]
+
+
+def _long(start_s=600.0, sync_s=5.0):
+    return _genset(start_s=start_s, sync_s=sync_s, unit_mw=_a(5.0))
+
+
+def test_above_a_minute_one_battery_holds_each_events_need_not_its_full_rating():
+    """605 s; the largest step is the load of 2 MW and 0.5 MW of losses, the
+    battery idles: 2.5 · 605 / 3600 / 0.9 = 0.4668 MWh, not 10 MW's 1.867."""
+    n = _net(load=2.0)
+    soc = _solve(n, _sidecar(_long(), island_loss_mw=0.5))
+    assert soc.tolist() == pytest.approx([2.5 * 605.0 / 3600.0 / 0.9] * 4, abs=1e-6)
+
+
+def test_above_a_minute_room_is_held_for_the_surplus_not_the_full_rating():
+    """1.5 MW of losses, supplied by the tie or not: 1.5 · 605 / 3600 · 0.9 MWh."""
+    n = _net(holding=-1.0)
+    soc = _solve(n, _sidecar(_long(), island_loss_mw=1.5))
+    assert soc.max() == pytest.approx(20.0 - 1.5 * 605.0 / 3600.0 * 0.9, abs=1e-6)
+
+
+def test_above_a_minute_a_battery_already_giving_keeps_that_output_too():
+    """It empties into a load of 4 MW, dearer from the grid. Of its 8 MWh it
+    keeps, before and after every hour, that hour's output and a step of
+    4 MW, both over 605 s."""
+    n = _net(load=4.0, cyclic=False, initial=8.0)
+    after = _solve(n, _sidecar(_long(), island_loss_mw=0.0))
+    gives = n.storage_units_t.p["b"]
+    kept = (gives + 4.0) * 605.0 / 3600.0 / 0.9
+    spare = pd.concat([after.shift(fill_value=8.0) - kept, after - kept])
+    assert gives.max() > 1.0
+    assert spare.min() == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_plans_reserve_is_saved_with_the_network_and_goes_with_the_rows():
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    held = n.meta[I.RESERVE_META]
+    assert (held["seconds"], held["loss_mw"], held["loss_assumed"]) == (20.0, {"None": 0.08}, True)
+    planned = _sidecar()
+    planned["requirements"]["scenarios"] = ["planned"]
+    _solve(n, planned)
+    assert I.RESERVE_META not in n.meta
+
+
+def test_a_genset_without_a_start_time_is_refused_by_name():
+    island = _sidecar()
+    island["units"]["g"]["values"]["start_s"] = None
+    with pytest.raises(I.IslandRefusal, match="genset g has no start"):
+        I._reserve_time(island["units"], ["g"], island["requirements"]["values"])
