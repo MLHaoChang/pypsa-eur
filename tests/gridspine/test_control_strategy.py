@@ -1020,14 +1020,14 @@ def test_a_failed_credit_solve_is_a_contract_error(case39, monkeypatch):
     import gridspine.static.strength_outages as SO
 
     net, reg, t, d, l = case39
-    real = SO.sc.calc_sc
+    real = SO.VF.calc_sc
 
     def fail_max(net, *a, case="max", **k):
         if case == "max":
             raise RuntimeError("boom")
         return real(net, *a, case=case, **k)
 
-    monkeypatch.setattr(SO.sc, "calc_sc", fail_max)
+    monkeypatch.setattr(SO.VF, "calc_sc", fail_max)
     with pytest.raises(ContractError, match="current-source credit failed"):
         outage_fault_levels(
             net,
