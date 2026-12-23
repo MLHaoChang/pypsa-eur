@@ -22,6 +22,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog } from '../store/simulationStore'
 import { Dialog } from '../components/Dialog'
 import { gridspineApi } from '../api/gridspine'
@@ -456,6 +457,7 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
       setProjectName(res.imported)
       appLog('INFO', `Imported '${res.imported}' via wizard (${res.summary.buses} buses)`)
       toast.success(`Opened project “${res.imported}”`)
+      showImportNotes(res.summary)
       onClose()
       openInWorkbench(res.imported)
     },

@@ -423,6 +423,22 @@ mpc.branch = [
     np.testing.assert_allclose(volts, _solved_apart(), atol=1e-6)
 
 
+def test_the_import_says_which_voltages_it_had_to_assume(client):
+    def answer(*kv):
+        rows = "\n".join(f" {i} 1 0 0 0 0 1 1 0 {v} 1;" for i, v in enumerate(kv, 1))
+        file = ("case.m", f"mpc.bus = [\n{rows}\n];".encode())
+        return client.post("/api/io/import/matpower", files={"file": file}).json()
+
+    assert answer(132, 33)["notes"] == []
+    assert answer(0, 132, 0)["notes"] == [
+        "The file states no voltage for 2 buses, so no load flow can run. Enter the voltages in the file (baseKV) "
+        "and import it again. Entering them in the app is not enough: the impedances were worked out for 1 kV at the "
+        "import."
+    ]
+    (one,) = answer(0, 132)["notes"]
+    assert "for 1 bus, so" in one and "Enter the voltage in" in one and "Entering it in" in one
+
+
 def _solved_apart():
     from scipy.optimize import fsolve
 

@@ -11,7 +11,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ExcelImportSummary, ImportSummary
+from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
 from services import active_project, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
@@ -670,13 +670,24 @@ async def import_matpower(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = _build_summary(n, flagged)
+    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), notes=_voltage_notes(n))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",
     )
     _unbind_session(db, session)
     return summary
+
+
+def _voltage_notes(n) -> list[str]:
+    """What the user is told of buses whose voltage the case does not state."""
+    unstated = int((n.buses["v_nom"] == 0).sum())
+    if not unstated:
+        return []
+    buses, voltages, them = ("1 bus", "voltage", "it") if unstated == 1 else (f"{unstated} buses", "voltages", "them")
+    return [f"The file states no voltage for {buses}, so no load flow can run. Enter the {voltages} in the file (baseKV) "
+            f"and import it again. Entering {them} in the app is not enough: the impedances were worked out for 1 kV at "
+            "the import."]
 
 
 def _parse_matpower(n, text: str) -> None:
