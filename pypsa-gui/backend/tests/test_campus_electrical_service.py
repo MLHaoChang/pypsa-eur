@@ -553,12 +553,12 @@ def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_setti
 
     def shown():
         rows = equipment_schedule.for_project(hub)["assumptions"]
-        return next((a["value"], a["source"]) for a in rows if a["name"] == "derating")
+        return next((a["value"], a["unit"], a["source"]) for a in rows if a["name"] == "derating")
 
     assert ce.run(hub, {"k": 1})["settings"]["cable_derating"] == 0.8
-    assert shown() == (0.8, "assumed")
+    assert shown() == (80.0, "% of rated", "assumed")
     assert ce.run(hub, {"k": 1, "cable_derating": 0.7})["settings"]["cable_derating"] == 0.7
-    assert shown() == (0.7, "declared")
+    assert shown() == (70.0, "% of rated", "declared")
     assert sorted(seen) == [("invest_campus", 0.7), ("invest_campus", 0.8), ("rate_campus", 0.7), ("rate_campus", 0.8)]
 
 

@@ -203,8 +203,10 @@ def test_a_cable_of_the_project_keeps_the_current_it_states(tmp_path):
 
 
 def test_the_joint_choice_carries_the_share_it_was_given(tmp_path):
-    """The joint optimisation wins here with the dearer transformer, so the campus file is its own, not the
-    least-cost one's."""
+    """
+    The joint optimisation wins here with the dearer transformer, so the campus file is its own, not the
+    least-cost one's.
+    """
     spec, table, sel, path, req = joint_case(tmp_path)
     spec["campus"]["cables"]["CB1"]["max_i_ka"] = t(0.5)
     lib = path if isinstance(path, dict) else yaml.safe_load(open(path).read())
