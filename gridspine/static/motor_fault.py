@@ -96,8 +96,6 @@ def motor_note(campus) -> str:
     """What the verdict on the switchgear counts of the campus's motors, and
     what it does not; empty for a campus without a load."""
     loads = [str(u) for u in campus.units.index[campus.units["kind"] == "load"]]
-    if not loads:
-        return ""
     parts, counted = [], []
     for uid, motor in sorted(campus.motors.items()):
         k, assumed = fault_multiple(motor)
