@@ -2283,7 +2283,7 @@ def _reactive_row(inp: _Inputs) -> dict:
     if run is None:
         return unknown(f"No campus study yet. {_REACTIVE_RUN}")
     if run["generating_plant"] and run["pf"] is None:
-        return unknown("Not judged: this site is a generating plant, and this limit is for demand sites")
+        return unknown("Not checked: this site is a generating plant, and this limit is for demand sites")
     limit = run["limit"]
     if run["pf"] is not None:
         source = f"Power factor {run['pf']:g} entered for the campus study"
