@@ -339,10 +339,9 @@ def _stage_ens_solve(st: _Study) -> None:
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
-    # P5: TEA/LCOE from cost ÷ (demand − ENS).
-    ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
+    # P5: the cost per MWh from cost ÷ (demand − ENS).
     served, no_energy = report_mod.served_electricity_mwh(
-        network, cfg, ens_mwh=ens_for_tea)
+        network, cfg, captured=sink.get("last_lost_load"))
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(

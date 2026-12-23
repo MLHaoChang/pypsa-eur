@@ -59,9 +59,7 @@ def _cost_per_mwh(n, **settings):
     assert status in ("ok", "optimal"), condition
     lost = seen.get("last_lost_load") or {}
     cost = cost_before_shortfall(n, lost)
-    served, why = R.served_electricity_mwh(
-        n, cfg, ens_mwh=lost.get("lost_load_total_mwh")
-    )
+    served, why = R.served_electricity_mwh(n, cfg, captured=lost)
     tea = R.compute_tea(
         cost_eur=cost, served_energy_mwh=served, no_energy=why, network=n, cfg=cfg
     )
@@ -87,15 +85,52 @@ def test_electricity_at_one_price_costs_that_price(periods, settings):
     assert tea.lcoe_note is None and tea.electricity_only
 
 
-def test_unserved_energy_is_not_served_in_any_period():
+DISCOUNTED = STAGED | dict(voll=5000.0, auto_discount_periods=True, discount_rate=0.07)
+
+
+@pytest.mark.parametrize(
+    "grid_mw, settings, lost_mwh",
+    [
+        # 2 of the 11 MW go unserved in every period.
+        (9.0, DISCOUNTED, 2.0 * 4380.0 * 15.0),
+        # Only 2040 is short: 11 and 19 MW of demand on 11 MW (the growth is the profile's).
+        (11.0, DISCOUNTED | dict(load_scalers={"2040": 2.0}), 8.0 * 4380.0 * 5.0),
+    ],
+    ids=["every period", "one period"],
+)
+def test_unserved_energy_is_not_served_in_its_own_period(grid_mw, settings, lost_mwh):
     n = _hub(True)
-    n.generators.loc["grid", "p_nom"] = 9.0  # 2 of the 11 MW go unserved, every period
-    discounted = STAGED | dict(
-        voll=5000.0, auto_discount_periods=True, discount_rate=0.07
-    )
-    tea, lost = _cost_per_mwh(n, **discounted)
-    assert lost == pytest.approx(2.0 * 4380.0 * 15.0)
+    n.generators.loc["grid", "p_nom"] = grid_mw
+    tea, lost = _cost_per_mwh(n, **settings)
+    assert lost == pytest.approx(lost_mwh)
     assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
+
+
+def test_an_older_solve_with_unserved_energy_has_no_cost_before_shortfall():
+    """It kept the cost of unserved energy by the years only, not as the objective holds it."""
+    n = _hub(True)
+    n._objective = 1000.0
+    assert cost_before_shortfall(n, {"lost_load_cost_eur": 100.0}) is None
+    assert cost_before_shortfall(n, {"lost_load_cost_eur": 0.0}) == 1000.0
+    both = {"lost_load_cost_eur": 100.0, "lost_load_objective_eur": 60.0}
+    assert cost_before_shortfall(n, both) == 940.0
+    flat = _hub(False)
+    flat._objective = 1000.0
+    assert cost_before_shortfall(flat, {"lost_load_cost_eur": 100.0}) == 900.0
+
+
+def test_a_load_named_after_its_use_is_still_electricity():
+    n = _hub(False)
+    n.add("Carrier", "cooling")
+    n.loads.loc["hall", "carrier"] = "cooling"  # on the electricity bus
+    tea, _ = _cost_per_mwh(n, voll=0.0)
+    assert tea.lcoe_eur_per_mwh == pytest.approx(PRICE)
+
+
+def test_a_solve_window_by_window_has_no_cost_per_mwh():
+    """Its objective is the last window's; the energy would be every window's."""
+    cfg = SolverConfig(**STAGED, solve_strategy="myopic")
+    assert R.served_electricity_mwh(_hub(True), cfg) == (None, R.WINDOWED_SOLVE_NOTE)
 
 
 def test_a_hub_that_makes_a_product_has_no_cost_per_mwh():
@@ -145,3 +180,29 @@ def test_an_older_report_withholds_its_cost_per_mwh():
     assert out["lcoe_eur_per_mwh"] is None
     assert out["lcoe_note"] == out["notes"] == R.OLD_COST_PER_MWH_NOTE
     assert out["lcoe_out_of_date"] is True
+
+
+def test_an_older_report_with_unserved_energy_withholds_its_cost_at_target():
+    section = {"status": "ok", "payload": {"total_system_cost_eur": 5.0}, "note": None}
+    old = {
+        "period_basis": "npv_multi_period",
+        "achieved_ens_permyriad": 3.0,
+        "cost_at_target_eur": 5.0,
+        "tea": None,
+        "sections": {"cost": section},
+        "completeness": {"cost": "ok", "tea": "ok"},
+    }
+    out = R.mark_legacy_report(old)
+    assert out["cost_at_target_eur"] is None
+    assert out["sections"]["cost"] == {
+        "status": "not_established",
+        "payload": None,
+        "note": R.OLD_COST_AT_TARGET_NOTE,
+    }
+    assert out["completeness"] == {"cost": "not_established", "tea": "ok"}
+    for kept in (
+        {"period_basis": "single_period"},
+        {"achieved_ens_permyriad": 0.0},
+        {"tea": {"electricity_only": True}},
+    ):
+        assert R.mark_legacy_report(old | kept)["cost_at_target_eur"] == 5.0

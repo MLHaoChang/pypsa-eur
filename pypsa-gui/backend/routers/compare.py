@@ -349,6 +349,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     after, or whose revision is unknown, reads ``out_of_date``
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished."""
+    from services.adequacy.eh_report import old_shortfall_cost
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -362,7 +363,8 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     period = report.get("period_basis")
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
-        cost_at_target_eur=_safe_float(report.get("cost_at_target_eur"), None),
+        cost_at_target_eur=(None if old_shortfall_cost(report)
+                            else _safe_float(report.get("cost_at_target_eur"), None)),
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),

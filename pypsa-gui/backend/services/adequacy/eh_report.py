@@ -406,46 +406,52 @@ def sized_assets(n) -> list[dict[str, Any]]:
 
 
 NO_ELECTRICITY_NOTE = "The cost per MWh is not established: the hub serves no electricity."
+WINDOWED_SOLVE_NOTE = (
+    "The cost per MWh is not established: the solve went window by window, so its cost covers "
+    "only the last one."
+)
+NO_COST_NOTE = "The cost per MWh is not established: the study has no cost at its target or served nothing."
 PRODUCT_HUB_NOTE = (
     "The cost per MWh is not established: the hub also makes something other than electricity, so its "
     "cost can't be put on the electricity alone. Use the cost per kg or tonne of the product, where "
     "the study shows one.")
 
 
-def served_electricity_mwh(n, cfg, *, ens_mwh: float | None = None) -> tuple[float | None, str | None]:
+def served_electricity_mwh(n, cfg, *, captured: dict | None = None) -> tuple[float | None, str | None]:
     """The electricity the cost at target is divided by, as ``(MWh, None)``, or ``(None, why)``.
 
-    Demand less ENS, over the years and with the discounting of the objective the cost is read
-    from: the solve weighs each investment period, so the energy takes the same weights. A hub
-    that also makes a product has no such figure (owner decision BC-LCOE-2): its cost can't be
-    put on the electricity alone."""
+    Demand less the unserved energy the solve ``captured``, over the years and with the
+    discounting of the objective the cost is read from: the solve weighs each investment
+    period, so the energy takes the same weights. A hub that also makes a product has no such
+    figure (owner decision BC-LCOE-2): its cost can't be put on the electricity alone. The bus
+    tells a product from electricity, not the load's own carrier, which may name a use."""
     from services.adequacy.demand import lp_demand_frame
-    from services.adequacy.metrics import electrical_columns
-    from services.period_utils import snapshot_weights
     from services.solver.assumptions import auto_discount_factors
+    from services.solver_service import _canonical_load_carrier_key
 
+    if getattr(cfg, "solve_strategy", "full") != "full":
+        return None, WINDOWED_SOLVE_NOTE
     demand = n.get_switchable_as_dense("Load", "p_set")
     scaled = lp_demand_frame(n, cfg)  # the load growth of the solve
     if scaled is not None and not scaled.empty:
         demand[scaled.columns] = scaled
-    years = snapshot_weights(n, "generators")
-    mwh = demand.mul(years, axis=0).sum()
-    electrical = electrical_columns(n, list(mwh.index))
-    if (mwh.drop(electrical) > 0).any():
+    mwh = demand.mul(n.snapshot_weightings["generators"], axis=0)
+    carrier = n.loads["bus"].map(n.buses["carrier"]).map(_canonical_load_carrier_key)
+    if (mwh.sum()[carrier.reindex(mwh.columns) != "electrical"] > 0).any():
         return None, PRODUCT_HUB_NOTE
-    total = float(mwh[electrical].sum())
-    if not total > 0:
-        return None, NO_ELECTRICITY_NOTE
-    weighed = total
+    lost = (captured or {}).get("lost_load_load_period_mwh")
     if getattr(cfg, "multi_investment_periods", False) and isinstance(n.snapshots, pd.MultiIndex):
+        years = n.investment_period_weightings["years"]
         discount = auto_discount_factors(n, cfg)
-        period_weight = (pd.Series(discount["factors"]) if discount
-                         else n.investment_period_weightings["objective"])
-        weights = n.snapshot_weightings["generators"] * period_weight.reindex(
-            n.snapshots.get_level_values(0)).to_numpy()
-        weighed = float(demand[electrical].mul(weights, axis=0).sum().sum())
-    # ENS is known over the years only; it takes the discounting of the demand.
-    return weighed * max(0.0, 1.0 - float(ens_mwh or 0.0) / total), None
+        weight = (pd.Series(discount["factors"]) if discount
+                  else n.investment_period_weightings["objective"])
+        served = mwh.groupby(level=0).sum().sum(axis=1)
+        if lost is not None:  # kept over the years of its period
+            served = served - (lost.sum(axis=1) / years).reindex(served.index).fillna(0.0)
+        total = float((served * weight).sum())
+    else:
+        total = float(mwh.sum().sum()) - (0.0 if lost is None else float(lost.sum().sum()))
+    return (total, None) if total > 0 else (None, NO_ELECTRICITY_NOTE)
 
 
 # The electrolyser-Link carrier tokens ``services.results.lcoh.compute_lcoh``
@@ -549,12 +555,12 @@ def compute_tea(*, cost_eur: float | None,
     flagged the same way over the ammonia-synthesis Links (``_fill_lcoa``).
     """
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
-        note = no_energy or "LCOE not established: need cost_at_target_eur and served energy > 0"
+        note = no_energy or NO_COST_NOTE
         block = TeaBlock(notes=note, lcoe_note=note)
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
-            notes="LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)",
+            notes="Cost per MWh served = cost at target / electricity served (without the cost of unserved energy)",
         )
     block.electricity_only = True
     if network is None:
@@ -767,6 +773,9 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
 OLD_COST_PER_MWH_NOTE = (
     "The study worked its cost per MWh out by an older rule, which can be several times too high. "
     "Run the study again.")
+OLD_COST_AT_TARGET_NOTE = (
+    "The study took too much off its cost for unserved energy, so the cost could come out too low. "
+    "Run the study again.")
 OLD_UNIT_COST_NOTE = (
     "The study counted every plant for all investment periods, also before it was "
     "built, so the cost could come out too high. Run the study again.")
@@ -790,9 +799,17 @@ def _withhold_old_unit_costs(tea, periods: bool):
     return out
 
 
+def old_shortfall_cost(body: dict) -> bool:
+    """Whether a stored study took too much off its cost at target for unserved energy (before
+    E1-28): it left some unserved over several investment periods, which a solve can discount."""
+    return (body.get("period_basis") == "npv_multi_period"
+            and bool(body.get("achieved_ens_permyriad"))
+            and not (body.get("tea") or {}).get("electricity_only"))
+
+
 def mark_legacy_report(body: dict) -> dict:
     """An exported report with its ``fmea_top`` payload through ``mark_legacy_fmea_top``, and
-    without the unit costs an older rule worked out (a copy; the input is not mutated)."""
+    without the costs an older rule worked out (a copy; the input is not mutated)."""
     if not isinstance(body, dict):
         return body
     sections = body.get("sections") if isinstance(body.get("sections"), dict) else {}
@@ -804,6 +821,13 @@ def mark_legacy_report(body: dict) -> dict:
     if isinstance(tea, dict):
         marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"), periods)}
     out = dict(body)
+    if old_shortfall_cost(body):
+        out["cost_at_target_eur"] = None
+        if isinstance(sections.get("cost"), dict):
+            marked["cost"] = {**sections["cost"], "status": "not_established",
+                              "payload": None, "note": OLD_COST_AT_TARGET_NOTE}
+            if isinstance(body.get("completeness"), dict):
+                out["completeness"] = {**body["completeness"], "cost": "not_established"}
     if "tea" in body:
         out["tea"] = _withhold_old_unit_costs(body["tea"], periods)
     if marked:

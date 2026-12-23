@@ -1226,13 +1226,10 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                                 captured["lost_load_cost_eur"] = totals["cost_eur"]
                                 # The same cost as the objective holds it: by the period weights in force
                                 # here (discounted when the solve discounts), not by the years.
-                                if cfg.multi_investment_periods and isinstance(sub.index, pd.MultiIndex):
-                                    w_lp = n.snapshot_weightings["objective"].reindex(sub.index) * (
-                                        n.investment_period_weightings["objective"].reindex(
-                                            sub.index.get_level_values(0)).to_numpy())
-                                    captured["lost_load_objective_eur"] = lost_load_totals(
-                                        sub, energy_weights=w_energy, cost_weights=w_lp,
-                                        voll=float(voll))["cost_eur"]
+                                from services.solver.process_uc import objective_weight
+                                captured["lost_load_objective_eur"] = lost_load_totals(
+                                    sub, energy_weights=w_energy,
+                                    cost_weights=objective_weight(n, sub.index), voll=float(voll))["cost_eur"]
                                 # Solve-time achieved values for the adequacy
                                 # report: per-Load and per-bus per-period weighted
                                 # MWh, and electrical shed-hours (spec §5.1).

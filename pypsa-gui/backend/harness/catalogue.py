@@ -1058,7 +1058,7 @@ TOOLS: list[dict[str, Any]] = [
         "'eh_reference_design' (assembled Energy Hub ReferenceDesignReport "
         "from the last EH study: headline ENS / MC LOLE / cost, a "
         "`certification` verdict, frontier points, fmea_top ranking, TEA "
-        "with LCOE + LCOH flag, and a completeness map — a section that is "
+        "with cost per MWh served + LCOH flag, and a completeness map — a section that is "
         "`not_established` or `skipped` carries its reason in `note`). Returns "
         "{status:'no_data', kind, message} when nothing has been computed — "
         "read `message` for the missing precondition, do NOT report zero "

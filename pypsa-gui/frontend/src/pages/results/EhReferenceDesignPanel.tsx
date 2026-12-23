@@ -1715,7 +1715,7 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
                     <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
-                      {eur(report.tea.lcoe_eur_per_mwh)}/MWh
+                      €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
                   </span>
                 )}
