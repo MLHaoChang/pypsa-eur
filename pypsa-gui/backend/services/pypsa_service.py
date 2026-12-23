@@ -341,10 +341,9 @@ class PyPSAService:
         its own scratch context, and `_active` exists only for callers with no
         session at all (the solve dispatcher, eviction, direct in-process use).
 
-        In local mode the process belongs to its one user, and so does the
-        network it holds. Outside local mode nothing says whose network it is,
-        so nothing is handed over: the slot keeps it for callers without a
-        session. The exception is a context marked `adoptable`, which only the
+        Local mode hands it over: the process has one user. Outside local mode
+        the slot is for callers without a session, so nothing is handed over.
+        The exception is a context marked `adoptable`, which only the
         test helpers set. Such a hand-over clears the slot under the registry
         lock, so a second session cannot adopt the same object.
         """
@@ -875,9 +874,9 @@ class PyPSAService:
         #
         # The isolation is the dataclass default (`field(default_factory=dict)`),
         # NOT the absence of a line here: `prev` above is the process
-        # foreground, so a carry would copy the store of whoever's network that
-        # holds. That is why there is no `carry_user_ts` flag, and no caller
-        # in the app passes the two that exist.
+        # foreground, not the session's context. That is why there is no
+        # `carry_user_ts` flag, and no caller in the app passes the two that
+        # exist.
         return ProjectContext(network=n, **kwargs)
 
     @classmethod
