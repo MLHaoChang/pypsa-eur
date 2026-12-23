@@ -51,13 +51,7 @@ export interface AssetSchemaGroup {
 export interface AssetSchema {
   component: string
   groups: AssetSchemaGroup[]
-  /** The machines that can stand in for missing failure data, on a class whose assets can take one. */
-  assumed_ranges?: MachineClass[]
 }
-
-/** One case of a machine that has no failure data of its own (services/adequacy/assumed_ranges.py). */
-export interface RangeEnd { failures_per_year: number; repair_hours: number; source: string }
-export interface MachineClass { key: string; label: string; good: RangeEnd; bad: RangeEnd | null }
 
 export interface ProvenanceEntry {
   status: 'default' | 'customised' | 'measured'

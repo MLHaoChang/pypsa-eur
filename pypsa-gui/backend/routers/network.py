@@ -820,21 +820,23 @@ def get_asset_schema(component: str) -> dict:
     The field descriptors an asset card renders, grouped in the fixed order
     (S1, plan 2026-10-13-s1-expert-asset-cards.md). Class-level like the
     catalog above, so the client caches it the same way. The logic lives in
-    services/asset_schema/fields.py. A class whose assets can take an assumed
-    good and bad case also gets the machine classes behind ``outage_range``,
-    each with its cases and what they rest on (assumed_ranges.py).
+    services/asset_schema/fields.py.
     """
     try:
-        body = asset_fields.schema_payload(component)
+        return asset_fields.schema_payload(component)
     except KeyError:
         raise HTTPException(
             400,
             f"No asset schema for '{component}'. Expected one of: "
             f"{', '.join(asset_fields.known_components())}.",
         )
-    if any(f["key"] == "outage_range" for g in body["groups"] for f in g["fields"]):
-        body["assumed_ranges"] = assumed_ranges.class_rows()
-    return body
+
+
+@router.get("/assumed_ranges")
+def get_assumed_ranges() -> dict:
+    """The machine classes that can stand in for a missing outage rate: each with its good and its bad case and what
+    they rest on (services/adequacy/assumed_ranges.py). The same for every project."""
+    return {"classes": assumed_ranges.class_rows()}
 
 
 @router.get("/asset_schema/{component}/units/{name}")

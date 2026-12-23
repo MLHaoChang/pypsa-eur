@@ -1,4 +1,5 @@
-import type { MachineClass, RangeEnd } from '../../api/assetSchema'
+import { useQuery } from '@tanstack/react-query'
+import { assumedRangesApi, type RangeEnd } from '../../api/assumedRanges'
 import { AssumedChip } from '../../components/AssumedChip'
 import type { FS } from './cardKit'
 
@@ -48,8 +49,12 @@ export function ownCaseProblem(fs: FS): string | null {
 }
 
 /** What the studies assume for an asset without a forced-outage rate, under its "Without failure data, assume" choice. */
-export function AssumedRangeNote({ fs, classes }: { fs: FS; classes?: MachineClass[] }) {
+export function AssumedRangeNote({ fs }: { fs: FS }) {
   const choice = (fs.outage_range ?? '').trim()
+  const { data } = useQuery({
+    queryKey: ['assumedRanges'], queryFn: assumedRangesApi.classes, enabled: choice !== '' && choice !== 'own',
+    staleTime: Infinity, gcTime: Infinity,
+  })
   if ((fs.outage_rate_value ?? '').trim() !== '') {
     return choice === '' ? null
       : <div className={`${LINE} text-muted`} data-testid="assumed-range-unused">Not used while a forced-outage rate is set.</div>
@@ -67,7 +72,7 @@ export function AssumedRangeNote({ fs, classes }: { fs: FS; classes?: MachineCla
       ? <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-problem">{problem}</div>
       : <div className={LINE} data-testid="assumed-range-own"><AssumedChip source="Your values" /></div>
   }
-  const picked = classes?.find(c => c.key === choice)
+  const picked = data?.find(c => c.key === choice)
   if (!picked) return null
   return (
     <>
