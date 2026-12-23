@@ -165,7 +165,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     axis (plan WP4.1). Unknown inputs make their section not established with
     the reason (plan C12); flags carry disclosures (`contract_ends:<id>:<year>`)."""
     fin = case.inputs
-    years, k = tl.years, tl.operating_k()
+    years = tl.years
     op = tl.operating_mask()
     reasons: dict[str, list[str]] = {"operating": [], "capex": [], "terminal": []}
     flags: list[str] = []
