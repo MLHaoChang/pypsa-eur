@@ -132,17 +132,35 @@ def _state(project) -> dict:
 NOTHING_CHECKED = "nothing_checked"
 
 
-def left_out(rec: dict) -> str:
-    """The failing events that the search does not cover, as one sentence; ""
-    when none fails, or when the recommendation does not say."""
-    from services.campus_island_verdict import EVENT_WORDS
+#: What fails outside the search, by its ``failing_left_out`` event.
+_LEFT_OUT_WORDS = {"E4": "The start from a dead bus (E4) fails", "E6": "Planned islanding (E6) fails",
+                   "bridge": "A UPS or battery does not last until the gensets have taken over",
+                   "island": "The running units cannot form an island"}
+LEFT_OUT_UNKNOWN = ("This result is from an earlier version and does not say whether events outside the search fail. "
+                    "Recommend again to see them.")
 
+
+def left_out(rec: dict) -> str:
+    """The failing and the not judged events that the search does not cover,
+    and what to do, as sentences; that they are not known, for a recommendation written before
+    E8-20; "" when none fails."""
+    from services.campus_island_verdict import NEXT_STEP
+
+    found = rec.get("failing_left_out")
+    if not isinstance(found, list):
+        return LEFT_OUT_UNKNOWN
+    if not found:
+        return ""
     said = []
-    for r in rec.get("failing_left_out") or []:
-        (period, hour), n = r["first"], r["hours"]
-        said.append(f"{EVENT_WORDS.get(r['event'], 'forming the island')} fails in {n} hour{'' if n == 1 else 's'}, "
-                    f"first at hour {hour} of {period} ({r['why']})")
-    return f"Not part of this search, and no grid-forming setting is offered for it: {'; '.join(said)}." if said else ""
+    for r in found:
+        (period, hour), n, of = r["first"], r["hours"], r["of"]
+        why = "" if r["event"] == "island" else f" ({r['why']})"
+        what = _LEFT_OUT_WORDS[r["event"]]
+        if not r.get("judged", True):
+            what = f"{what.removesuffix(' fails')} is not judged"
+        said.append(f"{what} in {n} of {of} hour{'' if of == 1 else 's'}, "
+                    f"first at hour {hour} of {period}{why}.")
+    return " ".join([*said, f"This search does not cover {'it' if len(said) == 1 else 'them'}.", NEXT_STEP])
 
 
 def hours_limit(rec: dict) -> str:

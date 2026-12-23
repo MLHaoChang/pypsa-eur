@@ -265,8 +265,8 @@ def island_tables(payload: dict, source_path: str) -> dict:
 
 
 _GFM_STATUS = {
-    "recommended": "grid-forming settings within the bounds make every case pass with margin",
-    "unchanged": "the current grid-forming settings already pass with margin",
+    "recommended": "grid-forming settings within the bounds make every event this search covers pass with margin",
+    "unchanged": "the current grid-forming settings pass with margin in every event this search covers",
     "not_achievable": "no grid-forming setting within the bounds passes: capacity is needed",
     "incomplete": "the grid-forming search stopped at its simulation cap before it could decide",
     "nothing_checked": "nothing was checked, because the run has no event that grid-forming settings can change",

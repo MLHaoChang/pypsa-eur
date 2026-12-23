@@ -746,21 +746,52 @@ def _settings_hold(c, item):
 MAX_SETTINGS_CHECKS = 150_000
 
 
-def _failing_left_out(stored, summary, not_viable) -> list:
-    """The failing events that no grid-forming setting is searched for (E4, E6,
-    and ``not_viable``, the hours without an island), as
-    ``[{event, hours, first, why}]``: how many hours, the first one and what it
-    breaks there. A search without them is no pass of the island."""
+def _failing_left_out(stored, bridge, summary, not_viable, plan) -> list:
+    """The failing events that no grid-forming setting is searched for, as
+    ``[{event, hours, of, first, why, judged}]``: E4 and E6, the energy a
+    battery or UPS lacks (``bridge_failing_hours``) and the hours without an
+    island (``not_viable``). How many hours, of how many that were checked, the
+    first one and what it breaks there. ``judged`` False: an E4 or E6 that is
+    neither a pass nor a failure. A search without them is no pass of the island;
+    the rules are those of ``frequency.hour_verdicts``."""
     from gridspine.static import frequency as F
 
-    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {},
-             "E6": {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}}
-    for r in stored[stored["event"].isin(["E4", "E6"])].to_dict("records"):
+    def at(r):
+        return int(r["period"]), int(r["hour"])
+
+    planned = {(int(p), int(h)): "it cannot be done" for p, h in summary.get("planned_infeasible_hours") or ()}
+    found = {"island": dict.fromkeys(not_viable, "the running units cannot form the island"), "E4": {}, "bridge": {},
+             "E6": dict(planned)}
+    ran = {"island": set(plan), "E4": set(), "bridge": set(plan), "E6": set(planned)}
+    outside, open_ = stored[stored["event"].isin(["E4", "E6"])].to_dict("records"), {"E4": {}, "E6": {}}
+    for r in outside:
+        ran[r["event"]].add(at(r))
+        why = r["binding"] if isinstance(r["binding"], str) and r["binding"] else ""
         if F.failed(r["ok"]):
-            why = r["binding"]
-            found[r["event"]].setdefault((int(r["period"]), int(r["hour"])), why if isinstance(why, str) and why else "it fails")
-    return [{"event": event, "hours": len(hours), "first": list(min(hours)), "why": hours[min(hours)]}
-            for event, hours in found.items() if hours]
+            found[r["event"]].setdefault(at(r), why or "it fails")
+        elif not F.passed(r["ok"]) and why != F.TIE_OPEN_NA:
+            open_[r["event"]].setdefault(at(r), why or "it has no result")
+    for r in outside:                                # a pickup that never settles fails its hour, and ends there
+        if F.failed(r.get("pickup_complete")):
+            found["E4"].setdefault(at(r), "it does not settle after the last block it picked up")
+    # what a battery or UPS lacks at the opening of a seamless island is a case of the search where its event fails
+    in_search = {at(r) for r in stored[stored["event"].isin(["E1", "E2", "E3", "E5"])].to_dict("records") if F.failed(r["ok"])}
+    short = {}
+    for r in bridge.to_dict("records"):
+        if F.failed(r["ok"]) and not F.failed(r["pickup_complete"]):
+            ups = r["scenario"] == "ups_bridged"
+            if ups:
+                in_search.discard(at(r))
+            short.setdefault(at(r), f"{r['unit']} lasts {r['autonomy_s']:.3g} s, {r['needed_s']:.3g} s are needed" if ups
+                             else f"{r['unit']} runs empty")
+    for hour in sorted((int(p), int(h)) for p, h in summary.get("bridge_failing_hours") or ()):
+        if hour not in in_search:
+            found["bridge"][hour] = short.get(hour, "it runs empty")
+
+    def said(hours_of, judged):
+        return [{"event": event, "hours": len(hours), "of": len(ran[event]), "first": list(min(hours)),
+                 "why": hours[min(hours)], "judged": judged} for event, hours in hours_of.items() if hours]
+    return said(found, True) + said({e: {h: w for h, w in hours.items() if h not in found[e]} for e, hours in open_.items()}, False)
 
 
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
@@ -875,8 +906,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
            "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
            "hours_total": len(plan), "hours_checked": len(seen),
-           "failing_left_out": _failing_left_out(stored, json.loads(summary.read_text()) if summary.is_file() else {},
-                                                not_viable),
+           "failing_left_out": _failing_left_out(stored, pd.read_csv(run_dir / FREQ_BRIDGE_CSV),
+                                                json.loads(summary.read_text()) if summary.is_file() else {},
+                                                not_viable, plan),
            "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",

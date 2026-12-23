@@ -53,8 +53,8 @@ describe('CampusIslandGfmSection', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })
 
   it.each([
-    ['unchanged', 'The current settings pass with margin at the 96 of 168 hours that could be checked.'],
-    ['recommended', 'Settings within the bounds make every case pass with margin at the 96 of 168 hours that could be checked.'],
+    ['unchanged', 'The current settings pass with margin in every event this search covers at the 96 of 168 hours that could be checked.'],
+    ['recommended', 'Settings within the bounds make every event this search covers pass with margin at the 96 of 168 hours that could be checked.'],
   ] as const)('a pass (%s) that leaves hours out says so and is not green', async (status, words) => {
     api.gfmSettings.mockResolvedValue(ready(rec({ status, hours_limit: 'at the 96 of 168 hours that could be checked' })))
     renderSection()
@@ -149,7 +149,7 @@ describe('CampusIslandGfmSection', () => {
   })
 
   it('nothing checked reads "Not applicable", not "already pass with margin" (UX review N6), and names what fails (E8-20)', async () => {
-    const leftOut = 'Not part of this search: start from a dead bus (E4) fails in 3 hours, first at hour 0 of 2030 (nadir).'
+    const leftOut = 'The start from a dead bus (E4) fails in 3 of 3 hours, first at hour 0 of 2030 (nadir). This search does not cover it.'
     api.gfmSettings.mockResolvedValue(ready(rec({ status: 'nothing_checked', achievable: null, changed: false, settings: {},
       cases: [], simulations: 0, left_out: leftOut })))
     renderSection()
@@ -169,9 +169,14 @@ describe('CampusIslandGfmSection', () => {
   })
 
   it('a pass names the failing events it does not cover too', async () => {
-    api.gfmSettings.mockResolvedValue(ready(rec({ left_out: 'Not part of this search: planned islanding (E6) fails.' })))
+    api.gfmSettings.mockResolvedValue(ready(rec({ status: 'unchanged', changed: false,
+      left_out: 'Planned islanding (E6) fails in 1 of 3 hours.' })))
     renderSection()
-    expect((await screen.findByTestId('gfm-left-out')).textContent).toMatch(/planned islanding \(E6\) fails/)
+    expect((await screen.findByTestId('gfm-left-out')).textContent).toMatch(/^Planned islanding \(E6\) fails/)
+    const status = screen.getByTestId('gfm-status')
+    expect(status.textContent).toMatch(/The current settings pass with margin in every event this search covers\. \(/)
+    expect(status.textContent).not.toMatch(/nothing to change/)
+    expect(status.querySelector('span')!.className).toMatch(/warn/)
   })
 
   it('a null setting reads "not stated"', async () => {

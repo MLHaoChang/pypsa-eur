@@ -269,7 +269,7 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
     return { state: 'not_applicable', text: `Grid-forming settings: ${GFM_NOTHING_CHECKED.charAt(0).toLowerCase()}${GFM_NOTHING_CHECKED.slice(1)}${leftOut}` }
   }
   const n = Object.keys(rec.settings).length
-  const where = rec.hours_limit ? ` ${rec.hours_limit}` : ''
+  const where = (rec.left_out ? ' in every event this search covers' : '') + (rec.hours_limit ? ` ${rec.hours_limit}` : '')
   const text = rec.status === 'recommended'
     ? `recommended for ${n} unit${n === 1 ? '' : 's'}, not applied yet${where && `; they pass${where}`}`
     : rec.status === 'unchanged' ? `the current settings pass with margin${where}`

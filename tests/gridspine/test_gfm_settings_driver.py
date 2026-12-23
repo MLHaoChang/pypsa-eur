@@ -145,14 +145,25 @@ def test_a_search_without_a_case_is_no_pass_and_names_the_genset_start_that_fail
     out = _only_the_genset_start(tmp_path, f_min=49.9)
     assert out["status"] == "nothing_checked" and out["achievable"] is None and not out["changed"]
     assert out["cases"] == [] and out["simulations"] == 0
-    (left,) = out["failing_left_out"]
-    assert (left["event"], left["hours"], left["first"]) == ("E4", 3, [2030, 0])
+    left, ups = out["failing_left_out"]
+    assert (left["event"], left["hours"], left["of"], left["first"]) == ("E4", 3, 3, [2030, 0])
     assert "49.17 Hz against 49.9 Hz" in left["why"]
+    # 1 MWh feeds the 20 MW of IT load for 180 s; the project asks for 600 s
+    assert ups == {"event": "bridge", "hours": 3, "of": 3, "first": [2030, 0], "why": "UPS1 lasts 180 s, 600 s are needed",
+                   "judged": True}
 
 
 def test_a_search_without_a_case_is_no_pass_where_the_genset_start_holds_either(tmp_path):
     out = _only_the_genset_start(tmp_path)
-    assert out["status"] == "nothing_checked" and out["failing_left_out"] == []
+    assert out["status"] == "nothing_checked" and [x["event"] for x in out["failing_left_out"]] == ["bridge"]
+
+
+def _bridge(*rows):
+    import pandas as pd
+
+    return pd.DataFrame([{"scenario": s, "period": 2030, "hour": h, "unit": "UPS1", "ok": ok, "autonomy_s": a, "needed_s": n,
+                          "pickup_complete": done} for s, h, ok, a, n, done in rows],
+                        columns=["scenario", "period", "hour", "unit", "ok", "autonomy_s", "needed_s", "pickup_complete"])
 
 
 def test_the_events_left_out_are_named_beside_a_pass_too():
@@ -162,9 +173,70 @@ def test_the_events_left_out_are_named_beside_a_pass_too():
     rows = [("E2", 1, True, None), ("E4", 5, False, "nadir"), ("E4", 5, False, "RoCoF"), ("E4", 3, True, None),
             ("E4", 4, None, "not checked"), ("E6", 7, False, float("nan"))]
     stored = pd.DataFrame([{"event": e, "period": 2030, "hour": h, "ok": ok, "binding": b} for e, h, ok, b in rows])
-    got = {x["event"]: x for x in D._failing_left_out(stored, {"planned_infeasible_hours": [[2030, 2]]}, [(2030, 9)])}
+    plan = {(2030, h) for h in range(12)}
+    got = {x["event"]: x for x in D._failing_left_out(stored, _bridge(), {"planned_infeasible_hours": [[2030, 2]]},
+                                                      [(2030, 9)], plan) if x["judged"]}
     assert got == {
-        "island": {"event": "island", "hours": 1, "first": [2030, 9], "why": "the running units cannot form the island"},
-        "E4": {"event": "E4", "hours": 1, "first": [2030, 5], "why": "nadir"},
-        "E6": {"event": "E6", "hours": 2, "first": [2030, 2], "why": "it cannot be done"}}
-    assert D._failing_left_out(stored[:1], {}, []) == []
+        "island": {"event": "island", "hours": 1, "of": 12, "first": [2030, 9], "why": "the running units cannot form the island",
+                   "judged": True},
+        "E4": {"event": "E4", "hours": 1, "of": 3, "first": [2030, 5], "why": "nadir", "judged": True},
+        "E6": {"event": "E6", "hours": 2, "of": 2, "first": [2030, 2], "why": "it cannot be done", "judged": True}}
+    assert D._failing_left_out(stored[:1], _bridge(), {}, [], plan) == []
+
+
+def test_a_start_that_never_settles_and_a_ups_that_runs_empty_are_named_too():
+    """Each block passes its limits, and the pickup still fails its hour (as in ``hour_verdicts``)."""
+    import pandas as pd
+
+    stored = pd.DataFrame([{"event": "E4", "period": 2030, "hour": h, "ok": True, "binding": None, "pickup_complete": done}
+                           for h, done in ((0, True), (1, False), (1, False), (2, True))])
+    ups = _bridge(("ups_bridged", 1, False, 9.0, float("inf"), False), ("ups_bridged", 2, False, 9.0, 15.0, True),
+                  ("ups_bridged", 0, True, 60.0, 15.0, True))
+    plan = {(2030, 0), (2030, 1), (2030, 2)}
+    pickup, bridge = D._failing_left_out(stored, ups, {"bridge_failing_hours": [[2030, 2]]}, [], plan)
+    assert pickup == {"event": "E4", "hours": 1, "of": 3, "first": [2030, 1],
+                      "why": "it does not settle after the last block it picked up", "judged": True}
+    assert bridge == {"event": "bridge", "hours": 1, "of": 3, "first": [2030, 2], "why": "UPS1 lasts 9 s, 15 s are needed",
+                      "judged": True}
+    # a block that breaks a limit says more than that the pickup ended with it
+    stored.loc[2, ["ok", "binding"]] = False, "nadir"
+    assert D._failing_left_out(stored, _bridge(), {}, [], plan)[0]["why"] == "nadir"
+
+
+def test_an_event_that_is_not_judged_is_named_as_that_and_not_as_a_failure():
+    import pandas as pd
+    from gridspine.static import frequency as F
+
+    rows = [("E4", 0, None, "no result yet"), ("E4", 1, False, "nadir"), ("E4", 1, None, None), ("E6", 0, None, F.TIE_OPEN_NA)]
+    stored = pd.DataFrame([{"event": e, "period": 2030, "hour": h, "ok": ok, "binding": b} for e, h, ok, b in rows])
+    fails, open_ = D._failing_left_out(stored, _bridge(), {}, [], set())
+    assert (fails["first"], fails["judged"]) == ([2030, 1], True)
+    assert (open_["event"], open_["hours"], open_["first"], open_["why"], open_["judged"]) == (
+        "E4", 1, [2030, 0], "no result yet", False)
+
+
+@pytest.mark.parametrize("scenarios, f_min", [(("ups_bridged",), 47.5), (("ups_bridged",), 49.9), (("seamless", "ups_bridged"), 49.9)])
+def test_every_failing_hour_of_the_check_is_a_case_or_is_left_out_by_name(tmp_path, scenarios, f_min):
+    """The hours of ``island_frequency_campus``'s own summary, and the energy of a battery whose event fails is a case."""
+    import pandas as pd
+
+    s = campus_spec(scenarios=scenarios)
+    s["campus"]["island"]["frequency_limits"]["transition"]["f_min_hz"]["value"] = f_min
+    run = write_run(tmp_path / "run", s)
+    summary = D.island_frequency_campus(run)
+    failing = {tuple(h) for key in ("failing_hours", "bridge_failing_hours") for h in summary[key]}
+    stored, bridge = pd.read_csv(run / D.FREQ_EVENTS_CSV), pd.read_csv(run / D.FREQ_BRIDGE_CSV)
+    searched = stored[stored["event"].isin(["E1", "E2", "E3", "E5"]) & (stored["ok"].astype(str) == "False")]
+    in_search = {(int(p), int(h)) for p, h in zip(searched["period"], searched["hour"])}
+    assert failing
+    assert len(failing) == 3 and in_search == (failing if "seamless" in scenarios else set())
+    for hour in failing - in_search:
+        here = [t[(t["period"] == hour[0]) & (t["hour"] == hour[1])] for t in (stored, bridge)]
+        one = {k: [h for h in summary[k] if tuple(h) == hour] for k in ("bridge_failing_hours", "planned_infeasible_hours")}
+        assert any(x["judged"] for x in D._failing_left_out(*here, one, [], {hour})), hour
+    # an hour of the summary that no other row explains is named as well
+    (energy,) = D._failing_left_out(stored[:0], bridge[:0], {"bridge_failing_hours": [[2030, 5]]}, [], {(2030, 5)})
+    assert (energy["event"], energy["first"]) == ("bridge", [2030, 5])
+    fails = pd.DataFrame([{"event": "E1", "period": 2030, "hour": 5, "ok": False, "binding": "battery B runs empty"}])
+    gfm = _bridge(("seamless", 5, False, float("nan"), float("nan"), None))
+    assert D._failing_left_out(fails, gfm, {"bridge_failing_hours": [[2030, 5]]}, [], {(2030, 5)}) == []
