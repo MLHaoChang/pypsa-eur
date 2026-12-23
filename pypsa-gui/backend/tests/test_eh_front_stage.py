@@ -513,6 +513,15 @@ def test_a_study_without_front_is_masters():
     )
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
+    # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
+    assert report.sections["certification"].payload["clock"] == {
+        "step_hours": [1.0],
+        "stores_weight_hours": [1095.0],
+        "notes": [
+            "Batteries and repairs run in steps of 1 h here. The solve counted each "
+            "step as 1095 h for the batteries, so the two can differ."
+        ],
+    }
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
@@ -547,6 +556,7 @@ def test_a_study_without_front_is_masters():
                         "tea": {"payload": new},
                         "levers": {"payload": {"base_cost_eur"}},
                         "sizing": {"payload": {"horizon"}},
+                        "certification": {"payload": {"clock"}},
                     },
                 }
             )

@@ -187,6 +187,7 @@ def start_coupling_loop(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        clock_field,
         fleet_disclosures,
         mc_adequacy,
     )
@@ -477,6 +478,8 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **fleet_disclosures(inputs),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,

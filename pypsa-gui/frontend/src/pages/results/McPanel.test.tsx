@@ -875,6 +875,15 @@ describe('McPanel — aborting a run', () => {
     expect(note).toMatch(/absent, not zero/i)
   })
 
+  it('says a study stopped in its first batch has no result', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue(
+      { ...DONE, status: 'aborted', result: null, error: 'stopped' })
+    await openPanel()
+    expect((await screen.findByTestId('mc-aborted')).textContent)
+      .toBe('Stopped before the first batch of draws finished, so there is no result.')
+    expect(screen.queryByTestId('mc-error')).toBeNull()
+  })
+
   // ★ Bite: render nothing for `truncated`. It is a BOOLEAN beside the status,
   // so an `ok` block can be truncated — and a short `periods` list with no note
   // reads as a fleet that simply has fewer periods.
