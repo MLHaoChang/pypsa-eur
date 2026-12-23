@@ -71,3 +71,22 @@ A proof of the global optimum. Several hours at once, cables and switchgear in t
 - H. Tests that compare with the enumeration keep literals for cost and choice.
 
 Base slice 1 on master after #3118 and #3125; #3107 and the sizing PR of issue 24 change the same files. A redundant unit is never taken away (question 4, from the grid side).
+
+## Agreed on 23 December
+
+**Owner.** CAP-RESERVE-1: no extra reserve on capacitor banks, 20 % stays for transformers. MILP-FRESH-2: the pick's cost, marked "preliminary", also "incomplete" with unmet needs. Both are built in another PR on top of #3216.
+
+**Base.** Slice 1 is built on #3216 (`claude/every-hour-n1-purchases`): `campus_joint.select_joint` is the joint run. It must accept a round in which only the unmet needs' own checks fail.
+
+**GK GridSpine, conditions for slice 1 on #3216**
+- a. A stopped run's design is a joint result only when it was checked at every hour with nothing failing or "not judged". The cheaper of it and the pick (when the pick also passes at every hour) is shown. This replaces condition G where they differ.
+- b. "Stopped early, not proven cheapest" goes with the figure on the page, in the report, workbook, chat and investment case.
+- c. Only a run that ended by itself removes "preliminary": `summary["finished"]`.
+- d. A failing check is matched to an unmet need by asset and check, not by the check's name alone.
+- e. A check that is "not judged" rejects the round, whatever asset it belongs to.
+- f. A failure that an unmet need causes elsewhere still rejects the round; the answer names both.
+- g. Costs are compared only between designs with the same unmet needs.
+- h. "Not complete" and the unmet needs are stored in the result.
+- Tests: one each for a, d, e and g.
+
+**Planning lead (6), for the integrated run (reliability-network-spec 2348f21c36, issue 08).** The number of parallel transformers, feeders and connections, the rating each needs when the others are out, and the board layout come in as lower limits. The result gives back the full list (number, rating, type, cost) and marks what differs from the input, since the outage simulation then runs again. A "not complete" or preliminary result never leads to "Validated".
