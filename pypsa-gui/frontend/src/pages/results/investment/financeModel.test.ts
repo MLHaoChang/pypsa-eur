@@ -491,6 +491,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(words.join(' ')).not.toMatch(/_|bill:/)
   })
 
+  it('tells the seller why its market sales are lower', () => {
+    expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
+      "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
+    ])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)

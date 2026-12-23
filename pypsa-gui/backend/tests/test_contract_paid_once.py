@@ -209,11 +209,13 @@ def test_the_site_that_buys_the_energy_earns_what_the_seller_gives_up(reset_back
         if ln.contract_id == "ppa1"
     }
     assert set(kept) == {MARKET, "contract:ppa1:ppa_energy"}
-    # The site does not own the plant: its ageing is not in this case, and the case says so.
+    # The site does not own the plant: its ageing is not in this case, and the case says so. The
+    # seller reads why its market sales are lower.
+    sellers = _lines(n, cfg)[0]
     assert "bought_energy_not_aged:ppa1" in case.flags
-    assert not any(
-        f.startswith("bought_energy_not_aged") for f in _lines(n, cfg)[0].flags
-    )
+    assert not any(f.startswith("bought_energy_not_aged") for f in sellers.flags)
+    assert "market_sales_less_contract:ppa1" in sellers.flags
+    assert not any(f.startswith("market_sales_less_contract") for f in case.flags)
 
 
 @pytest.mark.live_solve
@@ -258,9 +260,26 @@ def test_a_buyer_outside_the_site_whose_energy_did_not_leave_is_refused(reset_ba
     assert gap > 1.0
     with pytest.raises(
         FinanceRefused,
-        match=f"ppa_not_matched:ppa1.*Contract ppa1 sells {gap:,.0f} MWh a year",
+        match=f"ppa_not_matched:ppa1.*Contract “ppa1” sells {gap:,.0f} MWh a year",
     ):
         _lines(n, cfg)
+
+
+@pytest.mark.live_solve
+def test_the_refusal_names_five_contracts_at_most(reset_backend):
+    n, cfg, *_ = _site(
+        *(
+            {**SOLD, "id": f"ppa{i}", "share": 0.1, "buyer": "Offtaker"}
+            for i in range(7)
+        ),
+        load=False,
+    )
+    n.links_t.p0["export"] = 0.0
+    with pytest.raises(FinanceRefused) as refused:
+        _lines(n, cfg)
+    text = str(refused.value)
+    assert [i for i in range(7) if f"“ppa{i}”" in text] == [0, 1, 2, 3, 4]
+    assert "and 2 more contracts sell energy that did not leave the site" in text
 
 
 @pytest.mark.live_solve
