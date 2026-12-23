@@ -3,7 +3,7 @@
 
 # Issue 04 (P2a): how often the load is interrupted, plan
 
-23 December 2026, by the planning lead, for GK A2. Read against #3136 @17b67e41 (`services/adequacy/mc.py`, `rare_outages.py`, `critical_feeders.py`). No code yet. **Measured** = `repro/outage_frequency.py`, throwaway.
+23 December 2026, by the planning lead, for GK A2. Read against #3136 @17b67e41 (`services/adequacy/mc.py`, `rare_outages.py`, `critical_feeders.py`). No code yet. **GO with conditions (GK A2, 23 December): issue 04, condition 7; they outrank this text.** **Measured** = `repro/outage_frequency.py`, throwaway.
 
 ## In short
 
@@ -47,7 +47,7 @@ What issue 04 adds:
 | Subject | Short when |
 |---|---|
 | All load | the hub or any separated pocket is short (the union, as the hours) |
-| Critical load | its own pocket is short, or the hub's shortfall is larger than the load there that is not critical. That critical load is cut last is an assumption, named. Beside it the count if every shortfall of the hub reached it, as the upper end |
+| Critical load | its own pocket is short, or the hub's shortfall is larger than the load there that is not critical. That critical load is cut last is an assumption, named. Beside it the count if every shortfall of the hub reached it; that one decides |
 
 Without a load named critical: "does not apply", with the reason.
 
@@ -57,7 +57,7 @@ Without a load named critical: "does not apply", with the reason.
 
 **Short and long.** Steps of one hour cannot show an interruption of minutes. All counted ones are "long"; the short ones read "not judged", never 0. The boundary is a setting, 3 minutes, EN 50160; the builder looks up the clause. Voltage dips and switching times come with the network issues 02 and 03.
 
-**Effects of known size** (issue 01, conditions 9 and 12) have a rate as well as hours. Upper end only: number of connections x (1/650 + 1/1,000) a year, 0.0036 per breaker that alone feeds a load, 0.05 per source bus for a false trip, the sum of branch rates x 0.01 for a breaker that fails to open. For cooling: 3 pairs of 3 units, about 0.016 a year, calculated with 1 failure a year and 24 h each. Named as assumed.
+**Effects of known size** (issue 01, conditions 9 and 12) have a rate as well as hours. Upper end only: number of connections x (1/650 + 1/1,000) a year, 1/210 per breaker that alone feeds a load, 1/15 per source bus for a false trip, the sum of branch rates x 0.06 for a fault that is not cleared. For cooling: 3 pairs of 3 units, about 0.016 a year, calculated with 1 failure a year and 24 h each. Named as assumed.
 
 ## Interface
 
@@ -107,10 +107,10 @@ At most 600 to 900 lines each with tests; the first is smaller now that the run-
 | Concentrator, staged | works; critical: `site_services` |
 | Hybrid plant | does not apply: no load; interruptions of the export with issue 16, slice 5 |
 
-## Questions to GK A2
+## Questions to GK A2, answered on 23 December
 
-1. **Condition 5:** may the run-in replace "an outage already running when the week starts is no event"? It gives the same answer without a battery and the right one with a battery.
-2. **A full year that stands for itself:** put the last hours of the same year before it, for the count only? The hours stay as E4-35 has them. (The run-in for the hours, my earlier question 2, is settled by your GO for E4-35.)
-3. **Two nights, two interruptions:** right for a goal in interruptions a year?
-4. **Critical load cut last,** with the other count as the upper end: agreed?
-5. **Known effects with a rate:** agreed with the list, or "not decided" until each has a published rate?
+1. Run-in instead of the old condition 5: yes.
+2. Last hours of the same year before a full year, for the count only: yes.
+3. Two nights, two interruptions: yes.
+4. Critical load cut last, with the other count beside it: yes, and the upper count decides.
+5. Rates for the known effects: yes, with their high ends.

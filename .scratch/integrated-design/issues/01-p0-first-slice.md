@@ -42,7 +42,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
      | Microgrid, 2 diesels | 2.53 | 13 | 4 | 5.1, not decided |
      | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | 2.95, before condition 12 |
 
-10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
+10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when the counted hours start is no event. P0 stores that figure only as "not judged".
 11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
     - Read from the size and the availability limits (static and series, both directions of a link), never from the dispatch: a unit that was only not used can still supply.
     - It holds for that run only. If another run closes the cable, cable and mainland supply count there and need data.
@@ -53,13 +53,27 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
     - breaker that fails to open: sum of the branches' failure rates x 0.01 x 4 h (data centre about 0.015, microgrid 0.006 in the page's prototype; calculate it, do not copy it);
     - cooling, two of three units needed: 0.2 h/yr, only where the site has cooling behind which load stops.
 
-    None of them is in condition 9: that one holds faults of the bus, a short circuit in a breaker and the breaker that alone feeds a load. Result: data centre with 2 generators 3.2, with 3 generators 3.03; microgrid with 1 diesel and a second feeder 3.06, with 2 diesels and a second feeder 2.75. **At the bad end, which decides** (0.139 per connection):
+    None of them is in condition 9: that one holds faults of the bus, a short circuit in a breaker and the breaker that alone feeds a load.
 
-    | Set | Upper end |
-    |---|---|
-    | Data centre, second transformer, 1 / 2 / 3 / 4 generators | 6.0 / 3.74 / 3.64 / 3.77 |
-    | Microgrid, one feeder, 1 / 2 diesels | 5.8 / 5.6 |
-    | Microgrid, second feeder, 1 / 2 diesels | 3.56 / 3.29 |
+    **The upper end takes the bad end of every line** (GK A2, 23 December; `.scratch/assumed-ranges/other-lines.md` on `claude/assumed-range-templates` @c1dfd18f):
+
+    | Line | Library value, stands beside | Bad end, decides |
+    |---|---|---|
+    | Board, per connection | 0.103 | 0.139 (one bus fault in 650 years) |
+    | Breaker that alone feeds a load | 0.30 | **0.80** (1/210 a year x 168 h) |
+    | Protection that trips without a fault, per source bus | 0.10 | **0.27** (1/15 a year x 4 h) |
+    | Breaker or protection that fails to clear a fault | 1 % x 4 h | **6 % x 4 h** |
+    | Cooling, two of three units needed | 0.20 | 0.20 |
+
+    A breaker that opens without a fault is already in the 0.80 and is never added again. "Reached" names the 4 h of the fourth line as an assumption, and with the cooling line says: "A fault that stops all chillers at once is not counted; no published figure was found." Calculated with them, h/yr:
+
+    | Set | Upper end | For comparison: only the board at its bad end |
+    |---|---|---|
+    | Data centre, second transformer, 1 / 2 / 3 / 4 generators | 7.8 / 5.48 / 5.38 / 5.51 | 6.0 / 3.74 / 3.64 / 3.77 |
+    | Microgrid, one feeder, 1 / 2 diesels | 8.0 / 7.8 | 5.8 / 5.6 |
+    | Microgrid, second feeder, 1 / 2 diesels | 4.76 / 4.49 | 3.56 / 3.29 |
+
+    Diesels and generators always start here; start failures raise the microgrid further (issue 37).
 
     All "not decided". The page names the switchgear line and the remedy, a board in two sections with a coupler, not more units.
 

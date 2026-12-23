@@ -3,10 +3,10 @@
 
 # 04 P2a: how often and how long the critical load is out
 
-Status: plan `../p2a-plan.md` with GK A2 (14) since 23 December; no builder yet
+Status: plan `../p2a-plan.md` has GK A2's GO with conditions, 23 December; builder when #3111 is on master
 Size: M
 Review: GK A2
-Blocked by: code: #3111, #3136
+Blocked by: code: #3111, #3136, E4-35
 
 **Goal:** Outages per year and outage hours of the critical load, from the drawn paths.
 
@@ -18,8 +18,18 @@ Blocked by: code: #3111, #3136
 2. Short and long interruptions apart; the boundary is a labelled setting (3 minutes, EN 50160, clause to be checked). At hourly steps the short ones are "not judged", never 0.
 3. One event per outage, also when a switch fails or load stays cut (N15 and condition 23 in `../../reliability-network/issues/03-switching.md`).
 4. Every index comes from the same draws.
-5. **An outage already running when a modelled week starts is no event** (GK A2's ruling, 22 December). Its hours count. Each week starts from the long-run share of time in outage, so the hours are right and a count of all outages seen is not. Either draw one step before the week, so that an outage beginning in the first hour is told apart from one already running (V9), or take the frequency from the rates. Example, data centre transformer, one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr; 0.108 weeks a year begin with it out against 0.0154 real failures, so counting them is about seven times too high (1,178.5 / 168). **With a battery this rule alone fails** (measured, `../p2a-plan.md`): the week starts with a full battery, which runs empty during an outage already running, and that looks like a new one, eight times too many. The plan proposes a run-in instead.
+5. **An outage already running when the counted hours start is no event.** Its hours count. The run-in of E4-35 tells the two apart (GK A2, 23 December; replaces the rule "short in the first hour is no event", which gives eight times too many with a battery, `../p2a-plan.md`). A full year that stands for itself gets the last hours of the same year before it, for the count only.
 6. Until this is built, no goal by number of outages is offered (issue 03, condition 5), and a stored figure for it reads "not judged" with that reason.
+7. **GK A2's conditions for the GO** (23 December):
+   - Two nights within one outage are two interruptions.
+   - Critical load: two counts, and the upper one decides. "Reached" only if the count with every hub shortfall reaching the critical load meets the goal too; "missed" only if the lower count misses; between them "not decided", with what would settle it: a stated order of load shedding.
+   - Effects of known size: high ends for the rates, read from the shared table: load breaker 1/210 a year, false trip 1/15 per source bus, failure to clear 6 % per fault; cooling 0.016 a year, a fault that stops all chillers named as not counted.
+   - Several units out together (E4-39): where too few interruptions were drawn, the upper end is at least the count without batteries, worked out exactly from failure and repair rates, hour by hour. Prove or test that a battery never adds an interruption under the dispatch rule; else "not decided" there.
+   - Closed-form feeders: the sum of the repair rates holds when all parallel feeders must be out; for "2 of 3 needed" add up the pairs. Test one of each.
+   - A fixed number of draws or the fixed looks of E4-27; no stop when the figure looks steady.
+   - Hours of the counted run equal the certificate's bit for bit, also in slice 2 and with common causes.
+   - Test at one failure in 650 years too, with few draws.
+   - Check on E4-35's pushed code: several sampled weeks inside one period.
 
 ## Tests, each with a mutant that fails it
 
