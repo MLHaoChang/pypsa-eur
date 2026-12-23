@@ -12,7 +12,8 @@ its capex:
   connection at the bus);
 * ``not sized``: an asset the study did not size (a harmonic filter design
   that is not evaluated, finds no passing set or did not run, DC review 08).
-  Only a chosen filter set builds: an indicative set has no row.
+  Only a chosen filter set builds: an indicative set is one ``not sized`` row
+  that says what is missing.
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
@@ -744,7 +745,12 @@ def _filters(run: Path) -> tuple[list, list]:
     if state == "indicative":
         open_reason = ce.filter_open_reason(design)
         return (
-            _no_filter("not sized", f"not sized: {open_reason}") if open_reason else []
+            _no_filter(
+                "not sized",
+                f"not sized{'. ' if open_reason[0].isupper() else ': '}{open_reason}",
+            )
+            if open_reason
+            else []
         ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""

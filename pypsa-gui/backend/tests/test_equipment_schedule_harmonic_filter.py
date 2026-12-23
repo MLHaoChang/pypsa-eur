@@ -166,8 +166,7 @@ def test_an_indicative_best_builds_nothing_and_names_the_missing_source(tmp_path
     assert (r["quantity"], r["rating"], r["capex_eur"]) == (0, None, None)
     assert (
         r["source"] == "not sized"
-        and r["governing"]
-        == f"not sized: {hf.NONE_KNOWN}drive; {hf.NOT_JUDGED}{hf.NO_SK_MAX}"
+        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive. {hf.NO_SK_MAX}"
     )
     assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
@@ -259,5 +258,13 @@ def test_a_set_with_no_stated_maximum_is_no_purchase_and_says_what_to_enter(tmp_
     """E6-02: the same site buys a filter only once someone states the highest fault level."""
     (r,), assumptions = _filters(tmp_path, hf.design(_site(**CHOSEN, sk_max_mva=None)))
     assert (r["source"], r["quantity"], r["capex_eur"]) == ("not sized", 0, None)
-    assert r["governing"] == f"not sized: {hf.NOT_JUDGED}{hf.NO_SK_MAX}"
+    assert r["governing"] == f"not sized. {hf.NO_SK_MAX}"
     assert not [a for a in assumptions if a["applies_to"] == "filter"]
+
+
+def test_the_screen_asks_for_the_missing_maximum_in_the_same_words():
+    from pathlib import Path
+
+    words = Path(__file__).parents[2] / "frontend/src/pages/harmonicFilterWords.ts"
+    assert f"'{hf.NO_SK_MAX}'" in words.read_text(encoding="utf-8")
+    assert f"'{hf.NO_U_LIMITS}'" in words.read_text(encoding="utf-8")

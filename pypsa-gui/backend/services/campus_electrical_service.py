@@ -346,7 +346,7 @@ FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "n
 
 def filter_state(rows: pd.DataFrame) -> str:
     """A design's named state from its rows' verdicts: a chosen set; else an indicative best (IEEE 519
-    unknown); else the status row's (no filter needed, not evaluated); else no candidate passes."""
+    unknown, or a limit not judged); else the status row's (no filter needed, not evaluated); else no candidate passes."""
     verdicts = set(rows["verdict"])
     if "chosen" in verdicts:
         return "chosen"
@@ -817,7 +817,7 @@ def _harmonic_filter_results(run: Path) -> dict | None:
     or tables do not read (``_read_filter_design``; a run published while it is read is read again once),
     else its state with the candidate rows, the branches, the re-scan rows, the chosen set's envelope and
     ``record_sha256``, the record the rows were read with (for ``harmonic_filter_freshness``). A run whose
-    best is indicative (IEEE 519 unknown) shows every row with its note only (``FILTER_INDICATIVE_SHOWN``)
+    best is indicative (IEEE 519 unknown, or a limit not judged) shows every row with its note only (``FILTER_INDICATIVE_SHOWN``)
     and no branches or re-scan rows. None for a run from before the design was a stage."""
     error = _filter_error(run)
     if error is not None:
@@ -886,7 +886,7 @@ def filter_open_reason(design: dict) -> str | None:
     parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
     sources = next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
     judged = next((str(r["not_judged"]) for r in design["rows"] if r["verdict"] == "unknown" and r.get("not_judged")), None)
-    return "; ".join(filter(None, [sources, judged and hf.NOT_JUDGED + judged])) or None
+    return ". ".join(filter(None, [sources, judged])) or None
 
 
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:

@@ -63,8 +63,8 @@ verified C2 (``C2_SPEC`` in the row note). With IEEE 519 unknown, C1's and C2's 
 at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,
 +1 %): a corner scales C, and its harmonics sit at h f / f0. A set of several branches is judged
 with all branches at each corner together and with each branch alone at each corner, the others
-nominal, so the corner that binds names its branch. A candidate passes only when the TDD, every
-resonance row and the duty pass at every corner. Each corner value is ``assumed``.
+nominal, so the corner that binds names its branch. A candidate passes only when the TDD, the
+harmonic voltage, every resonance row and the duty pass at every corner. Each corner value is ``assumed``.
 
 **Branch sets.** A candidate is one branch on each of the n lowest triggered orders (``candidates``).
 The re-scan stamps every branch together, so an anti-resonance between two branches is judged like
@@ -407,7 +407,6 @@ COLUMNS = (
     "voltage_verdict",
     "sk_min_mva",
     "sk_max_mva",
-    "binding_sk_mva",
     "h_p",
     "resonance_verdict",
     "v_rms_ratio",
@@ -550,7 +549,9 @@ class Design:
     #: COLUMNS: one per candidate set, or one status row. The duty ratios and ``r_loss_kw`` are the
     #: worst corner's; ``r_loss_fundamental_kw`` is the nominal corner's (zero for a C-type branch);
     #: both losses sum the branches. ``binding_corner``: a reject's first failing corner, else the
-    #: corner nearest a limit over the TDD, the resonance clearance and the duty.
+    #: corner nearest a limit over the TDD, the harmonic voltage, the resonance clearance and the duty.
+    #: ``tdd_*`` and ``u_*`` are the nominal corner's, at the fault level nearest the limit; ``u_order`` is an
+    #: order or "THD". ``not_judged``: why a set that fails nothing is not a pass.
     rows: object
     branches: object  # BRANCH_COLUMNS: each candidate's branches, nominal C, worst corner duty
     scan: object  # SCAN_COLUMNS: the re-scan's resonance rows per candidate and corner
@@ -633,12 +634,13 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
 
 #: What the user does about a missing maximum, where the filter is chosen.
 NO_SK_MAX = (
-    "the highest fault level is not known: Enter the highest fault level your grid operator states (Campus file, "
-    "Maximum short-circuit power) with its source, Measured or Datasheet"
+    "The highest fault level is not stated. Enter the highest fault level your grid operator states in the Campus "
+    "file, under “Maximum short-circuit power (MVA)”, with its source set to Measured or Datasheet."
 )
-NO_U_LIMITS = "the grid code states no harmonic voltage limits"
-NOT_MEASURED = "no background measured at order(s) "
-NOT_JUDGED = "not judged: "
+NO_U_LIMITS = "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged."
+NOT_MEASURED = "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged."
+#: What an undecided limit reads, by the limit.
+TOO_CLOSE = "The {limit} is too close to call over the range of fault levels."
 
 
 def _has_limits(limits) -> bool:
@@ -654,22 +656,33 @@ def _open_points(site, i_h) -> list:
         out.append(NO_U_LIMITS)
     unmeasured = sorted(h for h in i_h if h not in site.background_pct)
     if site.background_pct and unmeasured:
-        out.append(NOT_MEASURED + ", ".join(map(str, unmeasured)))
+        out.append(NOT_MEASURED.format(orders=", ".join(map(str, unmeasured))))
     return out
+
+
+#: ``_voltage_before`` with nothing to judge.
+NO_VOLTAGE = {
+    "verdict": "unknown",
+    "orders": [],
+    "text": "",
+    "background": [],
+    "amplified": [],
+}
 
 
 def _voltage_before(site, site_z, i_h, sk_hi) -> dict:
     """
     The harmonic voltage without a filter over the fault levels: ``{verdict, orders to trigger on, text,
-    background}``. ``background``: what the measured background alone puts over its limit. It is no reason to
-    buy a filter, so it triggers nothing and is named as the cause.
+    background, amplified}``. ``background``: what the measured background alone puts over its limit;
+    ``amplified``: the orders the plant does not emit that the site's own capacitors lift over it. Neither is a
+    reason to buy a filter, so they trigger nothing and are named as the cause.
     """
     from gridspine.static import filter_range as rg
 
     lim, bg = site.limits, {int(h): v for h, v in site.background_pct.items()}
     orders = sorted({*i_h, *bg})
     if not _has_limits(lim) or not orders:
-        return {"verdict": "unknown", "orders": [], "text": "", "background": []}
+        return NO_VOLTAGE
     u, over = rg.voltage(
         site_z.terms(orders), orders, i_h, bg, lim, site.law, site.sk_mva, sk_hi
     )
@@ -689,6 +702,7 @@ def _voltage_before(site, site_z, i_h, sk_hi) -> dict:
             *(f"order {h}" for h in sorted(alone)),
             *(["THD"] if thd_alone else []),
         ],
+        "amplified": [f"order {h}" for h in over if h not in alone and h not in i_h],
     }
 
 
@@ -796,6 +810,7 @@ def design(site: Site) -> Design:
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
     open_points = _open_points(site, i_h)
+    close_before = []  # undecided without a filter: a set is judged on its own
     limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
     site_z = rg.SiteImpedance(site.net, site.poc_bus)
     if _positive(site.sk_mva):
@@ -806,9 +821,7 @@ def design(site: Site) -> Design:
             )
         u_before = _voltage_before(site, site_z, i_h, sk_hi)
         if u_before["verdict"] == "unknown" and u_before["text"]:
-            open_points.append(
-                "the harmonic voltage without a filter cannot be decided"
-            )
+            close_before.append(TOO_CLOSE.format(limit="harmonic voltage limit"))
         triggers += [
             (h, f"harmonic voltage over the limit at order {h}")
             for h in u_before["orders"]
@@ -817,14 +830,20 @@ def design(site: Site) -> Design:
         if swept == "flag" and not (base.resonance["verdict"] == "flag").any():
             triggers.append((near, path))
         elif swept == "unknown" and path:
-            open_points.append(path)
+            close_before.append(TOO_CLOSE.format(limit="resonance clearance"))
     else:
-        u_before = {"verdict": "unknown", "orders": [], "text": "", "background": []}
-    if u_before["background"]:
-        over = ", ".join(u_before["background"])
-        cause = f"the background alone is over the harmonic voltage limit ({over}): no filter is bought for that"
-    else:
-        cause = ""
+        u_before = NO_VOLTAGE
+    causes = [
+        f"{what} is over the harmonic voltage limit ({', '.join(u_before[key])}): no filter is bought for that"
+        for key, what in (
+            ("background", "the background alone"),
+            (
+                "amplified",
+                "the background, amplified by the site's own capacitor banks and cables,",
+            ),
+        )
+        if u_before[key]
+    ]
     empty = Design(
         pd.DataFrame(columns=list(COLUMNS)),
         pd.DataFrame(columns=list(BRANCH_COLUMNS)),
@@ -856,15 +875,14 @@ def design(site: Site) -> Design:
         if u_before["verdict"] == "fail":
             return status(
                 NOT_EVALUATED,
-                f"not evaluated: {u_before['text']}; {cause}",
+                "; ".join([f"not evaluated: {u_before['text']}", *causes]),
                 before["tdd_pct"],
             )
-        if open_points:
+        if open_points or close_before:
             return status(
                 NOT_EVALUATED,
-                "not evaluated: IEEE 519 passes and no resonance flags as far as known; "
-                + NOT_JUDGED
-                + "; ".join(open_points),
+                "not evaluated: IEEE 519 passes and no resonance flags as far as known. "
+                + " ".join([*open_points, *close_before]),
                 before["tdd_pct"],
             )
         return status(
@@ -898,8 +916,8 @@ def design(site: Site) -> Design:
             if partial
             else []
         )
-        + ([cause] if cause else [])
-        + ([NOT_JUDGED + "; ".join(open_points)] if open_points else [])
+        + causes
+        + open_points
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
@@ -1078,7 +1096,7 @@ def _judge(
     judge_u = _has_limits(limits)
     u_orders = sorted({*i_h, *(int(h) for h in site.background_pct)})
     background = {int(h): v for h, v in site.background_pct.items()}
-    nominal_u, u_verdict, unjudged, binding_sk = None, "pass", list(open_points), {}
+    nominal_u, u_verdict, unjudged = None, "pass", list(open_points)
 
     def terms(bc, orders_, f):
         h_eff = np.asarray(orders_, dtype=float) * f
@@ -1093,7 +1111,7 @@ def _judge(
     duty_keys = (*DUTY_LIMITS, *C2_KEYS, "r_loss_kw")
     worst = [dict.fromkeys(duty_keys, -math.inf) for _ in branches]
     fundamental = [0.0] * len(branches)
-    over, duty_open = [False] * len(branches), False
+    over = [False] * len(branches)
     c2_rating = [None] * len(branches)
     rescans, scan_rows, env = {}, [], None
     nominal_tdd, tdd_verdict, res_verdict, h_p = None, "pass", "clear", None
@@ -1131,10 +1149,8 @@ def _judge(
                     )
                 )
             elif c.verdict == "unknown":
-                unjudged.append(f"{label}: the current limit cannot be decided")
-            use[label], binding_sk[label] = max(
-                (use[label], None), (c.use, c.sk_mva), key=lambda v: v[0]
-            )
+                unjudged.append(TOO_CLOSE.format(limit="current limit"))
+            use[label] = max(use[label], c.use)
         # the harmonic voltage at the PoC, the plant's and what the set leaves of the background
         if not tdd_unknown and judge_u and u_orders:
             seen = site_z.terms(
@@ -1149,9 +1165,8 @@ def _judge(
                 u_verdict = "fail"
                 blocking.append(f"{label}: harmonic {u.text}")
             elif u.verdict == "unknown":
-                unjudged.append(f"{label}: the harmonic voltage cannot be decided")
-            if u.use > use[label]:
-                use[label], binding_sk[label] = u.use, u.sk_mva
+                unjudged.append(TOO_CLOSE.format(limit="harmonic voltage limit"))
+            use[label] = max(use[label], u.use)
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
         # IEEE 519 unknown: the duty is the fundamental's only (GK A ruling (2)), background left out
         duty_orders = [] if tdd_unknown else sorted({*i_h, *(int(h) for h in bg)})
@@ -1178,10 +1193,7 @@ def _judge(
                     b, parts, d_terms.hs, f, nominal, c2_rating[j], sk_lo, sk_hi, d
                 )
                 if not decided:
-                    duty_open = True
-                    unjudged.append(
-                        f"{label}: branch {j + 1} capacitor duty cannot be decided"
-                    )
+                    unjudged.append(TOO_CLOSE.format(limit="capacitor duty limit"))
             for key in duty_keys:
                 if key in d:
                     worst[j][key] = max(worst[j][key], d[key])
@@ -1264,7 +1276,7 @@ def _judge(
                 res_verdict = "flag"
                 blocking.append(f"{label}: {path}")
             elif swept == "unknown" and path:
-                unjudged.append(f"{label}: {path}")
+                unjudged.append(TOO_CLOSE.format(limit="resonance clearance"))
     b_rows = []
     for j, b in enumerate(branches):
         rating = duty(b, {})
@@ -1302,6 +1314,16 @@ def _judge(
         and tdd_verdict == u_verdict == "pass"
         and not any(over)
     )
+    # what one level alone passes is not a pass over a range nobody stated the end of
+    whole = _positive(site.sk_max_mva)
+
+    def judged(verdict, limit, *needs):
+        """``verdict``, or unknown for a pass that is undecided or lacks what it needs."""
+        too_close = TOO_CLOSE.format(limit=limit) in unjudged
+        if verdict in ("pass", "clear") and (too_close or not all((whole, *needs))):
+            return "unknown"
+        return verdict
+
     binding = blocking[0].split(": ")[0] if failed else max(use, key=lambda lb: use[lb])
     row = {
         "candidate": k,
@@ -1316,23 +1338,25 @@ def _judge(
         "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
         "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
         "tdd_verdict": "unknown"
-        if tdd_unknown or (partial and tdd_verdict == "pass")
-        else tdd_verdict,
+        if tdd_unknown
+        else judged(tdd_verdict, "current limit", not partial),
         "u_h_pct": None if nominal_u is None else nominal_u.value,
         "u_limit_pct": None if nominal_u is None else nominal_u.limit,
         "u_order": None
         if nominal_u is None
         else ("THD" if nominal_u.order is None else nominal_u.order),
-        "voltage_verdict": "fail"
-        if u_verdict == "fail"
-        else "unknown"
-        if tdd_unknown or partial or not judge_u
-        else "pass",
+        "voltage_verdict": judged(
+            u_verdict,
+            "harmonic voltage limit",
+            not tdd_unknown,
+            not partial,
+            judge_u,
+            not (background and set(i_h) - set(background)),
+        ),
         "sk_min_mva": site.sk_mva,
         "sk_max_mva": site.sk_max_mva if _positive(site.sk_max_mva) else None,
-        "binding_sk_mva": binding_sk.get(binding),
         "h_p": h_p,
-        "resonance_verdict": res_verdict,
+        "resonance_verdict": judged(res_verdict, "resonance clearance"),
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
         **{
             key: None if (m := max(w[key] for w in worst)) == -math.inf else m
@@ -1342,13 +1366,15 @@ def _judge(
         "r_loss_fundamental_kw": sum(fundamental),
         "duty_verdict": "fail"
         if any(over)
-        else (FUNDAMENTAL_ONLY if tdd_unknown else "unknown" if duty_open else "pass"),
+        else (
+            FUNDAMENTAL_ONLY if tdd_unknown else judged("pass", "capacitor duty limit")
+        ),
         "binding_corner": binding,
         "verdict": "reject"
         if failed and not undecided
         else ("unknown" if tdd_unknown or partial or unjudged else "pass"),
         "blocking": "; ".join(blocking),
-        "not_judged": "; ".join(dict.fromkeys(unjudged)),
+        "not_judged": " ".join(dict.fromkeys(unjudged)),
         "assumed": True,
         "label": LABEL,
     }

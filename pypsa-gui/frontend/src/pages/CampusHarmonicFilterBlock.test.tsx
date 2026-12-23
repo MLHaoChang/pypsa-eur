@@ -5,7 +5,7 @@ import { useUIStore } from '../store/uiStore'
 import CampusHarmonicFilterBlock, { FILTER_NOT_COMPUTED } from './CampusHarmonicFilterBlock'
 import CampusHarmonicScanSection, { OVERLAY_WORDS } from './CampusHarmonicScanSection'
 import {
-  FILTER_FAILED, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
+  FILTER_FAILED, FILTER_NO_SK_MAX, FILTER_OPEN_ROW, FILTER_RESONANCE_OPEN_ROW, FILTER_UNKNOWN_ROW, rowNoteWords, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
 } from './harmonicFilterWords'
 
 afterEach(() => cleanup())
@@ -76,11 +76,11 @@ describe('CampusHarmonicFilterBlock', () => {
   })
 
   it('asks by name for a missing highest fault level where the filter is chosen, in every state', () => {
-    const note = 'not judged: the highest fault level is not known: Enter the highest fault level your grid operator states'
+    const note = FILTER_NO_SK_MAX
     for (const [state, verdict] of [['indicative', 'unknown'], ['no passing set', 'reject'], ['not evaluated', 'not evaluated']] as const) {
       render(<CampusHarmonicFilterBlock filter={filter({ state, branches: [], scan: [], envelope: [], rows: [row({ verdict, note })] })} />)
-      expect(screen.getByTestId('filter-not-judged').textContent).toContain('Enter the highest fault level your grid operator states')
-      expect(screen.getByTestId('filter-not-judged').textContent).toContain('Maximum short-circuit power (MVA)')
+      expect(screen.getByTestId('filter-not-judged').textContent).toContain(FILTER_NO_SK_MAX)
+      expect(screen.getByRole('list', { name: 'Still open:' })).toBeTruthy()
       cleanup()
     }
   })
@@ -91,7 +91,7 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(rejected.textContent).toMatch(/Fail/)
     expect(rejected.textContent).not.toMatch(/Unknown/)
     expect(chosen.textContent).toContain('Passes')
-    expect(screen.getByTestId('filter-line').textContent).toContain('the worst from 500 to 900')
+    expect(screen.getByTestId('filter-line').textContent).toContain('judged from 500 to 900')
     expect(screen.queryByTestId('filter-not-judged')).toBeNull()
   })
 
@@ -117,9 +117,14 @@ describe('harmonic filter words', () => {
     expect(unknownWords('could not be checked: the project network is gone')).toBe('the project network is gone')
     expect(unknownWords('weird_key')).toBe(FILTER_GENERIC_UNKNOWN)
     expect(freshnessLine('fresh')).toBeNull()
-    expect(notEvaluatedWords('not evaluated: IEEE 519 passes and no resonance flags as far as known; not judged: x')).toMatch(/not every limit/)
+    expect(notEvaluatedWords('not evaluated: IEEE 519 passes and no resonance flags as far as known. x')).toMatch(/not every limit/)
     expect(notJudgedReasons([row({ note: 'some_engine_key=3', not_judged: null })])).toEqual([])
-    expect(notJudgedReasons([row({ note: null, not_judged: 'nominal: the harmonic voltage cannot be decided' }), row({ not_judged: 'C -5%: the harmonic voltage cannot be decided' })])).toHaveLength(1)
+    expect(notJudgedReasons([row({ note: null, not_judged: 'The harmonic voltage limit is too close to call over the range of fault levels.' }), row({ not_judged: 'The current limit is too close to call over the range of fault levels.' })])).toHaveLength(1)
+    expect(notEvaluatedWords("not evaluated: harmonic voltage 3.9 %; the background, amplified by the site's own capacitor banks and cables, is over")).toMatch(/lift the background/)
+    const open = (over: Partial<HarmonicFilterRow>) => rowNoteWords(row({ verdict: 'unknown', ...over }))
+    expect(open({ note: 'a resonance is too close, but a source without inputs can still move it' })).toBe(FILTER_RESONANCE_OPEN_ROW)
+    expect(open({ spectrum: 'none', note: FILTER_NO_SK_MAX })).toBe(FILTER_UNKNOWN_ROW)
+    expect(open({ spectrum: 'vendor', note: FILTER_NO_SK_MAX })).toBe(FILTER_OPEN_ROW)
     expect(kindWords('single-tuned + single-tuned + c-type')).toBe('Single-tuned ×2 + C-type')
   })
 })

@@ -9,11 +9,13 @@ export const FILTER_GENERIC_UNKNOWN = 'its inputs could not be compared with thi
 export const FILTER_FAILED = 'The harmonic filter design could not run for this campus. The checks above still stand.'
 export const FILTER_UNKNOWN_ROW = 'Indicative: the resonance is cleared, but IEEE 519 and the harmonic duty are not evaluated (no harmonic spectrum).'
 
+export const FILTER_RESONANCE_OPEN_ROW = 'Indicative: a resonance is too close, but a source without inputs can still move it.'
 export const FILTER_OPEN_ROW = 'Indicative: nothing fails as far as known, but not every limit could be judged.'
 
 /** A status row's note ("not evaluated: …") in words; matched on the engine's stable sentence starts. */
 const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
-  [/background alone is over/i, 'the background alone is over the harmonic voltage limit'],
+  [/background alone is over/i, 'the background alone is over the harmonic voltage limit, and no filter is sized for that'],
+  [/amplified by the site/i, 'the site’s own capacitor banks and cables lift the background over the harmonic voltage limit, and no filter is sized for that'],
   [/passes and no resonance flags as far as known/i, 'nothing fails as far as known, but not every limit could be judged'],
   [/IEEE 519 is unknown/i, 'IEEE 519 is unknown (no harmonic spectrum) and no resonance is flagged'],
   [/no load behind the PoC/i, 'the campus has no load at the connection point to size a filter against'],
@@ -21,14 +23,16 @@ const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
 
+/** The engine's own sentence (`harmonic_filter.NO_SK_MAX`), so the schedule and this block ask alike. */
+export const FILTER_NO_SK_MAX = 'The highest fault level is not stated. Enter the highest fault level your grid operator states in the Campus file, under “Maximum short-circuit power (MVA)”, with its source set to Measured or Datasheet.'
+
 /** What the design could not judge, so that no set can be chosen; matched on the engine's stable words. */
 const NOT_JUDGED_WORDS: ReadonlyArray<[RegExp, string]> = [
-  [/highest fault level is not known/i, 'The highest fault level is not stated. Enter the highest fault level your grid operator states: in the Campus file, "Maximum short-circuit power (MVA)", with its source set to Measured or Datasheet.'],
+  [/highest fault level is not stated/i, FILTER_NO_SK_MAX],
   [/no harmonic voltage limits/i, 'The grid code states no harmonic voltage limits, so the harmonic voltage is not judged.'],
-  [/no background measured at order/i, 'The measured background leaves out orders that the site emits, so the harmonic voltage is not judged.'],
-  [/background alone is over/i, 'The background alone is over the harmonic voltage limit. No filter is sized for that.'],
+  [/measured background leaves out orders/i, 'The measured background leaves out orders that the site emits, so the harmonic voltage is not judged.'],
   [/covers the known harmonic sources only|no harmonic source has inputs/i, 'Harmonic sources of the site have no inputs yet.'],
-  [/cannot be (decided|followed)/i, 'One limit is too close to call over the range of fault levels.'],
+  [/too close to call/i, 'A limit is too close to call over the range of fault levels.'],
 ]
 
 /** The reasons in words, each once: from every row's note and `not_judged`. */
@@ -92,10 +96,6 @@ export function kindWords(kind: string | null | undefined): string {
   return [...counts].map(([k, n]) => `${KIND_WORDS[k] ?? 'Filter'}${n > 1 ? ` ×${n}` : ''}`).join(' + ')
 }
 
-export const VERDICT_FILTER: Record<string, string> = {
-  chosen: 'Chosen', pass: 'Passes', fail: 'Fails', unknown: 'Unknown',
-}
-
 /** A re-scan row's verdict in words ("filter notch" is the filter's own tuning, not a network resonance). */
 export const SCAN_VERDICT_WORDS: Record<string, string> = {
   clear: 'Clear', flag: 'Inside the clearance', 'filter notch': 'Filter’s own notch',
@@ -107,7 +107,8 @@ export const passFailWords = (v: string | null | undefined): string => (v ? PASS
 
 /** A row's own note, in words: only the indicative sentence is shown (W1: rows with notes only). */
 export function rowNoteWords(row: HarmonicFilterRow): string | null {
-  if (row.verdict === 'unknown' && (row.duty_verdict == null || row.duty_verdict === 'fundamental only') && !notJudgedReasons([row]).length) return FILTER_UNKNOWN_ROW
-  if (row.verdict === 'unknown') return FILTER_OPEN_ROW
-  return null
+  if (row.verdict !== 'unknown') return null
+  if (/resonance is too close, but a source without inputs/i.test(row.note ?? '')) return FILTER_RESONANCE_OPEN_ROW
+  if (row.spectrum === 'none' || !notJudgedReasons([row]).length) return FILTER_UNKNOWN_ROW
+  return FILTER_OPEN_ROW
 }

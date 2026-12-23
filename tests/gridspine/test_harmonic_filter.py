@@ -542,7 +542,8 @@ def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
     assert len(unknown) == 1
     u = unknown.iloc[0]
     assert (u["q_mvar"], u["kind"]) == (3.0, "c-type")
-    assert u["resonance_verdict"] == "clear" and u["tdd_verdict"] == "unknown"
+    # clear at the known level; no pass, since nobody stated the highest one
+    assert u["resonance_verdict"] == u["tdd_verdict"] == "unknown"
     assert u["duty_verdict"] == hf.FUNDAMENTAL_ONLY == "fundamental only"
     assert hf.INDICATIVE in u["note"] and hf.SMALLEST_CLEARING in u["note"]
     assert (rows.loc[rows["verdict"] == "reject", "duty_verdict"] != "pass").all()

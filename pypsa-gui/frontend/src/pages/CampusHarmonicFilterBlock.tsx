@@ -1,6 +1,6 @@
 // The harmonic filter design under the scan (DC review 08 PR3): what the engine sized for a failing IEEE 519 row
 // or a flagged resonance. One line whenever nothing is designed (never hidden); a chosen set shows its candidates
-// and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown) shows its rows with their
+// and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown, or a limit not judged) shows its rows with their
 // notes only, never as chosen (W1). Screening only: the filter is a candidate, not a vendor design.
 import type { HarmonicFilterBranch, HarmonicFilterResults, HarmonicFilterRow } from '../api/campusElectrical'
 import { Tag } from '../components/PageKit'
@@ -166,7 +166,7 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
       return `Chosen: ${chosen?.branches ?? branches.length} ${(chosen?.branches ?? branches.length) === 1 ? 'branch' : 'branches'}, `
         + `${fig(chosen?.q_mvar)}\u00A0Mvar at ${chosen?.bus ?? 'the connection point'}, tuned to order ${orders}. `
         + `IEEE 519 TDD ${fig(chosen?.tdd_before_pct)}\u00A0% → ${fig(chosen?.tdd_pct)}\u00A0% (limit ${fig(chosen?.tdd_limit_pct)}\u00A0%)`
-        + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? `, the worst from ${fig(chosen.sk_min_mva, 4)} to ${fig(chosen.sk_max_mva, 4)}\u00A0MVA` : ''}.`
+        + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? `, judged from ${fig(chosen.sk_min_mva, 4)} to ${fig(chosen.sk_max_mva, 4)}\u00A0MVA` : ''}.`
     }
     case 'no filter needed': return 'No filter needed: IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level.'
     case 'not evaluated': return `Not evaluated: ${notEvaluatedWords(status?.note)}.`
@@ -215,9 +215,12 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
         </p>
       )}
       {reasons.length > 0 && (
-        <ul data-testid="filter-not-judged" className="list-disc pl-4 text-[12px] text-text">
-          {reasons.map(r => <li key={r}>{r}</li>)}
-        </ul>
+        <div data-testid="filter-not-judged" className="text-[12px] text-text">
+          <p id="filter-not-judged-title" className="font-semibold">Still open:</p>
+          <ul aria-labelledby="filter-not-judged-title" className="list-disc pl-4">
+            {reasons.map(r => <li key={r}>{r}</li>)}
+          </ul>
+        </div>
       )}
       {fresh && <p data-testid="filter-freshness-line" className="text-[11px] text-muted">{fresh.text}</p>}
       {designRows && filter.rows.length > 0 && (

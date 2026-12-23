@@ -10,6 +10,11 @@ TERMS = ("share", "voltage", "filter_share", "admittance")
 VN = 20.0
 
 
+def _rss(v):
+    """A TDD or a THD: the root sum square over the orders."""
+    return np.sqrt((v**2).sum(axis=0))
+
+
 def _terms(rng, hs):
     branches = [
         hf.single_tuned(
@@ -72,16 +77,14 @@ def test_no_level_of_a_sweep_is_worse_than_the_proven_one():
         scale = rng.uniform(0.1, 20, len(hs)) / hs
         s = np.sort(rng.uniform(50, 3000, 2))
         name = str(rng.choice(["share", "voltage"]))
-        w = fr.worst(fr.root_sum_square, [(t, name, scale)], *s)
-        swept = fr.root_sum_square(
-            scale[:, None] * getattr(t, name)(1 / np.linspace(*s, 2000))
-        )
+        w = fr.worst(_rss, [(t, name, scale)], *s)
+        swept = _rss(scale[:, None] * getattr(t, name)(1 / np.linspace(*s, 2000)))
         assert swept.max() <= w.upper * (1 + 1e-12) and swept.max() <= w.value * (
             1 + fr.RTOL
         )
         assert w.value <= w.upper <= w.value * (1 + fr.RTOL) * (1 + 1e-12)
         assert s[0] * (1 - 1e-12) <= w.sk_mva <= s[1] * (1 + 1e-12)
-        at = fr.root_sum_square(scale[:, None] * getattr(t, name)(1 / w.sk_mva))[0]
+        at = _rss(scale[:, None] * getattr(t, name)(1 / w.sk_mva))[0]
         assert at == pytest.approx(w.value, rel=1e-9)
         between += s[0] * 1.001 < w.sk_mva < s[1] * 0.999
     assert between > 5
@@ -91,10 +94,8 @@ def test_the_verdict_is_decided_on_both_sides_of_a_close_limit():
     rng = np.random.default_rng(7)
     hs = np.array([5.0, 7.0, 11.0])
     t, scale = _terms(rng, hs), np.array([20.0, 9.0, 4.5])
-    args = (fr.root_sum_square, [(t, "share", scale)], 300.0, 900.0)
-    top = fr.root_sum_square(
-        scale[:, None] * t.share(1 / np.linspace(300, 900, 200001))
-    ).max()
+    args = (_rss, [(t, "share", scale)], 300.0, 900.0)
+    top = _rss(scale[:, None] * t.share(1 / np.linspace(300, 900, 200001))).max()
     for factor, verdict in ((1 - 1e-5, "fail"), (1 + 1e-5, "pass")):
         assert fr.worst(*args, limit=top * factor).verdict(top * factor) == verdict
 
@@ -112,12 +113,12 @@ def test_a_range_that_cannot_be_decided_reads_unknown():
 def test_a_range_without_two_levels_in_order_is_refused(pair):
     t = _terms(np.random.default_rng(1), np.array([5.0]))
     with pytest.raises(ValueError, match="min <= max"):
-        fr.worst(fr.root_sum_square, [(t, "share", [1.0])], *pair)
+        fr.worst(_rss, [(t, "share", [1.0])], *pair)
 
 
 def test_one_level_is_its_own_worst():
     t = _terms(np.random.default_rng(1), np.array([5.0]))
-    w = fr.worst(fr.root_sum_square, [(t, "share", [1.0])], 500.0, 500.0)
+    w = fr.worst(_rss, [(t, "share", [1.0])], 500.0, 500.0)
     assert (
         w.value == w.upper == pytest.approx(t.share(1 / 500.0)[0, 0])
         and w.sk_mva == 500.0

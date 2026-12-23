@@ -13,6 +13,7 @@ import pytest
 from gridspine.schema.contracts import ContractError
 from gridspine.static import filter_range as rg
 from gridspine.static import harmonic_filter as hf
+from gridspine.static import harmonic_scan as hs
 from gridspine.static import harmonics as hm
 from gridspine.templates.grid_codes import load_grid_code
 
@@ -104,9 +105,10 @@ def test_the_chosen_set_passes_by_hand_at_2000_levels_and_every_corner(
     if (smin, smax) == (500, 900):  # the finding: 5.015 % of 5 % at 900 MVA
         small = rows[(rows["q_mvar"].round(2) == 7.05) & (rows["branches"] == 1)]
         assert len(small) and (small["verdict"] == "reject").all()
-    if d.chosen is None:
-        assert (rows["verdict"] == "reject").all()
-        return
+    if smax == 1500:
+        assert d.chosen is None and (rows["verdict"] == "reject").all()
+        return  # test_a_set_rejected_for_its_current_alone_fails_by_hand
+    assert d.chosen is not None
     levels = [smin, smax, *np.random.default_rng(602).uniform(smin, smax, 1998)]
     for scales, f, label in hf.branch_corners(len(d.chosen)):
         for s in levels:
@@ -116,6 +118,28 @@ def test_the_chosen_set_passes_by_hand_at_2000_levels_and_every_corner(
             assert all(
                 v <= (low if h < 11 else high) * (1 + 1e-6) for h, v in i.items()
             )
+
+
+def test_a_set_rejected_for_its_current_alone_fails_by_hand():
+    smin, smax, i_l, mva = 600, 1500, 50, 25
+    d = hf.design(_site(smin, smax, i_l, mva))
+    checked = 0
+    for r in d.rows[d.rows["kind"] == "single-tuned"].itertuples():
+        if "duty" in r.blocking or "resonance" in r.blocking:
+            continue
+        b = d.branches[d.branches["candidate"] == r.candidate].iloc[0]
+        filt = hf.single_tuned("PoC", VN, r.q_mvar, b["h_n"], b["quality"], 50.0)
+        fails = False
+        for c, f in hf.CORNERS:
+            for s in np.linspace(smin, smax, 400):
+                i, _ = _by_hand([filt], [c], f, SPEC, mva, i_l, s)
+                low, high, total = _limits(s / i_l)
+                fails |= _rss(i) > total or any(
+                    v > (low if h < 11 else high) for h, v in i.items()
+                )
+        assert fails, r.blocking
+        checked += 1
+    assert checked
 
 
 def test_a_wider_range_never_chooses_a_smaller_set():
@@ -151,15 +175,11 @@ def test_a_failing_voltage_limit_is_never_no_filter_needed_nor_chosen(spec):
         ({"stated": False}, hf.NO_SK_MAX),
         ({"limits": None}, hf.NO_U_LIMITS),
         ({"limits": hm.Limits()}, hf.NO_U_LIMITS),
-        ({"background_pct": {5: 0.1}}, hf.NOT_MEASURED + "7"),
+        ({"background_pct": {5: 0.1}}, hf.NOT_MEASURED.format(orders="7")),
     ],
 )
 def test_what_is_missing_is_named_and_never_passes(over, why):
     clean = {5: 0.5, 7: 0.3}
-    assert (
-        hf.design(_site(500, 900, 47, 20, clean, limits=over.get("limits", WIDE)))
-        is not None
-    )
     row = hf.design(_site(500, 900, 47, 20, clean, **over)).rows.iloc[0]
     assert row["verdict"] == hf.NOT_EVALUATED and why in row["note"]
     # with a filter to design: a fail stays a fail, only a pass turns unknown
@@ -272,15 +292,14 @@ def test_the_background_a_set_amplifies_is_counted():
 
 def test_a_resonance_that_crosses_an_order_only_inside_the_range_is_flagged():
     site = _site(400, 720, 47, 20, {5: 0.1}, bank=20.0)
-    ends = hf.hs_scan(site) if hasattr(hf, "hs_scan") else None
-    assert ends is None
+    # sqrt(400/20) = 4.47 and sqrt(720/1.1/20) = 5.72: at both ends 0.5 or more from the 5th
+    ends = hs.impedance_scan(site.net, site.poc_bus, site.cases, spectrum_orders=[5])
+    assert len(ends.resonance) and (abs(ends.resonance["h_r"] - 5) >= 0.5).all()
     verdict, text, order = rg.swept_resonances(
         lambda z: {"C1=1/1": [4.4 + 1.3 * z]}, [5], 1.0, 0.5, 0.1, 50.0
     )
     assert (verdict, order) == ("flag", 5) and "h 4.40 and h 5.70" in text
-    rows = hf.design(
-        site
-    ).rows  # sqrt(400/20) = 4.47, sqrt(720/1.1/20) = 5.72: both 0.5 or more away
+    rows = hf.design(site).rows
     assert "parallel resonance" in rows.iloc[0]["trigger"]
 
 
@@ -332,3 +351,40 @@ def test_the_duty_is_the_worst_single_level_not_the_sum_of_worsts():
                 i[h * f] = pct / 100 * 20 * share / (math.sqrt(3) * VN)
             peak = max(peak, hf.duty(at, i, f, nominal=filt)["v_peak_ratio"])
     assert row["v_peak_ratio"] >= peak * (1 - 1e-6)
+
+
+def test_a_column_never_reads_pass_for_what_was_not_judged():
+    spec = {5: 20.0, 7: 0.3}
+    known = hf.design(_site(500, 900, 47, 20, spec)).rows
+    columns = ["tdd_verdict", "voltage_verdict", "resonance_verdict", "duty_verdict"]
+    assert {"pass", "clear"} <= set(known[columns].to_numpy().ravel())
+    # no stated maximum: one level alone passes nothing
+    rows = hf.design(_site(500, 900, 47, 20, spec, stated=False)).rows
+    assert not {"pass", "clear"} & set(rows[columns].to_numpy().ravel())
+    assert "fail" in set(rows["tdd_verdict"]) or "flag" in set(
+        rows["resonance_verdict"]
+    )
+    # a background measured at some of the orders only leaves the voltage open, not the rest
+    rows = hf.design(_site(500, 900, 47, 20, spec, background_pct={5: 0.1})).rows
+    assert "pass" not in set(rows["voltage_verdict"]) and "pass" in set(
+        rows["tdd_verdict"]
+    )
+
+
+def test_a_background_the_sites_own_bank_lifts_over_the_limit_is_named():
+    # the plant emits no 3rd; a 55 Mvar bank and 500 MVA resonate at sqrt(500/55) = 3.0
+    over = {"limits": EU, "background_pct": {3: 0.5, 7: 0.0}, "bank": 55.0}
+    d = hf.design(_site(490, 510, 47, 20, {7: 0.01}, **over))
+    note = d.rows.iloc[0]["note"]
+    assert "amplified by the site's own capacitor banks and cables, is over" in note
+    assert "order 3" in note and not note.rstrip().endswith(";")
+
+
+def test_what_is_too_close_without_a_filter_does_not_hold_a_set_back(monkeypatch):
+    real = hf._voltage_before
+    monkeypatch.setattr(
+        hf,
+        "_voltage_before",
+        lambda *a: {**real(*a), "verdict": "unknown", "text": "x"},
+    )
+    assert hf.design(_site(500, 700, 47, 20)).chosen is not None

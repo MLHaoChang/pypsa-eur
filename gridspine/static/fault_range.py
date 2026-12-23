@@ -180,9 +180,3 @@ def worst(
     else:
         upper = max(upper, float(np.max(bound(lo, hi))))
     return Worst(best, 1.0 / best_x, max(upper, best))
-
-
-def root_sum_square(*parts) -> np.ndarray:
-    """``sqrt(sum over orders)`` of one array of terms: a TDD or a THD."""
-    (v,) = parts
-    return np.sqrt((v**2).sum(axis=0))
