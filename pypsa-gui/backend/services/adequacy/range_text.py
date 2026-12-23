@@ -246,7 +246,7 @@ def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[
     from services.adequacy.activity import active_mask, period_blocks
     from services.adequacy.bop import fuel_kind
     from services.adequacy.copt import _membership_walk, solved_capacity
-    from services.adequacy.demand import demand_frame_for
+    from services.adequacy.demand import demand_frame_for, loads_in_service
     from services.adequacy.metrics import electrical_columns
     from services.solver.assumptions import _canonical_load_carrier_key
     from services.solver.process_uc import process_mask
@@ -294,18 +294,18 @@ def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[
         )
     batteries = [str(s.name) for s in storage if s.q > 0 and s.p_nom_mw > 0]
     if batteries:
+        one = len(batteries) == 1
         out.append(
-            f"The failures of {quoted(batteries)} are counted on average only: they always take a share off the power "
-            "and energy, and never stop a battery altogether, so the real shortfall can be higher."
+            f"The failures of {quoted(batteries)} are counted on average only: a part of {'its' if one else 'their'} power "
+            f"and energy is always taken off, but {'it never stops' if one else 'none of them ever stops'} altogether. The "
+            "real shortfall can therefore be higher."
         )
     if makers:
         loads = [
             x
-            for x in electrical_columns(n, list(n.loads.index))
+            for x in electrical_columns(n, list(loads_in_service(n)))
             if str(n.loads.at[x, "bus"]) in side
         ]
-        live = n.loads.index[active_mask(n, "loads", "ALL")]
-        loads = [x for x in loads if x in live]
         served = n.get_switchable_as_dense("Load", "p_set")[loads]
         scaled = demand_frame_for(n, cfg, demand_scaled_in_place=False)
         for x in scaled.columns.intersection(served.columns):

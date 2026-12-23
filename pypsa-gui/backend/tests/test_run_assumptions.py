@@ -925,7 +925,7 @@ def test_units_of_one_kind_and_the_same_cases_are_one_row():
         if r["key"].startswith("outage_range:Generator:")
     ]
     assert [r["label"] for r in rows] == [
-        "Failure data, gas engine (e0, e1, e2, e3, e4 and 2 more)",
-        "Failure data, diesel engine (diesel)",
+        "Failure data, gas engine (“e0”, “e1”, “e2”, “e3”, “e4” and 2 more)",
+        "Failure data, diesel engine (“diesel”)",
     ]
     assert rows[0]["entity"] == "e0, e1, e2, e3, e4, e5, e6"

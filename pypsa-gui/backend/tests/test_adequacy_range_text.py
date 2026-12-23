@@ -407,8 +407,14 @@ def test_the_failures_of_a_battery_are_said_to_count_on_average_only():
         x for x in T.not_counted(_site(), buses={"hub"}, storage=stores) if "bess" in x
     ]
     assert said == (
-        "The failures of “bess” are counted on average only: they always take a share off the power and energy, and "
-        "never stop a battery altogether, so the real shortfall can be higher."
+        "The failures of “bess” are counted on average only: a part of its power and energy is always taken off, but "
+        "it never stops altogether. The real shortfall can therefore be higher."
+    )
+    two = T.not_counted(
+        _site(), buses={"hub"}, storage=[store("a", 0.1), store("b", 0.1)]
+    )
+    assert any(
+        "“a” and “b”" in x and "none of them ever stops altogether" in x for x in two
     )
 
 

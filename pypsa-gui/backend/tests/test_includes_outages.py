@@ -798,7 +798,7 @@ def test_H4c_the_modelled_message_names_the_flag_not_a_false_remedy():
         {"nuc": np.tile([0.6, 0.9], len(n.snapshots) // 2)}, index=n.snapshots)
     msg = _codes(V.__dict__["_check_profiled_occurrence_units"](n),
                  "profile_and_outage_modelled")
-    assert "p_max_pu_includes_outages" in msg, msg
+    assert "“Availability includes outages”" in msg, msg  # the field's label
     assert "Remove the outage rate" not in msg, msg
 
 
