@@ -709,7 +709,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
-    out["integrated_design"] = stored_design(project, most_inputs=integrated_design_chapter.MOST_INPUTS)
+    out["integrated_design"] = _design_source(project)
     from services.network_read import NetworkBusy
     from services.reports import network_chapters
 
@@ -723,6 +723,25 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if network is not None:
         out["network"] = network
     return out
+
+
+def _design_source(project: AuthorizedProject) -> dict:
+    """The stored integrated design. Its read never waits, and "unknown" can only mean that a change was in flight:
+    then once more after it (``NetworkBusy`` when it does not end)."""
+    from services import study_chain
+    from services.network_read import WAIT_S, NetworkBusy, ctx_read
+
+    most = integrated_design_chapter.MOST_INPUTS
+    found = stored_design(project, most_inputs=most)
+    if found["state"] == "unknown":
+        ctx = study_chain._resident(project.name, project.registry_key)
+        if ctx is not None:
+            if not ctx.mutation_lock.acquire(timeout=WAIT_S):
+                raise NetworkBusy()
+            ctx.mutation_lock.release()
+            ctx_read(ctx, lambda _: None)
+            found = stored_design(project, most_inputs=most)
+    return found
 
 
 def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | None:

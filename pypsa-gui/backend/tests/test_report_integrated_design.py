@@ -8,14 +8,17 @@ says."""
 import copy
 import io
 import json
+import threading
+from types import SimpleNamespace
 
 import pytest
 from docx import Document
+from PIL import Image
 
 from services.integrated_design import words as W
 from services.integrated_design import store as S
 from services.llm_fake import FakeProvider
-from services.reports import assemble, docx_writer, report_job
+from services.reports import assemble, docx_writer, figures, report_job
 from services.reports import evidence as E
 from services.reports import integrated_design_chapter as D
 from tests import test_integrated_design_page_examples as P
@@ -244,6 +247,77 @@ def test_the_caption_says_when_a_design_that_breaks_a_rule_beats_another():
     assert f"Hollow: another design {words} is cheaper" in printed(view)
 
 
+def two_goals():
+    """The curve of one goal, with a second goal beside it."""
+    view = copy.deepcopy(ALL["curve"])
+    goals = view["answer"]["curve"]["goals"]["rows"]
+    goals.append(copy.deepcopy(goals[0]))
+    goals[1]["name"], goals[1]["better"] = "Another goal", "For € 1 more, more."
+    return view
+
+
+def test_with_several_goals_a_better_design_names_its_goal():
+    first = ALL["curve"]["answer"]["curve"]["goals"]["rows"][0]
+    assert first["better"] in plain(printed(ALL["curve"])).split("\n")
+    text = plain(printed(two_goals())).split("\n")
+    assert f"{first['name']}: {first['better']}" in text
+    assert "Another goal: For € 1 more, more." in text
+
+
+def test_without_a_picture_the_chapter_says_why():
+    view, why = (
+        copy.deepcopy(ALL["curve"]),
+        "Too few designs have a figure for a picture.",
+    )
+    assert why not in printed(view)
+    for p in view["answer"]["curve"]["goals"]["rows"][0]["points"]:
+        p["at"] = None
+    assert why in printed(view)
+
+
+def test_with_periods_it_says_where_all_of_them_are():
+    said = "All periods are under “Figures and cost”."
+    text = printed(ALL["two_goals_staged"]).split("\n")
+    assert said in text and "Figures and cost" in text
+    assert "All periods" not in printed(ALL["export"])
+
+
+def test_a_table_of_goals_needs_two_and_figures_stand_on_the_right():
+    def tables(name):
+        return collect(ALL[name]).sections[D.ID].payload["tables"]
+
+    assert f"{D.ID}_goals" not in tables("reached")
+    goals = tables("two_goals_staged")[f"{D.ID}_goals"]
+    assert "With this design" in [goals["columns"][i] for i in goals["right"]]
+    figures_ = tables("reached")[f"{D.ID}_figures"]
+    # The names of these two come from the design.
+    got = [figures_["columns"][i] for i in figures_["right"]]
+    assert got == [x for x in figures_["columns"] if x in ("As first dimensioned", "With upgrades")] != []  # fmt: skip
+
+
+def test_what_is_not_validated_or_fails_stands_in_the_summary():
+    def said(name):
+        return [x for x in collect(ALL[name]).required_disclosures if x.startswith(D.TITLE)]  # fmt: skip
+
+    assert said("validated") == said("out_of_date") == said("none") == []
+    assert said("check_fails") == ["Integrated design: Reliability goal reached. 1 grid check fails. Not validated: no load flow of the outages."]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", [r"$\\foo$ gas", "Grade $a_{b$", "x" * 300 + " y" * 100])  # fmt: skip
+def test_any_name_can_stand_in_the_picture(name):
+    curve = collect(ALL["curve"]).sections[D.ID].payload["curve"]
+    size = Image.open(io.BytesIO(figures.design_curve_png(curve))).size
+    got = Image.open(io.BytesIO(figures.design_curve_png({**curve, "x": name}))).size
+    # A long name takes more lines, and does not make the drawing small.
+    assert got[0] < 1.5 * size[0]
+
+
+@pytest.mark.parametrize("at", ["0001-01-01T00:00:00+05:00", "no time", None])
+def test_a_damaged_time_is_left_out(at):
+    view = {**ALL["reached"], "stored_at": at}
+    assert "Run of" not in printed(view)
+
+
 def test_a_design_without_a_figure_or_a_cost_is_not_drawn():
     view = copy.deepcopy(ALL["curve"])
     curve = view["answer"]["curve"]
@@ -335,6 +409,44 @@ def test_a_stored_design_that_is_not_known_to_be_current_is_not_established(
     assert (sec["status"], sec["note"]) == ("not_established", W.STATE_WORDS[S.UNKNOWN].rstrip("."))  # fmt: skip
 
 
+@pytest.mark.parametrize("ends", [True, False])
+def test_the_design_is_read_again_after_a_change_in_flight(client, designed, ctx_of, monkeypatch, ends):  # fmt: skip
+    """A write of a moment is no reason in a report, and one that does not end is "busy"."""
+    from routers import reports
+    from services import network_read, study_chain
+
+    name = designed[0]
+    ctx, held, go = ctx_of(name), threading.Event(), threading.Event()
+
+    def write():
+        with ctx.mutation_lock:
+            held.set()
+            go.wait(20)
+
+    def read(proj, most_inputs):
+        busy = study_chain._quiet(ctx) is None
+        if busy and ends:
+            go.set()
+        return ALL["unknown" if busy else "curve"]
+
+    monkeypatch.setattr(reports, "stored_design", read)
+    monkeypatch.setattr(network_read, "WAIT_S", 20 if ends else 0.05)
+    project = SimpleNamespace(name=name, registry_key=ctx.registry_key)
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: ctx)
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        assert held.wait(20)
+        if ends:
+            assert reports._design_source(project) == ALL["curve"]
+        else:
+            with pytest.raises(network_read.NetworkBusy):
+                reports._design_source(project)
+    finally:
+        go.set()
+        writer.join()
+
+
 def test_a_project_without_a_design_has_no_chapter(client, api_project):
     r = client.post(f"/api/projects/{api_project('bare')}/reports", json={"mode": "evidence_only"})  # fmt: skip
     assert r.status_code == 200, r.text
@@ -344,3 +456,7 @@ def test_a_project_without_a_design_has_no_chapter(client, api_project):
 def test_the_title_is_the_same_everywhere():
     assert D.TITLE == E.SECTION_TITLES[D.ID] == docx_writer.SECTION_TITLES[D.ID]
     assert D.ID in assemble.CODE_ONLY
+    # The page offers no "Regenerate" where the backend would refuse it.
+    card = P.EXAMPLES.parents[2] / "reports" / "SectionCard.tsx"
+    listed = ", ".join(f"'{x}'" for x in assemble.CODE_ONLY)
+    assert f"CODE_ONLY: readonly string[] = [{listed}]" in card.read_text(encoding="utf-8")  # fmt: skip

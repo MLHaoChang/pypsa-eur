@@ -102,7 +102,7 @@ _CATEGORY_OF_SECTION = {
     "target": "reliability", "certification": "reliability", "frontier": "reliability",
     "dtc": "reliability", "fmea_top": "reliability", "multi_energy": "reliability",
     "gates": "operation", "island": "operation", "grid_readiness": "grid_plan",
-    "grid_risk": "reliability",
+    "grid_risk": "reliability", "integrated_design": "reliability",
     # The network-study chapters (LC-21, ``network_chapters``).
     "headline_results": "investment", "capacity": "investment", "prices_costs": "investment",
     "model_summary": "operation", "dispatch": "operation", "emissions": "operation",

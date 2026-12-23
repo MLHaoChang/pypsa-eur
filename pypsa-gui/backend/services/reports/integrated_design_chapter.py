@@ -63,7 +63,16 @@ class _Chapter:
             part()
         if (when := _when(self.view["stored_at"])) is not None:
             self.say(f"Run of {when}.")
-        return {"blocks": self.blocks, "tables": self.tables, "curve": self.curve}
+        caveat = {x["id"] for x in self.a["marks"]} - {"reached", "validated"}
+        return {
+            "blocks": self.blocks,
+            "tables": self.tables,
+            "curve": self.curve,
+            "disclosure": f"{TITLE}: {self.marks()}" if caveat else "",
+        }
+
+    def marks(self) -> str:
+        return ". ".join(x["text"] for x in self.a["marks"]) + "."
 
     # ── the four kinds of block ──
 
@@ -105,7 +114,7 @@ class _Chapter:
 
     def answer(self) -> None:
         a = self.a
-        self.head(". ".join(x["text"] for x in a["marks"]) + ".")
+        self.head(self.marks())
         self.say(_stop(a["headline"]), a["upgrades"], a["text"])
         if len(a["goals"]["rows"]) > 1:
             staged = any(x["period"] for x in a["goals"]["rows"])
@@ -119,14 +128,19 @@ class _Chapter:
                 f"The goals{', each in its worst period' if staged else ''}.",
             )  # fmt: skip
             self.more(a["goals"], "goals")
+            if staged:
+                self.say(f"All periods are under “{self.changes()}”.")
         for part in ("why", "switchgear", "beside"):
             self.say(*(_line(x) for x in a[part]["rows"]))
             self.more(a[part], "lines")
         self.say(f"Goal: {a['goal']}")
 
+    def changes(self) -> str:
+        return "Before and after" if self.t["before"] else "Figures and cost"
+
     def before_after(self) -> None:
         t, one = self.t, not self.t["before"]
-        self.head("Figures and cost" if one else "Before and after")
+        self.head(self.changes())
         self.say(f"{t['before'] or t['after']}: {t['baseline']}")
         before = "" if one else t["before"]
         rows = [
@@ -179,7 +193,12 @@ class _Chapter:
         self.curve = _picture(curve, goal)
         if self.curve is not None:
             self.blocks.append({"figure": self.curve["caption"]})
-        self.say(*(x["better"] for x in goals["rows"]), goal["left_out"], *curve["notes"])  # fmt: skip
+        else:
+            self.say("Too few designs have a figure for a picture. The table lists them all.")  # fmt: skip
+        # Two goals can have two such sentences with different figures.
+        several = len(goals["rows"]) > 1
+        better = [(x["name"], x["better"]) for x in goals["rows"] if x["better"]]
+        self.say(*(f"{name}: {text}" if several else text for name, text in better), goal["left_out"], *curve["notes"])  # fmt: skip
         for n, g in enumerate(goals["rows"]):
             points = zip(curve["sets"], g["points"])
             self.table(
@@ -216,10 +235,11 @@ class _Chapter:
         self.more(a["added"], "goals")
         of = a["assumed"]
         if of["rows"]:
+            kinds = {x["kind"]: x["title"] for x in of["kinds"]}
             self.table(
                 "assumed",
-                ["Assumed input", "Value", "Source"],
-                ((x["name"], x["value"], x["source"]) for x in of["rows"]),
+                ["Kind", "Assumed input", "Value", "Source"],
+                ((kinds[x["kind"]], x["name"], x["value"], x["source"]) for x in of["rows"]),
                 "Assumed inputs.",
             )  # fmt: skip
             self.more(of, "assumed inputs")
@@ -292,7 +312,7 @@ def _note(x: Mapping) -> str:
 def _when(at: str | None) -> str | None:
     try:
         when = datetime.fromisoformat(at or "").astimezone(UTC)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return f"{when.day} {when:%b %Y, %H:%M} UTC"
 

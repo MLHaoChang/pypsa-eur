@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import math
+import textwrap
 from typing import Any
 
 # Reference palette instance (dataviz skill, references/palette.md):
@@ -237,7 +238,8 @@ def design_curve_png(curve: dict) -> bytes:
     """
     points = sorted(curve["points"], key=lambda p: p["chosen"])  # the chosen one on top
     matplotlib, plt = _matplotlib()
-    with matplotlib.rc_context(_RC):
+    # A "$" in a product's name is no formula.
+    with matplotlib.rc_context({**_RC, "text.parse_math": False}):
         fig, ax = plt.subplots(figsize=(6.5, 3.8))
         ends = [curve["limit"], *(p[k] for p in points for k in ("low", "high"))]
         lo, hi = min([*ends, 0.0] if curve["lower"] else ends), max(ends)
@@ -276,7 +278,7 @@ def design_curve_png(curve: dict) -> bytes:
                             textcoords="offset points", ha="right" if left else "left", va="bottom",
                             fontsize=8, fontweight="bold", color=_INK, zorder=5,
                             bbox={"facecolor": _SURFACE, "edgecolor": "none", "pad": 0.5})
-        _style_axis(ax, matplotlib, title="Cost against reliability", xlabel=curve["x"],
+        _style_axis(ax, matplotlib, title="Cost against reliability", xlabel=textwrap.fill(curve["x"], 90),
                     ylabel=curve["y"], grid="y")
         plain = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.6g}")   # "0.5", not "0"
         ax.xaxis.set_major_formatter(plain)
