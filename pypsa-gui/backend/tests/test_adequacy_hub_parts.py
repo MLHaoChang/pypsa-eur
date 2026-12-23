@@ -15,6 +15,7 @@ import pytest
 from models.energy_hub import AvailabilityTarget, default_weak_flexible_pack
 from services.adequacy import critical_feeders as cf
 from services.adequacy import hub_parts as hp
+from services.adequacy import rare_outages
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
 from services.adequacy.demand import load_by_bus
@@ -67,6 +68,14 @@ def _held(n, target=2.0):
         if x["lole_h"] >= 1e-3
     }
     return ways, sec.payload, sec.note or ""
+
+
+@pytest.fixture
+def no_joint_line(monkeypatch):
+    """A site that lives on its batteries every day takes thousands of runs to
+    show that they carry it (E4-39, ``test_adequacy_joint_outages``). These
+    tests are about the Links inside the hub, over 200 runs."""
+    monkeypatch.setattr(rare_outages, "joint_line", lambda *_a, **_k: None)
 
 
 @pytest.mark.parametrize(
@@ -153,7 +162,19 @@ def _night_shift(link):
     return n
 
 
-def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
+def test_both_reasons_for_no_pass_are_said():
+    """More runs would settle the one and not the other."""
+    _, payload, note = _held(_night_shift(1.0))
+    assert payload["verdict"] == "inconclusive"
+    assert "Several units rarely fail together" in note
+    assert "over “side_link” only 1 MW reach them. Larger Links would settle it" in note
+    assert payload["rare_outages_held"]["text"] == note
+    _, payload, note = _held(_night_shift(20.0))
+    assert "Several units rarely fail together" in note and "side_link" not in note
+    assert payload["rare_outages_held"]["text"] == note
+
+
+def test_a_battery_its_links_charge_too_slowly_gives_no_pass(no_joint_line):
     # 1 MW charges 16 of the 80 MWh a night needs.
     ways, payload, note = _held(_night_shift(1.0))
     assert ways == {} and payload["verdict"] == "inconclusive"
@@ -166,7 +187,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
 
 
 @pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
-def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
+def test_a_battery_that_can_only_give_gives_no_pass(back, verdict, no_joint_line):
     # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
     n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
     n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [57.0, 1.0]
@@ -353,14 +374,14 @@ def _yard(*, link, rate, second=0.0, back=0.0):
         (dict(link=15.0, rate=1e-9, second=2.0, back=-1.0), 4380.0),
     ],
 )
-def test_hours_no_link_holds_back_are_the_simulation_s(kw, hours):
+def test_hours_no_link_holds_back_are_the_simulation_s(kw, hours, no_joint_line):
     ways, payload, note = _held(_yard(**kw))
     assert payload["mc_lole_h"] == pytest.approx(0.0, abs=0.05)
     assert sum(ways.values()) == pytest.approx(hours, rel=1e-5, abs=1e-3)
     assert payload["verdict"] == ("inconclusive" if hours else "pass"), note
 
 
-def test_a_battery_that_lives_on_a_link_too_small_gives_no_pass():
+def test_a_battery_that_lives_on_a_link_too_small_gives_no_pass(no_joint_line):
     # As above with 13 MW: the main battery is charged 2 MW slower.
     ways, payload, note = _held(_yard(link=13.0, rate=1e-9))
     assert ways == {} and payload["verdict"] == "inconclusive"
