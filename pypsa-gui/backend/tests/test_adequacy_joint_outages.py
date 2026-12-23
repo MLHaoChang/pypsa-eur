@@ -281,6 +281,72 @@ def test_too_many_units_count_too_high_never_too_low(monkeypatch):
     assert whole.tolist() == [24.0, 288.0]
 
 
+def test_a_must_stay_on_bus_by_hand():
+    """The hub has plenty. The bus needs 5 MW: its feeder is out 10 % of the time and its genset gives 3 MW, 90 % of
+    the time. So it is short whenever the feeder is out, by 5 - 0.9 * 3 = 2.3 MW on average."""
+    pocket = PocketSpec("crit", (("f", 0.1, 8.0),), np.full(24, 5.0), ("genset",))
+    units = [_unit("big", 100.0, 0.0), _unit("genset", 3.0, 0.1)]
+    [(hours, mwh)] = J.figures(_site(units, 5.0, 24, pockets=(pocket,)))
+    assert (hours, mwh) == pytest.approx((2.4, 24 * 0.1 * 2.3))
+
+
+def _area(**kw):
+    kw = {"grid": None, "import_idx": (0,), "common_mode": (), **kw}
+    nothing, whole = np.zeros(24), np.ones(24)
+    return mc_zonal.GridArea(firm_import_mw=nothing, delivery_ratio=whole, **kw)
+
+
+def test_a_shared_event_takes_a_grid_link_along():
+    event = SharedEvent("storm", 0.05, 9.0, (0,))
+    site = _site([_unit("poc", 10.0, 0.1)], 10.0, 24, common_cause=(event,))
+    [(hours, _)] = J.figures(site, (_area(),))
+    assert hours == pytest.approx(24 * (1.0 - 0.9 * 0.95))
+
+
+def test_a_grid_side_with_too_many_links_counts_as_cut_off(monkeypatch):
+    units = [_unit("p1", 10.0, 0.1), _unit("p2", 10.0, 0.1), _unit("own", 4.0, 0.0)]
+    area = _area(import_idx=(0, 1))
+    site, rough = _site(units, 10.0, 24), set()
+    monkeypatch.setattr(J, "MAX_CHAINS", 2)
+    [(hours, mwh)] = J.figures(site, (area,), roughly=rough)
+    assert ((hours, mwh), rough) == (pytest.approx((0.24, 0.24 * 6)), set())
+    monkeypatch.setattr(J, "MAX_CHAINS", 1)
+    [(hours, mwh)] = J.figures(site, (area,), roughly=rough)
+    assert ((hours, mwh), rough) == ((24.0, 144.0), {"p1", "p2"})
+
+
+def test_events_beyond_the_limit_count_as_always_there(monkeypatch):
+    """Three units of 10 MW for 10 MW, each with an event of 2 %, and the last event always there."""
+    units = [_unit(x, 10.0, 0.1) for x in "abc"]
+    events = tuple(SharedEvent(f"e{i}", 0.02, 9.0, (i,)) for i in range(3))
+    site, rough = _site(units, 10.0, 24, common_cause=events), set()
+    monkeypatch.setattr(J, "MAX_CHAINS", 3)
+    out = 1.0 - 0.9 * 0.98
+    assert J.figures(site, roughly=rough)[0][0] == pytest.approx(24 * out**3)
+    assert rough == set()
+    monkeypatch.setattr(J, "MAX_CHAINS", 2)
+    assert J.figures(site, roughly=rough)[0][0] == pytest.approx(24 * out**2)
+    assert rough == {"e2"}
+
+
+def test_after_everything_was_out_the_chance_falls_to_the_usual_one():
+    chain = J._Chain(0.1, 0.5)
+    assert [chain.out(x) for x in (0, 1, 2)] == pytest.approx([1.0, 0.55, 0.325])
+    assert (chain.out(None), chain.out(200)) == (0.1, pytest.approx(0.1))
+
+
+def test_the_work_is_all_combinations_times_the_hours():
+    """Two events; a grid side of units of 5 and 7 MW, so four levels; a bus with two feeders, so four more."""
+    side = _site([_unit("g1", 5.0), _unit("g2", 7.0)], 1.0, 24)
+    feeders = (("f1", 0.1, 8.0), ("f2", 0.1, 8.0))
+    pocket = PocketSpec("crit", feeders, np.full(24, 5.0))
+    events = tuple(SharedEvent(f"e{i}", 0.02, 9.0, (1,)) for i in range(2))
+    units = [_unit("poc", 10.0), _unit("own", 9.0)]
+    site = _site(units, 10.0, 24, common_cause=events, pockets=(pocket,))
+    period = J._Period(site, (_area(grid=side),), slice(0, 24), ())
+    assert period.cells() == 2**3 * 24 * (4 + 4)
+
+
 # ── what so few years allow ─────────────────────────────────────────────────
 
 
@@ -294,6 +360,38 @@ def test_a_battery_that_carries_every_outage_can_still_be_shown():
     assert bare[0] == pytest.approx(21.9)
     ends = [J.figures(site, counts=[0], years=n)[0][0] for n in (200, 2000)]
     assert ends[1] == pytest.approx(ends[0] / 10, rel=0.02) and ends[1] < 0.05
+
+
+def test_where_no_worst_start_is_worked_out_it_is_every_hour(monkeypatch):
+    """Several maintenance plans, or too much work: a short year then counts as short throughout."""
+    site = _site([_unit(x, 10.0, 0.1, 5.0) for x in "ab"], hours=400)
+    chance = J.highest_chance(0, 2000, J.ERROR)
+    ask = {"counts": [0], "years": 2000}
+    [exact] = J.figures(site)
+    [(hours, _)] = J.figures(site, **ask)
+    assert hours < min(chance * 400, exact[0]) - 1e-6
+    out = np.zeros(400, dtype=bool)
+    out[:200] = True
+    plans = replace(site, planned_states=((0.5, ()), (0.5, ((0, out),))))
+    [(hours, _)] = J.figures(plans, **ask)
+    assert hours == pytest.approx(min(J.figures(plans)[0][0], chance * 400))
+    cells = J._Period(site, (), slice(0, 400), ()).cells()
+    monkeypatch.setattr(J, "MAX_CELLS", 29.0 * cells)
+    [(hours, _)] = J.figures(site, **ask)
+    assert hours == pytest.approx(min(exact[0], chance * 400))
+
+
+def test_the_line_goes_by_the_error_it_is_asked_for():
+    """A study that draws on shares the error among its looks (E4-32)."""
+    units = [_unit(x, 10.0, 0.05, 2.0) for x in "ab"]
+    site = _site(units, storage=(replace(BAT, e_nom_mwh=200.0),))
+    res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=1)
+    usual = J.error_of(res["short_draws"]["looks"], bool(res["converged"]))
+    least = [
+        rare_outages.joint_line(res, site, error=x)[1]["at_least_h"]
+        for x in (None, usual, usual / 10)
+    ]
+    assert least[0] == least[1] < least[2]
 
 
 def test_the_worst_start_is_not_exceeded_by_the_simulation():

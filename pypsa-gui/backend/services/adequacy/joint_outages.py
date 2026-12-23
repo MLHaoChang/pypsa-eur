@@ -423,7 +423,7 @@ def figures(
             else:
                 worst = _worst(period, w)
         end_ = np.minimum(exact, whole)
-        if counts is not None and years > 0:
+        if counts is not None:
             allowed = [
                 unfavourable_end(
                     counts[k], years, float(x), error / len(inputs.periods)

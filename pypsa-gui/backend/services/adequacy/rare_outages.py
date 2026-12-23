@@ -461,10 +461,13 @@ def _at_most(line: RareOutage, ends: tuple) -> RareOutage:
     return dataclasses.replace(line, hours=hours, mwh=mwh)
 
 
-def joint_line(res: dict, inputs, areas=()) -> tuple | None:
+def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     """``(line, what else its entry says)`` where ``res`` saw fewer than ``FADED`` years with a shortfall in some
     period (E4-39): what outages that rarely come together may add to its upper end. ``at_least_h``: what that end is
-    not below, over the horizon. None where nothing is missing."""
+    not below, over the horizon. None where nothing is missing.
+
+    It goes by the draws ``res`` holds, so a study that draws on can ask again after each look. ``error``: the chance
+    allowed that the end is too low; without one, ``joint_outages.error_of`` the looks of ``res`` itself."""
     from services.adequacy import joint_outages as J  # noqa: N812
 
     few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
@@ -480,7 +483,11 @@ def joint_line(res: dict, inputs, areas=()) -> tuple | None:
         areas,
         counts=counts,
         years=n,
-        error=J.error_of(few["looks"], bool(res.get("converged"))),
+        error=(
+            J.error_of(few["looks"], bool(res.get("converged")))
+            if error is None
+            else error
+        ),
         roughly=roughly,
     )
     more = [
