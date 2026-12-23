@@ -149,3 +149,10 @@ def test_nobody_chose_anything(no_model):
     _store({"profiles": []})
     assert llm_config.resolve_active().id == "anthropic-sonnet"
     assert llm_config.active_problem() is None
+
+
+def test_the_memory_job_names_the_model_as_the_cause(no_model):
+    from harness import dream
+
+    _store(DAMAGED)
+    assert dream._default_provider(None, None) == (None, "", dream.ERR_ANALYZER, None)

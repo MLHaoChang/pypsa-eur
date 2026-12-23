@@ -987,7 +987,7 @@ def resolve_role(role: str) -> LLMProfile:
     marked or the marked one was deleted. A marked profile still on disk
     that does not load raises `ProfileNotConfiguredError`: the task fails
     by name rather than silently running on another provider (GK B T7)."""
-    profiles, _active_id = load_profiles()
+    profiles, active_id = load_profiles()
     by_id = {p.id: p for p in profiles}
     data = _read_file() or {}
     if "roles" in data and not isinstance(data["roles"], dict):
@@ -997,7 +997,7 @@ def resolve_role(role: str) -> LLMProfile:
     if pid is not None and not isinstance(pid, str):
         raise ProfileNotConfiguredError(f"the profile marked for {role} is not a profile id ({type(pid).__name__})")
     if pid is None:
-        return resolve_active()
+        return by_id.get(active_id) or resolve_active()
     if pid in by_id:
         return by_id[pid]
     on_disk = data.get("profiles")
@@ -1005,7 +1005,7 @@ def resolve_role(role: str) -> LLMProfile:
         isinstance(e, dict) and e.get("id") == pid for e in on_disk
     ):
         raise ProfileNotConfiguredError(f"the profile marked for {role} does not load: {pid}")
-    return resolve_active()
+    return by_id.get(active_id) or resolve_active()
 
 
 def load_presets() -> list[dict]:
