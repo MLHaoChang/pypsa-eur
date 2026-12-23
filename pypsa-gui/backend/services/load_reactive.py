@@ -15,10 +15,10 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
 try:
     from gridspine.ingest import load_pf as gl
+    from gridspine.schema.refusal import load_yaml
 except (
     ImportError
 ):  # a build without gridspine keeps PyPSA's own reading, and says so (`NO_RULE`)
@@ -46,7 +46,7 @@ def _folder(ctx) -> Path | None:
 @functools.lru_cache(maxsize=32)
 def _read_campus(path: str, _mtime: int, _size: int) -> pd.DataFrame:
     """One version of a campus file is read once: the staleness check below is polled. The caller changes nothing."""
-    return gl.campus_load_pf(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    return gl.campus_load_pf(load_yaml(Path(path).read_bytes()))
 
 
 def _campus(folder: Path | None) -> pd.DataFrame | None:

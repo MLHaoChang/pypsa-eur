@@ -444,8 +444,9 @@ def test_a_zero_grid_rx_is_refused_when_building_the_battery(tmp_path, col):
 
 
 #: sha256 of the campus fixture's TEST_HUB_h18.dyr as origin/master 5400f7fd wrote it
-#: (owner decision GC04-DEFAULTS-1: the campus bundle's own files are unchanged).
-_CAMPUS_DYR_SHA256 = "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4"
+#: (owner decision GC04-DEFAULTS-1: the campus bundle's own files are unchanged), but for the DEGOV1's K and DROOP,
+#: which E3-06 puts on the machine's MVA base, and its time constants and gain, which E3-05 takes from a published set.
+_CAMPUS_DYR_SHA256 = "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2"
 
 
 def test_the_campus_bundle_dyr_bytes_are_masters(tmp_path):

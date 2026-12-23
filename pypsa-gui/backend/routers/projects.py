@@ -2100,17 +2100,22 @@ _TEMPLATE_SIDECARS = PC.names(PC.TEMPLATE)
 
 
 def _eh_templates_module():
-    """``project_templates/eh_templates.py``, or None.
+    """``project_templates/eh_templates.py``, or None."""
+    return _template_code("_eh_templates", "eh_templates.py")
+
+
+def _template_code(module: str, file: str):
+    """A Python file of ``project_templates``, or None.
 
     Loaded by FILE PATH (the directory is shipped as data, not as a
     package), so it works in a checkout and in the frozen app alike.
     """
     import importlib.util
 
-    path = _PROJECT_TEMPLATES_DIR / "eh_templates.py"
+    path = _PROJECT_TEMPLATES_DIR / file
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("_eh_templates", path)
+    spec = importlib.util.spec_from_file_location(module, path)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -2118,8 +2123,14 @@ def _eh_templates_module():
     return mod
 
 
-def _eh_template_builder(template_key: str):
-    """The EH template builder for ``template_key``, or None."""
+#: The other templates that this version's code builds; "belgium" is made from a workflow's output, a file only.
+_CLASSIC_BUILDERS = {"3bus": "build_3bus", "ieee14": "build_ieee14", "ieee39": "build_ieee39"}
+
+
+def _template_builder(template_key: str):
+    """The builder of ``template_key`` in this version's code, or None."""
+    if name := _CLASSIC_BUILDERS.get(template_key):
+        return getattr(_template_code("_classic_templates", "_build.py"), name, None)
     mod = _eh_templates_module()
     return None if mod is None else getattr(mod, "BUILDERS", {}).get(template_key)
 
@@ -2458,17 +2469,19 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
     elif params is not None:
         raise HTTPException(422, f"Template '{template_key}' takes no parameters.")
     src_nc = _PROJECT_TEMPLATES_DIR / template_key / "network.nc"
-    eh_builder = None
+    template_network = None
     if site is not None:
-        eh_builder = lambda: site[2]  # noqa: E731 — built above
+        template_network = site[2]
     elif dc is not None:
-        eh_builder = lambda: dc[0]  # noqa: E731 — built above
-    elif not src_nc.exists():
-        # P19: network.nc is a gitignored build artifact (build-macos.sh);
-        # the EH templates are pure builders (no solve), so a fresh checkout
-        # or dev start builds them here instead of refusing.
-        eh_builder = _eh_template_builder(template_key)
-    if not src_nc.exists() and eh_builder is None:
+        template_network = dc[0]
+    elif builder := _template_builder(template_key):
+        # network.nc is a gitignored build artifact, which an update by `git pull` leaves as an older version made
+        # it. The builders are quick and do not solve, so this version's code always wins over that file.
+        try:
+            template_network = builder()
+        except ImportError:  # the 39-bus case needs gridspine, which an installation may lack
+            logger.warning("template %s cannot be built here; its file is used", template_key, exc_info=True)
+    if not src_nc.exists() and template_network is None:
         raise HTTPException(
             404,
             "This template's example network has not been built on this "
@@ -2493,8 +2506,7 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
     dest = project_registry.ensure_project_dir(_created_project)
     # `copy2` opens the destination for writing before it reads the source, so
     # a template that cannot be read leaves a truncated `network.nc` behind.
-    if eh_builder is not None:
-        template_network = eh_builder()
+    if template_network is not None:
         with PyPSAService.get_netcdf_io_lock():
             template_network.export_to_netcdf(str(dest / "network.nc"))
     else:

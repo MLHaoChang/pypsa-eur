@@ -156,7 +156,7 @@ export default function CapacityExpansion() {
   })
   const shortCells = studyStale(investmentCase).stale ? undefined : investmentCase?.short_lived_cells
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
   const vintagesFor = (componentClass: string, name: string) => {

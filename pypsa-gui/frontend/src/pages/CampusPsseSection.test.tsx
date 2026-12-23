@@ -60,6 +60,33 @@ describe('the PSS/E case section of the grid-code results', () => {
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()
   })
 
+  it.each(['guided', 'expert'] as const)('says beside the download that the hour is before reactive correction (%s)', async mode => {
+    store.uiMode = mode
+    const show = (shunts: 'written' | 'none' | 'unknown') => {
+      api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], shunts }] }))
+      renderSection()
+      return screen.findByTestId('psse-bundle-case_p2030_h12')
+    }
+    const rest = 'the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study\'s results with the correction.'
+    await show('written')
+    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and ${rest}`)
+    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
+    cleanup()
+    await show('none')
+    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: ${rest}`)
+    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
+    cleanup()
+    await show('unknown')
+    expect(screen.getByTestId('psse-shunts-unknown').textContent).toBe('A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.')
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    expect(screen.queryByTestId('psse-old-loads')).toBeNull()
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [] }))
+    renderSection()
+    await screen.findByTestId('psse-skipped')
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+  })
+
   it('says a bundle from a run older than the last edit is stale', async () => {
     api.psse.mockResolvedValue(listing({ stale: true }))
     renderSection()
@@ -129,6 +156,49 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     expect(screen.getByTestId('model-assignment-row-GEN1_ST').textContent).toMatch(
       /^GEN1_STgensetGENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1 is modelled as a machine of its own\. It follows GEN1 with a delay and uses an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
     expect(document.body.textContent).not.toContain('cannot word yet')
+  })
+  it('names a genset written without a governor as that, and says why', async () => {
+    const note = 'no governor: the one this tool drafts is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, at full load, alone on the island. Ask the supplier for the governor\'s data; typical or assumed values: GENSAL 8, SEXS 6 (see Drafted values)'
+    const rows = [{ unit_id: 'GEN1', kind: 'genset', records: 'GENSAL SEXS', status: 'missing', note }, ROWS[3]]
+    api.psse.mockResolvedValue(withRows(rows))
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-row-GEN1')).textContent).toBe(
+      'GEN1gensetGENSAL SEXSNo governorThe governor that the app can draft is unstable at 2 times the engine\'s delay at an inertia of 0.4 s, so none is written. Ask the supplier for the governor’s data. Assumed values in GENSAL (8) and SEXS (6). The README lists each one.')
+    expect(screen.getByTestId('model-assignment-expert').querySelector('summary')!.textContent).toBe(
+      'Model assignment · 2 units: 1 with no governor, 1 with no model')
+    expect(screen.getByTestId('model-assignment-key').textContent).toContain('No governorthe machine is written, but its engine keeps a constant power')
+    cleanup()
+    store.uiMode = 'guided'
+    renderSection()
+    expect((await screen.findByTestId('model-assignment-group-no_governor')).textContent).toBe('No governorGEN1')
+  })
+  it.each([
+    [{ no_governor: ['GEN1'] }, 'This case is incomplete. It has no governor for “GEN1”, so that engine’s power stays constant. Don’t use a frequency from its island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version.'],
+    [{ no_dynamics: ['GEN2', 'GEN3'] }, 'This case is incomplete. It has no dynamic model for “GEN2” and “GEN3”, because the campus file gives no island data for them. Don’t use a frequency from its island runs, even if it looks plausible. Add the island data in the campus file, then run the study again.'],
+    [{ no_governor: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], no_dynamics: ['H'] }, 'This case is incomplete. It has no governor for “A”, “B”, “C”, “D”, “E” and 2 more, so the power of those engines stays constant. It has no dynamic model for “H”, because the campus file gives no island data for it. Don’t use a frequency from its island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version. Add the island data in the campus file, then run the study again.'],
+  ])('says beside the download that a case is incomplete (%#)', async (incomplete, text) => {
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete }] }))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete-case_p2030_h12')).textContent).toBe(text)
+    cleanup()
+    api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], incomplete: null }] }))
+    renderSection()
+    await screen.findByTestId('psse-bundle-case_p2030_h12')
+    expect(screen.queryByTestId('psse-incomplete-case_p2030_h12')).toBeNull()
+  })
+  it('says once above the list what every case lacks, and beside a case only where they differ', async () => {
+    const one = listing().bundles[0], gap = { no_governor: ['GEN1'] }
+    const cases = (second: object | null) => listing({ bundles: [{ ...one, incomplete: gap }, { ...one, name: 'case_p2030_h13', hour: 13, incomplete: second }] })
+    api.psse.mockResolvedValue(cases({ ...gap }))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete')).textContent).toBe('These cases are incomplete. They have no governor for “GEN1”, so that engine’s power stays constant. Don’t use a frequency from their island runs, even if it looks plausible. Ask the supplier for the governor’s data and add it to the .dyr file for your PSS/E version, in each case.')
+    expect(screen.queryByTestId(/^psse-incomplete-/)).toBeNull()
+    cleanup()
+    api.psse.mockResolvedValue(cases(null))
+    renderSection()
+    expect((await screen.findByTestId('psse-incomplete-case_p2030_h12')).textContent).toMatch(/^This case is incomplete/)
+    expect(screen.queryByTestId('psse-incomplete')).toBeNull()
+    expect(screen.queryByTestId('psse-incomplete-case_p2030_h13')).toBeNull()
   })
   it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {
     api.psse.mockResolvedValue(withRows(ROWS))
@@ -247,6 +317,22 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     api.psse.mockResolvedValue(withRows([it48]))
     renderSection()
     expect((await screen.findByTestId('model-assignment-row-HALL')).textContent).toMatch(/^HALL.*Its DC load parameters are in dc_load_models\.csv\. .* The electronic share of 0\.90 is assumed for a whole data centre, fans included\. If cooling is a load of its own here, part of it is counted twice\.$/)
+  })
+
+  it('says that an older case leaves out the banks, alone or beside its load parameters, and not that they are switched off', async () => {
+    const bundle = (name: string, kinds: boolean | null) => ({ ...(withRows(ROWS).bundles[0]), name, load_kinds_known: kinds, shunts: 'left_out' as const })
+    const again = 'Run the study again in the Grid study panel to correct '
+    for (const [bundles, text] of [
+      [[bundle('a', true)], `This case was written before an app update. It leaves out the campus’s capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false)], `This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. It also leaves out the campus’s capacitor banks and shunt reactors. ${again}it.`],
+      [[bundle('a', false), bundle('b', false)], `These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. They also leave out the campus’s capacitor banks and shunt reactors. ${again}them.`],
+    ] as const) {
+      api.psse.mockResolvedValue(listing({ bundles: [...bundles] }))
+      renderSection()
+      expect((await screen.findByTestId('psse-old-loads')).textContent).toBe(text)
+      expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+      cleanup()
+    }
   })
 
   it('says once that older cases give every load data-centre parameters', async () => {

@@ -652,8 +652,8 @@ export default function LoadFlow() {
                     r.capacity_mw.toFixed(2),
                     r.energy_mwh.toFixed(2),
                     r.capacity_factor_pct.toFixed(2),
-                    r.curtailment_mwh.toFixed(2),
-                    r.curtailment_pct.toFixed(2),
+                    r.curtailment_mwh?.toFixed(2) ?? null,
+                    r.curtailment_pct?.toFixed(2) ?? null,
                     // A withheld figure (integer solve) is an empty cell, never 0.
                     r.market_value_eur_per_mwh?.toFixed(3) ?? null,
                     r.revenue_eur?.toFixed(2) ?? null,
@@ -673,7 +673,7 @@ export default function LoadFlow() {
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Optimal capacity (post-solve) or installed capacity (input).">Capacity (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched (sum p × snapshot_weighting). PyPSA: n.statistics.supply.">Energy (MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="energy / (capacity × hours_in_horizon). PyPSA: n.statistics.capacity_factor.">CF (%)</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="(max-available − dispatched). Most meaningful for renewables; for storage it includes idle hours.">Curtailment (MWh)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Available but not dispatched, for renewable carriers. Storage and thermal plant have none.">Curtailment (MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Curt %</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="revenue / energy. For storage this is the discharge capture price (matches Economics), not PyPSA's net market_value.">Market value (€/MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Generators: Σ p × price × weight. Storage: gross discharge revenue (charge cost is booked separately on Economics / Dispatch — matches those tabs).">Revenue (€)</th>
@@ -687,8 +687,8 @@ export default function LoadFlow() {
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.capacity_mw.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.energy_mwh.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.capacity_factor_pct.toFixed(1)}</td>
-                    <td className="px-2 py-1 font-mono text-[11px] text-right">{r.curtailment_mwh.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
-                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${r.curtailment_pct > 50 ? 'text-warn' : ''}`}>{r.curtailment_pct.toFixed(1)}</td>
+                    <td className="px-2 py-1 font-mono text-[11px] text-right">{r.curtailment_mwh?.toLocaleString(undefined, { maximumFractionDigits: 1 }) ?? '—'}</td>
+                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${(r.curtailment_pct ?? 0) > 50 ? 'text-warn' : ''}`}>{r.curtailment_pct?.toFixed(1) ?? '—'}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">
                       {r.market_value_eur_per_mwh == null
                         ? <span className="text-muted">{withheldCell(carrierKpis.price_limit)}</span>

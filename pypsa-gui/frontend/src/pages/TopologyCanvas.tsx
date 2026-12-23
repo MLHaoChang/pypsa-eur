@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { networkApi } from '../api/network'
-import { resultsApi } from '../api/simulation'
+import { resultsApi, simulationApi } from '../api/simulation'
+import { hasSolvedDispatch } from '../utils/solvedDispatch'
 import { projectsApi } from '../api/projects'
 import { useUIStore } from '../store/uiStore'
 import { READ_ONLY_MUTATION_MESSAGE, readOnlyMessage } from '../utils/mutationGuard'
@@ -1781,9 +1782,15 @@ export function fmtResultsObjective(v: number): string {
 }
 
 function ResultsPill() {
-  const status = useSimulationStore(s => s.status)
-  const objective = useSimulationStore(s => s.objective)
+  const ran = useSimulationStore(s => s.status)
+  const ownObjective = useSimulationStore(s => s.objective)
   const solveTime = useSimulationStore(s => s.solveTime)
+  const project = useUIStore(s => s.currentProject)
+  // Without a run of its own, the project shows the finished Guided study's solve (SnapshotPicker reads the same).
+  const { data: held } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus, staleTime: 5_000 })
+  const fromStudy = ran === 'idle' && hasSolvedDispatch(held)
+  const status = fromStudy ? 'completed' : ran
+  const objective = fromStudy ? held?.objective ?? null : ownObjective
 
   const fmtObj = fmtResultsObjective
 
