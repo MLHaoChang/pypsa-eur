@@ -70,11 +70,19 @@ The result shows A and B: "if they shared every cause: ... h/yr".
 - **The condition is a field of the record, not a text on a page:** `Evaluated.condition`. The contract refuses a design with two types whose goal is reached and whose condition is empty, also when an old file is read. **It hangs on the units in the design, not on the offer:** a user's own second type and a site that needs no upgrade carry it too.
 - One function in `words.py` makes the sentence "Reached, if the two types share no cause of failure"; every output takes it from there. **The assistant's tool returns a state of its own,** `reached_with_condition`, with the finished sentence, never `reached` plus a remark.
 - **One design leads:** it alone has the headline, the mark (amber, not green) and the list of upgrades. Below it one table with two columns, "This answer" and "For comparison": units, shortfall with range, goal, upgrades, per year, prices missing, days the fuel store lasts without a delivery. Both from the same draws.
-- **Which one leads:** (a) no design of one type reaches the goal: two types, beside the closest of one type. (b) Both reach it and every price is there: the cheaper one. (c) Both reach it and prices are missing: **the design of one type,** with "Two engine types may cost less: at least EUR ..., some prices are missing." (c) waits for the coordinator.
+- **Which one leads** (SECOND-ENGINE-LEAD, 23 December, night rule): (a) no design of one type reaches the goal: two types, beside the closest of one type. (b) Both reach it and every price is there: the cheaper one. (c) Both reach it and prices are missing: **the design of one type.** The sentence below it in case (c):
+    - while the known part of the two-type sum is below the one-type sum: "Two engine types may cost less: at least EUR ..., if the two types share no cause of failure. Missing: ... They cost less as long as the missing parts stay under EUR ...";
+    - otherwise: "Two engine types already cost more: at least EUR ..., if the two types share no cause of failure." No "may cost less".
+    - If the leading design splits a board that already stands, its own note stays on it: "at least EUR ..., the rebuild and its outage are not in it".
 - Headline: "At least EUR ... of upgrades reach the goal, if the two types share no cause of failure". A failing grid check is a sentence of its own.
 - The check behind it: "Shortfall ...: A h a year if the two types share no cause of failure, B if they shared every cause. The goal is at most 3. It counts as reached because the middle of the two is within the goal. Taking the middle is an assumption." A and B are both upper ends, and the text says so. If B holds too: "Even if they shared every cause: ...".
 - Undecided by step 4: "Not decided: the goal is reached only if the two types share hardly any cause of failure. If they shared every cause: ... h a year." Plus "One more engine can settle it" only if the search found that design. Never "the simulation cannot decide yet".
-- **Short form for tables, the curve's legend and the project list: "Reached, with a condition",** the full sentence once in the same view; in the project list the row leads to the result. Never only on hover, a star or a colour. The curve gets a mark of its own, not hollow; a design with missing prices is not drawn at its partial sum. Waits for the coordinator, since the decision asks for the full sentence.
+- **Short form "Reached, with a condition"** (SECOND-ENGINE-SHORT, 23 December, night rule) for tables, the curve's legend and the project list:
+    - the full sentence stands visibly in the same view, once, never only on hover; in the project list the row leads to the result;
+    - **not** in the headline, the report's summary, the assistant's answers, or alone in an exported file;
+    - never "Reached" alone, no tick, no green; filters and counts keep it apart from "Reached";
+    - both forms come from the one function in `words.py`.
+- The curve gets a mark of its own, not hollow; a design with missing prices is not drawn at its partial sum.
 - "What is not covered" no longer says that units fail independently: "One cause that takes out both engine types at the same time".
 - An empty type reads "not set: counts as the same type as the other engines with this fuel".
 
@@ -97,10 +105,11 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - A made-up network with engines under odd names gets the offer; one without engines gets neither offer nor word. Mutant: the offer hangs on a template's name.
 - Two types, nothing shared, against the exact product; both as one group against the group's own figure. Mutant: one group in both.
 - 3 + 2 on the microgrid is not decided, 3 + 3 is reached with the condition. Mutant: judged on A alone.
-- **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word carries the condition. Mutant: one output writes the word itself.
+- **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word is one of exactly two texts, the full sentence or the short form, and the short form never stands where it is not allowed. A filter for "Reached" does not return such a design. Mutant: one output writes the word itself.
 - A record without the condition is refused, also when read from a file.
 - Two types on one gas line: the line's outage takes both. Mutant: the line counted per type, by the product.
 - A set of more engines that is worse than a smaller one is still found. Mutant: `certain_miss` by `covers`.
+- Case (c), known part of two types just below and just above the one-type sum: "may cost less", then "already cost more". Mutant: always "may cost less". With the last price entered, the cheaper design leads.
 - One price field empty: "at least", named, never the cheapest. All filled in, 0 included: ranked. Mutant: 0 counts as empty.
 - The limit on the number of engines holds for both types together.
 - Switch off, one type entered: the output equals, byte for byte, the one of a build without the offer. Switch off, two types entered by the user: the condition is still there. Mutant: the switch removes it.
@@ -140,5 +149,5 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 ## Open
 
 1. GK A2: step 4 (half way), the search rule in step 3, the staged table, and a bad end for the gas line.
-2. Coordinator: who leads in case (c), and the short form. With the critical reviewer; planned as written in step 6 meanwhile.
+2. Finance: 633 EUR/kW for a 10 MW engine (ENGINE-PRICE-1), 655 for two fuels.
 3. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
