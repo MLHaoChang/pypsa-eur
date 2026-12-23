@@ -379,9 +379,10 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     r = run_case(case)
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
     # degradation, which re-buys the battery's energy part at its cycling life;
-    # 43,231,055 before it, 43,857,725 before the seamless event rows):
+    # 43,231,055 before it, 43,857,725 before the seamless event rows; 37,563,760
+    # before the batteries held a reserve, which moves their replacements):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(37_279_553.0, rel=0.01)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(38_169_173.0, rel=0.01)
 
 
 

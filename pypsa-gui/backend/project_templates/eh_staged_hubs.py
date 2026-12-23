@@ -392,20 +392,26 @@ MG_TRANSITION_ROCOF = 2.0
 
 #: The island's grid-forming battery settings (study-harness 40, owner SH40-FREQ-1):
 #: 2 % droop and τ_f 0.3 s (equivalent H about 7 s), retuned from 4 % and 0.1 s so
-#: both microgrid templates passed the island frequency check (E2, E3, E5) at their
-#: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
-#: some hours fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
-#: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
-#: passes both with the stiffer droop and the higher inertia.
+#: the single-year island passes the frequency check. The staged one, whose PV grows
+#: faster than its batteries, settles within 1 Hz at the loss of PV only with 1.5 %;
+#: τ_f 0.316 s is what the GFM settings recommender asked for with it (owner, MG-REPAIR-1).
 MG_GFM_DROOP_PCT = 2.0
 MG_GFM_TAU_F_S = 0.3
+MG_STAGED_GFM_DROOP_PCT = 1.5
+MG_STAGED_GFM_TAU_F_S = 0.316
+#: What both plans hold beyond the solve's own balance (owner, MG-REPAIR-1 and
+#: RESERVE-TIME-1): the losses of the island's cables and transformers, which the
+#: check counts (at most 0.024 MW), and 60 s of each battery's rating, three times
+#: what the check asks, so that an event that settles late still finds it.
+MG_LOSS_MW = 0.025
+MG_BATTERY_RESERVE_S = 60.0
 
 
-def _mg_island_blocks(T) -> tuple[dict, dict, dict]:
+def _mg_island_blocks(T, droop_pct: float, tau_f_s: float) -> tuple[dict, dict, dict]:
     """The island's three converter blocks: the grid-forming battery, PV and wind."""
     a = T._a
     bess = {"kind": "bess", "control": "gfm_droop", "pf_rated": a(0.95),
-            "droop_pct": a(MG_GFM_DROOP_PCT), "q_droop_pct": a(4.0), "tau_f_s": a(MG_GFM_TAU_F_S),
+            "droop_pct": a(droop_pct), "q_droop_pct": a(4.0), "tau_f_s": a(tau_f_s),
             "i_max_pu": a(1.2), "k_gfm_min": a(1.0)}
     pv = {"kind": "pv", "control": "gfl_qu", "pf_rated": a(0.95),
           "qu_points": a([[0.9, 0.33], [0.97, 0.0], [1.03, 0.0], [1.1, -0.33]])}
@@ -419,6 +425,7 @@ def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
     return {
         "bridge_s": a(600.0), "sustained_h": a(24.0), "fuel_autonomy_h": a(24.0),
         "genset_redundancy_n": a(1), "scenarios": ["seamless"],
+        "island_loss_mw": a(MG_LOSS_MW), "battery_reserve_s": a(MG_BATTERY_RESERVE_S),
         "frequency_limits": {"transition": {**T._LIMITS, "rocof_hz_per_s": a(MG_TRANSITION_ROCOF)},
                              "steady_island": dict(T._LIMITS)},
         "rocof_window_ms": a(500.0), "gfm_margin": a(0.1),
@@ -430,7 +437,7 @@ def _mg_island(T, years=YEARS) -> dict:
     """The island's own sidecar: diesel droop and a grid-forming battery
     holding the steady island (``seamless``; the tie is open, so there is no
     import to lose at 0⁺), with one candidate of each kind per period."""
-    bess, pv, wind = _mg_island_blocks(T)
+    bess, pv, wind = _mg_island_blocks(T, MG_STAGED_GFM_DROOP_PCT, MG_STAGED_GFM_TAU_F_S)
     units: dict[str, dict] = {f"diesel_{i}": T._genset_island() for i in range(1, 4)}
     units["island_battery"] = copy.deepcopy(bess)
     units["pv_plant"] = copy.deepcopy(pv)
@@ -449,7 +456,7 @@ def _mg_island(T, years=YEARS) -> dict:
 def _mg_island_single_year(T) -> dict:
     """The single-year island microgrid's sidecar (UX review N2): the staged island's
     blocks on its own unit names, so the grid checks have island requirements to read."""
-    bess, pv, wind = _mg_island_blocks(T)
+    bess, pv, wind = _mg_island_blocks(T, MG_GFM_DROOP_PCT, MG_GFM_TAU_F_S)
     units: dict[str, dict] = {f"diesel_{i}": T._genset_island() for i in range(1, 4)}
     units["diesel_new"] = T._genset_island(unit_mw=T._a(3.0))
     units["island_battery"] = copy.deepcopy(bess)
@@ -789,16 +796,11 @@ def _mg_meta(T, planning=None) -> dict:
                      "RfG implementations, not taken from a grid code"},
             {"item": "island rows",
              "value": "on, seamless: the islanding step and the island's own events (the largest "
-                      "load step, any one unit's trip, the PV lost)",
+                      "load step, any one unit's trip, the PV lost), its losses and the energy in each battery",
              "source": "assumed",
-             "note": _measured("measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + "
-                     "6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
-                     "+37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
-                     "3.27 MW) with the retuned grid-forming settings: no "
-                     "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
-                     "2026-12-23, with every hour judged, 37 hours fail); its bridge "
-                     "check still fails at 24 hours, where an empty battery is asked for its "
-                     "share of the islanding step", plan)},
+             "note": _measured("measured 2026-12-23 on this plan, sized at the real rate: battery 6 (existing) + "
+                     "6.47 / 6.47 / 2.67 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +38.2 M EUR; no "
+                     "event fails the frequency check in any of the 504 hours", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
                                                  + f": COD {y0}-01-01, overnight cost 0",
              "source": "assumed", "note": "in service at the first period and sunk"},
@@ -809,14 +811,12 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 37 of its 504 "
-            "hours, always at the loss of PV: "
-            "the frequency settles more than 1 Hz off (up to 1.20 Hz), and 1 Hz is allowed; the plan keeps enough power "
-            "for it, but does not limit the frequency it settles at. Keeping DIESEL_1 running at "
-            "0.9 MW makes 32 of the hours pass; in the other 5 no single diesel is enough.",
+            f"They hold {MG_LOSS_MW:g} MW for the island's losses, and each battery can last "
+            f"{MG_BATTERY_RESERVE_S:g} s at its rating; the check asks for 20 s. The example passes its island "
+            "frequency check in all 504 hours.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
-            f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "
+            f"that meet it and hold the loss of the PV ({MG_STAGED_GFM_DROOP_PCT:g} % droop, tau_f {MG_STAGED_GFM_TAU_F_S:g} s, retuned "
             "from 4 % and 0.1 s).",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "

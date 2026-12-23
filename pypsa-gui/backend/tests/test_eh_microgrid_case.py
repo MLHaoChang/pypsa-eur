@@ -13,9 +13,7 @@ the candidates, re-solved.
 from __future__ import annotations
 
 import pathlib
-import queue
 import sys
-import threading
 from datetime import date
 
 import pandas as pd
@@ -69,8 +67,8 @@ def test_the_plain_microgrid_ships_a_case_on_its_own_network():
     # The week stands for a year (factor 1, no annualising).
     assert float(n.snapshot_weightings.objective.sum()) == pytest.approx(8760.0)
     assert {ts.year for ts in n.snapshots} == {2030}
-    # Island rows stay off: the template's own solve is unchanged.
-    assert not cfg.get("island_constraints")
+    # The plan holds the island's own events (owner, MG-REPAIR-1).
+    assert cfg["island_constraints"] is True
 
 
 def test_the_existing_island_is_sunk_and_in_service():
@@ -94,27 +92,18 @@ def test_the_existing_island_is_sunk_and_in_service():
 
 @pytest.mark.live_solve
 @pytest.mark.slow
-def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_backend):
+def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(
+    reset_backend, monkeypatch, tmp_path
+):
     import routers.results as R
-    import routers.simulation as sim_router
     from models.finance import FinanceInputs
-    from routers.projects import _solver_config_from_dict
     from services.finance.breakeven import island_breakeven
     from services.finance.engine import run_case
-    from services.pypsa_service import PyPSAService
     from services.results import baseline as Bl
     from services.results.finance_case import baseline_plan, build_finance_case
-    from services.solver_service import run_simulation
-    from tests.conftest import install_network_into_backend
+    from tests.test_eh_staged_hubs import _solve
 
-    install_network_into_backend(T.BUILDERS[TID]())
-    cfg = _solver_config_from_dict(T.solver_config(TID))
-    sim_router._state["solver_config"] = cfg
-    n = PyPSAService.get_network()
-    state: dict = {}
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
-                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
-    assert status in ("ok", "optimal"), (status, cond)
+    n, cfg, state = _solve(TID, monkeypatch, tmp_path)
     Bl.clear_cache()
     plan = baseline_plan(n, cfg)
     assert plan is not None and plan.needed
@@ -131,19 +120,20 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     assert case.base_year == 2030 and case.cod == date(2030, 1, 1)
     built = {c: float(df.at[c, "p_nom_opt"]) for df in (n.generators, n.storage_units)
              for c in T.MG_CANDIDATES if c in df.index}
-    assert built["bess_new"] == pytest.approx(7.519, rel=0.01)
+    assert built["bess_new"] == pytest.approx(6.0, rel=0.01)
     assert built["diesel_new"] == pytest.approx(0.0, abs=1e-6)
     r = run_case(case)
     years = list(r.op.tl.years)
     assert (years[0], years[-1]) == (2029, 2044)           # close, then 15 operating years
-    # The battery inverter (10 years) is re-bought once, in 2039, and (DC chain
-    # 45) the battery's energy part at its 14-year cycling life, in 2043: the
-    # cash then changes sign, which the IRR flags.
-    assert [y for y, v in zip(years, r.op.replacement) if v] == [2039, 2043]
+    # The battery inverter (10 years) is re-bought once, in 2039: the cash then
+    # changes sign, which the IRR flags. The battery that keeps a reserve cycles
+    # less, and its energy part outlasts the case.
+    assert [y for y, v in zip(years, r.op.replacement) if v] == [2039]
     assert "project_pre_tax:irr_multiple_sign_changes" in r.flags
-    # Island rows off: no island capability to break even on.
-    assert island_breakeven(r, case) is None
+    # Today's island cannot meet the island rows; the case is positive all the same.
+    assert "baseline_island_rows_relaxed" in case.flags
+    assert island_breakeven(r, case)["eur_per_year"] == 0.0
     # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
-    # degradation; 4,588,396 before it, measured 2026-10-19): re-derive it if
+    # degradation; 4,588,396 before it; 3,034,836 before the island rows were on): re-derive it if
     # the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(3_034_836.0, rel=0.01)
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(1_514_626.0, rel=0.01)
