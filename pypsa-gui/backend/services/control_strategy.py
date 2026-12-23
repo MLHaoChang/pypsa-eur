@@ -460,10 +460,8 @@ def _rerun(run, units, pcc):
     # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
-            with (
-                ce._netcdf_lock()
-            ):  # the run's network is read to check it is unchanged
-                one, lines = gcd.strength_rerun_campus(run, units, buses)
+            # No lock here: the driver takes it for its one read, not for the solves.
+            one, lines = gcd.strength_rerun_campus(run, units, buses)
         except gcd.RerunUnavailable as exc:
             one, lines = None, [LINE_NO_RERUN.format(why=exc)]
         except ce.ContractError:
