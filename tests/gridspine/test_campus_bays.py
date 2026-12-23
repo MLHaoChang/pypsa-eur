@@ -24,6 +24,7 @@ from gridspine.static.campus_bays import (
 )
 from tests.gridspine.test_campus import campus_spec, direct_net
 
+OWN_CABLE = "Bays side by side share the current only when each has its own cable"
 UNITS = frozenset({"DC_LOAD", "BESS1", "PV1", "GEN1"})
 
 
@@ -136,7 +137,7 @@ def test_a_feeder_above_the_rated_current_has_more_bays(amps, bays):
     assert note == (
         ""
         if bays == 1
-        else f"CB1 has {bays} bays: 1200 A with the 20 % margin, above the {amps:.0f} A of one"
+        else f"CB1 has {bays} bays: 1200 A with the 20 % margin, above the {amps:.0f} A of one. {OWN_CABLE}"
     )
 
 
@@ -169,17 +170,96 @@ def test_a_unit_counts_with_its_rating_when_no_studied_hour_loads_it():
     assert amps == pytest.approx(
         {
             "CB1": 0.0,
-            "DC_LOAD": 50.0 / 0.98 / root3_kv,
+            "DC_LOAD": 1.2 * 50.0 / 0.98 / root3_kv,  # a demand, so with the margin
             "GEN1": 45.0 / root3_kv,
             "CAP": 40.0 / root3_kv,
         }
     )
     assert rule.per_feeder(campus, "MV2", entry(1250.0), idle)["GEN1"] == 2
-    # a load flow above the rating counts (a voltage below 1 pu)
-    assert rule.amps(campus, "MV2", {**idle, ("MV2", "GEN1"): 1.4})[
-        "GEN1"
-    ] == pytest.approx(1.4)
     assert rated_currents(campus, "PCC") == {}
+
+
+@pytest.mark.parametrize(
+    "solved_a, bays, why",
+    [
+        (1500.0, 2, "1800 A with the 20 % margin"),  # the load flow decides
+        (
+            1000.0,
+            2,
+            "its rated current is 1500 A",
+        ),  # 1200 A with the margin: the nameplate decides, without it
+        (0.0, 2, "its rated current is 1500 A"),
+    ],
+)
+def test_the_margin_is_on_the_load_flow_and_not_on_the_nameplate(solved_a, bays, why):
+    campus = campus_spec()["campus"]
+    campus["units"]["GEN1"]["s_mva"]["value"] = 1.5 * math.sqrt(3) * 20.0
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
+    rule = BayRule(UNITS, 0.2)
+    currents = {("MV2", "GEN1"): solved_a / 1e3, ("MV2", "CB1"): 0.1}
+    assert rule.per_feeder(campus, "MV2", entry(1250.0), currents)["GEN1"] == bays
+    note = rule.note(campus, "MV2", entry(1250.0), currents)
+    assert note == f"GEN1 has {bays} bays: {why}, above the 1250 A of one. {OWN_CABLE}"
+
+
+@pytest.mark.parametrize(
+    "profile, v_min, low_a",
+    [
+        (None, "0.9", 1389),
+        ({"campus_voltage": {"v_min": 0.95}}, "0.95", 1316),
+        ({"voltage_bands": [{"kv_min": 1, "kv_max": 36, "v_min": 0.8}]}, "0.8", 1562),
+        (
+            {"voltage_bands": [{"kv_min": 110, "kv_max": 300, "v_min": 0.8}]},
+            "0.9",
+            1389,
+        ),
+    ],
+)
+def test_exactly_the_rated_current_is_one_bay_and_the_lowest_voltage_is_a_note(
+    profile, v_min, low_a
+):
+    campus = campus_spec()["campus"]
+    campus["units"]["GEN1"]["s_mva"]["value"] = 1.25 * math.sqrt(3) * 20.0
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
+    rule = BayRule(UNITS, 0.2, profile=profile)
+    currents = {("MV2", "CB1"): 0.1}
+    assert rule.per_feeder(campus, "MV2", entry(1250.0), currents)["GEN1"] == 1
+    assert rule.note(campus, "MV2", entry(1250.0), currents) == (
+        f"GEN1 can take {low_a} A at the lowest allowed voltage ({v_min} pu), above the 1250 A of its bay"
+    )
+    # 2210 A need two bays, and so do its 2455 A at 0.9 pu: nothing more to say
+    campus["units"]["GEN1"]["s_mva"]["value"] = 2.21 * math.sqrt(3) * 20.0
+    if v_min != "0.8":
+        assert "lowest allowed" not in rule.note(campus, "MV2", entry(1250.0), currents)
+
+
+def test_the_pcc_band_is_the_grid_codes_and_not_the_campus_one():
+    campus = campus_spec()["campus"]
+    profile = {
+        "campus_voltage": {"v_min": 0.95},
+        "voltage_bands": [{"kv_min": 100, "kv_max": 300, "v_min": 0.85}],
+    }
+    rule = BayRule(UNITS, 0.2, profile=profile)
+    assert (rule.lowest_pu(campus, "PCC"), rule.lowest_pu(campus, "MV2")) == (
+        0.85,
+        0.95,
+    )
+
+
+def test_a_compensation_bank_takes_no_more_current_at_low_voltage():
+    campus = campus_spec()["campus"]
+    campus["compensation"] = [
+        {
+            "name": "CAP",
+            "bus": "MV2",
+            "q_mvar": {"value": 1.25 * math.sqrt(3) * 20.0, "source": "assumed"},
+        }
+    ]
+    campus["units"]["DC_LOAD"]["p_mw"]["value"] = 1.0
+    assert (
+        BayRule(UNITS, 0.2).note(campus, "MV2", entry(1250.0), {("MV2", "CB1"): 0.1})
+        == ""
+    )
 
 
 @pytest.mark.parametrize(

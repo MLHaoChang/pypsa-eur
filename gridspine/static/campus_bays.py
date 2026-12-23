@@ -7,13 +7,20 @@ investment, the joint optimisation and the equipment schedule use.
 
 A **feeder** is one connection at a bus: a transformer, a cable (all its
 parallel runs), a unit, a compensation entry, and at the PCC the grid
-connection. Each feeder has one bay. A feeder whose design current with the
-design margin is above the bay's rated current (``i_rated_ka`` of the
-library's switchgear) has as many bays in parallel as carry it. The design
-current is the largest one over every hour and case of the study, N-1
-included, summed over a cable's runs. The study solves the ranked hours only,
-so a unit's or a compensation entry's current is never taken below its rated
-one (``rated_currents``).
+connection. Each feeder has one bay. A feeder whose design current is above
+the bay's rated current (``i_rated_ka`` of the library's switchgear) has as
+many bays in parallel as carry it; they share it only when each has its own
+cable. The design current is the larger of
+
+- the largest load-flow current over every hour and case of the study, N-1
+  included, summed over a cable's runs, with the design margin, and
+- a unit's or a compensation entry's rated current (``rated_currents``),
+  because the study solves the ranked hours only. A converter or a machine
+  cannot deliver more than its rating for long, so no margin is added; a
+  load's peak is a demand that may grow, so it gets the margin.
+
+The rated current is at nominal voltage. At the lowest voltage the grid code
+allows it is higher; the note says so, and it asks for no extra bay.
 
 Where the library gives no rated current, or a load flow has no solution, the
 row says "bay current not checked": that is no pass.
@@ -24,7 +31,10 @@ import math
 
 import pandas as pd
 
+from gridspine.schema.contracts import ContractError
+from gridspine.static.contingency import V_MIN_PU
 from gridspine.templates.campus_assets import value
+from gridspine.templates.grid_codes import band_for
 
 #: The feeder of the grid operator's connection at the PCC.
 GRID_FEEDER = "grid connection"
@@ -96,17 +106,24 @@ def feeders(campus: dict, bus: str, built, grid_side: bool = True) -> list:
     return out
 
 
+def _kv(campus: dict, bus: str) -> float:
+    pcc = campus["pcc"]
+    if str(pcc["bus"]) == bus:
+        return float(pcc["vn_kv"])
+    return float(next(b["vn_kv"] for k, b in campus["buses"].items() if str(k) == bus))
+
+
+def _is_load(campus: dict, feeder: str) -> bool:
+    """A unit given by its demand (``p_mw`` and ``pf``), not by a nameplate ``s_mva``."""
+    unit = {str(k): u for k, u in campus["units"].items()}.get(feeder)
+    return unit is not None and "s_mva" not in unit
+
+
 def rated_currents(campus: dict, bus: str) -> dict:
     """
     ``{feeder: kA}`` at rated voltage for the units and compensation at ``bus``: a unit's rated apparent power,
     a load's peak at its power factor, a compensation entry's reactive power.
     """
-    pcc = campus["pcc"]
-    kv = (
-        pcc["vn_kv"]
-        if str(pcc["bus"]) == bus
-        else next(b["vn_kv"] for k, b in campus["buses"].items() if str(k) == bus)
-    )
     mva = {
         str(k): value(u["s_mva"]) if "s_mva" in u else value(u["p_mw"]) / value(u["pf"])
         for k, u in campus["units"].items()
@@ -115,23 +132,27 @@ def rated_currents(campus: dict, bus: str) -> dict:
     for x in campus.get("compensation") or []:
         if str(x["bus"]) == bus:
             mva[str(x["name"])] = value(x["q_mvar"])
-    return {f: s / (math.sqrt(3) * float(kv)) for f, s in mva.items()}
+    return {f: s / (math.sqrt(3) * _kv(campus, bus)) for f, s in mva.items()}
 
 
 @dataclasses.dataclass(frozen=True)
 class BayRule:
-    """The rule of the module docstring for one study: its units ever in service, its design margin and who buys the grid-side bay."""
+    """The rule of the module docstring for one study: its units ever in service, its design margin, who buys the grid-side bay and its grid-code profile."""
 
     built: frozenset
     margin: float
     grid_side: bool = True
+    profile: dict | None = None
 
     def amps(self, campus: dict, bus: str, currents: dict) -> dict:
-        """``{feeder: kA}`` at ``bus``; None where neither a load flow nor a rating gives the current."""
+        """``{feeder: kA}`` at ``bus``, the design current; None where neither a load flow nor a rating gives it."""
         rated = rated_currents(campus, bus)
         out = {}
         for f in feeders(campus, bus, self.built, self.grid_side):
-            known = [x for x in (currents.get((bus, f)), rated.get(f)) if x is not None]
+            solved = currents.get((bus, f))
+            known = [] if solved is None else [solved * (1 + self.margin)]
+            if f in rated:
+                known.append(rated[f] * (1 + self.margin * _is_load(campus, f)))
             out[f] = max(known) if known else None
         return out
 
@@ -142,12 +163,22 @@ class BayRule:
             return dict.fromkeys(amps, 1)
         rated = value(entry["i_rated_ka"])
         return {
-            f: max(1, math.ceil((i_ka or 0.0) * (1 + self.margin) / rated - 1e-9))
+            f: max(1, math.ceil((i_ka or 0.0) / rated - 1e-9))
             for f, i_ka in amps.items()
         }
 
     def count(self, campus: dict, bus: str, entry: dict, currents: dict) -> int:
         return sum(self.per_feeder(campus, bus, entry, currents).values())
+
+    def lowest_pu(self, campus: dict, bus: str) -> float:
+        """The lowest continuous voltage at ``bus``: the grid code's, else the assumed ``V_MIN_PU``."""
+        profile = self.profile or {}
+        if str(campus["pcc"]["bus"]) != bus and profile.get("campus_voltage"):
+            return float(profile["campus_voltage"]["v_min"])
+        try:
+            return float(band_for(profile, _kv(campus, bus))["v_min"])
+        except (KeyError, ContractError):  # no profile, or no band for this voltage
+            return V_MIN_PU
 
     def note(
         self, campus: dict, bus: str, entry: dict, currents: dict, unsolved: int = 0
@@ -160,14 +191,29 @@ class BayRule:
             return f"{NOT_CHECKED}: no switchgear rating is chosen"
         if "i_rated_ka" not in entry:
             return f"{NOT_CHECKED}: the library gives no rated current for the chosen switchgear"
-        amps = self.amps(campus, bus, currents)
+        amps, rated = self.amps(campus, bus, currents), rated_currents(campus, bus)
+        one, low = value(entry["i_rated_ka"]) * 1e3, self.lowest_pu(campus, bus)
+        bays = self.per_feeder(campus, bus, entry, currents)
+        units, said = set(map(str, campus["units"])), []
+        for f, n in bays.items():
+            if n > 1:
+                why = (
+                    f"its rated current is {amps[f] * 1e3:.0f} A"
+                    if amps[f] == rated.get(f)
+                    else f"{amps[f] * 1e3:.0f} A with the {self.margin * 100:g} % margin"
+                )
+                said.append(f"{f} has {n} bays: {why}, above the {one:.0f} A of one")
+            at_low = rated.get(f, 0.0) * 1e3 / low
+            if f in units and at_low > n * one:
+                said.append(
+                    f"{f} can take {at_low:.0f} A at the lowest allowed voltage ({low:g} pu), above the "
+                    f"{n * one:.0f} A of its {'bay' if n == 1 else f'{n} bays'}"
+                )
+        if any(n > 1 for n in bays.values()):
+            said.append(
+                "Bays side by side share the current only when each has its own cable"
+            )
         unknown = [f for f, i_ka in amps.items() if i_ka is None]
-        said = [
-            f"{f} has {n} bays: {amps[f] * (1 + self.margin) * 1e3:.0f} A with the {self.margin * 100:g} % margin, above "
-            f"the {value(entry['i_rated_ka']) * 1e3:.0f} A of one"
-            for f, n in self.per_feeder(campus, bus, entry, currents).items()
-            if n > 1
-        ]
         if unknown:
             said.append(
                 f"{NOT_CHECKED}: no load flow gives the current of {', '.join(unknown)}"
@@ -176,4 +222,7 @@ class BayRule:
             said.append(
                 f"{NOT_CHECKED} in the {unsolved} load-flow case{'' if unsolved == 1 else 's'} without a solution"
             )
-        return "; ".join(said)
+        return ". ".join(
+            x[0].upper() + x[1:] if i and x.startswith(NOT_CHECKED) else x
+            for i, x in enumerate(said)
+        )

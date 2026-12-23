@@ -1438,7 +1438,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     spans, span_source = period_spans(periods, period_years)
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
     as_is = _compliance(base, req, profile)
-    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear)
+    bays = BayRule(frozenset(ever_built(installed)), criteria.margin, pcc_switchgear, profile)
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, bays, parallel)
     history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason

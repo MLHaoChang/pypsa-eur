@@ -69,9 +69,13 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
       </div>
       <div className="flex flex-col gap-1 mt-2 text-[11.5px] text-muted">
         <p>
-          A feeder whose current with the design margin is above this value gets more than one bay. A change applies to
-          the next run of the grid study, and earlier results then read out of date.
+          A feeder with a higher design current gets more than one bay. Bays side by side share the current only when
+          each has its own cable. A change applies to the next run of the grid study, and earlier results then read out
+          of date.
         </p>
+        {levels.some(l => l.source === 'assumed') && (
+          <p>Assumed: the price list behind the prices gives no rated current.</p>
+        )}
         {levels.filter(l => l.i_rated_a == null).map(l => (
           <p key={`none-${l.vn_kv}`}>
             {l.differs
@@ -81,8 +85,8 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         ))}
         {levels.filter(l => l.price_unchanged).map(l => (
           <p key={`price-${l.vn_kv}`} className="text-warn">
-            At {l.vn_kv} kV the price per bay is still the library's. It depends on the rated current: check it, and
-            change it in the equipment library (Expert).
+            At {l.vn_kv} kV the price per bay is still the library's. It was not made for this rated current: check
+            it, and change it in the equipment library (Expert).
           </p>
         ))}
         {bays.data.not_priced_kv.map(kv => (

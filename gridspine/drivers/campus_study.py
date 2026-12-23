@@ -1016,7 +1016,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
-def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float) -> pd.DataFrame:
+def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profile: dict | None) -> pd.DataFrame:
     """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
     them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``)."""
     c = _run_campus_spec(run_dir)["campus"]
@@ -1031,7 +1031,8 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float) -> pd.
     if (run_dir / LF_PCC_CSV).is_file():
         unsolved = int((pd.read_csv(run_dir / LF_PCC_CSV)["converged"].astype(str) != "True").sum())
     by_id = {e["id"]: e for e in lib["switchgear"]}
-    rule, site = BayRule(built, margin), BayRule(built, margin, grid_side=False)
+    rule = BayRule(built, margin, profile=profile)
+    site = dataclasses.replace(rule, grid_side=False)
     out = []
     for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
         e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, not checked
@@ -1042,7 +1043,7 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float) -> pd.
 
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
-                cables: CableAssumptions = CableAssumptions()) -> dict:
+                cables: CableAssumptions = CableAssumptions(), profile: str | None = None, profile_dirs=()) -> dict:
     """Choose a switchgear rating per bus and a cable per run from a sized
     run (DC review 09, ``static/campus_ratings``): reads the short-circuit
     table and the per-case cable currents ``size_campus`` wrote, writes
@@ -1050,7 +1051,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions, and returns ``{"switchgear", "cables", "assumptions"}``.
     The campus file is not changed: a declared rating stays, flagged when
     below the chosen one. ``library`` is a path, or None for the shipped
-    library; ``criteria.margin`` is the same margin the transformers get."""
+    library; ``criteria.margin`` is the same margin the transformers get.
+    ``profile``, as for ``size_campus``, gives the lowest voltage that a note
+    on the bays names; None takes the assumed one."""
     run_dir = Path(run_dir)
     lib = load_asset_library(library)
     campus = load_run_campus(run_dir)
@@ -1058,7 +1061,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV), dtype={"bus": str})
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
-    sg = _with_bays(run_dir, sg, lib, criteria.margin)
+    code = None if profile is None else load_grid_code(profile, extra_dirs=profile_dirs)
+    sg = _with_bays(run_dir, sg, lib, criteria.margin, code)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
     for r in short_circuit.itertuples(index=False):

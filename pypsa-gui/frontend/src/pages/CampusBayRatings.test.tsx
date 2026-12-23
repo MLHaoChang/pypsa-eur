@@ -43,6 +43,7 @@ describe('CampusBayRatings', () => {
     expect(text).toContain('40,300 to 52,400 EUR per bay')
     expect(text).toContain('343,600 EUR per bay')
     expect(text).not.toContain('still the library')
+    expect(text).toContain('Assumed: the price list behind the prices gives no rated current.')
     expect(button().disabled).toBe(true)
   })
 
@@ -56,7 +57,8 @@ describe('CampusBayRatings', () => {
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', [{ vn_kv: 11, i_rated_a: 2500 }])
     const text = screen.getByTestId('switchgear-bays').textContent!
     expect(text).toContain('Your value')
-    expect(text).toContain("At 11 kV the price per bay is still the library's.")
+    expect(text).toContain("At 11 kV the price per bay is still the library's. It was not made for this rated current")
+    expect(text).not.toContain('Assumed:')
     expect(button().disabled).toBe(true)
   })
 
