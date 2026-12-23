@@ -168,8 +168,10 @@ def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, t
     assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
 
 
-@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n"],
-                         ids=["yaml error", "beside the campus", "not text"])
+@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n",
+                                 b"campus:\n  switches: " + b"[" * 5_000 + b"]" * 5_000, b"campus:\n  switches: " + b"9" * 5_000,
+                                 "campus: {switches: {BC: 1}}".encode("utf-16")],
+                         ids=["yaml error", "beside the campus", "not text", "very deep", "long number", "UTF-16"])
 def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
     path, _ = _with_blocks(hub)
     path.write_bytes(raw)

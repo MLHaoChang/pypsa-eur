@@ -1961,14 +1961,15 @@ def _refuse_dropping_switches(path: Path) -> None:
         return
     raw = path.read_bytes()
     try:
-        spec = yaml.safe_load(raw)
+        spec = load_yaml(raw)
     except (yaml.YAMLError, ValueError):
         spec = None
     campus = spec.get("campus") if isinstance(spec, dict) else None
     if isinstance(campus, dict):
         found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
     else:
-        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
+        text = raw.replace(b"\0", b"")  # UTF-16 too
+        found = [key for key in SWITCH_BLOCKS if key.encode() in text]
     if found:
         raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
                             "delete. Copy them if you need them later, take them out of the file and save it, "
