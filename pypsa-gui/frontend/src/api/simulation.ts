@@ -494,6 +494,16 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands. */
+export interface LoopDrawingState {
+  draws: number
+  /** The count at which it will probably be decided. */
+  expected_draws: number
+  limit_draws: number
+  seconds_left: number
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -506,7 +516,12 @@ export interface CouplingLoopPayload {
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -622,7 +637,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */

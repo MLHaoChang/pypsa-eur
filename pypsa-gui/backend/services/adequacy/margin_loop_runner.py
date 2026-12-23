@@ -257,7 +257,7 @@ def start_margin_loop(
 
     # The up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE these draws can resolve is `min positive weight / draws`. A target
+    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
     # under it is undecidable.
     _w = inputs.weights[inputs.weights > 0]
     floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None

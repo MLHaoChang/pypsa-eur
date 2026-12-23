@@ -217,7 +217,7 @@ def test_the_not_confident_copy_names_the_settle_and_the_network_left():
     assert (
         "one more sampled draw as heavy as the heaviest seen would put it above" in text
     )
-    assert "About 1200 draws would settle it, if the estimate and its range" in text
+    assert "About 1,200 draws would settle it, if the estimate and its range" in text
     assert "not a pass" in text
     assert "so your network is unchanged and does not hold that plan" in text
 

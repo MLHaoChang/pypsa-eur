@@ -259,7 +259,7 @@ def _capped_words(granted, wanted):
 # gate shows: the verdict, what it cost, how the network was left, and the
 # goal it was judged against with where each part came from.
 LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restored", "base_restore_status",
-               "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
+               "target_lole_h", "horizon_years", "draws", "draws_limit", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
                "event_h", "settle_draws", "settle_reason",
@@ -285,6 +285,12 @@ LOOP_NOT_CONFIDENT = "not_confident"
 
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import settle_text
+    if loop.get("draws_limit"):
+        # E4-27: drawn up to the limit; the estimate may lie above the goal too.
+        return (f"after {int(loop['draws_limit']):,} draws, the most for one plan, the loop couldn't decide whether "
+                "its nearest plan meets the goal, so the rule is not evaluated; it never counts as met; "
+                f"{settle_text(loop)}"
+                + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
     return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
             "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
             f"it never counts as met; {settle_text(loop)}"

@@ -12,6 +12,7 @@ The runs install the shipped template networks in place of the baseline."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
 import json
 import sys
@@ -346,9 +347,10 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     The loop samples the hub side, its grid_import Link a two-state unit, and
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
-    - eh_h2_hub meets the goal on the first solve, the rule passes and the
-      run completes (block before, pass now). Its 1.46 h/yr is two sampled
-      shortfall events; a third would miss the 2 h/yr goal;
+    - eh_h2_hub meets the recommended pack's 3 h/yr on the first solve, the rule
+      passes and the run completes (block before, pass now). It misses 2 h/yr:
+      2.27 h/yr (1.97 to 2.56) in 32,000 draws. 500 draws gave 1.46 on two
+      sampled shortfall events, and "met" (E4-27);
     - eh_h2_hub_staged misses on the import's outages alone and no lever
       moves them, so the rule reads fail and the run stops at the result gate
       (block before, block now).
@@ -358,6 +360,11 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     from tests.test_harness_runner import Clicks
 
     met = template == "eh_h2_hub"
+    if met:
+        state = _ctx().solver_state
+        state["solver_config"] = dataclasses.replace(
+            state["solver_config"], target_lole_h=3.0
+        )
     task, path = goal_granted(REFS[template])
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)

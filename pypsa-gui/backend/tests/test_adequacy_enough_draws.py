@@ -297,3 +297,25 @@ def test_two_areas_count_the_grids_units_too():
     area = mc_zonal.GridArea(grid=grid, import_idx=(), firm_import_mw=np.zeros(168), delivery_ratio=np.ones(168))  # fmt: skip
     chance = ro.touch_probability(0.002, 24.0, 168)
     assert E.PlanDraws(hub, 1.0, areas=(area,)).need == math.ceil(30 / chance)
+
+
+def test_an_estimate_on_the_goal_itself_says_so():
+    plan = E.PlanDraws(_plan(feeders=()), 5.0, limit=500)
+    assert plan(np.array([4.0, 6.0] * 250)) is False
+    goal = plan.goal({"lole_ci": (4.9, 5.1), "event_h": 0.012})
+    assert goal["settle_draws"] is None and goal["held_by"] == []
+    mc_block = {"lole_hours": 5.0, "lole_ci": (4.9, 5.1), "n_samples": 500}
+    text = lv.not_confident_copy({**mc_block, "goal": goal}, 5.0, "a margin of 5%")
+    assert "The estimate lies on the goal itself" in text
+
+
+def test_the_run_gate_repeats_what_the_loop_could_not_decide():
+    from services import run_gates
+
+    loop = {"status": "not_confident", "draws_limit": 256_000, "settle_draws": 900_000}
+    words = run_gates._not_confident_words(loop)
+    assert "after 256,000 draws, the most for one plan" in words
+    assert "about 900,000 draws would settle it" in words
+    assert "never counts as met" in words
+    # A loop kept from before E4-27 keeps its own words.
+    assert "after" not in run_gates._not_confident_words({"settle_draws": 900})

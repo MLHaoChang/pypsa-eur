@@ -1,0 +1,36 @@
+# E4-27: a sizing loop calls a goal met on 500 draws, whether or not they decide it
+
+Status: ready-for-agent (this PR)
+Rank: A. Reviewer's ruling: GK A2 (14), 23 December 2026.
+
+## What was wrong
+
+Both sizing loops drew outages 500 times for each plan and held the result against the goal. For a plan close to the
+goal, or one whose hours come from a rare outage, 500 draws are chance. On the shipped hydrogen hub, "met" at a goal of
+2 h/yr rested on two sampled events (1.46 h/yr). It is 2.27 h/yr (1.97 to 2.56).
+
+## What it does now
+
+- It looks at a plan after 500, 1,000, 2,000, … 256,000 draws and stops at the first look that decides.
+- "Reached" needs all of these: mean + 2.81 SE·√(goal/mean) at or below the goal, mean + one more draw as heavy as the
+  heaviest at or below it, and at least 30 expected outages of each unit, each shared failure and each set of parallel
+  feeders of a load that must stay on.
+- "Missed" needs mean − 2.81 SE above the goal.
+- An outage too rare for 30 within 256,000 draws goes on the upper end instead (#3136).
+- Undecided at 256,000 draws is "Not decided", with the range, the draws made and the draws it would take.
+- 2.81 instead of 1.96 because ten looks at the same plan would otherwise be wrong more often than 5 %.
+
+## Numbers of chance
+
+A loop draws from its own sequence, `SeedSequence(seed, spawn_key=(2**32 - 2**21,))`. A study or Monte Carlo run with
+the same seed uses keys 0, 1, 2, …, so the run that confirms a plan never repeats the draws that picked it. All plans
+of one loop share their draws.
+
+## Limits
+
+- Two failures that matter only together, such as two transformers of the hub of which one is enough, are each drawn
+  often enough, but the pair isn't counted. That is E4-04.
+- The hub study and the Reliability tab still stop by their old rule. That is E4-32.
+- The largest site measured (8,760 hours, 60 units, 100 batteries) takes about 8 h for one plan at the limit. A loop
+  prices up to 8 plans, so the worst case for a loop is above 24 h; the panel shows the expected and the longest time
+  of the plan in work, and Abort works while outages are drawn.

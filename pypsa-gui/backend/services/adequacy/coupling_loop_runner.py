@@ -319,7 +319,7 @@ def start_coupling_loop(
 
     # [S11] the up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE these draws can resolve is `min positive weight / draws`. A target
+    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
     # under it is undecidable: every verdict the run could reach — met or
     # missed — would be an artefact of the sample size, and the study would
     # answer with a confident number that means nothing.
@@ -440,10 +440,7 @@ def start_coupling_loop(
 
     # The floor the payload reports, refreshed by every evaluation so the
     # value that ships is the FINAL evaluation's own (spec v1.2 §3) rather
-    # than the up-front estimate. With `draws == max_draws` the sample count
-    # is pinned, so the two agree — which is the point: a drifting n_samples
-    # would mean the floor under the verdict was not the floor that was
-    # validated.
+    # than the up-front estimate, which is for the most draws (E4-27).
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():

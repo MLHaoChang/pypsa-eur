@@ -193,7 +193,7 @@ def settle_text(goal: dict) -> str:
     UX (20) asked for plainer words than "if the mean and spread hold")."""
     if goal.get("settle_draws") is not None:
         return (
-            f"about {int(goal['settle_draws'])} draws would settle it, if "
+            f"about {int(goal['settle_draws']):,} draws would settle it, if "
             "the estimate and its range stay as they are"
         )
     return f"more draws alone will not settle it ({goal.get('settle_reason')})"
@@ -264,8 +264,13 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str) -> str:
             f"About {int(goal['settle_draws']):,} draws would decide it. Plan a "
             "little more supply, or allow more shortfall. "
         )
+    if not goal.get("held_by"):
+        return head + (
+            "The estimate lies on the goal itself, so more draws would not decide it. "
+            "Plan a little more supply, or allow more shortfall. "
+        )
     return head + (
-        f"Outages of {quoted(goal.get('held_by') or ())} are too rare to draw "
+        f"Outages of {quoted(goal['held_by'])} are too rare to draw "
         "often enough. Check their outage data, or plan supply for such an outage. "
     )
 

@@ -774,6 +774,15 @@ describe('MarginLoopPanel run controls', () => {
     await waitFor(() => expect(resultsApi.abortMarginLoop).toHaveBeenCalled())
   })
 
+  it('says where the draws for the plan in work stand, and what a stop does', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...RUNNING_1, drawing: {
+      draws: 4000, expected_draws: 16_000, limit_draws: 256_000, seconds_left: 30, seconds_left_at_most: 600,
+    } })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-drawing')).textContent).toContain('4,000 draws so far')
+    expect(screen.getByTestId('margin-loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
+  })
+
   it('hides the abort once the study has finished', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(MET)
     await openPanel()

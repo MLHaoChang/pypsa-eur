@@ -170,7 +170,11 @@ class PlanDraws:
             if out["settle_draws"] is None:
                 names = [r.name.removeprefix("link:") for r in self.rare]
                 out["held_by"] = names + [n for n, _h in self.rare_pockets]
-                out["settle_reason"] = "an outage too rare to draw decides"
+                out["settle_reason"] = (
+                    "an outage too rare to draw decides"
+                    if out["held_by"]
+                    else "the estimate lies on the goal itself"
+                )
         return out
 
     def drew(self, n: int) -> None:

@@ -14,6 +14,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
+import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
 import {
   compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
@@ -271,11 +272,12 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
+                title={LOOP_ABORT_TITLE}
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="margin-loop-drawing" />}
             {blocked && (
               <span className="text-[10px] text-warn" data-testid="margin-loop-blocked">
                 Blocked: {blocked}
