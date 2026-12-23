@@ -151,6 +151,17 @@ def _actions(task):
                                   ("resume", resumable), ("stop", not over)) if ok]
 
 
+def model_of(task_id):
+    """The profile the run's model calls use, or None when it can't be used."""
+    from harness import run_model
+    with assistant_tasks._LOCK:
+        _, task = _task(task_id)
+    try:
+        return run_model.resolve(task)
+    except run_model.ModelUnusableError:
+        return None
+
+
 def view(task_id, provider_ready):
     from harness import run_revise, runner
     from services import email_service, run_envelope
@@ -219,10 +230,11 @@ def pause(task_id):
     assistant_tasks._wake(path)
 
 
-def resume(task_id, session):
+def resume(task_id, session, profile_id=None):
     """The plan card's Resume. The user's own pause goes on as it was; any
     other stop is `resume_task`'s, on the user's chat session, whose checks
-    decide anew. Both re-check at the click first (`_recheck`)."""
+    decide anew. Both re-check at the click first (`_recheck`).
+    `profile_id` is the model the card names, for a run that stopped for its own."""
     with assistant_tasks._LOCK:
         path, task = _task(task_id)
     if _recheck(path, task)[1]:
@@ -242,7 +254,7 @@ def resume(task_id, session):
     from services import chat_tools
     token = chat_tools._CHAT_SESSION.set(session)
     try:
-        assistant_tasks.resume_task(task_id)
+        assistant_tasks.resume(task_id, profile_id)
     finally:
         chat_tools._CHAT_SESSION.reset(token)
 

@@ -42,6 +42,19 @@ def report_step(task: dict) -> dict | None:
     )
 
 
+def provider_for(profile):
+    """`(provider, None)` the report job would write with, or `(None, kind)`."""
+    from fastapi import HTTPException
+
+    from routers import report_jobs
+
+    try:
+        return report_jobs._provider_or_400(profile), None
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        return None, detail.get("error_kind")
+
+
 def _stop(path, step_id, reason, detail=None):
     """A start that did not start: the step failed, the stage failed with
     `reason`, the run needs the user."""
@@ -85,7 +98,7 @@ def start(
     (AA-05 Y1/Y2) is a caller's summary declaration; the runner passes none."""
     from fastapi import HTTPException
 
-    from harness import runner
+    from harness import run_model, runner
     from routers import report_jobs
     from services import chat_tools, run_profiles
 
@@ -118,7 +131,7 @@ def start(
             )
             return "project_changed"
         profile = run_profiles.resolve(task["run"]["profile"])
-        llm = report_jobs._resolve_profile()
+        llm = run_model.resolve(task)
         provider = report_jobs._provider_or_400(llm)
         evidence, figures = report_jobs._evidence_for(
             project,
@@ -154,6 +167,9 @@ def start(
 
         runner._update(path, unclaim)
         return "network_busy"
+    except run_model.ModelUnusableError as exc:
+        _stop(path, step["id"], exc.reason, exc.cause)
+        return exc.reason
     except HTTPException as exc:
         detail = (
             exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}

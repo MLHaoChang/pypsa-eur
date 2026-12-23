@@ -1,0 +1,394 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""A background run uses the model of the chat that started it."""
+
+# ruff: noqa: F811 -- imported pytest fixtures
+from __future__ import annotations
+
+import collections
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from harness import research, run_model
+from harness import runner as harness_runner
+from harness import session as harness_session
+from harness.providers import wiring
+from services import chat_tools, llm_config, run_monitor
+from services.reports import revisions
+from tests.test_assistant_tasks_study_brief import (  # noqa: F401
+    baseline,
+    helpers_state,
+    session,
+)
+from tests.test_harness_envelope import BLOCK, granted, profile  # noqa: F401
+from tests.test_harness_envelope_atomic import eh  # noqa: F401
+from tests.test_harness_immutable_solve import held_queue  # noqa: F401
+from tests.test_harness_l2_loop import cap, infeasible  # noqa: F401
+from tests.test_harness_revision_drafts import (  # noqa: F401
+    Provider,
+    ask,
+    comment_of,
+    drive,
+    made,
+    para,
+    reply,
+    rows,
+)
+from tests.test_harness_run_loops import Script, go, record_of, say
+from tests.test_harness_run_skeleton import site  # noqa: F401
+from tests.test_harness_runner import detached  # noqa: F401
+
+RATE = {
+    "input_tokens": 1.0,
+    "cache_read_tokens": 0.1,
+    "cache_create_tokens": 1.25,
+    "output_tokens": 5.0,
+}
+
+
+def _profile(pid, **overrides):
+    return llm_config.LLMProfile(
+        **{
+            "id": pid,
+            "label": f"Model {pid}",
+            "preset": "custom",
+            "wire": "openai",
+            "base_url": f"http://{pid}.invalid/v1",
+            "model": f"{pid}-model",
+            "tools": True,
+            "vision": False,
+            "auth": "none",
+            "fallback_model": None,
+            "max_output_tokens": None,
+            **overrides,
+        }
+    )
+
+
+@pytest.fixture
+def models(monkeypatch, tmp_path):
+    """The chat's model and another one, which is chosen in Settings. Each has
+    its own address; `asked` lists the address of every provider built, and
+    `scripts` what the stand-in at each address answers."""
+    monkeypatch.setattr(
+        llm_config, "profiles_path", lambda: tmp_path / "llm-profiles.json"
+    )
+    monkeypatch.setenv(
+        "PYPSA_GUI_MODEL_RATES_EUR", json.dumps({"chat": RATE, "other": RATE})
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up-key")
+    both = [_profile("chat"), _profile("other")]
+    llm_config.save_profiles(both, "other", choosing=True)
+    asked, scripts = [], collections.defaultdict(Script)
+
+    def build(profile, client=None):
+        asked.append(profile.base_url or "the built-in address")
+        return scripts[profile.id], None
+
+    monkeypatch.setattr(wiring, "_provider_for_profile", build)
+    return SimpleNamespace(
+        asked=asked,
+        scripts=scripts,
+        save=lambda *profiles: llm_config.save_profiles(
+            list(profiles), "other", choosing=True
+        ),
+    )
+
+
+CHAT = "http://chat.invalid/v1"
+
+
+def test_a_run_asks_only_the_model_of_the_chat_that_started_it(
+    session, granted, infeasible, models
+):
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    session.profile_id = "other"  # the chat moved on; the run did not
+    models.scripts["chat"] = Script(
+        cap(55.0), say("Raised it."), say("No case is worth a fork here.")
+    )
+    record = go(harness_runner.Runner("a"), path, task)
+    assert record["run"]["loop"]["rounds"] == 1, record["run"].get("model_problem")
+    assert set(models.asked) == {CHAT}
+    sent = models.scripts["chat"].requests
+    assert len(sent) == 3 and {r.model for r in sent} == {"chat-model"}
+    assert not models.scripts["other"].requests
+
+
+def test_a_run_without_a_chat_model_uses_the_one_chosen_in_settings(models):
+    assert run_model.record(None) == {"profile_id": "other", "label": "Model other"}
+    old = {"run": {}}  # started before the model was recorded
+    assert run_model.resolve(old).id == "other"
+    llm_config.profiles_path().write_text("{not json", encoding="utf-8")
+    with pytest.raises(run_model.ModelUnusableError, match="can't be read"):
+        run_model.resolve(old)
+    assert run_model.record(None) == {}
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "chat",
+        ["chat"],
+        {"label": "x"},
+        {"profile_id": None},
+        {"profile_id": ["chat"]},
+        {"profile_id": {"id": "chat"}},
+        {"profile_id": 7},
+        {"profile_id": ""},
+        {"profile_id": "\ud800"},
+        {"profile_id": "x" * 100_000, "label": "y\ud800\n" * 1000},
+    ],
+)
+def test_a_stored_model_that_is_none_of_ours_is_not_used(models, stored):
+    task = {"run": {"model": stored}}
+    with pytest.raises(run_model.ModelUnusableError) as refused:
+        run_model.resolve(task)
+    refused.value.cause.encode()  # it can be written and sent
+    assert len(refused.value.cause) < 200
+    own = harness_session.ChatSession(session_id="run:x")
+    run_model.bind(own, task)
+    with pytest.raises(llm_config.ProfileNotConfiguredError):
+        wiring._resolve_turn_profile(own)
+
+
+def test_no_run_offers_the_assistant_a_tool_that_asks_a_model_itself():
+    from services import run_profiles
+
+    asking = {
+        "reconstruct_network_from_image",
+        "campus_extract_grid_code",
+        "generate_report",
+        "regenerate_report_section",
+    }
+    for name, run_profile in run_profiles.PROFILES.items():
+        for stage in run_profile["stages"].values():
+            offered = set((stage.get("agent") or {}).get("tools") or ())
+            assert not offered & asking, name
+
+
+def test_a_tool_step_of_a_run_asks_the_runs_model(models):
+    own = harness_session.ChatSession(session_id="run:x")
+    run_model.bind(own, {"run": {"model": {"profile_id": "chat"}}})
+    assert chat_tools.turn_profile().id == "chat"
+
+
+def test_a_model_deleted_after_the_check_gets_no_request(granted, session, models):
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    runner = harness_runner.Runner("a")
+    own = harness_session.ChatSession(session_id="run:x")
+    run_model.bind(own, record_of(path))
+    models.save(_profile("other"))
+    for provider in (runner._round_provider, runner._revision_provider):
+        with pytest.raises(llm_config.ProfileNotConfiguredError):
+            provider(path, own)
+    with pytest.raises(llm_config.ProfileNotConfiguredError):
+        research.run_for(path, own, stage="inputs", boot="a", reserving=lambda p: p)
+    assert models.asked == []
+
+
+@pytest.mark.parametrize("gone", ["deleted", "no price", "no key"])
+def test_a_run_whose_model_is_gone_stops_unsent_and_goes_on_with_the_chosen_one(
+    session, granted, infeasible, models, monkeypatch, gone
+):
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    if gone == "deleted":
+        models.save(_profile("other"))
+        words = "“Model chat”: It was deleted"
+    elif gone == "no price":
+        models.save(_profile("chat", model="unpriced"), _profile("other"))
+        words = "The app has no price for “Model chat”"
+    else:
+        words = "“Model chat”: It has no key"
+        build = wiring._provider_for_profile
+        monkeypatch.setattr(
+            wiring,
+            "_provider_for_profile",
+            lambda p, client=None: (
+                (None, "missing_api_key") if p.id == "chat" else build(p)
+            ),
+        )
+    record = go(harness_runner.Runner("a"), path, task)
+    run = record["run"]
+    reason = "model_no_price" if gone == "no price" else "model_unusable"
+    assert (run["status"], run["reason"]) == ("needs_user", reason)
+    assert run["model_problem"].startswith(words)
+    assert run["budget"]["used"]["unmetered"] is False
+    assert not any(s.requests for s in models.scripts.values())
+
+    # Resumed without another choice, it stops again and asks nobody.
+    def resume(profile_id=None):
+        chat_tools.set_acting_user(task_owner(path))
+        run_monitor.resume(task["task_id"], session, profile_id)
+        return go(harness_runner.Runner("a"), path, task)["run"]
+
+    assert resume()["reason"] == reason
+    assert not any(s.requests for s in models.scripts.values())
+
+    models.scripts["other"] = Script(
+        cap(55.0), say("Raised it."), say("No case is worth a fork here.")
+    )
+    run = resume("other")
+    assert run["loop"]["rounds"] == 1 and "model_problem" not in run
+    assert run["model"]["profile_id"] == "other"
+    assert not models.scripts["chat"].requests
+
+
+def task_owner(path):
+    return record_of(path)["owner_id"]
+
+
+def test_an_edited_model_is_used_at_its_new_address(models):
+    task = {"run": {"model": run_model.record("chat")}}
+    own = harness_session.ChatSession(session_id="run:x")
+    run_model.bind(own, task)
+    assert (own.profile_id, own.model) == ("chat", "chat-model")
+    models.save(_profile("chat", base_url="http://new.invalid/v1", model="chat-2"))
+    run_model.bind(own, task)
+    assert wiring._resolve_turn_profile(own).base_url == "http://new.invalid/v1"
+    assert own.model == "chat-2"
+
+
+def test_the_runs_history_fits_the_new_kind_of_connection(models):
+    models.save(
+        _profile("chat", wire="anthropic", base_url="http://chat.invalid"),
+        _profile("other"),
+    )
+    own = harness_session.ChatSession(session_id="run:x")
+    run_model.bind(own, {"run": {"model": {"profile_id": "chat"}}})
+    thinking = {"type": "thinking", "thinking": "x", "signature": "y"}
+    text = {"type": "text", "text": "kept"}
+    own.append_history_message({"role": "assistant", "content": [thinking, text]})
+    run_model.bind(own, {"run": {"model": {"profile_id": "chat"}}})
+    assert own.messages[-1]["content"] == [thinking, text]
+    run_model.bind(own, {"run": {"model": {"profile_id": "other"}}})
+    assert own.messages[-1]["content"] == [text]
+
+
+def test_a_run_without_a_usable_model_asks_nobody(models):
+    from harness import loop
+
+    for run in ({"model": {"profile_id": "gone"}}, {}):
+        if not run:
+            llm_config.profiles_path().write_text("{not json", encoding="utf-8")
+        own = harness_session.ChatSession(session_id="run:x")
+        run_model.bind(own, {"run": run})
+        assert chat_tools.turn_profile() is None
+        frames = [name for name, _ in loop.run_turn(own, "hello")]
+        assert "error" in frames and models.asked == []
+
+
+def test_research_uses_the_runs_model_and_names_what_is_missing(
+    session, granted, profile, models
+):
+    block = {**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}}
+    profile(block)
+    session.profile_id = "chat"
+    task, path, _ = granted(envelope=block)
+    own = harness_session.ChatSession(session_id="run:" + task["task_id"])
+    run_model.bind(own, record_of(path))
+
+    def held(t):
+        t["run"]["runner"] = {"lease_owner": "a", "lease_until": 9e12}
+
+    harness_runner._update(path, held)
+    out = research.run_for(path, own, stage="inputs", boot="a", reserving=lambda p: p)
+    assert out["status"] == "not_available" and set(models.asked) == {CHAT}
+    assert not models.scripts["chat"].requests
+    [step] = record_of(path)["run"]["research"]["steps"]
+    assert step["gaps"] == ["import_tariff"]
+
+
+def test_a_draft_asks_the_runs_model_or_nobody(made, models):
+    path, root, comment = made
+
+    def own(t):
+        t["run"]["model"] = {"profile_id": "chat", "label": "Model chat"}
+
+    harness_runner._update(path, own)
+    provider = models.scripts["chat"] = Provider(reply(para()))
+    ask(path, root, comment)
+    drive(harness_runner.Runner("a"), path)
+    assert rows(path)[-1]["status"] == "drafted" and set(models.asked) == {CHAT}
+    assert provider.requests[-1].model == "chat-model"
+
+    models.asked.clear()
+    models.save(_profile("other"))
+    other = revisions.add_comment(
+        root,
+        rows(path)[-1]["report_id"],
+        "again",
+        revisions.Anchor(section_id="grid", block_index=0),
+    )
+    ask(path, root, other)
+    drive(harness_runner.Runner("a"), path)
+    row = rows(path)[-1]
+    assert (row["status"], row["error"]) == ("refused", "model_unusable")
+    assert comment_of(root, other.comment_id).reasons == [revisions.DRAFT_NO_MODEL]
+    assert models.asked == [] and record_of(path)["run"]["status"] == "completed"
+
+
+def test_the_report_is_written_by_the_runs_model(models, monkeypatch, tmp_path):
+    from harness import run_report
+    from routers import report_jobs
+
+    path = tmp_path / "t.json"
+    step = {"id": "report.1", "native": "report", "status": "pending"}
+    task = {
+        "task_id": "t",
+        "project_id": "p",
+        "owner_id": "u",
+        "status": "ready",
+        "steps": [step],
+        "run": {
+            "profile": "eh_site@1",
+            "status": "running",
+            "stage": "report",
+            "stages": {"report": {"status": "active"}},
+            "model": {"profile_id": "chat", "label": "Model chat"},
+        },
+    }
+    path.write_text(json.dumps(task))
+    monkeypatch.setattr(
+        chat_tools, "_report_project", lambda: SimpleNamespace(uuid="p")
+    )
+    monkeypatch.setattr(run_report, "ctx_read", lambda ctx, read: None)
+    monkeypatch.setattr(report_jobs, "_evidence_for", lambda *a, **k: ({}, {}))
+    used = []
+    monkeypatch.setattr(
+        report_jobs, "_provider_or_400", lambda p: used.append(p.id) or object()
+    )
+    monkeypatch.setattr(
+        report_jobs, "_start", lambda *a, **k: used.append(k["profile"].id) or "r1"
+    )
+    ctx = SimpleNamespace(project_uuid="p", write_epoch=1)
+    run_report.start(path, ctx, step, instance="a")
+    assert used == ["chat", "chat"]
+
+    path.write_text(json.dumps(copy.deepcopy(task)))
+    models.save(_profile("other"))
+    assert run_report.start(path, ctx, step, instance="a") == "model_unusable"
+    assert used == ["chat", "chat"]
+
+
+def test_the_run_view_and_unattended_go_by_the_runs_model(
+    session, granted, models, monkeypatch
+):
+    from routers import chat
+
+    session.profile_id = "chat"
+    task, path, _ = granted(detach=False)
+    seen = []
+    monkeypatch.setattr(
+        chat, "_profile_chat_ready", lambda p: seen.append(p.id) or True
+    )
+    chat._run_view(task["task_id"])
+    assert seen == ["chat"]
+    models.save(_profile("other"))
+    assert run_monitor.model_of(task["task_id"]) is None

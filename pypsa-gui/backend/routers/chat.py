@@ -2284,6 +2284,8 @@ async def chat_stream(
 class RunResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: str | None = Field(default=None, min_length=1, max_length=200)
+    # The model the run card names: a run that stopped for its model goes on with it.
+    profile_id: str | None = Field(default=None, min_length=1, max_length=48)
 
 
 def _run_call(actor: User, call):
@@ -2311,11 +2313,8 @@ def _run_act(actor: User, task_id: str, act):
 
 def _run_view(task_id):
     from services import run_monitor
-    try:
-        ready = _profile_chat_ready(llm_config.resolve_active())
-    except llm_config.ActiveProfileUnusableError:
-        ready = False
-    return run_monitor.view(task_id, provider_ready=ready)
+    model = run_monitor.model_of(task_id)
+    return run_monitor.view(task_id, provider_ready=model is not None and _profile_chat_ready(model))
 
 
 @router.post("/runs/{task_id}/present")
@@ -2337,7 +2336,8 @@ def run_resume(task_id: str, body: RunResumeRequest | None = None,
                actor: User = Depends(require_user)) -> dict[str, Any]:
     from services import run_monitor
     session = _resolve_owned_session(body.session_id, actor) if body and body.session_id else None
-    return _run_act(actor, task_id, lambda: run_monitor.resume(task_id, session))
+    return _run_act(actor, task_id, lambda: run_monitor.resume(
+        task_id, session, body.profile_id if body else None))
 
 
 class ResearchVerdictRequest(BaseModel):

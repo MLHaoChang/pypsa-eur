@@ -953,20 +953,24 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
     return by_id[active_id]
 
 
-def unusable_profile_message(profile_id: str) -> str:
-    """What a chat says when its own profile can't be used."""
+def why_profile_is_unusable(profile_id: str) -> str:
+    """Why a named profile that did not resolve can't be used, without the
+    final stop."""
     data = _read_file()
     entries = (data or {}).get("profiles")
     if data is None and not profiles_path().exists():
-        cause = "It was deleted"
-    elif not isinstance(entries, list):
-        cause = "The saved model settings can't be read"
-    elif any(isinstance(e, dict) and e.get("id") == profile_id for e in entries):
-        cause = "Its saved settings can't be read"
-    else:
-        cause = "It was deleted"
+        return "It was deleted"
+    if not isinstance(entries, list):
+        return "The saved model settings can't be read"
+    if any(isinstance(e, dict) and e.get("id") == profile_id for e in entries):
+        return "Its saved settings can't be read"
+    return "It was deleted"
+
+
+def unusable_profile_message(profile_id: str) -> str:
+    """What a chat says when its own profile can't be used."""
     return (
-        f"{cause}. Your message was not sent. "
+        f"{why_profile_is_unusable(profile_id)}. Your message was not sent. "
         "Choose another model from the model menu and send it again."
     )
 
