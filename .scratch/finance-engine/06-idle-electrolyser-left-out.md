@@ -18,7 +18,9 @@ An electrolyser that is built and paid for, but makes no hydrogen in the whole h
 
 ## Found in review: a fuel cell counted as an electrolyser
 
-The cost of hydrogen took every Link with "H2" or "hydrogen" in its carrier for an electrolyser. The electricity of a running fuel cell counted as hydrogen made, and its fixed cost as a cost of making it. With the rule above, a fuel cell that never runs would have come in too. A Link that draws hydrogen at its first bus is no longer an electrolyser (`lcoh.py::electrolyser_links`).
+The cost of hydrogen took every Link with "H2" or "hydrogen" in its carrier for an electrolyser. The electricity of a running fuel cell counted as hydrogen made, and its fixed cost as a cost of making it. With the rule above, a fuel cell that never runs would have come in too. The app's palette gives every fuel cell the carrier "H2", so any project with one was hit.
+
+An electrolyser is now a Link that makes hydrogen from electricity, by the buses it joins (`lcoh.py::electrolyser_links`). Its name decides only where the outlet bus has no carrier of its own. The Dispatch tab searched the same names for its electrolyser heatmap, stack and seasonal chart; it follows the same rule (`busCarriers.ts::isElectrolyser`). The other searches for "H2" were read: they sort loads, storage or colours, or already compare the bus.
 
 ## Before and after
 

@@ -77,21 +77,33 @@ def test_the_app_and_the_study_say_it_in_the_same_words(hub):
     assert words.split("'")[0] + "spare" in note
 
 
-def test_what_draws_hydrogen_is_no_electrolyser(hub):
-    """A fuel cell, a hydrogen turbine and a pipeline have "H2" in their carrier too."""
+@pytest.mark.parametrize(
+    "carrier, feed, out, makes",
+    [  # the cases of the frontend's busCarriers.test.ts
+        ("H2 Electrolysis", "AC", "H2", True),
+        ("H2", "AC", "H2", True),
+        ("PEM stack", "LV", "hydrogen", True),
+        ("electrolyser", "AC", "H2 storage", True),
+        ("electrolysis", "AC", "", True),
+        ("electrolysis", "", "AC", True),
+        ("H2 fuel cell", "H2", "AC", False),
+        ("H2", "hydrogen", "AC", False),
+        ("H2 turbine", "H2 storage", "AC", False),
+        ("H2 pipeline", "H2", "H2", False),
+        ("SMR", "gas", "H2", False),
+        ("H2 ready boiler", "AC", "urban central heat", False),
+        ("DC", "AC", "AC", False),
+        ("electrolysis", "AC", "gas", False),
+    ],
+)
+def test_an_electrolyser_is_what_makes_hydrogen_from_electricity(
+    carrier, feed, out, makes
+):
     n = pypsa.Network()
-    n.add("Bus", ["el", "h2", "far"], carrier=["AC", "H2", "Hydrogen storage"])
-    for name, bus0, bus1, carrier in (
-        ("electrolyser", "el", "h2", "H2 Electrolysis"),
-        ("cell", "h2", "el", "H2 fuel cell"),
-        ("turbine", "far", "el", "H2 turbine"),
-        ("pipe", "h2", "far", "H2 pipeline"),
-        ("cable", "el", "el", "DC"),
-    ):
-        n.add("Link", name, bus0=bus0, bus1=bus1, carrier=carrier, p_nom=1.0)
-    assert electrolyser_links(n) == ["electrolyser"] and R.has_electrolyser_links(n)
-    n.remove("Link", "electrolyser")
-    assert electrolyser_links(n) == [] and not R.has_electrolyser_links(n)
+    n.add("Bus", ["a", "b"], carrier=[feed, out])
+    n.add("Link", "x", bus0="a", bus1="b", carrier=carrier, p_nom=1.0)
+    assert electrolyser_links(n) == (["x"] if makes else [])
+    assert R.has_electrolyser_links(n) is makes
 
 
 def test_a_solvers_rounding_is_no_run(hub):

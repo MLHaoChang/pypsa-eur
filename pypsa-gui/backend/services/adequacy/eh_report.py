@@ -479,10 +479,6 @@ def served_electricity_mwh(n, cfg, *, captured: dict | None = None) -> tuple[flo
     return (total, None) if total > 0 else (None, NO_ELECTRICITY_NOTE)
 
 
-# The electrolyser-Link carrier tokens ``services.results.lcoh.compute_lcoh``
-# filters on (and the frontend's ``isElectrolyzerCarrier``). Read from the
-# engine's own frame walk below rather than duplicated as a rule: this module
-# only asks "are there any such Links" before spending the engine's time.
 def _live_result_df(n, accessor_name: str, attr: str, source: str = "lopf"):
     """``result_df`` for a network with no router state: the live frames.
 

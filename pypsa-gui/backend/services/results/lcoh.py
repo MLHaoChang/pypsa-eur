@@ -27,22 +27,27 @@ MWH_PER_KG_H2 = 0.03333
 
 
 
-#: Matches the frontend's `isElectrolyzerCarrier`, so the two views agree.
-_TOKENS = ("electrol", "p2g", "p2h2", "power-to-h2", "power-to-gas", "power2gas", "hydrogen", "h2")
-
-
 def electrolyser_links(n) -> list[str]:
-    """The Links priced as electrolysers: by their carrier, but none that draws hydrogen at bus0. A
-    fuel cell, a hydrogen turbine or a pipeline also has "H2" in its carrier, and makes none."""
-    from services.asset_schema.asset_types import H2_CARRIER
+    """The Links that make hydrogen from electricity, by the buses they join and not by their name: a
+    fuel cell, a hydrogen turbine and a pipeline often carry "H2" too. Where the outlet bus has no
+    carrier of its own (blank, or PyPSA's default "AC"), a carrier that names electrolysis decides.
+    The frontend's `isElectrolyser` (busCarriers.ts) is the same rule."""
+    from services.adequacy.site_peak import bus_carrier, electric_bus
+    from services.asset_schema.asset_types import ELECTRICAL, H2_CARRIER
 
     links = getattr(n, "links", None)
-    if links is None or links.empty or "carrier" not in links.columns:
+    if links is None or links.empty:
         return []
-    feed = links["bus0"].map(n.buses["carrier"]).fillna("").astype(str).str.strip().str.lower()
-    carrier = links["carrier"].fillna("").astype(str).str.strip().str.lower()
-    return [name for name in links.index if any(t in carrier[name] for t in _TOKENS)
-            and not re.match(H2_CARRIER, feed[name])]
+    named = links["carrier"].fillna("").astype(str) if "carrier" in links.columns else {}
+
+    def makes_hydrogen(name) -> bool:
+        feed, out = (bus_carrier(n, links.at[name, bus]).strip() for bus in ("bus0", "bus1"))
+        if re.match(H2_CARRIER, feed, re.I) or not electric_bus(n, links.at[name, "bus0"]):
+            return False
+        return bool(re.match(H2_CARRIER, out, re.I) or (
+            re.match(ELECTRICAL, out, re.I) and "electroly" in str(named.get(name, "")).lower()))
+
+    return [name for name in links.index if makes_hydrogen(name)]
 
 
 #: Hydrogen below this (MWh) is a solver's rounding, not a run.

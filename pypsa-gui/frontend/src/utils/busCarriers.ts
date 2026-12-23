@@ -18,6 +18,19 @@ export const ELEC_BUS_RE = /^(ac|dc|electricity|)$/i
 export const H2_CARRIER_RE = /^(h2|hydrogen|h₂)([ _].*)?$/i
 export const isH2Carrier = (carrier: string): boolean => H2_CARRIER_RE.test(carrier ?? '')
 
+/** Bus carriers that are no electricity (`site_peak.py::NON_ELECTRIC_CARRIERS`); an unknown one counts as electricity. */
+const NON_ELECTRIC_RE = /^(gas|biogas|co2|oil|methanol|biomass|diesel|coal|lignite|nh3)( |$)|heat/i
+
+/** A link that makes hydrogen from electricity, by the buses it joins and not by its name: a fuel cell, a hydrogen
+ *  turbine and a pipeline often carry "H2" too. Where the outlet bus has no carrier of its own, a carrier that names
+ *  electrolysis decides. The same rule as `lcoh.py::electrolyser_links`. */
+export function isElectrolyser(linkCarrier: string | null | undefined, bus0: string | undefined, bus1: string | undefined): boolean {
+  const feed = (bus0 ?? '').trim()
+  const out = (bus1 ?? '').trim()
+  if (isH2Carrier(feed) || NON_ELECTRIC_RE.test(feed)) return false
+  return isH2Carrier(out) || (ELEC_BUS_RE.test(out) && /electroly/i.test(linkCarrier ?? ''))
+}
+
 export type BusFilter = 'h2' | 'non-h2' | 'electricity' | 'heat' | 'gas'
 export type BusFamily = 'h2' | 'heat' | 'gas' | 'electricity' | 'other'
 
