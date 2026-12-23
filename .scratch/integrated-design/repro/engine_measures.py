@@ -9,7 +9,7 @@ import numpy as np, project_templates.eh_templates as T
 n = T.BUILDERS['eh_microgrid'](); H = 168
 hosp = n.loads_t.p_set['hospital_load'].to_numpy(float) / .98; load = n.loads_t.p_set['residential'].to_numpy(float) + hosp
 sun = n.generators_t.p_max_pu['pv_plant'].to_numpy(float) * 12; wind = n.generators_t.p_max_pu['wind_turbines'].to_numpy(float) * 6
-MEAN = {2: [1.38e-2], 3: [1.10e-2, 3.48e-3], 4: [7.06e-3, 4.55e-3, 1.54e-3], 5: [5.52e-3, 4.20e-3, 2.15e-3, 4.30e-4], 6: [4.01e-3, 3.44e-3, 2.43e-3, 1.07e-3, 3.08e-4], 8: [3.00e-3, 2.18e-3, 1.98e-3, 1.60e-3, 8.87e-4, 2.79e-4, 1.32e-4]}
+MEAN = {7: [3.59e-3, 2.84e-3, 2.35e-3, 1.48e-3, 5.39e-4, 8.67e-5], 2: [1.38e-2], 3: [1.10e-2, 3.48e-3], 4: [7.06e-3, 4.55e-3, 1.54e-3], 5: [5.52e-3, 4.20e-3, 2.15e-3, 4.30e-4], 6: [4.01e-3, 3.44e-3, 2.43e-3, 1.07e-3, 3.08e-4], 8: [3.00e-3, 2.18e-3, 1.98e-3, 1.60e-3, 8.87e-4, 2.79e-4, 1.32e-4]}
 HIGH = {7: [7.73e-3, 6.57e-3, 5.78e-3, 4.25e-3, 2.22e-3, 4.95e-4], 2: [3.32e-2], 3: [2.43e-2, 1.13e-2], 4: [1.62e-2, 1.20e-2, 5.99e-3], 5: [1.21e-2, 9.99e-3, 6.42e-3, 2.21e-3], 6: [9.16e-3, 8.24e-3, 6.53e-3, 3.85e-3, 1.65e-3], 8: [6.63e-3, 5.32e-3, 4.98e-3, 4.33e-3, 2.96e-3, 1.38e-3, 7.61e-4]}
 def rates(m, lam, tab):
     """(own rate of one engine, [(k, rate of all events that take k of the m)])"""

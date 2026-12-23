@@ -16,7 +16,7 @@ Blocked by: 37, the chosen bad end for engines, code for several engines failing
 
 12.31 % out, 478 h per repair, several engines failing together at the 95 % end of INL/EXT-21-62940 (p. 387, emergency diesels, fail to run). Both boards in two sections, two hospital feeders, goal 3 h/yr. Whole site, homes included. Calculated: `../repro/engine_measures.py`, 30,000 years; first check, 5 % and nothing shared: 0.31 for the engines, P0 has 0.29.
 
-"Extra cost" is against today's best design (1 added diesel, both boards split, EUR 1,904,200): library prices, 2025 euros, EUR 1,374,500 per 3 MW diesel plus one bay of 40,300; without a second fuel store, building or fuel.
+"Extra cost" is against today's best design (1 added diesel, both boards split, EUR 1,979,400): library prices, 2025 euros, EUR 1,374,500 per 3 MW diesel plus one bay of 40,300; without a second fuel store, building or fuel.
 
 | Design | Upper end, h/yr | Extra cost, EUR | Reaches 3? |
 |---|---|---|---|
@@ -64,21 +64,27 @@ So **no purchase is needed if the records prove about 3 % or less; with one more
 
 ## Data centre at the bad end
 
-Gas engines of 10 MW, 4 existing. They only count while the grid is out (0.0362 a year x 509.2 h = 18.4 h/yr) or its board section is. Load less sun 43 to 50 MW, no battery. GK A2 confirms the engine lines by hand and asked for this table: **how the engines are dealt to the two sections.** Both boards in two sections, two feeds for every load, second transformer; `../repro/engine_sections.py`, **sums not checked yet by GK A2**. Goal 3 h/yr:
+Gas engines of 10 MW, 4 existing. Load less sun 43 to 50 MW, no battery. **The grid connection gives 40 MW, so at least one engine must always run.** Engines count in four cases: the grid is out (18.4 h/yr, published average); all of them are out while the grid is there; the grid's board section is lost; the engines' section is lost. Both boards in two sections, two feeds for every load, second transformer; `../repro/engine_sections.py`, **not checked yet by GK A2**. It replaces the first table of 23 December, which let the grid carry the whole site and so was too low.
 
-| Engines in total | none beside the grid connection | 1 | 2 | 3 | Extra cost against 6 |
-|---|---|---|---|---|---|
-| 6 | 3.7 | 4.0 | 4.7 | 4.8 | - |
-| **7** | **1.6** | **1.7** | 2.0 | 2.8 | **EUR 5.8 million** |
-| 8 | 0.9 | 1.0 | 1.1 | 1.5 | EUR 11.6 million |
+Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in brackets at the mean shares):
 
-- **7 engines, at most 2 beside the grid connection, reach the goal; one engine added instead of two.** Dealing them evenly (3 and 4) leaves hardly any room. It costs nothing on a new board; moving existing breakers is not priced.
-- The sum of 7 with 1 beside the grid: engines while the grid is out 0.96; loss of the grid's section 0.16 (5 connections and a trip, short in 16 % of it); two couplers 0.28; cooling 0.20; faults not cleared 0.09.
-- It assumes that the grid with its transformers carries the site alone when the engines' section is lost.
-- **Feeder cables:** with two separate feeders for each load a cable outage cuts nothing. A load with one feeder adds that cable's own hours in full (1.95 h/yr per km from the microgrid's published values). A common route of both feeders is named, not counted.
-- The grid's 18.4 h/yr is the published average, not a bad end. Twice as much would bring 7 engines to about 2.6.
-- Not in it: an engine that runs three weeks on end fails more often than its yearly record says.
-- Here the number of engines counts, not the kind. A second grid connection attacks the cause itself and is issue 06's to price.
+| Engines | none beside the grid connection | 1 | 2 | 3 |
+|---|---|---|---|---|
+| 6 of one kind | 8.3 | 7.2 (4.9) | 7.6 | 7.8 |
+| 7 of one kind | 4.9 | 3.4 (2.2) | 3.6 | 4.3 |
+| 8 of one kind | 3.9 | 2.3 (1.3) | 2.2 | 2.6 |
+| 4 + 2 of another kind | 5.5 | 4.4 | 4.9 | 5.0 |
+| **4 + 3 of another kind** | 3.4 | **1.9** (1.8) | 2.1 | 2.8 |
+| 4 + 4 of another kind | 2.8 | 1.1 | 1.1 | 1.4 |
+
+- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 1.9,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.2 to 2.3) needs no such assumption and costs about 11.6 million more. 7 of one kind lies at about 2.9 to 3.1 by GK A2's rule: not decided.
+- **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.4 h/yr with 7.
+- **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
+- 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.04; grid's section lost 0.16; engines' section lost 0.20; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
+- **Feeder cables' outage not counted yet;** the shared table gets a row (issue 37). With two separate feeders per load it is almost nothing.
+- Moving breakers of engines that already stand is not priced.
+- Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
+- A larger or second grid connection attacks the cause itself and is issue 06's to price.
 
 ## Conditions
 

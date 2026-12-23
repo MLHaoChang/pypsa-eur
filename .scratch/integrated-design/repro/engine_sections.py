@@ -14,12 +14,18 @@ def ups(m, q, rep, tab, hist=4000, seed=3):
             for j in np.flatnonzero(r.random(hist) < x): up[j, r.permutation(m)[:k]] = False
         if t > 5 * rep and t % int(rep) == 0: got.append(up.copy())
     return np.concatenate(got)
+GRID = float(d.links.at['grid_import', 'p_nom']); print('grid connection MW', GRID, 'site transformer', float(d.links.at['site_transformer', 'p_nom']), 'load less sun', L.min().round(1), L.max().round(1))
 r = np.random.default_rng(1)
-for name, tab in (('95 % shares', e.HIGH), ('mean shares', e.MEAN)):
-    for m in (6, 7, 8):
-        if m not in tab: continue
-        U = ups(m, .1231, 478, tab); l = L[r.integers(0, 168, len(U))]; short = lambda n: (10.0 * U[:, :n].sum(1) < l - 1e-6).mean()
-        engines = G * short(m)
-        for k in (0, 1, 2, 3):
-            s = short(m - k); board = s * ((4 + k) * C + 4 / 15); rest = .20 + .09 + 2 * C
-            print(f'{name}, {m} engines, {k} beside the grid: engines {engines:.2f}, grid section short {s:.2f} -> {board:.2f}, two couplers, cooling, faults not cleared {rest:.2f}, sum {engines + board + rest:.2f}', flush=True)
+def table(name, kinds, tab, q=.1231, rep=478, beside=(0, 1, 2, 3)):
+    """kinds: engines of each kind; the ones beside the grid connection are taken in turn from the kinds, first the last kind."""
+    n = 400000; cols = []
+    for i, m in enumerate(kinds): U = ups(m, q, rep, tab, seed=3 + i); cols.append(U[r.integers(0, len(U), n)])
+    l = L[r.integers(0, 168, n)]; order = [cols[i][:, j] for j in range(max(kinds)) for i in range(len(kinds) - 1, -1, -1) if j < kinds[i]]; A = np.stack(order, 1); m = A.shape[1]
+    short = lambda X, grid: (grid + 10.0 * X.sum(1) < l - 1e-6).mean()
+    out, on = G * short(A, 0), (8760 - G) * short(A, GRID)
+    for k in beside:
+        s1, s2 = short(A[:, k:], 0), short(A[:, :k], GRID); b1 = s1 * ((4 + k) * C + 4 / 15); b2 = s2 * ((4 + m - k) * C + 4 / 15); rest = .20 + .09 + 2 * C
+        print(f'{name}, engines {kinds}, {k} beside the grid: grid out {out:.2f}, grid there {on:.2f}, grid section lost {b1:.2f} (short {s1:.2f}), engine section lost {b2:.2f} (short {s2:.2f}), rest {rest:.2f}, sum {out + on + b1 + b2 + rest:.2f}', flush=True)
+for kinds in ([6], [7], [8], [4, 2], [4, 3], [4, 4]): table('95 % shares', kinds, e.HIGH)
+for kinds in ([6], [7], [8], [4, 2], [4, 3], [4, 4]): table('mean shares', kinds, e.MEAN)
+for kinds in ([6], [7]): table('typed 3 %, 24 h, 95 % shares', kinds, e.HIGH, .03, 24)

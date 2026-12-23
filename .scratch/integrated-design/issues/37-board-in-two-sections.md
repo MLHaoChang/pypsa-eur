@@ -3,7 +3,7 @@
 
 # 37 A switchboard in two sections as a unit on offer
 
-Status: ready-for-agent; the owner wants it next (BOARD-SPLIT-1, 23 December); plan first
+Status: ready-for-agent; plan has all three GOs (23 December); the owner wants it next (BOARD-SPLIT-1)
 Size: M
 Review: GK A2, GK GridSpine, finance gatekeeper
 Blocked by: plan: -. Code: 01 (P0's PR 2). Offered from P0's own list first; 06 takes it over later
@@ -59,11 +59,12 @@ Upper end, read from the network:
 | One board | 5.48 |
 | Two sections, one feed per load, cooling and offices on the grid's section | 4.93 |
 | Two sections, two feeds for cooling and offices | 3.33 |
-| The same, IT board in two sections as well | 2.11 (P0's code; not checked by GK A2; failed starts not in it) |
+| The same, IT board in two sections as well | 2.11 (confirmed by GK A2; failed starts not in it) |
+| The last two with 1 engine beside the grid connection and 5 on the other section | about 2.5 and about 1.3 (GK A2) |
 
-**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for about EUR 161,200 more (4 bays of 40,300: coupler, division, both ends of the second feeder; assumed). Condition 1 covers it: any board, also one behind another.
+**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for EUR 198,800 more. Condition 1 covers it: any board, also one behind another.
 
-These rows use the typed 3 % for the gas engines. At their bad end, and by how the engines are dealt to the two sections: issue 38. **Dealing them in turn is not good enough there:** with 7 engines it gives 2.8, with 1 beside the grid connection 1.7.
+These rows use the typed 3 % for the gas engines. At their bad end, and by how the engines are dealt to the two sections: issue 38. **Dealing them in turn is not good enough there:** 4 + 3 engines of two kinds give 2.8 with 3 beside the grid connection and 1.9 with 1. **The feeder cables' own outage is not counted in any row of this issue yet;** once the shared table has it, all rows rise, those with one feeder most.
 
 **Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Figures of GK A2, 23 December, 14:07Z; they replace all earlier ones. One board fault in 650 years:
 
@@ -81,7 +82,7 @@ These rows use the typed 3 % for the gas engines. At their bad end, and by how t
 - Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329 (start) and p. 331 (running).
 - Homes with one feed and only the main board split: a miss in every row of the first version (4.46 to 6.04), which counted failed starts twice; not recalculated.
 - Batteries full at the start of every week: no effect found on this site, 0.287 for one week and 0.293 for 52 in a row, both ± 0.022.
-- Price, 2025 euros: one-board design 1,503,500; main board in two + 239,500; hospital's board in two + 161,200 (4 bays of 40,300: coupler, division, both ends of the second feeder); together + 400,700, about 27 %. Assumed: 1 km per feeder, one bay's price for each division. Plan: `issue-37-plan.md` on `claude/board-two-sections`.
+- Price: below, "Prices". Both boards in two: + 475,900 on the one-board design of 1,503,500, about 32 %.
 
 ## What made up the upper end before the bad ends (sums confirmed by GK A2)
 
@@ -101,7 +102,15 @@ These rows use the typed 3 % for the gas engines. At their bad end, and by how t
 - **Load breakers:** 0.24 instead of 0.30 each is enough on the data centre, 0.27 on the microgrid.
 - **Cooling** (judgement): at 0.03 the data centre reaches the goal, by itself. **Protection** (judgement): at 0.04 the microgrid does; on the data centre it is too small to settle it.
 
-**Cost of the board in two sections:** library bays cost EUR 69,000 (33 kV) and 40,300 (11 kV) each. Bays at the source end are in the table; cables, the board's own division and breakers at the load are open, so there is no total yet.
+**Prices** (finance gatekeeper's GO, 23 December; they replace all earlier ones; protection that finds the faulted section included; parts and sources in `issue-37-plan.md` on `claude/board-two-sections`):
+
+| Split | EUR (2025) |
+|---|---|
+| Microgrid, main board, with a second feeder of 1 km for the homes | 277,100 |
+| Hospital's board, or the data centre's IT board | 198,800 |
+| Data centre, main board; second feeders for cooling and offices come on top (276,000 + 2 km of 33 kV cable) | 147,000 |
+
+**They hold for a new board only. For a board that already stands: "price not known", and never offered as the cheapest.**
 
 ## Until it is there (P0)
 
