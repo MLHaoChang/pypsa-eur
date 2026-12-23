@@ -43,7 +43,7 @@ import logging
 import os
 import re
 import tempfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -107,10 +107,6 @@ class ActiveProfileUnusableError(ProfileNotConfiguredError):
         self.reason = reason
 
 
-#: The `LLMProfile.key_format` of a key saved by this version.
-KEY_FORMAT = 1
-
-
 @dataclass(frozen=True)
 class LLMProfile:
     id: str  # slug [a-z0-9-]{1,48}
@@ -124,9 +120,6 @@ class LLMProfile:
     auth: str  # "bearer" | "none"
     fallback_model: str | None
     max_output_tokens: int | None
-    # Set to KEY_FORMAT when a key is saved into this profile's own slot, and
-    # only then: saving the profile again without a key does not set it.
-    key_format: int | None = None
 
     @property
     def key_env(self) -> str | None:
@@ -556,13 +549,6 @@ def _strict_bool(data: dict, key: str) -> bool:
     return value
 
 
-def _key_format(data: dict) -> int | None:
-    # Informational, so an unknown value reads as "not set" rather than making
-    # the whole profile invalid.
-    value = data.get("key_format")
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
 def _profile_from_dict(data: dict) -> LLMProfile:
     # Only the declared fields are ever read out of a JSON entry — an unknown
     # key is ignored rather than rejected, so a future field can be added
@@ -579,7 +565,6 @@ def _profile_from_dict(data: dict) -> LLMProfile:
         auth=data["auth"],
         fallback_model=data.get("fallback_model"),
         max_output_tokens=data.get("max_output_tokens"),
-        key_format=_key_format(data),
     )
 
 
@@ -596,7 +581,6 @@ def _profile_to_dict(profile: LLMProfile) -> dict:
         "auth": profile.auth,
         "fallback_model": profile.fallback_model,
         "max_output_tokens": profile.max_output_tokens,
-        **({} if profile.key_format is None else {"key_format": profile.key_format}),
     }
 
 
@@ -960,29 +944,6 @@ def set_active(profile_id: str) -> None:
         raise ProfileValidationError(f"unknown profile id {profile_id!r}")
     file_profiles = [p for p in profiles if p.id not in _BUILTIN_IDS]
     save_profiles(file_profiles, profile_id)
-
-
-def record_key_format(profile_id: str, saved: bool) -> None:
-    """Note on a file profile that a key was saved into its own slot
-    (`saved`) or removed from it. No-op for a built-in profile and for one
-    that uses a shared provider key."""
-    profiles, active_id = load_profiles()
-    value = KEY_FORMAT if saved else None
-    target = next((p for p in profiles if p.id == profile_id), None)
-    if (
-        target is None
-        or target.id in _BUILTIN_IDS
-        or target.key_env != namespaced_key_env(profile_id)
-        or target.key_format == value
-    ):
-        return
-    save_profiles(
-        [
-            replace(p, key_format=value) if p.id == profile_id else p
-            for p in profiles if p.id not in _BUILTIN_IDS
-        ],
-        active_id,
-    )
 
 
 # Optional profile roles: a task that may run on a profile other than the
