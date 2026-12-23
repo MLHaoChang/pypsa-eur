@@ -28,6 +28,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session, optional_user
 from services import active_project, attribute_catalog, provenance_graph
+from services.adequacy import assumed_ranges
 from services.asset_schema import fields as asset_fields
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
@@ -829,6 +830,13 @@ def get_asset_schema(component: str) -> dict:
             f"No asset schema for '{component}'. Expected one of: "
             f"{', '.join(asset_fields.known_components())}.",
         )
+
+
+@router.get("/assumed_ranges")
+def get_assumed_ranges() -> dict:
+    """The machine classes that can stand in for a missing outage rate: each with its good and its bad case and what
+    they rest on (services/adequacy/assumed_ranges.py). The same for every project."""
+    return {"classes": assumed_ranges.class_rows()}
 
 
 @router.get("/asset_schema/{component}/units/{name}")

@@ -202,6 +202,27 @@ def ends_changed(record: dict) -> bool:
     return any(k not in CLASSES or used[k] != _four(CLASSES[k].range) for k in used)
 
 
+def end_row(end: End | None, source: str) -> dict | None:
+    """One end on the wire."""
+    return end and {
+        "failures_per_year": end.failures_per_year,
+        "repair_hours": end.hours_to_repair,
+        "source": source,
+    }
+
+
+def class_rows() -> list[dict]:
+    return [
+        {
+            "key": key,
+            "label": c.label,
+            "good": end_row(c.range.good, c.good_source),
+            "bad": end_row(c.range.bad, c.bad_source),
+        }
+        for key, c in CLASSES.items()
+    ]
+
+
 def range_of(row) -> Range | None:
     """The range a component row asks for, or None when it asks for none. Raises ``AssumedRangeError`` for a class
     that does not exist and for own numbers that make no range."""

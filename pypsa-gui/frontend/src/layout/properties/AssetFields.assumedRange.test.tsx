@@ -1,0 +1,81 @@
+// ASSUMED-RANGE-1: what the reliability studies assume for an asset without a forced-outage rate, in words under the choice.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import fixture from '../../test/fixtures/assetSchema.json'
+import type { AssetSchema } from '../../api/assetSchema'
+import { assumedRangesApi } from '../../api/assumedRanges'
+import { AssetFieldsEdit } from './AssetFields'
+import type { FS } from './cardKit'
+
+const SCHEMA = (fixture as Record<string, unknown>).Link as AssetSchema
+const BASE: FS = { name: 'mill', bus0: 'mv', bus1: 'ore', p_nom: '5' }
+const OWN: FS = {
+  outage_range: 'own', failures_per_year_good: '1', repair_hours_good: '10', failures_per_year_bad: '4', repair_hours_bad: '100',
+}
+
+function card(fs: FS) {
+  const all = { ...BASE, ...fs }
+  render(<QueryClientProvider client={new QueryClient()}><div>
+    <AssetFieldsEdit schema={SCHEMA} fs={all} set={() => {}} current={all} carriers={[]} buses={[]} />
+  </div></QueryClientProvider>)
+}
+
+beforeEach(() => {
+  vi.spyOn(assumedRangesApi, 'classes').mockResolvedValue([
+    { key: 'grinding_mill', label: 'Grinding mill', good: { failures_per_year: 14, repair_hours: 2.4, source: 'Table 7' },
+      bad: { failures_per_year: 28.5, repair_hours: 22.6, source: 'Table 8' } },
+    { key: 'battery', label: 'Battery', good: { failures_per_year: 2, repair_hours: 5, source: 'Report' }, bad: null },
+  ])
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('the choice "Without failure data, assume"', () => {
+  it('says what happens when nothing is chosen', () => {
+    card({})
+    expect(screen.getByRole('option', { name: 'Nothing' })).toBeTruthy()
+    expect(screen.getByTestId('assumed-range-none').textContent)
+      .toBe('Counted as never failing, unless the library has a value for its carrier.')
+    expect(screen.queryByText('Good case: failures a year (per year)')).toBeNull()
+  })
+
+  it('shows both cases of a machine class with where they come from', async () => {
+    card({ outage_range: 'grinding_mill' })
+    expect((await screen.findByTestId('assumed-range-good')).textContent)
+      .toBe('Good case: 14 failures a year, 2.4 h to repair each AssumedTable 7')
+    expect(screen.getByTestId('assumed-range-bad').textContent)
+      .toBe('Bad case: 28.5 failures a year, 22.6 h to repair each AssumedTable 8')
+  })
+
+  it('says when a class has no bad case', async () => {
+    card({ outage_range: 'battery' })
+    expect((await screen.findByTestId('assumed-range-bad')).textContent).toMatch(/^No bad case: .*stays undecided\.$/)
+  })
+
+  it('is not used while a rate is set, and keeps the choice', () => {
+    card({ outage_range: 'grinding_mill', outage_rate_value: '5' })
+    expect(screen.getByTestId('assumed-range-unused')).toBeTruthy()
+    expect(screen.queryByTestId('assumed-range-good')).toBeNull()
+  })
+
+  it('takes the user\'s own two cases', () => {
+    card(OWN)
+    expect(screen.getByTestId('assumed-range-own').textContent).toBe('AssumedYour values')
+  })
+
+  it.each<[Partial<FS>, string]>([
+    [{ failures_per_year_bad: '0.5' }, 'The bad case has to be at least as bad as the good case.'],
+    [{ repair_hours_bad: '5' }, 'The bad case has to be at least as bad as the good case.'],
+    [{ repair_hours_good: '' }, 'Enter failures a year and hours to repair for the good case.'],
+    [{ repair_hours_bad: '' }, 'The bad case needs both failures a year and hours to repair.'],
+    [{ failures_per_year_bad: '10', repair_hours_bad: '900' }, '10 failures a year of 900 h each leave no hour of the year running.'],
+  ])('names what is wrong with %j', (change, text) => {
+    card({ ...OWN, ...change } as FS)
+    expect(screen.getByTestId('assumed-range-problem').textContent).toBe(text)
+  })
+
+  it('takes fewer failures with much longer repairs as the worse case', () => {
+    card({ ...OWN, failures_per_year_good: '3.17', repair_hours_good: '67', failures_per_year_bad: '2.82', repair_hours_bad: '1687' })
+    expect(screen.getByTestId('assumed-range-own')).toBeTruthy()
+  })
+})

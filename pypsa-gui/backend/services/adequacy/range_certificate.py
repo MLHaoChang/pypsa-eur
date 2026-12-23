@@ -321,13 +321,6 @@ def _said(found: ranges.Bracket, units: dict, good: dict, bad: dict) -> dict:
 def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
     cls = ranges.CLASSES.get(key)
 
-    def end(e, source):
-        return e and {
-            "failures_per_year": e.failures_per_year,
-            "repair_hours": e.hours_to_repair,
-            "source": source,
-        }
-
     own = "Your values"
     return {
         "name": name,
@@ -335,6 +328,6 @@ def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
         "class": key,
         "label": cls.label if cls else None,
         "published": bool(cls and cls.published),
-        "good": end(found.good, cls.good_source if cls else own),
-        "bad": end(found.bad, cls.bad_source if cls else own),
+        "good": ranges.end_row(found.good, cls.good_source if cls else own),
+        "bad": ranges.end_row(found.bad, cls.bad_source if cls else own),
     }
