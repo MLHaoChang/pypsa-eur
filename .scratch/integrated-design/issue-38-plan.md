@@ -42,10 +42,11 @@ The search may add engines of a second type, with their own fuel store, on every
 |---|---|---|---|---|
 | Microgrid, 3 + 2 | 2.3 to 2.5 | 6.1 | 4.3 | not decided |
 | Microgrid, 3 + 3 | 0.9 | 3.8 | 2.4 | reached, with the condition |
-| Data centre, one transformer, 4 + 3 | 2.8 to 2.9 | 4.0 to 4.3 | 3.6 | not decided (GK A2: "only just") |
-| Data centre, one transformer, 4 + 4 | 1.5 | 2.7 to 3.2 | 2.3 | reached, with the condition |
-| Data centre, two transformers, 4 + 2 (GK A2 still checks) | 1.1 to 1.3 | 3.6 to 4.0 | 2.6 | reached, with the condition |
-| Data centre staged, two transformers, 4 + 1 (GK A2 still checks) | 1.6 | 3.6 | 2.6 | reached, with the condition |
+| Data centre, one transformer, no spare, 4 + 4 | 2.3 to 2.4 | 3.8 to 4.0 | 3.1 to 3.2 | not decided |
+| Data centre, spare in 192 h, 4 + 3 | 1.5 to 1.6 | 2.5 to 3.0 | 2.0 to 2.3 | reached, with the condition |
+| Data centre, two transformers, 4 + 2 | 1.2 to 1.3 | 4.1 to 4.3 | 2.7 to 2.8 | reached, with the condition |
+| Data centre staged, 2027, one transformer, 4 + 1 | 1.9 to 2.0 | 4.0 to 4.2 | 3.0 to 3.1 | not decided |
+| The same with two transformers | 1.6 to 1.7 | 3.6 to 3.8 | 2.6 to 2.8 | reached, with the condition |
 
 The result shows A and B: "if they shared every cause: ... h/yr".
 
@@ -94,28 +95,29 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 |---|---|
 | Microgrid | works: 3 + 3 offered first, 3 + 2 not decided |
 | Microgrid, staged | works, per stage; not calculated yet |
-| Data centre | works, second type with its own store; 4 + 2 waits for GK A2 |
+| Data centre | works, second type with its own store; 4 + 2 with two transformers, checked by GK A2 |
 | Data centre, staged | works, per stage; calculated below, waits for GK A2 |
 | Hydrogen, both | fuel cell only if counted as backup, else does not apply |
 | Hybrid plant; ammonia; concentrator | does not apply: no engine |
 
 ## Staged data centre, calculated 23 December, not checked yet
 
-`repro/staged_data_centre.py`. Every line at its bad end, both boards in two sections, joint engine failures at the 95 % ends (in brackets at the mean), grid 34.6 h/yr. The grid gives **15 MW in 2027** and 55 MW from 2030; load without the solar plant's power up to 18, 35 and 52 MW. Goal 3 h/yr.
+`repro/staged_data_centre.py`. Every line at its bad end, both boards in two sections, joint engine failures at the 95 % ends, two draws; grid values as in issue 38, 5 km of overhead line. The grid gives **15 MW in 2027** and 55 MW from 2030; load without the solar plant's power up to 18, 35 and 52 MW. Goal 3 h/yr; each cell: one transformer without a spare / with one in 192 h / two transformers.
 
-| Engines | 2027: one / two transformers | 2030 | 2035 |
+| Engines | 2027 | 2030 | 2035 |
 |---|---|---|---|
-| 4, as it stands | 9.5 / 9.1 (4.0 / 3.6) | 12.5 / 1.3 | 36.0 / 2.8 |
-| 5 of one type | 3.7 / 3.6 (1.6 / 1.5) | 4.1 / 0.8 | - |
-| 6 of one type | 2.5 / 2.4 | 1.6 / 0.6 | 6.4 / 0.9 |
-| 7 of one type | - | - | 2.4 / 0.7 |
-| **4 + 1** | 1.8 / **1.6** | 4.1 / **0.8** | 17.3 / **1.6** |
-| 4 + 2 | 0.8 / 0.8 | 1.5 / 0.6 | 6.3 / 0.9 |
-| 4 + 3 | - | - | 2.4 / 0.7 |
+| 4, as it stands | 10 / 9 / 9 | 34 / 4.3 / 1.5 | 100 / 12 / 3.3 |
+| 5 of one type | 4.1 / 3.8 / 3.7 | 11 / 1.7 / 0.8 | - |
+| 6 of one type | 2.8 / 2.7 / 2.7 | 3.5 / 0.9 / 0.6 | 17 / 2.4 / 1.0 |
+| 7 of one type | - | - | 5.7 / 1.1 / 0.7 |
+| **4 + 1** | 1.9 / 1.7 / **1.6** | 10 / 1.7 / **0.8** | 48 / 5.8 / **1.9** |
+| 4 + 2 | 0.9 / 0.8 / 0.8 | 3.2 / 0.9 / 0.6 | 17 / 2.4 / 1.0 |
+| 4 + 4 | - | - | 2.0 / 0.7 / 0.6 |
 
-- **With a second transformer from 2030, one engine of a second type, bought in 2027, is enough for all stages.** With one type it takes two engines, 2.4 h/yr, about EUR 5.8 million more. With one transformer, three engines more by 2035, of either type.
-- **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. That is where the second type helps, not in 2035.
-- Not in it: the line from the grid, feeder cables, the gas line (0.10 h/yr), the battery.
+- **One engine of a second type and a second transformer, both bought in 2027, are enough for all stages.** With one type it takes two engines (2.7, little room), about EUR 5.8 million more. With the transformer only from 2030, 2027 is not decided by step 4.
+- **With a spare in 192 h instead of a second transformer, 6 engines by 2035 are enough,** 2.4 h/yr, one type or two.
+- **2027 is the hard stage for one type:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides.
+- Not in it: feeder cables, the gas line (0.10 h/yr), the battery.
 
 ## Open
 

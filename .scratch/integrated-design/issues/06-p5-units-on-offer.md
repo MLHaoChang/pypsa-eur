@@ -28,9 +28,10 @@ Blocked by: 01, 02 (G4), sourced failure data
     - The standing transformer stays, one is added: own breaker on each side, own board section where the board has two, sized to carry the whole connection.
     - Price from the library: the smallest unit that carries it at the site's power factor, plus one bay each side. **A part without a price is named and the sum shown as "at least EUR ...";** then the design is not called the cheapest (as in issue 37). While the operator's own charge and a second line are empty, the result names them too, but they do not block the ranking. Both can be typed and then count in full.
     - **While one is empty, the answer says how far it may go:** "stays cheapest up to EUR x of further connection cost" (coordinator, 23 December). x is the distance, in the cost the ranking uses and shown as a purchase price, to the cheapest design that reaches the goal **without** the added transformer; another design with one carries the same unknown cost and is skipped. If there is no such design: "no other design reaches the goal". Data centre, by hand: 4 + 2 with two transformers against 4 + 3 with one, 5.81 + 0.07 - 1.96 = about EUR 3.9 million before upkeep.
-    - Both out from one cause: 3.6 % of the failures, marked assumed, once GK A2 has agreed (issue 38); until then named as not counted. Each transformer has its own breaker, else the breaker counts in full. The common line: named, or counted per km.
+    - Hours (GK A2, final): each circuit 97.7 h/yr, both from one cause 1.5, both by chance the product. The line by its typed length: overhead 0.17 per km, land cable 0.94, sea cable 6.5, double overhead line 0.03 for both at once. No length: "not decided", naming it. Two cables in one trench: never "reached".
+    - Both circuits share the connection's limit; two rows do not add up.
     - A connection at one voltage has no transformer to double; there a second circuit is the measure. Its bad end is the breaker's alone (issue 30, point 10).
-12. **A spare transformer on site** is offered with 192 h to put it in, marked assumed and changeable, **if GK A2 accepts that value;** until then only when the user has typed the time. Its price is the unit's without bays.
+12. **A spare transformer, or an agreed delivery time,** counts once the user has entered or confirmed the hours: 0.0283 a year x those hours + 4.0 h/yr. 192 h may be shown as the example, marked as an estimate. Until then the row counts as without a spare, 97.7. The unit's price without bays.
 
 ## Tests, each with a mutant that fails it
 
