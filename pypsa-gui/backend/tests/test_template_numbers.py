@@ -164,6 +164,10 @@ def test_the_result_routes_are_found():
 
 #: The Monte-Carlo run of every template: fixed, so both sides draw the same outages.
 MC = {"draws": 2000, "seed": 1}
+#: 2,000 draws are the engine's cap, and a small change of an outage rate may move no hour that matters in them:
+#: 0.1 % on the time between failures left every figure of one seed as it was. The last one is ``MC``'s, for the
+#: result routes.
+SEEDS = range(10, 0, -1)
 #: The data-centre screens that G4 and G5 make generic, run on every template: a refusal is a result too.
 POSTS = {
     "dc-backup/assess [bess]": ("dc-backup/assess", {"mode": "bess"}),
@@ -325,7 +329,7 @@ def test_collect(tid, client, _auth_db, session_ctx, tmp_path, monkeypatch, tmp_
         return values(out) | (_run_files(run, left_out) if run.is_dir() else {})
 
     stage("solve", solve)
-    stage("reliability", lambda: values(posted("/api/results/mc", MC)))
+    stage("reliability", lambda: values({f"seed {s}": posted("/api/results/mc", MC | {"seed": s}) for s in SEEDS}))
     stage("campus", campus)
     stage("finance", lambda: values({"run": posted("/api/results/investment_case", {}),
                                      "report": _ask(client, "GET", "/api/results/investment_case/report")}))
