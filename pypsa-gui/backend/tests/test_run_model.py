@@ -121,7 +121,7 @@ def test_a_run_asks_only_the_model_of_the_chat_that_started_it(
 
 def test_a_run_without_a_chat_model_uses_the_one_chosen_in_settings(models):
     assert run_model.record(None) == {"profile_id": "other", "label": "Model other"}
-    old = {"run": {}}  # started before the model was recorded
+    old = {"run": {}}  # names no model
     assert run_model.resolve(old).id == "other"
     llm_config.profiles_path().write_text("{not json", encoding="utf-8")
     with pytest.raises(run_model.ModelUnusableError, match="can't be read"):
