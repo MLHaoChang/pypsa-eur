@@ -101,13 +101,17 @@ def _project(user_and_db, monkeypatch, tmp_path):  # noqa: F811
 @pytest.mark.slow
 def test_the_shipped_microgrid_is_told_that_it_lacks_stored_energy(user_and_db, reset_backend,  # noqa: F811
                                                                    monkeypatch, tmp_path):
-    """No setting helps an empty battery, so none is offered, and the answer names it (E3-02)."""
+    """
+    No setting helps a battery that runs empty, so none is offered, and the answer names it (E3-02). The plan holds
+    the battery's rating for 20 s (E3-10), so it lasts that long; these events need longer.
+    """
     row, _ = _project(user_and_db, monkeypatch, tmp_path)
     cit.recommend(_frequency_check(row), max_sims=cit.MAX_SIMS)
     rec = cit.get_settings(row)["recommendation"]
     assert rec["status"] == "not_achievable", rec["notes"]
     short = [c for c in rec["capacity"] if ENERGY_NOT_A_CUT in c["note"]]
-    assert any(" is empty" in c["note"] for c in short)
+    assert any("runs empty after 20 s" in c["note"] for c in short)
+    assert not any(" is empty" in c["note"] for c in short)
     assert all(c["delta"] is None and not c["feasible"] for c in short)
     with pytest.raises(HTTPException) as exc:
         cit.apply_settings(row)
