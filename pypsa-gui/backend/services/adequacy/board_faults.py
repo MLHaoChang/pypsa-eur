@@ -92,18 +92,31 @@ class Layout:
         opened: Connection | None = None,
     ) -> frozenset[str]:
         """The loads with a path to a source while the sections ``lost`` are dead and the breaker ``opened`` is out."""
+        here = self.reached(self.sources, lost, opened)
+        return frozenset(
+            c.element
+            for c in self.connections
+            if c.element in self.loads and c.section in here and c != opened
+        )
+
+    def reached(
+        self,
+        start: Collection[str],
+        lost: Collection[str] = (),
+        opened: Connection | None = None,
+    ) -> set[str]:
+        """The sections that get power from the elements ``start`` in that state."""
         ends: dict[str, list[str]] = {}
         live: list[Connection] = []
         for c in self.connections:
             ends.setdefault(c.element, []).append(c.section)
             if c.section not in lost and c != opened:
                 live.append(c)
-        here = {c.section for c in live if c.element in self.sources}
+        here = {c.section for c in live if c.element in start}
         steps: dict[str, set[str]] = {}
         for pair in self.boards.values():
-            if (
-                len(pair) == 2
-            ):  # a dead section has no live breaker, so passing it changes nothing
+            # A dead section has no live breaker, so passing it changes nothing.
+            if len(pair) == 2:
                 for a, b in (pair, pair[::-1]):
                     steps.setdefault(a, set()).add(b)
         for element, found in ends.items():
@@ -121,9 +134,7 @@ class Layout:
                 if s not in here:
                     here.add(s)
                     todo.append(s)
-        return frozenset(
-            c.element for c in live if c.element in self.loads and c.section in here
-        )
+        return here - set(lost)
 
 
 @dataclass(frozen=True)

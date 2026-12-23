@@ -1,0 +1,149 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+Which units go on which section of a switchboard in two sections (integrated design, issue 37, step 2).
+
+Every split by number per kind is tried, since equal units are interchangeable, and the one with the fewest hours a
+year wins (``board_faults``). No draws are needed: without a battery, the share of a section fault in which the rest is
+short follows from the outage table of the units that are left (``copt``) and the load, hour by hour. Leaving out
+batteries is on the safe side. A protection trip lasts hours, not days; it gets the same long-run share.
+
+The table takes the units as independent and knows no network limits, so the chosen split is confirmed by a run of the
+engine (step 3 of the plan).
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+
+import numpy as np
+
+from services.adequacy import board_faults as bf
+from services.adequacy.copt import CoptUnit, build_copt, mixture_hourly
+
+#: Above this many splits of one board the search stops and says so.
+MOST_SPLITS = 5000
+STEP_MW = 0.1
+
+
+@dataclass(frozen=True, eq=False)
+class Supply:
+    """The site as the reliability engine counts it. ``units``: each element that can fail, by its name in the layout.
+    ``residual``: the load less ``must_take``, the output of each element that has no outage data, in MW an hour."""
+
+    units: Mapping[str, CoptUnit]
+    residual: np.ndarray
+    must_take: Mapping[str, np.ndarray]
+    weights: np.ndarray
+
+    def short_share(self, lost: Collection[str]) -> float:
+        """The share of the hours in which the site is short while the elements ``lost`` are out."""
+        load = np.asarray(self.residual, dtype=float)
+        for name in sorted(set(lost) & set(self.must_take)):
+            load = load + self.must_take[name]
+        left = [u for name, u in self.units.items() if name not in lost]
+        plain = [u for u in left if u.profile is None and u.capacity_series is None]
+        mixed = [
+            u for u in left if not (u.profile is None and u.capacity_series is None)
+        ]
+        short, _ = mixture_hourly(build_copt(plain, STEP_MW), load, mixed)
+        w = np.asarray(self.weights, dtype=float)
+        return float(np.clip(short @ w / w.sum(), 0.0, 1.0))
+
+
+@dataclass(frozen=True)
+class Split:
+    """The best split found. ``shares``: of each section's faults. ``all_tried``: no split was left out."""
+
+    layout: bf.Layout
+    shares: Mapping[str, float]
+    hours: float
+    all_tried: bool
+
+
+def best_split(
+    layout: bf.Layout,
+    board: str,
+    supply: Supply,
+    *,
+    second_feeds: Collection[str] = (),
+    rates: bf.Rates = bf.BAD_END,
+    fixed: Mapping[str, int] | None = None,
+    most: int = MOST_SPLITS,
+) -> Split:
+    """The split of ``board`` with the fewest hours; at a tie the more balanced one. ``fixed``: the section, 0 or 1, of
+    elements that may not move, as on a site built in stages."""
+    if not bf.can_split(layout, board):
+        raise bf.LayoutError(f"{board} has fewer than two infeeds")
+    fixed = dict(fixed or {})
+    (section,) = layout.boards[board]
+    if unknown := set(fixed) - set(layout.on(section)):
+        raise bf.LayoutError(f"{', '.join(sorted(unknown))} is not on {board}")
+    groups = _groups(layout, section, supply, set(second_feeds), fixed)
+    choices = [range(len(g) + 1) for g in groups]
+    count = math.prod(len(c) for c in choices)
+    known: dict[frozenset[str], float] = {}
+    best = None
+    held = {x for x, s in fixed.items() if s}
+    # From the middle outwards, so that a search that stops early has seen the balanced splits.
+    middle = [sorted(c, key=lambda k, n=len(c) - 1: abs(2 * k - n)) for c in choices]
+    for picked in itertools.islice(itertools.product(*middle), most):
+        second = held.union(*(g[:k] for g, k in zip(groups, picked)))
+        if not second or len(second) == len(layout.on(section)):
+            continue
+        two = bf.in_two(layout, board, second, second_feeds)
+        shares = {s: _share(two, s, supply, known) for s in two.boards[board]}
+        hours = bf.hours_of(bf.board_faults(two, rates, shares))
+        a, b = (len(two.on(s)) for s in two.boards[board])
+        rank = (round(hours, 9), abs(a - b))
+        if best is None or rank < best[0]:
+            best = rank, Split(two, shares, hours, count <= most)
+    if best is None:
+        raise bf.LayoutError(f"{board} cannot be split with these elements held")
+    return best[1]
+
+
+def _share(layout, section, supply, known) -> float:
+    """What a fault of ``section`` leaves the site without: each source with no path to the board's other section."""
+    pair = next(p for p in layout.boards.values() if section in p)
+    (other,) = set(pair) - {section}
+    lost = frozenset(
+        x for x in layout.sources if other not in layout.reached({x}, (section,))
+    )
+    if lost not in known:
+        known[lost] = supply.short_share(lost)
+    return known[lost]
+
+
+def _groups(layout, section, supply, second_feeds, fixed) -> list[list[str]]:
+    """The elements that can be dealt out, equal ones together. A load with two feeders is on both sections anyway."""
+    out: dict[tuple, list[str]] = {}
+    for element in layout.on(section):
+        if element in fixed or element in second_feeds:
+            continue
+        out.setdefault(_kind(layout, element, section, supply), []).append(element)
+    return list(out.values())
+
+
+def _kind(layout, element, section, supply) -> tuple:
+    if element in layout.loads:
+        return ("load", element)
+    if element in supply.units:
+        u = supply.units[element]
+        if u.profile is None and u.capacity_series is None:
+            return ("unit", u.capacity_mw, u.q)
+        return ("unit", element)
+    if element in layout.sources:
+        return ("source", element)
+    others = tuple(
+        sorted(
+            c.section
+            for c in layout.connections
+            if c.element == element and c.section != section
+        )
+    )
+    return ("feeder", others) if others else ("other", element.split("/")[0])

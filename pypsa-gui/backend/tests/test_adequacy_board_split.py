@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""Which units go on which section of a switchboard (issue 37, step 2)."""
+
+import dataclasses
+import itertools
+
+import numpy as np
+import pytest
+
+from services.adequacy import board_faults as bf
+from services.adequacy import board_split as bs
+from services.adequacy.copt import CoptUnit
+
+RATES = bf.Rates(650.0, trip_hours=0.27, load_breaker_hours=0.80)
+SUN = np.array([0.0, 0.0, 4.0, 2.0])
+#: Load less sun, MW, and how many hours each stands for.
+RESIDUAL, WEIGHTS = np.array([44.0, 49.0, 49.0, 46.0]), np.array([1.0, 2.0, 1.0, 4.0])
+
+
+def site(engines=6, q=0.05, feeders=1, sun=True):
+    """A grid connection of 40 MW, engines of 10 MW, the sun, and one load with a feeder from each section."""
+    names = [f"engine_{k}" for k in range(engines)]
+    on = ["grid", *names, *(["sun"] if sun else []), "load"]
+    on += [f"feeder_{k}" for k in range(feeders)]
+    connections = [bf.Connection(x, "main") for x in on]
+    connections += [bf.Connection(f"feeder_{k}", "far") for k in range(feeders)]
+    layout = bf.Layout(
+        {"main": ("main",), "far": ("far",)},
+        (*connections, bf.Connection("far load", "far")),
+        frozenset({"grid", *names, *(["sun"] if sun else [])}),
+        frozenset({"load", "far load"}),
+    )
+    units = {x: CoptUnit(x, 10.0, q) for x in names} | {
+        "grid": CoptUnit("grid", 40.0, 0.0)
+    }
+    supply = bs.Supply(units, RESIDUAL, {"sun": SUN} if sun else {}, WEIGHTS)
+    return layout, supply
+
+
+def beside_the_grid(found):
+    pair = found.layout.boards["main"]
+    (section,) = [s for s in pair if "grid" in found.layout.on(s)]
+    return set(found.layout.on(section))
+
+
+def test_the_share_of_a_section_fault_is_exact():
+    _, supply = site()
+    none_out = 0.95**5
+    # Without the grid, the sun and one engine: 50 MW if all five run, and 53 MW needed in the third hour.
+    short = [1 - none_out, 1 - none_out, 1.0, 1 - none_out]
+    expected = np.dot(short, WEIGHTS) / WEIGHTS.sum()
+    assert supply.short_share({"grid", "sun", "engine_0"}) == pytest.approx(expected)
+    # With the sun left, the third hour needs 49 MW like the second.
+    assert supply.short_share({"grid", "engine_0"}) == pytest.approx(1 - none_out)
+    assert supply.short_share(()) < 1e-6
+
+
+def test_the_grid_connection_carries_no_more_than_its_rating():
+    """By hand (issue 38): 40 MW out 18.4 h a year, a load of 45 MW, two engines of 10 MW each out 10 %."""
+    units = {
+        "grid": CoptUnit("grid", 40.0, 18.4 / 8760),
+        "a": CoptUnit("a", 10.0, 0.1),
+        "b": CoptUnit("b", 10.0, 0.1),
+    }
+    supply = bs.Supply(units, np.full(4, 45.0), {}, WEIGHTS)
+    assert supply.short_share(()) * 8760 == pytest.approx(105.8, abs=0.05)
+    assert supply.short_share({"a", "b"}) == pytest.approx(1.0)
+
+
+def test_a_unit_that_follows_the_weather_counts_with_its_output():
+    _, supply = site(engines=0, sun=False)
+    wind = CoptUnit("wind", 20.0, 0.1, profile=np.array([1.0, 0.2, 1.0, 1.0]))
+    supply = dataclasses.replace(supply, units={**supply.units, "wind": wind})
+    short = [0.1, 1.0, 0.1, 0.1]
+    assert supply.short_share(()) == pytest.approx(np.dot(short, WEIGHTS) / 8)
+
+
+def test_one_engine_beside_the_grid_beats_three_and_three():
+    layout, supply = site(feeders=2)
+    found = bs.best_split(layout, "main", supply, second_feeds={"load"}, rates=RATES)
+    assert found.all_tried
+    assert sum(x.startswith("engine") for x in beside_the_grid(found)) == 1
+    held = {f"engine_{k}": int(k > 2) for k in range(6)} | {"grid": 0}
+    even = bs.best_split(
+        layout, "main", supply, second_feeds={"load"}, rates=RATES, fixed=held
+    )
+    # Three engines never carry the load, so every hour of the grid's section counts.
+    section = next(s for s, x in even.shares.items() if "grid" in even.layout.on(s))
+    assert even.shares[section] == pytest.approx(1.0)
+    assert even.hours > found.hours + 0.3
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_no_split_of_a_small_site_is_better_than_the_one_found(seed):
+    """Against every split there is, with unequal units, three sources that follow the weather and three loads: a pair that is
+    wrongly taken as equal shows nothing, since the sections can be swapped."""
+    rng = np.random.default_rng(seed)
+    sizes = {"e0": 30.0, "e1": 10.0, "e2": 10.0, "e3": 20.0, "e4": 15.0, "e5": 10.0}
+    order = [*sizes, "sun", "wind", "river", "homes", "works", "pumps"]
+    rng.shuffle(order)
+    layout = bf.Layout(
+        {"main": ("main",)},
+        tuple(bf.Connection(x, "main") for x in order),
+        frozenset({*sizes, "sun", "wind", "river"}),
+        frozenset({"homes", "works", "pumps"}),
+    )
+    units = {x: CoptUnit(x, mw, 0.05 if mw > 10 else 0.2) for x, mw in sizes.items()}
+    units["e5"] = CoptUnit("e5", 10.0, 0.4)
+    out = {"sun": rng.uniform(0, 8, 4), "wind": rng.uniform(5, 25, 4)}
+    out["river"] = rng.uniform(0, 12, 4)
+    load = rng.uniform(5, 50, 4)
+    if seed % 2:  # the same three with outages of their own
+        load = load + sum(out.values())
+        units |= {x: CoptUnit(x, 1.0, 0.1, profile=v) for x, v in out.items()}
+        out = {}
+    supply = bs.Supply(units, load, out, WEIGHTS)
+    feeds = [set(), {"homes"}, {"homes", "works", "pumps"}][seed % 3]
+    found = bs.best_split(layout, "main", supply, second_feeds=feeds, rates=RATES)
+    every = []
+    for k in range(1, len(order)):
+        for second in itertools.combinations(order, k):
+            two = bf.in_two(layout, "main", second, feeds)
+            shares = {
+                s: supply.short_share(set(two.on(s)) & layout.sources)
+                for s in two.boards["main"]
+            }
+            every.append(bf.hours_of(bf.board_faults(two, RATES, shares)))
+    assert found.hours == pytest.approx(min(every), abs=1e-9)
+
+
+def test_at_a_tie_the_more_balanced_split_is_taken():
+    layout, supply = site(engines=4, feeders=2, sun=False)
+    supply = dataclasses.replace(supply, residual=np.zeros(4))
+    found = bs.best_split(layout, "main", supply, second_feeds={"load"}, rates=RATES)
+    a, b = (len(found.layout.on(s)) for s in found.layout.boards["main"])
+    assert abs(a - b) <= 1
+
+
+def test_feeders_to_the_same_place_end_on_different_sections():
+    layout, supply = site(feeders=2)
+    found = bs.best_split(layout, "main", supply, second_feeds={"load"}, rates=RATES)
+    for s in found.layout.boards["main"]:
+        assert sum(x.startswith("feeder") for x in found.layout.on(s)) == 1
+
+
+def test_an_element_that_is_held_stays():
+    layout, supply = site(feeders=2)
+    held = {"engine_0": 1, "engine_1": 0, "sun": 1}
+    found = bs.best_split(layout, "main", supply, rates=RATES, fixed=held)
+    first, second = found.layout.boards["main"]
+    assert {"engine_0", "sun"} <= set(found.layout.on(second))
+    assert "engine_1" in found.layout.on(first)
+    with pytest.raises(bf.LayoutError, match="is not on main"):
+        bs.best_split(layout, "main", supply, fixed={"far load": 1})
+
+
+def test_a_search_that_stops_early_says_so():
+    layout, supply = site()
+    found = bs.best_split(layout, "main", supply, rates=RATES, most=10)
+    assert not found.all_tried
+
+
+def test_names_change_nothing():
+    layout, supply = site(feeders=2)
+    new = {
+        x: f"z{k}"
+        for k, x in enumerate(sorted({c.element for c in layout.connections}))
+    }
+    renamed = dataclasses.replace(
+        layout,
+        connections=tuple(
+            bf.Connection(new[c.element], c.section) for c in layout.connections
+        ),
+        sources=frozenset(new[x] for x in layout.sources),
+        loads=frozenset(new[x] for x in layout.loads),
+    )
+    other = dataclasses.replace(
+        supply,
+        units={new[x]: u for x, u in supply.units.items()},
+        must_take={new[x]: v for x, v in supply.must_take.items()},
+    )
+    a = bs.best_split(layout, "main", supply, rates=RATES)
+    b = bs.best_split(renamed, "main", other, rates=RATES)
+    assert a.hours == pytest.approx(b.hours, abs=1e-12)
+
+
+def test_a_board_with_one_infeed_is_refused():
+    layout, supply = site()
+    with pytest.raises(bf.LayoutError, match="fewer than two infeeds"):
+        bs.best_split(layout, "far", supply)
+
+
+def test_engines_that_differ_only_in_their_outages_are_not_equal():
+    layout, supply = site(engines=3, sun=False)
+    units = {**supply.units, "engine_1": CoptUnit("engine_1", 10.0, 0.4)}
+    supply = dataclasses.replace(supply, units=units)
+    groups = bs._groups(layout, "main", supply, set(), {})
+    assert ["engine_0", "engine_2"] in groups and ["engine_1"] in groups

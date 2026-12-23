@@ -17,9 +17,9 @@ The search may split any board of the site in two, with a coupler and second fee
 
 **2. Which layouts are offered.** For each board with at least two infeeds (`can_split`):
 - **Every split by number per kind is tried** (equal units are interchangeable); two feeders to the same place go to different sections. It needs no draws: without a battery, the share of a section fault that is short follows exactly from the units' outage table and the load. The lowest sum of hours wins; at a tie, the more balanced split. Above a limit of combinations, the best one found is taken and the result says so.
-- It matters: on the data centre one engine beside the grid connection and five on the other section give 0.55 h/yr for the main board, three and three give 1.38 (GK A2; grid 40 MW, six engines of 10 MW, 5 % out).
+- It matters: on the data centre one engine beside the grid connection and five on the other section give 0.70 h/yr for the main board, three and three give 1.39 (grid 40 MW, six engines of 10 MW, 5 % out, load feeders doubled). Built: `services/adequacy/board_split.py`. GK A2 had 0.55 for the first; close to that comes out only if the sun stays when its section fails (0.47). Being checked.
 - On staged sites a unit stays on its section in later periods; only new units are dealt.
-- A generator row that stands for several units has one breaker per unit, and its units are dealt out like single ones. Today's module counts one breaker per row; this step corrects that, with a test.
+- One generator row is one machine with one breaker, as in the reliability engine; the sizing adds units as rows of their own. So a row is never split over both sections.
 - For each load on the board: one feeder, or a second one from the other section.
 - Boards are split independently, so a board behind another board (IT board, hospital) is an offer of its own.
 - The layout is shown to the user, who can move a unit; the hours follow.
@@ -49,14 +49,26 @@ All prices are read from the project's own library, where the user can change th
 - **Coupler's current:** the largest transfer between the sections, also with one infeed out.
 - **Feeder cable:** current from the peak in MVA (the load's own power factor) against the cable's derated capacity as the campus study uses it; parallel cables when none carries it alone; each feeder carries the whole load. It must also withstand the short circuit (#3239) and keep the voltage drop.
 - **A load or board at another voltage** needs a second transformer with its bays, not only a cable.
-- **Only a new board has this price.** Dividing a board that already stands is a rebuild with an outage: "price not known", and never offered as the cheapest.
+- **A board that already stands** (a fact of the site, shown and editable): the price reads "at least EUR ..., the rebuild and its outage are not in it". Two fields, empty by default: the rebuild's price and the length of its outage, both from the same quote. Until both are filled in, the design is never called the cheapest; then it is ranked by its full cost. Finance decides how the outage counts.
+  - If no design with a complete price reaches the goal, the page says that first and then: "splitting your existing board would bring ... h/yr; enter a price for the rebuild and the search can weigh it".
+  - The microgrid template's board stands already, so this applies to it.
 - **Assumed part:** shown in EUR beside the total. If the cheapest layout changes when the assumed parts cost twice as much, the result says so.
 
 Yearly cost: 1.5 % of the bays and 0.51 % of the cables, 40 years, all from the library; the same real rate the sizing uses for every other asset, brought to the project's money year like the other library prices. Not priced, and named: separate rooms or fire walls, automatic transfer, and wiring behind the load's terminals.
 
 The split reaches the campus file and the campus investment, or its price is shown as an item of its own. The search, the campus investment and the investment case take the same parts from one function, each once.
 
-**5b. The feeder cable's own outage is counted** (GK A2): failures per km and year x length x repair hours for each load, low and bad end in the shared table. One source so far: one failure in 48.6 years for 1 km, 94.6 h, 1.95 h/yr. Without a stated length 1 km, named as assumed. Not where the engine already draws the feeder. With two feeders, both out at once counts by the product; a common route is named.
+**5b. The feeder cable's own outage is counted** (GK A2), from two rows of the shared table (`other-lines.md`):
+
+| Row | Normal | Bad end |
+|---|---|---|
+| MV feeder cable, per km | 1/49.4 a year x 95.5 h = 1.93 h/yr | 1/33.4 x 168 h = 5.03 |
+| MV cable termination, each, two per cable | 1/3300 x 25 h | 1/1130 x 451 h = 0.40 |
+
+- Per load with its own feeder: length x the first row plus two terminations. 1 km: 1.95 h/yr, 5.8 at the bad end. At the bad end one feeder alone passes 3 h/yr from about 0.45 km on.
+- Without a stated length 1 km, named as assumed. 0 km inside a building: no cable row, and `cable_feeder` refuses 0, so that case is handled here.
+- Joints are not counted up to 2 km; above, 0.05 h/yr for each 500 m.
+- Not where the engine already draws the feeder (the hospital's). With two feeders, both out at once counts by the product; a common route is named.
 
 **6. In the result.** The layout, its parts and prices, the hours per line, and these sentences where they apply:
 - It holds only if a fault in one section cannot damage the other.
@@ -70,7 +82,7 @@ The split reaches the campus file and the campus investment, or its price is sho
 The switchgear line and a network state of issue 07 never both count.
 
 **7. Later: the island after a section fault.** The loss of a section with its units and loads becomes a case of the island frequency check, for the chosen design only. Input agreed with that check's session, after #3197, #3199, #3212 and #3215; a small PR of its own, built by that session.
-- **Per section, by network name:** the generators, batteries, UPSs and loads lost. For a genset of several units split over both sections, how many are on each. Sizes, dispatch and stored energy come from the study.
+- **Per section, by network name:** the generators, batteries, UPSs and loads lost. A row is never split over both sections. Sizes, dispatch and stored energy come from the study.
 - **For each load that stays:** "runs on" with two closed feeders (assumed here), or the time of its switch-over.
 - **The check runs both sections** in the island hours it already looks at. Failed or not checked means not "reached". No grid-forming source left is a failure.
 - **Named as not checked:** the voltage dip and how UPSs react to it, voltages and overloaded cables in the section that is left (issue 07, load flow, takes them), and whether the two sections stay in step until the coupler opens.
@@ -89,7 +101,7 @@ Data centre, second transformer and 2 generators, every line at its bad end, fai
 
 **These hours leave out the feeder cables' own outage,** so all of them rise, the rows with one feeder most; they are worked out again once the shared table has the row. Prices at the lowest rating, protection included; the length inside the building is taken as 0.
 
-Microgrid (11 kV): main board in two with a second feeder for the homes 277,100 (coupler 44,700, division 32,400, two bays 80,600, 1 km of cable 78,300, protection 41,100); hospital's board in two 198,800. It does not reach 3 h/yr at the bad ends in any layout (issue 37).
+Microgrid (11 kV), **as a new site**; the template's board stands already, so there these are "at least" prices: main board in two with a second feeder for the homes 277,100 (coupler 44,700, division 32,400, two bays 80,600, 1 km of cable 78,300, protection 41,100); hospital's board in two 198,800. It does not reach 3 h/yr at the bad ends in any layout (issue 37).
 
 Microgrid, one feeder for the homes, every short hour counted, 650 years, library values for the other lines:
 
@@ -128,7 +140,7 @@ Microgrid, one feeder for the homes, every short hour counted, 650 years, librar
 - A coupler above one bay's rated current; a second feeder across two voltages; a power factor below 1 that needs the next larger cable.
 - Data centre, one and five engines against three and three: GK A2's table.
 - A feeder the engine draws is counted once; two feeders with 0 km add nothing.
-- An existing board: no price, never the cheapest.
+- An existing board: never the cheapest until both fields are filled in; then ranked by its full cost.
 - The price's parts, the second feeder included, are in the total once, not twice and not never.
 - No name of a template or element changes a result (renamed network, same figures).
 
