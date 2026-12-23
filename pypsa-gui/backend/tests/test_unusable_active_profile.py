@@ -56,7 +56,14 @@ UNUSABLE = pytest.mark.parametrize(
         ({"active_profile_id": "my-server", "profiles": {}}, "can't be read"),
         ("{not json", "can't be read"),
     ],
-    ids=["damaged-entry", "missing-entry", "deleted", "not-an-id", "no-list", "damaged-file"],
+    ids=[
+        "damaged-entry",
+        "missing-entry",
+        "deleted",
+        "not-an-id",
+        "no-list",
+        "damaged-file",
+    ],
 )
 
 
