@@ -13,6 +13,9 @@ significant digits, so a solver's last-digit noise between platforms does
 not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
+
+Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
+temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
 """
 
 from __future__ import annotations
@@ -120,7 +123,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "aeeadb05e159dd55",
+        "campus_short_circuit.csv": "5931dc8a828d648f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
     },
@@ -146,7 +149,7 @@ MASTER = {
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
-        "campus_short_circuit.csv": "0c2700246a188390",
+        "campus_short_circuit.csv": "fcd82e78b1a7438f",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
     },
