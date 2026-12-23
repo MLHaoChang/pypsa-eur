@@ -183,3 +183,24 @@ def test_equal_hours_share_the_answer_and_another_hour_keeps_its_own(
     assert e1["ok"].map(F.passed).tolist() == [True, False, False]
     assert e1.loc[[1, 2], "binding"].tolist() == [SAID, SAID]
     assert [h for _, h, _ in s["not_judged_hours"]] == [1, 2]
+
+
+def test_a_stored_energy_failure_has_no_note_to_write():
+    row = {"ok": False, "energy_mwh": 2.0}
+    assert F._without_flow(dict(row), REASON) == row
+
+
+def test_a_planned_islanding_with_the_tie_open_is_left_as_it_was(tmp_path, monkeypatch):
+    run = closed_run(tmp_path / "run", [GOOD, OTHER, GOOD])
+    spec = yaml.safe_load((run / D.CAMPUS_YAML).read_text())
+    spec["campus"]["island"]["scenarios"] = ["planned"]
+    (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    pcc = pd.read_csv(run / D.PCC_CSV)
+    pcc["tie_open"] = pcc["hour"] == 1
+    pcc.to_csv(run / D.PCC_CSV, index=False)
+    without_flow(monkeypatch)
+    s = D.island_frequency_campus(run)
+    row = studied(run).loc[1]
+    assert row["event"] == "E6" and F.passed(row["ok"]) and pd.isna(row["binding"])
+    # the site is that island: the hour fails, whatever its events say
+    assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
