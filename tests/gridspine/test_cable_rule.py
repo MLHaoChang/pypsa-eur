@@ -136,6 +136,16 @@ def test_the_withstand_is_checked_again_at_the_fault_levels_after_the_purchases(
     assert row(out, "cable CB1")["library_id"] == "C400"
 
 
+def test_the_joint_optimisation_leaves_only_the_current_to_its_own_check(tmp_path):
+    """Its linear model weighs the current; the voltage drop and the withstand it does not know."""
+    lib = _library(tmp_path, ("THIN", 0.7, 50, 10e3), *THREE)
+    target = {"cable": "CB1", "i_ka": 5.0, "kv": 20.0, "length_km": 1.0, "ith_ka": 15.0}
+    need = CI.Need("cable CB1", "cable", target, [], 2030)
+    offered = CI.open_candidates(need, lib, {}, MARGIN, 50)
+    assert CI._cable_candidates(lib, target, MARGIN, 50, CableAssumptions()) == []
+    assert {c.items[0][1] for c in offered} == {"C400", "C630", "C800"}
+
+
 def test_a_cable_of_the_project_keeps_the_current_it_states(tmp_path):
     table, sel = hourly((2030, 7, H7, {}))
     spec = campus_spec()

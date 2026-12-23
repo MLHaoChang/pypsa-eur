@@ -570,15 +570,15 @@ def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
     path = d / "run" / ce.cs.INVESTMENT_CSV
     bought = pd.read_csv(path)
     saved.write_text(json.dumps(old))
-    assert not ce.get_state(hub)["stale"]                          # it bought no cable: nothing changes for it
+    assert not ce._stale(hub, d)                          # it bought no cable: nothing changes for it
     bought.loc[0, ["kind", "status"]] = ["cable", "unresolved"]
     bought.to_csv(path, index=False)
-    assert not ce.get_state(hub)["stale"]
+    assert not ce._stale(hub, d)
     bought.loc[0, "status"] = "chosen"
     bought.to_csv(path, index=False)
-    assert ce.get_state(hub)["stale"]
+    assert ce._stale(hub, d)
     saved.write_text(json.dumps({**old, "cable_derating": 1.0}))    # chosen by the user: up to date
-    assert not ce.get_state(hub)["stale"]
+    assert not ce._stale(hub, d)
 
 
 def test_the_hours_that_moved_a_tap_are_counted_once_each():

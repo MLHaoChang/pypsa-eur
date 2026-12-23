@@ -992,7 +992,7 @@ def _excursion(compliance):
     return max((abs(float(r.value) - float(r.limit)) for r in rows.itertuples(index=False)), default=0.0)
 
 
-def _failures(study, compliance, needs, req, criteria, not_judged=(), lib_by_id=None, cables=CableAssumptions()):
+def _failures(study, compliance, needs, req, criteria, not_judged, lib_by_id, cables):
     """``[(need key, check, detail, direction)]`` for the re-checked state.
     The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's)."""
     out = []
@@ -1019,7 +1019,7 @@ def _failures(study, compliance, needs, req, criteria, not_judged=(), lib_by_id=
         if peak > 100.0 + 1e-9 and str(name) not in not_judged:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
     for need in needs:                          # the other purchases move the current and the fault level it was chosen at
-        if need.kind == "cable" and need.pos >= 0 and need.choice is not None and lib_by_id:
+        if need.kind == "cable" and need.pos >= 0 and need.choice is not None:
             t, (_, lid, n) = need.target, need.choice.items[0]
             i_ka = float(study.line.loc[study.line["cable"] == t["cable"], "i_ka"].max())
             checks = cable_checks(lib_by_id[lid], n, i_ka, t["length_km"], t["kv"], _cable_ith(study, t["cable"], cables),
