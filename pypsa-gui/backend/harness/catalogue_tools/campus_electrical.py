@@ -259,9 +259,12 @@ TOOLS = [
         "not_run (none for the last campus run), ready, or stale (the campus "
         "run changed since: recommend again). recommendation (gridspine's "
         "heuristic screening, never a certificate): status (recommended, "
-        "unchanged, not_achievable, incomplete), hours_limit (when there, "
-        "the settings pass only at the hours it names: say so with the status, "
-        "never that they pass at every hour), settings per GFM unit "
+        "unchanged, not_achievable, incomplete, nothing_checked: the run has no "
+        "event these settings can change, which is no pass), hours_limit (when "
+        "there, the settings pass only at the hours it names: say so with the "
+        "status, never that they pass at every hour), left_out (when there, "
+        "events that fail and that the search does not cover: say so with every "
+        "status), settings per GFM unit "
         "(current -> recommended droop_pct, tau_f_s or H_v_s, i_max_pu, "
         "H_equivalent_s), the cases before and after with their binding check, "
         "capacity (when not_achievable: the inertia, headroom or droop gain the "
@@ -311,7 +314,8 @@ TOOLS = [
         "hub_resolve_needed}. Show the user the settings "
         "(campus_island_gfm_settings) before you call it. 409 when there is no "
         "recommendation for the last campus run (or it is stale); 422 when it "
-        "is not_achievable, unchanged or incomplete, or a value is refused. "
+        "is not_achievable, unchanged, incomplete or nothing_checked, or a value "
+        "is refused. "
         "Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],

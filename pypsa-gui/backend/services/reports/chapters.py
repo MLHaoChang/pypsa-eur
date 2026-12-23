@@ -209,7 +209,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
-            **({"hours_limit": rec["hours_limit"]} if rec.get("hours_limit") else {}),
+            **{key: rec[key] for key in ("hours_limit", "left_out") if rec.get(key)},
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -265,10 +265,11 @@ def island_tables(payload: dict, source_path: str) -> dict:
 
 
 _GFM_STATUS = {
-    "recommended": "grid-forming settings within the bounds make every case pass with margin",
-    "unchanged": "the current grid-forming settings already pass with margin",
+    "recommended": "grid-forming settings within the bounds make every event this search covers pass with margin",
+    "unchanged": "the current grid-forming settings pass with margin in every event this search covers",
     "not_achievable": "no grid-forming setting within the bounds passes: capacity is needed",
     "incomplete": "the grid-forming search stopped at its simulation cap before it could decide",
+    "nothing_checked": "nothing was checked, because the run has no event that grid-forming settings can change",
 }
 
 
@@ -285,7 +286,7 @@ def island_disclosures(payload: dict) -> list[str]:
             line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
-        out.append(line + ".")
+        out.append(line + "." + (f" {gfm['left_out']}" if gfm.get("left_out") else ""))
     elif gfm.get("reason"):
         out.append(f"Islanding and control — grid-forming settings: {gfm['reason']}.")
     applied = gfm.get("applied")
