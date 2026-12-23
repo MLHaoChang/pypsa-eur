@@ -11,6 +11,7 @@ import yaml
 from gridspine.drivers import campus_study as cs
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
+from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import solve_cases
 from gridspine.static.campus_hours import DRAW, NO_SOLUTION, solve_hours
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
@@ -124,6 +125,24 @@ def test_every_hour_at_once_is_the_studys_own_load_flow_in_every_case():
             tail = [x[i] for x in got.loading[case]][1 + len(s) :]
             want = list(s) + ([s.sum()] if case == "intact" else [])
             np.testing.assert_allclose(tail, want, atol=1e-5)
+
+
+def test_a_unit_that_is_off_does_nothing_whatever_mw_its_row_still_has():
+    camp, (on, *_) = _campus((), False), _hours(1)
+    off = on.copy()
+    off.loc[off["unit_id"] == "GEN1", ["p_mw", "status"]] = [9.0, 0]
+    req = ReactiveRequirement(1.0, "c", "code")
+    got = solve_hours(camp, off, req)
+    want = solve_cases(camp, off)["intact"]
+    assert got.p_mw[0] == pytest.approx(want.pcc_p_mw, abs=1e-6)
+    assert got.q0_mvar[0] == pytest.approx(want.pcc_q_mvar, abs=1e-5)
+
+
+def test_an_hour_without_a_row_for_a_unit_is_refused():
+    hours = pd.concat(_hours(2), ignore_index=True)
+    gone = hours[(hours["unit_id"] != "PV1") | (hours["hour"] == 0)]
+    with pytest.raises(ContractError, match=r"without a row for .*PV1"):
+        solve_hours(_campus(), gone, ReactiveRequirement(1.0, "c", "code"))
 
 
 def _run(path, spec, hours, selected=None):
