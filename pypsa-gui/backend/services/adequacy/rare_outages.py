@@ -441,7 +441,7 @@ def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
     if not any(p.units or p.stores for p in inputs.pockets):
         return out
     for line in rare_outages(inputs, n_samples, areas=areas):
-        if line.place[0] == "pockets":
+        if line.place and line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
             has = tuple(x > 0.0 for x in line.chance)
             out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
@@ -716,7 +716,7 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
 
 def _state_chances(feeders, shorts, outs, step_h=None) -> np.ndarray:
     """Per combination in ``outs`` (names of feeders) the exact chance that just these of ``feeders`` are out in one
-    of the steps its row of ``shorts`` marks. ``_joint_chance`` for all combinations in one pass.
+    of the steps its row of ``shorts`` marks. ``joint_chance`` for all combinations in one pass.
 
     Past ``MAX_STATE_FEEDERS`` the chance in the first such step alone, for the reason given there."""
     from services.adequacy.mc import transition_probs

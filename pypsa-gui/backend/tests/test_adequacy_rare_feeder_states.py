@@ -14,7 +14,7 @@ import pytest
 from services.adequacy import critical_feeders as cf
 from services.adequacy import mc
 from services.adequacy.rare_outages import (
-    _joint_chance,
+    joint_chance,
     _state_chances,
     expected_state_outages,
     left_out,
@@ -58,7 +58,7 @@ def test_the_chance_of_a_combination_equals_every_sequence_counted(out):
     assert got == pytest.approx(_brute(out, load), rel=1e-12)
 
 
-def test_all_out_equals_the_joint_chance_with_steps_of_unequal_length():
+def test_all_out_equals_thejoint_chance_with_steps_of_unequal_length():
     load, steps = (
         np.array([0.0, 1.0, 1.0, 0.0, 1.0, 1.0]),
         [1.0, 3.0, 3.0, 1.0, 2.0, 2.0],
@@ -66,7 +66,7 @@ def test_all_out_equals_the_joint_chance_with_steps_of_unequal_length():
     three = (*FEEDERS, ("c", 0.3, 5.0))
     outs = [("a",), ("a", "b", "c"), ("c", "b")]
     got = _state_chances(three, np.tile(load > 0, (3, 1)), outs, steps)
-    assert got[1] == pytest.approx(_joint_chance(three, load, steps), rel=1e-12)
+    assert got[1] == pytest.approx(joint_chance(three, load, steps), rel=1e-12)
 
 
 def test_with_many_feeders_the_chance_is_never_too_high():
