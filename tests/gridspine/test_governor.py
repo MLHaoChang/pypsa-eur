@@ -288,7 +288,7 @@ def test_a_genset_without_island_data_makes_the_pack_incomplete_too(tmp_path):
 def test_the_frequency_check_says_what_its_one_response_time_hides():
     assert G.frequency_notes(build_campus(with_inertia(1.5)), 47.5) == []
     (note,) = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)
-    assert note.startswith("“GEN1”: ") and "can fall lower than shown" in note
+    assert note.startswith("“GEN1”: ") and "it can be lower or higher" in note
     camp = build_campus(with_inertia(3.0))
     (s,) = G.screen(camp)
     assert s.fits and s.nadir_hz < s.check_nadir_hz < 0.0

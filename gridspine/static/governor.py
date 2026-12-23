@@ -273,8 +273,9 @@ def frequency_notes(campus, f_min_hz) -> list:
         if not s.fits:
             out.append(
                 f"“{s.unit}”: this check assumes one response time for the engine. The governor that the app can "
-                "draft for PSS/E is not stable enough at this genset's inertia, so the real frequency can fall "
-                "lower than shown. Ask the supplier for the governor's data."
+                "draft for PSS/E is not stable enough at this genset's inertia, so nothing confirms the frequency "
+                "shown here: with the real governor it can be lower or higher. Ask the supplier for the "
+                "governor's data."
             )
         elif (
             f_min_hz is not None and f0 + s.nadir_hz < f_min_hz <= f0 + s.check_nadir_hz
