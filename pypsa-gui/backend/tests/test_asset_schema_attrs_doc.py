@@ -129,3 +129,17 @@ def test_a_long_option_list_is_printed_once_and_the_others_name_that_class():
     assert {c for c, r in refs.items() if r} == {"Link", "Load", "StorageUnit"}
     assert all(r == [("harmonic_source", "Generator")] for r in refs.values() if r)
     assert options in lines["Generator"] and attrs_doc().count(options) == 1
+
+
+def test_a_list_is_never_named_after_a_class_with_another_list_or_field(monkeypatch):
+    import dataclasses
+
+    from services.asset_schema import attrs_doc as ad
+
+    long = {f.key: f for f in fields_for("Load")}["harmonic_source"]
+    other = dataclasses.replace(long, options=(*long.options[:-1], "something else"))
+    renamed = dataclasses.replace(long, key="another_source")
+    first = known_components()[0]
+    for earlier in (other, renamed):
+        monkeypatch.setattr(ad, "fields_for", lambda c, e=earlier: (e,) if c == first else (long,))
+        assert f"=as {first}" not in ad._class_entry("Load", long)

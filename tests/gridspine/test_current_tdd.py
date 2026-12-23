@@ -183,6 +183,18 @@ def test_the_ordinary_row_is_unknown_while_a_unit_has_no_input():
     assert row["verdict"] == "fail" and row["own_row_verdict"] == "unknown" and row["reading_only_orders"] == [5]
 
 
+def test_a_passing_site_with_generation_has_no_order_that_rests_on_the_reading():
+    row = _one(spectrum="5: 2, 7: 1", sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == row["own_row_verdict"] == "pass" and row["reading_only_orders"] == []
+    assert td.READING_ONLY not in row["note"]
+
+
+def test_the_ordinary_row_stays_a_fail_while_a_unit_has_no_input():
+    units = _units(("U1", "PCC", 10.0, "", "5: 28"), ("U2", "PCC", None, "", None), generation=[True, False])
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD).iloc[0]
+    assert row["own_row_verdict"] == "fail"
+
+
 # --- unknown and refused -----------------------------------------------------------
 
 def test_no_standard_is_unknown():

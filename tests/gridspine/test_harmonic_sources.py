@@ -617,3 +617,33 @@ def test_the_process_list_takes_a_link_that_states_a_source():
     n.add("Load", "it", bus="ac", p_set=5.0)
     _state(n, "links", "drive", harmonic_source="6-pulse")
     assert list(harmonic_units(n, "P", process_only=True)["unit"]) == ["drive"]
+
+
+@pytest.mark.parametrize(
+    "mva, shown",
+    [(None, None), (np.nan, None), (np.inf, None), (0.0, None), (12.0, 12.0)],
+)
+def test_the_units_row_shows_its_element_and_a_rating_only_when_there_is_one(
+    mva, shown
+):
+    units = pd.DataFrame(
+        [
+            {
+                "component": "Load",
+                "unit": "it",
+                "poc": "P",
+                "rated_mva": mva,
+                "harmonic_source": "6-pulse",
+                "harmonic_spectrum": "",
+                "post_filter": False,
+            }
+        ]
+    )
+    row = hm.harmonic_table(units, {"P": 1000.0}, hm.Limits(thd_pct=50.0)).units.iloc[0]
+    assert (
+        row["component"] == "Load"
+        and row["harmonic_source"] == "6-pulse"
+        and row["sk_mva"] == 1000.0
+    )
+    assert row["rated_mva"] == shown if shown else pd.isna(row["rated_mva"])
+    assert ("rated_mva" in row["note"]) is (shown is None)

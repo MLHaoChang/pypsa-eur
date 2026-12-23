@@ -47,14 +47,15 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
     _run(hub)
     run = ce.campus_dir(hub) / "run"
     f = _filter(hub)
-    # The hub campus declares no harmonic source and no resonance flags: not evaluated, with the reason.
+    # The hub campus declares no harmonic source and no resonance flags: not evaluated, naming each source.
     assert f["state"] == hf.NOT_EVALUATED and (f["freshness"], f["changed"]) == (
         "fresh",
         [],
     )
-    assert [r["note"] for r in f["rows"]] == [
-        f"not evaluated: IEEE 519 is unknown ({hf.NO_SOURCE}) and no resonance flags"
-    ]
+    (note,) = [r["note"] for r in f["rows"]]
+    assert note.startswith("not evaluated: IEEE 519 is unknown (")
+    assert note.endswith(") and no resonance flags")
+    assert "no input for Load dc_load, Generator pv, Storage bess" in note
     assert f["label"] == hf.LABEL and f["branches"] == [] and f["envelope"] == []
     meta = json.loads((run / ce.HARMONIC_FILTER_META).read_text())
     assert set(meta["files"]) == set(ce.HARMONIC_FILTER_FILES)
@@ -657,7 +658,9 @@ def test_a_run_with_no_chosen_set_says_so_in_every_bundle(
     run = _chosen_run(tmp_path, monkeypatch, d)
     _written(run, branches=())
     assert ce.filter_state(d.rows) == why
-    note = f"no harmonic filter exported: the design chose no set ({why})"
+    # with sources that have no inputs, the note names them instead of the state alone (E6-03)
+    said = f"{hf.NONE_KNOWN}drive" if why == "indicative" else why
+    note = f"no harmonic filter exported: the design chose no set ({said})"
     for listing, zipped in (
         (ce.psse_bundles, ce.psse_bundle_zip),
         (ce.powerfactory_bundles, ce.powerfactory_bundle_zip),
