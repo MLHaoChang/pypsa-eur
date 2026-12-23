@@ -316,6 +316,22 @@ def test_a_changed_price_reaches_the_schedule_and_the_investment(hub):  # noqa: 
     assert only["label"] == "Price per switchgear bay" and " kA" in only["unit"]
 
 
+def test_the_schedule_lists_only_the_prices_of_the_bays_it_counts(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    out = es.for_project(hub)
+    used = {r["library_id"] for r in out["rows"] if r["kind"] == "switchgear"}
+    entries = yaml.safe_load(default_library_text())["switchgear"]
+    want = {
+        f"EUR at {e['vn_kv']['value']:g} kV, {e['ik_rated_ka']['value']:g} kA"
+        for e in entries
+        if e["id"] in used
+    }
+    assert 0 < len(want) < len(entries)
+    said = [a["unit"] for a in out["assumptions"] if a["name"] == "bay_price"]
+    assert sorted(said) == sorted(want)
+
+
 def test_the_schedule_says_which_bays_have_no_price(tmp_path):
     from gridspine.templates.campus_assets import load_asset_library
     from tests.test_equipment_schedule import _run
