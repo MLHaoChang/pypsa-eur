@@ -3260,19 +3260,23 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_decided": not_decided,
                  "not_checked": len(rows) - len(judged) - no_limit - not_decided}
-    late = {"not_run": "grid checks fill in after the run",
-            "unreadable": "grid checks could not be read: run the study again",
-            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
-            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+    said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
     if after["not_decided"]:
-        late += f", {after['not_decided']} not decided until the motors are stated"
+        said += f", {after['not_decided']} not decided until the motors are stated"
+    if after["judged"] and after["not_checked"]:
+        said += f", {after['not_checked']} not judged"
+    late = {"not_run": "grid study not run yet",
+            "unreadable": "grid checks could not be read: run the study again",
+            "stale": f"grid checks after the run (out of date): {said}",
+            "ready": f"grid checks after the run: {said}"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
         "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
-        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+        "headline": (f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else "")
+                     + f" · {late}"),
     }
     return {"before_run": before, "after_run": after, "text": text}
 

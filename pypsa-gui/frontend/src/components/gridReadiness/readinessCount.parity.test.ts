@@ -13,7 +13,7 @@ const COUNT = countFixture({
   text: {
     guided: '2 things to look at · 1 not yet known · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',
     expert: '2 red flags · 1 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',
-    headline: '6 of 9 grid-readiness checks pass · 2 red flags',
+    headline: '6 of 9 grid-readiness checks pass · 2 red flags · grid checks after the run: 4 of 5 pass',
   },
 })
 
@@ -25,7 +25,7 @@ describe('one grid-readiness count, every reader', () => {
     expect(COUNT.text.headline).toContain(`${pass} of ${total} grid-readiness checks pass`)
   })
 
-  it('the Guided results line and both scorecard sentences agree on the after-run figures', () => {
+  it('the Guided results line and every sentence agree on the after-run figures', () => {
     const { pass, judged } = COUNT.after_run
     const tile = chapterTiles({
       investment: { study: null, report: null },
@@ -36,5 +36,6 @@ describe('one grid-readiness count, every reader', () => {
     expect(tile.value).toBe(`${pass} of ${judged}`)
     expect(summaryText(COUNT, 'guided')).toContain(`${pass} of ${judged} pass`)
     expect(summaryText(COUNT, 'expert')).toContain(`${pass} of ${judged} pass`)
+    expect(COUNT.text.headline).toContain(`${pass} of ${judged} pass`)
   })
 })
