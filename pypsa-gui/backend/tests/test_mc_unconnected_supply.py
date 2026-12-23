@@ -161,6 +161,7 @@ def test_two_batteries_that_differ_in_their_hours_are_not_alike():
     assert one.connected is not None and _stores_alike([one, one])
     assert not _stores_alike([one, dataclasses.replace(one, connected=None)])
     assert not _stores_alike([one, dataclasses.replace(one, connected=~one.connected)])
+    assert not _stores_alike([one, dataclasses.replace(one, chargeable=~one.connected)])
 
 
 def test_a_store_s_hours_are_part_of_what_a_result_is_kept_for():
@@ -719,7 +720,7 @@ def test_a_battery_that_no_supply_reaches_gives_once_and_never_charges(where, st
     steps = None if step is None else np.where(np.arange(24) == 3, 0.5, 1.0)
 
     def side(units, load, storage=()):
-        return MCInputs(units=units, residual=load, weights=np.ones(24), periods=(("all", 0, 24),), storage=storage,
+        return MCInputs(units=units, residual=load, weights=np.ones(24) if steps is None else steps, periods=(("all", 0, 24),), storage=storage,
                         step_h=steps)  # fmt: skip
 
     def short(chargeable):

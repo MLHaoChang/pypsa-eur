@@ -127,8 +127,10 @@ def _stores_alike(stores) -> bool:
             if s.capacity_series is None
             else np.asarray(s.capacity_series).tobytes()
         )
-        when = getattr(s, "connected", None)
-        on = None if when is None else np.asarray(when, dtype=bool).tobytes()
+        on = tuple(
+            None if when is None else np.asarray(when, dtype=bool).tobytes()
+            for when in (getattr(s, "connected", None), getattr(s, "chargeable", None))
+        )
         return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series, on
 
     return len({shape(s) for s in stores}) <= 1
