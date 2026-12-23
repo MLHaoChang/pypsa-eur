@@ -48,7 +48,7 @@ OWN_FILES = ("smoke/template_numbers.py", COLLECT_TEST)
 VOLATILE_KEYS = frozenset({
     "at", "created_at", "updated_at", "started_at", "finished_at", "completed_at", "run_at", "solved_at",
     "generated_at", "enqueued_at", "saved_at", "timestamp", "job_id", "run_id", "project_id", "project_uuid",
-    "elapsed_s", "duration_s", "solve_time", "solve_time_s", "wall_s", "runtime_s", "seconds", "solver_seconds",
+    "elapsed_s", "duration_s", "solve_time", "solve_time_s", "wall_s", "wall_time_s", "runtime_s", "seconds", "solver_seconds",
     # Where a run was stored, and the hash of that file: the figures inside it are compared one by one.
     "network_path", "project_dir", "network_sha256",
     # Hashes over a record that also holds the project's id or the hash of its network file. The record's own
