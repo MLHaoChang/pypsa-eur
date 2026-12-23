@@ -163,11 +163,25 @@ def test_the_chat_s_words_for_a_front_start_with_out_of_date():
     assert words["out_of_date"] == f"Out of date: {NOTE}"
 
 
-def _case(link="tie", unit="kW_year"):
-    source = f"output:capacity.Link.{link}@v1"
-    return {
-        "inputs": {"lines": [{"name": "fee", "quantity_source": source, "unit": unit}]}
+def _case(**line):
+    """A case as the app stores it, with one line; by default one on the capacity of the link "tie"."""
+    from models.business_case import LineItem
+    from services.business_case.linked_outputs import CATALOGUE_VERSION
+    from services.business_case.runner import BusinessCaseConfig
+
+    base = {
+        "name": "fee",
+        "kind": "revenue",
+        "category": "capacity_payment",
+        "unit": "kW_year",
+        "quantity_source": f"linked:capacity.Link.tie@{CATALOGUE_VERSION}",
+        "price": 50.0,
+        "escalation": "opex",
     }
+    made = LineItem.model_validate({**base, **line})
+    raw = {"inputs": {"lines": [made.model_dump(mode="json")]}}
+    BusinessCaseConfig.model_validate(raw)
+    return raw
 
 
 def _case_state(stored, raw, network):
@@ -193,9 +207,20 @@ def test_a_business_case_priced_on_a_staged_link_from_before_reads_out_of_date(p
     }
     assert _case_state(study_rules.mark(), _case(), n)["stale"] is False
     # A case that does not read that link's size keeps its figures.
-    assert _case_state({}, _case(link="tie2"), n)["stale"] is False
-    typed = {"inputs": {"lines": [{"name": "fee", "quantity_source": "typed"}]}}
+    other = _case(quantity_source="linked:capacity.Link.tie2@1")
+    assert _case_state({}, other, n)["stale"] is False
+    typed = _case(quantity_source="typed", quantity=1.0)
     assert _case_state({}, typed, n)["stale"] is False
+
+
+def test_the_workbook_says_why_in_words():
+    from services.results_workbook.business_case import business_case_text
+
+    text = business_case_text({"x": 1}, {"stale": True, "changed": ["app_update"]})
+    assert text.startswith(
+        "Out of date: an app update now counts links built in stages"
+    )
+    assert "app_update" not in text
 
 
 def test_a_refused_apply_of_a_front_row_gives_the_reason(project, monkeypatch):  # noqa: F811

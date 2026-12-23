@@ -494,7 +494,7 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   const changed = (st.changed ?? []).filter(c => c !== 'app_update')
   if (!changed.length && st.changed?.length) {
     return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
-      + ' here reads the size of such a link. Run the business case again for current figures.'
+      + ' of this case uses the size of such a link. Run the business case again for current figures.'
   }
   const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`

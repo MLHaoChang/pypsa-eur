@@ -314,13 +314,11 @@ def report_body(
 def _reads_a_staged_link(inputs_raw: dict | None, network) -> bool:
     """Whether a line takes its quantity from the capacity of a Link built in stages."""
     from services.adequacy.study_rules import staged
+    from services.business_case.linked_outputs import linked_id
 
-    links = staged(network, "Link")
+    staged_ids = {f"capacity.Link.{x}" for x in staged(network, "Link")}
     lines = ((inputs_raw or {}).get("inputs") or {}).get("lines") or []
-    sources = [str(ln.get("quantity_source") or "") for ln in lines]
-    return any(
-        s.startswith(f"output:capacity.Link.{x}@") for s in sources for x in links
-    )
+    return any(linked_id(ln.get("quantity_source")) in staged_ids for ln in lines)
 
 
 def staleness(
