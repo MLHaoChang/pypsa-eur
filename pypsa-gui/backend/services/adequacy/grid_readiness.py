@@ -1147,6 +1147,44 @@ _FLICKER_SCREENING = ("a screening estimate (IEC 61000-3-7 analytic method, d = 
                       "by up to 1.1; above the limit a flicker-meter study is needed")
 
 
+def _quoted(names) -> str:
+    """Asset ids as the app reads them, each in quotes: “a”, “b” and “c”."""
+    *most, last = (f"“{_display(n)}”" for n in names)
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _smoothing_words(phase: dict, env_unit: dict) -> str | None:
+    """What the battery or UPS takes off the swing in the phase that decides the flicker row; None without one."""
+    units = phase.get("units")
+    if not units:
+        return None
+    many = len(units) > 1
+    takes, its = f"{_quoted(units)} {'take' if many else 'takes'}", "their" if many else "its"
+    off = env_unit["p_sm_mw"]
+    if off > 0:
+        return f"{takes} {off:.3g} MW off the swing of {off + env_unit['p_res_mw']:.3g} MW"
+    left = "no energy is" if phase.get("reserve_mwh", 0.0) <= 0 else "too little power or energy is"
+    return f"{takes} nothing off the swing: {left} left after {its} backup duty"
+
+
+def _not_counted_words(phase: dict, below: bool) -> str:
+    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do."""
+    units = phase["units"]
+    many = len(units) > 1
+    if phase.get("missing"):       # the walk-in is the one input the screen reads as missing
+        why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
+        fix = "Set the walk-in time in the island settings"
+    else:
+        why = "the ramp limit of the connection can't be read"
+        fix = "Correct the ramp limit in the study basis"
+    without = "them" if many else "it"
+    said = f"{_quoted(units)} {'are' if many else 'is'} not counted, because {why}"
+    if below:
+        return f"{said}; the flicker is below the limit without {without}"
+    return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
+            f"{fix}, then check again")
+
+
 def _flicker_row(inp: _Inputs) -> dict:
     """The flicker severity the process units cause at the PoC (grid-to-process issue 17,
     ``gridspine.static.flicker``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
@@ -1173,7 +1211,7 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
-    env_unit = not_counted = None
+    env_unit = not_counted = smoothing = None
     if units is not None and inp.envelope is not None:
         import pandas as pd
         from services.adequacy import flicker_inputs as fi
@@ -1184,7 +1222,9 @@ def _flicker_row(inp: _Inputs) -> dict:
                 - after["residual_amplitude_mw"] for _, after in screened] or [0.0] * len(inp.envelope["phases"])
         not_counted = next((ph for ph, after in screened if after is None and ph.get("units")), None)
         env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
-        cycles = env_unit.pop("cycles_per_min")
+        cycles, deciding = env_unit.pop("cycles_per_min"), env_unit.pop("phase")
+        if screened and not_counted is None:
+            smoothing = _smoothing_words(screened[deciding][0], env_unit)
         env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
         units = pd.concat([units, pd.DataFrame([{"unit": env_unit["unit"], "poc": "PoC",
                                                  "step_mva": env_unit["step_mva"],
@@ -1249,9 +1289,10 @@ def _flicker_row(inp: _Inputs) -> dict:
     verdict = {"pass": "pass", "fail": RULE_FLICKER["otherwise"]}.get(poc["verdict"], "unknown")
     if not_counted is not None:
         # Without it the row can still pass; above the limit it is not known whether the battery would help.
-        why = ", ".join(not_counted.get("missing") or [not_counted["note"]])
-        notes.append(f"{', '.join(not_counted['units'])} not counted for smoothing: {why}")
         verdict = "pass" if verdict == "pass" else "unknown"
+        smoothing = _not_counted_words(not_counted, verdict == "pass")
+    if smoothing is not None:
+        notes.insert(0 if p is None else 1, smoothing)          # it is what moves the result: right after the figures
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
                project_value=p if by_pst else plt, verdict=verdict, assumed=lim_assumed or fault_assumed,
                note="; ".join(notes), section="assets", target=target)

@@ -127,6 +127,8 @@ def test_a_battery_without_energy_leaves_the_flicker_row_as_without_a_battery(tm
     assert env["p_sm_mw"] == 0.0 and env["p_res_mw"] == pytest.approx(27.0)
     # By hand: (0.242536*27 + 0.970143*2.7) MVA on 1000 MVA, 60 changes a minute.
     step = (27.0 + 4.0 * 2.7) / math.sqrt(17.0)
+    assert "off the swing" not in none["note"]
+    assert "nothing off the swing: no energy is left after" in empty["note"]
     assert empty["project_value"] == pytest.approx(fl.pst(step / WEAK_GRID_MVA * 100.0, 60.0)) == pytest.approx(
         1.189, abs=1e-3)
 
@@ -156,6 +158,7 @@ def test_a_battery_with_some_energy_takes_off_what_the_smoothing_screen_covers(t
     left = after["residual_step_mw"] + after["residual_amplitude_mw"]
     assert 0.0 < left < 27.0
     assert row["flicker"]["envelope"]["p_res_mw"] == pytest.approx(left)
+    assert f"{27.0 - left:.3g} MW off the swing of 27 MW. " in row["note"]
 
 
 def test_the_worst_phase_after_smoothing_decides(tmp_path):
@@ -179,18 +182,23 @@ def test_a_ups_whose_walk_in_is_not_known_is_not_counted_and_said_so(tmp_path, m
     monkeypatch.setattr(smoothing, "_walk_in_s", lambda block: None)
     row = _storage_row(_mk(tmp_path, "weak"), _hours(4.0))
     assert row["verdict"] == "unknown" and row["project_value"] == pytest.approx(1.189, abs=1e-3)
-    # The reason alone, without the smoothing screen's own figures.
-    assert "ups_battery not counted for smoothing: UPS walk-in not known. " in row["note"] + " "
+    # The reason, what it does to the result and what to do, right after the figures.
+    assert row["note"].split("). ", 1)[1].startswith(
+        "“UPS battery” is not counted, because its walk-in time is not known. Without it the flicker is above the "
+        "limit. With it, it may be lower. Set the walk-in time in the island settings, then check again. ")
     # Below the limit without the battery: it passes, whatever the battery adds.
     monkeypatch.setitem(globals(), "WEAK_GRID_MVA", 10000.0)
-    assert _storage_row(_mk(tmp_path, "strong"), _hours(4.0))["verdict"] == "pass"
+    row = _storage_row(_mk(tmp_path, "strong"), _hours(4.0))
+    assert row["verdict"] == "pass"
+    assert "walk-in time is not known. The flicker is below the limit without it. " in row["note"]
 
 
 def test_without_a_readable_ramp_limit_the_battery_is_not_counted(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_ramp_limit", lambda inp: (None, "not readable", False))
     row = _storage_row(tmp_path, _hours(4.0))
     assert row["verdict"] == "unknown"
-    assert "not counted for smoothing: no connection ramp limit to smooth to" in row["note"]
+    assert "because the ramp limit of the connection can't be read. Without " in row["note"]
+    assert "Correct the ramp limit in the study basis, then check again. " in row["note"]
 
 
 def test_without_an_island_sidecar_nothing_is_smoothed_in_any_phase(tmp_path):
@@ -211,3 +219,16 @@ def test_a_process_unit_only_row_has_no_envelope_part(tmp_path):
 
     row = _flicker_row_of(tmp_path, _flicker_site())
     assert "envelope" not in row["flicker"] and row["project_value"] == pytest.approx(0.8963, abs=1e-4)
+
+
+def test_the_smoothing_words_for_one_and_for_several_units():
+    env = {"p_sm_mw": 0.0, "p_res_mw": 27.0}
+    assert G._smoothing_words({"units": []}, env) is None
+    assert G._smoothing_words({"units": ["bess_a"], "reserve_mwh": 2.0}, env) == (
+        "“BESS a” takes nothing off the swing: too little power or energy is left after its backup duty")
+    assert G._smoothing_words({"units": ["bess_a", "ups_b"], "reserve_mwh": 0.0}, env) == (
+        "“BESS a” and “UPS b” take nothing off the swing: no energy is left after their backup duty")
+    several = {"units": ["bess_a", "bess_b", "ups_c"], "missing": ["UPS walk-in not known"]}
+    assert G._not_counted_words(several, True) == (
+        "“BESS a”, “BESS b” and “UPS c” are not counted, because the UPS walk-in time is not known; "
+        "the flicker is below the limit without them")
