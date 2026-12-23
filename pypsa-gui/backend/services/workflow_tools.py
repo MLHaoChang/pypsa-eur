@@ -910,12 +910,17 @@ def _walk_digests(ctx, forms, recipes=None):
         both("split-storage/1")
         frame(tags)
     # AS-03: the envelope-floor flags and run-hour caps, likewise only when present.
-    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS
+    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS, UNIT_COLUMNS, smoothing_units
     for table, cols in ((n.stores, STORE_COLUMNS), (n.generators, GENERATOR_COLUMNS)):
         present = [c for c in cols if c in table.columns]
         if present:
             both("envelope-floors/1")
             frame(table[present])
+    # E6-18: the same flag on a StorageUnit, only when one is marked.
+    marked = smoothing_units(n)
+    if marked:
+        both("envelope-floors-units/1")
+        frame(n.storage_units.loc[marked, list(UNIT_COLUMNS)])
     # AS-02, template-e2e 02b: the energization schedule in MW, which a solve turns into p_max_pu
     # (`energization.apply_energization`). Not a PyPSA input, so the loop above skips it: a schedule edited or
     # uploaded left the fingerprint as it was. Appended only when the column holds a value.

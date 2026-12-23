@@ -717,6 +717,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.storage_units["eh_bess_role"] = ""
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
     n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
+    # The battery the sizing counts against the load swing and flicker (E6-18). Never the UPS: it is load side too,
+    # but its energy is for ride-through.
+    n.storage_units["smoothing_tier"] = 0.0
+    n.storage_units.at["bess_smoothing_new", "smoothing_tier"] = 1.0
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
