@@ -95,7 +95,15 @@ async function runStudy(ctx, label) {
   })
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
-    await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    try {
+      await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    } catch (error) {
+      const seconds = Math.round((Date.now() - started) / 1000)
+      ctx.runSeconds ??= seconds
+      const running = await ctx.page.getByTestId('hub-run-running').innerText({ timeout: 2000 }).catch(() => 'no running line')
+      error.message = `no verdict ${seconds} s after the start (${running.replace(/\s+/g, ' ').slice(0, 160)}): ${error.message}`
+      throw error
+    }
   })
   return Math.round((Date.now() - started) / 1000)
 }
