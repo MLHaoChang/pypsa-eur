@@ -138,6 +138,16 @@ def test_no_second_transformer_when_one_of_two_cannot_carry_the_load():
     assert not any(x.id.startswith("equal_transformers:") for x in got.left_out)
 
 
+@pytest.mark.parametrize("over,offered", [(1.01, True), (0.99, False)])
+def test_one_transformer_must_carry_the_peak_after_its_losses(over, offered):
+    n = T.BUILDERS[DC]()
+    peak = n.get_switchable_as_dense("Load", "p_set").sum(axis=1).max()
+    n.links.loc["site_transformer", "efficiency"] = 0.9
+    n.links.loc["site_transformer", "p_nom"] = peak * over / 0.9
+    got = offer(n, SolverConfig(), island(DC))
+    assert (TR2 in {c.id for c in got.candidates}) is offered
+
+
 @pytest.mark.parametrize(
     "mw,size", [(7.0, 5.0), (0.83, 1.0), (14.9, 20.0), (1.3, 1.0), (80.0, 100.0)]
 )
