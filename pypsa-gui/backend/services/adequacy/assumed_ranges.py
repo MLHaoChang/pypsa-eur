@@ -100,8 +100,7 @@ class Range:
             or b.hours_to_repair < g.hours_to_repair
         ):
             raise AssumedRangeError(
-                f"the bad end ({b.failures_per_year:g} failures a year, {b.hours_to_repair:g} h) is "
-                f"better than the good end ({g.failures_per_year:g} a year, {g.hours_to_repair:g} h)"
+                "The bad case has to be at least as bad as the good case."
             )
 
 
@@ -217,7 +216,7 @@ def range_of(row) -> Range | None:
 
     key = row.get(CLASS_COL)
     key = key.strip() if isinstance(key, str) else ""
-    if not key:
+    if key in ("", "nan", "None"):  # what a save makes of an empty cell
         return None
     if key != OWN:
         if key not in CLASSES:

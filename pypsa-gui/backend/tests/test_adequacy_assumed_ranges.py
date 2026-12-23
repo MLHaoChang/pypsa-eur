@@ -92,7 +92,7 @@ def test_an_end_that_cannot_be_is_refused(rate, hours):
 
 @pytest.mark.parametrize("bad", [A.End(0.5, 100.0), A.End(4.0, 5.0)])
 def test_a_bad_end_better_than_the_good_end_is_refused_with_the_reason(bad):
-    with pytest.raises(A.AssumedRangeError, match="better than the good end"):
+    with pytest.raises(A.AssumedRangeError, match="at least as bad as the good"):
         _rng(bad=bad)
 
 
