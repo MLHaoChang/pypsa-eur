@@ -92,6 +92,106 @@ def test_the_envelope_row_pins_step_rate_and_pst_by_hand(tmp_path):
     assert row["pst"] >= fl.pst(d_pct, env["changes_per_min"]) - 1e-9
 
 
+# E6-08: the battery counts with the power and the energy it has left after its backup duty.
+WEAK_GRID_MVA = 1000.0
+
+
+def _storage_row(tmp_path, edit, envelope=None):
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={})
+    n.buses.loc[n.buses["eh_poc"].astype(bool), "eh_sk_mva"] = WEAK_GRID_MVA
+    edit(n)
+    if envelope:
+        meta = json.loads((d / "eh_template.json").read_text())
+        envelope(meta)
+        (d / "eh_template.json").write_text(json.dumps(meta))
+    return _rows(G.grid_readiness(d, n, PROFILE))["flicker"]
+
+
+def _hours(h):
+    def edit(n):
+        n.storage_units["max_hours"] = h
+    return edit
+
+
+def _no_storage(n):
+    n.remove("StorageUnit", list(n.storage_units.index))
+
+
+def test_a_battery_without_energy_leaves_the_flicker_row_as_without_a_battery(tmp_path):
+    from gridspine.static import flicker as fl
+
+    empty = _storage_row(_mk(tmp_path, "empty"), _hours(0.1))
+    none = _storage_row(_mk(tmp_path, "none"), _no_storage)
+    assert empty["project_value"] == none["project_value"] and empty["verdict"] == none["verdict"] == "warn"
+    env = empty["flicker"]["envelope"]
+    assert env["p_sm_mw"] == 0.0 and env["p_res_mw"] == pytest.approx(27.0)
+    # By hand: (0.242536*27 + 0.970143*2.7) MVA on 1000 MVA, 60 changes a minute.
+    step = (27.0 + 4.0 * 2.7) / math.sqrt(17.0)
+    assert empty["project_value"] == pytest.approx(fl.pst(step / WEAK_GRID_MVA * 100.0, 60.0)) == pytest.approx(
+        1.189, abs=1e-3)
+
+
+def test_a_battery_with_energy_takes_the_swing_off_the_flicker_row(tmp_path):
+    row = _storage_row(tmp_path, _hours(4.0))
+    env = row["flicker"]["envelope"]
+    assert row["verdict"] == "pass" and env["p_sm_mw"] + env["p_res_mw"] == pytest.approx(27.0)
+    assert env["p_res_mw"] < 0.02 * 27.0
+
+
+def test_a_battery_with_some_energy_takes_off_what_the_smoothing_screen_covers(tmp_path):
+    from services.adequacy.smoothing import after_mitigation, smoothing_screen
+
+    seen = {}
+
+    def edit(n):
+        n.storage_units.at["ups_battery", "p_nom"] = 10.0
+        n.storage_units.at["ups_battery", "max_hours"] = 2.0
+        seen["n"] = n
+
+    row = _storage_row(tmp_path, edit)
+    meta = json.loads(next(tmp_path.rglob("eh_template.json")).read_text())
+    island = json.loads(next(tmp_path.rglob("island_config.json")).read_text())
+    after = after_mitigation(smoothing_screen(seen["n"], island, meta["dc_load"]["envelope"], ramp_limit_mw_per_min=4.0,
+                                              oscillation_limit_pct=1.0, connection_mw=40.0)["phases"][0])
+    left = after["residual_step_mw"] + after["residual_amplitude_mw"]
+    assert 0.0 < left < 27.0
+    assert row["flicker"]["envelope"]["p_res_mw"] == pytest.approx(left)
+
+
+def test_the_worst_phase_after_smoothing_decides(tmp_path):
+    """A first phase with a small swing and a last one with the full swing: neither the order nor the first one
+    alone decides."""
+    def two(first, last):
+        def change(meta):
+            env = meta["dc_load"]["envelope"]
+            (ph,) = env["phases"]
+            env["phases"] = [{**ph, "swing_mw": s} for s in (first, last)]
+        return change
+
+    a = _storage_row(_mk(tmp_path, "a"), _hours(0.1), two(5.0, 23.4))["flicker"]["envelope"]
+    b = _storage_row(_mk(tmp_path, "b"), _hours(0.1), two(23.4, 5.0))["flicker"]["envelope"]
+    assert a["p_res_mw"] == b["p_res_mw"] == pytest.approx(27.0)
+
+
+def test_a_ups_whose_walk_in_is_not_known_is_not_counted_and_said_so(tmp_path, monkeypatch):
+    from services.adequacy import smoothing
+
+    monkeypatch.setattr(smoothing, "_walk_in_s", lambda block: None)
+    row = _storage_row(_mk(tmp_path, "weak"), _hours(4.0))
+    assert row["verdict"] == "unknown" and row["project_value"] == pytest.approx(1.189, abs=1e-3)
+    assert "ups_battery not counted for smoothing: UPS walk-in not known" in row["note"]
+    # Below the limit without the battery: it passes, whatever the battery adds.
+    monkeypatch.setitem(globals(), "WEAK_GRID_MVA", 10000.0)
+    assert _storage_row(_mk(tmp_path, "strong"), _hours(4.0))["verdict"] == "pass"
+
+
+def test_without_a_readable_ramp_limit_the_battery_is_not_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(G, "_ramp_limit", lambda inp: (None, "not readable", False))
+    row = _storage_row(tmp_path, _hours(4.0))
+    assert row["verdict"] == "unknown"
+    assert "not counted for smoothing: no connection ramp limit to smooth to" in row["note"]
+
+
 def test_a_process_unit_only_row_has_no_envelope_part(tmp_path):
     from tests.test_grid_readiness import _flicker_row_of, _flicker_site
 

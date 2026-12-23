@@ -1173,15 +1173,16 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
-    env_unit = None
+    env_unit = not_counted = None
     if units is not None and inp.envelope is not None:
         import pandas as pd
         from services.adequacy import flicker_inputs as fi
-        from services.adequacy.smoothing import _reserve, _year
 
-        p_sm = 0.0
-        if inp.island_raw is not None:
-            p_sm = float(_reserve(inp.n, inp.island_raw, _year((inp.envelope["phases"][-1] or {}).get("cod")))["mw"])
+        # What the smoothing screen covers with the power AND the energy left after the backup duty.
+        screened = _screened_phases(inp, _ramp_limit(inp)[0], None)
+        p_sm = [0.0 if after is None else after["covered_step_mw"] + after["amplitude_mw"]
+                - after["residual_amplitude_mw"] for _, after in screened] or [0.0] * len(inp.envelope["phases"])
+        not_counted = next((ph for ph, after in screened if after is None and ph.get("units")), None)
         env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
         cycles = env_unit.pop("cycles_per_min")
         env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
@@ -1246,6 +1247,11 @@ def _flicker_row(inp: _Inputs) -> dict:
         notes.append("a unit without its inputs or outside the method blocks a pass")
     notes.append(f"S_k {sk:g} MVA; {_FLICKER_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_FLICKER["otherwise"]}.get(poc["verdict"], "unknown")
+    if not_counted is not None:
+        # Without it the row can still pass; above the limit it is not known whether the battery would help.
+        why = ", ".join(not_counted.get("missing") or [not_counted["note"]])
+        notes.append(f"{', '.join(not_counted['units'])} not counted for smoothing: {why}")
+        verdict = "pass" if verdict == "pass" else "unknown"
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
                project_value=p if by_pst else plt, verdict=verdict, assumed=lim_assumed or fault_assumed,
                note="; ".join(notes), section="assets", target=target)
@@ -2572,6 +2578,16 @@ def _lole_row(inp: _Inputs) -> dict:
 _AFTER_IDS = ("ramp_rate", "oscillation", "rapid_voltage_change")
 
 
+def _screened_phases(inp: _Inputs, ramp_limit: float | None, oscillation_limit: float | None) -> list[tuple]:
+    """``[(phase, after_mitigation(phase))]`` of the smoothing screen; [] without an envelope or an island sidecar."""
+    from services.adequacy.smoothing import after_mitigation, smoothing_screen
+
+    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope, ramp_limit_mw_per_min=ramp_limit,
+                              oscillation_limit_pct=oscillation_limit, connection_mw=inp.connection_mw,
+                              band_hz=OSCILLATION_BAND_HZ)
+    return [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
+
+
 def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     """Add ``after_battery: {value, verdict, rule, units, note}`` to the
     ramp, oscillation and voltage-change rows: the value the point of
@@ -2580,18 +2596,12 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     declared rule. The row's own verdict stays before mitigation. Nothing is
     added without an AI-training envelope, an island sidecar or a committed
     battery/UPS; "not known yet" where the row itself has no value."""
-    from services.adequacy.smoothing import after_mitigation, smoothing_screen
-
     by_id = {r["id"]: r for r in rows if r["id"] in _AFTER_IDS}
     ramp, osc = by_id.get("ramp_rate"), by_id.get("oscillation")
     if inp.envelope is None or inp.n is None or inp.island_raw is None or ramp is None:
         return
-    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope,
-                              ramp_limit_mw_per_min=ramp["limit"],
-                              oscillation_limit_pct=(osc or {}).get("limit"),
-                              connection_mw=inp.connection_mw, band_hz=OSCILLATION_BAND_HZ)
-    screened = [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
-    screened = [(ph, after) for ph, after in screened if after is not None]
+    screened = [(ph, after) for ph, after in _screened_phases(inp, ramp["limit"], (osc or {}).get("limit"))
+                if after is not None]
     if not screened:
         return
     units = sorted({u for ph, _ in screened for u in ph["units"]})
