@@ -383,3 +383,70 @@ def test_only_a_plan_whose_figure_changed_reads_out_of_date():
     n = _site(0.0)
     n.generators.at["unit", "active"] = False
     assert not touched(n)
+
+
+def _over_hydrogen(import_open=1.0, upstream_load=0.0):
+    """The hand case with a hydrogen bus between the 70 MW and the import."""
+    n = _site()
+    n.remove("Link", "cable")
+    n.add("Bus", "h2", carrier="H2")
+    for name, a, b in (("electrolyser", "far", "h2"), ("turbine", "h2", "grid")):
+        n.add("Link", name, bus0=a, bus1=b, p_nom=100.0, carrier="H2", eh_role="")
+    n.links.at["poc", "p_max_pu"] = import_open
+    if upstream_load:
+        n.add("Load", "upstream", bus="grid", p_set=upstream_load)
+    return n
+
+
+@pytest.mark.parametrize("upstream_load", [0.0, 1.0])
+@pytest.mark.parametrize("import_open, behind", [(1.0, BEHIND), (0.0, 0.0)])
+def test_a_supply_that_comes_over_hydrogen_is_under_the_import_cap(
+    import_open, behind, upstream_load
+):
+    n = _over_hydrogen(import_open, upstream_load)
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(SITE + behind)
+    assert _asset(f, "unit")["cap"]["member_credit_mw"] == pytest.approx(behind)
+    assert "margin_counts_reach" in solve_rules.touching(n, _cfg())
+    firm_power_only = _cfg(None)
+    firm_power_only.firm_power_k = 1
+    assert "margin_counts_reach" in solve_rules.touching(n, firm_power_only)
+
+
+def test_a_way_over_hydrogen_straight_to_the_site_is_not_under_the_cap():
+    n = _over_hydrogen()
+    n.links.at["turbine", "bus1"] = "site"
+    assert _firm(n) == pytest.approx(SITE + 70.0 * 0.99)
+
+
+def test_hydrogen_beside_an_electrical_way_changes_nothing():
+    """A unit with a cable to the import stays under its cap, whatever its electrolyser feeds."""
+    n = _site()
+    n.add("Bus", "h2", carrier="H2")
+    for name, a, b in (("electrolyser", "far", "h2"), ("turbine", "h2", "site")):
+        n.add("Link", name, bus0=a, bus1=b, p_nom=1.0, carrier="H2", eh_role="")
+    assert _firm(n) == pytest.approx(SITE + BEHIND)
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_the_carrier_of_a_bus_on_the_way_changes_no_figure(seed):
+    """Random ways of three supplies over a bus in between, by hydrogen or by electricity."""
+    rng = np.random.default_rng(seed)
+    n = _site(0.0)
+    n.add("Load", "upstream", bus="grid", p_set=float(rng.integers(0, 3)))
+    n.links.at["poc", "p_max_pu"] = float(rng.choice([0.0, 0.5, 1.0]))
+    for i in range(3):
+        n.add("Bus", f"far{i}", carrier="AC")
+        n.add("Bus", f"mid{i}", carrier="AC")
+        n.add("Generator", f"g{i}", bus=f"far{i}", p_nom=float(rng.integers(5, 60)))
+        _outage(n, "generators", f"g{i}", 0.01)
+        ends = ("grid", "site", *(f"mid{j}" for j in range(i)))
+        for name, a, b in (
+            (f"in{i}", f"far{i}", f"mid{i}"),
+            (f"out{i}", f"mid{i}", rng.choice(ends)),
+        ):
+            n.add("Link", name, bus0=a, bus1=b, p_nom=100.0, eh_role="")
+            n.links_t.p_max_pu[name] = np.where(rng.random(HOURS) < 0.8, 1.0, 0.0)
+    electric = _firm(n)
+    n.buses.loc[["mid0", "mid1", "mid2"], "carrier"] = "H2"
+    assert _firm(n) == pytest.approx(electric)
