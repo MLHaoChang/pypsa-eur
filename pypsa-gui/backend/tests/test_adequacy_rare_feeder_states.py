@@ -118,6 +118,31 @@ def test_the_front_hears_of_a_rare_combination_behind_a_common_one():
     assert not left_out(_hub(FEEDERS, (12.0, 6.0)), 100000, states=often)
 
 
+def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
+    import types
+
+    from services.adequacy import eh_stages, front
+    from tests.test_adequacy_front import _cfg, _mc_result
+
+    # 5,000 draws hold "b" out alone some 15 times, both out some 4 times.
+    hub = _hub((("a", 0.2, 3.0), ("b", 1e-3, 2.0)), (6.0, 12.0))
+    frozen = types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    marks = []
+    for outs in ([["b"]], [["b"], ["a", "b"]]):
+        states = [{"out": out, "cells": 9} for out in outs]
+        res = {
+            **_mc_result(0.5),
+            "n_samples": 5000,
+            "pocket_states_drawn": {"crit": states},
+        }
+        monkeypatch.setattr(mc, "mc_adequacy", lambda *a, res=res, **k: res)
+        rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+        assert err is None
+        marks.append(rec.get("rare_outages_left_out", False))
+    assert marks == [False, True]
+
+
 def _pocket():
     w = np.ones(8760)
     return cf.Pocket(
@@ -193,5 +218,5 @@ def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus():
     payload = _run(n, _pack(target_lole_h=2.0)).sections["certification"].payload
     assert payload["critical_feeders"][0]["model"] == "sampled"
     assert "crit_feeder" in [x["name"] for x in payload["rare_outages"]]
-    assert payload["lole_ci"][1] > 2.92 * 0.95
+    assert payload["lole_ci"][1] >= 2.92
     assert payload["verdict"] == "inconclusive"
