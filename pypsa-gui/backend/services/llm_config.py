@@ -93,6 +93,20 @@ class ProfileNotConfiguredError(ProfileValidationError):
     """An explicitly-named profile id does not exist in the current store."""
 
 
+class ActiveProfileUnusableError(ProfileNotConfiguredError):
+    """
+    The profile someone chose as active cannot be read. `reason` completes
+    the sentence "The chosen model profile can't be used: ...".
+
+    Nothing else may answer instead: the built-in profile is another provider,
+    so using it would send the conversation somewhere nobody chose.
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(f"the active profile cannot be used: {reason}")
+        self.reason = reason
+
+
 #: The `LLMProfile.key_format` of a key saved by this version.
 KEY_FORMAT = 1
 
@@ -668,11 +682,32 @@ def load_profiles() -> tuple[list[LLMProfile], str]:
         profiles.append(profile)
         seen_ids.add(profile.id)
 
+    # Returned as stored, also when it names nothing in `profiles`: callers
+    # that need the profile itself use `resolve_active`, which refuses then.
     stored_active = data.get("active_profile_id")
-    if isinstance(stored_active, str) and stored_active in seen_ids:
+    if isinstance(stored_active, str):
         active_id = stored_active
 
     return profiles, active_id
+
+
+def _why_active_is_unusable(active_id: str) -> str | None:
+    """Why the chosen profile does not load, or None when nobody chose one.
+    Called with an `active_id` that is among the loaded profiles, or not."""
+    data = _read_file()
+    if data is None:
+        if profiles_path().exists():
+            return "the saved model settings can't be read"
+        return None
+    if not isinstance(data.get("profiles"), list):
+        return "the saved model settings can't be read"
+    if not isinstance(data.get("active_profile_id", active_id), str | None):
+        return "the saved choice can't be read"
+    if active_id in {p.id for p in load_profiles()[0]}:
+        return None
+    if any(isinstance(e, dict) and e.get("id") == active_id for e in data["profiles"]):
+        return "its saved settings are damaged or come from a newer version"
+    return "it is no longer in the saved model settings"
 
 
 def _entries_a_load_would_skip(written_ids: set[str]) -> list:
@@ -755,7 +790,14 @@ def save_profiles(
         _validate_profile(profile)
         seen_ids.add(profile.id)
 
-    if active_id not in seen_ids and active_id not in _BUILTIN_IDS:
+    # A choice that does not load is kept, so that saving something else does
+    # not quietly replace it. Only choosing another profile does.
+    stored_active = (_read_file() or {}).get("active_profile_id")
+    if (
+        active_id not in seen_ids
+        and active_id not in _BUILTIN_IDS
+        and active_id != stored_active
+    ):
         raise ProfileValidationError(f"active_profile_id {active_id!r} is not a known profile")
 
     # Profile roles (assistant-memory 04b) are kept across every save; a role
@@ -852,7 +894,8 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
     `frontend/src/api/chat.ts` already stated the refusing contract as fact.
 
     `None` still means "the active profile", which is what the zero-config
-    path and `resolve_active()` rely on.
+    path and `resolve_active()` rely on. It raises `ActiveProfileUnusableError`
+    when somebody chose one that cannot be read.
 
     Legacy model strings (pre-profile chat sessions that stored a bare model
     name rather than a profile id) are NOT handled here — that translation is
@@ -867,11 +910,20 @@ def resolve_profile(profile_id: str | None) -> LLMProfile:
                 f"no configured profile {profile_id!r}"
             )
         return by_id[profile_id]
+    reason = _why_active_is_unusable(active_id)
+    if reason is not None:
+        raise ActiveProfileUnusableError(reason)
     return by_id[active_id]
 
 
 def resolve_active() -> LLMProfile:
     return resolve_profile(None)
+
+
+def active_problem() -> str | None:
+    """Why the chosen profile cannot be used, for the screens that list the
+    profiles; None when it can."""
+    return _why_active_is_unusable(load_profiles()[1])
 
 
 def resolve_legacy_model(model: str | None) -> LLMProfile:
@@ -974,7 +1026,7 @@ def resolve_role(role: str) -> LLMProfile:
     marked or the marked one was deleted. A marked profile still on disk
     that does not load raises `ProfileNotConfiguredError`: the task fails
     by name rather than silently running on another provider (GK B T7)."""
-    profiles, active_id = load_profiles()
+    profiles, _active_id = load_profiles()
     by_id = {p.id: p for p in profiles}
     data = _read_file() or {}
     if "roles" in data and not isinstance(data["roles"], dict):
@@ -984,7 +1036,7 @@ def resolve_role(role: str) -> LLMProfile:
     if pid is not None and not isinstance(pid, str):
         raise ProfileNotConfiguredError(f"the profile marked for {role} is not a profile id ({type(pid).__name__})")
     if pid is None:
-        return by_id[active_id]
+        return resolve_active()
     if pid in by_id:
         return by_id[pid]
     on_disk = data.get("profiles")
@@ -992,7 +1044,7 @@ def resolve_role(role: str) -> LLMProfile:
         isinstance(e, dict) and e.get("id") == pid for e in on_disk
     ):
         raise ProfileNotConfiguredError(f"the profile marked for {role} does not load: {pid}")
-    return by_id[active_id]
+    return resolve_active()
 
 
 def load_presets() -> list[dict]:

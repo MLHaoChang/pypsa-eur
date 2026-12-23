@@ -66,6 +66,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Iterator
 from typing import Any
 from collections.abc import Callable, Generator
 
@@ -1231,6 +1232,22 @@ def _refuse_user_input(
         raise ValueError(reason)
 
 
+def _profile_unusable_frames(reason: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The turn is refused, not run on another profile: two frames, nothing
+    touched, as for `unknown_profile_id`."""
+    yield (
+        "error",
+        {
+            "error_kind": "active_profile_unusable",
+            "message": (
+                f"{reason[:1].upper()}{reason[1:]}. Your message was not sent. "
+                "Choose another model from the model menu and send it again."
+            ),
+        },
+    )
+    yield "session_done", {"reason": "active_profile_unusable"}
+
+
 def run_turn(
     session: ChatSession,
     message: str,
@@ -1242,6 +1259,7 @@ def run_turn(
     ui_context: dict[str, Any] | None = None,
     wire_conflict: bool = False,
     unknown_profile_id: str | None = None,
+    profile_unusable: str | None = None,
     strict_assurance: bool = False,
     utterance_id: str | None = None,
     generation: int | None = None,
@@ -1322,6 +1340,10 @@ def run_turn(
     # silent substitution sends the user's prompt to a different provider,
     # wire and model while every frame reports success — the exact
     # "unresolvable renders as success" shape ADR-0001 exists to forbid.
+    if profile_unusable is not None:
+        yield from _profile_unusable_frames(profile_unusable)
+        return
+
     if unknown_profile_id is not None:
         yield (
             "error",
@@ -1794,6 +1816,7 @@ def run_turn(
             ui_context=ui_context,
             wire_conflict=wire_conflict,
             unknown_profile_id=unknown_profile_id,
+            profile_unusable=profile_unusable,
             strict_assurance=strict_assurance,
             utterance_id=_drain_utt.utterance_id,
             generation=_drain_utt.generation,
@@ -2061,6 +2084,9 @@ def _run_turn_body(
     # `internal_error` with the profile id echoed back.
     try:
         profile = _resolve_turn_profile(session)
+    except llm_config_module().ActiveProfileUnusableError as exc:
+        yield from _profile_unusable_frames(exc.reason)
+        return
     except llm_config_module().ProfileNotConfiguredError:
         yield (
             "error",

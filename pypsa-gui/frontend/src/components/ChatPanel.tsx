@@ -804,6 +804,7 @@ export const KIND_COPY: Record<
   // empty panel — and both server emitters already say "Pick a profile from
   // the model menu", which is the member-visible chat-header dropdown.
   unknown_profile_id: { title: 'That model profile no longer exists' },
+  active_profile_unusable: { title: "The chosen model profile can't be used" },
   not_authorized: { title: 'Not allowed for your account' },
   tool_not_offered: { title: 'The model asked for a tool it was not offered' },
   invalid_request: { title: 'The model endpoint rejected the request' },
@@ -926,7 +927,7 @@ export const TOOL_ERROR_BANNER_KINDS = new Set([
   // converts to `tool_error` frames — so copy alone was unreachable and the
   // user got the truncated gray tool line. Same shape as the
   // `inactive_acting_user` correction above; this is its sibling.
-  'not_authorized', 'unknown_profile_id',
+  'not_authorized', 'unknown_profile_id', 'active_profile_unusable',
   // Emitted by the capability guard when an endpoint asks for a tool that was
   // never offered for this turn.
   'tool_not_offered',
@@ -3686,9 +3687,14 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
             // the whole header row. `truncate` + `title` keep the full label
             // reachable on hover without that.
             className="max-w-[9rem] truncate bg-bg border border-border rounded px-1 py-0.5 text-[10px]"
-            title={selectedProfileMeta?.label ?? ''}
+            title={selectedProfileMeta?.label ?? 'Choose a model'}
             data-testid="chat-model-select"
           >
+            {/* The chosen profile is not in the list: without this the browser
+                would show the first one as if it were chosen. */}
+            {selectedProfileMeta === null && (
+              <option value={selectedProfileId ?? ''} disabled>Choose a model</option>
+            )}
             {chatProfiles.map((p) => (
               <option key={p.id} value={p.id}>{p.label}</option>
             ))}

@@ -519,7 +519,7 @@ export interface ChatHealth {
    * probe), so it exposes nothing enumerable: no profiles list, no base_url,
    * no key hints. Use `GET /chat/profiles` for the list.
    */
-  active_profile?: { id: string; label: string; wire: 'anthropic' | 'openai' }
+  active_profile?: { id: string; label: string; wire: 'anthropic' | 'openai' } | null
   /** Active profile resolves AND its auth requirement is satisfied. */
   chat_ready?: boolean
 }

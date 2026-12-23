@@ -125,7 +125,16 @@ class RegenerateSectionBody(BaseModel):
 
 def _resolve_profile() -> Any:
     from services import llm_config
-    return llm_config.resolve_profile(None)
+    try:
+        return llm_config.resolve_profile(None)
+    except llm_config.ActiveProfileUnusableError as exc:
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "active_profile_unusable",
+            "message": (
+                f"The chosen model profile can't be used: {exc.reason}. Choose "
+                "another model in Settings, then make the report again."
+            ),
+        }) from exc
 
 
 def _provider_for_profile(profile: Any) -> tuple[Any, str | None]:

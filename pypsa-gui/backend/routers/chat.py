@@ -229,14 +229,17 @@ def chat_health() -> dict[str, Any]:
     """
     import os
     api_key_present = bool(os.environ.get("ANTHROPIC_API_KEY"))
-    active_profile = llm_config.resolve_active()
-    chat_ready = _profile_chat_ready(active_profile)
+    try:
+        active_profile = llm_config.resolve_active()
+    except llm_config.ActiveProfileUnusableError:
+        active_profile = None
+    chat_ready = active_profile is not None and _profile_chat_ready(active_profile)
     return {
         "ok": True,
         "anthropic_api_key_present": api_key_present,
         "default_model": chat_service.DEFAULT_MODEL,
         "confirmation_ttl_seconds": chat_service.CONFIRMATION_TTL_SECONDS,
-        "active_profile": {
+        "active_profile": active_profile and {
             "id": active_profile.id,
             "label": active_profile.label,
             "wire": active_profile.wire,
@@ -496,9 +499,11 @@ def get_llm_settings(
     """Every profile (built-in + saved), which one is active, and the preset catalogue."""
     _require_super_admin(user)
     profiles, active_id = llm_config.load_profiles()
+    problem = llm_config.active_problem()
     return {
         "profiles": [_profile_out(p) for p in profiles],
-        "active_profile_id": active_id,
+        "active_profile_id": active_id if problem is None else None,
+        "active_profile_problem": problem,
         "roles": llm_config.load_roles(),
         "presets": llm_config.load_presets(),
     }
@@ -1080,13 +1085,15 @@ def get_chat_profiles(
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     profiles, active_id = llm_config.load_profiles()
+    problem = llm_config.active_problem()
     return {
         "profiles": [
             {"id": p.id, "label": p.label, "wire": p.wire,
              "chat_ready": _profile_chat_ready(p)}
             for p in profiles
         ],
-        "active_profile_id": active_id,
+        "active_profile_id": active_id if problem is None else None,
+        "active_profile_problem": problem,
     }
 
 
@@ -1227,6 +1234,17 @@ def _recover_pending_turn(ctx: Any, actor_id: str | None) -> dict[str, Any] | No
         return None
 
 
+def _legacy_profile_or_none(record: dict[str, Any]) -> llm_config.LLMProfile | None:
+    """The profile an old record's `model` stands for, or None when that is the
+    active one and it cannot be used."""
+    try:
+        return llm_config.resolve_legacy_model(
+            record.get("model") or chat_service.DEFAULT_MODEL
+        )
+    except llm_config.ActiveProfileUnusableError:
+        return None
+
+
 @router.get("/history")
 def chat_history(limit: int = 200,
                  actor: User | None = Depends(optional_user)) -> dict[str, Any]:
@@ -1334,13 +1352,9 @@ def chat_history(limit: int = 200,
                         "chat history: recorded profile is no longer "
                         "configured; falling back to the legacy translation"
                     )
-                    resolved_profile = llm_config.resolve_legacy_model(
-                        last_rec.get("model") or chat_service.DEFAULT_MODEL
-                    )
+                    resolved_profile = _legacy_profile_or_none(last_rec)
             else:
-                resolved_profile = llm_config.resolve_legacy_model(
-                    last_rec.get("model") or chat_service.DEFAULT_MODEL
-                )
+                resolved_profile = _legacy_profile_or_none(last_rec)
             # Fix round 2 — existence-check and creation happen under ONE
             # `_SESSIONS_LOCK` acquisition (`get_or_create_session_reporting`),
             # not two. The round-1 fix's separate `get_session(...) is not
@@ -1351,7 +1365,11 @@ def chat_history(limit: int = 200,
             # registration itself.
             sess, session_was_freshly_minted = (
                 chat_service.get_or_create_session_reporting(
-                    last_session_id, model=resolved_profile.model,
+                    last_session_id,
+                    model=(
+                        resolved_profile.model if resolved_profile is not None
+                        else chat_service.DEFAULT_MODEL
+                    ),
                     # Record the owner on creation. `session_owner_allows` is
                     # fail-closed, so a creation path that omits this locks the
                     # real owner out of /abort and /rewind.
@@ -1385,7 +1403,11 @@ def chat_history(limit: int = 200,
             ):
                 last_session_id = None
                 sess = None
-            if sess is not None and session_was_freshly_minted:
+            if sess is not None and session_was_freshly_minted and resolved_profile is None:
+                # Left unbound: the next `/stream` refuses until a profile is
+                # chosen, rather than binding one nobody chose.
+                pass
+            elif sess is not None and session_was_freshly_minted:
                 sess.profile_id = resolved_profile.id
                 sess.bound_wire = resolved_profile.wire
                 sess.model = resolved_profile.model
@@ -1404,6 +1426,8 @@ def chat_history(limit: int = 200,
             workflow_state = chat_service._workflow_state_payload(sess)["workflow"]
             from harness import goals as harness_goals
             goal_state = harness_goals.payload(sess)["goal"]
+            # With no profile to bind, keep only what any wire can replay.
+            history_wire = resolved_profile.wire if resolved_profile is not None else "openai"
             # Rebuild the in-memory message history so the next turn can
             # thread the prior conversation into the Anthropic SDK (INT-001
             # threading fix). Best-effort: skip turns missing required keys.
@@ -1465,14 +1489,14 @@ def chat_history(limit: int = 200,
                                 sess.append_history_message({
                                     "role": "user",
                                     "content": chat_service._filter_non_portable_blocks(
-                                        user_text, resolved_profile.wire,
+                                        user_text, history_wire,
                                     ),
                                 })
                             if isinstance(assistant_blocks, list):
                                 sess.append_history_message({
                                     "role": "assistant",
                                     "content": chat_service._filter_non_portable_blocks(
-                                        assistant_blocks, resolved_profile.wire,
+                                        assistant_blocks, history_wire,
                                     ),
                                     **({"_approved_answer_id": rec["answer_id"]}
                                        if rec.get("answer_id") else {}),
@@ -2103,14 +2127,18 @@ async def chat_stream(
     # so the frame is the only way the copy reaches the panel), and the
     # session is left completely unbound/unrebound.
     unknown_profile_id: str | None = None
+    profile_unusable: str | None = None
     target_profile = None
     if body.profile_id:
         try:
             target_profile = llm_config.resolve_profile(body.profile_id)
         except llm_config.ProfileNotConfiguredError:
             unknown_profile_id = body.profile_id
-    else:
-        target_profile = llm_config.resolve_legacy_model(body.model)
+    elif session.profile_id is None or body.model:
+        try:
+            target_profile = llm_config.resolve_legacy_model(body.model)
+        except llm_config.ActiveProfileUnusableError as exc:
+            profile_unusable = exc.reason
 
     # C-8 / C-9 — a BOUND session whose caller named neither `profile_id` nor
     # `model` keeps the binding it already has.
@@ -2135,7 +2163,7 @@ async def chat_stream(
     # zero-config path.
     caller_named_a_target = bool(body.profile_id) or bool(body.model)
     wire_conflict = False
-    if unknown_profile_id is not None:
+    if unknown_profile_id is not None or profile_unusable is not None:
         # Nothing to bind — the refusal is emitted by `run_turn` below and the
         # session keeps whatever binding it already had.
         pass
@@ -2174,11 +2202,14 @@ async def chat_stream(
     # Resolving can raise if the session is bound to a profile that has since
     # been deleted (F4) — that is refused as `unknown_profile_id`, the same
     # typed frame an unknown `body.profile_id` gets, never a 500.
-    if unknown_profile_id is None:
+    if unknown_profile_id is None and profile_unusable is None:
         try:
             _chat_tools.set_turn_profile(
                 chat_service._resolve_turn_profile(session)
             )
+        except llm_config.ActiveProfileUnusableError as exc:
+            profile_unusable = exc.reason
+            _chat_tools.set_turn_profile(None)
         except llm_config.ProfileNotConfiguredError:
             unknown_profile_id = session.profile_id or "?"
             _chat_tools.set_turn_profile(None)
@@ -2200,7 +2231,12 @@ async def chat_stream(
 
     def _gen():
         try:
-            if unknown_profile_id is not None:
+            if profile_unusable is not None:
+                events = chat_service.run_turn(
+                    session, body.message or "",
+                    profile_unusable=profile_unusable,
+                )
+            elif unknown_profile_id is not None:
                 # Never the stub, even with a script — the profile is refused
                 # before either path would run.
                 events = chat_service.run_turn(
@@ -2289,7 +2325,11 @@ def _run_act(actor: User, task_id: str, act):
 
 def _run_view(task_id):
     from services import run_monitor
-    return run_monitor.view(task_id, provider_ready=_profile_chat_ready(llm_config.resolve_active()))
+    try:
+        ready = _profile_chat_ready(llm_config.resolve_active())
+    except llm_config.ActiveProfileUnusableError:
+        ready = False
+    return run_monitor.view(task_id, provider_ready=ready)
 
 
 @router.post("/runs/{task_id}/present")

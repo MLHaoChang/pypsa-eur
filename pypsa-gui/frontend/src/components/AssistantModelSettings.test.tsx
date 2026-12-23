@@ -596,3 +596,18 @@ describe('custom endpoint form', () => {
     })))
   })
 })
+
+describe('a chosen model that cannot be read', () => {
+  it('says why and marks no model as active', async () => {
+    vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(payload({
+      active_profile_id: null,
+      active_profile_problem: 'its saved settings are damaged or come from a newer version',
+    }))
+    renderSection()
+    const line = await screen.findByTestId('assistant-model-active-problem')
+    expect(line.textContent).toContain('its saved settings are damaged or come from a newer version')
+    for (const radio of screen.getAllByRole('radio')) {
+      expect((radio as HTMLInputElement).checked).toBe(false)
+    }
+  })
+})

@@ -93,7 +93,11 @@ export interface PresetOut {
 
 export interface LLMSettingsPayload {
   profiles: LLMProfileOut[]
-  active_profile_id: string
+  active_profile_id: string | null
+  /** Why the chosen profile can't be used, completing "The chosen model
+   *  profile can't be used: ...". Null when it can; absent from older backends.
+   *  `active_profile_id` is then null. */
+  active_profile_problem?: string | null
   /** Optional roles (`memory_analyzer`): the profile a task runs on instead of
    * the active one. Absent or unset means the active profile. */
   roles?: Partial<Record<ProfileRole, string>>
@@ -136,7 +140,9 @@ export interface ChatProfilesPayload {
    *  profile (a bearer profile has its key; any other is ready). Optional:
    *  older backends omit it, and readiness is then unknown for that profile. */
   profiles: Array<{ id: string; label: string; wire: 'anthropic' | 'openai'; chat_ready?: boolean }>
-  active_profile_id: string
+  active_profile_id: string | null
+  /** As on `LLMSettingsPayload`. */
+  active_profile_problem?: string | null
 }
 
 export async function getLLMSettings(): Promise<LLMSettingsPayload> {
