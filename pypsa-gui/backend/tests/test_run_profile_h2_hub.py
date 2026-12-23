@@ -12,7 +12,6 @@ The runs install the shipped template networks in place of the baseline."""
 from __future__ import annotations
 
 import copy
-import dataclasses
 import functools
 import json
 import sys
@@ -347,24 +346,18 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     The loop samples the hub side, its grid_import Link a two-state unit, and
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
-    - eh_h2_hub meets the recommended pack's 3 h/yr on the first solve, the rule
-      passes and the run completes (block before, pass now). It misses 2 h/yr:
-      2.27 h/yr (1.97 to 2.56) in 32,000 draws. 500 draws gave 1.46 on two
-      sampled shortfall events, and "met" (E4-27);
-    - eh_h2_hub_staged misses on the import's outages alone and no lever
-      moves them, so the rule reads fail and the run stops at the result gate
-      (block before, block now).
+    - eh_h2_hub meets the goal of 2 h/yr on the first solve, the rule passes and
+      the run completes: 0.68 h/yr (0.17 to 1.18) in 2,000 draws;
+    - eh_h2_hub_staged misses on the import's outages alone and no lever moves
+      them, so the rule reads fail and the run stops at the result gate: 38.7 h
+      (37.0 to 40.3) in 128,000 draws against a goal of 36 over the horizon. 500
+      draws gave 32.0 h and "not decided" (E4-27).
     The solve count is the loop's own: solves used + probe solves + the
     closing re-solve."""
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
 
     met = template == "eh_h2_hub"
-    if met:
-        state = _ctx().solver_state
-        state["solver_config"] = dataclasses.replace(
-            state["solver_config"], target_lole_h=3.0
-        )
     task, path = goal_granted(REFS[template])
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
@@ -380,12 +373,14 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     engine = next(s for s in record["steps"] if s.get("engine"))
     assert engine["tool"] == "run_coupling_loop" and engine["status"] == "completed"
     lole = verdicts["eh.adequacy.lole"]
-    loop = lole["facts"][0]["loop"]
-    assert loop["status"] == ("met" if met else "unreachable") and loop["error"] is None
+    loop = engine["result"]["loop"]
+    assert loop["status"] == ("met" if met else "unreachable")
+    assert loop["error"] is None
     assert loop["solves_used"] == (1 if met else 2)
     assert lole["facts"][0]["value"] is met
-    assert (
-        lole["verdict"] == ("pass" if met else "fail") and lole["severity"] == "block"
+    assert (lole["verdict"], lole["severity"]) == (
+        "pass" if met else "fail",
+        "block",
     )
     assert run_gates.passed([lole]) is met
     assert verdicts["h2.offtake.met"]["verdict"] == "pass"

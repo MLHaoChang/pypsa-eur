@@ -236,16 +236,13 @@ def not_confident_copy(
             f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
             f"{settle[0].upper()}{settle[1:]}. "
         )
-    return (
-        said
-        + (
-            "The study ran on a copy, so your network is unchanged and does "
-            "not hold that plan."
-            if base_restored
-            else "The closing re-solve of your original plan did not complete, "
-            "so the network you have now may be neither your own plan nor "
-            "that one: re-solve before you use it."
-        )
+    return said + (
+        "The study ran on a copy, so your network is unchanged and does "
+        "not hold that plan."
+        if base_restored
+        else "The closing re-solve of your original plan did not complete, "
+        "so the network you have now may be neither your own plan nor "
+        "that one: re-solve before you use it."
     )
 
 

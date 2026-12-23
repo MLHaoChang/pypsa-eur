@@ -1597,8 +1597,9 @@ def _run_eh_study(
     log_queue = log_queue or queue.SimpleQueue()
 
     if store is not None:
-        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY, "eh_study_solve"):
+        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY,):
             store.pop(key, None)
+        store["eh_study_solve"] = None
 
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
