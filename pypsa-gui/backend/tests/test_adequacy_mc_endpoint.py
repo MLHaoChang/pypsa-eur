@@ -992,3 +992,71 @@ def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
     assert [r["name"] for r in metrics["rare_outages"]] == ["connection"]
     assert goal["verdict"] == "not_confident" and goal["confident"] is False
     assert goal["held_by"] == ["connection"]
+
+
+def test_every_case_of_the_check_is_simulated_as_the_first_one(
+    client, install_network, monkeypatch
+):
+    """The same draws, the project's groups and windows, and the rare-outage rule, at both ends."""
+    from services.adequacy import mc, rare_outages
+    from services.adequacy import mc_loop_runner as M
+
+    ran, judged, stepped = [], [], []
+    simulate, rule, steps_of = mc.mc_adequacy, rare_outages.against_goal, M._ram_steps
+
+    def spy_run(fleet, **kw):
+        ran.append((fleet, kw["seed"], kw["draws"]))
+        return simulate(fleet, **kw)
+
+    def spy_rule(metrics, fleet, target, **kw):
+        judged.append((fleet, kw["seed"]))
+        return rule(metrics, fleet, target, **kw)
+
+    def spy_steps(n, project_dir):
+        steps = steps_of(n, project_dir)
+        return lambda fleet: stepped.append(steps(fleet)) or stepped[-1]
+
+    monkeypatch.setattr(mc, "mc_adequacy", spy_run)
+    monkeypatch.setattr(rare_outages, "against_goal", spy_rule)
+    monkeypatch.setattr(M, "_ram_steps", spy_steps)
+    result = _check(client, install_network, _ranged("g1"))
+    assert result["assumed_ranges"]["cause"] is None
+    assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 200)}
+    assert [f for f, _s in judged] == [f for f, _s, _d in ran]
+    assert {s for _f, s in judged} == {5}
+    assert stepped == [ran[1][0]]
+
+
+def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypatch):
+    from services.adequacy import mc_loop_runner as M
+    from services.adequacy import ram_inputs
+    from services.adequacy import range_certificate as RC
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    window = {"component": "g1", "start_h": 0, "end_h": 2}
+    ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
+    n = _ranged("g1")
+    fleet = sampled_fleet(n)
+    ends = {("generators", "g1"): End(1.0, 10.0)}
+    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    ((unit, out),) = case.planned_out
+    assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
+
+
+def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network):
+    n = _ranged()
+    n.generators["p_nom"] = 1.0
+    n.add("StorageUnit", "b1", bus="b", carrier="battery", p_nom=120.0, max_hours=100.0)
+    n.storage_units["outage_rate_value"] = float("nan")
+    n.storage_units["outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 0.01),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 80.0),
+        ("repair_hours_bad", 60.0),
+    ):
+        n.storage_units[col] = v
+    said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
+    assert [u["name"] for u in said["units"]] == ["b1"]
+    assert said["good_case"]["lole_h_per_year"] < said["bad_case"]["lole_h_per_year"]

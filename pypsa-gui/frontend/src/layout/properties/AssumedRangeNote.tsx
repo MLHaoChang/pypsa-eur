@@ -43,7 +43,7 @@ export function ownCaseProblem(fs: FS): string | null {
     }
   }
   if (bf !== null && bh !== null && (bf * bh < gf * gh || bh < gh)) {
-    return 'The bad case has to be at least as bad as the good case.'
+    return 'The bad case has to be at least as bad as the good case: at least as many hours out a year (failures × hours), and repairs at least as long.'
   }
   return null
 }

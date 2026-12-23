@@ -610,11 +610,21 @@ def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed(
     assert "issue 09" in note and "crit as its own area" in note
 
 
+def _sun_never_fails(n):
+    """The solar generators with a typed rate of 0: without any failure data a goal is never reached."""
+    sun = n.generators.index[
+        n.generators["carrier"].str.contains("solar|pv", case=False)
+    ]
+    assert len(sun)
+    n.generators.loc[sun, "outage_rate_value"] = 0.0
+    n.generators.loc[sun, "mttr_hours"] = 1.0
+    return n
+
+
 def test_a_bound_under_the_goal_does_not_block_a_pass():
     # 1e-5 × 8,760 ≈ 0.09 h/yr even with the backup ignored: under 3 h/yr.
-    report = _run(
-        _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5)), _pack()
-    )
+    n = _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5))
+    report = _run(_sun_never_fails(n), _pack())
     pay = report.sections["certification"].payload
     assert pay["verdict"] == "pass", report.sections["certification"].note
     assert pay["critical_feeders"][0]["lole_h"] == pytest.approx(0.0876, rel=0.02)
@@ -731,7 +741,7 @@ def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
 @pytest.mark.live_solve
 def test_data_centre_with_a_reliable_transformer_passes():
     # 1e-5 × 8,760 ≈ 0.09 h/yr: the hub's ≈ 21 h/yr stays under 25 h/yr.
-    report = _run(_dc(rate=1e-5), _dc_pack())
+    report = _run(_sun_never_fails(_dc(rate=1e-5)), _dc_pack())
     sec = report.sections["certification"]
     # GK A E3: composed, so the rare outage is its exact 0.0876 h/yr.
     assert sec.payload["critical_feeders"][0]["model"] == "composed"
@@ -1013,7 +1023,7 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
         }
     )
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
-    report = _run(n, pack)
+    report = _run(_sun_never_fails(n), pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
     assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}

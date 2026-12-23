@@ -900,4 +900,9 @@ def test_an_assumed_range_is_one_row_with_both_cases():
         "good case 1 failures a year, 10 h to repair each; bad case 4 failures a year, 100 h to repair each"
     )
     # The carrier's typical rate and repair time are not used for it.
-    assert not [r for r in rows if r["key"].startswith(("outage_rate:", "mttr:")) and g in r["entity"].split(", ")]
+    assert not [
+        r
+        for r in rows
+        if r["key"].startswith(("outage_rate:", "mttr:"))
+        and g in r["entity"].split(", ")
+    ]
