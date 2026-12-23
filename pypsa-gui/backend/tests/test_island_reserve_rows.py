@@ -495,3 +495,13 @@ def test_a_site_without_a_battery_is_not_told_that_nothing_is_reserved():
         "The plan reserves 0.08 MW (assumed: 1 % of the largest load) for the island's "
         "losses. It has no grid-forming battery to hold energy in."
     )
+
+
+def test_a_dispatch_with_fixed_sizes_forgets_what_the_sizing_held():
+    """It sizes nothing, so it gets no rows and may empty the battery."""
+    n = _net(load=8.0)
+    _solve(n, _sidecar())
+    assert I.RESERVE_META in n.meta
+    setattr(n, I.FIXED_DESIGN_ATTR, True)
+    assert _solve(n, _sidecar()).max() == pytest.approx(0.0, abs=1e-6)
+    assert I.RESERVE_META not in n.meta
