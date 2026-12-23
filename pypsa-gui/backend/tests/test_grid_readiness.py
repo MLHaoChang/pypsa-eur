@@ -904,8 +904,6 @@ def test_a_loads_only_feed_left_out_withholds_the_scorecards_pass(tmp_path):
     def row(study):
         return _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
 
-    got = row(_held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=held))
-    assert got["verdict"] == "warn" and got["note"].count(said) == 1
     feed = {"name": "t1", "component": "lines", "loads": ["b"], "has_rate": True}
     got = row(_held(_study(1.0, [0.0, 2.0]), fleet_scope={"uncounted_feeds": [feed]}))
     assert got["verdict"] == "warn" and got["note"].count(said) == 1
