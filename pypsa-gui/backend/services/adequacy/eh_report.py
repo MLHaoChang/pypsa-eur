@@ -424,8 +424,6 @@ def served_electricity_mwh(n, cfg, *, ens_mwh: float | None = None) -> tuple[flo
     from services.period_utils import snapshot_weights
     from services.solver.assumptions import auto_discount_factors
 
-    if n.loads.empty:
-        return None, NO_ELECTRICITY_NOTE
     demand = n.get_switchable_as_dense("Load", "p_set")
     scaled = lp_demand_frame(n, cfg)  # the load growth of the solve
     if scaled is not None and not scaled.empty:
@@ -782,7 +780,7 @@ def _withhold_old_unit_costs(tea, periods: bool):
     out = dict(tea)
     if not tea.get("electricity_only") and tea.get("lcoe_eur_per_mwh") is not None:
         out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
-                    "notes": OLD_COST_PER_MWH_NOTE})
+                    "notes": OLD_COST_PER_MWH_NOTE, "lcoe_out_of_date": True})
     for product, unit in (("lcoh", "eur_per_kg"), ("lcoa", "eur_per_t")):
         if periods and not tea.get("years_in_service") and tea.get(f"{product}_{unit}") is not None:
             out.update({f"{product}_{unit}": None, f"{product}_status": "not_established",

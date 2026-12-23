@@ -498,13 +498,15 @@ def test_a_study_without_front_is_masters():
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
-    # So is the mark that the unit costs count years in service only (E1-27).
+    # So is the mark that the unit costs count years in service only (E1-27), and the cost per MWh's (E1-28).
     new = {
         "lcoa_eur_per_t",
         "lcoa_status",
         "lcoa_note",
         "currency",
         "years_in_service",
+        "electricity_only",
+        "lcoe_note",
     }
     skipped = {
         "lcoa_eur_per_t": None,
@@ -512,6 +514,8 @@ def test_a_study_without_front_is_masters():
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
         "years_in_service": True,
+        "electricity_only": True,
+        "lcoe_note": None,
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped

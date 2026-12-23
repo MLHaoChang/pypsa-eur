@@ -767,6 +767,8 @@ export interface EhTeaBlock {
   unit_costs_out_of_date?: boolean
   /** Why there is no cost per MWh. */
   lcoe_note?: string | null
+  /** A study from before E1-28: its cost per MWh is withheld. */
+  lcoe_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }

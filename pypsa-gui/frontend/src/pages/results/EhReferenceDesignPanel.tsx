@@ -37,6 +37,7 @@ import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
 import { useChatStore } from '../../store/chatStore'
+import { figureBasis, figureName } from '../../utils/figureWords'
 import { nk } from '../../utils/queryKeys'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
@@ -1711,8 +1712,8 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
-                    <span className="text-muted">LCOE </span>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
+                    <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
                       {eur(report.tea.lcoe_eur_per_mwh)}/MWh
                     </span>
@@ -1720,7 +1721,8 @@ export function EhReferenceDesignPanel() {
                 )}
                 {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
                   <span data-testid="eh-report-lcoe-flag" className="text-muted" title={report.tea.lcoe_note}>
-                    LCOE not established
+                    {figureName('study_cost_per_mwh')}{' '}
+                    {report.tea.lcoe_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
                 {lcoh && lcoh.value != null && (

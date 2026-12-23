@@ -127,3 +127,4 @@ def test_an_older_report_withholds_its_cost_per_mwh():
     out = R.mark_legacy_report(report | {"tea": old})["tea"]
     assert out["lcoe_eur_per_mwh"] is None
     assert out["lcoe_note"] == out["notes"] == R.OLD_COST_PER_MWH_NOTE
+    assert out["lcoe_out_of_date"] is True
