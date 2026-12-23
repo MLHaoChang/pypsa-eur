@@ -275,7 +275,9 @@ def frequency_notes(campus, f_min_hz) -> list:
                 f"{s.unit}: this check gives the engine one response time. The governor model for PSS/E is not "
                 "stable enough at this genset's inertia, so ask the supplier for the governor's data."
             )
-        elif f_min_hz is not None and f0 + s.nadir_hz < f_min_hz <= f0 + s.check_nadir_hz:
+        elif (
+            f_min_hz is not None and f0 + s.nadir_hz < f_min_hz <= f0 + s.check_nadir_hz
+        ):
             out.append(
                 f"{s.unit}: its largest load step ({s.step_mw:g} MW, alone on the island) goes down to "
                 f"{f0 + s.check_nadir_hz:.2f} Hz in this check and to {f0 + s.nadir_hz:.2f} Hz with the "

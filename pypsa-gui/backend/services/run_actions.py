@@ -2171,7 +2171,12 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    out = {"hours": hours, "tie_open_hours": tie_open, "note": note, "governor_notes": governor}
+    out = {
+        "hours": hours,
+        "tie_open_hours": tie_open,
+        "note": note,
+        "governor_notes": governor,
+    }
     if two_values:
         unclear = "; ".join(two_values)
         if not hours:
