@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.adequacy import redundancy as R
-from tests.test_redundancy_spare_delivers import _compare, _short_site
+from tests.test_redundancy_spare_delivers import _compare, _short_site, _with_link
 
 COST = 7_028_065.933892949
 
@@ -91,6 +91,54 @@ def test_an_option_without_a_cost_or_a_verdict_is_named_not_compared():
     )
 
 
+def test_a_failed_option_is_never_compared_whatever_it_carries():
+    good = _option("base", COST)
+    for bad in (
+        {"status": "error"},
+        {"not_applicable": True},
+        {"cost_at_target_eur": None},
+    ):
+        sel = _select({**_option("n1_generation", COST / 2), **bad}, good)
+        assert (sel["selected_id"], sel["note"]) == (
+            "base",
+            "Not compared: Spare generation.",
+        )
+
+
+def test_costs_of_nothing_are_equal_and_an_older_table_has_the_smallest_tolerance():
+    assert (
+        _select(_option("n1_generation", 0.0), _option("base", 0.0))["selected_id"]
+        == "base"
+    )
+    options = [_option("n1_generation", COST), _option("base", COST * (1 + 5e-7))]
+    assert R.select_redundancy_option({"options": options})["selected_id"] == "base"
+
+
+def test_only_a_base_design_that_wins_needs_nothing():
+    # The base misses the target; the spare that meets it is not explained away.
+    sel = _select(_option("base", COST, meets=False), _option("n1_generation", COST))
+    assert sel["selected_id"] == "n1_generation" and sel["note"] is None
+    # A table without the added power says nothing about it.
+    old = _option("n1_generation", 2 * COST)
+    del old["added_mw"]
+    unbuilt = _option("n1_conversion", 2 * COST)
+    assert _select(_option("base", COST), old, unbuilt)["note"] is None
+    # 1 kW is equipment.
+    one_kw = _option("n1_generation", 2 * COST, added=1e-3)
+    assert _select(_option("base", COST), one_kw)["note"] is None
+
+
+def test_an_option_the_words_do_not_know_keeps_its_id():
+    assert R.option_words("n1_other@2") == "n1_other@2"
+
+
+def test_an_option_that_did_not_solve_gets_no_added_power():
+    failed = {"scenario_id": "n1_generation", "applied": [], "built_mw": None}
+    never_ran = {"scenario_id": "n1_conversion", "applied": []}
+    R._set_added_mw([failed, never_ran], {})
+    assert "added_mw" not in failed and "added_mw" not in never_ran
+
+
 def test_a_negative_cost_ties_by_its_size():
     sel = _select(_option("n1_generation", -COST), _option("base", -COST + 1.0))
     assert sel["selected_id"] == "base"
@@ -126,6 +174,8 @@ def test_the_tolerance_is_the_accuracy_the_solves_ran_with():
     assert tolerance() == 1e-6
     assert tolerance(mip_rel_gap=0.05, mip_feasibility_tolerance=1e-3) == 1e-6
     assert tolerance(solver="gurobi", IntFeasTol=1e-3, MIPGap=0.1) == 1e-6
+    assert tolerance(solver="mosek", MSK_DPAR_MIO_TOL_REL_GAP=0.1) == 1e-6
+    assert tolerance(time_limit=3600.0, threads=4) == 1e-6
     # The LP tolerances of any solver count, as text too.
     assert tolerance(dual_feasibility_tolerance="1e-4") == pytest.approx(1e-3)
     assert tolerance(ipm_optimality_tolerance=1e-4) == pytest.approx(1e-3)
@@ -136,6 +186,8 @@ def test_the_tolerance_is_the_accuracy_the_solves_ran_with():
     n.generators["committable"] = True
     assert tolerance(whole=True) == 0.01
     assert tolerance(whole=True, mip_rel_gap=0.002) == 0.002
+    # A solver whose gap option is unknown never received the gap.
+    assert tolerance(whole=True, solver="other") == 1e-4
     # A commitment relaxed to an LP has the LP's accuracy.
     assert tolerance(whole=False) == 1e-6
 
@@ -155,6 +207,20 @@ def test_units_built_in_whole_modules_have_the_accuracy_of_whole_numbers():
         marginal_cost=20.0,
     )
     table, _ = _compare(n, "base", "n1_generation")
+    assert table["cost_tolerance"] == 1e-4
+
+
+@pytest.mark.live_solve
+def test_whole_units_in_one_option_set_the_accuracy_of_the_whole_table():
+    n = _short_site()
+    # The standing fuel cell grows in whole modules, only in the option that enlarges it.
+    n.add("Bus", "h2", carrier="H2")
+    n.add(
+        "Generator", "h2_supply", bus="h2", carrier="H2", p_nom=200.0, marginal_cost=5.0
+    )
+    _with_link(n, bus0="h2", bus1="b", p_nom=4.0, p_nom_mod=4.0, p_nom_extendable=False)
+    table, by_id = _compare(n, "base", "n1_conversion", "n1_generation")
+    assert by_id["n1_conversion"]["added_mw"] == pytest.approx(16.0)
     assert table["cost_tolerance"] == 1e-4
 
 

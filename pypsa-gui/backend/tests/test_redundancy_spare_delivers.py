@@ -342,3 +342,19 @@ def test_what_the_base_design_builds_anyway_is_not_added():
     assert "built_mw" not in by_id["n1_conversion"]
     assert table["selection"]["selected_id"] == "base"
     assert table["selection"]["note"].startswith("No option adds any equipment")
+
+
+def test_power_does_not_reach_the_load_over_a_hydrogen_bus():
+    n = _short_site()
+    n.add("Bus", "h2", carrier="H2")
+    _with_link(n, bus0="b", bus1="h2", name="both_ways", p_min_pu=-1.0)
+    assert R._buses_that_reach(n, "b") == {"b"}
+    _with_link(n, bus0="h2", bus1="b", name="other_way", p_min_pu=-1.0)
+    assert R._buses_that_reach(n, "b") == {"b"}
+
+
+def test_a_grid_link_with_a_conversion_carrier_is_no_conversion_unit():
+    n = _short_site()
+    n.add("Bus", "grid", carrier="AC")
+    _with_link(n, bus0="grid", bus1="b", name="tie", role="grid_import")
+    assert R._conversion_links(n) == []

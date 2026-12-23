@@ -385,8 +385,7 @@ def _conversion_links(n) -> list[str]:
     poc_touch = _poc_touching_link_ids(n)
     roles = {str(i): str(links.at[i, "eh_role"]) if "eh_role" in links.columns
              else "" for i in links.index}
-    free = [i for i, role in roles.items() if role not in _IMPORT_ROLES
-            and bool(links.at[i, "active"])]
+    free = [i for i in roles if bool(links.at[i, "active"])]
 
     # 1) Positive role match (overrides import-carrier false positives).
     #    B3: refuse import-ROLE tags and PoC-touching endpoints only.
