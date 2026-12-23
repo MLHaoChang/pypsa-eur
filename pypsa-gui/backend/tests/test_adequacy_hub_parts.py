@@ -511,6 +511,14 @@ def test_what_the_bus_sends_back_has_to_pass_the_bus_on_the_way():
     assert payload["verdict"] == "inconclusive"
 
 
+def test_what_the_simulation_limits_itself_is_not_counted_again():
+    # The feeder takes 2 MW back of the 4.9 missing: the simulation's hours.
+    n = _unit_behind_the_feeder(p_min_pu=-0.1)
+    ways, payload, _ = _held(n, target=20.0)
+    assert ways == {} and payload["critical_pocket_bound_h_per_year"] is None
+    assert payload["mc_lole_h"] == pytest.approx(438.0, rel=0.2)
+
+
 def test_a_link_to_a_dead_end_is_no_way_to_the_hub():
     n = _unit_behind_the_feeder()
     n.add("Bus", "annex", carrier="AC")
@@ -541,6 +549,9 @@ def test_links_on_the_way_that_fail_together_give_no_pass():
     _second(n, "before2", bus0="island", bus1="mid", rate=1e-4)
     n.links["common_mode_rate"] = 0.0
     n.links["common_mode_mttr_hours"] = 8.0
+    assert _held(n)[1]["verdict"] == "pass"
+    # One alone has nothing to fail with.
+    n.links.at["before", "common_mode_rate"] = 0.05
     assert _held(n)[1]["verdict"] == "pass"
     n.links.loc[["before", "before2"], "common_mode_rate"] = 0.05
     ways, payload, note = _held(n)
@@ -790,3 +801,6 @@ def test_too_many_groups_of_buses_give_no_figure():
     )
     found, why_not = hp.short_parts(n, _net(n, links), [], inputs, {})
     assert found == [] and f"more than {hp.MAX_GROUPS} groups of buses" in why_not
+    n.remove("Bus", f"b{hp.MAX_GROUPS}")
+    del links[f"l{hp.MAX_GROUPS}"]
+    assert hp.short_parts(n, _net(n, links), [], inputs, {}) == ([], None)
