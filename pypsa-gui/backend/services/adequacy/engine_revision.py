@@ -23,7 +23,10 @@ MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
 Revision 5: a "pass" that rests on supply without failure data is not decided.
-Like revision 3 it can only take a "pass" away.
+Like revision 3 it can only take a "pass" away. Also (E4-51): a grid whose units
+have no outage data gives no more than they have left after its own loads. The
+hours themselves change, so an older study is marked, whatever it says, unless
+its report or its network shows that no such grid stood behind its Links.
 
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
@@ -82,6 +85,8 @@ def _calculation_corrected(record: dict, n) -> bool:
     made_with = made_with if isinstance(made_with, int) else 0
     if made_with < 4 and _has_critical_feeders(record["report"]):
         return True
+    if _firm_grid_may_bind(record["report"], n):
+        return True
     return made_with < 2 and not _unaffected(n)
 
 
@@ -132,6 +137,39 @@ def _has_critical_feeders(report) -> bool:
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
     return bool((part or {}).get("critical_feeders"))
+
+
+def _firm_grid_may_bind(report, n) -> bool:
+    """Whether the study's Links may have brought more than the grid behind them has; only asked where the certification's
+    payload was readable (``_may_have_passed``)."""
+    part = report
+    for key in ("sections", "certification", "payload", "fleet_scope"):
+        part = (part or {}).get(key)
+    try:
+        if part is not None:
+            if part["mode"] != "hub_side":
+                return False
+            areas = part.get("grid_areas") or ()
+            own = {lk for a in areas if a["sampled"] for lk in a["links"]}
+            live = [m["name"] for m in part["import_link_models"]
+                    if m["model"] not in ("islanded", "excluded") and m["name"] not in own]  # fmt: skip
+        elif n is not None:  # an exploration alone stores no scope
+            from models.energy_hub import ImportOverlaySpec
+            from services.adequacy.eh_stages import _hub_fleet_scope
+
+            live = [m.name for m in _hub_fleet_scope(n, ImportOverlaySpec()).link_models
+                    if m.model != "islanded"]  # fmt: skip
+        else:
+            return True
+        if not live:
+            return False
+        if n is None:
+            return True
+        from services.adequacy.eh_stages import firm_grid_may_bind
+
+        return firm_grid_may_bind(n, live)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def _unaffected(n) -> bool:
