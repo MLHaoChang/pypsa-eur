@@ -24,7 +24,8 @@ Outside an outage the strings hold their charge: their discharge is off
 arbitrage nor shave the import peak. The proof (``assess``) islands the
 import for the autonomy window at the span of largest critical energy and
 lets the strings discharge there only, with the N strings in service (the
-redundant ones out). ``backup_cost_delta`` prices the mode against gensets.
+redundant ones out) and the gensets less their spare units
+(``site_peak.gensets_out``). ``backup_cost_delta`` prices the mode against gensets.
 """
 
 from __future__ import annotations
