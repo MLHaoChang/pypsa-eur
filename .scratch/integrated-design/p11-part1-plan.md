@@ -298,3 +298,12 @@ Limits:
 - **Proposal, not yet approved:** at a site with more than one load, every machine on an assumed range gets its turn alone (`turn_all`). At a site with one load the rule decides.
 
 For part 2 (planning lead): when a goal is "not decided" only for want of the delivery connection's capacity, the result names that as the one thing to enter.
+
+**GK A2, 23 December 2026, on @dd68a7002b:** at every site with more than one load, all machines on an assumed range get their turn alone; with one load the rule decides. The note names the limit: each machine alone, not every combination. One more run has all machines at their bad end together. Make-up order agreed (deadline first, then the order of serving, named as assumed); the 7 % case becomes a test.
+
+**Builder: built,** in the patch.
+
+- Every machine, product store and battery with an assumed range runs at both ends. Runs with the same ends are shared between the products, and all runs share their solved plans; only a battery's failures change its size, so those cases plan anew.
+- The figures are those with everything at the bad end; the range spans all runs; the figures at the good end stand beside it. Machines without a bad end are named.
+- Cost: 2 runs, plus up to 2 for each assumed machine at a site with several loads. The hydrogen hub takes about 6 minutes a run on one core with 100 years, so with 5 assumed machines about an hour per period. Spreading the runs over several cores is still to be built.
+- The 7 % case is a test (`test_a_store_outage_moves_no_contract_to_another_product`).

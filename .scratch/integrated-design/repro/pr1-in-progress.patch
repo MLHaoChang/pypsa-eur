@@ -1,14 +1,14 @@
 SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 SPDX-License-Identifier: MIT
 
-Work in progress on PR 1a, 1b and the range of PR 2, on top of #3111, #3136 and #3211. Removed when the code itself lands.
+Work in progress on PR 1a, 1b and 2, on top of #3111, #3136 and #3211. Removed when the code itself lands.
 
 diff --git a/pypsa-gui/backend/services/adequacy/product_dispatch.py b/pypsa-gui/backend/services/adequacy/product_dispatch.py
 new file mode 100644
-index 0000000000..9cdcf0c974
+index 0000000000..64fedf8931
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_dispatch.py
-@@ -0,0 +1,1006 @@
+@@ -0,0 +1,1058 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""
@@ -39,7 +39,7 @@ index 0000000000..9cdcf0c974
 +import math
 +from collections import deque
 +from collections.abc import Mapping, Sequence
-+from dataclasses import dataclass, field
++from dataclasses import dataclass, field, replace
 +
 +import numpy as np
 +
@@ -54,6 +54,8 @@ index 0000000000..9cdcf0c974
 +    "ProductTerms",
 +    "Site",
 +    "SiteRefusal",
++    "at_ends",
++    "ranges_of",
 +    "read_site",
 +]
 +
@@ -100,12 +102,14 @@ index 0000000000..9cdcf0c974
 +
 +@dataclass(frozen=True)
 +class Machine:
-+    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here."""
++    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here.
++    ``range``: the ``assumed_ranges.Range`` its data come from; ``q`` and ``mttr_hours`` are then its bad end."""
 +
 +    name: str
 +    q: float | None
 +    mttr_hours: float
 +    source: str
++    range: object = None
 +
 +
 +@dataclass(frozen=True)
@@ -130,6 +134,9 @@ index 0000000000..9cdcf0c974
 +    eff_out: float
 +    keeps: float  # share of the content left after an hour
 +    battery: bool
++    reduced_by: Machine | None = (
++        None  # a battery's failure data, already in its size and power
++    )
 +
 +
 +@dataclass(frozen=True)
@@ -240,7 +247,8 @@ index 0000000000..9cdcf0c974
 +        q = 0.0  # its availability series already holds them
 +    if q > 0.0 and not (math.isfinite(mttr) and mttr > 0.0):
 +        raise OutageRateError(f"“{name}” has an outage rate but no repair time.")
-+    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source)
++    known = None if bool(row["outages_in_availability"]) else row["range"]
++    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source, known)
 +
 +
 +def _connections(n, machines: dict) -> dict:
@@ -257,9 +265,10 @@ index 0000000000..9cdcf0c974
 +        first = machines[links[0]]
 +        for link in links:
 +            other = machines[link]
-+            if (first.q, first.q and first.mttr_hours) != (
++            if (first.q, first.q and first.mttr_hours, first.range) != (
 +                other.q,
 +                other.q and other.mttr_hours,
++                other.range,
 +            ):
 +                raise SiteRefusal(
 +                    f"“{first.name.removeprefix('link:')}” and “{link.removeprefix('link:')}” are one connection "
@@ -357,7 +366,7 @@ index 0000000000..9cdcf0c974
 +            )
 +        )
 +
-+    batteries, their_rows = _batteries(n, cfg, steps, index, notes)
++    batteries, their_rows = _batteries(n, cfg, steps, index, params, notes)
 +    stores += batteries
 +
 +    links = n.links
@@ -486,7 +495,44 @@ index 0000000000..9cdcf0c974
 +    )
 +
 +
-+def _batteries(n, cfg, steps, index, notes: list) -> tuple[list, set]:
++def ranges_of(site: Site) -> dict:
++    """``{name: Range}`` of the machines and batteries whose failure data come from an assumed range."""
++    batteries = (s.reduced_by for s in site.stores if s.reduced_by is not None)
++    return {m.name: m.range for m in (*site.machines, *batteries) if m.range}
++
++
++def at_ends(site: Site, ends: Mapping) -> Site:
++    """``site`` with every machine and battery in ``ends`` at that ``assumed_ranges.End``; None: it never fails."""
++
++    def at(m: Machine) -> Machine:
++        if m.name not in ends:
++            return m
++        end = ends[m.name]
++        if end is None or end.out <= 0.0:
++            return replace(m, q=0.0)
++        return replace(m, q=end.out, mttr_hours=end.hours_to_repair)
++
++    def resized(s: _Store) -> _Store:
++        if s.reduced_by is None or s.reduced_by.name not in ends:
++            return s
++        m = at(s.reduced_by)
++        by = (1.0 - m.q) / (1.0 - s.reduced_by.q)
++        return replace(
++            s,
++            size=s.size * by,
++            power_in=s.power_in * by,
++            power_out=s.power_out * by,
++            reduced_by=m,
++        )
++
++    return replace(
++        site,
++        machines=tuple(at(m) for m in site.machines),
++        stores=tuple(resized(s) for s in site.stores),
++    )
++
++
++def _batteries(n, cfg, steps, index, params, notes: list) -> tuple[list, set]:
 +    """``mc.py``'s stores at this period's size, and the rows they are made of."""
 +    from services.adequacy.activity import block_capacity
 +    from services.adequacy.copt import solved_capacity
@@ -521,6 +567,12 @@ index 0000000000..9cdcf0c974
 +                s.eff_dispatch,
 +                1.0,
 +                True,
++                _failure(
++                    params,
++                    "stores" if entries[s.name].layout == SPLIT else "storage_units",
++                    s.name,
++                    f"battery:{s.name}",
++                ),
 +            )
 +        )
 +    counted = {s.name for s in inputs.storage}
@@ -1320,10 +1372,10 @@ index 0000000000..56938100dd
 +    ]
 diff --git a/pypsa-gui/backend/services/adequacy/product_reliability.py b/pypsa-gui/backend/services/adequacy/product_reliability.py
 new file mode 100644
-index 0000000000..d92581956a
+index 0000000000..366b2a9853
 --- /dev/null
 +++ b/pypsa-gui/backend/services/adequacy/product_reliability.py
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,360 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""
@@ -1337,8 +1389,12 @@ index 0000000000..d92581956a
 +* **Two shares.** ``in_time``: delivered in its hour. ``with_make_up``: with what came in later and in time. While
 +  nobody has said what the delivery connection carries, only the first can show that a goal is reached (GK A2).
 +* **The range** holds the spread of the draws and, at its unfavourable end, the losses that no draw has shown and the
-+  outages too rare to be drawn (``product_range``). Assumed failure values and machines without data are not in it yet,
-+  so no figure is shown to anyone before they are.
++  outages too rare to be drawn (``product_range``).
++* **Assumed failure values** (``assumed_ranges``) are simulated with every machine at its bad end and with every one
++  at its good end. At a site with more than one load each also has its turn alone, because there no rule says
++  strictly whose failure helps a product (GK A2). The range spans all of these runs.
++* Machines without data never fail and are named; until a result says "not decided" for them, no figure is shown to
++  anyone.
 +* The site's own electricity shortfall is not returned: ``mc.py`` gives that figure (T8).
 +"""
 +
@@ -1357,11 +1413,14 @@ index 0000000000..d92581956a
 +    Machine,
 +    ProductTerms,
 +    Site,
++    at_ends,
++    ranges_of,
 +    read_site,
 +)
 +from services.adequacy.product_range import (
 +    ERRORS,
 +    Chain,
++    effects,
 +    product_lines,
 +    unfavourable_end,
 +)
@@ -1375,7 +1434,7 @@ index 0000000000..d92581956a
 +]
 +
 +#: Raised with every change that can move a figure; every result carries it.
-+PRODUCT_ENGINE_REVISION = 2
++PRODUCT_ENGINE_REVISION = 3
 +
 +#: The spawn key of the machines' streams, past any index ``spawn`` gives (as ``mc._POCKET_STREAM_KEY``).
 +_STREAM_KEY = 0x0B0DC7
@@ -1394,6 +1453,11 @@ index 0000000000..d92581956a
 +NOTE_SHORT_ALREADY = (
 +    "“{}” misses part of its contract even with every machine running, so its share is not the machines' alone. It "
 +    "also depends on how far ahead the weather is known."
++)
++
++NOTE_TURNED_ALONE = (
++    "Machines with assumed failure values were tried at both ends, all together and each one alone. Not every "
++    "combination was tried."
 +)
 +
 +
@@ -1463,12 +1527,14 @@ index 0000000000..d92581956a
 +    window: int = WINDOW,
 +    step: int = STEP,
 +    stop_event=None,
-+) -> dict:
++    dispatch: Dispatch | None = None,
++) -> tuple[dict, list]:
 +    """``({product: {"contract", "in_time", "made_up", "missed_without_outages", "lines"}}, rare)``: per product the
-+    year that counts, the middle two as ``(draws,)`` arrays, and ``product_range.product_lines``."""
++    year that counts, the middle two as ``(draws,)`` arrays, and ``product_range.product_lines``.
++    ``dispatch``: one made before for this site, whose plans are used again; no failure data are in it."""
 +    from services.adequacy.mc import _check_stop
 +
-+    dispatch = Dispatch(site, window=window, step=step)
++    dispatch = dispatch or Dispatch(site, window=window, step=step)
 +    year = site.year
 +    late = max((t.make_up_hours for _b, t in site.products.values()), default=0)
 +    hours = np.concatenate([year, year, np.resize(year, late)])
@@ -1537,6 +1603,96 @@ index 0000000000..d92581956a
 +    }
 +
 +
++def _figures(site: Site, dispatch: Dispatch, how: dict) -> tuple[dict, list]:
++    """``({product: its figures}, rare outages)`` of one run of ``simulate_site``."""
++    found, rare = simulate_site(site, dispatch=dispatch, **how)
++    products = {}
++    for name, amounts in found.items():
++        contract, in_time = amounts["contract"], amounts["in_time"]
++        terms = site.products[name][1]
++        lines = amounts["lines"] or {}
++        products[name] = {
++            "contract": contract,
++            "missed": float(np.mean(contract - in_time)),
++            "made_up": float(np.mean(amounts["made_up"])),
++            "missed_without_outages": amounts["missed_without_outages"],
++            "in_time": _share(in_time / contract, lines.get("in_time")),
++            "with_make_up": _share(
++                (in_time + amounts["made_up"]) / contract, lines.get("with_make_up")
++            ),
++            "make_up_hours": terms.make_up_hours,
++            "delivery_limit": terms.delivery_limit,
++        }
++    return products, rare
++
++
++def _period(site: Site, how: dict) -> dict:
++    """One period: its figures with every assumed value at the bad end, and the range over all runs."""
++    ranges = ranges_of(site)
++    runs: dict = {}
++    dispatches: dict = {}
++
++    def run(ends: dict) -> tuple[dict, list]:
++        key = frozenset(ends.items())
++        if key not in runs:
++            there = at_ends(site, ends)
++            # Only a battery's failures change the plans; every other case shares them.
++            size = tuple(s.reduced_by and s.reduced_by.q for s in there.stores)
++            if size not in dispatches:
++                dispatches[size] = Dispatch(there)
++            runs[key] = _figures(there, dispatches[size], how)
++        return runs[key]
++
++    products, rare = run({name: r.bad or r.good for name, r in ranges.items()})
++    several = len(site.demand) > 1
++    notes = [*NOTES, *site.notes]
++    if ranges:
++        products = {p: _over_the_ends(site, p, ranges, run) for p in products}
++        if several and len(ranges) > 1:
++            notes.append(NOTE_TURNED_ALONE)
++    for name, x in products.items():
++        if x["missed_without_outages"] > 1e-6 * x["contract"]:
++            notes.append(NOTE_SHORT_ALREADY.format(name))
++    return {
++        "products": products,
++        "rare_outages": rare,
++        "without_failure_data": [m.name for m in site.machines if m.q is None],
++        "assumed": sorted(ranges),
++        "without_a_bad_end": sorted(x for x, r in ranges.items() if r.bad is None),
++        "notes": notes,
++    }
++
++
++def _over_the_ends(site: Site, product: str, ranges: dict, run) -> dict:
++    """The figures of ``product`` with every assumed value at its bad end; its two ranges span every run that
++    ``assumed_ranges.bracket`` asks for, and ``at_good_ends`` has the figures at the other end."""
++    from services.adequacy.assumed_ranges import bracket
++
++    shares = ("in_time", "with_make_up")
++    acts = effects(site, site.products[product][0])
++
++    def flat(ends: dict) -> dict:
++        x = run(ends)[0][product]
++        return {"figures": x, **{s: x[s]["share_ci"] for s in shares}}
++
++    helps = {name: acts.get(name, (True, False)) == (False, True) for name in ranges}
++    found = bracket(
++        flat,
++        ranges,
++        judge=lambda _result: "none",  # the goals come with part 2
++        failing_helps=helps,
++        turn_all=len(site.demand) > 1,
++        ranges=shares,
++    )
++    bad = flat({name: r.bad or r.good for name, r in ranges.items()})
++    out = {**bad["figures"], "at_good_ends": found.good["figures"]}
++    for s in shares:
++        ends = (found.result[s], bad[s])
++        span = [min(x[0] for x in ends), max(x[1] for x in ends)]
++        out[s] = {**out[s], "share_ci": span}
++    return out
++
++
 +def product_reliability(
 +    n,
 +    *,
@@ -1570,42 +1726,14 @@ index 0000000000..d92581956a
 +            )
 +            for label in labels
 +        }
-+    periods = {}
-+    for label, site in sites.items():
-+        found, rare = simulate_site(
-+            site, draws=draws, seed=seed, groups=groups, stop_event=stop_event
-+        )
-+        products, notes = {}, [*NOTES, *site.notes]
-+        for name, amounts in found.items():
-+            contract, in_time = amounts["contract"], amounts["in_time"]
-+            bus_terms = site.products[name][1]
-+            lines = amounts["lines"] or {}
-+            products[name] = {
-+                "contract": contract,
-+                "missed": float(np.mean(contract - in_time)),
-+                "made_up": float(np.mean(amounts["made_up"])),
-+                "missed_without_outages": amounts["missed_without_outages"],
-+                "in_time": _share(in_time / contract, lines.get("in_time")),
-+                "with_make_up": _share(
-+                    (in_time + amounts["made_up"]) / contract, lines.get("with_make_up")
-+                ),
-+                "make_up_hours": bus_terms.make_up_hours,
-+                "delivery_limit": bus_terms.delivery_limit,
-+            }
-+            if amounts["missed_without_outages"] > 1e-6 * contract:
-+                notes.append(NOTE_SHORT_ALREADY.format(name))
-+        periods[label] = {
-+            "products": products,
-+            "rare_outages": rare,
-+            "without_failure_data": [m.name for m in site.machines if m.q is None],
-+            "notes": notes,
-+        }
++    how = {"draws": draws, "seed": seed, "groups": groups, "stop_event": stop_event}
++    periods = {label: _period(site, how) for label, site in sites.items()}
 +    return {
 +        "study": "product_reliability",
 +        "engine": PRODUCT_ENGINE_REVISION,
 +        "years_drawn": int(draws),
 +        "hours_a_year": HOURS_PER_YEAR,
-+        "range_covers": "draws, losses not yet seen, rare outages",
++        "range_covers": "draws, losses not yet seen, rare outages, assumed failure values",
 +        "periods": periods,
 +    }
 diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
@@ -2575,10 +2703,10 @@ index 0000000000..e08057c335
 +    assert P.read_site(_hub(), terms=terms).products["h2"]
 diff --git a/pypsa-gui/backend/tests/test_product_range.py b/pypsa-gui/backend/tests/test_product_range.py
 new file mode 100644
-index 0000000000..f3f4abb160
+index 0000000000..c03d331266
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_range.py
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,388 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""The unfavourable end of a delivered share (``product_range``): how often it holds, and the worst state behind it."""
@@ -2945,12 +3073,34 @@ index 0000000000..f3f4abb160
 +    }
 +    account = P.Dispatch(site).run(down, np.resize(site.year, hours), full=0.0)
 +    assert np.isfinite(account.levels).all()
++
++
++def test_a_store_outage_moves_no_contract_to_another_product():
++    """Site 1017: h2 and what is made of it are both missed for days. With a tie between their make-ups, more outages
++    of the store brought the second product 7 % of its contract that h2 then went without."""
++    rng, hours = np.random.default_rng(1017), 504
++    site = _random_site(rng)
++    dispatch, h = P.Dispatch(site), np.resize(site.year, hours)
++    some = SimpleNamespace(q=0.05, mttr_hours=15.0, name="any")
++    more = SimpleNamespace(q=0.15, mttr_hours=25.0, name="any")
++    down = {m.name: G._path(rng, some, hours, False) for m in site.machines}
++    extra = {m.name: G._path(rng, more, hours, False) for m in site.machines}
++
++    def made_up(outages):
++        account = dispatch.run(outages, h)
++        return {p: float(account.made_up[p].sum()) for p in site.products}
++
++    name = "store:tank"
++    before, after = made_up(down), made_up({**down, name: down[name] | extra[name]})
++    contract = site.demand[site.products["nh3"][0]][h].sum()
++    assert before["h2"] > 1000.0 > 100.0 > before["nh3"]
++    assert abs(after["nh3"] - before["nh3"]) < 0.01 * contract
 diff --git a/pypsa-gui/backend/tests/test_product_reliability.py b/pypsa-gui/backend/tests/test_product_reliability.py
 new file mode 100644
-index 0000000000..7ec6bc137a
+index 0000000000..26cb9879e3
 --- /dev/null
 +++ b/pypsa-gui/backend/tests/test_product_reliability.py
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,330 @@
 +# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 +# SPDX-License-Identifier: MIT
 +"""The delivered share of a contract over many years of drawn outages (``product_reliability``)."""
@@ -2965,9 +3115,23 @@ index 0000000000..7ec6bc137a
 +from tests.test_product_dispatch import CONTRACT, YEAR, _hub
 +
 +from services.adequacy import product_reliability as R
++from services.adequacy.assumed_ranges import (
++    BAD_COLS,
++    CLASS_COL,
++    GOOD_COLS,
++    OWN,
++    End,
++)
 +from services.adequacy.common_cause import CommonCauseGroup
 +from services.adequacy.mc import BatchStopped
-+from services.adequacy.product_dispatch import Machine, ProductTerms, SiteRefusal
++from services.adequacy.product_dispatch import (
++    Machine,
++    ProductTerms,
++    SiteRefusal,
++    at_ends,
++    ranges_of,
++    read_site,
++)
 +
 +
 +def _failing(q: float = 0.01, mttr: float = 24.0, **kw):
@@ -3021,8 +3185,6 @@ index 0000000000..7ec6bc137a
 +
 +
 +def test_more_years_keep_the_first_ones():
-+    from services.adequacy.product_dispatch import read_site
-+
 +    site = read_site(_failing())
 +    few = R.simulate_site(site, draws=3, seed=5)[0]["h2"]["in_time"]
 +    more = R.simulate_site(site, draws=12, seed=5)[0]["h2"]["in_time"]
@@ -3072,7 +3234,7 @@ index 0000000000..7ec6bc137a
 +def test_the_result_says_what_it_covers():
 +    result = R.product_reliability(_failing(), draws=2)
 +    assert result["engine"] == R.PRODUCT_ENGINE_REVISION >= 1
-+    assert result["range_covers"] == "draws, losses not yet seen, rare outages"
++    assert result["range_covers"].endswith("rare outages, assumed failure values")
 +    notes = " ".join(result["periods"]["ALL"]["notes"])
 +    assert "Prices play no part" in notes and "real share can be lower" in notes
 +    assert "even with every machine running" not in notes
@@ -3116,6 +3278,130 @@ index 0000000000..7ec6bc137a
 +    low, high = found["products"]["h2"]["in_time"]["share_ci"]
 +    # 500 h of 8,760 are 5.7 %; its upper end from 20 runs is up to four times that.
 +    assert high == 1.0 and 0.057 < (1.0 - low) / rare["chance"] < 0.23
++
++
++# ── assumed failure values ────────────────────────────────────────────────
++
++GOOD, BAD = End(2.0, 20.0), End(6.0, 60.0)
++
++
++def _assume(n, component: str, name: str, good=GOOD, bad=BAD):
++    """Failure values between two ends of its own, as a user types them."""
++    df = getattr(n, component)
++    for col in (CLASS_COL, *GOOD_COLS, *BAD_COLS):
++        if col not in df.columns:
++            df[col] = None if col == CLASS_COL else np.nan
++    df.loc[name, CLASS_COL] = OWN
++    ends = (good.failures_per_year, good.hours_to_repair)
++    ends += (bad.failures_per_year, bad.hours_to_repair) if bad else (np.nan, np.nan)
++    df.loc[name, [*GOOD_COLS, *BAD_COLS]] = ends
++
++
++@pytest.fixture
++def runs(monkeypatch):
++    """In place of the simulation: every product misses the sum of the rates of what fails. The rates of every run."""
++    seen = []
++
++    def simulate(site, *, draws, **_how):
++        batteries = [s.reduced_by for s in site.stores if s.battery]
++        seen.append({m.name: m.q for m in (*site.machines, *batteries)})
++        share = 1.0 - sum(q or 0.0 for q in seen[-1].values())
++        year = {"contract": 1.0, "in_time": np.full(draws, share)}
++        year |= {"made_up": np.zeros(draws), "missed_without_outages": 0.0}
++        return {p: {**year, "lines": None} for p in site.products}, []
++
++    monkeypatch.setattr(R, "simulate_site", simulate)
++    return seen
++
++
++def test_the_range_spans_both_ends_of_an_assumed_value():
++    n = _hub(0.0)
++    _assume(n, "links", "electrolyser")
++    found = R.product_reliability(n, draws=20, seed=2)["periods"]["ALL"]
++    assert found["assumed"] == ["link:electrolyser"]
++    assert found["without_a_bad_end"] == []
++    assert "link:electrolyser" not in found["without_failure_data"]
++    bad = found["products"]["h2"]["in_time"]
++    good = found["products"]["h2"]["at_good_ends"]["in_time"]
++    assert bad["share"] == pytest.approx(1 - BAD.out, abs=0.01)
++    assert good["share"] == pytest.approx(1 - GOOD.out, abs=0.002)
++    assert bad["share_ci"][0] < bad["share"] < good["share"] < bad["share_ci"][1]
++    assert bad["share_ci"][1] == good["share_ci"][1]
++
++
++def test_with_several_loads_every_machine_has_its_turn(runs):
++    """Three assumed machines. For h2 the link to b only takes power away: its failure helps."""
++    n = _hub(0.0)
++    n.add("Bus", "b", carrier="H2")
++    n.add("Link", "make b", bus0="hub", bus1="b", p_nom=30.0, efficiency=0.5)
++    n.add("Load", "b", bus="b", p_set=5.0)
++    names = ["supply", "link:electrolyser", "link:make b"]
++    for name in names:
++        of = "links" if name.startswith("link:") else "generators"
++        _assume(n, of, name.removeprefix("link:"))
++    found = R.product_reliability(n, draws=2)["periods"]["ALL"]
++    seen = [tuple(x[m] for m in names) for x in runs]
++    assert len(seen) == len(set(seen))  # shared between the products
++    g, b, never = GOOD.out, BAD.out, 0.0
++    # All bad, all good, and for h2: the machine that helps fails in the good case and never in the bad one.
++    assert {(b, b, b), (b, b, never), (g, g, b)} <= set(seen)
++    # One alone at its other end, from either side.
++    assert {(g, b, never), (b, g, never), (b, b, b)} <= set(seen)
++    assert {(b, g, b), (g, b, b), (g, g, never)} <= set(seen)
++    assert R.NOTE_TURNED_ALONE in found["notes"]
++    # h2 at its best: only the machine that helps it still fails. All at the bad end: every rate at once.
++    h2, other = (found["products"][p] for p in ("h2", "b"))
++    assert h2["in_time"]["share"] == pytest.approx(1 - 3 * b)
++    assert h2["in_time"]["share_ci"] == pytest.approx([1 - 3 * b, 1 - 2 * g])
++    assert h2["at_good_ends"]["in_time"]["share"] == pytest.approx(1 - 2 * g - b)
++    assert other["with_make_up"]["share_ci"] == pytest.approx([1 - 3 * b, 1 - 2 * g])
++
++
++def test_with_one_load_the_rule_decides(runs):
++    n = _hub()
++    for of, name in (("links", "electrolyser"), ("stores", "tank")):
++        _assume(n, of, name)
++    found = R.product_reliability(n, draws=2)["periods"]["ALL"]
++    assert len(runs) == 2 and R.NOTE_TURNED_ALONE not in found["notes"]
++    share = found["products"]["h2"]["in_time"]["share_ci"]
++    assert share == pytest.approx([1 - 2 * BAD.out, 1 - 2 * GOOD.out])
++
++
++def test_a_battery_is_smaller_at_its_bad_end(runs):
++    n = _hub(0.0)
++    n.add("Load", "works", bus="hub", p_set=5.0)
++    n.add("StorageUnit", "battery", bus="hub", p_nom=10.0, max_hours=4.0)
++    _assume(n, "storage_units", "battery")
++    site = read_site(n)
++    assert list(ranges_of(site)) == ["battery:battery"]
++    for end in (GOOD, BAD, None):
++        up = 1.0 - (end.out if end else 0.0)
++        (battery,) = at_ends(site, {"battery:battery": end}).stores
++        assert (battery.power_in, battery.power_out) == pytest.approx((10 * up,) * 2)
++        assert battery.size.max() == pytest.approx(40 * up)
++    found = R.product_reliability(n, draws=2)["periods"]["ALL"]
++    assert found["assumed"] == ["battery:battery"]
++    assert {x["battery:battery"] for x in runs} == {GOOD.out, BAD.out}
++
++
++def test_a_machine_without_a_bad_end_is_named(runs):
++    n = _hub(0.0)
++    _assume(n, "links", "electrolyser", bad=None)
++    found = R.product_reliability(n, draws=2)["periods"]["ALL"]
++    assert found["without_a_bad_end"] == ["link:electrolyser"]
++
++
++def test_one_connection_has_one_range():
++    n = _hub(0.0)
++    n.add("Bus", "grid", carrier="AC")
++    n.add("Link", ["import", "export"], bus0="grid", bus1="hub", p_nom=5.0)
++    n.links["physical_connection"] = ["", "cable", "cable"]
++    _assume(n, "links", "import")
++    _assume(n, "links", "export")
++    assert len(ranges_of(read_site(n))) == 1
++    _assume(n, "links", "export", good=End(1.0, 20.0))
++    with pytest.raises(SiteRefusal, match="are one connection"):
++        read_site(n)
 +
 +
 +def test_what_it_cannot_do_is_refused():
