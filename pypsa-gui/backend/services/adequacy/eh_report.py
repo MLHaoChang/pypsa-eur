@@ -418,7 +418,8 @@ PRODUCT_HUB_NOTE = (
 
 
 UNKNOWN_CURTAILMENT_NOTE = (
-    "The cost per MWh is not established: the solve didn't keep how much load the data centre curtailed.")
+    "The cost per MWh is not established: the solve didn't keep how much load the data centre curtailed. "
+    "Run the study again.")
 
 
 def _sells_a_product(n, electric: pd.Series) -> bool:
