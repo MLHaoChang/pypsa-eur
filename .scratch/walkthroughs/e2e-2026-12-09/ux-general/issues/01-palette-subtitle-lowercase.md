@@ -1,6 +1,6 @@
 # Command palette subtitles say 'Currently: guided / light / comfortable' in lowercase
 
-Status: done (#2451)
+Status: done (#2451; rechecked on f11b1555, 2026-12-22)
 Severity: polish
 Area: ux-general (walkthrough e2e-2026-12-09)
 

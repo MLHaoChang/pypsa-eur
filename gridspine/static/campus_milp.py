@@ -466,6 +466,7 @@ class _Problem:
         self.needs = [n for n in state.needs if n.kind in ("transformer", "reactive", "cable", "switchgear")]
         self.not_judged = state.not_judged
         self.cables = state.cables
+        self._sens = {}                                  # an evaluation that does not converge has none
         self.groups = {f"{n.target['hv_bus']}/{n.target['lv_bus']}" for n in self.needs if n.kind == "transformer"}
         # the inverters each hour may use, with their P (campus_reactive's rule)
         units = base.units
