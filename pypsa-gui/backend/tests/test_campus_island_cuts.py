@@ -170,6 +170,24 @@ def test_a_cuts_file_off_the_contract_is_refused_by_name(saved):
     assert exc.value.status_code == 422 and cic.FREQ_CUTS_CSV in exc.value.detail
 
 
+def test_a_cuts_file_of_an_earlier_run_is_read_and_its_cuts_can_be_taken_back(saved):
+    """A run from before ``outcome`` has every other column."""
+    _propose(saved, [_row()])
+    path = ce.campus_dir(saved) / "run" / cic.FREQ_CUTS_CSV
+    pd.read_csv(path).drop(columns="outcome").to_csv(path, index=False)
+    (cut,) = cic.get_cuts(saved)["proposed"]
+    assert cut["applicable"] and cut["outcome"] is None
+    for take_back in (lambda: cic.remove_cut(saved, period=2030, hour=0, kind="inertia"), lambda: cic.clear_cuts(saved)):
+        (project_registry.project_dir(saved) / cic.CUTS_FILE).write_text(json.dumps(
+            {"cuts": [cic._applied(cut)], "trials": []}))
+        assert len(cic.get_cuts(saved)["applied"]) == 1
+        assert take_back()["applied"] == []
+    pd.read_csv(path).drop(columns="note").to_csv(path, index=False)          # lacks more than that
+    with pytest.raises(HTTPException) as exc:
+        cic.get_cuts(saved)
+    assert exc.value.status_code == 422
+
+
 # ── the loop (owner QA) ─────────────────────────────────────────────────────
 
 

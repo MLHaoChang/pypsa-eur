@@ -349,6 +349,60 @@ def test_a_ups_gives_its_load_what_the_solve_says_it_can(given, e_mwh):
     ) and soc["UPS1"] == 1.5
 
 
+# ── the rules one by one ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "out, into, p, state",
+    [
+        (0.0, 5.0, 1.0, "empty"),
+        (0.0, 5.0, 0.0, "empty"),
+        (0.0, 5.0, -1.0, None),  # it charges
+        (5.0, 0.0, -1.0, "full"),
+        (5.0, 0.0, 0.0, "full"),
+        (5.0, 0.0, 1.0, None),  # it discharges
+        (5.0, 5.0, 1.0, None),
+        (5.0, 5.0, -1.0, None),
+    ],
+)
+def test_a_battery_is_held_only_in_the_direction_it_cannot_go(out, into, p, state):
+    assert F._energy_state(held(out=out, into=into, p0=1.0), p - 1.0) == state
+
+
+def test_an_hour_of_charging_gives_back_what_the_efficiency_leaves():
+    """2 MW in for an hour: 2 MWh less room, 2 x 0.95 x 0.95 = 1.805 MWh more to give."""
+    left = {"B": [1.0, 3.0]}
+    assert not F._use_energy([held(out=1.0, into=3.0)], left, {"B": -2.0}, 3600.0)
+    assert left["B"] == pytest.approx([2.805, 1.0], abs=1e-12)
+    units = [held(out=1.0, into=2.0)]
+    assert F._use_energy(units, {"B": [1.0, 2.0]}, {"B": -2.0}, 3600.0)
+    assert (units[0].e_out, units[0].e_in) == (1.0, 0.0)
+
+
+@pytest.mark.parametrize("lost", [{"collapse": 0.5}, {"trip": (0.5, "x")}])
+def test_a_lost_island_names_no_time_until_a_battery_is_empty(lost):
+    units = [genset(), held(out=1.0)]
+    tr, _ = event(units, 3.0)
+    assert F._lasts_min(tr, units, 20.0) == pytest.approx(41.0, abs=2.0)
+    gone = dataclasses.replace(tr, **lost)
+    assert math.isnan(F._lasts_min(gone, units, 20.0))
+    assert F._next_end(gone, units, 20.0) == math.inf
+
+
+@pytest.mark.parametrize("source", ["I3a lossless", "island table"])
+def test_a_cut_is_tried_on_the_schedule_the_opening_was_judged_on(monkeypatch, source):
+    seen, real = [], F._on_schedule
+    monkeypatch.setattr(
+        F, "_on_schedule", lambda us, dp: seen.append(dp) or real(us, dp)
+    )
+    row = {"period": 2030, "hour": 0, "event": "E1", "dp_mw": 2.0, "dp_source": source}
+    units, run, _ = F._event_run(
+        ups_campus(), hourly(), None, row, {}, (0.002, 2.0), (0.002, 2.0)
+    )
+    run(units, 2.0)
+    assert seen == [2.0]
+
+
 # ── the whole study ────────────────────────────────────────────────────────
 
 

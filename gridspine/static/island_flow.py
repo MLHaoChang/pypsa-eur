@@ -218,6 +218,8 @@ def _fw_delta(values, df):
 def island_flow(campus, rows, online=None, settings=IslandSettings(), p_limits=None) -> IslandFlow:
     """The island the units form at this hour (see the module docstring).
     ``online`` is the set of unit ids in the island; None means every unit.
+    ``p_limits`` is ``{unit: (lowest, highest MW)}`` of the batteries that
+    are empty or full at the hour (E3-02); the others have their rating.
 
     The first pass applies every law and every limit at once, undamped. Its
     answer stands when no limit was taken while the laws still moved. Else a
@@ -227,10 +229,7 @@ def island_flow(campus, rows, online=None, settings=IslandSettings(), p_limits=N
     limit it does not reach, or fixed the P and Q it holds there too soon.
     When the second pass does not settle, nothing confirms a limit the first
     took too early, so neither "holds" nor a refusal that rests on it stands;
-    a first answer without one keeps its reason.
-
-    ``p_limits`` is ``{unit: (lowest, highest MW)}`` of the batteries that
-    are empty or full at the hour (E3-02); the others have their rating."""
+    a first answer without one keeps its reason."""
     first, settled, early = _solve(campus, rows, online, settings, damped=False, p_limits=p_limits)
     if settled and not early:
         return first
