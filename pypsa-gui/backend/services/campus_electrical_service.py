@@ -3115,6 +3115,8 @@ def run_job_state(project):
 MILP_SUBDIR = "run_milp"
 MILP_SUMMARY_FILE = "campus_milp_summary.json"
 MILP_BASIS_FILE = "campus_milp_basis.json"
+#: In the basis, for a file the least-cost run did not have (a None there reads as "not recorded").
+ABSENT = "absent"
 THREAD_NAME = "campus-milp"
 
 _MILP_LOCK = threading.Lock()
@@ -3134,9 +3136,9 @@ def _milp_engine(run_dir, library, **kw):
 def _milp_inputs() -> tuple:
     """The least-cost run's files the MILP is made from: the prepared and
     ranked campus, the library it bought from and the basis it was costed
-    on, and its investment (the comparison is against it)."""
+    on, the loads' stated reactive demands, and its investment (the comparison is against it)."""
     return (cs.CAMPUS_YAML, cs.CAMPUS_MANIFEST, cs.HOURLY_CSV, cs.PCC_CSV, cs.METRICS_CSV, cs.SELECTED_CSV,
-            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.INVESTMENT_CSV)
+            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.LOAD_DEMANDS_CSV, cs.INVESTMENT_CSV)
 
 
 def _record_running(record) -> bool:
@@ -3207,7 +3209,7 @@ def _milp_stale(project, d: Path) -> bool:
 
         def digest(name):
             path = d / "run" / name
-            return _file_digest(path) if path.is_file() else None
+            return _file_digest(path) if path.is_file() else ABSENT
 
         pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
                 *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
@@ -3281,6 +3283,9 @@ def _prepare_milp_dir(d: Path, s: dict) -> Path:
         milp_dir.mkdir()
         inputs = {}
         for name in _milp_inputs():
+            if name == cs.LOAD_DEMANDS_CSV and not (run_dir / name).is_file():
+                inputs[name] = ABSENT        # a run from before the table: out of date once it appears
+                continue
             shutil.copyfile(run_dir / name, milp_dir / name)
             inputs[name] = _sha256_file(milp_dir / name)
     (milp_dir / MILP_BASIS_FILE).write_text(json.dumps({"settings": s, "inputs": inputs}))
