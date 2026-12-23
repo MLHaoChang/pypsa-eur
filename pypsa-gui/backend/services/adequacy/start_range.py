@@ -11,11 +11,12 @@ study is simulated once more with them (``raised_by``).
 Some of these failures are too rare for the draws, such as a cause that takes
 four sets at once. They are not an outage at any hour, which ``rare_outages``
 could bring about in every draw: a set fails to start when it is called, and
-when that is differs from draw to draw. So one more run makes them more
-frequent (``raised``), and what it is short of beyond the run before, divided by
-the smallest factor, is their line on the upper end (``line``). With few of them
-in a draw each kind adds its factor times what it really adds, so the line is
-never too low.
+when that is differs from draw to draw. So one more run makes each kind F times
+as frequent (``raised``). The run before holds each kind once, so what the other
+one is short of beyond it is (F - 1) times what the kind adds, and divided by the
+smallest F - 1 it is their line on the upper end (``line``, GK A2 (14)). Two
+failures that only hurt together grow with F squared, so they are on the safe
+side.
 """
 
 from __future__ import annotations
@@ -43,9 +44,16 @@ NAME = "failed starts and shared failures"
 PLAIN = "failed starts and failures that hit several generators at once"
 
 #: Failures per draw that the run with more of them holds, all kinds together,
-#: and how many of each kind it holds at least.
+#: and how many of each kind it holds at least in every period.
 PER_DRAW = 0.5
 SEEN = 30.0
+#: The share of a failure's hours that others may hide in it, since an hour is
+#: short only once; fewer failures per draw where it would be more.
+OVERLAP = 0.1
+#: It takes at most this many times the draws of the run before, and a kind that
+#: it can't make this many times as frequent gets the bound without a run.
+MORE = 40
+LEAST_FACTOR = 1.5
 #: No set fails to start more often than this in it.
 MOST = 0.5
 
@@ -129,25 +137,38 @@ def rare(found: list[Event], draws: int, least: float) -> list[Event]:
     return [e for e in found if any(0.0 < x * draws < least for x in e.per_draw)]
 
 
-def raised(inputs, few: list[Event], draws: int):
-    """``(inputs, factor)``: the settled ``inputs`` with each of ``few`` made
-    more frequent, and the smallest factor among them. All by the same factor,
-    since only the smallest counts, but the rarest by more: ``draws`` draws have
-    to hold some of each kind."""
+def _repair(inputs) -> float:
     model = inputs.starts
-    common = PER_DRAW / 2 / sum(sum(e.per_draw) for e in few)
-    some = min(SEEN / draws, PER_DRAW / 2 / len(few))
+    return max(float(inputs.units[i].mttr_hours) for i, _p in model.sets)
+
+
+def raised(inputs, few: list[Event]):
+    """``(inputs, {kind: factor})``: the settled ``inputs`` with each of ``few``
+    made more frequent, and how much more of it there really is. Half of the
+    failures that a draw may hold go to all kinds by the same factor, since only
+    the smallest counts, the other half to each kind alike, so that the rarest is
+    seen too."""
+    model = inputs.starts
+    each = {(e.group, e.alone, e.size, e.running): sum(e.per_draw) for e in few}
+    total = sum(each.values())
+    # Failures per draw at which the busiest period reaches ``OVERLAP``.
+    busy = max(
+        sum(e.per_draw[k] for e in few) / h for k, h in enumerate(_hours(inputs))
+    )
+    most = min(PER_DRAW, OVERLAP * total / (busy * _repair(inputs)))
     factor = {
-        (e.group, e.alone, e.size, e.running): max(common, some / sum(e.per_draw), 1.0)
-        for e in few
+        key: max(most / 2 / total, most / 2 / len(few) / n, 1.0)
+        for key, n in each.items()
     }
 
     def f(*key):
         return factor.get(key, 1.0)
 
     sets, groups, grows = list(model.sets), [], np.ones(len(model.sets))
+    running = np.array(model.running or [0.0] * len(sets), dtype=float)
+    out = np.zeros(len(sets))
     for n, g in enumerate(model.groups):
-        most = max(model.sets[k][1] for k in g.members)
+        chance = max(model.sets[k][1] for k in g.members)
         own = 1.0 - sum(x for _k, x in g.starts)
 
         def grown(own=own, g=g, n=n):
@@ -155,13 +176,16 @@ def raised(inputs, few: list[Event], draws: int):
                 x * f(n, None, k, False) for k, x in g.starts
             )
 
-        if most * grown() > MOST:
+        if chance * grown() > MOST:
             # Every kind at a start by the same part, so none is left out.
-            down = MOST / (most * grown())
+            down = MOST / (chance * grown())
             for key in [k for k in factor if k[0] == n and not k[3]]:
                 factor[key] = max(factor[key] * down, 1.0)
         all_ = grown()
-        grows[list(g.members)] = all_
+        mine = list(g.members)
+        grows[mine] = all_
+        more = sum(x * (f(n, None, k, True) - 1.0) for k, x in g.running)
+        out[mine] += more * running[mine] / (1.0 - running[mine])
         groups.append(
             dataclasses.replace(
                 g,
@@ -176,16 +200,49 @@ def raised(inputs, few: list[Event], draws: int):
         grows[k] = factor[key]
     for k, (i, p) in enumerate(sets):
         sets[k] = (i, min(p * grows[k], 1.0))
-    blocked = tuple(min(b * x, MOST) for b, x in zip(model.blocked, grows))
+    longer = np.array(model.blocked) * grows
     changed = dataclasses.replace(
         model,
         sets=tuple(sets),
         groups=tuple(groups),
-        blocked=blocked,
+        blocked=tuple(np.minimum(longer, MOST)),
         high=None,
         measured={},
     )
-    return dataclasses.replace(inputs, starts=changed), min(factor.values())
+    # A set that is out can't fail again: with more failures there is less time
+    # for them.
+    out += longer - np.array(model.blocked)
+    for key in factor:
+        mine = [key[1]] if key[0] is None else list(model.groups[key[0]].members)
+        factor[key] /= 1.0 + float(out[mine].max())
+    return dataclasses.replace(inputs, starts=changed), factor
+
+
+def _enough(inputs, few: list[Event], draws: int):
+    """``(those a run can raise far enough, the raised inputs, 1 / what the
+    difference is divided by, draws)``, the others left to ``crude``."""
+    few = list(few)
+    while few:
+        more, factor = raised(inputs, few)
+        real = [factor[(e.group, e.alone, e.size, e.running)] for e in few]
+        need = [
+            SEEN / (x * min(n for n in e.per_draw if n > 0.0))
+            for e, x in zip(few, real)
+        ]
+        keep = [
+            e
+            for e, x, n in zip(few, real, need)
+            if x >= LEAST_FACTOR and n <= MORE * draws
+        ]
+        if len(keep) == len(few):
+            hidden = _repair(inputs) * max(
+                sum(e.per_draw[k] * x for e, x in zip(few, real)) / h
+                for k, h in enumerate(_hours(inputs))
+            )
+            by = 1.0 / (min(real) - 1.0) / (1.0 - min(hidden, 0.5))
+            return few, more, by, max(draws, math.ceil(max(need)))
+        few = keep
+    return [], None, 0.0, draws
 
 
 def _periods(res: dict, inputs, ci: str, end: int) -> np.ndarray:
@@ -242,17 +299,27 @@ def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
     bound = crude(known, few, store=bool(_stores(inputs, areas)), draws=n, least=least)
     if bound is None or run is None or (stop_event is not None and stop_event.is_set()):
         return bound
-    more, factor = raised(known, few, n)
+    seen, more, by, draws = _enough(known, few, n)
+    if not seen:
+        return bound
     try:
-        res = run(more, areas, n)
+        res = run(more, areas, draws)
     except BatchStopped:
         return bound
-    if int(res["n_samples"]) < n:
+    if int(res["n_samples"]) < draws:
         return bound
+    rest = crude(
+        known,
+        [e for e in few if e not in seen],
+        store=bool(_stores(inputs, areas)),
+        draws=n,
+        least=least,
+    )
     adds = [
         np.maximum(_periods(res, inputs, ci, 1) - _periods(before, inputs, ci, 0), 0.0)
-        / factor
-        for ci in ("lole_ci", "eue_ci")
+        * by
+        + (0.0 if rest is None else np.array(getattr(rest, field)))
+        for ci, field in (("lole_ci", "hours"), ("eue_ci", "mwh"))
     ]
     hours, mwh = (
         tuple(float(min(x, y)) for x, y in zip(new, old))
