@@ -167,9 +167,25 @@ def test_the_hub_s_own_shortfall_is_not_counted_again():
         {"own"},
         np.array([4.0, 50.0]),
         np.array([10.0, 10.0]),
+        [(["link"], np.full(2, 10.0))],
     )
     assert prob == pytest.approx([0.0, 0.02])
     assert missing == pytest.approx([0.0, 0.2])
+
+
+@pytest.mark.parametrize("size, hours", [(20.0, 438.0), (12.0, 8760.0)])
+def test_hours_no_link_holds_back_are_the_simulation_s(size, hours):
+    # The hub's main bus has a battery and 45 of its 60 MW; 15 MW stand on a
+    # yard behind a Link that is out 5 % of the time. With the Link in, the
+    # simulation holds everything the hub has, its battery too; unless the
+    # Link is smaller than the yard's unit.
+    n = _hub_with_one_critical_feeder(feeder_rate=1e-4)
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = [44.0, 1.0]
+    n.add("StorageUnit", "bat", bus="island", p_nom=5.0, max_hours=10.0)
+    n.add("Bus", "yard", carrier="AC")
+    _gen(n, "yard_gen", "yard", 14.0)
+    _second(n, "yard_link", bus0="yard", bus1="island", p_nom=size, rate=0.05)
+    assert _held(n)[0][("island",)] == pytest.approx(hours, rel=1e-5)
 
 
 def test_hours_and_energy_of_a_bus_on_the_way():

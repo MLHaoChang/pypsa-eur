@@ -16,8 +16,9 @@ through such a Link:
   every outage as independent;
 * every combination of outages is gone through, and the hours in which the
   supply that is left does not cover the load are its shortfall. Not counted
-  is a combination in which the whole hub has too little: the simulation
-  counts those hours already.
+  is a combination the simulation already holds, which sees the hub as one bus:
+  the whole hub has too little, or no Link that reaches the bus is out or
+  smaller than what lies behind it.
 
 The Links' own far ends are judged the same way, one after the other; a bus
 already on the path supplies nothing back. The shortfall is an upper bound:
@@ -32,6 +33,16 @@ import math
 import numpy as np
 
 from services.adequacy.critical_feeders import MAX_FEEDERS, Pocket
+from services.adequacy.eh_stages import _components
+
+
+def _unit_bus(n, name: str) -> str | None:
+    """The bus a sampled unit feeds: a Generator's, or an import Link's end."""
+    if name in n.generators.index:
+        return str(n.generators.at[name, "bus"])
+    if name.startswith("link:") and name[5:] in n.links.index:
+        return str(n.links.at[name[5:], "bus1"])
+    return None
 
 
 def _own_units(n, inputs, buses: set[str], hours: int) -> list[tuple]:
@@ -43,23 +54,15 @@ def _own_units(n, inputs, buses: set[str], hours: int) -> list[tuple]:
         str(m) for ev in inputs.common_cause for m in getattr(ev, "members", ()) or ()
     }
     out_for = dict(getattr(inputs, "planned_out", ()) or ())
-    gens, links = n.generators, n.links
+    gens = n.generators
     found = []
     for i, u in enumerate(inputs.units):
         name = str(u.name)
-        if name in gens.index:
-            bus = str(gens.at[name, "bus"])
-            cap = (
-                gens.at[name, "e_sum_max"] if "e_sum_max" in gens.columns else math.inf
-            )
-            if math.isfinite(float(cap)):
+        if _unit_bus(n, name) not in buses or name in together:
+            continue
+        if name in gens.index and "e_sum_max" in gens.columns:
+            if math.isfinite(float(gens.at[name, "e_sum_max"])):
                 continue
-        elif name.startswith("link:") and name[5:] in links.index:
-            bus = str(links.at[name[5:], "bus1"])
-        else:
-            continue
-        if bus not in buses or name in together:
-            continue
         mw = np.array(_availability_mw(u, hours), dtype=float)
         if i in out_for:
             mw[np.asarray(out_for[i], dtype=bool)] = 0.0
@@ -68,13 +71,15 @@ def _own_units(n, inputs, buses: set[str], hours: int) -> list[tuple]:
     return found
 
 
-def _short_hours(load, elements, own_names, elsewhere, residual) -> tuple:
+def _short_hours(load, elements, own_names, elsewhere, residual, behind) -> tuple:
     """``(probability, expected MW missing)`` per snapshot that the elements
     left cannot carry ``load``, without the combinations in which the hub as a
-    whole is short: ``residual`` above the own units left plus all of
-    ``elsewhere``."""
+    whole is short, ``residual`` above the own units left plus all of
+    ``elsewhere``, and without those in which no Link holds anything back:
+    ``behind`` is ``[(Links, MW per snapshot of what lies behind them)]``."""
     from services.adequacy.mc import SHORTFALL_TOL
 
+    size = {x: mw for x, _, mw in elements}
     prob = np.zeros(len(load))
     missing = np.zeros(len(load))
     sure = [mw for _, q, mw in elements if q <= 0.0]
@@ -83,10 +88,11 @@ def _short_hours(load, elements, own_names, elsewhere, residual) -> tuple:
     base_own = sum(sure_own, np.zeros(len(load)))
     risky = [e for e in elements if e[1] > 0.0]
     for k in range(1 << len(risky)):
-        p, left, own = 1.0, base.copy(), base_own.copy()
+        p, left, own, out = 1.0, base.copy(), base_own.copy(), set()
         for j, (x, q, mw) in enumerate(risky):
             if k >> j & 1:
                 p *= q
+                out.add(x)
                 continue
             p *= 1.0 - q
             left += mw
@@ -94,9 +100,21 @@ def _short_hours(load, elements, own_names, elsewhere, residual) -> tuple:
                 own += mw
         lost = load - left
         short = (lost > SHORTFALL_TOL) & (residual <= own + elsewhere + SHORTFALL_TOL)
+        held = np.zeros(len(load), dtype=bool)
+        for links, full in behind:
+            carried = sum((size[x] for x in links if x not in out), np.zeros(len(load)))
+            held |= full > carried + SHORTFALL_TOL
+        short &= held
         prob += p * short
         missing += p * np.where(short, lost, 0.0)
     return prob, missing
+
+
+def _store_bus(n, name: str) -> str | None:
+    for df in (n.storage_units, n.stores):
+        if name in df.index:
+            return str(df.at[name, "bus"])
+    return None
 
 
 def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
@@ -106,18 +124,22 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
     ``loads``: MW per snapshot and bus (``demand.load_by_bus``)."""
     hours = len(n.snapshots)
     residual = np.asarray(inputs.residual, dtype=float)
-    storage = sum(
-        (
-            np.broadcast_to(
-                s.p_nom_mw if s.capacity_series is None else s.capacity_series, (hours,)
-            )
-            for s in inputs.storage
-        ),
-        np.zeros(hours),
-    )
     from services.adequacy.copt import _availability_mw
 
-    fleet = {str(u.name): _availability_mw(u, hours) for u in inputs.units}
+    #: Everything the simulation counts: ``(name, bus or None, MW)``.
+    fleet = [
+        (str(u.name), _unit_bus(n, str(u.name)), _availability_mw(u, hours))
+        for u in inputs.units
+    ] + [
+        (
+            f"storage:{s.name}",
+            _store_bus(n, str(s.name)),
+            np.broadcast_to(
+                s.p_nom_mw if s.capacity_series is None else s.capacity_series, (hours,)
+            ),
+        )
+        for s in inputs.storage
+    ]
     found: list[Pocket] = []
     unknown: list[tuple] = []
 
@@ -136,6 +158,33 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
             at["need"] = at["need"] + np.minimum(mw, np.clip(p.load, 0.0, None))
             at["for"] += p.buses
             at["past"].add(tuple(sorted(p.pocket_buses)))
+
+    def behind(links, away) -> list[tuple]:
+        """The Links by the part of the hub they lead to without the buses in
+        ``away``, each with what the units and stores there can give."""
+        edges = [
+            (a, b) for a, b in net.ends.values() if a not in away and b not in away
+        ]
+        edges += [(g[0], b) for b, g in net.group.items() if b not in away]
+        part = _components([b for b in net.group if b not in away], edges)
+        by: dict[int, list] = {}
+        for lk, _, _, far in links:
+            by.setdefault(part[far], []).append(lk)
+        return [
+            (
+                lks,
+                sum(
+                    (
+                        mw
+                        for _, bus, mw in fleet
+                        # A bus not known could be behind any of them.
+                        if bus is None or part.get(bus) == i
+                    ),
+                    np.zeros(hours),
+                ),
+            )
+            for i, lks in by.items()
+        ]
 
     def judge(group: tuple, need, goal: list[str], past: set[tuple]) -> None:
         inside = set(group)
@@ -159,10 +208,10 @@ def upstream_pockets(n, net, pockets: list[Pocket], inputs, loads) -> tuple:
         if sum(q > 0.0 for _, q, _ in elements) > MAX_FEEDERS:
             unknown.append((group, sorted(set(goal))))
             return
-        elsewhere = storage + sum(
-            (mw for x, mw in fleet.items() if x not in names), np.zeros(hours)
+        elsewhere = sum((mw for x, _, mw in fleet if x not in names), np.zeros(hours))
+        prob, missing = _short_hours(
+            load, elements, names, elsewhere, residual, behind(links, away)
         )
-        prob, missing = _short_hours(load, elements, names, elsewhere, residual)
         if prob.any():
             found.append(
                 Pocket(
