@@ -29,4 +29,6 @@ the loan does not pay. The sign of the NPV and the discount rate play no part.
   workbook, assistant. It gives the share and both IRRs.
 - Such an IRR is never the headline figure and never ranks designs.
 - Where the NPV is not established, the note does not send the reader to it.
-- A case calculated before shows the note once it is calculated again; no figure changes, so it is not out of date.
+- No figure changes, so no case is out of date. An investment or business case from before shows the note when it is
+  read, from its yearly cash and capital cost. The steps of a sensitivity hold no yearly cash: they show it once
+  calculated again. The note makes no written report out of date.
