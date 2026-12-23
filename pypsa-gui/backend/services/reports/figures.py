@@ -238,8 +238,7 @@ def design_curve_png(curve: dict) -> bytes:
     """
     points = sorted(curve["points"], key=lambda p: p["chosen"])  # the chosen one on top
     matplotlib, plt = _matplotlib()
-    # A "$" in a product's name is no formula.
-    with matplotlib.rc_context({**_RC, "text.parse_math": False}):
+    with matplotlib.rc_context(_RC):
         fig, ax = plt.subplots(figsize=(6.5, 3.8))
         ends = [curve["limit"], *(p[k] for p in points for k in ("low", "high"))]
         lo, hi = min([*ends, 0.0] if curve["lower"] else ends), max(ends)
@@ -283,6 +282,9 @@ def design_curve_png(curve: dict) -> bytes:
         plain = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.6g}")   # "0.5", not "0"
         ax.xaxis.set_major_formatter(plain)
         ax.yaxis.set_major_formatter(plain)
+        # A "$" in a product's name is no formula. Said to each text: a setting would hold for pictures of other threads.
+        for text in fig.findobj(matplotlib.text.Text):
+            text.set_parse_math(False)
         return _png(fig)
 
 
