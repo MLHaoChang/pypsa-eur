@@ -233,6 +233,28 @@ def test_the_phase_current_of_an_earth_fault_heats_the_cable():
     )
 
 
+def _earth_relay(pickup):
+    from gridspine.ingest.campus import build_campus
+    from tests.gridspine.test_island_earth import e_relay, genset_feeder
+
+    camp = build_campus(genset_feeder([e_relay("RE", "F2", "C", pickup)]))
+    return SEQ.earth_fault_relay_check(camp).iloc[0]
+
+
+def test_an_earth_relay_that_is_blind_leaves_its_cables_at_the_limit():
+    """2 km of cable at 250 °C, 1.92 times their resistance at 20 °C; one that sees the fault clears it sooner."""
+    from tests.gridspine.test_island_earth import _zg
+
+    blind, sees = _earth_relay(50.0), _earth_relay(0.1)
+    assert (blind["verdict"], sees["verdict"]) == (SEQ.BLIND_E, SEQ.SEES_E)
+    f = 1.0 + 0.004 * 230.0
+    z1 = complex(0.1 * f, 0.1)
+    z0 = complex((0.1 + 3 * SEQ.R_SCREEN_OHM_PER_KM) * f, 0.1)
+    z = 2 * _zg(0.15) + _zg(0.06) + 2 * (2 * z1 + z0)
+    assert blind["relay_e_ka"] == pytest.approx(SQ3 * 20.0 / abs(z), rel=1e-9)
+    assert sees["relay_e_ka"] > 1.01 * blind["relay_e_ka"]
+
+
 # ── the voltage factor (E2-08) ──────────────────────────────────────────────
 
 
@@ -291,6 +313,11 @@ def test_the_voltages_come_back_when_the_calculation_fails():
     assert net.bus["vn_kv"].tolist() == [1.0]
 
 
+def test_cables_that_settle_are_not_named():
+    assert SEQ.NOT_SETTLED not in _earth_relay(0.1)["detail"]
+    assert SEQ.NOT_SETTLED not in _relay(0.1)["detail"]
+
+
 def test_the_edition_is_named_as_not_verified():
     from gridspine.static import island_hours as IH
     from gridspine.static.shortcircuit import FAULT_LEDGER
@@ -315,5 +342,7 @@ def test_cables_that_do_not_settle_are_named_in_the_tables(monkeypatch):
         .str.contains(SEQ.NOT_SETTLED, regex=False)
         .any()
     )
+    assert SEQ.NOT_SETTLED in _earth_relay(0.1)["detail"]
+    assert SEQ.NOT_SETTLED in _relay(0.1)["detail"]
     island = ISC.island_fault_levels(one_bus(20.0, 1, 0, 0.1))
     assert island["method_min"].str.contains(SEQ.NOT_SETTLED, regex=False).all()
