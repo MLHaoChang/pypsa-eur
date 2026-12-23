@@ -60,6 +60,13 @@ def _v(x):
     return {"value": x, "source": "assumed"}
 
 
+def _as_assumed(x):
+    """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
+    if isinstance(x, dict):
+        return _v(x["value"]) if set(x) == {"value", "source"} else {k: _as_assumed(v) for k, v in x.items()}
+    return x
+
+
 def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     from gridspine.drivers.campus_study import (
         draft_from_project,
@@ -72,7 +79,7 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
-    spec = draft_from_project(nc).spec
+    spec = _as_assumed(draft_from_project(nc).spec)
     # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
     spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
