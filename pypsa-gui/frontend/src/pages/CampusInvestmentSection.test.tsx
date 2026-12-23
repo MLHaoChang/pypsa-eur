@@ -436,10 +436,11 @@ describe('the hours the purchases were checked at', () => {
   it('says how many hours have no solution, and claims nothing for them', async () => {
     api.state.mockResolvedValue(stateWith(results({ scope: { pcc_switchgear: 'campus', hours_total: 168, hours_judged: 167 } })))
     renderPanel()
-    expect((await screen.findByTestId('invest-hours')).textContent).toMatch(/^Checked at 167 of the project's 168 hours: .*nothing here counts as passed/)
+    expect((await screen.findByTestId('invest-hours')).textContent).toBe(
+      "Checked at 167 of the project's 168 hours. 1 hour has no load flow solution, so it does not count as passed.")
   })
 
-  it('reads purchases checked at the selected hours only as out of date', async () => {
+  it('reads purchases checked at the critical hours only as out of date', async () => {
     api.state.mockResolvedValue(stateWith(results({ investment_out_of_date: true })))
     renderPanel()
     expect((await screen.findByTestId('invest-out-of-date')).textContent).toMatch(/^Out of date: .*another hour/)
@@ -505,8 +506,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
     api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }) }))
     renderPanel()
     expect((await screen.findByTestId('milp-hours')).textContent).toBe(
-      'The purchase shown is from the joint optimisation and was checked at every hour of the project (168). The joint '
-      + 'optimisation chose for 19 of them (2 rounds of at most 5), so its cost is optimal for those hours only.')
+      'The purchase shown is from the joint optimisation. It was checked at every hour of the project (168). The joint '
+      + 'optimisation chose for 19 of these hours, in 2 of at most 5 rounds, so its cost is optimal for those 19 hours only.')
   })
 
   it('names the least-cost choice when it stands, without a claim on its cost', async () => {
@@ -516,14 +517,14 @@ describe('the joint optimisation beside the least-cost choice', () => {
     renderPanel()
     const text = (await screen.findByTestId('milp-hours')).textContent!
     expect(text).toContain('is from the least-cost choice')
-    expect(text).toMatch(/\(1 round of at most 5\)\.$/)
+    expect(text).toMatch(/in 1 of at most 5 rounds\.$/)
     expect(screen.getByTestId('milp-summary').textContent).toContain('stopped at the search limit')
   })
 
   it('reads a result from before every hour was checked as out of date', async () => {
     api.state.mockResolvedValue(withMilp({ results: milpResults() }))
     renderPanel()
-    expect((await screen.findByTestId('milp-hours')).textContent).toMatch(/^Out of date: .*selected hours only/)
+    expect((await screen.findByTestId('milp-hours')).textContent).toMatch(/^Out of date: .*critical hours only/)
   })
 
   it('gives an older result one reason for being out of date', async () => {
@@ -909,7 +910,7 @@ describe('which result feeds the investment case', () => {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))
     renderPanel()
     expect((await screen.findByTestId('invest-ic-source')).textContent)
-      .toBe('Investment case uses: least cost. The joint optimisation is stale; run it again to use it.')
+      .toBe('Investment case uses: least cost. The joint optimisation is out of date; run it again to use it.')
   })
 
   it('says why the least cost feeds it when the joint optimisation kept the least-cost choice', async () => {

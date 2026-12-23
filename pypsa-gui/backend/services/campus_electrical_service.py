@@ -3174,7 +3174,7 @@ def _milp_stale(project, d: Path) -> bool:
         return True
     try:
         if out_of_date(json.loads((d / MILP_SUBDIR / MILP_SUMMARY_FILE).read_text())["summary"]):
-            return True                                        # an older result: checked at the selected hours only
+            return True                                        # an older result: checked at the critical hours only
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
 
         def digest(name):

@@ -1859,7 +1859,7 @@ def contingency(project, task, revision: int) -> dict:
     if not ce.invested_every_hour(run):
         return {
             "state": "out_of_date",
-            "reason": "the campus run judged its purchases at the selected hours only; run the campus study again",
+            "reason": "the campus run judged its purchases at the critical hours only; run the campus study again",
         }
     files = result.get("run_files")
     if not files or run_files(run) != files:

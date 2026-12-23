@@ -58,7 +58,7 @@ LABEL_COLUMNS = frozenset({"Period", "period", "hour", "snapshot", "year", "case
 
 #: Said wherever the purchases of an older study are shown.
 PURCHASES_OUT_OF_DATE = ("the purchases, and the checks with them, are out of date: they were checked at the "
-                         "selected hours only. Run the campus study again.")
+                         "critical hours only. Run the campus study again.")
 
 
 def _scalar(v: Any) -> Any:
