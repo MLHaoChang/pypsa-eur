@@ -6,6 +6,7 @@ import { simulationApi } from '../api/simulation'
 import { useSimulationStore } from '../store/simulationStore'
 import { solveProgressLabel } from '../utils/solveProgress'
 import { useUIStore } from '../store/uiStore'
+import { RELOAD_NEEDED } from '../utils/projectReplaced'
 import { nk } from '../utils/queryKeys'
 import { formatRelativeTime } from '../utils/projectActions'
 import { useBundleRunActive, BUNDLE_RUN_WORD } from '../api/useBundleRunActive'
@@ -159,10 +160,10 @@ export default function StatusBar() {
   // ago is irrelevant once the user has made new edits).
   // Depth 0 and unsaved: a write the undo stack does not count (a solve, a
   // re-derived cost) is unsaved, so no count: "0 unsaved changes" read as clean.
-  const savedLine = dirty
+  const savedLine = replaced ? RELOAD_NEEDED : dirty
     ? (dirtyCount === 0 ? 'Unsaved changes'
       : dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
-    : relative && !replaced ? `Saved ${relative}`
+    : relative ? `Saved ${relative}`
     : null
 
   return (

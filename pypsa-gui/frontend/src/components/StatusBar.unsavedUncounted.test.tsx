@@ -57,6 +57,7 @@ describe('StatusBar unsaved state without undoable edits', () => {
     renderBar()
     await waitFor(() => expect(screen.getByTitle(/the project was replaced; reload it/)).toBeTruthy())
     expect(screen.queryByText(/^Saved/)).toBeNull()
+    expect(screen.getByText('Reload needed')).toBeTruthy()
     act(() => { useUIStore.setState({ projectReplaced: null }) })
     await waitFor(() => expect(screen.getByTitle('Project is up-to-date')).toBeTruthy())
     expect(screen.getByText(/^Saved/)).toBeTruthy()

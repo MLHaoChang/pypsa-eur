@@ -34,7 +34,7 @@ import NewProjectWizard from './NewProjectWizard'
 import ProjectPicker from '../components/ProjectPicker'
 import { evaluateMutation } from '../utils/mutationGuard'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { replacedSentence } from '../utils/projectReplaced'
+import { RELOAD_NEEDED, replacedSentence } from '../utils/projectReplaced'
 import { flushPendingEdgeDeletes } from '../utils/pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { SItem, SectionHdr, SubHdr } from './sidebar/SidebarRows'
@@ -250,6 +250,7 @@ function ProjectHeaderCard({
 }) {
   // Tick once per minute so "Saved Xm ago" updates without polling the
   // backend. 60 s granularity is fine — the label only changes minute-to-minute.
+  const replaced = useUIStore(s => s.projectReplaced !== null && s.projectReplaced === s.currentProject)
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setTick(t => t + 1), 60_000)
@@ -290,7 +291,7 @@ function ProjectHeaderCard({
 
   void tick  // referenced to keep the per-minute rerender from being optimised out
   const relative = formatRelativeTime(lastSavedIso)
-  const savedLine = relative
+  const savedLine = replaced ? RELOAD_NEEDED : relative
     ? (dirty ? `Unsaved · last save ${relative}` : `Saved ${relative}`)
     : (dirty ? 'Unsaved changes' : 'Saved')
   // Plain text: the project is renamed in the header field only (UX-flow #11).
@@ -299,7 +300,7 @@ function ProjectHeaderCard({
       <span
         aria-hidden
         className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ background: dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
+        style={{ background: dirty || replaced ? 'var(--color-warn)' : 'var(--color-success)' }}
       />
       <span className="text-[13px] font-semibold text-text truncate min-w-0">
         {currentProject}
