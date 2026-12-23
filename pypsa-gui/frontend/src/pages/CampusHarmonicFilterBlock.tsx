@@ -69,7 +69,7 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
                 </>}
                 <td className="align-top">
                   <span className="inline-flex flex-wrap items-center gap-1.5">
-                    {notesOnly ? <VerdictChip verdict="unknown" /> : verdictChip(r.verdict)}
+                    {notesOnly ? <VerdictChip verdict={r.verdict === 'reject' ? 'fail' : 'unknown'} /> : verdictChip(r.verdict)}
                     {r.assumed && <Tag tone="warn">{ISLAND_SOURCE_WORDS.assumed}</Tag>}
                   </span>
                   {r.spectrum === 'demo spectrum' && <span className="block text-muted">Demo spectrum</span>}

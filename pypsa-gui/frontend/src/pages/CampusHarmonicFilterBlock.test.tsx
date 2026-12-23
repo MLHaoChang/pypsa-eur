@@ -63,6 +63,15 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.getByTestId('filter-record').textContent).toContain('abcdef012345')
   })
 
+  it('an indicative run still shows a candidate that fails as a fail', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({
+      state: 'indicative', branches: [], scan: [], envelope: [],
+      rows: [row({ verdict: 'unknown' }), row({ candidate: 2, verdict: 'reject' }), row({ candidate: 3, verdict: 'pass' })],
+    })} />)
+    const chips = screen.getAllByTestId('filter-row').map(r => /Fail|Unknown|Pass/.exec(r.textContent ?? '')?.[0])
+    expect(chips).toEqual(['Unknown', 'Fail', 'Unknown'])
+  })
+
   it('W1: an indicative run shows rows with notes only, never ✓ or "chosen"', () => {
     mode('expert')
     const { container } = render(<CampusHarmonicFilterBlock filter={filter({
