@@ -1049,7 +1049,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
-                <th className="font-normal pr-3" title="With the cables as hot as the fault leaves them">Ik'' min, hot cables</th>
+                <th className="font-normal pr-3" title="With the cables as hot as a fault of 1 s leaves them, copper conductors assumed. IEC 60909 voltage factors; the edition is not verified.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>

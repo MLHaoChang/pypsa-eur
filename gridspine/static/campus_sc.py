@@ -37,6 +37,7 @@ import pandas as pd
 
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
+from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.series_caps import PROTECTION, series_caps
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
@@ -73,7 +74,7 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
 
 
 def _end_of_fault_ka(campus, installed, island, net) -> dict:
-    """``{bus index: kA}``: the minimum at each bus with the cables as hot as
+    """``{bus index: (kA, settled)}``: the minimum at each bus with the cables as hot as
     ``fault_heat.CLEARING_S`` of that fault leave them. The temperatures come
     from the sequence networks (``island_sc_seq.hot_net``), the current from
     the minimum case of ``net``, as ``ikss_min_ka``."""
@@ -84,11 +85,11 @@ def _end_of_fault_ka(campus, installed, island, net) -> dict:
     sources, cache, out = _sources(campus, installed), {}, {}
     names = net.line["name"].astype(str)
     for i in net.bus.index:
-        _, theta, _ = SEQ.hot_net(campus, sources, island, SEQ._gfl_min_case(campus, None), str(net.bus.at[i, "name"]),
+        _, theta, settled = SEQ.hot_net(campus, sources, island, SEQ._gfl_min_case(campus, None), str(net.bus.at[i, "name"]),
                                   "3ph", FH.CLEARING_S, cache)
         net.line["endtemp_degree"] = [theta.get(n, FH.THETA_START_C) for n in names]
         VF.calc_sc(net, case="min", bus=i)
-        out[i] = float(net.res_bus_sc["ikss_ka"].at[i])
+        out[i] = float(net.res_bus_sc["ikss_ka"].at[i]), settled
     return out
 
 
@@ -119,12 +120,14 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) 
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),
-               "ikss_min_ka": float(ik_min.at[i]), **({"ikss_min_end_ka": ik_end[i]} if end_of_fault else {}),
+               "ikss_min_ka": float(ik_min.at[i]), **({"ikss_min_end_ka": ik_end[i][0]} if end_of_fault else {}),
                "rated_ka": math.nan, "rating_source": None, "adequate": None, "detail": "no switchgear rating given"}
         if name in ratings.index:
             rated = float(ratings.at[name, "value"])
             adequate, detail = judge(row["ikss_max_ka"], row["ip_max_ka"], rated, f_hz)
             row.update(rated_ka=rated, rating_source=ratings.at[name, "source"], adequate=adequate, detail=detail)
         row["detail"] += cap_note
+        if end_of_fault and not ik_end[i][1]:
+            row["detail"] += f"; {NOT_SETTLED}"
         rows.append(row)
     return pd.DataFrame(rows)

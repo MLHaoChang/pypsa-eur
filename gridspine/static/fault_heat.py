@@ -39,6 +39,7 @@ LEDGER = (
     f"conductor is assumed, the hotter case at a given resistance. The clearing time of a relay is its operating time "
     f"plus {BREAKER_S:g} s for the breaker, both assumed where the relay states none; elsewhere it is {CLEARING_S:g} s "
     f"(assumed). A relay that does not see its fault does not clear it: its cables are taken at {THETA_MAX_C:g} degC",
+    "an overhead line entered as a cable is heated as an XLPE cable: its own limit and material are not covered",
     f"minimum fault currents without 'end of fault' take the cables at {THETA_START_C:g} degC: grid strength, flicker "
     f"and voltage dips describe normal operation",
 )

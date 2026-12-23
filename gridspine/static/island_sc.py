@@ -386,10 +386,11 @@ def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
 
     out = {}
     for name in campus.net.bus["name"].astype(str):
-        sn = (SEQ.hot_net(campus, sources, True, gfl_min_case, name, "3ph", FH.CLEARING_S, nets, gfm_override)[0]
-              if hot else SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override))
+        sn, _, settled = (
+            SEQ.hot_net(campus, sources, True, gfl_min_case, name, "3ph", FH.CLEARING_S, nets, gfm_override) if hot else
+            (SEQ._net_at(campus, sources, True, "min", gfl_min_case, name, nets, gfm_override), None, True))
         res = SEQ.solve_fault(sn, name, "3ph")
-        out[name] = (res.ik_ka, res.note)
+        out[name] = (res.ik_ka, res.note if settled else "; ".join(filter(None, [res.note, SEQ.NOT_SETTLED])))
     return out
 
 
@@ -437,6 +438,8 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         why, why_n1 = ik_min[n][1], ik_n1[n][1]
         method = (f"{NOT_CALCULATED}: {why}" if why else
                   f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
+        if ik_end[n][1] and ik_end[n][1] != why:
+            method += f"; hot cables: {ik_end[n][1]}"
         rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
                      "ikss_min_n1_ka": ik_n1[n][0],
                      "largest_out": largest, "method_min": method})
