@@ -493,6 +493,26 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             )
             mixed.append((unit, known))
 
+    from services.adequacy.gas_line import KEY, typed
+
+    # The user's own record of the site's gas supply, as in the simulation; else the library's.
+    own = typed(n, [src])
+    record = (
+        {}
+        if own is None
+        else {
+            KEY: {
+                "failure_rate_per_year": own.failures_per_year,
+                "mttr_hours": own.hours_to_repair,
+            }
+        }
+    )
+
+    def path(kind: str) -> Component:
+        return bop_component(
+            kind, f"{_row(kind).label} ({src})", **record.get(kind, {})
+        )
+
     if mixed:
         # A unit needing two fuel paths: one pool behind every fuel path in
         # series (conservative; each path stays one leaf, GK C5 of 13).
@@ -501,16 +521,14 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         labels = [_row(k).label for k in kinds]
         fuels = Series(
             "Fuel paths in series",
-            tuple(bop_component(k, f"{_row(k).label} ({src})") for k in kinds),
+            tuple(path(k) for k in kinds),
         )
         kept.append(fuel_pool(fuels, units, demand, " + ".join(labels)))
         pools = {k: [] for k in kinds}
     else:
         for kind, units in pools.items():
             label = _row(kind).label
-            kept.append(
-                fuel_pool(bop_component(kind, f"{label} ({src})"), units, demand, label)
-            )
+            kept.append(fuel_pool(path(kind), units, demand, label))
 
     new_supply = replace(supply, children=tuple(kept))
     zones += components(feeders)
@@ -540,7 +558,21 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     assumptions = dict(a)
     assumptions["balance_of_plant"] = {
         "provenance": "assumed",
-        "library_rows": {k: asdict(BOP_LIBRARY[k]) for k in sorted(used)},
+        "library_rows": {
+            k: {
+                **asdict(BOP_LIBRARY[k]),
+                **(
+                    {
+                        **record[k],
+                        "rate_source": "user override",
+                        "repair_source": "user override",
+                    }
+                    if k in record
+                    else {}
+                ),
+            }
+            for k in sorted(used)
+        },
         "fail_to_trip_prob": PROTECTION_FAIL_TO_TRIP_PROB,
         "fail_to_trip_source": PROTECTION_FAIL_TO_TRIP_SOURCE,
         "step_up_transformers": step_up,

@@ -757,3 +757,16 @@ def test_units_left_out_are_listed_with_their_reason(dc_network, case, reason):
     assert reason in nc["genset_1"]["note"]
     assert nc["genset_1"]["capacity_mw"] == 10.0
     assert "genset_1" not in [c.name for c in rbd.components(m.root)]
+
+
+def test_the_gas_line_takes_the_users_own_record(dc_network):
+    n = dc_network.copy()
+    n.buses.loc["dc_mv", ["gas_outages_per_year", "gas_outage_hours"]] = 2.0, 10.0
+    m = rbd.template_rbd(n)
+    [line] = [c for c in rbd.components(m.root) if c.name.startswith("Gas supply line")]
+    assert line.q == pytest.approx(20.0 / (8760.0 + 20.0))
+    assert line.mttr_hours == 10.0 and "user override" in line.source
+    row = m.assumptions["balance_of_plant"]["library_rows"]["gas_supply_line"]
+    assert (row["failure_rate_per_year"], row["mttr_hours"]) == (2.0, 10.0)
+    assert row["rate_source"] == "user override"
+    assert "gas_outages_per_year" not in dc_network.buses  # the shared network stays

@@ -181,20 +181,26 @@ def bad_source(end: End) -> str:
     return f"Highest rate and longest hours of any year counted in {name}{largest} ({_SURVEYS})"
 
 
-def failure_data(n, units=None) -> tuple[Range | End, str]:
-    """``(what the line is counted at, the country it is from)``: an ``End`` where the user typed both numbers, else the
-    range of the country, and of the worst counted one where there is no figure."""
-    units = on_gas(n) if units is None else units
-    typed = [
+def typed(n, buses) -> End | None:
+    """The user's own record of the gas supply at ``buses``, the worst where they differ; None without a whole one."""
+    ends = [
         End(rate, hours)
-        for b in dict.fromkeys(b for _c, b in units.values())
+        for b in buses
         for rate, hours in [
             (_number(n.buses.loc[b], RATE_COL), _number(n.buses.loc[b], HOURS_COL))
         ]
         if rate is not None and hours is not None and rate >= 0.0 and hours > 0.0
     ]
-    if typed:
-        return max(typed, key=lambda e: e.out), ""
+    return max(ends, key=lambda e: e.out) if ends else None
+
+
+def failure_data(n, units=None) -> tuple[Range | End, str]:
+    """``(what the line is counted at, the country it is from)``: an ``End`` where the user typed both numbers, else the
+    range of the country, and of the worst counted one where there is no figure."""
+    units = on_gas(n) if units is None else units
+    own = typed(n, dict.fromkeys(b for _c, b in units.values()))
+    if own is not None:
+        return own, ""
     code = country(n, units)
     _name, worst = _COUNTRIES.get(code, _COUNTRIES[_WORST])
     return Range(GOOD, together(worst, _STATION)), code
