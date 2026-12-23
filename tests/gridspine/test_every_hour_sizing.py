@@ -285,11 +285,8 @@ def test_the_sizing_hands_every_table_that_names_an_hour_on(tmp_path, monkeypatc
     out = motors(tmp_path / "run")
     ((compliance, sizing, compensation),) = seen
     assert set(compliance["check"]) == set(out["compliance"]["check"])
-    assert sizing["worst_hour"].tolist() == out["transformers"]["worst_hour"].tolist()
-    assert (
-        compensation["worst_hour"].tolist()
-        == out["compensation"]["worst_hour"].tolist()
-    )
+    assert sizing["worst_hour"].equals(out["transformers"]["worst_hour"])
+    assert compensation["worst_hour"].equals(out["compensation"]["worst_hour"])
     assert len(sizing) and len(compensation)
 
 
