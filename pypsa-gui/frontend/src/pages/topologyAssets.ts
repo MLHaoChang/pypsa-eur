@@ -228,7 +228,7 @@ const ZONE_BY_TYPE: Record<string, CanvasZone> = {
   pvRoof: 'north', pv: 'north', wind: 'north', gasTurbine: 'north', thermal: 'north',
   flywheel: 'east', pumpedHydro: 'east', caes: 'east', h2store: 'east', thermalStore: 'east', bess: 'east', store: 'east',
   electrolyser: 'west', fuelCell: 'west', heatPump: 'west', chp: 'west',
-  offtake: 'south', load: 'south',
+  offtake: 'south', dataHall: 'south', load: 'south',
 }
 const ZONE_BY_CLASS: Record<AssetClass, CanvasZone> = { Generator: 'north', Load: 'south', StorageUnit: 'east', Store: 'east', Link: 'west' }
 

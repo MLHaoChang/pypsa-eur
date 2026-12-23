@@ -593,3 +593,37 @@ def test_fmea_top_modes_reads_the_per_class_shape_master_writes():
     table = _t_fmea_top(per_class)
     assert len(table.rows) == 2 and table.source_path == "/sections/fmea_top/payload/rows"
     assert _t_fmea_top(merged).source_path == "/sections/fmea_top/payload/top"
+
+
+def test_the_certification_interval_is_per_year_like_its_mean():
+    """The sampler counts hours over the horizon; the row beside the mean and the target is per year."""
+    from services.reports.evidence import _t_certification
+
+    payload = {
+        "metric": "mc_lole",
+        "target_lole_h": 3.0,
+        "mc_lole_h": 4.73,
+        "lole_ci": [62.25, 108.2],
+        "horizon_years": 18.0,
+        "eue_mwh": 90.0,
+        "eue_ci": [80.0, 100.0],
+    }
+    rows = dict(_t_certification(payload).rows)
+    assert rows["LOLE interval"] == "3.46 – 6.01 h/yr"
+    assert "EUE over 18 years" in rows and "EUE interval over 18 years" in rows
+    one = dict(_t_certification({**payload, "horizon_years": 1.0}).rows)
+    assert one["LOLE interval"] == "62.25 – 108.20 h/yr" and "EUE" in one
+    unknown = dict(_t_certification({**payload, "horizon_years": None}).rows)
+    assert unknown["LOLE interval"] == "62.25 – 108.20 h over the whole horizon"
+
+
+def test_shed_hours_are_per_year_only_in_a_study_of_one_period():
+    from services.reports.evidence import _t_frontier, _t_headline
+
+    def labels(basis):
+        payload = {"period_basis": basis}
+        return [row[0] for row in _t_headline(payload).rows][3], _t_frontier(payload).columns[-1]
+
+    assert labels("single_period") == labels(None) == ("Achieved shed hours (h/yr)", "Shed hours (h/yr)")
+    many = "h, sum over all years of the horizon"
+    assert labels("npv_multi_period") == (f"Achieved shed hours ({many})", f"Shed hours ({many})")

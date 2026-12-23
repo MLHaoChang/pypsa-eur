@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The app can now put a stored integrated design into words: whether the reliability goal is reached, what keeps the design from "validated", and which inputs are assumed. Nothing is visible yet; the result page follows.

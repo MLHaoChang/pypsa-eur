@@ -108,9 +108,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
               const s = statusOf(c.status)
               return (
                 <li key={String(c.case_id)} data-testid={`emt-case-${bundle}-${c.case_id}`} className="flex items-baseline gap-2">
-                  <span className="tabular-nums">Case {c.case_id}</span>
-                  <Tag tone={STATUS_TONE[s]}>{STATUS_WORD[s]}</Tag>
-                  {c.detail ? <span className="text-muted">{c.detail}</span> : s === 'unknown' ? <span className="text-muted">No result file for this case.</span> : null}
+                  <span className="tabular-nums whitespace-nowrap">Case {c.case_id}</span>
+                  <span className="shrink-0"><Tag tone={STATUS_TONE[s]}>{STATUS_WORD[s]}</Tag></span>
+                  {c.detail ? <span className="text-muted">{c.detail}</span> : s === 'unknown' ? <span className="text-muted">{c.rows?.length ? 'Not every check of this case could be judged.' : 'No result file for this case.'}</span> : null}
                 </li>
               )
             })}

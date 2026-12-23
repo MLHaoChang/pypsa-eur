@@ -28,7 +28,7 @@ const period = (p: number) => ({ period: p, h2_produced_mwh: 1, capex_eur: 1, vo
 // A flat run sends `by_period: []` (services/results/lcoh.py), not an absent key.
 const lcoh = (kg: number, by_period: Lcoh['total'] extends infer T ? (T extends { by_period?: infer B } ? B : never) : never = []): Lcoh => ({
   rows: [], currency: 'EUR',
-  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
+  total: { h2_produced_mwh: 1, capex_eur_per_year: 1, capex_eur: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
     lcoh_eur_per_kg_h2: kg, by_period },
 })
 const H2_VIEW = view([product('H2 bus', 'H2', 240)], [unit('electrolyser', 'H2 bus', 6, 8)])

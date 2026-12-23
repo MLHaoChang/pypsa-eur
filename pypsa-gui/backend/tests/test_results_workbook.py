@@ -621,3 +621,25 @@ def test_chat_tool_keeps_the_stale_kind_for_a_kept_run(install_network, monkeypa
     with pytest.raises(HTTPException) as exc:
         T.export_results_workbook()
     assert exc.value.detail["error_kind"] == "results_workbook_stale"
+
+
+def test_the_overview_names_the_tariff_the_solve_charged(solved, monkeypatch):
+    """Tariff and contract terms belong to no component, so no carrier's Opex holds them: their own row,
+    and nothing of them left in the reconciliation."""
+    from services.results import cost_breakdown
+
+    cb = cost_breakdown.compute_cost_breakdown(solved, SolverConfig())
+    plain = _wb(_build(solved))["Overview"]
+    assert not any("Tariff and contract" in str(r[0].value) for r in plain.iter_rows())
+    for block, eur in ((cb, 22.5e6), (cb["by_period"][0], 7.5e6), (cb["by_period"][1], 15.0e6)):
+        block["by_component"].append({"component": "Commercial", "capex": 0.0, "opex": eur})
+        block["total"] += eur
+    monkeypatch.setattr(cost_breakdown, "compute_cost_breakdown", lambda *a, **k: cb)
+    ws = _wb(_build(solved))["Overview"]
+    terms = _row(ws, "Tariff and contract terms (not in Capex or Opex above)")
+    assert [c.value for c in terms[1:4]] == pytest.approx([7.5, 15.0, 22.5])
+    rec = _row(ws, "Reconciliation: total system cost − (annualised capex + opex + the terms not in them)")
+    total, cap, op = (_row(ws, x) for x in ("Total system cost", "Capex, annualised (incl. fixed O&M)", "Opex"))
+    for j in (1, 2, 3):
+        assert rec[j].value == (f"={total[j].coordinate}-({cap[j].coordinate}+{op[j].coordinate}"
+                                f"+{terms[j].coordinate})")

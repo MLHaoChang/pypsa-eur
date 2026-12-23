@@ -461,6 +461,93 @@ def test_a_failing_binary_check_leaves_the_run_ok_and_the_plan_unchanged(reset_b
     assert check["wall_time_s"] >= 0
 
 
+@pytest.mark.live_solve
+def test_a_trial_solve_leaves_the_check_out_and_says_so(reset_backend):
+    from services.adequacy.sweep import _solve_once
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n, _, state, _ = _run(_process_net(load=1.0, store=False))
+    assert state["last_process_uc_check"]["status"] == "ok"
+    objective, p0 = n.objective, n.links_t.p0.copy()
+
+    log, sink = queue.SimpleQueue(), {}
+    _solve_once(SolverConfig(), n, PyPSAService.get_lock(), log, sink)
+    assert n.objective == pytest.approx(objective)
+    pd.testing.assert_frame_equal(n.links_t.p0, p0)
+    check = sink["last_process_uc_check"]        # never None: that says "nothing to check"
+    assert (check["status"], check["flagged"], check["periods"]) == ("unverified", False, [])
+    assert check["message"] == f"binary check unverified: {PU.NOT_RUN}"
+    lines = [str(log.get()) for _ in range(log.qsize())]
+    assert sum(PU.NOT_RUN in line for line in lines) == 1
+    assert not any("Binary operational check" in line for line in lines)
+
+
+@pytest.mark.live_solve
+def test_a_trial_solve_plans_by_the_configured_method(reset_backend):
+    """Leaving the check out never changes how the plan is made."""
+    from services.adequacy.sweep import _solve_once
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n, *_ = _run(_process_net(), process_uc="binary")
+    objective = n.objective
+    for mode in ("auto", "binary"):
+        _solve_once(SolverConfig(process_uc=mode), n, PyPSAService.get_lock(), None, sink := {})
+        u = n.links_t.status[PU.process_committable(n)].to_numpy()
+        whole = bool((abs(u - u.round()) < 1e-6).all())
+        assert sink["_status"] == "ok" and whole is (mode == "binary")
+        assert (sink["last_process_uc_check"] is None) is (mode == "binary")  # exact: nothing to check
+    assert n.objective == pytest.approx(objective)
+
+
+@pytest.mark.live_solve
+def test_a_sweeps_closing_solve_still_runs_the_check(reset_backend):
+    from services.adequacy import frontier, sweep
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n, *_ = _run(_process_net(load=1.0, store=False))
+    for restore in (frontier._restore_base, sweep._restore_base_guarded):
+        state: dict = {}
+        restored, _word = restore(n, PyPSAService.get_lock(), SolverConfig(), None,
+                                  lambda **k: state.update(k))
+        assert restored and state["last_process_uc_check"]["status"] == "ok"
+
+
+def test_only_a_studys_trial_solves_leave_the_check_out():
+    """Every ``run_simulation`` call in the app, by function. The user's run, the queue, the study's
+    main solve (``_stage_ens_solve``, served after a study) and each closing re-solve keep the check."""
+    import ast
+    from pathlib import Path
+
+    root = Path(PU.__file__).parents[2]
+    skips, keeps = set(), set()
+    for path in [*(root / "services").rglob("*.py"), *(root / "routers").rglob("*.py")]:
+        text = path.read_text(encoding="utf-8")
+        if "run_simulation" not in text:
+            continue
+        tree = ast.parse(text)
+        names = {"run_simulation"} | {
+            a.asname for i in ast.walk(tree) if isinstance(i, ast.ImportFrom)
+            for a in i.names if a.name == "run_simulation" and a.asname}
+        for top in tree.body:
+            for call in ast.walk(top):
+                name = getattr(call, "func", None)
+                if getattr(name, "id", getattr(name, "attr", None)) not in names:
+                    continue
+                kept = not any(k.arg == "uc_check" for k in call.keywords)
+                (keeps if kept else skips).add((path.stem, getattr(top, "name", None)))
+    assert skips == {("sweep", "_solve_once"), ("levers", "compare_lever_scenarios"),
+                     ("redundancy", "compare_redundancy_scenarios"),
+                     ("dtc", "run_dtc_stress"), ("dtc", "run_dtc_planning"),
+                     ("baseline", "solve_baseline"), ("ic_sensitivity", "evaluate"),
+                     ("bundle_chain", "_run_planning")}
+    assert {("eh_study", "_stage_ens_solve"), ("frontier", "_restore_base"),
+            ("sweep", "_restore_base_guarded")} <= keeps
+    assert {"solve_queue", "coupling_loop_runner", "margin_loop_runner"} <= {f for f, _ in keeps}
+
+
 def test_an_infeasible_binary_window_is_unverified_not_a_number():
     from services.solver_service import SolverConfig
 

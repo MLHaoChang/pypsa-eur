@@ -30,13 +30,13 @@ export const ALL_NETWORK_KEYS = [
   'link_profiles', 'timeseries', 'timeseries-multi', 'load_aggregate',
   'carriers', 'snapshots',
   'results', 'solverConfig', 'investmentPeriods',
-  // Vintage per-period bounds + the solved vintage capacities, and the
+  // Vintage per-period bounds (the solved vintage capacities sit under 'results'), and the
   // standalone result roots used by ResultsViewer / SolveQueuePanel — all
   // network-derived, so a load/restore/import must drop them too. (The
   // legacy prefix-only `['results']` invalidation never reached these
   // sibling roots; now that every root is project-namespaced via `nk`, list
   // them explicitly so a network swap clears the lot.)
-  'vintageBounds', 'vintage_results', 'preflight',
+  'vintageBounds', 'preflight',
   'results_generators', 'results_lines', 'results_loads', 'results_prices',
   'results_storage', 'resultsBundle',
   // Status query shared by App/AppHeader/SnapshotPicker/Results/OverviewPanel/

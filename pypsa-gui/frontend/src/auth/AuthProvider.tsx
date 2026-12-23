@@ -37,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [failures, setFailures] = useState(0)
+  const asking = useRef(0)
 
   const refresh = useCallback(async (): Promise<AuthUser | null> => {
     if (healthUnreachable) {
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return local
     }
 
+    asking.current += 1
     try {
       const nextUser = takeBootAnswer('me') ?? await authApi.me()
       setUser(nextUser)
@@ -70,12 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setFailures(n => n + 1)
       }
       return null
+    } finally {
+      asking.current -= 1
     }
   }, [authEnabled, healthUnreachable, retryHealth, setUser])
 
   useEffect(() => {
     if (failures === 0) return
-    const timer = setTimeout(() => void refresh(), retryDelayMs(failures))
+    // While "Try again" still waits for its answer, that question is enough: if it fails, the next try is armed then.
+    const timer = setTimeout(() => { if (!asking.current) void refresh() }, retryDelayMs(failures))
     return () => clearTimeout(timer)
   }, [failures, refresh])
 

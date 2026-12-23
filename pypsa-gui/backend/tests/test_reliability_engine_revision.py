@@ -118,7 +118,7 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
 def test_an_older_pass_is_old_on_any_network(made_with, old):
     # Revision 3: a pass may rest on an outage the runs hardly held.
     def rec(verdict):
@@ -133,7 +133,7 @@ def test_an_older_pass_is_old_on_any_network(made_with, old):
         assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
 
 
-def _staged(made_with=3, stages=2, **cert):
+def _staged(made_with=4, stages=2, **cert):
     by = {str(2030 + 10 * k): {"lole_hours": 1.0} for k in range(stages)}
     payload = {"by_period": by, **cert}
     sections = {"certification": {"payload": payload}}
@@ -149,10 +149,10 @@ RARELY = {"critical_feeders": [{"name": "f", "method": cf.RARELY_DRAWN_METHOD}]}
 @pytest.mark.parametrize("cert", [COMPOSED, BOUNDED, RARELY])
 @pytest.mark.parametrize("verdict", ["pass", "fail", "inconclusive", None])
 def test_a_staged_range_with_a_feeder_in_it_is_old(cert, verdict):
-    # Revision 4: the horizon's range was the sum of the stages' ends.
+    # Revision 5: the horizon's range was the sum of the stages' ends.
     rec = _staged(verdict=verdict, **cert)
     assert R.outdated(rec, _net()) is True
-    assert R.outdated(_staged(4, verdict=verdict, **cert), _net()) is False
+    assert R.outdated(_staged(5, verdict=verdict, **cert), _net()) is False
     assert R.outdated(_staged(stages=1, verdict=verdict, **cert), _net()) is False
 
 
@@ -377,6 +377,18 @@ def test_every_surface_says_the_same_sentence():
         W.CORRECTED_FRONT_TEXT
         == f"Out of date: a{cause} Run the study again to refresh."
     )
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
+def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+    made_with, old
+):
+    # Revision 4 (E4-06): such a feeder carries no more than its MW.
+    for verdict in ("fail", "inconclusive", None):
+        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
+        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+        assert R.outdated(rec, _net()) is old
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):

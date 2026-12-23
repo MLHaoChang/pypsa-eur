@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import NewProjectWizard from './NewProjectWizard'
+import { Toaster } from 'react-hot-toast'
+import { ioApi } from '../api/io'
 import { projectsApi } from '../api/projects'
 import { modelImportApi } from '../api/modelImport'
 import { useUIStore } from '../store/uiStore'
@@ -47,6 +49,15 @@ describe('Import file takes model files', () => {
     expect(onClose).toHaveBeenCalled()
     expect(useUIStore.getState().modelImportRequest?.files).toEqual([file])
     expect(projectsApi.importBundle).not.toHaveBeenCalled()
+  })
+
+  it('a MATPOWER case opens as a project and says what the reader had to assume', async () => {
+    vi.mocked(ioApi.importMatpower).mockResolvedValue({ buses: 14, notes: ['The file states no voltage for 14 buses.'] } as never)
+    const { onClose, input } = await mountFileTab()
+    render(<Toaster />)
+    await userEvent.upload(input, new File(['x'], 'case14.m'))
+    expect(await screen.findByText('The file states no voltage for 14 buses.')).toBeTruthy()
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('a project file goes to the same preview, not straight into the app', async () => {

@@ -18,6 +18,13 @@ export function capOf(c: Record<string, unknown>, param: 'p_nom' | 'e_nom' | 's_
   return typeof nom === 'number' && Number.isFinite(nom) && nom > 0 ? nom : null
 }
 
+/** The rows with the sizes a finished Guided study chose (`/network/vintage_results`): the study solves a copy
+ *  of the network, so its sizes are not on the project's own components. Unchanged without them. */
+export function withStudySizes<T extends { name: string }>(rows: T[], sizes: Record<string, number> | undefined, param: 'p_nom' | 'e_nom' | 's_nom'): T[] {
+  if (!sizes) return rows
+  return rows.map(r => (r.name in sizes ? { ...r, [`${param}_opt`]: sizes[r.name] } : r))
+}
+
 /**
  * The capacity in force in `period`: the initial capacity plus every vintage
  * built by then (every vintage when there is no period: single-period or

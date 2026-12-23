@@ -104,7 +104,7 @@ export default function StorageCycling() {
   })
   const storPowerTS = displayed?.data
   const { data: storageUnits = [], isSuccess: unitsLoaded } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits })
-  const { data: vintageResults } = useQuery({ queryKey: nk(currentProject, 'vintage_results'), queryFn: networkApi.listVintageResults })
+  const { data: vintageResults } = useQuery({ queryKey: nk(currentProject, 'results', 'vintage_results'), queryFn: networkApi.listVintageResults })
 
   // Resolve the row range using the same snapshot timeline the dispatch
   // chart uses. Defaults to the full series when no horizon filter / period

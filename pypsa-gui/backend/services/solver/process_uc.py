@@ -10,7 +10,9 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   relaxes them and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
-* **The binary operational check** (``binary_check``) is mandatory after a linearised plan: the
+* **The binary operational check** (``binary_check``) runs after every linearised plan whose result
+  somebody can read; only a study's trial solves, whose results are thrown away, leave it out
+  (``run_simulation(uc_check=False)``). The
   relaxation lets a unit sit "half on" below its minimum load, so it understates restarts and
   the shortfall. Per period it solves the first ``CHECK_WINDOW`` snapshots on a copy with every
   capacity fixed at the plan, once linearised and once binary, and flags the period above
@@ -70,6 +72,8 @@ FLAG_PCT = 0.02
 SHORTFALL_TOL_REL = 1e-6
 SHORTFALL_TOL_ABS = 1e-6
 FLAG_MESSAGE = "linearised UC understates restarts"
+#: The reason on a trial solve's payload (``run_simulation(uc_check=False)``).
+NOT_RUN = "not run, because this trial solve's own results are not kept"
 _LIN = {"linearized_unit_commitment": True}
 
 

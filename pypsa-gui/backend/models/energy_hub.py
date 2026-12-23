@@ -313,6 +313,9 @@ class TeaBlock(BaseModel):
     lcoa_note: str | None = None
     #: The currency of the cost figures above, as the engine reports it.
     currency: str | None = None
+    #: The costs of hydrogen and ammonia count each plant for its years in service only (E1-27).
+    #: False on a report stored before that.
+    years_in_service: bool = False
 
 
 class GatesBlock(BaseModel):

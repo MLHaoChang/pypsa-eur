@@ -258,7 +258,6 @@ export default function ModelHorizon() {
           // Network-state queries directly shaped by the snapshot reshape.
           head === 'investmentPeriods' ||
           head === 'meta' ||
-          head === 'vintage_results' ||
           head === 'user_ts_extent' ||
           head === 'solverConfig' ||
           head === 'simulationStatus'

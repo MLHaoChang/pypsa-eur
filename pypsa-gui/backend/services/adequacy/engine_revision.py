@@ -18,7 +18,11 @@ Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
 
-Revision 4: a staged study's range over the horizon is the simulation's own,
+Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
+MW. The hours themselves change, so an older study with such feeders is marked
+whatever it says.
+
+Revision 5: a staged study's range over the horizon is the simulation's own,
 no longer the sum of the stages' ends, where a critical feeder's hours were
 added to it (``critical_feeders.compose``, ``bound_undrawn``). It was too wide,
 so a pass stands, but the range itself moves: every such study is marked.
@@ -28,7 +32,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+ENGINE_REVISION = 5
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -58,9 +62,9 @@ def outdated(record, n=None) -> bool:
         return False
     if _summed_stages(record["report"]):
         return True
-    if isinstance(made_with, int) and made_with >= 3:
+    if isinstance(made_with, int) and made_with >= 4:
         return False
-    if _may_have_passed(record["report"]):
+    if _may_have_passed(record["report"]) or _has_critical_feeders(record["report"]):
         return True
     return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
 
@@ -110,6 +114,11 @@ def _may_have_passed(report) -> bool:
     """Whether the certification says "pass"; a damaged one that cannot be read may have."""
     cert = _certification(report)
     return cert is False or (cert is not None and cert.get("verdict") == "pass")
+
+
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus."""
+    return bool((_certification(report) or {}).get("critical_feeders"))
 
 
 def _summed_stages(report) -> bool:

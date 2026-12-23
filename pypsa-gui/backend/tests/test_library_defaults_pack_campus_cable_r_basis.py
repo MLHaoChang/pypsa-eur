@@ -11,15 +11,12 @@ the 2026-11-13 pin only in those r_basis lines and their citation. Old versions 
 
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 
 NEW, PREV = "2026-12-19", "2026-12-18"
 #: The version that pinned the library before LG-05 PR2.
 LAST_CAMPUS_PIN = "2026-11-13"
-REPO = pathlib.Path(__file__).resolve().parents[3]
-CAMPUS_YAML = REPO / "gridspine" / "templates" / "data" / "campus_assets.yaml"
 NBS_109_URL = "https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook109.pdf"
 
 
@@ -59,10 +56,11 @@ def test_the_manifest_changes_only_the_version_the_campus_pin_and_records_why():
     )
     seed = cur.pop("seeded_from")
     pin = seed.pop("campus_equipment")
+    # The library as 2026-12-19 shipped it, a literal: 2026-12-22 pins the live file (110/33 kV units).
     assert seed["from"] == PREV and "LG-05 PR2" in seed["why"]
     assert (
         pin.pop("sha256")
-        == hashlib.sha256(CAMPUS_YAML.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        == "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
     )
     last = _manifest(LAST_CAMPUS_PIN)["seeded_from"]["campus_equipment"]
     assert (

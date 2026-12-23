@@ -277,6 +277,7 @@
   --color-asset-thermal-store: var(--color-carrier-heat);
   --color-asset-bess: var(--color-carrier-storage);
   --color-asset-load: var(--color-carrier-load);
+  --color-asset-data-hall: var(--color-carrier-load);
   --color-asset-transformer: var(--color-carrier-electricity);
   --color-asset-feeder: var(--color-carrier-grid);
   --color-asset-category-supply: var(--color-carrier-solar);

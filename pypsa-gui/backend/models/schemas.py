@@ -891,7 +891,8 @@ class SolverConfigSchema(BaseModel):
     # Per-investment-period upper bound on overnight CAPEX (€). Keyed by
     # period year (str). Empty / missing entries are unconstrained. Adds an
     # LP constraint Σ overnight_cost × Δp_nom ≤ budget[P] for all
-    # extendable assets with build_year=P.
+    # extendable assets with build_year=P; on a single-period project one
+    # budget covers them all.
     capex_budget_per_period: dict[str, float] = {}
     # Security-Constrained LOPF (N-1). When `sclopf` is True and mode == "lopf",
     # solver_service routes the solve through PyPSA's
@@ -1015,6 +1016,12 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+
+
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
 
 
 class ImportFolderRequest(BaseModel):

@@ -40,6 +40,10 @@ async function rethrowWithServerReason(e: unknown): Promise<never> {
   throw e
 }
 
+function leftOutRows(header: unknown): Record<string, number> {
+  try { return typeof header === 'string' ? JSON.parse(header) : {} } catch { return {} }
+}
+
 export const ioApi = {
   exportNetcdf: () => client.get('/io/export/netcdf', { responseType: 'blob' }).then(r => r.data as Blob),
   exportCsv: () => client.get('/io/export/csv', { responseType: 'blob' }).then(r => r.data as Blob),
@@ -47,7 +51,9 @@ export const ioApi = {
    *  A refusal's reason is read out of the Blob body (see `blobErrorReason`). */
   exportExcel: () => client.get('/io/export/excel', { responseType: 'blob', timeout: EXPORT_TIMEOUT_MS, skipErrorToast: true })
     .then(r => r.data as Blob).catch(rethrowWithServerReason),
-  exportMatpower: () => client.get('/io/export/matpower', { responseType: 'blob' }).then(r => r.data as Blob),
+  /** The file, and what it leaves out: `{class: rows}` from the `X-Not-Carried` header. */
+  exportMatpower: () => client.get('/io/export/matpower', { responseType: 'blob' }).then(r => ({
+    blob: r.data as Blob, leftOut: leftOutRows(r.headers['x-not-carried']) })),
 
   /** The result views a workbook can hold; `selected` = included by the project's cards. */
   /** No error toast: the chooser says in place that the tabs could not be listed. */

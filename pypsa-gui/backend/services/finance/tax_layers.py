@@ -39,6 +39,7 @@ and its hash covers those. A new jurisdiction (WP4.3b) adds a branch.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -72,23 +73,39 @@ def _sched_dict(v) -> float | dict[int, float]:
     return {int(k): float(x) for k, x in v.items()} if isinstance(v, dict) else float(v)
 
 
+logger = logging.getLogger("pypsa_gui.results")
+
+
+class ClassRefused(ValueError):
+    """A depreciation class that cannot be applied, said in words the user can read."""
+
+
+def _refused_for(name: str, e: Exception) -> str:
+    """The `missing` entry of an asset whose class cannot be applied: with the reason when it is in
+    words, else without one and the reason in the log."""
+    if isinstance(e, ClassRefused):
+        return f"depreciation_class:{name}:{e}"
+    logger.warning("the depreciation class of %s cannot be applied: %r", name, e)
+    return f"depreciation_class:{name}"
+
+
 def _years(v: str, cls: str) -> int:
     n = int(v)
     if n < 1:
-        raise ValueError(f"depreciation class {cls!r}: years must be ≥ 1")
+        raise ClassRefused(f"the class “{cls}” needs at least one year")
     return n
 
 
 def _cca(rest: str, pack: JurisdictionPack, cod: date, acquired: date | None) -> tuple[float, ...]:
     classes = pack.rule("cca_classes")
     if classes.status != "ok" or rest not in classes.value:
-        raise KeyError(f"CCA class {rest!r} is not in pack {pack.jurisdiction!r}")
+        raise ClassRefused(f"this tax pack has no class “cca_{rest}”")
     c = classes.value[rest]
     if acquired is None:
-        raise ValueError("CCA needs acquisition_date")
+        raise ClassRefused("it needs the acquisition date")
     if "acquired_before" in c and not (
             date.fromisoformat(c["acquired_after"]) < acquired < date.fromisoformat(c["acquired_before"])):
-        raise ValueError(f"CCA class {rest} applies to property acquired after {c['acquired_after']} "
+        raise ClassRefused(f"Class {rest} applies to property acquired after {c['acquired_after']} "
                          f"and before {c['acquired_before']}")
     first = None
     progs = pack.rule("first_year_programs")
@@ -111,8 +128,7 @@ def schedule_for(cls: str, pack: JurisdictionPack, cod: date,
     if kind == "macrs":
         table = pack.rule("macrs_half_year_percent")
         if table.status != "ok" or rest not in table.value:
-            raise KeyError(f"depreciation class {cls!r}: no MACRS table in pack "
-                           f"{pack.jurisdiction!r}")
+            raise ClassRefused(f"this tax pack has no class “{cls}”")
         # Table A-1 is rounded to 2–3 decimals of a percent.
         return normalised([p / 100.0 for p in table.value[rest]], tol=1e-4)
     if kind == "sl":
@@ -123,9 +139,11 @@ def schedule_for(cls: str, pack: JurisdictionPack, cod: date,
         return normalised(_cca(rest, pack, cod, acquired))
     if kind == "db":
         rate, _, years = rest.partition("_")
+        if not 0 < float(rate) <= 1:
+            raise ClassRefused(f"the class “{cls}” needs a rate above 0 and at most 1")
         return normalised(declining_balance(float(rate), _years(years, cls),
                                             months_first_year=months))
-    raise KeyError(f"unknown depreciation class {cls!r}")
+    raise ClassRefused(f"the class “{cls}” is not known")
 
 
 #: Canadian class -> the class that takes the property once it has closed (Reg. Schedule II).
@@ -184,7 +202,7 @@ def _degressive_window(pack: JurisdictionPack, acquired: date) -> Rule | RuleLoo
     windows = [pack.rule("degressive_afa"), *pack.earlier.get("degressive_afa", ())]
     first = min(w.value["acquired_from"] for w in windows)
     if acquired < date.fromisoformat(first):
-        raise ValueError(f"the tax pack does not hold the declining-balance rule for property bought before {first}")
+        raise ClassRefused(f"the tax pack does not hold the declining-balance rule for property bought before {first}")
     return next((w for w in windows if date.fromisoformat(w.value["acquired_from"]) <= acquired
                  <= date.fromisoformat(w.value["acquired_to"])), None)
 
@@ -208,8 +226,7 @@ def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
         if window := _degressive_window(pack, acq):
             res.sources["degressive_afa"] = window.source
             rate = min(window.value["multiple_of_sl"] / n, window.value["max_rate"])
-            # Degressive AfA is an election (§7 Abs. 2 "kann"): taken, stated.
-            res.flags.append("degressive_afa_elected")
+            # Degressive AfA is an election (§7 Abs. 2 "kann"): taken, stated by `_class_at`.
             return f"db_{rate!r}_{n}"
     return f"afa_{n}"
 
@@ -238,11 +255,13 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     try:
         cls = typed or _default_class(pack, acquired, a.carrier, res)
     except ValueError as e:
-        res.missing.append(f"depreciation_class:{a.name}:{e}")
+        res.missing.append(_refused_for(a.name, e))
         return None
     if cls is None:
         res.missing.append(f"depreciation_class:{a.name}")
         return None
+    if typed is None and cls.startswith("db_") and f"degressive_afa_elected:{a.name}" not in res.flags:
+        res.flags.append(f"degressive_afa_elected:{a.name}")    # an election taken by default: said, with its asset
     if acquired is None and cls.startswith("db_") and pack.rule("degressive_afa").status == "ok":
         res.missing.append("acquisition_date")      # the date decides whether it is open
         return None
@@ -252,11 +271,11 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
         sched = schedule_for(cls, pack, in_service, acquired)
         cap = pack.rule("depreciation_max_rate")
         if cap.status == "ok" and max(sched) > cap.value + 1e-12:
-            raise ValueError(f"exceeds the {cap.value:.0%} a year cap ({cap.source})")
+            raise ClassRefused(f"it exceeds the {cap.value:.0%} a year cap ({cap.source})")
         if cls.startswith("macrs_"):
             res.sources["macrs_half_year_percent"] = pack.rule("macrs_half_year_percent").source
     except (KeyError, ValueError, ZeroDivisionError) as e:
-        res.missing.append(f"depreciation_class:{a.name}:{e}")
+        res.missing.append(_refused_for(a.name, e))
         return None
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         when = str(in_service.year) if later else acquired.isoformat()

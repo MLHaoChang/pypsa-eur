@@ -69,8 +69,26 @@ function classNoun(cls: string, n: number): string {
 /** What an export left out, in words (AA04-P11): "the MATPOWER format cannot hold 2 stores · 1 time series". Null when nothing. */
 export function notCarriedWords(block: ToolOutcomeBlock): string | null {
   if (toolOutcomeMark(block.outcome).outcome !== 'completed' || !block.notCarried) return null
-  const parts = Object.entries(block.notCarried).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
-  return `the MATPOWER format cannot hold ${parts.join(' · ')}`
+  return `the MATPOWER format cannot hold ${rowsInWords(block.notCarried)}`
+}
+
+/** The export pages' sentence about the same rows. Null when nothing is left out. */
+export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
+  const { Load: loads, ...rest } = rows
+  const others = listed(Object.entries(rest).map(([cls, n]) => `${n} ${classNoun(cls, n)}`))
+  const said = [
+    loads && `The demand of ${loads} ${classNoun('Load', loads)} is missing, because this file can't hold loads given by the hour.`,
+    others && `${loads ? 'Also not' : 'Not'} in the file: ${others}.`,
+  ].filter(Boolean)
+  return said.length ? said.join(' ') : null
+}
+
+function listed(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+}
+
+function rowsInWords(rows: Record<string, number>): string {
+  return Object.entries(rows).map(([cls, n]) => `${n} ${classNoun(cls, n)}`).join(' · ')
 }
 
 /** The tools whose ordinary-turn result always carries `_outcome` (backend harness/outcomes.py JOB_TOOLS). */

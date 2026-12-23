@@ -128,7 +128,7 @@ export async function ensurePanel(ctx) {
   const { page } = ctx
   const panel = page.getByTestId('hub-design-panel')
   if (await panel.isVisible().catch(() => false)) return panel
-  await page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: 'Guided', exact: true }).click()
+  await chooseMode(ctx, 'Guided')
   if (!await panel.isVisible().catch(() => false)) await page.getByTestId('sidebar-hub-design').click()
   await panel.waitFor()
   return panel
@@ -162,8 +162,12 @@ export async function createFromTemplate(ctx, cardName, { form } = {}) {
   return toast.match(/Created [“'](.+?)[”']/)[1]
 }
 
+/** Switches Guided/Expert and stops at once when the app did not follow. No second click: a user's click that is lost is a fault too. */
 export async function chooseMode(ctx, mode) {
-  await ctx.page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: mode, exact: true }).click()
+  const button = ctx.page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: mode, exact: true })
+  await button.click()
+  const pressed = await button.and(ctx.page.locator('[aria-pressed="true"]')).waitFor({ timeout: 5000 }).then(() => true, () => false)
+  assert(pressed, `the click on "${mode}" did not switch the mode | ${await pageState(ctx)}`)
 }
 
 export async function report(ctx) {

@@ -94,7 +94,13 @@ def _evict_pending(storage_dir: str | Path, keep: int = KEEP_PENDING) -> None:
     pending = Path(storage_dir) / "profiles_pending"
     if not pending.exists():
         return
-    ncs = sorted(pending.glob("*.nc"), key=lambda p: p.stat().st_mtime)
+    ages = []
+    for nc in pending.glob("*.nc"):
+        try:
+            ages.append((nc.stat().st_mtime, nc))
+        except FileNotFoundError:  # another write's eviction took it since the listing
+            continue
+    ncs = [nc for _, nc in sorted(ages)]
     for old in ncs[:-keep] if keep else ncs:
         for f in (old, old.with_suffix(".json")):
             try:

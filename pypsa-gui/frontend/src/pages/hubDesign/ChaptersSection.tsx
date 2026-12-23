@@ -141,7 +141,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 {t.label}: in the headline above.
               </p>
             ) : (
-              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis}
+              <Kpi lead={t.lead} label={t.label} value={t.value} unit={t.unit} basis={t.basis} caveat={t.caveat}
                 state={t.state} fromStudy={t.fromStudy}
                 // The run panel states "not run yet" and a refusal's needs itself.
                 reason={t.id === 'investment' && (t.state === 'not_run' || icRun.blocker) ? undefined : t.reason}

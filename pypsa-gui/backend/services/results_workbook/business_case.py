@@ -46,7 +46,7 @@ KPI_WORDS = {
     "project_irr": "Project IRR",
     "equity_npv": "Equity NPV",
     "equity_irr": "Equity IRR",
-    "payback_years": "Payback",
+    "payback_years": "Payback from financial close",
     "min_dscr": "Minimum DSCR",
     "avg_dscr": "Average DSCR",
 }

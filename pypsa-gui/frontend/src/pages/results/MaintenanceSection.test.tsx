@@ -54,6 +54,12 @@ describe('date and hour words', () => {
 })
 
 describe('MaintenanceSection', () => {
+  it('says what the simulation does with the saved windows', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({ simulation_note: 'It runs up to 3 times.' }) as never)
+    renderIt()
+    await openIt()
+    expect((await screen.findByTestId('mw-simulation-note')).textContent).toBe('Saved windows: It runs up to 3 times.')
+  })
   it('is folded, then shows the empty state with an add button', async () => {
     vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({ windows: [] }) as never)
     renderIt()

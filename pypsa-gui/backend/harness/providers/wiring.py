@@ -178,12 +178,8 @@ def _provider_for_profile(
         and `sdk_not_installed`.
       * anthropic wire + any OTHER key slot (a custom profile whose preset
         is not the built-in Anthropic one) → `anthropic.Anthropic(api_key=
-        <slot value>)`. This is the ONE sanctioned explicit `api_key=` kwarg
-        use in this codebase — `llm_anthropic.build_client` never passes the
-        key explicitly (so a literal value can't land in a repr/log) because
-        the SDK can read the one blessed `ANTHROPIC_API_KEY` env var on its
-        own; a custom slot has no such SDK-known name, so passing it
-        explicitly is the only way to honour it.
+        <slot value>)`. A custom slot has no SDK-known name, so passing it
+        is the only way to honour it.
       * openai wire → `OpenAICompatProvider(<resolved base_url>, api_key=
         <slot value or None>)`. `llm_config` documents `base_url=None` on a
         profile as "use the preset's own endpoint" and "always fine, always

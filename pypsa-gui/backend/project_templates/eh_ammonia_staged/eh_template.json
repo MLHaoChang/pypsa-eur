@@ -81,6 +81,12 @@
       "value": "60.05 EUR/kWh_H2, 1.11 %/year, 30 years"
     },
     {
+      "item": "existing NH3 tank",
+      "note": "about one day of the first delivery; already there, so no cost. The loop makes at least 2.67 t/h and stays off for at least 8 h, so it needs a tank to run while the delivery is smaller; replace with the site's own tank",
+      "source": "assumed",
+      "value": "50 t (258 MWh_NH3)"
+    },
+    {
       "item": "tank size limits",
       "note": "finite upper bounds the solver needs; about 10 days of the 2035 H2 draw and 8 days of the 2035 delivery, more than the representative week can use",
       "source": "assumed",
@@ -200,6 +206,32 @@
       "source": "assumed",
       "unit": "MW/min",
       "value": 20.0
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_rate_value",
+      "item": "grid_import_outage_rate",
+      "label": "Grid connection outage rate (assumed, no source)",
+      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "mttr_hours",
+      "item": "grid_import_mttr",
+      "label": "Grid connection mean time to repair (assumed, no source)",
+      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "h",
+      "value": 12.0
     },
     {
       "item": "tax",

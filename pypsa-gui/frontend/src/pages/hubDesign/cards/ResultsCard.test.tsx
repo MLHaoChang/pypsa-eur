@@ -178,6 +178,16 @@ describe('ResultsCard product cost (issue 28)', () => {
       expect(tile.querySelector('.opacity-60')).not.toBeNull()
     }
   })
+  it('says that the costs of an older study are out of date', async () => {
+    const note = 'Out of date: run the study again.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: { unit_costs_out_of_date: true,
+      lcoh_eur_per_kg: null, lcoh_status: 'not_established', lcoh_note: note,
+      lcoa_eur_per_t: null, lcoa_status: 'not_established', lcoa_note: note } }))
+    mount()
+    for (const id of ['hub-results-lcoh', 'hub-results-lcoa']) {
+      expect((await screen.findByTestId(id)).textContent).toContain(note)
+    }
+  })
   it('shows no ammonia tile for a design with no ammonia synthesis', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: {
       lcoh_eur_per_kg: 2.345, lcoh_status: 'ok', lcoa_eur_per_t: null, lcoa_status: 'skipped' } }))

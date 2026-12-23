@@ -924,6 +924,7 @@ export default function AppHeader() {
   // the Summary's and the out-of-date banner's "Run the solve" mean the LOPF whose figures they show).
   // `project`: the project's one run (DC coherence 04, DC-STUDY-RUN-1): in Guided on a project with a
   // study, the study, whose run the investment case and the grid checks read; otherwise the dispatch solve.
+  const runClickedAt = useRef(0)
   const handleRunButton = async (opts?: { dispatch?: boolean; project?: boolean }) => {
     if (studyRunning && !jobRunning && !isRunning) {
       if (!studyAborting) abortStudy.mutate()
@@ -1041,6 +1042,144 @@ export default function AppHeader() {
     const { runSolveDispatch, runSolveProject } = useUIStore.getState()
     void runHandlerRef.current({ dispatch: runSolveDispatch, project: runSolveProject })
   }, [runSolveRequest, jobRunning, isRunning, jobQueued, studyRunning, isStudy])
+
+  // Run simulation — smart Run/Queue/Cancel/Abort button. Clicking Run
+  // ENQUEUES the foreground project; the FIFO dispatcher solves it now if
+  // the slot is free, or queues it behind a running solve. Three states:
+  // • idle           → red "Run LOPF/…", click enqueues
+  // • queued behind  → amber "Queued #N", click cancels the queued job
+  // • running        → amber "Abort", click aborts the solve
+  // Label's run mode tracks solver_config.mode (Solver Settings).
+  const run = (() => {
+    // amber for both queued + running; brand red only at idle.
+    const amber = jobQueued || jobRunning || isRunning || studyRunning
+    // Guided (P24-FE gate decision): the hub design has its own Run, so
+    // the idle solve button is hidden; a queued / running solve still
+    // shows here so it can be cancelled or aborted.
+    // A Guided study has its own Abort in the hub: no second one here.
+    if (uiMode === 'guided' && !(jobQueued || jobRunning || isRunning)) return null
+    // A planning → dynamics study has no network to solve: its run is the
+    // study panel's Run study (pio/08).
+    if ((isStudy || kindPending) && !amber) return null
+    // Disabled exactly when the server would refuse (design §3.3), saying
+    // why by section; display-only gaps ride beside an enabled Run.
+    // A study whose own inputs are not ready is blocked too, with its
+    // reason in the same place (as Guided's section 9 shows it).
+    const studyBlocked = verdictRun && (goalStudy.built.body === null || goalStudy.vollMissing)
+    const studyReason = goalStudy.problem
+      ?? (goalStudy.vollMissing ? 'Set a value of lost load to run the study.' : 'The study inputs are still being read.')
+    const gated = (runGate.blocked || studyBlocked || bundleRunning) && !amber
+    const gateReason = bundleRunning ? BUNDLE_RUN_BLOCKED : runGate.blocked ? runGate.reason : studyReason
+    const queuedLabel = `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
+    return { reason: (<>
+      {gated && (
+        // The reason gives way before the status does; keyboard focus shows it in full, as hover does.
+        <div className={`relative min-w-[6rem] shrink-[1000] ${bundleRunning ? 'max-w-[22rem]' : 'max-w-[18rem]'}`}>
+          <button type="button" data-testid="run-blocker"
+            onClick={() => bundleRunning ? openThreeFutures() : runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
+            title={`${gateReason ?? ""} ${bundleRunning ? 'Open Three futures' : 'Show the field to fix'}`}
+            className={`peer block w-full text-[11px] text-warn underline-offset-2 hover:underline ${bundleRunning ? 'leading-tight text-left' : 'truncate'}`}>
+            {gateReason}
+          </button>
+          <span aria-hidden className="hidden peer-focus-visible:block absolute top-full right-0 mt-1 z-50 w-72 rounded border border-border bg-bg p-2 text-[11px] text-text shadow-lg">
+            {gateReason}
+          </span>
+        </div>
+      )}
+      {runGate.checking && !amber && (
+        <span data-testid="run-checking" className="text-[11px] text-muted">
+          Checking whether the project is ready…
+        </span>
+      )}
+      {!gated && !amber && runGate.notes.length > 0 && (
+        <button type="button" data-testid="run-notes"
+          onClick={() => openFlowTarget(runGate.notes[0].target)}
+          title={runGate.notes.map(n => n.message).join('\n')}
+          className="shrink-0 whitespace-nowrap text-[11px] text-muted underline-offset-2 hover:underline">
+          {runGate.notes.length === 1 ? '1 note' : `${runGate.notes.length} notes`}
+        </button>
+      )}
+    </>), button: (
+      <button data-testid="run-button"
+        onClick={() => {
+          // A double click on Run must not abort what its first click started.
+          if (amber && Date.now() - runClickedAt.current < 1000) return
+          if (!amber) runClickedAt.current = Date.now()
+          void handleRunButton()
+        }}
+        disabled={abort.isPending || studyAborting || enqueue.isPending || goalStudy.run.isPending || (readOnly && !amber) || gated}
+        title={readOnly && !amber
+          ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
+          : gated
+          ? `Cannot run yet.${gateReason ? ` ${gateReason}` : ''}`
+          : studyRunning && !jobRunning && !isRunning
+          ? STUDY_ABORT_TITLE
+          : jobRunning || isRunning
+          ? 'Abort the running simulation'
+          : jobQueued
+            ? 'Cancel this queued solve'
+            : verdictRun
+            ? 'Run study: the reliability study for the goal set on this project'
+            : `${runLabel}: ${MODE_DESC[mode] ?? ''} — queues the solve; runs now if the queue is free${staleText ? ` ${staleText}` : ''}`}
+        className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 h-8 rounded-lg text-[11px] font-semibold transition-all select-none hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-wait"
+        style={{
+          // Primary CTA: the accent token, white (dark: ink) on it via
+          // --color-on-accent. Queued/running turns amber (--color-warn with
+          // --color-on-status), so the state change stays a HUE change.
+          background: amber ? 'var(--color-warn)' : 'var(--color-accent)',
+          color: amber ? 'var(--color-on-status)' : 'var(--color-on-accent)',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+      >
+        {jobRunning || isRunning || studyRunning
+          ? <><Loader size={11} className="animate-spin" /> {studyAborting ? 'Aborting…' : 'Abort'}</>
+          : jobQueued
+            ? <><Loader size={11} className="animate-spin" /> {queuedLabel}</>
+            : <>
+                {mode === 'lopf' && !verdictRun ? <Zap size={11} /> : <Play size={11} />}
+                {verdictRun ? 'Run study' : runLabel}
+                {(staleKinds.length > 0 || uncheckedKinds.length > 0) && (
+                  // Below 1400 px the words fold to the counts, so the search field keeps its
+                  // width; the full text stays in the title and the accessible name.
+                  <span data-testid="run-stale" title={staleText} className="font-normal opacity-90">
+                    ({staleKinds.length > 0 && <>{staleKinds.length}<span className="max-[1399px]:sr-only"> out of date</span></>}
+                    {staleKinds.length > 0 && uncheckedKinds.length > 0 && ' · '}
+                    {uncheckedKinds.length > 0 && <span data-testid="run-unchecked" className="opacity-75">{uncheckedKinds.length}<span className="max-[1399px]:sr-only"> unchecked</span></span>})
+                  </span>
+                )}
+              </>}
+      </button>
+    ) }
+  })()
+
+  // Status indicator — bordered pill with a glowing LED (design system).
+  // A queued (not-yet-running) job shows "Queued #N" instead of "Idle"
+  // without disturbing the simulationStore `status` semantics; a running
+  // Guided goal study shows "Running…". The run strip has the details.
+  const statusPill = (() => {
+    const queued = jobQueued
+    const bundling = !queued && status !== 'running' && bundleRunning
+    const studying = !queued && !bundling && status !== 'running' && projectRun != null && projectRun.jobId == null
+    const dot = queued || studying || bundling ? STATUS_DOT.running : (STATUS_DOT[status] ?? STATUS_DOT.idle)
+    const label = queued
+      ? `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
+      // The pill names the run in the words of the button that started it:
+      // "Run study" (Guided) or the Run button's mode word (Expert).
+      : bundling ? `Running ${BUNDLE_RUN_WORD}…`
+      : studying ? STUDY_RUNNING_WORD
+      : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
+      : (STATUS_LABEL[status] ?? 'Idle')
+    return (
+      <div data-testid="run-status" title={label} className="flex items-center gap-1.5 min-w-0 h-7 px-2.5 rounded-md border border-border bg-bg-2">
+        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+        <span className="min-w-0 truncate text-[10px] text-muted font-mono">{label}</span>
+        {/* The study is the run being read only while the user's own LOPF solve has left no status (TE2E-30-2). */}
+        {finishedRun && !queued && !studying && status === 'idle' && (
+          <span className="min-w-0 truncate text-[10px] text-muted font-mono" data-testid="header-run">· {finishedRun}</span>
+        )}
+      </div>
+    )
+  })()
 
   return (
     <header data-no-panel-close className="h-11 max-xl:h-auto max-xl:min-h-11 max-xl:flex-wrap max-xl:gap-y-1 max-xl:py-1 flex items-center gap-2 px-3 border-b border-border shrink-0 z-10" style={{ background: 'var(--band-gradient)' }}>
@@ -1214,135 +1353,14 @@ export default function AppHeader() {
       {/* One group, held at the right edge. On a narrow window it has its own row from
           the start, so that parts which load later do not push it there. */}
       <div className={`flex items-center gap-2 min-w-0 min-h-8 max-xl:flex-wrap max-xl:gap-y-1 ${uiMode === 'guided' ? 'max-md:w-full' : 'max-xl:w-full'} justify-end`}>
-      {/* Run simulation — smart Run/Queue/Cancel/Abort button. Clicking Run
-          ENQUEUES the foreground project; the FIFO dispatcher solves it now if
-          the slot is free, or queues it behind a running solve. Three states:
-            • idle           → red "Run LOPF/…", click enqueues
-            • queued behind  → amber "Queued #N", click cancels the queued job
-            • running        → amber "Abort", click aborts the solve
-          Label's run mode tracks solver_config.mode (Solver Settings). */}
-      {(() => {
-        // amber for both queued + running; brand red only at idle.
-        const amber = jobQueued || jobRunning || isRunning || studyRunning
-        // Guided (P24-FE gate decision): the hub design has its own Run, so
-        // the idle solve button is hidden; a queued / running solve still
-        // shows here so it can be cancelled or aborted.
-        // A Guided study has its own Abort in the hub: no second one here.
-        if (uiMode === 'guided' && !(jobQueued || jobRunning || isRunning)) return null
-        // A planning → dynamics study has no network to solve: its run is the
-        // study panel's Run study (pio/08).
-        if ((isStudy || kindPending) && !amber) return null
-        // Disabled exactly when the server would refuse (design §3.3), saying
-        // why by section; display-only gaps ride beside an enabled Run.
-        // A study whose own inputs are not ready is blocked too, with its
-        // reason in the same place (as Guided's section 9 shows it).
-        const studyBlocked = verdictRun && (goalStudy.built.body === null || goalStudy.vollMissing)
-        const studyReason = goalStudy.problem
-          ?? (goalStudy.vollMissing ? 'Set a value of lost load to run the study.' : 'The study inputs are still being read.')
-        const gated = (runGate.blocked || studyBlocked || bundleRunning) && !amber
-        const gateReason = bundleRunning ? BUNDLE_RUN_BLOCKED : runGate.blocked ? runGate.reason : studyReason
-        const queuedLabel = `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
-        return (<>
-          {gated && (
-            <button type="button" data-testid="run-blocker"
-              onClick={() => bundleRunning ? openThreeFutures() : runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
-              title={`${gateReason ?? ""} ${bundleRunning ? 'Open Three futures' : 'Show the field to fix'}`}
-              className={`min-w-0 text-[11px] text-warn underline-offset-2 hover:underline ${bundleRunning ? 'max-w-[22rem] leading-tight text-left' : 'max-w-[18rem] truncate'}`}>
-              {gateReason}
-            </button>
-          )}
-          {runGate.checking && !amber && (
-            <span data-testid="run-checking" className="text-[11px] text-muted">
-              Checking whether the project is ready…
-            </span>
-          )}
-          {!gated && !amber && runGate.notes.length > 0 && (
-            <button type="button" data-testid="run-notes"
-              onClick={() => openFlowTarget(runGate.notes[0].target)}
-              title={runGate.notes.map(n => n.message).join('\n')}
-              className="shrink-0 whitespace-nowrap text-[11px] text-muted underline-offset-2 hover:underline">
-              {runGate.notes.length === 1 ? '1 note' : `${runGate.notes.length} notes`}
-            </button>
-          )}
-          <button
-            onClick={() => { void handleRunButton() }}
-            disabled={abort.isPending || studyAborting || enqueue.isPending || goalStudy.run.isPending || (readOnly && !amber) || gated}
-            title={readOnly && !amber
-              ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
-              : gated
-              ? `Cannot run yet.${gateReason ? ` ${gateReason}` : ''}`
-              : studyRunning && !jobRunning && !isRunning
-              ? STUDY_ABORT_TITLE
-              : jobRunning || isRunning
-              ? 'Abort the running simulation'
-              : jobQueued
-                ? 'Cancel this queued solve'
-                : verdictRun
-                ? 'Run study: the reliability study for the goal set on this project'
-                : `${runLabel}: ${MODE_DESC[mode] ?? ''} — queues the solve; runs now if the queue is free${staleText ? ` ${staleText}` : ''}`}
-            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 h-8 rounded-lg text-[11px] font-semibold transition-all select-none hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-wait"
-            style={{
-              // Primary CTA: the accent token, white (dark: ink) on it via
-              // --color-on-accent. Queued/running turns amber (--color-warn with
-              // --color-on-status), so the state change stays a HUE change.
-              background: amber ? 'var(--color-warn)' : 'var(--color-accent)',
-              color: amber ? 'var(--color-on-status)' : 'var(--color-on-accent)',
-              boxShadow: 'var(--shadow-sm)',
-            }}
-          >
-            {jobRunning || isRunning || studyRunning
-              ? <><Loader size={11} className="animate-spin" /> {studyAborting ? 'Aborting…' : 'Abort'}</>
-              : jobQueued
-                ? <><Loader size={11} className="animate-spin" /> {queuedLabel}</>
-                : <>
-                    {mode === 'lopf' && !verdictRun ? <Zap size={11} /> : <Play size={11} />}
-                    {verdictRun ? 'Run study' : runLabel}
-                    {(staleKinds.length > 0 || uncheckedKinds.length > 0) && (
-                      // Below 1400 px the words fold to the counts, so the search field keeps its
-                      // width; the full text stays in the title and the accessible name.
-                      <span data-testid="run-stale" title={staleText} className="font-normal opacity-90">
-                        ({staleKinds.length > 0 && <>{staleKinds.length}<span className="max-[1399px]:sr-only"> out of date</span></>}
-                        {staleKinds.length > 0 && uncheckedKinds.length > 0 && ' · '}
-                        {uncheckedKinds.length > 0 && <span data-testid="run-unchecked" className="opacity-75">{uncheckedKinds.length}<span className="max-[1399px]:sr-only"> unchecked</span></span>})
-                      </span>
-                    )}
-                  </>}
-          </button>
-        </>)
-      })()}
-
+      {run?.reason}
       <RunsIndicator />
+      {statusPill}
 
-      {/* Status indicator — bordered pill with a glowing LED (design system).
-          A queued (not-yet-running) job shows "Queued #N" instead of "Idle"
-          without disturbing the simulationStore `status` semantics; a running
-          Guided goal study shows "Running…". The run strip has the details. */}
-      {(() => {
-        const queued = jobQueued
-        const bundling = !queued && status !== 'running' && bundleRunning
-        const studying = !queued && !bundling && status !== 'running' && projectRun != null && projectRun.jobId == null
-        const dot = queued || studying || bundling ? STATUS_DOT.running : (STATUS_DOT[status] ?? STATUS_DOT.idle)
-        const label = queued
-          ? `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
-          // The pill names the run in the words of the button that started it:
-          // "Run study" (Guided) or the Run button's mode word (Expert).
-          : bundling ? `Running ${BUNDLE_RUN_WORD}…`
-          : studying ? STUDY_RUNNING_WORD
-          : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
-          : (STATUS_LABEL[status] ?? 'Idle')
-        return (
-          <div className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border bg-bg-2${bundling ? ' shrink-0' : ''}`}>
-            <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-            <span className={`text-[10px] text-muted font-mono${bundling ? ' whitespace-nowrap' : ''}`}>{label}</span>
-            {/* The study is the run being read only while the user's own LOPF solve has left no status (TE2E-30-2). */}
-            {finishedRun && !queued && !studying && status === 'idle' && (
-              <span className="text-[10px] text-muted font-mono" data-testid="header-run">· {finishedRun}</span>
-            )}
-          </div>
-        )
-      })()}
-
-      {/* Only fixed-width controls stand to the right of the switch, so it never moves. */}
+      {/* Run, the switch and what follows never shrink or part. Only fixed-width controls
+          stand to the right of Run, so its right edge never moves. */}
+      <div className="flex items-center gap-2 shrink-0">
+      {run?.button}
       <UiModeSwitch />
 
       {/* Right panel toggle */}
@@ -1359,6 +1377,7 @@ export default function AppHeader() {
       {/* User menu — identity + assign members / back to projects / sign out.
           Auth mode only; the legacy single-user workbench has no account. */}
       {authEnabled && <UserMenu />}
+      </div>
       </div>
     </header>
   )

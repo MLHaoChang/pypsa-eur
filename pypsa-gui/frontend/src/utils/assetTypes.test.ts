@@ -59,7 +59,7 @@ describe('ASSET_TYPES', () => {
       'pvRoof', 'pv', 'wind', 'gasTurbine', 'thermal',
       'flywheel', 'pumpedHydro', 'caes', 'h2store', 'thermalStore', 'bess', 'store',
       'electrolyser', 'fuelCell', 'heatPump', 'chp',
-      'offtake', 'load',
+      'offtake', 'dataHall', 'load',
       'transformer', 'feeder', 'manifold', 'switchyard',
     ])
   })
@@ -86,7 +86,7 @@ describe('ASSET_TYPES', () => {
   })
 
   it('a palette item id used as an icon name is a real palette item', () => {
-    const paletteNames = ASSET_ICON_NAMES.filter(n => !['sun', 'box', 'factory', 'waypoints'].includes(n))
+    const paletteNames = ASSET_ICON_NAMES.filter(n => !['sun', 'box', 'factory', 'server', 'waypoints'].includes(n))
     for (const n of paletteNames) expect(PALETTE_ITEM_IDS, n).toContain(n)
   })
 

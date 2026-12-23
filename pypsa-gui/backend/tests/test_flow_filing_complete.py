@@ -312,6 +312,14 @@ MICROGRID_RUN_DEFAULTS = sorted([
     "assumed_run_outage_basis:Generator", "assumed_run_outage_basis:Link"])
 
 
+FEEDER_ROWS = ["assumed_hospital_feeder_mttr", "assumed_hospital_feeder_outage_rate"]
+
+
+def _feeder_rows(flow):
+    return sorted(i["code"] for s in flow["sections"] for i in s["items"]
+                  if i["code"].startswith("assumed_hospital_feeder") and i["in_scope"])
+
+
 def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_projects_dir):
     """Section 3 is "not needed" off-grid: its four assumed rows stay listed (the
     audit trail) but are out of scope and counted nowhere; nothing else moves."""
@@ -332,8 +340,10 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
                 if i["code"] == "eh_outage_data_missing"]
     assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
     # 21: 19 rows plus the off-grid dispatch limits (operating reserve,
-    # minimum renewable fraction; RESERVE-SHOW-1).
-    assert by_id["readiness"]["summary"] == "0 to do, 20 to check"
+    # minimum renewable fraction; RESERVE-SHOW-1), plus the hospital feeder's
+    # outage rate and repair time (OUTAGE-DATA-2).
+    assert _feeder_rows(flow) == FEEDER_ROWS
+    assert by_id["readiness"]["summary"] == "0 to do, 22 to check"
     assert [i["target"]["entity"] for i in by_id["commercial"]["items"]
             if i["code"] == "assumed_default" and i["target"].get("entity") == "tax"] == ["tax"]
     # The assumed rows of the sections the project does need are still asked for.
@@ -360,8 +370,10 @@ def test_the_staged_microgrid_keeps_its_feeder_losses_counted(client, tmp_projec
                 if i["code"] == "eh_outage_data_missing"]
     assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
     # plus the tax rule as an assumption (WALK-IMPROVE-1 b), plus the two
-    # dispatch limits (RESERVE-SHOW-1).
-    assert readiness["summary"] == "0 to do, 17 to check"
+    # dispatch limits (RESERVE-SHOW-1), plus the hospital feeder's outage rate
+    # and repair time (OUTAGE-DATA-2).
+    assert _feeder_rows(flow) == FEEDER_ROWS
+    assert readiness["summary"] == "0 to do, 19 to check"
 
 
 def test_a_section_the_scope_leaves_out_says_so(client, tmp_projects_dir, monkeypatch):
