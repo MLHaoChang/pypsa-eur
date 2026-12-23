@@ -496,8 +496,8 @@ mpc.branch = [
 
 
 @pytest.mark.parametrize("kv", ["0", "132"])
-def test_a_case_file_without_voltages_in_kv_has_the_same_flow(kv):
-    """MATPOWER's own 14-bus case states 0 kV at every bus."""
+def test_a_case_file_without_voltages_in_kv_is_read(kv):
+    """MATPOWER's own 14-bus case states 0 kV at every bus: they stay 0, and the impedances are those of 1 kV."""
     text = f"""mpc.baseMVA = 100;
 mpc.bus = [
  1 3 0 0 0 0 1 1 0 {kv} 1 1.1 0.9;
@@ -514,6 +514,8 @@ mpc.branch = [
     n = pypsa.Network()
     notes = io_router._parse_matpower(n, text)
     assert len(notes) == (kv == "0")
+    assert set(n.buses["v_nom"]) == {float(kv)}
+    n.buses["v_nom"] = n.buses["v_nom"].replace(0.0, 1.0)
     volts = np.abs(_flow(n))
     # Solved by hand from the admittance matrix in per unit (Newton, no PyPSA).
     np.testing.assert_allclose(volts, _solved_apart(), atol=1e-6)
@@ -526,13 +528,11 @@ def test_the_import_says_which_voltages_it_had_to_assume(client):
         return client.post("/api/io/import/matpower", files={"file": file}).json()
 
     assert answer(132, 33)["notes"] == []
-    (note,) = answer(0, 132, 0)["notes"]
-    assert note.startswith(
-        "The file states no voltage for 2 buses, so they are set to 1 kV. "
-    )
-    # The lines' ohms are worked out from the voltage, so it has to be entered before the import.
-    assert note.endswith("enter the voltages in the file (baseKV) and import it again.")
-    assert "for 1 bus, so it is set" in answer(0, 132)["notes"][0]
+    assert answer(0, 132, 0)["notes"] == [
+        "The file states no voltage for 2 buses, so no load flow can run. "
+        "Enter the voltages in the file (baseKV) and import it again."
+    ]
+    assert "for 1 bus, so" in answer(0, 132)["notes"][0]
 
 
 def _solved_apart():

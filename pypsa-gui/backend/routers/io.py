@@ -752,13 +752,12 @@ def _parse_matpower(n, text: str) -> list[str]:
     if not math.isfinite(base_mva) or base_mva <= 0:
         raise HTTPException(422, "MATPOWER baseMVA must be positive and finite")
     buses_data = _section("bus")
-    bus_map, bus_types, unstated = {}, {}, 0
+    bus_map, bus_types = {}, {}
     for row in buses_data:
         bus_i = int(row[0])
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
         bus_types[bus_i] = row[1] if len(row) > 1 else 1
-        # MATPOWER's own cases state 0 kV where the voltage is not given; per unit it makes no difference.
         n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
               v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
@@ -767,7 +766,8 @@ def _parse_matpower(n, text: str) -> list[str]:
             n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
         # Gs and Bs are MW drawn and MVAr given at 1 pu.
         if len(row) > 9 and (row[4] or row[5]):
-            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / v_nom ** 2, b=row[5] / v_nom ** 2)
+            kv = row[9] or 1.0
+            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / kv ** 2, b=row[5] / kv ** 2)
 
     costs = _section("gencost")
     for i, row in enumerate(_section("gen")):
@@ -802,7 +802,9 @@ def _parse_matpower(n, text: str) -> list[str]:
                   r=row[2] * s_nom / base_mva, x=row[3] * s_nom / base_mva, b=row[4] * base_mva / s_nom,
                   s_nom=s_nom, tap_ratio=ratio or 1.0, phase_shift=angle, active=active)
             continue
-        impedance_base = float(n.buses.at[bus_map[fbus], "v_nom"]) ** 2 / base_mva
+        # MATPOWER's own cases state 0 kV where the voltage is not given. The bus keeps it, and the import flags
+        # it; the impedances are then those of 1 kV.
+        impedance_base = float(n.buses.at[bus_map[fbus], "v_nom"] or 1.0) ** 2 / base_mva
         n.add("Line", f"line_{i+1}",
               bus0=bus_map.get(fbus, f"bus_{fbus}"),
               bus1=bus_map.get(tbus, f"bus_{tbus}"),
@@ -810,9 +812,9 @@ def _parse_matpower(n, text: str) -> list[str]:
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
               s_nom=float(row[5]) if len(row) > 5 else 0.0, active=active)
 
+    unstated = int((n.buses["v_nom"] == 0).sum())
     if not unstated:
         return []
     # Entered later in the app, the voltage would not fit the lines' ohms, which are worked out here.
-    who = "1 bus, so it is" if unstated == 1 else f"{unstated} buses, so they are"
-    return [f"The file states no voltage for {who} set to 1 kV. The load flow per unit is right, but currents and "
-            "fault levels in kA are not. To get them right, enter the voltages in the file (baseKV) and import it again."]
+    return [f"The file states no voltage for {unstated} bus{'es' if unstated > 1 else ''}, so no load flow can run. "
+            "Enter the voltages in the file (baseKV) and import it again."]

@@ -113,7 +113,7 @@ describe('Export requests open Results › Hand-off › Exports (R6)', () => {
     render(<Toaster />)
     fireEvent.click(await screen.findByRole('button', { name: 'take the file' }))
     expect(await screen.findByText('The file states no voltage for 14 buses.')).toBeTruthy()
-    expect(useSimulationStore.getState().logs.some(l => /WARN The file states no voltage for 14 buses/.test(l))).toBe(true)
+    expect(useSimulationStore.getState().logLines.some(l => /WARN The file states no voltage for 14 buses/.test(l))).toBe(true)
   })
 
   it('the Export… row in the Project menu opens Hand-off › Exports, not a dialog', async () => {
