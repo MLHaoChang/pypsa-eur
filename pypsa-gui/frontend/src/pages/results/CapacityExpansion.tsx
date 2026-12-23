@@ -81,11 +81,12 @@ type CostMode = 'annual' | 'lifetime'
 /** The cost build-up in a sentence: the CO₂ lines only where the solve has them. The credit's bar goes down. */
 const stackWords = (cost: { co2_cost?: number | null; co2_removal_credit?: number | null } | null | undefined, capex: string, plain: string) => {
   const total = 'the optimised Total annual system cost'
+  const priced = `${capex}, other OPEX and the CO₂ price`
   if (cost?.co2_removal_credit) {
-    const steps = cost.co2_cost ? `${capex}, other OPEX and the CO₂ price` : `${capex} and other OPEX`
+    const steps = cost.co2_cost ? priced : `${capex} and other OPEX`
     return `${steps} stack up; the CO₂ removal credit takes off its part. What is left is ${total}.`
   }
-  return `${cost?.co2_cost ? `${capex}, the CO₂ price and other OPEX` : plain} stack up to ${total}.`
+  return `${cost?.co2_cost ? priced : plain} stack up to ${total}.`
 }
 
 // The per-unit CAPEX column's heading. In annualised mode the cell is the

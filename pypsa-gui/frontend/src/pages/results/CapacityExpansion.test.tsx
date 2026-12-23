@@ -549,6 +549,8 @@ it('shows the CO₂ price inside the total and the unserved penalty beside it (C
   const rows = await waterfallRows()
   expect(rows.map(r => r[0])).toEqual(['Existing CAPEX', 'New-build CAPEX', 'Other OPEX', 'CO₂ price', 'Total'])
   expect([rows[2][1], rows[3][1]]).toEqual([300_000, 200_000])
+  // The sentence names the steps in the order of the bars.
+  expect(document.body.textContent).toContain('new-build CAPEX, other OPEX and the CO₂ price stack up to the optimised')
   expect(kpiCard('Cost of the CO₂ price').textContent).toContain('in the total')
   expect(kpiCard('Penalty for unserved energy').textContent).toContain('not in the total')
 })
