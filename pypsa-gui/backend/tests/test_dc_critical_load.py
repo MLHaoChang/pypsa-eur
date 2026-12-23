@@ -911,6 +911,21 @@ def test_opening_never_replaces_an_edited_series_or_carries_an_edit(client, proj
     assert _loads(ctx).equals(before) and _marker(client, name) == marker
 
 
+def test_opening_corrects_nothing_while_the_time_steps_leave_out_stored_load(
+    client, project
+):
+    """The card's notice stays, as after any refusal."""
+    name, ctx = project()
+    for load in ("it_load", "cooling"):  # as a save stores them
+        ctx.user_ts[("loads", "p_set", load)] = ctx.network.loads_t.p_set[load].copy()
+    ctx.network.set_snapshots(ctx.network.snapshots[:48])
+    before, marker = _loads(ctx), _marker(client, name)
+    r = _put(client, name, correct_on_opening=True)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["error_kind"] == "dc_range_shortened"
+    assert _loads(ctx).equals(before) and _marker(client, name) == marker
+
+
 def test_opening_a_project_without_a_data_centre_changes_nothing(tmp_path):
     from services.dc_load_update import due_on_opening
 
