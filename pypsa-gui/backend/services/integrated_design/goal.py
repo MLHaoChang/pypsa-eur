@@ -233,9 +233,9 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
         scopes = {t.scope for t in targets}
         targets += [t for t in offer.proposed if t.scope not in scopes]
     counted = {(t.index, t.subject) for t in targets}
-    off = {(x["index"], x["subject"]) for x in stored.get("targets", ()) if x.get("off")}  # fmt: skip
+    listed = {(x["index"], x["subject"]) for x in stored.get("targets", ())}
     left_out = [
-        (SETTINGS[key][1], _why_not(key, off, offer))
+        (SETTINGS[key][1], _why_not(key, listed, offer))
         for key, (_, source) in settings.items()
         if key not in counted and source == _BY_USER
     ]
@@ -246,10 +246,13 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     return Read(goal, tuple(left_out))
 
 
-def _why_not(key: tuple[str, str], off: set, offer: Offer) -> str:
+def _why_not(key: tuple[str, str], listed: set, offer: Offer) -> str:
+    """Why a limit does not count. One in the list counts unless it is off."""
     if key[1] not in offer.subjects:
         return f"this site has no {SUBJECTS[key[1]]}"
-    return "it is switched off in the goal" if key in off else "it is not in the goal"
+    return (
+        "it is switched off in the goal" if key in listed else "it is not in the goal"
+    )
 
 
 def _counted(x: Mapping, settings: Mapping, offer: Offer) -> C.Target:
