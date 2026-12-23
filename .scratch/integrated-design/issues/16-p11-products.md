@@ -3,14 +3,26 @@
 
 # 16 P11: goals of a product or export
 
-Status: needs-info; plan accepted, waits for 03, 05 and the gatekeepers
+Status: part 1 ready for its plan now (GK A2), code after its PRs below; part 2 waits for 03 and 05
 Size: L, plan is `site-types.md`
 Review: GK A2
-Blocked by: 03, 05
+Blocked by: part 1: #3111, #3136, #3211 on master, #3120 for the hybrid plant. Part 2: 03, 05
 
 **Goal:** Lost hydrogen, ammonia, concentrate and export in the simulation, with stores and tanks.
 
 **Files:** `services/adequacy/product_reliability.py` (new).
+
+## Parts (planning lead, 23 December)
+
+The certificate simulates only the electricity supply today: crusher, mills, flotation, stockpile, electrolyser, ammonia synthesis and hydrogen store are not in it, so their failures change no verdict (`.scratch/assumed-ranges/template-table.md` on `claude/assumed-range-templates`). This issue is the package that brings them in.
+
+1. **Engine, can start before the goal exists:** delivered share per product and period on one design, with its range, from `product_reliability.py`. Shown nowhere yet. First the hydrogen hub, then ammonia, concentrator, hybrid plant.
+   - **Reused:** `mc.py`'s outage chains, streams and common causes (one stream per unit, by name); #3136 for outages too rare to be drawn; `resolve_outage_params`; #3211's `assumed_ranges.bracket` with the ranges per machine, `failing_helps` true for a machine that uses power when the goal is on electricity; `process_uc` for minimum load and start-up; `physical_connection` (#3120).
+   - **New:** the machines as units that can fail; the hourly dispatch with product buses, stores and tanks across outages (prototype `repro/product_outage.py` on `claude/integrated-site-types`, with both faults of T1 and T5 corrected); the make-up account.
+   - **Not reused for the goal:** `process_loss.py`, which turns one outage of a link into lost tonnes without a new dispatch and without combinations. On one outage with a hand-made case both give the same tonnes, or the PR says why not.
+   - Machines on one line stop each other through the product balance, not by a rule of their own. A park of ten or more turbines or inverters loses its average share (same table).
+   - The ammonia tank has no high value: "not decided" where its outage counts. Measured first: time of one design with minimum load (T7).
+2. **Goal, search and page:** the product goal through 03, 05 and 08.
 
 ## Conditions
 

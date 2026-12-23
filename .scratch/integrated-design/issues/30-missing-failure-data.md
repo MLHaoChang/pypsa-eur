@@ -18,14 +18,14 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 2. **Data without a source:** gensets (3 %, 24 h), diesels (5 %, 48 h), electrolysers (4 %, 48 h), fuel cells (5 %, 36 h), batteries (2 %, 24 h).
 3. Per value: document, table or page, what was measured, unit it holds for, failures a year and hours to repair apart from planned stops, and whether it is per machine or per site.
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
-5. **Machines and stores without published failure data: a low and a high value (ASSUMED-RANGE-1).** Decided 22 December by the coordinator under the owner's night rule; the owner has yet to confirm and may change it. Keep it a separate, small change, last in the order.
+5. **Machines and stores without published failure data: a low and a high value (ASSUMED-RANGE-1).** Confirmed by the owner on 23 December. Built in #3211; values for every template machine: `.scratch/assumed-ranges/template-table.md` on `claude/assumed-range-templates`, no template uses one yet.
    - Allowed only if each end rests on a cited published figure for a comparable machine class (a design target for the good end only), with the reason why it is comparable. Marked "assumed", editable by the user. Without such a figure the unit stays missing and the result "not decided".
    - Failure rate and repair time each have their own ends. All bad ends run together across the machines, and all good ends.
    - Planned stops stay separate. A plant's design availability only checks the bad end.
    - The ends are fixed and committed before any template's result with them is seen.
    - "Reached" shows "rests on assumed failure data for ..." beside it, not only "Validated".
    - The ends disagree: "not decided", naming the machine that decides.
-   - GK A2 chooses the ends and may widen them, never invents one. Nothing that builds on this merges before the owner confirms it.
+   - GK A2 chooses the ends and may widen them, never invents one.
    - **GK A2's conditions (22 December):**
      - Bad means bad for that goal. A mill, crusher or electrolyser that fails uses less power: for a goal on electricity its bad end is "always running", for the yearly amount the high failure rate with the long repair.
      - Bad end: highest rate with the longest repair, each from its own source; good end the reverse. The range covers hours, energy and yearly amount, not the number of outages.
@@ -43,7 +43,7 @@ Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid co
 |---|---|---|---|
 | Data centre | rooftop solar 4 MW | this issue; value read | as shipped "not reached" already now (37 h/yr against 3); the design found can be decided |
 | Data centre, staged | the same | the same | the same |
-| Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one or two diesels stay "not decided", one diesel with a second feeder reaches the goal (up to 2.95), see below |
+| Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one or two diesels and one diesel with a second feeder all stay "not decided" (up to 3.06, issue 01, condition 12), see below |
 | Microgrid, staged | the same, and new wind and solar of each year | the same | the same |
 | Hydrogen hub | public grid, wind, solar, hydrogen store | grid: the data centre's published value, a small addition; wind, solar: read; store: nothing found | needs its yearly-amount goal too (issue 03) |
 | Hydrogen hub, staged | the same | the same | the same |

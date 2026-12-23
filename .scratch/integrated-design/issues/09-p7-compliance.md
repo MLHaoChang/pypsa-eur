@@ -25,6 +25,8 @@ Blocked by: 01, GridSpine 02, 03, 17
 
 **From issue 26** (`.scratch/generating-plant-reactive/handoff.md` on `claude/generating-plant-reactive`): this package replaces the sizing of the compensation by the rule for demand sites. For a generating plant the sentence "the case is not compliant without it" has to change in three places: `CampusInvestmentSection.tsx`, the chat tool's text in `campus_electrical.py`, and the flag of the investment case.
 
+9. The checks run on the equipment list the joint optimisation gives back (issue 08, condition 9). Words and totals by INPUT-ASSUMED-1, battery reserve time by RESERVE-TIME-1, no reserve on capacitor banks (CAP-RESERVE-1): `../spec.md`, Compliance.
+
 ## Tests, each with a mutant that fails it
 
 - One design that fails on voltage: the next round contains the limit and passes.

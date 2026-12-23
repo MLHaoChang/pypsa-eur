@@ -20,7 +20,8 @@ Blocked by: 01, 02 (G4), sourced failure data
 4. Batteries get an investment cost, calculated with interest and lifetime named.
 5. Whole units only: five electrolysers of 15 MW are not one of 75.
 6. Feeders, transformers and grid connections are units. A cable's failure rate is per km plus two terminations.
-7. **Transformers above 40 MVA:** prices with row codes in `../cost-path.md`. A new pack version adds 33/11 kV at 63 and 80 MVA and replaces the extrapolated 31.5 and 40 MVA rows by the published ones; table for the owner before it ships. It builds on pack 2026-12-22 (#3127, 110/33 kV). A second transformer is sized from the load behind it, not copied from the first.
+7. **Transformers above 40 MVA:** prices with row codes in `../cost-path.md`. A new pack version adds 33/11 kV at 63 and 80 MVA and replaces the extrapolated 31.5 and 40 MVA rows by the published ones; table for the owner before it ships. It builds on pack 2026-12-22 (#3127, 110/33 kV). A second transformer is sized from the load behind it, not copied from the first. **Part 1, may start once #3127 is merged, as a PR of its own.** Finance gatekeeper (3), 22 December: 80 MVA at EUR 1,653,900 accepted, marked assumed with the reason, with the note that the 11 kV bay may be too small and too cheap; `tr_33_11_40` takes the published units. Existing projects keep their stored prices.
+8. **A board in two sections with a coupler** is on offer wherever the switchgear line decides (issue 01, condition 9; issue 07, condition 4). It is the only remedy found for both worked examples. Price: `../cost-path.md` has the bays; the coupler's failure data and what one section carries alone need GK A2 and GK GridSpine.
 
 ## Tests, each with a mutant that fails it
 

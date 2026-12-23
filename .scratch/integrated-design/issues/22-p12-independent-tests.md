@@ -15,7 +15,7 @@ Blocked by: -
 ## Conditions
 
 1. No import of the module under test in the reference calculation.
-2. RBTS data from the 1989 paper, not from memory.
+2. RBTS data from the 1989 paper or its reprint in Billinton and Li (1994), appendix A.2 (GK A2 (14) compared the tables), not from memory. PR #3130.
 3. A published value counts only for what changes its figure: switch the feature off and the test must go red.
 
 ## Tests, each with a mutant that fails it

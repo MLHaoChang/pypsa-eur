@@ -3,7 +3,7 @@
 
 # 03 P1: the goal
 
-Status: needs-info; waits for 01
+Status: in the pages' PRs 5a (stored goal) and 5b (page), `pages/build-plan.md` on `claude/integrated-design-pages`; 5a after #3119
 Size: M
 Review: GK A2, GK app
 Blocked by: 01, 02 (G1)

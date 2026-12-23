@@ -16,12 +16,22 @@ Blocked by: 05, 06; 07 for the final figure
 
 1. Every offered set is simulated up to a measured limit. Above it: cheapest first, a miss rules out smaller sets, checked as it runs. The outcome then reads "cheapest found, not all sets simulated", never "proven" (V12).
 2. A set counts only when its dispatch solve is optimal and sheds no load.
-3. A failed grid check rules out that design only, or sets the limit the check names.
+3. A failed grid check rules out that design only. It becomes a limit for all designs only where the limit is shown to hold for every design. A frequency cut (least inertia, headroom or droop gain) is found at one design and may exclude a cheaper one that passes (E8-39: 382.9, 327.4 or 268.2 MW of battery for one site, by the start). So the search sets sizes itself from the units on offer, checks each candidate from the cheapest up, and uses a cut only to choose what to try next. It does not call `campus_island_cuts.apply_loop`.
 4. What each unit brings: the figure without it. These do not add up and are never shown as shares.
 5. Not reachable: the closest set, the goal that blocks, and the nearest value that can be reached.
 6. CO₂, renewable share and hourly matching are limits of the search.
 7. Equal cost is decided by a fixed rule.
 8. When a set that misses without load flow may be dropped before the full check (GK A2, V2). Compare the figure without any branch or feeder outage, since switching can win that part back. No stores, or one store and an energy goal: no margin. Hours or events with stores: the margin is the upper end of the sum over the branch groups of probability x hours saved, counting only draws that got better, from the dispatch without load flow. Drop only when the low end minus the margin is above the goal. No fixed percentage.
+
+9. **Electrical equipment, handed to the joint optimisation and back** (its plan: `.scratch/campus-joint-choice/plan.md` on `claude/campus-joint-choice`).
+   - Handed over, as lower limits per place: the number of parallel transformers, feeders and connections, the rating each one needs when the others are out, and the board layout. It may choose type and a larger size, never remove a unit.
+   - Handed back: the full list with number, rating, type and cost. If a figure the simulation read has changed (number, rating, failure class such as above or below 10 MVA, length, connections per board), the set is simulated again with it before a figure is shown. The design's id changes with it.
+   - Its cost is part of the set's cost, so the ranking of close sets can change: ranked again, with the rule of condition 7.
+   - P7 (issue 09) runs on that list, not on a sizing of its own.
+10. **It replaces the energy-cap and reserve-margin loops as the way back from a missed goal.** Acceptance cases, from the chain check (`.scratch/engine-check-2026-12-22/e7-chain.md`, section (b), on `claude/engine-check-e7-chain`):
+    - Microgrid as shipped misses its goal (E7-06): the search ends with a set that reaches it, or "not reachable" or "not decided" with the reason. It never refuses because of a supply behind an open tie (issue 01, condition 11).
+    - Data centre as shipped (asset-investment 09): the loop read "met" at 1.25 h/yr beside 44.4 h/yr in the study. Search, baseline and certificate give one figure for one design, feeders and transformer included.
+    - Outage hours: the plan's figure and the study's agree (E7-02: 0.0 against 138.55 h/yr).
 
 ## Tests, each with a mutant that fails it
 

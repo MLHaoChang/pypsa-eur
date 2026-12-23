@@ -78,8 +78,8 @@ EI prices are in 2022 SEK and include transport, foundation, cable terminations,
 | same, C27.11 without switchgear: 111.1, 120.3, 124.3 | 108.3 | 111.9 (October 2026) | +3.3 % |
 | US producer prices, power, distribution and special transformers only, [PCU335311335311](https://fred.stlouisfed.org/series/PCU335311335311): 396.3, 442.7, 482.7 | 111.7 | 121.8 (November 2026) | +9.0 % |
 
-- **Recommended:** keep one money year, 2025, as everywhere in the library, and let issue 29 bring it to the project's year. Not a second index for transformers alone: that would break the one conversion of 2 % a year (owner). For the finance gatekeeper to decide.
-- **Beside the figure:** "price list of 2022, in 2025 money by Eurostat's index". In October 2026 money the 80 MVA unit is EUR 1.71 million, with the US index 1.80 million in November 2026 (the US index only for its rise from 2025).
+- **Recommended:** keep one money year, 2025, as everywhere in the library, and let issue 29 bring it to the project's year. Not a second index for transformers alone: that would break the one conversion of 2 % a year (owner). **Finance gatekeeper (3), 22 December: yes.** Also: DEA's factors are taken, marked assumed, before any inflation, in a straight line between the years, none after 2050; the page says that the fall is the agency's own assumption and that suppliers it asked see none soon.
+- **Beside the figure:** "price list of 2022, in 2025 money by Eurostat's index", and that today's price may be higher and a supplier's offer should replace it; the range of 30 % alone hides that the risk is mostly upwards. In October 2026 money the 80 MVA unit is EUR 1.71 million, with the US index 1.80 million in November 2026 (the US index only for its rise from 2025).
 - The library's note gives 108.6 and 119.8 (factor 1.1031); today's table gives 1.1007. Eurostat has revised it; 0.2 %, no change needed.
 - Eurostat has no index for transformers alone in these tables, and motors and generators sit in it too. It rose 23 % from 2019 to 2024 (C27.1 and C27.11), [IEA] says about 75 % for power transformers. So the index may understate large units.
 

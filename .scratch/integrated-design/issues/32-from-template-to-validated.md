@@ -52,3 +52,5 @@ Failure data are issue 30, for all rows.
 5. **Weather licence, solved:** NASA POWER is CC BY 4.0 by its entry in the AWS open data registry (https://registry.opendata.aws/nasa-power/, read 22 December): "no restrictions on the use, access, and/or download", with the request to cite. Name source, licence and date beside the series. Second source with a clear licence: Deutscher Wetterdienst, CC BY 4.0 (https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf), stations in Germany.
 6. **The same weather year stands in every period** of a staged site: say so beside the figures. "One weather year" goes to GK A2 and UX for the fixed list beside the word.
 7. The repair check in slice 1 touches the files of #3101 and #3111: build it on them.
+
+**23 December:** the reader (slice 1) is #3155.

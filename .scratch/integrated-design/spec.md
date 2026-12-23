@@ -36,8 +36,8 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 ### Goal
 
-- Minimised: investment (default) or lifetime cost.
-- Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods.
+- Minimised: investment (default) or lifetime cost. Equipment still worth something at the end of the study counts with its remaining years at the real rate, in prices of the last study year; the figure without any end value always stands beside it (END-VALUE-1, owner).
+- Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods (STAGE-GOAL-1, owner: every stage of a project reaches the goal, or the design does not).
 - **Several goals together:** each is judged on its own figure and range, and all must be reached. The worst state is the state of the design: one "not reached" makes it not reached, else one "not decided" makes it not decided. Cost never trades one goal against another.
 - **A goal for a part of the site** (the hospital, the critical load): its short hours are also short hours of the site. With the same or a looser limit in h/yr the site's goal already contains it, and the page says so. It asks for more only with a stricter limit. This holds for hours and for energy not served, not for the number of outages: one long outage of the site can hold several of the hospital.
 - Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); for the hybrid plant 97 % of the energy the plant would deliver with no failures (HYBRID-GOAL-1; its sources count time, not energy). That reference is the failure-free delivery of the baseline as first dimensioned, on the same weather, and stays fixed for every design. The share is delivered energy divided by that reference. A design can therefore never improve its share by lowering its own reference; a share above 100 % is possible and is shown with its MWh.
@@ -63,19 +63,23 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - Scope: today's certificate, feeders to critical loads included. The energy-cap search's "met" is never the verdict.
 - **Goal reached:** the whole range is within the goal, unchecked and not-judged hours included, and nothing is held back. Stored common causes or maintenance windows that were not counted hold it back.
 - **No "reached" with a unit without failure data,** on every site and however small the unit (as P0's records have it): the figure reads "not decided", or "not reached" where that is certain, and the page names the unit. So no shipped template reads "reached" until issue 30 has the data. Later, as a change of its own, "reached" is allowed when the goal is still reached with every such unit always out. GK A2 (14) agrees, for hours and energy and only with at most one battery, or several with the same power, energy and efficiency (tested, not proven): with different ones it is no upper bound, because the fullest battery serves first, so the figure stays "not decided". The number of outages is not covered. For "Validated" the load flow must have judged the states with the unit out. By that test the data centre with four generators passes (0.04) and the microgrid with one diesel does not (11.7 (11.0 to 12.3) without wind and solar); two diesels and a second feeder do (1.5).
-- **Machines and stores without published data get a low and a high value (ASSUMED-RANGE-1, 22 December, under the owner's night rule, the owner has yet to confirm),** each end from a cited figure for a comparable class, never bare judgement; a design target may be the good end only (GK A2). The result is decided only if all bad ends together and all good ends together agree, and says "rests on assumed failure data for ...". Conditions: issue 30, point 5.
+- **Machines and stores without published data get a low and a high value (ASSUMED-RANGE-1, owner, 23 December),** each end from a cited figure for a comparable class, never bare judgement; a design target may be the good end only (GK A2). The result is decided only if all bad ends together and all good ends together agree, and says "rests on assumed failure data for ...". Conditions: issue 30, point 5.
 - **Hours with the grid out, electrical model there, no island data** (ISLAND-DATA-2): they raise the upper end of the range, as every state that cannot be judged. It comes from a second count per draw, in which an hour is short if it is short or the grid is out. The goal can then stay "not decided", and the page offers to enter the data. Without an electrical model at all, REL-NET-NOMODEL-1 holds: today's figure with a note, never "validated".
 - Every figure is per year and per period, never the sum over the years a period stands for.
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
 - Outages of lines, cables and transformers happen inside the hour-by-hour simulation, battery included (`branch-outages.md`, conditions I1 to I13). Every state they lead to is judged by AC load flow: acceptable, not acceptable, not judged (`../reliability-network/issues/02`).
-- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch, transformer or grid connection only where the project states an automatic control for it (BATTERY-RELIEF-1 and -2, issues 07 and 31). Otherwise it does not count there, and the figure with its help stands beside. It always counts where a part of the site has no supply from outside: missing power there, within its power and energy. What it gives by plan with nothing failed counts too.
+- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch, transformer or grid connection only where the project states an automatic control for it (BATTERY-RELIEF-1 to -3, issues 07 and 31). During planned maintenance it always counts, and where the limiting connection is not known the range spans both cases (BATTERY-RELIEF-3, owner). Otherwise it does not count there, and the figure with its help stands beside. It always counts where a part of the site has no supply from outside: missing power there, within its power and energy. What it gives by plan with nothing failed counts too.
 
 ### Compliance
 
 - The rules follow the connection and each unit, not the site type: a demand site with its own wind has both kinds. The class is a fact with its source, and the user can change it.
 - The campus study runs on the chosen design in a private folder, with the site's grid code and control strategy, both named with their fingerprint. The user's own study is not touched.
 - A check passes, fails, is unknown, was not run, or does not apply (with the reason). Only passes and "does not apply" make a pass.
+- A pass that rests on assumed values is a pass and says so: "Pass, on 2 assumed values", with totals such as "8 passes, 5 on assumed values" (INPUT-ASSUMED-1, owner).
+- **Electrical equipment** (transformers, cables, switchgear, capacitor banks) comes from the joint optimisation. Until its result is there or once it is out of date, the simpler method's cost stands, marked "preliminary", also "incomplete" when it could not meet every need (MILP-FRESH-2, owner). A preliminary choice never leads to "Validated". What the search hands over and gets back: issue 08, condition 9.
+- Capacitor banks carry no extra reserve; the operator's limits in every hour and outage decide, and the distance to the limit is shown. Transformers keep their 20 % (CAP-RESERVE-1, owner).
+- The battery's reserve time on an island is the longer of the check's settling time and the gensets' start plus synchronising time, shown with what must have started by then (RESERVE-TIME-1, owner).
 
 ### Verdict
 
@@ -99,7 +103,7 @@ Two separate words:
 
 ### Run time
 
-Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, estimate, saved steps, resume and cancel. A time limit never changes a figure; it ends as "not decided". A quick estimate is labelled as one.
+Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, estimate, saved steps, resume and cancel. It has its own lane, one design at a time; other calculations go on beside it (DESIGN-QUEUE-1, owner). A time limit never changes a figure; it ends as "not decided". A quick estimate is labelled as one.
 
 ## Worked examples
 
@@ -124,7 +128,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 By hand, two transformers: one of five generators is out 14.1 % of the time, so 0.141 x 18.4 = 2.6 for one added generator, plus 0.04 with the connection up; two of six 1.25 %, so 0.27 for two.
 
 - **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. The transformer with its two bays costs about EUR 1.76 million (assumed, `cost-path.md`; today's price may be higher). It is in every set that reaches the goal, so it changes the sum, not the choice.
-- **Cheapest set: a second transformer and one generator,** about EUR 7.6 million, as before the new data.
+- **Cheapest set in this table: a second transformer and one generator,** about EUR 7.6 million, as before the new data. With switchgear and the other known effects no set reaches the goal yet (below).
 - **Batteries are worth less than before:** the outage of the connection now lasts weeks, a battery four hours. Two batteries beside one generator give 2.1 instead of 1.3.
 - **The outage is rare and long, so plain draws are weak:** 100,000 of them give 2.5 (2.0 to 3.0) for one generator, not decided. The table raises the rate of the connection 40 times and divides the difference by 36.97, the ratio of the unavailabilities (GK A2; dividing by 40, as before 22 December 15:40Z, gave 8 % too little); 20 times, ratio 19.23, agrees: 2.6 (2.5 to 2.7). The engine needs the two groups of issue 01, condition 5, for the grid connection too.
 - **The rooftop solar has no failure data.** With it always out, four generators still give 0.04.
@@ -137,7 +141,7 @@ By hand, two transformers: one of five generators is out 14.1 % of the time, so 
   | 2 generators, EUR 11.6 million | 0.3 | 0.6 | **0.9 (0.8 to 0.9)** |
   | 1 generator, 2 batteries, EUR 15.5 million | 2.1 | 2.3 | 2.7 (2.6 to 2.7) |
 
-  **First slice (issue 01, condition 9; replaces this table for the answer):** every connection of both boards and the three breakers that alone feed a load, on the upper end: one generator up to 5.2, "not decided"; two generators up to 2.8, reached, of which 2.5 are assumed switchgear faults. One more load with its own breaker would turn it into "not decided". A board in two sections with a coupler takes most of that away; more generators do not. The table counts one breaker per switchgear, as an example. With two shared switchgears, two generators are the cheapest set that reaches the goal; one generator misses it, with or without one battery. With one shared switchgear, one generator lies right at the goal and is not decided. More units lower none of the switchgears' share. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated). The number comes from the campus file (issue 07, condition 4).
+  **First slice (issue 01, condition 9; replaces this table for the answer):** every connection of both boards and the three breakers that alone feed a load, on the upper end: one generator up to 5.2, "not decided"; two generators up to 2.8, of which 2.5 are assumed switchgear faults. **With the other effects of known size it is not decided:** protection that trips without a fault 0.1, breaker that fails to open 0.015, cooling 0.2 (table "Simplifications") bring two generators to 3.2 and three to 3.03. So **no number of generators reaches the goal in the first slice**, each one adding 0.1 of its own. A board in two sections with a coupler takes most of that away; more generators do not. The table counts one breaker per switchgear, as an example. With two shared switchgears, two generators are the cheapest set that reaches the goal; one generator misses it, with or without one battery. With one shared switchgear, one generator lies right at the goal and is not decided. More units lower none of the switchgears' share. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated). The number comes from the campus file (issue 07, condition 4).
 - **The battery at the grid connection (BATTERY-RELIEF-2) changed nothing here** with the old data (`repro/example_battery_held.py`): a shortfall with the connection up needs at least four of the five generators out. Not run again.
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. With two transformers that set has 0.04 (0.04 to 0.05) h/yr, and 0.6 (0.5 to 0.7) with two shared switchgears (20,000 draws, no load flow). The page shows that answer first and the cheaper set beside it.
@@ -167,13 +171,13 @@ By hand, two transformers: one of five generators is out 14.1 % of the time, so 
   | 1 battery | two | 1.3 | 1.6 (1.4 to 1.7) |
   | 2 diesels | two | 0.03 | 0.5 (0.5 to 0.5) |
 
-  One diesel still reaches the goal when the store is drawn. With the upper bound of 1.2 h/yr instead it reads "not decided" (2.3 + 1.2 = 3.5), so the microgrid slice draws it. The room left is small. Switchgear faults have a known size and go on the upper end as their own line (GK A2; issue 01, condition 9). One diesel (up to 5.3) and two diesels (up to 5.1) then read "not decided"; one diesel with a second feeder reaches the goal, only just (up to 2.95, of which 2.0 are assumed switchgear faults). Batteries start every week full here, which makes the 0.46 too low by an amount not measured.
+  One diesel still reaches the goal when the store is drawn. With the upper bound of 1.2 h/yr instead it reads "not decided" (2.3 + 1.2 = 3.5), so the microgrid slice draws it. The room left is small. Switchgear faults have a known size and go on the upper end as their own line (GK A2; issue 01, condition 9). One diesel (up to 5.3) and two diesels (up to 5.1) then read "not decided". One diesel with a second feeder comes to 2.95, of which 2.0 are assumed switchgear faults, and to 3.06 with protection (0.1) and a breaker that fails to open (0.006): **not decided** as well. Batteries start every week full here, which makes the 0.46 too low by an amount not measured.
 - **Two goals.** The default is 3 h/yr for both, so the hospital's goal asks for nothing more. With 1 h/yr for the hospital, an example and no default, the single feeder's 1.95 h/yr are already too much: the site then needs the second feeder beside the diesel. With both, the whole site has 0.3 h/yr, so the hospital has no more than that.
 - **That rests on the assumed length.** At 2 km the feeder alone gives 3.9 h/yr, and only a second feeder helps. The page shows the length beside the result.
 
 ### Hydrogen hub, goal 99 % delivered
 
-P11's prototype with two faults corrected (below), least-cost plan, 60 years of draws. The plan was solved at 7 %; its sizes change with REAL-RATE-1, so run it again after that PR:
+P11's prototype with two faults corrected (below), least-cost plan, 60 years of draws. Run again on 23 December on master d4230c35 with the real rate of 4.90 % (REAL-RATE-1): the same shares as at 7 %, though the plan now buys 61 MW of solar, 20 MW of wind and a battery of about 9.5 MW instead of 54 MW of solar alone. The prototype lets neither wind nor solar fail:
 
 | Units | Delivered |
 |---|---|
@@ -229,7 +233,8 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Open
 
-- Failure data for wind, solar, synthesis, crushers and mills: without them the hybrid plant and concentrate stay "not decided" (issue 30).
+- Failure data for wind, solar, synthesis, crushers and mills: low and high values are found (`.scratch/assumed-ranges/template-table.md` on `claude/assumed-range-templates`), not yet in a template. They count for a product goal only once issue 16 simulates the machines; the ammonia tank has no high value (issue 30).
+- Both worked examples stay "not decided" until a board in two sections is on offer (issues 06 and 07).
 - A full year of load and weather in eight templates (issue 32).
 - The grid connection's value is decided (OUTAGE-DATA-4: 18.4 h/yr); its PR brings it into seven templates. The line or cable is not counted.
 - Prices of transformers above 40 MVA.

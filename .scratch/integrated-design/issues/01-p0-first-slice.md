@@ -36,16 +36,23 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
      | Set | Simulated upper end | Boards | Load breakers | Sum |
      |---|---|---|---|---|
      | Data centre, second transformer, 1 generator | 2.75 | 15 | 3 | 5.2, not decided |
-     | Data centre, second transformer, 2 generators | 0.30 | 16 | 3 | **2.8, reached** |
+     | Data centre, second transformer, 2 generators | 0.30 | 16 | 3 | 2.8, before condition 12 |
      | Microgrid, 1 diesel | 2.87 | 12 | 4 | 5.3, not decided |
      | Microgrid, 2 diesels | 2.53 | 13 | 4 | 5.1, not decided |
-     | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | **2.95, reached** |
+     | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | 2.95, before condition 12 |
 
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
 11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
     - Read from the size and the availability limits (static and series, both directions of a link), never from the dispatch: a unit that was only not used can still supply.
     - It holds for that run only. If another run closes the cable, cable and mainland supply count there and need data.
     - The result names the unit as "not in use in this run". A new size or step that gives it availability makes it count again; a test shows that.
+
+12. **The other effects of known size come on top of condition 9** (VALIDATED-1), each a line of its own in `Index.sized`, on the upper end only, marked assumed. Values from `services/adequacy/bop.py`, worked out from the site's own network:
+    - protection that trips without a fault: 0.05 a year x 2 h = 0.1 h/yr per source bus;
+    - breaker that fails to open: sum of the branches' failure rates x 0.01 x 4 h (data centre about 0.015, microgrid 0.006 in the page's prototype; calculate it, do not copy it);
+    - cooling, two of three units needed: 0.2 h/yr, only where the site has cooling behind which load stops.
+
+    None of them is in condition 9: that one holds faults of the bus, a short circuit in a breaker and the breaker that alone feeds a load. Result: data centre with 2 generators 3.2, with 3 generators 3.03; microgrid with 1 diesel and a second feeder 3.06. All "not decided". The page names the switchgear line and the remedy, a board in two sections with a coupler, not more units.
 
 ## Tests, each with a mutant that fails it
 

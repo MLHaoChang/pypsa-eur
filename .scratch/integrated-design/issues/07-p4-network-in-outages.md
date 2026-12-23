@@ -41,7 +41,7 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 ## Tests, each with a mutant that fails it
 
 - Two generators, two batteries, three branches against the exact chain.
-- RBTS with sourced data; limits switched off turns the test red.
+- RBTS without limits meets the published 0.94752 %, 0.94739 % and 0.11676 MW. Limits: the four-bus case of #3130, 145.40 h/yr with limits and 65.49 without, plus RBTS with the source's ratings, 0.97634 %, marked as calculated (GK A2 (14), confirmed by a second method: no published figure tests the limits).
 - Ten branches, one rare and critical: found or at the upper end.
 - A project without a campus file gives byte-identical figures.
 - The concentrator without island data: the mean of the first series unchanged; the mean of the second higher by exactly the grid-out hours that were not short before; a goal between the lower end of the first and the upper end of the second reads "not decided".
