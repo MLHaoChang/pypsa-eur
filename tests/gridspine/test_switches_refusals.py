@@ -134,7 +134,7 @@ NETS = {
         "the run's file",
     ),
     "handoff/campus_bundle.py:export_campus_bundle": (
-        {"export_note", "model_assignment", "write_raw"},
+        {"export_note", "model_assignment", "shunts_manifest", "write_raw"},
         "itself",
     ),
     "handoff/campus_bundle.py:model_assignment": (
@@ -163,6 +163,7 @@ NETS = {
             "export_note",
             "fault_bypasses",
             "machine_records",
+            "shunts_manifest",
             "unequal_dispatch",
             "write_con",
             "write_raw",
