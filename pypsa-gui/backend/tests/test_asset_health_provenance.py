@@ -277,6 +277,7 @@ def test_a_repair_time_is_compared_with_the_one_the_engines_read():
 
     typed = record(500.0)["drifted"]
     assert typed["differs"] == [{"field": "mttr_hours", "recorded": 500.0, "on_network": 50.0}]
+    assert typed["reason"].startswith("The recorded repair time is not what the engines read. ")
     assert "is not used" in typed["reason"]
     assert record(50.0)["sourced"]["note"].startswith("The asset's own repair time is not used")
     assert "note" not in _gas1(H.provenance_report(
