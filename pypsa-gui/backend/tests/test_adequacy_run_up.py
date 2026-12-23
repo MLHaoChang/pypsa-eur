@@ -169,7 +169,7 @@ def test_the_battery_of_a_grid_area_is_run_up_too():
     noise = np.hypot(got.std() / 20000**0.5, year.std() / 700**0.5)
     assert abs(got.mean() - year.mean()) < 3.5 * noise
     full = mc_zonal._run_zonal(z, draws=20000, seed=1)["ALL"][0]
-    assert got.mean() - full.mean() > 3.5 * noise
+    assert (got - full).mean() > 3.5 * (got - full).std() / 20000**0.5
 
 
 @pytest.mark.parametrize("case", CASES)
