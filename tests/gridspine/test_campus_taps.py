@@ -583,7 +583,7 @@ def test_a_pcc_voltage_failure_leaves_the_other_failures_to_escalate_as_before(t
     once; the campus voltage still takes its one reactive escalation and is
     then reported with the taps' reason, as it is with the set-point in
     band (1.115 pu, the oracle run here): the same escalations of the
-    campus voltage, the same purchase."""
+    campus voltage, and nothing bought, since the STATCOM did not help."""
     lib = library(tmp_path, transformers=[tr("T60", 60.0, 1.0e6)],
                   statcoms=[comp("statcoms", "ST4", 4.0, 200e3), comp("statcoms", "ST10", 10.0, 400e3)])
     table, sel = hourly((2030, 7, H7, {}))
@@ -598,11 +598,11 @@ def test_a_pcc_voltage_failure_leaves_the_other_failures_to_escalate_as_before(t
     steps = ["iteration", "need", "from", "to", "check"]
     campus = in_band["history"][steps]
     assert list(campus["check"]) == ["campus_voltage", "campus_voltage"]   # the oracle escalates once
-    assert list(campus["to"]) == ["1 x ST4", "1 x ST4"]
+    assert list(campus["to"]) == ["1 x ST4", "none"]
     h = out["history"][steps]
     assert h[h["check"] == "pcc_voltage"].values.tolist() == [[1, "reactive", "none", "none", "pcc_voltage"]]
     assert h[h["check"] != "pcc_voltage"].reset_index(drop=True).equals(campus)
-    assert row(out, "reactive")["library_id"] == row(in_band, "reactive")["library_id"] == "ST4"
+    assert row(out, "reactive")["kind"] == row(in_band, "reactive")["kind"] == "none"
     reason = row(out, "reactive")["reason"]
     assert reason.startswith("pcc_voltage") and SET_POINT in reason
     assert "campus_voltage" in reason and "TR1 has no on-load tap data" in reason

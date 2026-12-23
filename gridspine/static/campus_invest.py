@@ -115,7 +115,7 @@ A cable or bus that first fails in a re-check becomes a need then.
    inside the re-check (step 3), so a voltage failure is one the taps could
    not fix. Compensation is dispatched to hold the PCC band, not a
    voltage. So when a reactive escalation made for a voltage does not
-   reduce the worst voltage excursion, the need is reported unresolved
+   reduce the worst voltage excursion, the check is given up
    rather than walked through the whole library, with the taps' reason
    (``campus_taps.Taps.diagnose``: "range exhausted: TR1+TR2 at +9 (max),
    MV2 0.893 pu", "TR3 has no on-load tap data", or the grid operator's
@@ -125,11 +125,14 @@ A cable or bus that first fails in a re-check becomes a need then.
    saying it is the operator's voltage, at the candidate it has; the other
    failures go on escalating, and the excursion a voltage escalation must
    reduce is the campus voltages' only.
-5. The loop stops when every check passes, when a need runs out of
-   candidates (it is reported unresolved, with the failing check, and the
-   state with its last candidate is re-checked once more so the report is
-   an AC result), when a re-solve does not converge and the overloads of
-   its other cases are repaired, or at ``max_iter``.
+5. A check whose need runs out of candidates is given up: the need goes back
+   to the cheapest of its tried candidates that came closest to the check
+   (``_closest``), and the other needs go on. The loop stops when every
+   check passes, when no failing need can move, when a re-solve does not
+   converge and the overloads of its other cases are repaired, or at
+   ``max_iter``. The state reported is always the re-checked one. Every
+   check that fails in it is reported unresolved on its need; so is a need
+   the library had no candidate for from the start.
 
 **Timing.** Each asset is chosen once for the whole horizon, sized for the
 worst period, and invested in the first period that needs it:
@@ -1096,6 +1099,48 @@ def _escalate(need, check, direction, lib_by_id):
     return False
 
 
+def _misses(study, compliance, fails, needs, req, lib_by_id):
+    """``{(need key, check): how far the check is missed}``, only comparable
+    between candidates of one need. Without a load flow solution at every hour: infinite."""
+    if not study.converged:
+        return {f[:2]: math.inf for f in fails}
+    by_key = {n.key: n for n in needs}
+    groups = {hb: g for g, hb in _group_buses(study.campus).items()}
+    sizing = study.sizing.set_index("group")
+    out = {}
+    for key, check, *_ in fails:
+        need = by_key.get(key)
+        if check == "transformer_loading":
+            out[key, check] = float(sizing.loc[groups[need.target["hv_bus"], need.target["lv_bus"]], "utilisation"])
+        elif check == "cable_loading":
+            rows = study.line[study.line["cable"] == key.split(" ", 1)[1]]
+            out[key, check] = float(rows["loading_pct"].astype(float).max()) / 100.0
+        elif check == "pcc_reactive":
+            q = study.q.loc[study.q["converged"].astype(bool), "q_final_mvar"].abs()
+            out[key, check] = float(q.max()) - req.q_limit_mvar
+        elif check == "campus_voltage":
+            out[key, check] = _excursion(compliance)
+        elif check == "switchgear" and need is not None and need.choice is not None:
+            out[key, check] = -value(lib_by_id[need.choice.items[0][1]]["ik_rated_ka"])     # the strongest
+    return out
+
+
+#: Two candidates that miss a check by no more than this apart miss it alike.
+_ALIKE = {"campus_voltage": V_IMPROVE, "pcc_reactive": Q_TOL}
+
+
+def _closest(tried, key, check, now):
+    """The cheapest candidate of ``key`` among those that missed ``check``
+    least. ``tried`` is ``[{need key: position}, misses]`` per re-check; one
+    that failed another check of the same need, which passes ``now``, is left out."""
+    seen = [(pos[key], miss.get((key, check), -math.inf)) for pos, miss in tried
+            if pos.get(key, -1) >= 0 and all(k in now for k in miss if k[0] == key)]
+    if not seen:
+        return None
+    best = min(m for _, m in seen)
+    return min(p for p, m in seen if m <= best + _ALIKE.get(check, 1e-9))
+
+
 # --------------------------------------------------------------------------
 # timing and cost
 # --------------------------------------------------------------------------
@@ -1503,8 +1548,26 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
-    history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
-    pcc_reported = {}                                   # need key -> its set-point reason
+    history, last_voltage, tried = [], None, []
+    given_up = {}                                       # (need key, check) -> why it cannot be met
+    pcc_reported = set()
+
+    def label(need):
+        return need.choice.label if need.choice is not None and need.pos >= 0 else "as described"
+
+    def note(it, key, before, after, check, detail):
+        history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check, "detail": detail})
+
+    def first_seen(key, check, extra):
+        """A cable or bus that only a re-check finds failing: a need, as described until it moves."""
+        name = key.split(" ", 1)[1]
+        need = (_cable_need(name, study, library, criteria, spec) if check == "cable_loading"
+                else _switchgear_need(name, study, library, extra))
+        need.pos = -1
+        needs.append(need)
+        by_key[key] = need
+        return need
+
     for it in range(1, max_iter + 1):
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
@@ -1512,69 +1575,60 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
+        by_key = {n.key: n for n in needs}
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
         # at once, on the reactive need, and never escalated; nothing is bought for it
         for key, check, detail, _ in fails:
             if check == "pcc_voltage" and key not in pcc_reported:
-                need = next(n for n in needs if n.key == key)
+                need = by_key[key]
                 need.unresolved = _also(need.unresolved, f"{check}: {detail}; " + _voltage_reason(check, study))
-                pcc_reported[key] = need.unresolved
-                label = need.choice.label if need.choice is not None and need.pos >= 0 else "as described"
-                history.append({"iteration": it, "need": key, "from": label, "to": label, "check": check,
-                                "detail": detail})
-        fails = [f for f in fails if f[1] != "pcc_voltage"]
+                pcc_reported.add(key)
+                note(it, key, label(need), label(need), check, detail)
         # the overloads of the other cases are repaired first; then a case without a solution ends the search
         lost = [f for f in fails if f[1] == "load_flow"]
-        fails = [f for f in fails if f[1] != "load_flow"]
-        if lost and (not fails or stop or it == max_iter):
-            needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
-            history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
-                            "detail": lost[0][2]})
-        if not fails or stop:
-            break
-        if it == max_iter:
-            for key, check, detail, _ in fails:
-                for need in needs:
-                    if need.key == key and (not need.unresolved or need.unresolved == pcc_reported.get(key)):
-                        need.unresolved = _also(need.unresolved,
-                                                f"{check}: {detail}; stopped at the iteration cap ({max_iter})")
-            break
-        by_key = {n.key: n for n in needs}
-        done = set()
-        for key, check, detail, extra in fails:
-            if key in done:
+        fails = [f for f in fails if f[1] not in ("pcc_voltage", "load_flow")]
+        misses = _misses(study, compliance, fails, needs, req, lib_by_id)
+        tried.append(({n.key: n.pos for n in needs}, misses))
+        moved = set()
+        for key, check, detail, extra in fails if it < max_iter else []:
+            if key in moved or (key, check) in given_up:
                 continue
-            need = by_key.get(key)
-            if need is None:                                     # first seen in this re-check
-                name = key.split(" ", 1)[1]
-                need = (_cable_need(name, study, library, criteria, spec) if check == "cable_loading"
-                        else _switchgear_need(name, study, library, extra))
-                need.pos = -1
-                needs.append(need)
-                by_key[key] = need
-            done.add(key)
-            before = need.choice.label if need.choice is not None and need.pos >= 0 else "as described"
+            need = by_key.get(key) or first_seen(key, check, extra)
+            before, why = label(need), None
             if check == "campus_voltage":
                 now = _excursion(compliance)
                 if last_voltage is not None and now >= last_voltage - V_IMPROVE:
-                    need.unresolved = _also(need.unresolved, f"{check}: {detail}; " + _voltage_reason(check, study))
-                    history.append({"iteration": it, "need": key, "from": before, "to": before, "check": check,
-                                    "detail": detail})
-                    stop = True
-                    continue
+                    why = _voltage_reason(check, study)
                 last_voltage = now
-            if not _escalate(need, check, extra if check == "pcc_reactive" else 0, lib_by_id):
-                need.unresolved = _also(need.unresolved,
-                                        f"{check}: {detail}; no further candidate in the library" if need.candidates
-                                        else _no_candidate(need))
-                if need.pos < 0:
-                    need.pos = 0
-                stop = True
-                after = "none left"
+            if why is None and _escalate(need, check, extra if check == "pcc_reactive" else 0, lib_by_id):
+                moved.add(key)
+                note(it, key, before, need.choice.label, check, detail)
+                continue
+            given_up[key, check] = why or ("no further candidate in the library" if need.candidates
+                                           else _no_candidate(need))
+            back = _closest(tried, key, check, misses) if need.candidates else None
+            if back is not None and back != need.pos:
+                need.pos = back
+                moved.add(key)
+                note(it, key, before, need.choice.label, check, f"{detail}; {given_up[key, check]}: back to the cheapest "
+                                                            "that came closest")
             else:
-                after = need.choice.label
-            history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check,
-                            "detail": detail})
+                note(it, key, before, before if why else "none left", check, detail)
+            if need.pos < 0:
+                need.pos = 0
+        if not moved:
+            break
+    for key, check, detail, extra in fails:              # what the last re-check still finds
+        why = given_up.get((key, check), f"stopped at the iteration cap ({max_iter})")
+        need = by_key.get(key)
+        if need is None:
+            need = first_seen(key, check, extra)
+            need.candidates, need.pos = [], 0            # nothing was tried
+        known = need.unresolved is not None and why in need.unresolved
+        need.unresolved = _also(need.unresolved, f"{check}: {detail}" + ("" if known else f"; {why}"))
+    if lost:
+        needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
+        note(it, "load flow", "", "", "load_flow", lost[0][2])
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
                                             span_source)
     final = with_measures(as_is, compliance)

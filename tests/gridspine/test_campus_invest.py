@@ -268,21 +268,60 @@ def test_a_need_that_runs_out_of_candidates_is_reported_unresolved_not_passed(tm
     it overshoots the band by more than it was short, so the dispatch leaves
     it off, and one, two or three of them all fail the AC re-check. A bank
     plus a reactor (cheaper than two banks) adds no capacitive Mvar, so the
-    escalation passes over it."""
+    escalation passes over it. The three come equally close, so the need goes
+    back to the cheapest, one bank."""
     lib = library(tmp_path, capacitor_banks=[comp("capacitor_banks", "CAP30", 30.0, 100e3)],
                   shunt_reactors=[comp("shunt_reactors", "SR5", 5.0, 50e3)])
     table, sel = dark_hours((2030, 25.0))
     out = select_assets(lowpf_spec(), table, sel, lib, ReactiveRequirement(15.0, "c", "code"), PROFILE)
     got = row(out, "reactive")
-    assert got["status"] == "unresolved" and got["library_id"] == "CAP30" and got["units"] == 3
+    assert got["status"] == "unresolved" and got["library_id"] == "CAP30" and got["units"] == 1
     assert "pcc_reactive" in got["reason"] and "no further candidate" in got["reason"]
     assert out["unresolved"] == [{"need": "reactive", "reason": got["reason"]}]
     h = out["history"]
-    assert list(h["to"]) == ["2 x CAP30", "3 x CAP30", "none left"]
+    assert list(h["to"]) == ["2 x CAP30", "3 x CAP30", "1 x CAP30"]
     assert list(h["from"]) == ["1 x CAP30", "2 x CAP30", "3 x CAP30"]
     comp_ = out["compliance"].set_index("check")
     assert comp_.at["pcc_reactive", "status_with_measures"] == "fail"           # the re-solve, not a pass
     assert out["cost"]["annualised_eur_per_a"].sum() == 0.0                        # unresolved is not counted
+
+
+@pytest.mark.parametrize("rating", [31.5, 2.0])
+def test_a_need_without_a_candidate_does_not_stop_the_others(tmp_path, rating):
+    """E8-22: 25 MW at 0.85 behind a 14 % unit draws 0.4 Mvar more than the band
+    allows once that unit is bought. One 4 Mvar bank cures it, whether the
+    library's switchgear is strong enough (31.5 kA) or not (2 kA)."""
+    spec = lowpf_spec(existing=False)
+    del spec["campus"]["transformers"]["TR2"]
+    lib = library(tmp_path, transformers=[tr("T_A", 40.0, 1.0e6, vk=14.0)],
+                  capacitor_banks=[comp("capacitor_banks", "CAP4", 4.0, 0.3e6, steps=2)],
+                  switchgear=[sg("SG20", 20.0, rating, 50e3), sg("SG110", 110.0, rating, 50e3)])
+    table, sel = dark_hours((2030, 25.0))
+    out = select_assets(spec, table, sel, lib, ReactiveRequirement(19.21, "c", "code"), PROFILE)
+    got = row(out, "reactive")
+    assert (got["library_id"], got["units"], got["status"]) == ("CAP4", 1, "chosen")
+    judged = out["compliance"].set_index("check")
+    assert judged.at["pcc_reactive", "status_with_measures"] == "pass"
+    buses = {k for k in out["investment"]["need"] if k.startswith("switchgear")}
+    assert len(buses) == 3 and {u["need"] for u in out["unresolved"]} == (set() if rating > 30 else buses)
+
+
+def test_nothing_is_bought_in_vain_for_a_voltage_that_an_unmet_need_causes(tmp_path):
+    """The campus keeps an overloaded 30 % unit, for which the library has no
+    replacement, and MV2 is below 0.90 pu behind it. A STATCOM is tried for
+    the voltage, does nothing for it, and is not bought; both failures are listed."""
+    spec = single_spec()
+    spec["campus"]["transformers"]["TR1"]["vk_percent"] = t(30.0)
+    lib = library(tmp_path, transformers=[tr("T10", 10.0, 0.5e6)],
+                  statcoms=[comp("statcoms", "ST10", 10.0, 400e3), comp("statcoms", "ST20", 20.0, 700e3)])
+    table, sel = hourly((2030, 7, H7, {}))
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
+    got = row(out, "reactive")
+    assert (got["kind"], got["status"]) == ("none", "unresolved") and got["reason"].startswith("campus_voltage")
+    unmet = {u["need"]: u["reason"] for u in out["unresolved"]}
+    assert set(unmet) == {"transformer TR1", "reactive"}
+    assert "no library transformer" in unmet["transformer TR1"] and "transformer_loading" in unmet["transformer TR1"]
+    assert not out["spec"]["campus"].get("compensation")
 
 
 def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_reason(tmp_path):
