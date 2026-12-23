@@ -694,7 +694,12 @@ async function journey(t) {
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
-    ctx.failed = String(error.message || error).split('\n')[0]
+    ctx.failed = L.errorText(error)
+    if (!ctx.steps.some(s => !s.ok)) {
+      // It failed between two steps (a reset, a mode switch): no step names it, so say where and what was on the page.
+      ctx.failed = `after "${ctx.at}": ${ctx.failed} | ${await L.pageState(ctx)}`
+      await L.shot(ctx, 'FAIL-between-steps')
+    }
     return ctx
   } finally {
     await L.report(ctx)

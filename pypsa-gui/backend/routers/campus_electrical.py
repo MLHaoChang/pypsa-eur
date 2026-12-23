@@ -615,11 +615,12 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
 
     ctx = PyPSAService.get_active_context()
     net = ctx.network if ctx.loaded_project == proj.name else None
+    tpl = _eh_templates()  # slow to build: not under the lock, or other reads are refused as busy
     try:
         with PyPSAService.get_lock():
             return read_inputs(
                 project_registry.project_dir(_row(proj, db)),
-                _eh_templates(),
+                tpl,
                 net,
                 studied=net is not None and bool(ctx.solver_state.get(EH_REPORT_STORE_KEY)),
             )
