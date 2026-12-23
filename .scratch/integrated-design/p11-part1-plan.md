@@ -307,3 +307,30 @@ For part 2 (planning lead): when a goal is "not decided" only for want of the de
 - The figures are those with everything at the bad end; the range spans all runs; the figures at the good end stand beside it. Machines without a bad end are named.
 - Cost: 2 runs, plus up to 2 for each assumed machine at a site with several loads. The hydrogen hub takes about 6 minutes a run on one core with 100 years, so with 5 assumed machines about an hour per period. Spreading the runs over several cores is still to be built.
 - The 7 % case is a test (`test_a_store_outage_moves_no_contract_to_another_product`).
+
+**GK A2, 23 December 2026: drawing years until the goal is decided.**
+
+- The numbers of years are fixed before the first draw (the looks of `lole_verdict.looks`, 500 to 256,000). All years so far count at each look.
+- The error is 0.05 divided by the number of looks, at each look. That stricter range is the one shown, never the usual 95 % one.
+- Nothing else ends the drawing early. A stop by the user is "not decided", with the range of the last look.
+- "Not decided" at the last look names the number of years it would need. A run to confirm a result uses new random numbers.
+- Test: the true value lies exactly at the goal, many seeds, at most 5 % wrong decisions.
+
+**Builder, 23 December 2026: built locally, with several cores.** One core and three give the same figures.
+
+| Hydrogen hub, 4 cores | Delivered in time | With make-up | Time |
+|---|---|---|---|
+| 40 years | 99.299 % (97.838 to 99.784) | 100.000 % (97.655 to 100) | 100 s |
+| 400 years | 99.191 % (98.854 to 99.396) | 99.992 % (99.750 to 100) | 162 s |
+
+Each process needs up to 356 MB. The figures only test the method: this network has no outage data for the grid supply, wind, solar and the hydrogen store.
+
+**Pull requests, stacked in this order** (this replaces the section "Pull requests"):
+
+1. Reading the network, #3294. It waits for #3177, which gives links and stores a size per stage. The answers to both reviews are on `claude/product-system-review`.
+2. The hourly plan, `claude/product-dispatch`.
+3. The range, `claude/product-range`.
+4. Draws, result, assumed failure values and several cores; needs #3211.
+5. Ammonia, concentrator and hybrid plant; the last needs #3120.
+
+The patch in `repro/` is an older state of the code; the pull requests replace it.
