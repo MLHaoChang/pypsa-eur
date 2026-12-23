@@ -971,7 +971,7 @@ def design(site: Site) -> Design:
             q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
             spectrum=DEMO_SPECTRUM
             if demo
-            else (VENDOR_SPECTRUM if i_h else NO_SPECTRUM),
+            else (NO_SPECTRUM if tdd_unknown and not i_h else VENDOR_SPECTRUM),
             note="; ".join(notes),
         )
         if row["verdict"] == "pass" and chosen is None:

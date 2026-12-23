@@ -531,7 +531,7 @@ def test_each_branch_drifts_alone_at_its_corners_and_is_named():
 
 def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
     # no unit input: IEEE 519 unknown; a 21 Mvar bank resonates at sqrt(500 / 21) = 4.88, near the 5th
-    # no maximum stated: between 500 and 800 MVA the resonance would sweep over the 5th
+    # no maximum stated, so only the 500 MVA level is judged
     import dataclasses
 
     site = dataclasses.replace(_site("", bank_mvar=21.0, i_l=60.0), sk_max_mva=None)
@@ -539,13 +539,14 @@ def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
     rows = d.rows
     assert d.chosen is None and "chosen" not in set(rows["verdict"])
     unknown = rows[rows["verdict"] == "unknown"]
-    assert len(unknown) == 1
+    assert len(unknown) == 4
     u = unknown.iloc[0]
     assert (u["q_mvar"], u["kind"]) == (3.0, "c-type")
     # clear at the known level; no pass, since nobody stated the highest one
     assert u["resonance_verdict"] == u["tdd_verdict"] == "unknown"
     assert u["duty_verdict"] == hf.FUNDAMENTAL_ONLY == "fundamental only"
     assert hf.INDICATIVE in u["note"] and hf.SMALLEST_CLEARING in u["note"]
+    assert unknown["note"].str.contains(hf.SMALLEST_CLEARING).sum() == 1
     assert (rows.loc[rows["verdict"] == "reject", "duty_verdict"] != "pass").all()
 
 
