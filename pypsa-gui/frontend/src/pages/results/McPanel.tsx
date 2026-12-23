@@ -505,13 +505,14 @@ export function McPanel() {
 
           <ReliabilityGoalSummary testId="mc-goal" items={['target', 'mc_budget']} mcBudget={result?.draws ?? null} />
           {maintenance?.simulation_note && (
-            <p className="text-[10.5px]" data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
+            <p id="mc-maintenance-note" className="text-[10.5px]" data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => run.mutate()} disabled={running}
+              onClick={() => run.mutate()} disabled={running || !!maintenance?.simulation_refused}
+              aria-describedby={maintenance?.simulation_refused ? 'mc-maintenance-note' : undefined}
               className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent disabled:opacity-50"
-              title={blocked ?? undefined}
+              title={maintenance?.simulation_refused ? maintenance.simulation_note : blocked ?? undefined}
             >
               {running ? 'Sampling…' : 'Run study'}
             </button>

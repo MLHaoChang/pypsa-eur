@@ -12,12 +12,12 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = process.argv[2]
 const FE = path.resolve(HERE, '../../../pypsa-gui/frontend'), PORT = 5261
 const html = path.join(FE, 'src/harnessE410.tmp.html'), tsx = path.join(FE, 'src/harnessE410.tmp.tsx')
-const SHARE = 'The modelled hours stand for the whole year, so each window counts by its share of the year, in no particular season.'
+const REPEATED = 'The modelled hours are repeated over the year, and each window falls on its dates there. The modelled hours have no season, so a window has none either'
 const NOTES = {
-  runs: `${SHARE} The reliability simulation runs up to 3 times, once for each combination of units out. Capacity credit (ELCC) with these windows needs a full modelled year.`,
-  many: 'The modelled hours stand for the whole year, so each combination of units out is a simulation of its own. These windows make 13 combinations, and at most 12 are run. Let windows share dates, or model a full year.',
+  runs: `${REPEATED}. The reliability simulation runs up to 4 times, once for each different copy the windows make. Capacity credit (ELCC) with these windows needs a full modelled year.`,
+  many: "The study can't run with these windows: they make 41 different copies of the modelled hours, and at most 40 can be simulated. The modelled hours stand for the whole year, so each different copy is a simulation of its own. Let windows share dates, or model a full year.",
 }
-const SUMMARY = `2 of 2 maintenance windows modelled. ${SHARE} A window shorter than the modelled hours is simulated as an outage of all of them, which storage can carry less easily, so the shortfall can read too high`
+const SUMMARY = `2 of 2 maintenance windows modelled. ${REPEATED}`
 fs.writeFileSync(html, `<!doctype html><html lang="en"><head><meta charset="UTF-8"/><title>h</title><link rel="stylesheet" href="/brand.css" /></head><body><div id="root"></div><script type="module" src="/src/harnessE410.tmp.tsx"></script></body></html>`)
 fs.writeFileSync(tsx, `import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -35,7 +35,7 @@ for (const k of Object.keys(resultsApi)) if (k.startsWith('get')) (resultsApi as
 Object.assign(resultsApi, {
   getElccCandidates: async () => ({ assets: [], max_assets: 0 }),
   getMaintenance: async () => ({ version: 1, saved: true, horizon_h: 8760, hours_of: 'a 365-day year', max_windows: 100, max_per_component: 12,
-    unknown_components: [], candidates: ['genset_1', 'genset_2'].map(name => ({ name, why: null })), simulation_note: NOTES[q.get('note') ?? 'runs'],
+    unknown_components: [], candidates: ['genset_1', 'genset_2'].map(name => ({ name, why: null })), simulation_note: NOTES[q.get('note') ?? 'runs'], simulation_refused: q.get('note') === 'many',
     windows: [{ component: 'genset_1', start_h: 0, end_h: 876 - 12 }, { component: 'genset_2', start_h: 1200, end_h: 1368 }] }),
   getMc: async () => q.get('ran') ? ({ status: 'done', error: null, started_at: 1, finished_at: 2, result: { engine: 'mc', fidelity: 'sequential_mc', elcc: [], warning: '', draws: 500,
     maintenance: { summary: ${JSON.stringify(SUMMARY)} },
@@ -56,7 +56,7 @@ try {
     await new Promise(r => setTimeout(r, 500))
   }
   const b = await chromium.launch()
-  for (const [name, query] of [['mc-before-run-light', 'view=mc'], ['mc-too-many-light', 'view=mc&note=many'], ['mc-after-run-light', 'view=mc&ran=1'],
+  for (const [name, query] of [['mc-before-run-light', 'view=mc'], ['mc-too-many-light', 'view=mc&note=many'], ['mc-too-many-dark', 'view=mc&note=many&theme=dark'], ['mc-after-run-light', 'view=mc&ran=1'],
     ['mc-after-run-dark', 'view=mc&ran=1&theme=dark'], ['editor-light', 'view=editor'], ['editor-dark', 'view=editor&theme=dark']]) {
     const p = await b.newPage({ viewport: { width: 800, height: 900 }, deviceScaleFactor: 2 })
     p.setDefaultTimeout(60000)

@@ -1,4 +1,4 @@
-"""E4-10: a maintenance window on a week that stands for the year counts by its share of the year."""
+"""E4-10: a maintenance window on a week that stands for the year falls on its dates in that week repeated over the year."""
 
 import numpy as np
 import pandas as pd
@@ -8,7 +8,7 @@ from services.adequacy import maintenance as M
 from services.adequacy import mc
 from services.adequacy import ram_inputs as R
 from services.adequacy.copt import CoptUnit
-from services.adequacy.mc import MCInputs, mc_adequacy, simulate
+from services.adequacy.mc import MCInputs, StorageSpec, mc_adequacy, simulate
 
 WEEK_W = 8760.0 / 168.0
 
@@ -68,25 +68,104 @@ def test_a_window_counts_the_same_on_the_week_and_on_the_year(axis, window, righ
 # ── the states and their shares ─────────────────────────────────────────
 
 
-def test_each_set_of_units_out_has_its_share_of_the_year():
-    got, block = _apply(
-        _inputs(), _windows(("a", 0, 100), ("b", 60, 200), ("a", 8000, 8020))
-    )
-    assert got.planned_out == ()
-    states = {
-        tuple(i for i, m in out if m.all()): share * 8760
+def _runs(got):
+    """``{((unit, hours out), ...): share in hours of the year}``"""
+    return {
+        tuple((i, int(m.sum())) for i, m in out): share * 8760
         for share, out in got.planned_states
     }
-    assert states == pytest.approx({(): 8540, (0,): 80, (0, 1): 40, (1,): 100})
-    assert all(m.all() for _, out in got.planned_states for _, m in out)
-    assert block["runs"] == 4
-    assert block["summary"].startswith("3 of 3 maintenance windows modelled")
-    assert "share of the year" in block["summary"]
+
+
+def test_the_week_is_repeated_and_each_different_copy_is_a_run():
+    # The year has 52 weeks and a day. "a" is out in hours 100 to 268: 68 h of
+    # the first copy, 100 h of the second; "b" in 40 h of the second.
+    got, block = _apply(_inputs(), _windows(("a", 100, 268), ("b", 200, 240)))
+    assert got.planned_out == ()
+    assert _runs(got) == pytest.approx(
+        {(): 8760 - 2 * 168, ((0, 68),): 168, ((0, 100), (1, 40)): 168}
+    )
+    second = dict(got.planned_states[-1][1] or got.planned_states[1][1])
+    assert np.flatnonzero(second[1]).tolist() == list(range(32, 72))
+    assert block["runs"] == 3
+    assert block["summary"].startswith("2 of 2 maintenance windows modelled")
+    assert "repeated over the year" in block["summary"]
+
+
+def test_equal_copies_are_one_run_and_the_last_one_ends_with_the_year():
+    # Four whole weeks from a Tuesday; then the year's last 30 hours, of
+    # which 6 are in copy 52 and 24 in the last one.
+    got, _ = _apply(_inputs(), _windows(("a", 168, 168 * 5)))
+    assert _runs(got) == pytest.approx({(): 8760 - 4 * 168, ((0, 168),): 4 * 168})
+    got, _ = _apply(_inputs(), _windows(("a", 8730, 8760)))
+    assert _runs(got) == pytest.approx(
+        {(): 8760 - 2 * 168, ((0, 6),): 168, ((0, 24),): 168}
+    )
+
+
+def test_the_copies_keep_the_weeks_own_dates():
+    # The week starts on 11 January, hour 240: a window in its third day hits
+    # that day, and one in the hours before it hits the end of a copy.
+    snaps = _snaps(start="2030-01-11")
+    got, _ = _apply(_inputs(), _windows(("a", 290, 300)), snaps)
+    out = dict(got.planned_states[1][1])[0]
+    assert np.flatnonzero(out).tolist() == list(range(50, 60))
+    got, _ = _apply(_inputs(), _windows(("a", 230, 240)), snaps)
+    out = dict(got.planned_states[1][1])[0]
+    assert np.flatnonzero(out).tolist() == list(range(158, 168))
+
+
+def _exact(load, windows, *, storage=(), units=None, hours=168, weight=WEEK_W):
+    from dataclasses import replace
+
+    inputs = replace(
+        _inputs(hours, weight, units=units or [_unit("a", q=0.0)]),
+        residual=np.resize(np.asarray(load, float), hours),
+        storage=storage,
+    )
+    if windows:
+        inputs, _ = _apply(inputs, _windows(*windows))
+    lole, eue = simulate(inputs, draws=2, seed=0)
+    assert np.ptp(lole) == 0.0
+    return lole[0], eue[0]
+
+
+DAY = [10.0 if 8 <= h < 20 else 0.0 for h in range(24)]
+BESS = StorageSpec(
+    name="bess", p_nom_mw=10.0, e_nom_mwh=100.0, eff_store=1.0, eff_dispatch=1.0
+)
+
+
+@pytest.mark.parametrize("axis", [(168, WEEK_W), (8760, 1.0)])
+@pytest.mark.parametrize(
+    "load, window, storage, hours",
+    [
+        # Load by day only: a window by day and one by night.
+        (DAY, ("a", 176, 181), (), 5.0),
+        (DAY, ("a", 188, 200), (), 0.0),
+        # 100 MWh carry 5 MW for 20 hours.
+        ([5.0], ("a", 200, 210), (BESS,), 0.0),
+        ([5.0], ("a", 200, 230), (BESS,), 10.0),
+        (DAY, ("a", 1008, 1344), (), 168.0),
+    ],
+)
+def test_a_window_costs_what_it_costs_on_the_full_year(
+    axis, load, window, storage, hours
+):
+    assert _exact(
+        load, [window], storage=storage, hours=axis[0], weight=axis[1]
+    ) == pytest.approx((hours, hours * max(load)))
+
+
+def test_a_unit_out_all_year_is_the_study_without_it():
+    units = [_unit("a", q=0.0), _unit("b", mw=4.0, q=0.0)]
+    got = _exact([10.0], [("a", 0, 8760)], units=units)
+    assert got == pytest.approx(_exact([10.0], [], units=units[1:]))
+    assert got == pytest.approx((8760.0, 6.0 * 8760.0))
 
 
 def test_the_states_are_mixed_draw_by_draw_on_the_same_outages():
     one = _inputs()
-    got, _ = _apply(one, _windows(("a", 0, 876)))  # a tenth of the year
+    got, _ = _apply(one, _windows(("a", 0, 840)))  # five whole weeks
     allout = np.ones(168, bool)
     from dataclasses import replace
 
@@ -99,7 +178,7 @@ def test_the_states_are_mixed_draw_by_draw_on_the_same_outages():
     none, out = run(one), run(replace(one, planned_out=((0, allout),)))
     mixed = simulate(got, draws=400, seed=seed)
     for m, a, b in zip(mixed, none, out):
-        assert m == pytest.approx(0.9 * a + 0.1 * b)
+        assert m == pytest.approx(a + 840 / 8760 * (b - a))
 
 
 def test_a_unit_under_maintenance_still_uses_its_random_numbers():
@@ -122,14 +201,15 @@ def test_the_interval_is_the_one_of_the_mixed_draws():
     )
 
 
-def test_more_than_twelve_combinations_are_refused():
-    units = [_unit(f"u{i:02d}") for i in range(12)]
-    rows = [(u.name, i * 10, i * 10 + 10) for i, u in enumerate(units)]
-    got, block = _apply(_inputs(units=units), _windows(*rows[:11]))
-    assert block["runs"] == len(got.planned_states) == 12
+def test_too_many_different_copies_are_refused():
+    # Each window another hour of another week; a unit takes twelve.
+    rows = [("abcd"[i // 12], i * 169, i * 169 + 1) for i in range(40)]
+    units = [_unit(x) for x in "abcd"]
+    got, block = _apply(_inputs(units=units), _windows(*rows[:39]))
+    assert block["runs"] == len(got.planned_states) == 40
     err = _refused(_inputs(units=units), _windows(*rows))
     assert err.kind == "mw_too_many_states"
-    assert "13" in str(err) and "full year" in str(err)
+    assert str(err).startswith("The study can't run with these windows: they make 41 ")
 
 
 # ── which axis is a calendar ────────────────────────────────────────────
@@ -179,18 +259,22 @@ def test_a_year_whose_last_step_is_cut_short_is_on_its_dates():
     assert np.flatnonzero(got.planned_out[0][1]).tolist() == [0]
 
 
-def test_storage_beside_a_short_window_is_said_to_err_high():
-    from dataclasses import replace
-
-    from services.adequacy.mc import StorageSpec
-
-    _, plain = _apply(_inputs(), _windows(("a", 0, 20)))
-    assert "too high" not in plain["summary"]
-    store = StorageSpec(
-        name="bess", p_nom_mw=10.0, e_nom_mwh=100.0, eff_store=1.0, eff_dispatch=1.0
+def test_a_long_step_that_a_window_touches_is_out_on_the_week_too():
+    got, block = _apply(
+        _inputs(56, 3 * WEEK_W), _windows(("a", 100, 101)), _snaps(56, freq="3h")
     )
-    _, block = _apply(replace(_inputs(), storage=(store,)), _windows(("a", 0, 20)))
-    assert "can read too high" in block["summary"]
+    out = dict(got.planned_states[1][1])[0]
+    assert np.flatnonzero(out).tolist() == [33]
+    assert block["summary"].endswith(R.WHOLE_STEPS)
+
+
+@pytest.mark.parametrize("hours", [8736, 8784])
+def test_a_full_year_with_scaled_weights_keeps_its_dates(hours):
+    inputs = _inputs(hours, 8760.0 / hours)
+    start = "2028-01-01" if hours == 8784 else "2030-01-01"
+    got, _ = _apply(inputs, _windows(("a", 100, 120)), _snaps(hours, start))
+    assert got.planned_states == ()
+    assert np.flatnonzero(got.planned_out[0][1]).tolist() == list(range(100, 120))
 
 
 def test_a_window_on_an_element_the_study_does_not_sample():
@@ -203,7 +287,7 @@ def test_a_window_on_an_element_the_study_does_not_sample():
     # Alone it changes nothing, and nothing is said of shares.
     windows = _windows(("bess", 0, 900))
     got, block = R.apply_windows_to_fleet(_inputs(), windows, _snaps(), {"bess"})
-    assert got.planned_states == () and "share" not in block["summary"]
+    assert got.planned_states == () and "repeated" not in block["summary"]
 
 
 def test_no_step_is_said_to_be_out_where_no_window_falls():
@@ -256,7 +340,9 @@ def test_each_stage_is_its_own_stretch(weight):
         hit = np.flatnonzero(got.planned_out[0][1]).tolist()
         assert hit == [*range(24), *range(168, 192)]
     else:
-        assert [s * 8760 for s, _ in got.planned_states] == pytest.approx([8736, 24])
+        assert _runs(got) == pytest.approx({(): 8592, ((0, 48),): 168})
+        hit = np.flatnonzero(got.planned_states[1][1][0][1]).tolist()
+        assert hit == [*range(24), *range(168, 192)]
 
 
 def test_a_stage_on_dates_beside_a_weighted_one_keeps_its_dates():
@@ -267,7 +353,8 @@ def test_a_stage_on_dates_beside_a_weighted_one_keeps_its_dates():
     for _, out in got.planned_states:
         masks = dict(out)
         assert np.flatnonzero(masks[0][:168]).tolist() == list(range(24))
-        assert masks[0][168:].all() or not masks[0][168:].any()
+    late = [dict(out)[0][168:].sum() for _, out in got.planned_states]
+    assert sorted(late) == [0, 24]
 
 
 def test_several_weeks_in_one_stage_are_refused():
@@ -358,7 +445,7 @@ def test_a_feeders_outages_are_counted_once_over_the_combinations():
 
     pocket = mc.PocketSpec(name="it", feeders=(("f", 0.1, 10.0),), load=np.ones(168))
     plain = replace(_inputs(), pockets=(pocket,))
-    mixed, _ = _apply(plain, _windows(("a", 0, 900), ("b", 2000, 2100)))
+    mixed, _ = _apply(plain, _windows(("a", 0, 840), ("b", 2050, 2100)))
     assert len(mixed.planned_states) == 3
     kw = dict(draws=100, max_draws=100, seed=0)
     want = mc_adequacy(plain, **kw)["pocket_cut_cells_drawn"]
@@ -372,7 +459,7 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
     import time
 
     assert "simulation_note" not in client.get("/api/results/fmeca/maintenance").json()
-    project(("genset_1", 0, 876), ("genset_2", 1000, 1010))
+    project(("genset_1", 144, 312), ("genset_2", 1010, 1020))
     note = client.get("/api/results/fmeca/maintenance").json()["simulation_note"]
     assert "up to 3 times" in note
     got = client.post("/api/results/mc", json={"draws": 20})
@@ -383,7 +470,7 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
         time.sleep(0.05)
     result = client.get("/api/results/mc").json()["result"]
     assert result["maintenance"]["runs"] == 3
-    assert "share of the year" in result["maintenance"]["summary"]
+    assert "repeated over the year" in result["maintenance"]["summary"]
 
 
 @pytest.mark.parametrize(
@@ -392,31 +479,32 @@ def test_the_editor_says_how_often_the_simulation_runs_and_the_run_does(
         ((), WEEK_W, "h", None),
         ((("a", 0, 5),), 1.0, "h", None),
         ((("battery", 0, 5),), WEEK_W, "h", None),
-        ((("a", 0, 8760),), WEEK_W, "h", "up to 1 time,"),
+        ((("a", 0, 8736),), WEEK_W, "h", "up to 2 times,"),
         ((("a", 0, 5),), 3.0, "3h", None),
-        (tuple(("a", i * 10, i * 10 + 5) for i in range(3)), WEEK_W, "h", "up to 2"),
+        (tuple(("a", i * 168, i * 168 + 5) for i in range(3)), WEEK_W, "h", "up to 2"),
         (
-            tuple((f"u{i}", i * 10, i * 10 + 10) for i in range(11)),
+            tuple(("abcd"[i // 12], i * 169, i * 169 + 1) for i in range(39)),
             WEEK_W,
             "h",
-            "up to 12 times,",
+            "up to 40 times,",
         ),
         (
-            tuple((f"u{i}", i * 10, i * 10 + 10) for i in range(12)),
+            tuple(("abcd"[i // 12], i * 169, i * 169 + 1) for i in range(40)),
             WEEK_W,
             "h",
-            "make 13 combinations",
+            "make 41 different copies",
         ),
     ],
 )
 def test_the_note_before_the_run(windows, weight, freq, said):
     note = R.simulation_note(
-        _windows(*windows),
-        _snaps(freq=freq),
-        np.full(168, float(weight)),
-        {"a", *(f"u{i}" for i in range(12))},
+        _windows(*windows), _snaps(freq=freq), np.full(168, float(weight)), set("abcd")
     )
-    assert note is None if said is None else said in note
+    if said is None:
+        assert note == {}
+        return
+    assert said in note["simulation_note"]
+    assert note.get("simulation_refused", False) is ("41" in said)
 
 
 def test_the_note_gives_the_refusal_of_several_weeks():
@@ -424,7 +512,20 @@ def test_the_note_gives_the_refusal_of_several_weeks():
     note = R.simulation_note(
         _windows(("a", 0, 5)), snaps, np.full(336, WEEK_W / 2), {"a"}
     )
-    assert "several stretches" in note
+    assert "several stretches" in note["simulation_note"]
+    assert note["simulation_refused"] is True
+
+
+def test_stages_of_different_length_are_refused():
+    from services.adequacy.maintenance import MaintenanceError
+
+    hoy, step = np.arange(3), np.ones(3)
+    snaps = pd.MultiIndex.from_tuples(
+        [(2030, 0), (2030, 1), (2035, 2)], names=["period", "timestep"]
+    )
+    with pytest.raises(MaintenanceError) as e:
+        R._repeated(snaps, hoy, step, np.ones(3, bool))
+    assert e.value.kind == "mw_stages_differ"
 
 
 def test_a_baseline_with_shares_has_a_key_of_its_own():

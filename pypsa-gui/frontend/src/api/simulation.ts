@@ -2364,4 +2364,6 @@ export interface MaintenancePayload {
   saved: boolean
   /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
   simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }

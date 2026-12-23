@@ -214,6 +214,18 @@ describe('maintenance windows on hours that stand for the year (E4-10)', () => {
     await openPanel()
     expect((await screen.findByTestId('mc-maintenance-note')).textContent)
       .toBe('Maintenance windows: The simulation runs up to 3 times.')
+    expect((screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('turns the run off when the study cannot run with the windows, and says why', async () => {
+    const why = "The study can't run with these windows: they make 41 different copies."
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: why, simulation_refused: true } as never)
+    await openPanel()
+    await screen.findByTestId('mc-maintenance-note')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    expect(run.title).toBe(why)
+    expect(run.getAttribute('aria-describedby')).toBe('mc-maintenance-note')
   })
 })
 

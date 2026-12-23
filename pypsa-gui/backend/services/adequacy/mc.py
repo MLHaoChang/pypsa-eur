@@ -163,10 +163,10 @@ class MCInputs:
     # unit is out in the masked hours, its forced chain running on
     # underneath. Empty: the draws exactly as before, bit for bit.
     planned_out: tuple = ()
-    # E4-10: the same on hours that stand for the whole year, where a window
-    # has no dates: ``((share of the year, planned_out), ...)``, one per set
-    # of units out together. Each is simulated on the same draws and the
-    # draws are mixed by share. Empty: ``planned_out`` alone.
+    # E4-10: the same on hours that stand for the whole year:
+    # ``((share of the year, planned_out), ...)``, one per different copy of
+    # them in the year (``ram_inputs.window_runs``). Each is simulated on the
+    # same draws and the draws are mixed by share. Empty: ``planned_out`` alone.
     planned_states: tuple = ()
 
     def __post_init__(self):
@@ -1306,9 +1306,9 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
 
 
 def _mixed_blocks(inputs: MCInputs, *, seed, pocket_drawn=None, **kw) -> dict:
-    """``_simulate_blocks`` for ``planned_states`` (E4-10): one run per set of
-    units out for maintenance, on the same outages, mixed draw by draw by
-    each set's share of the year. The feeders' outages are the same in every
+    """``_simulate_blocks`` for ``planned_states`` (E4-10): one run per copy of
+    the modelled hours the maintenance windows make, on the same outages,
+    mixed draw by draw by each one's share of the year. The feeders' outages are the same in every
     run, so ``pocket_drawn`` counts them once."""
     out: dict = {}
     for k, (share, planned_out) in enumerate(inputs.planned_states):

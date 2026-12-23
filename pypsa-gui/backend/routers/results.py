@@ -1563,7 +1563,7 @@ def get_maintenance():
         "hours_of": "a 365-day year from 1 January 00:00; 29 February reads as 28 February",
         "saved": project_dir is not None,
         # E4-10: only where the simulation does more than place them on dates.
-        **({"simulation_note": note} if note else {}),
+        **note,
     }
 
 

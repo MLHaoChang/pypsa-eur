@@ -476,7 +476,7 @@ def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tup
     is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
     that cannot be read, or a window the network refuses, is its kind's
     409/422: never a run without the windows. So is ``capacity_credit``
-    where a window counts by its share of the year (E4-10)."""
+    on hours that stand for the whole year (E4-10)."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import (
         MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)

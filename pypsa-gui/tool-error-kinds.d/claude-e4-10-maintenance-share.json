@@ -2,11 +2,15 @@
  "kinds": {
   "mw_too_many_states": {
    "surface": "inline",
-   "why": "POST /results/mc: the modelled hours stand for the whole year (a representative week) and the stored maintenance windows make more than 12 different combinations of units out, each a simulation of its own; nothing ran. The model says to let windows share dates or to model a full year."
+   "why": "POST /results/mc: the modelled hours stand for the whole year (a representative week) and the stored maintenance windows make more than 40 different copies of them over the year, each a simulation of its own; nothing ran. The model says to let windows share dates or to model a full year."
   },
   "mw_capacity_credit_needs_full_year": {
    "surface": "inline",
    "why": "POST /results/mc with capacity credit (ELCC) asked for: the modelled hours stand for the whole year, so the stored maintenance windows have no dates in them; nothing ran. The model says to model a full year or to run the simulation without capacity credit."
+  },
+  "mw_stages_differ": {
+   "surface": "inline",
+   "why": "POST /results/mc with stored maintenance windows: the stages' modelled hours stand for the whole year but differ in length or start, so a window cannot be placed the same way in each; nothing ran. The model says to model the same hours in every stage, or a full year."
   }
  }
 }
