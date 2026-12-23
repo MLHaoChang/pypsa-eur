@@ -654,3 +654,32 @@ def test_a_conversion_that_changes_from_hour_to_hour_is_refused():
     )
     with pytest.raises(SystemRefusal, match="efficiency of “electrolyser” changes"):
         P.Dispatch(read_system(n))
+
+
+def test_the_worth_of_a_bus_goes_through_every_step_of_a_chain():
+    """Three conversions, listed from the last to the first."""
+    n = _hub(0.0)
+    n.add("Bus", ["nh3", "urea"], carrier="NH3")
+    n.add("Link", "a last", bus0="nh3", bus1="urea", p_nom=9.0, efficiency=0.5)
+    n.add("Link", "b", bus0="h2", bus1="nh3", p_nom=9.0, efficiency=0.8)
+    n.links = n.links.loc[["a last", "b", "electrolyser"]]
+    n.add("Load", "urea", bus="urea", p_set=1.0)
+    system = read_system(n)
+    at = system.buses.index
+    worth = np.zeros(len(system.buses))
+    worth[at("urea")] = 10.0
+    found = P._best_yield(system, worth)
+    assert found[at("nh3")] == pytest.approx(5.0)
+    assert found[at("h2")] == pytest.approx(4.0)
+    assert found[at("hub")] == pytest.approx(4.0 * 0.68)
+
+
+def test_a_by_product_is_not_taken_from_anyone():
+    n = _hub(0.0)
+    n.add("Bus", "heat", carrier="heat")
+    n.links["bus2"], n.links["efficiency2"] = "heat", 0.2
+    system = read_system(n)
+    at = system.buses.index
+    worth = np.zeros(len(system.buses))
+    worth[at("hub")], worth[at("heat")] = 3.0, 50.0
+    assert P._burden(system, worth, at("h2")) == pytest.approx(3.0 / 0.68)
