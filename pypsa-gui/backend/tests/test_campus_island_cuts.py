@@ -702,7 +702,23 @@ def test_an_event_that_had_not_settled_is_named_with_its_reason_and_is_no_pass(s
 def test_a_pass_that_covers_only_the_first_minutes_says_so(saved):
     note = "judged for the first 600 s: GEN1 joins after 700 s, which was not simulated"
     verdict, stopped = _after(saved, events=[{**_event("E1", hour=5, ok=True), "note": note}])
-    assert (verdict, stopped) == (f"everything judged passes. Grid opens (E1) at hour 5 of 2030 {note}",) * 2
+    assert (verdict, stopped) == (f"everything judged passes. Grid opens (E1) at hour 5 of 2030: {note}",) * 2
+
+
+@pytest.mark.parametrize("limited", [False, True])
+def test_a_note_that_is_only_information_stands_after_the_pass(saved, limited):
+    note = ("battery B1 is full before the hour is over, at the power it settles on; it must last 20 s, "
+            "until the event settles")
+    rerun = [{**_event("E1", hour=5, ok=False), "i_max_pu": 1.1}] if limited else []
+    out = _after(saved, events=[{**_event("E3", hour=5, ok=True), "note": note}, *rerun])
+    middle = "With a converter current limit of 1.1 p.u.: grid opens (E1) fails at hour 5 of 2030. " if limited else ""
+    assert out == (f"pass. {middle}Unit trip (E3) at hour 5 of 2030: {note}", "all pass")
+
+
+def test_a_note_on_gensets_whose_start_is_not_checked_stays_open(saved):
+    note = "battery B1 is empty before the hour is over, at the power it settles on; when it ends, G1 " + F.START_NOT_CHECKED
+    verdict, stopped = _after(saved, events=[{**_event("E3", hour=5, ok=True), "note": note}])
+    assert (verdict, stopped) == (f"everything judged passes. Unit trip (E3) at hour 5 of 2030: {note}",) * 2
 
 
 def test_the_bridge_names_a_ups_rated_below_its_load(saved):

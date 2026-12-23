@@ -2162,10 +2162,18 @@ def mg_frequency(project, task, revision) -> dict:
             "reason": "the campus run's frequency summary cannot be read",
         }
     if unchecked - set(hours):
-        n = len(unchecked - set(hours))
+        from gridspine.static.frequency import EVENT_T_MAX
+
+        n, bad = len(unchecked - set(hours)), len(hours)
+        known = (
+            f"{bad} island hour{' fails' if bad == 1 else 's fail'} the frequency check, and {n} more"
+            if bad
+            else f"no island hour is known to fail the frequency check, but {n}"
+        )
         return {
             "state": "not_checked",
-            "reason": f"the frequency check could not judge {n} island hour{'' if n == 1 else 's'} to the end: an event had not "
-            f"settled at the longest simulated time, or the energy of a UPS or a battery is not known or too short to tell ({len(hours)} fail{'s' if len(hours) == 1 else ''})",
+            "reason": f"{known} could not be judged to the end: an event had not settled after {EVENT_T_MAX:g} s, the stored "
+            "energy of a UPS or a battery is not known, or how long a battery has to last is not known or is more than "
+            f"{EVENT_T_MAX:g} s. The report's table of events names the reason",
         }
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

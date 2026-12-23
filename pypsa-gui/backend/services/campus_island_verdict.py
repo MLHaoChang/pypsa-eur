@@ -85,7 +85,8 @@ class Judgement:
     ``no_result``: the island load flows with the tie open that gave no
     result, which count as failing without the site being at fault;
     ``beyond_running``: whether something fails that a genset kept running
-    does not mend, a start from a dead bus, say."""
+    does not mend, a start from a dead bus, say; ``beside``: what the user
+    should know of a result that passes, which leaves nothing open."""
 
     fails: set
     no_cut: list
@@ -95,6 +96,7 @@ class Judgement:
     results: int
     no_result: list
     beyond_running: bool = False
+    beside: list = dataclasses.field(default_factory=list)
 
     @property
     def passes(self) -> bool:
@@ -110,12 +112,13 @@ class Judgement:
                 *self.gaps,
                 *self.unjudged,
                 *self.limited,
+                *self.beside,
             ]
             return _sentences(f"fails in {_count(len(self.fails))}", *rest)
         if self.gaps:
             return _sentences("not judged", *self.gaps)
         head = "pass" if self.passes else ALL_JUDGED
-        return _sentences(head, *self.unjudged, *self.limited)
+        return _sentences(head, *self.unjudged, *self.limited, *self.beside)
 
     @property
     def stopped(self) -> str:
@@ -142,7 +145,7 @@ class Judgement:
             parts = _sentences("It was not judged", *self.gaps)
             return f". {parts}. Run the campus study again."
         if self.passes:
-            return _sentences(", and nothing fails", *self.limited) + "."
+            return _sentences(", and nothing fails", *self.limited, *self.beside) + "."
         return f". {self.verdict[0].upper()}{self.verdict[1:]}."
 
     @property
@@ -457,12 +460,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
         and r["i_max_pu"] != r["i_max_pu"]
     }
 
-    beyond: dict = {}
+    beyond, beside = {}, {}
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
         if isinstance(row["note"], str) and row["note"] and F.passed(row["ok"]):
-            _add(beyond, (words, row["note"]), hour)
+            _add(beyond if F.leaves_open(row["note"]) else beside, (words, row["note"]), hour)
         limit = row.get("i_max_pu")
         if limit is not None and limit == limit:  # a Q8 rerun
             if F.failed(row["ok"]):
@@ -600,7 +603,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         notes.append(
             f"{what} not judged {_at(hours)}" + (f" because {why}" if why else "")
         )
-    notes += [f"{words} {_at(hours)} {why}" for (words, why), hours in beyond.items()]
+    notes += [f"{words} {_at(hours)}: {why}" for (words, why), hours in beyond.items()]
     notes += [
         f"operation as an island was not judged {_at(hours)}, because {why}"
         for why, hours in as_island.items()
@@ -616,5 +619,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
         ],
         results=results,
         no_result=[f"{words} {_at(hours)}" for words, hours in no_result.items()],
+        beside=[
+            f"{words} {_at(hours)}: {why}" for (words, why), hours in beside.items()
+        ],
         beyond_running=not no_cut.keys() <= {EVENT_WORDS[e] for e in FLOW_EVENTS},
     )
