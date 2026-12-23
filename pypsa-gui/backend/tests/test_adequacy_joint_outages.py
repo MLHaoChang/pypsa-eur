@@ -76,9 +76,9 @@ def test_the_line_names_them_and_what_settles_it():
     [line] = out["rare_outages"]
     assert line["name"] == rare_outages.SEVERAL
     assert line["upper_h"] == pytest.approx(0.876)
-    assert line["draws_needed"] == 4000
+    assert line["draws_needed"] == 6000
     assert verdict["held_by"] == [rare_outages.SEVERAL]
-    assert verdict["settle_draws"] == 4000
+    assert verdict["settle_draws"] == 6000
     # A goal above the figure is met, and enough runs need no line.
     assert _judged(site, seed, goal=1.5)[2]["verdict"] == "pass"
     assert "rare_outages" not in _judged(site, 1, draws=9000)[1]
@@ -441,7 +441,7 @@ def test_a_run_that_may_stop_early_pays_for_every_look():
 def test_the_end_does_not_jump_where_the_line_fades_out():
     site = _two()
     ends, least = [], []
-    for count in range(8, 22):
+    for count in range(8, 32):
         ci = {"lole_ci": [0.0, 0.5], "eue_ci": [0.0, 5.0]}
         res = {
             **ci,
@@ -455,8 +455,8 @@ def test_the_end_does_not_jump_where_the_line_fades_out():
         ends.append(out["lole_ci"][1])
         least.append(sum(x["at_least_h"] for x in out.get("rare_outages", ())))
     assert ends[:3] == [pytest.approx(0.876)] * 3 and ends[-2:] == [0.5, 0.5]
-    assert max(-np.diff(ends)) == pytest.approx(0.0376)
-    assert max(-np.diff(least)) == pytest.approx(0.0876)
+    assert max(-np.diff(ends)) == pytest.approx(0.0188)
+    assert max(-np.diff(least)) == pytest.approx(0.0438)
 
 
 def test_only_the_upper_end_moves_and_what_is_rough_is_named(monkeypatch):
@@ -494,7 +494,7 @@ def test_the_words():
     line = {
         "name": rare_outages.SEVERAL,
         "expected_draws": 0.0,
-        "draws_needed": 4000,
+        "draws_needed": 6000,
         "upper_h_per_year": 0.876,
         "roughly": ["sun"],
     }
@@ -504,7 +504,7 @@ def test_the_words():
         "What outages of “sun” do can't be worked out exactly, so they count at their worst. "
         "This assumes the fuel lasts through every outage. "
         "The upper end of the range therefore counts what it may add: up to 0.876 h/yr. "
-        "Raise the simulation runs per check to at least 4,000 to settle it."
+        "Raise the simulation runs per check to at least 6,000 to settle it."
     )
     other = {**line, "name": "poc", "expected_draws": 0.2}
     text = rare_outages.rare_text([other, {**line, "expected_draws": 3.0}], 200, 2000)
@@ -525,7 +525,7 @@ def test_a_result_without_counts_or_with_enough_short_years_has_no_line():
     assert rare_outages.joint_line({**res, "short_draws": None}, site) is None
     assert (
         rare_outages.joint_line(
-            {**res, "short_draws": {"per_period": [20], "looks": 1}}, site
+            {**res, "short_draws": {"per_period": [30], "looks": 1}}, site
         )
         is None
     )

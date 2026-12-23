@@ -51,7 +51,7 @@ SEVERAL = "several units at once"
 #: Expected draws that hold an outage, below which a unit counts as too rarely drawn.
 MIN_DRAWN = 10.0
 #: Draws with a shortfall from which ``joint_line`` adds nothing any more.
-FADED = 2.0 * MIN_DRAWN
+FADED = 3.0 * MIN_DRAWN
 
 #: Extra simulations for one result: each costs as much as the one it corrects, on every plan a loop tries.
 MAX_EXTRA_RUNS = 8
@@ -474,7 +474,7 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     if not few or n <= 0 or not res.get("lole_ci"):
         return None
     counts = few["per_period"]
-    share = [min(max(2.0 - c / MIN_DRAWN, 0.0), 1.0) for c in counts]
+    share = [min(max((FADED - c) / (FADED - MIN_DRAWN), 0.0), 1.0) for c in counts]
     if not any(share):
         return None
     roughly: set = set()
