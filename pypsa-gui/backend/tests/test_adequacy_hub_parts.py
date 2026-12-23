@@ -559,6 +559,30 @@ def test_links_on_the_way_that_fail_together_give_no_pass():
     assert "“before” and “before2” can fail together" in note
 
 
+def test_links_that_fail_together_elsewhere_do_not_matter():
+    n = _hub()
+    n.add("Bus", "c")
+    none, wide = np.zeros(2), np.full(2, 20.0)
+    links = {"l": ("a", "b", 0.1, none, wide)}
+    links |= {x: ("a", "c", 0.1, none, wide) for x in ("t1", "t2")}
+    inputs = MCInputs(
+        units=(CoptUnit(name="g", capacity_mw=50.0, q=0.0, mttr_hours=8.0),),
+        residual=np.full(2, 5.0),
+        weights=np.ones(2),
+        periods=(("ALL", 0, 2),),
+    )
+    net, load = _net(n, links, together=("t1", "t2")), np.full(2, 5.0)
+    [part], why_not = hp.short_parts(n, net, [], inputs, {"b": load})
+    assert why_not is None and part.unmet == pytest.approx([0.1, 0.1])
+    assert "can fail together" in hp.short_parts(n, net, [], inputs, {"c": load})[1]
+
+
+def test_a_link_taken_as_never_failing_is_named_without_any_row():
+    assert cf.certification_note([], {"short": [], "never_out": []}) is None
+    said = cf.certification_note([], {"short": [], "never_out": ["to_annex"]})
+    assert "No outage data for “to_annex”, taken as never failing" in said
+
+
 def _net(n, links, together=()):
     """A ``HubNet`` with every bus a group: ``{Link: (bus0, bus1, outage rate,
     MW into bus0, MW into bus1)}``."""
