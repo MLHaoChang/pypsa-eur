@@ -34,6 +34,7 @@ from gridspine.static.campus_invest import (
     _study_hour,
     ranked_annual,
     select_assets,
+    study_band_distance,
     study_from,
     unsolved_hours,
     with_measures,
@@ -382,7 +383,13 @@ def select_joint(
                 "pcc": _pcc_table(held.study),
                 "short_circuit": held.study.short_circuit,
                 "taps": held.study.taps,
-                "scope": {**full["scope"], "horizon": horizon},
+                "scope": {
+                    **full["scope"],
+                    "horizon": horizon,
+                    "band_distance": study_band_distance(
+                        held.study, req, state.profile
+                    ),
+                },
             }
     needs = state.needs if held is None else held.needs
     columns = [*HISTORY_COLUMNS, "round", "hours"]
@@ -392,6 +399,8 @@ def select_joint(
         "fallback": held is None,
         "reason": why if held is None else "",
         "stop": stop,
+        # whether the search ended by itself; else the cost that stands is not confirmed by it
+        "finished": stop not in ("cancelled", "limit", "not_held"),
         "c8_cost": cost,
         "milp_cost": cost if held is None else mine,
         "c8_feasible": bool(state.feasible),

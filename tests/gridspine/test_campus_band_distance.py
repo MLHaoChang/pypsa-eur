@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+How far the grid connection stays from the operator's reactive limits (CAP-RESERVE-1).
+
+Each hour is compared with its own limit; the figures are worked out by hand.
+"""
+
+import pandas as pd
+
+from gridspine.static.campus_compliance import band_distance
+
+
+def _pcc(*rows):
+    return pd.DataFrame(
+        [
+            {
+                "period": 2030,
+                "hour": h,
+                "case": case,
+                "p_mw": p,
+                "q_mvar": q,
+                "converged": ok,
+            }
+            for h, case, p, q, ok in rows
+        ]
+    )
+
+
+REQ = {"q_limit_mvar": 10.0, "p_ref_mw": 50.0}
+
+
+def _by(out, outages=False):
+    return {
+        e["direction"]: (round(e["mvar"], 6), e["hour"], round(e["band_mvar"], 6))
+        for e in out
+        if e["outages"] == outages
+    }
+
+
+def test_a_constant_limit_gives_the_limit_less_the_highest_exchange():
+    out = band_distance(
+        _pcc((0, "intact", 40, 7.5, True), (1, "intact", 40, -4.0, True)), REQ, {}
+    )
+    assert _by(out) == {"import": (2.5, 0, 10.0), "export": (6.0, 1, 10.0)}
+
+
+def test_each_hour_is_compared_with_its_own_limit():
+    """
+    The band is 20 Mvar at 50 MW and 5 Mvar at 0 MW: hour 1 draws less than
+    hour 0 and still is the closest one.
+    """
+    band = {"q_capability_pq": {"points": [[0.0, -0.1, 0.1], [1.0, -0.4, 0.4]]}}
+    req = {**REQ, "q_limit_mvar": 100.0}
+    out = band_distance(
+        _pcc((0, "intact", 50, 12.0, True), (1, "intact", 0, 4.0, True)), req, band
+    )
+    assert _by(out)["import"] == (1.0, 1, 5.0)
+
+
+def test_outside_the_limit_is_a_distance_below_zero():
+    out = band_distance(_pcc((3, "intact", 40, 11.5, True)), REQ, {})
+    assert _by(out)["import"] == (-1.5, 3, 10.0)
+
+
+def test_the_power_factor_counts_where_it_is_the_tighter_limit():
+    """A lagging power factor of 0.8 at 8 MW allows 6 Mvar, less than the 10 of the requirement."""
+    out = band_distance(
+        _pcc((0, "intact", 8, 5.0, True)), REQ, {"pf_min_lagging": {"value": 0.8}}
+    )
+    assert _by(out) == {"import": (1.0, 0, 6.0), "export": (15.0, 0, 10.0)}
+
+
+def test_the_outages_have_their_own_entries_and_an_unsolved_case_has_none():
+    out = band_distance(
+        _pcc(
+            (0, "intact", 40, 6.0, True),
+            (0, "N-1:TR1", 40, 9.0, True),
+            (1, "intact", 40, float("nan"), False),
+        ),
+        REQ,
+        {},
+    )
+    assert _by(out)["import"] == (4.0, 0, 10.0)
+    assert _by(out, outages=True)["import"] == (1.0, 0, 10.0)
+    worst = next(e for e in out if e["outages"] and e["direction"] == "import")
+    assert worst["case"] == "N-1:TR1"
+
+
+def test_nothing_solved_gives_no_distance():
+    assert band_distance(_pcc((0, "intact", 40, float("nan"), False)), REQ, {}) == []
+
+
+def test_outside_the_bands_power_range_the_requirement_still_limits():
+    band = {"q_capability_pq": {"points": [[0.0, -0.1, 0.1], [1.0, -0.4, 0.4]]}}
+    assert _by(band_distance(_pcc((0, "intact", 60, 7.0, True)), REQ, band))[
+        "import"
+    ] == (3.0, 0, 10.0)

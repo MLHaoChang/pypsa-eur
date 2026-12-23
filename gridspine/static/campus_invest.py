@@ -193,15 +193,17 @@ import math
 import pandas as pd
 
 from gridspine.ingest.campus import build_campus
-from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.switches import refuse_built
-from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
+from gridspine.schema.transformer import check_tap, check_vector_group
+from gridspine.schema.transformer import ratio as tap_ratio
+from gridspine.static.cable_r import with_basis
 from gridspine.static.campus_compliance import (
     ADDED,
     CHECKS,
     Q_TOL,
+    band_distance,
     campus_compliance,
     no_pass_without_limit,
     unsolved_cases,
@@ -216,9 +218,18 @@ from gridspine.static.campus_flow import (
     trafo_groups,
     units_text,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
+from gridspine.static.campus_reactive import (
+    compensation_bus,
+    reactive_need,
+    size_compensation,
+)
 from gridspine.static.campus_sc import campus_fault_levels, judge
-from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
+from gridspine.static.campus_taps import (
+    PCC_TAP_CONTROL,
+    Taps,
+    compliance_note,
+    tap_table,
+)
 from gridspine.static.every_hour import judge_hours
 from gridspine.static.planning_hours import period_hours
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
@@ -844,8 +855,9 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
                            "replaced": [_in_service(m, u) for m, u in existing.items()], "failed": failed},
                           cands, _fail_period(r.group, members, study, criteria, periods) if whole else first))
     comp = study.compensation.set_index("direction")
-    cap_need = float(comp.at["capacitive", "required_mvar"]) * (1 + criteria.margin)
-    ind_need = float(comp.at["inductive", "required_mvar"]) * (1 + criteria.margin)
+    # no margin: the operator's limits at every hour decide, in the re-check (owner, CAP-RESERVE-1)
+    cap_need = float(comp.at["capacitive", "required_mvar"])
+    ind_need = float(comp.at["inductive", "required_mvar"])
     cbus = compensation_bus(camp)
     sized = math.isfinite(cap_need) and math.isfinite(ind_need)   # not without one hour that has a result
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
@@ -1443,6 +1455,11 @@ def _pcc_table(study):
                       study.campus.net)  # LG-05 (GK A R3)
 
 
+def study_band_distance(study, req, profile) -> list[dict]:
+    """``campus_compliance.band_distance`` of a re-check."""
+    return band_distance(_pcc_table(study), {"q_limit_mvar": req.q_limit_mvar, "p_ref_mw": req.p_ref_mw}, profile)
+
+
 def _dispatch_table(study):
     rows = []
     for (period, hour), r in sorted(study.reactive.items()):
@@ -1585,6 +1602,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "unresolved": unresolved, "pcc": _pcc_table(study), "short_circuit": study.short_circuit,
             "taps": study.taps,
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
-                      "pcc_tap_control": pcc_tap_control, "horizon": horizon},
+                      "pcc_tap_control": pcc_tap_control, "horizon": horizon,
+                      "band_distance": study_band_distance(study, req, profile)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     skip, not fails and not unresolved, (spans, span_source))}

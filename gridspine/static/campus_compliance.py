@@ -524,6 +524,47 @@ def _reactive_row(reactive, comp, requirement, unsolved):
                 requirement["source"], detail)
 
 
+def _q_limits(p, q_limit, profile, p_ref):
+    """``(lo, hi)`` in Mvar of the operator's reactive limits at ``p`` MW, the tightest of those the profile sets."""
+    lo, hi = -q_limit, q_limit
+    if p_ref is None:
+        return lo, hi
+    band = q_band_at(profile["q_capability_pq"], p / p_ref) if profile.get("q_capability_pq") else None
+    if band is not None:
+        lo, hi = max(lo, band[0] * p_ref), min(hi, band[1] * p_ref)
+    if abs(p) >= PF_MIN_P_SHARE * p_ref:
+        q_at = {k: abs(p) * math.tan(math.acos(float(profile[k]["value"])))
+                for k in ("pf_min_lagging", "pf_min_leading") if k in profile}
+        lo, hi = max(lo, -q_at.get("pf_min_leading", math.inf)), min(hi, q_at.get("pf_min_lagging", math.inf))
+    return lo, hi
+
+
+def band_distance(pcc, requirement, profile) -> list[dict]:
+    """
+    How far the PCC stays from the operator's reactive limits: the smallest
+    distance in Mvar over the hours of ``pcc`` (one row per hour and case),
+    each hour against its own limit. One entry per direction, ``import``
+    (the grid supplies reactive power) and ``export``, with everything in
+    service and again over the outages: ``{direction, outages, mvar, period,
+    hour, case, band_mvar}``. Below 0 the PCC is outside by that much;
+    ``band_mvar`` is that limit. A case without a solution has no distance and
+    is left out: the hours without one are named elsewhere and block a pass.
+    """
+    limit, p_ref = float(requirement["q_limit_mvar"]), requirement.get("p_ref_mw")
+    best = {}
+    for r in pcc[pcc["converged"].astype(bool)].itertuples(index=False):
+        p, q = float(r.p_mw), float(r.q_mvar)
+        if not (math.isfinite(p) and math.isfinite(q)):
+            continue
+        lo, hi = _q_limits(p, limit, profile, p_ref)
+        for direction, left, edge in (("import", hi - q, hi), ("export", q - lo, -lo)):
+            key = (str(r.case) != "intact", direction)
+            if key not in best or left < best[key]["mvar"]:
+                best[key] = {"direction": direction, "outages": key[0], "mvar": left, "period": int(r.period),
+                             "hour": int(r.hour), "case": str(r.case), "band_mvar": edge}
+    return [best[k] for k in sorted(best, key=lambda k: (k[0], k[1] == "export"))]
+
+
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
                       pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None, trial=False) -> pd.DataFrame:
     """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
