@@ -31,6 +31,7 @@
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | figures checked, ready for a plan | 37, 30 point 8 |
+| beside | 30 point 9, bad end for the grid connection | new, data only, can start now; decides the data centre | - |
 | beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
 | beside | 02, G3 and G4 | G1 is #3144 | G3: #3059 |
 | beside | 32, full year | reader is #3155 | GK A2 for the next slices |

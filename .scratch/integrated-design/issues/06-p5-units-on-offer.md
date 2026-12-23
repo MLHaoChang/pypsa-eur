@@ -23,6 +23,7 @@ Blocked by: 01, 02 (G4), sourced failure data
 7. **Transformers above 40 MVA:** prices with row codes in `../cost-path.md`. A new pack version adds 33/11 kV at 63 and 80 MVA and replaces the extrapolated 31.5 and 40 MVA rows by the published ones; table for the owner before it ships. It builds on pack 2026-12-22 (#3127, 110/33 kV). A second transformer is sized from the load behind it, not copied from the first. **Owner, 23 December (TRAFO-PRICE-1 and -2):** the library gets the 52 kV class prices for 16 to 40 MVA now, after #3127. 63 MVA (EUR 1,281,400) and 80 MVA (EUR 1,653,900, accepted by the finance gatekeeper, the 11 kV bay may be too small and too cheap) wait for the search (issue 08, condition 11). P0's fixed second transformer of 80 MVA is not in the library and stays. Existing projects keep their stored prices.
 8. **A board in two sections with a coupler** (issue 37) is on offer wherever the switchgear line decides (issue 01, condition 9; issue 07, condition 4). Rule, prices of the bays and test cases are there.
 9. **A second kind of engine with its own failure group** (issue 38) is on offer wherever engines carry the site.
+10. **A larger grid connection** is on offer where the present one is smaller than the load (issue 38: data centre, 40 MW against 50). Price per MW with a source or an input; the operator may refuse it, so the result says that it has to be asked for.
 
 ## Tests, each with a mutant that fails it
 

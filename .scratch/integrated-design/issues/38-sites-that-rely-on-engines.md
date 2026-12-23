@@ -64,7 +64,7 @@ So **no purchase is needed if the records prove about 3 % or less; with one more
 
 ## Data centre at the bad end
 
-Gas engines of 10 MW, 4 existing. Load less sun 43 to 50 MW, no battery. **The grid connection gives 40 MW, so at least one engine must always run.** Engines count in four cases: the grid is out (18.4 h/yr, published average); all of them are out while the grid is there; the grid's board section is lost; the engines' section is lost. Both boards in two sections, two feeds for every load, second transformer; `../repro/engine_sections.py`, **not checked yet by GK A2**. It replaces the first table of 23 December, which let the grid carry the whole site and so was too low.
+Gas engines of 10 MW, 4 existing. Load less sun 43 to 50 MW, no battery. **The grid connection gives 40 MW, so at least one engine must always run.** Engines count in four cases: the grid is out (18.4 h/yr, published average); all of them are out while the grid is there; the grid's board section is lost; the engines' section is lost. Both boards in two sections, two feeds for every load, second transformer; `../repro/engine_sections.py`. **Confirmed by GK A2, 23 December,** who found the same two missing lines on its own and gets 3.0 for 7 of one kind, 1.9 for 4 + 3, 2.3 for 8. This table replaces the first table of 23 December, which let the grid carry the whole site and so was too low.
 
 Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in brackets at the mean shares):
 
@@ -77,14 +77,15 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 | **4 + 3 of another kind** | 3.4 | **1.9** (1.8) | 2.1 | 2.8 |
 | 4 + 4 of another kind | 2.8 | 1.1 | 1.1 | 1.4 |
 
-- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 1.9,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.2 to 2.3) needs no such assumption and costs about 11.6 million more. 7 of one kind lies at about 2.9 to 3.1 by GK A2's rule: not decided.
+- **Cheapest that holds: 4 + 3 of another kind, 1 beside the grid connection, 1.9,** if the two kinds share no cause of failure. About EUR 5.8 million more than with 6 engines. 8 of one kind (2.2 to 2.3) needs no such assumption and costs about 11.6 million more. 7 of one kind is not decided (GK A2).
 - **So the kind matters here too,** not only the number: all engines of one kind out at once is 1.5 of the 3.4 h/yr with 7.
 - **Never none beside the grid:** if the engines' section is lost, the 40 MW alone do not carry the site.
 - 4 + 3 with 1 beside the grid: grid out 0.92; all out while the grid is there 0.04; grid's section lost 0.16; engines' section lost 0.20; two couplers 0.28; cooling 0.20; faults not cleared 0.09.
-- **Feeder cables' outage not counted yet;** the shared table gets a row (issue 37). With two separate feeders per load it is almost nothing.
+- **Little room on the grid's side:** 18.4 h/yr is the published average. Twice as much brings 4 + 3 to about 2.8. **No "reached" on this site before the shared table has a bad end for the grid connection.**
+- **Feeder cables' outage not counted yet.** Bad end 5.0 h/yr per km plus 0.40 per termination (GK A2, 23 December; normal value 1.95 per km). With two separate feeders per load it is almost nothing.
 - Moving breakers of engines that already stand is not priced.
 - Not in it: an engine that runs three weeks on end fails more often than its yearly record says; the four cases are added, overlaps left out.
-- A larger or second grid connection attacks the cause itself and is issue 06's to price.
+- **A grid connection of 50 MW or more is one more measure on offer** (issue 06 prices it): it removes both lines that need an engine beside the grid. By hand 7 of one kind then come to about 1.7, 6 still to 4.0.
 
 ## Conditions
 
@@ -97,6 +98,7 @@ Upper end, h/yr, goal 3, joint failures at the 95 % ends (first pass; in bracket
 7. Designs that split a board that already stands carry the price note of issue 37, "at least EUR ..., the rebuild and its outage are not in it", and follow its order in the answer. On both example sites every design that reaches the goal is one of these.
 8. The second fuel store has a price with a source, or is marked assumed. None was looked for yet.
 9. **How the engines are dealt to board sections is part of the design,** tried by the search and shown: few beside the grid connection, the rest on the other section. Issue 37 deals them in turn today.
+10. **Grid and engine outages are counted together, with the connection's real size.** The search never assumes that one of them carries the site (GK A2).
 
 ## Tests, each with a mutant that fails it
 
