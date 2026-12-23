@@ -241,3 +241,20 @@ def test_the_same_event_at_another_dispatch_is_another_event():
     )
     a, b, c = F.event_keys(rows, [dispatch], frozenset())
     assert a == b != c
+
+
+def test_an_events_key_holds_the_islands_own_units_table(run, monkeypatch):
+    """The UPS and genset rows of an hour stand in a table of their own."""
+    units = pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["UPS1"]})
+    monkeypatch.setattr(D, "_island_tables", lambda _: (units, None))
+
+    class Seen(Exception):
+        pass
+
+    def keys(rows, tables, *a):
+        raise Seen([t is units for t in tables])
+
+    monkeypatch.setattr(F, "event_keys", keys)
+    with pytest.raises(Seen) as seen:
+        D.gfm_settings_campus(run)
+    assert seen.value.args[0] == [False, True]
