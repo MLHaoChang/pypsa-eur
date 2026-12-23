@@ -3,7 +3,7 @@
 
 # E2-11 The connection check passes without naming outages that have no solution
 
-Status: ready-for-agent
+Status: fixed by #3140 (merged)
 Rank: A
 Size: S
 

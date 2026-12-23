@@ -3,7 +3,7 @@
 
 # E2-05 The AC power flow serves load that the optimisation left unserved
 
-Status: ready-for-agent
+Status: fix in #3152 (open)
 Rank: B
 Size: S
 

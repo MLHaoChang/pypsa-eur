@@ -3,7 +3,7 @@
 
 # E2-01 The IEEE 14-bus template loses 0.03 MW where the case loses 6.8 MW
 
-Status: ready-for-agent
+Status: fix in #3160 (open)
 Rank: A
 Size: S
 

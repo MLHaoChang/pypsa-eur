@@ -3,7 +3,7 @@
 
 # E2-13 The island relay check adds fault currents that cannot flow together, and says a relay sees the fault
 
-Status: ready-for-agent
+Status: fix in #3142 (open)
 Rank: A
 Size: M
 

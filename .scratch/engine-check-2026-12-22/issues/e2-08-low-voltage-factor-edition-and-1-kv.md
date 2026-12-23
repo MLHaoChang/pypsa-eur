@@ -3,7 +3,7 @@
 
 # E2-08 The low-voltage factor names no edition, and two parts disagree at exactly 1 kV
 
-Status: needs-info
+Status: fix in #3204 (open)
 Rank: D
 Size: S
 

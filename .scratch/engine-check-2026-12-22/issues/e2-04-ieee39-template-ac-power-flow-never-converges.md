@@ -3,7 +3,7 @@
 
 # E2-04 The AC power flow finds no solution in any hour of the shipped IEEE 39-bus template
 
-Status: ready-for-agent
+Status: fix in #3160 (open)
 Rank: C
 Size: S
 

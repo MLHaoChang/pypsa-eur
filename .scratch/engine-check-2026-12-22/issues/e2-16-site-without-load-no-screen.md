@@ -3,7 +3,7 @@
 
 # E2-16 A site without a load gets no planning screen and no grid strength
 
-Status: fixed by #3120 (open)
+Status: fix in #3120 (open)
 Rank: C
 Size: S
 

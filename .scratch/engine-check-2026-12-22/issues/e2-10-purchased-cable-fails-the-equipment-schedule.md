@@ -3,7 +3,7 @@
 
 # E2-10 The investment buys cables that the equipment schedule rejects
 
-Status: needs-info
+Status: fix in #3239 (open), CABLE-80-1
 Rank: B
 Size: S
 

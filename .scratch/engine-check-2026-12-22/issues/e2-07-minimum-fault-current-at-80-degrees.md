@@ -3,7 +3,7 @@
 
 # E2-07 The minimum fault current takes cables at 80 °C, the cable check at 250 °C
 
-Status: ready-for-agent
+Status: fix in #3204 (open), CABLE-TEMP-1
 Rank: B
 Size: S
 

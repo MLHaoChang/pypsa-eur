@@ -7,28 +7,28 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 
 ## Findings
 
-| # | Finding | Rank |
-|---|---|---|
-| [E2-01](issues/e2-01-ieee14-template-impedances-read-as-ohms.md) | The IEEE 14-bus template loses 0.03 MW where the case loses 6.8 MW | A |
-| [E2-02](issues/e2-02-ac-losses-count-hours-without-a-solution.md) | The AC loss totals include hours whose power flow found no solution | A |
-| [E2-03](issues/e2-03-ac-power-flow-fails-on-a-bus-without-a-generator.md) | The AC power flow fails with "None" on the data-centre, hydrogen and microgrid templates | C |
-| [E2-04](issues/e2-04-ieee39-template-ac-power-flow-never-converges.md) | The AC power flow finds no solution in any hour of the IEEE 39-bus template | C |
-| [E2-05](issues/e2-05-ac-power-flow-serves-load-the-optimisation-did-not.md) | The AC power flow serves load that the optimisation left unserved | B |
-| [E2-06](issues/e2-06-fault-levels-leave-out-motors.md) | Fault levels leave out motors and do not say so | A |
-| [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B |
-| [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D |
-| [E2-09](issues/e2-09-outage-screens-judge-one-end-of-a-branch.md) | The outage screens look at one end of each branch, and pass an overloaded transformer | A |
-| [E2-10](issues/e2-10-purchased-cable-fails-the-equipment-schedule.md) | The investment buys cables that the equipment schedule rejects | B |
-| [E2-11](issues/e2-11-connection-check-skips-outages-without-a-solution.md) | The connection check passes without naming outages that have no solution | A |
-| [E2-12](issues/e2-12-bus-voltage-card-counts-hours-without-a-solution.md) | The voltage figures of a bus count hours whose power flow found no solution | A |
-| [E2-13](issues/e2-13-island-relay-check-adds-currents-that-cannot-flow-together.md) | The island relay check adds fault currents that cannot flow together, and says a relay sees the fault | A |
-| [E2-14](issues/e2-14-loads-without-reactive-power.md) | The AC power flow takes loads without a reactive value as drawing none, and does not say so | B |
-| [E2-15](issues/e2-15-cable-and-switchgear-assumptions-cannot-be-changed.md) | The assumptions behind cable and switchgear ratings are shown but cannot be changed | C |
-| [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength (fixed by #3120) | C |
-| [E2-17](issues/e2-17-campus-ignores-a-stated-reactive-demand.md) | The campus study ignores a load's own reactive demand | B |
-| [E2-18](issues/e2-18-say-how-far-the-grid-holds-an-outage.md) | An outage without a solution does not say how far the grid holds | C |
-| [E2-19](issues/e2-19-line-open-at-one-end-stops-the-outage-screen.md) | A line that is open at one end stops the outage screen | C |
-| [E2-20](issues/e2-20-ac-capacity-drops-the-series-capacitor-note.md) | The AC connection capacity drops the note on series capacitors | B |
+| # | Finding | Rank | Where it stands, 2026-12-23 |
+|---|---|---|---|
+| [E2-01](issues/e2-01-ieee14-template-impedances-read-as-ohms.md) | The IEEE 14-bus template loses 0.03 MW where the case loses 6.8 MW | A | #3160 (open) |
+| [E2-02](issues/e2-02-ac-losses-count-hours-without-a-solution.md) | The AC loss totals include hours whose power flow found no solution | A | #3152 (open) |
+| [E2-03](issues/e2-03-ac-power-flow-fails-on-a-bus-without-a-generator.md) | The AC power flow fails with "None" on the data-centre, hydrogen and microgrid templates | C | #3152 (open) |
+| [E2-04](issues/e2-04-ieee39-template-ac-power-flow-never-converges.md) | The AC power flow finds no solution in any hour of the IEEE 39-bus template | C | #3160 (open) |
+| [E2-05](issues/e2-05-ac-power-flow-serves-load-the-optimisation-did-not.md) | The AC power flow serves load that the optimisation left unserved | B | #3152 (open) |
+| [E2-06](issues/e2-06-fault-levels-leave-out-motors.md) | Fault levels leave out motors and do not say so | A | #3238 (open), MOTOR-RANGE-1 and 2 |
+| [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B | #3204 (open), CABLE-TEMP-1 |
+| [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D | #3204 (open) |
+| [E2-09](issues/e2-09-outage-screens-judge-one-end-of-a-branch.md) | The outage screens look at one end of each branch, and pass an overloaded transformer | A | #3140 (merged) |
+| [E2-10](issues/e2-10-purchased-cable-fails-the-equipment-schedule.md) | The investment buys cables that the equipment schedule rejects | B | #3239 (open), CABLE-80-1 |
+| [E2-11](issues/e2-11-connection-check-skips-outages-without-a-solution.md) | The connection check passes without naming outages that have no solution | A | #3140 (merged) |
+| [E2-12](issues/e2-12-bus-voltage-card-counts-hours-without-a-solution.md) | The voltage figures of a bus count hours whose power flow found no solution | A | #3152 (open) |
+| [E2-13](issues/e2-13-island-relay-check-adds-currents-that-cannot-flow-together.md) | The island relay check adds fault currents that cannot flow together, and says a relay sees the fault | A | #3142 (open) |
+| [E2-14](issues/e2-14-loads-without-reactive-power.md) | The AC power flow takes loads without a reactive value as drawing none, and does not say so | B | decided (LOAD-PF-2), no PR yet |
+| [E2-15](issues/e2-15-cable-and-switchgear-assumptions-cannot-be-changed.md) | The assumptions behind cable and switchgear ratings are shown but cannot be changed | C | part in #3239: the 80 % share; the rest has no PR |
+| [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength (fixed by #3120) | C | #3120 (open) |
+| [E2-17](issues/e2-17-campus-ignores-a-stated-reactive-demand.md) | The campus study ignores a load's own reactive demand | B | no PR yet, goes with E2-14 |
+| [E2-18](issues/e2-18-say-how-far-the-grid-holds-an-outage.md) | An outage without a solution does not say how far the grid holds | C | #3252 (open) |
+| [E2-19](issues/e2-19-line-open-at-one-end-stops-the-outage-screen.md) | A line that is open at one end stops the outage screen | C | no PR |
+| [E2-20](issues/e2-20-ac-capacity-drops-the-series-capacitor-note.md) | The AC connection capacity drops the note on series capacitors | B | no PR |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 

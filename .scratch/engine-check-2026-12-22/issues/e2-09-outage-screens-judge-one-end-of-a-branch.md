@@ -3,7 +3,7 @@
 
 # E2-09 The outage screens look at one end of each branch, and pass an overloaded transformer
 
-Status: ready-for-agent
+Status: fixed by #3140 (merged)
 Rank: A
 Size: S
 

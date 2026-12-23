@@ -3,7 +3,7 @@
 
 # E2-03 The AC power flow fails with the message "None" on the shipped data-centre, hydrogen and microgrid templates
 
-Status: ready-for-agent
+Status: fix in #3152 (open)
 Rank: C
 Size: S
 

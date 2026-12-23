@@ -3,7 +3,7 @@
 
 # E2-12 The voltage figures of a bus count hours whose power flow found no solution
 
-Status: ready-for-agent
+Status: fix in #3152 (open)
 Rank: A
 Size: S, together with E2-02
 

@@ -3,7 +3,7 @@
 
 # E2-06 Fault levels leave out motors and do not say so
 
-Status: ready-for-agent
+Status: fix in #3238 (open), MOTOR-RANGE-1 and 2
 Rank: A
 Size: M
 

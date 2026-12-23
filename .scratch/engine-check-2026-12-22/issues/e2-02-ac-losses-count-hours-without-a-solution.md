@@ -3,7 +3,7 @@
 
 # E2-02 The AC loss totals include hours whose power flow found no solution
 
-Status: ready-for-agent
+Status: fix in #3152 (open)
 Rank: A
 Size: S
 

@@ -3,7 +3,7 @@
 
 # E2-18 An outage without a solution does not say how far the grid holds
 
-Status: ready-for-agent
+Status: fix in #3252 (open)
 Rank: C
 Size: S
 
