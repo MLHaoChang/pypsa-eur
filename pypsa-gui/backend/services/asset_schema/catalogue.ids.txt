@@ -64,6 +64,7 @@ generator.good_case_failures_a_year
 generator.good_case_hours_to_repair
 generator.harmonic_source
 generator.harmonic_spectrum
+generator.hours_until_the_transformer_is_replaced
 generator.largest_size
 generator.let_the_optimiser_size_it
 generator.lifetime
@@ -154,6 +155,7 @@ link.good_case_failures_a_year
 link.good_case_hours_to_repair
 link.harmonic_source
 link.harmonic_spectrum
+link.hours_until_the_transformer_is_replaced
 link.largest_power_step
 link.largest_size
 link.let_the_optimiser_size_it
@@ -252,6 +254,7 @@ storage_unit.fixed_o_and_m_total
 storage_unit.forced_outage_rate
 storage_unit.good_case_failures_a_year
 storage_unit.good_case_hours_to_repair
+storage_unit.hours_until_the_transformer_is_replaced
 storage_unit.inflow
 storage_unit.initial_state_of_charge
 storage_unit.largest_size
@@ -281,6 +284,7 @@ store.fixed_o_and_m
 store.forced_outage_rate
 store.good_case_failures_a_year
 store.good_case_hours_to_repair
+store.hours_until_the_transformer_is_replaced
 store.initial_energy
 store.largest_size
 store.let_the_optimiser_size_it

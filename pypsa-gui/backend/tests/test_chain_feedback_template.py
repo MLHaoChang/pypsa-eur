@@ -101,8 +101,9 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
         "firm_cover_mw" in out["rounds"][0]["added"]
         and out["rounds"][-1]["added"] == {}
     )
+    # At the bad case of the engines' failure data each round's larger plan needs more cover, until round 3.
     assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
-        "round 1 ram: RAM run t/r1/ram"
+        "round 3 ram: RAM run t/r3/ram"
     )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
