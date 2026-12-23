@@ -29,13 +29,14 @@ from tests.test_finance_case_extra_assets import HASH, _ext, _hash_fixture, _par
 
 AMOUNT = 2_000.0                        # 2 units × 1,000 a unit, unescalated
 R_CAPEX = 0.02
+# integrated design 06: the 33/11 kV prices of 31.5 and 40 MVA; was dc75e938deb80e65 before them.
 # integrated design 27: the library gained the 110/33 kV units; was 6f769b8c50417906 before them.
 # LG-05 PR2: the cables gained r_basis (the library bytes moved again); was 4f68b5031398a630 before it.
 # campus-library-gaps 03: the 220/110 kV units took sourced losses, and the source hash covers the run's
 # copy of the library (campus_assets_used.yaml); was e31f2d5edfee0754 after campus-library-gaps 01 (the
 # 220/110 kV units), eb24d85ef773ee4b on master 8b4bae14 (03B library, 2025 EUR) and ddb1b7615306745c on
 # the placeholders (a27d8b67, before 04)
-PURCHASE_ROWS_HASH = "dc75e938deb80e65"
+PURCHASE_ROWS_HASH = "96039807419e1186"
 
 
 def _renewal(build_year, *, part="investment", amount=AMOUNT, name=None, service_to=None):
