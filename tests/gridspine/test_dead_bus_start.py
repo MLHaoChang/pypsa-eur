@@ -347,6 +347,32 @@ def test_a_genset_has_as_many_engines_as_its_unit_size_makes(p_n, unit_mw, engin
     assert F._engines(cold(p_n=p_n, unit_mw=unit_mw)) == engines
 
 
+@pytest.mark.parametrize(
+    "k, ready",
+    [
+        (0, 38.0),  # all four: 30 + 1 + 2 + 2 + 3
+        (1, 37.0),  # the small quick one is out, not a 5 MW engine of BIG (36 s)
+        (2, 35.0),  # it and one of BIG
+        (3, 33.0),  # the slowest alone, though the largest units are BIG's
+        (4, math.inf),
+    ],
+)
+def test_the_bus_waits_the_longest_over_the_units_that_can_be_out(k, ready):
+    gens = [
+        cold("QUICK", p_n=1.0, start=5.0, sync=1.0),
+        cold("BIG", p_n=10.0, start=10.0, sync=2.0, unit_mw=5.0),
+        cold("SLOW", p_n=2.0, start=30.0, sync=3.0),
+    ]
+    assert F._longest_ready(gens, k) == ready
+    if k == 1:
+        res = F.e4_ups_bridged(
+            gens, [1.0], [("U", 1.0, 1.0)], redundancy_n=1, dt=1e-2, t_end=30.0
+        )
+        # the load check still leaves out the largest unit
+        assert res.ready_s == ready and res.dropped == ["BIG: 1 x 5 MW"]
+        assert res.bridge[0].needed_s == ready
+
+
 def test_the_start_needs_the_pickup_blocks():
     with pytest.raises(ContractError, match="pickup blocks"):
         start(5.0, blocks=())

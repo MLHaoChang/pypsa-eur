@@ -1032,6 +1032,19 @@ def _engines(g) -> int:
     return math.ceil(g.p_n / g.unit_mw - 1e-9) if several else 1
 
 
+def _longest_ready(gens, k) -> float:
+    """The longest time (s) until every unit left has joined, over the sets
+    of ``k`` units that can fail to start: the longest start among those
+    left, then each one synchronised after the other. It is not always the
+    largest units that are out: a quick one missing leaves the slow ones.
+    ``inf`` with no unit left."""
+    longest = math.inf if sum(map(_engines, gens)) <= k else 0.0
+    for slow in gens:
+        others = sorted(g.sync_s for g in gens for _ in range(_engines(g) - (g is slow)))
+        longest = max(longest, slow.start_s + slow.sync_s + sum(others[k:]))
+    return longest
+
+
 def _load_steps(blocks, load) -> list:
     """The blocks that pick up ``load`` MW: ``blocks`` in their order, the
     last one cut to what is left."""
@@ -1128,12 +1141,12 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
                    floor=None, load=None, batteries=(), shortfall_mw=math.nan, shortfall_mwh=math.nan,
                    ride_through_mwh=math.nan) -> BridgedStart:
     """E4, the ``ups_bridged`` start (plan I6b): the bus is dead, the UPSs
-    carry the IT load, the gensets start and, once every one is ready (the
-    longest start, then each unit synchronised after the other), pick up
+    carry the IT load, the gensets start and, once every one is ready
+    (``_longest_ready`` over the units that can fail to start), pick up
     ``load`` MW, the hour's critical load, in the order of ``blocks``, the
     last one cut to what is left (None: all of ``blocks``).
-    The ``redundancy_n`` largest units fail to start (N+k as I2b's pickup
-    row, ``_remove_units``). ``ups`` is ``(name, it_mw, e_mwh)`` per UPS,
+    For the load the ``redundancy_n`` largest units fail to start (N+k as
+    I2b's pickup row, ``_remove_units``). ``ups`` is ``(name, it_mw, e_mwh)`` per UPS,
     e_mwh being e(t−1), and its rating (MW) where known; the bridge check
     needs each to last max(``bridge_s``, ready + the last pickup) and to be
     rated for its load.
@@ -1166,8 +1179,9 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
 
     if not blocks:
         raise ContractError("E4 needs the pickup blocks")
-    gens, dropped = _remove_units([g for g in gensets if g.model == "genset"], redundancy_n)
-    ready = max((g.start_s for g in gens), default=0.0) + sum(_engines(g) * g.sync_s for g in gens)
+    all_gens = [g for g in gensets if g.model == "genset"]
+    gens, dropped = _remove_units(all_gens, redundancy_n)
+    ready = _longest_ready(all_gens, redundancy_n) if gens else 0.0
     listed, load = sum(float(b) for b in blocks), sum(float(b) for b in blocks) if load is None else float(load)
     steps = _load_steps(blocks, load)
     if load <= 1e-9:
@@ -1368,7 +1382,8 @@ LEDGER += (
     f"and a GFM share above {EMT_GFM_SHARE:.0%} (thresholds assumed)",
     "frequency: E4 picks up the next block once the governors have recovered (within the band of the settled "
     "frequency, |RoCoF| ≤ 0.05 Hz/s). Before the first block every genset unit is synchronised, one after the "
-    "other: the longest start and the sum of the sync times",
+    "other: the longest start and the sum of the sync times, with those units out that leave it longest (for the load "
+    "the largest are out)",
     "frequency: E4 picks up the hour's own critical load (as the solve counts it, campus losses left out) in the "
     "order of the pickup blocks, the last one cut to what is left; full first blocks are the larger steps, and a load "
     "that rises during a long outage is judged at its own hour",
