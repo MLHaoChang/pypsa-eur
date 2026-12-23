@@ -1039,6 +1039,8 @@ def test_blank_and_nan_text_read_not_evaluated():
 
 
 def test_a_campus_file_with_empty_sections_still_reads_the_ratings(tmp_path):
+    from gridspine.templates.campus_assets import load_asset_library
+
     run = _run(tmp_path)
     _sizing(run)
     (tr,) = es._transformers(run, {"transformers": None}, {"transformers": []})
