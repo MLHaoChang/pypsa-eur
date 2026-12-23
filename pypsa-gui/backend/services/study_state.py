@@ -34,7 +34,12 @@ from services.project_context import (
     STUDY_LABELS,
     record_is_running,
 )
-from services.adequacy.private_study import ADEQUACY_RULE, ADEQUACY_RULE_KEY, FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+from services.adequacy.private_study import (
+    ADEQUACY_RULE,
+    ADEQUACY_RULE_KEY,
+    FRESHNESS_KEY,
+    FRESHNESS_STUDY_BASIS,
+)
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -190,7 +195,9 @@ def calculated_differently(record) -> bool:
     if record.get("study") == "eh_study":
         return bool(record.get("report"))
     result = record.get("result")
-    return isinstance(result, dict) and bool(result.get("elcc") or result.get("elcc_portfolio"))
+    return isinstance(result, dict) and bool(
+        result.get("elcc") or result.get("elcc_portfolio")
+    )
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
