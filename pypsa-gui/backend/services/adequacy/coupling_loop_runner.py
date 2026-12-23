@@ -22,7 +22,7 @@ from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
-from services.adequacy.rare_outages import against_goal
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -324,16 +324,17 @@ def start_coupling_loop(
     # missed — would be an artefact of the sample size, and the study would
     # answer with a confident number that means nothing.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / draws) if _w.size else None
+    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {draws} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
-            "could distinguish a compliant plan from a lucky sample. About "
-            f"{need} draws would resolve it.",
+            "could distinguish a compliant plan from a lucky sample. It would "
+            f"take about {need} draws, and a loop makes at most "
+            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.",
         )
 
     eps0 = getattr(body, "eps0", None)
@@ -447,21 +448,18 @@ def start_coupling_loop(
 
     def evaluate():
         mc_inputs = _snapshot()
-        # §3's normative call. `max_draws=N` is what PINS the sample count:
-        # merely ignoring cov_target leaves the adaptive 2000-draw cap in play
-        # and n_samples drifts between iterates, which breaks the common
-        # random numbers the plateau reuse rests on.
-        # `stop_event` is NEVER passed here: this is a REPLAY of one batch
-        # sequence (see `mc_adequacy`'s note), and the loop's own abort is
-        # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(
-            mc_inputs, draws=draws, seed=seed, max_draws=draws, stop_event=None
-        )
+        # E4-27: every plan is drawn until it is decided, on the same random
+        # numbers, so two plans share their draws up to the smaller count. A
+        # stop raises: no plan is judged by the draws it left.
+        metrics = draw_plan(
+            lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
+            mc_inputs, target, first=draws, seed=seed, stop_event=stop_event,
+            progress=on_drawing)  # fmt: skip
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target, seed=seed)
+        return _hash(mc_inputs), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
@@ -485,6 +483,9 @@ def start_coupling_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
+        "draws_limit": MAX_LOOP_DRAWS,
+        # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
+        "drawing": None,
         "seed": seed,
         "eps0": eps0,
         "max_solves": max_solves,
@@ -513,6 +514,9 @@ def start_coupling_loop(
 
     study_ctx = PyPSAService.get_active_context()
 
+    def on_drawing(at: dict) -> None:
+        write_if_current(study_ctx, KEY, record, drawing=at)
+
     def on_iteration(row: dict) -> None:
         """Grow the record by REBINDING, never by appending in place.
 
@@ -527,7 +531,7 @@ def start_coupling_loop(
             study_ctx,
             KEY,
             record,
-            update=lambda r: r.update(iterations=r["iterations"] + [row]),
+            update=lambda r: r.update(iterations=r["iterations"] + [row], drawing=None),
         )
 
     # The solver's own word on the closing re-solve, for the payload. A cell
@@ -695,7 +699,7 @@ def start_coupling_loop(
             )
         if status == "aborted":
             return (
-                "The study was aborted between iterates. Any iterates "
+                "The study was stopped. Any iterates "
                 "already evaluated are shown; the study ran on a copy, so "
                 "your network is unchanged."
             )
@@ -763,6 +767,7 @@ def start_coupling_loop(
                 KEY,
                 record,
                 status=status,
+                drawing=None,
                 iterations=iterations,
                 final=(res or {}).get("final"),
                 nearest=(res or {}).get("nearest"),

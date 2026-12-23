@@ -39,12 +39,16 @@ degenerate.
 from __future__ import annotations
 
 import math
+from statistics import NormalDist
 
 __all__ = [
+    "decided",
     "deciding_outages",
     "event_hours",
     "goal_fields",
     "lole_verdict",
+    "look_width",
+    "looks",
     "not_confident_copy",
     "settle_text",
 ]
@@ -138,6 +142,52 @@ def lole_verdict(
     return out
 
 
+#: How often all looks of one plan together may be wrong, both sides.
+LOOKS_ERROR = 0.05
+
+#: No look before this many draws.
+MIN_LOOK = 500
+
+
+def looks(first: int, limit: int) -> tuple[int, ...]:
+    """The draw counts at which a plan is judged, fixed beforehand: ``first`` (at
+    least ``MIN_LOOK``), doubled up to ``limit``."""
+    counts = [max(int(first), MIN_LOOK)]
+    while counts[-1] * 2 <= limit:
+        counts.append(counts[-1] * 2)
+    return tuple(counts)
+
+
+def look_width(count: int) -> float:
+    """The half width of a look's range in standard errors, so that ``count``
+    looks together are wrong at most ``LOOKS_ERROR``: 2.81 for ten."""
+    return NormalDist().inv_cdf(1.0 - LOOKS_ERROR / (2.0 * count))
+
+
+def decided(
+    mean: float, sem: float, event_h, target: float, width: float,
+    rare_h: float = 0.0, seen: bool = True,
+) -> str | None:  # fmt: skip
+    """``"pass"``, ``"miss"`` or None at one look of a plan that can still be
+    drawn further (E4-27; GK A2 (14)). All hours per horizon.
+
+    * miss: the range lies above the goal.
+    * pass: everything that can fail was drawn often enough (``seen``), and the
+      goal holds the range and one more draw like the heaviest, each with
+      ``rare_h``, the hours of outages too rare to draw. The error is taken as it
+      would be if the true value were at the goal, times √(goal/mean): with few
+      heavy draws the mean and its error are both too small. Without that, up to
+      13 % of plans exactly at the goal passed instead of 2.5 %."""
+    if mean - width * sem > target:
+        return "miss"
+    if not seen or event_h is None:
+        return None
+    if 0.0 < mean < target:
+        sem = sem * math.sqrt(target / mean)
+    worst = mean + rare_h + max(width * sem, float(event_h))
+    return "pass" if worst <= target else None
+
+
 def settle_text(goal: dict) -> str:
     """What would settle a ``not_confident`` verdict, in plain words (D5;
     UX (20) asked for plainer words than "if the mean and spread hold")."""
@@ -175,12 +225,18 @@ def not_confident_copy(
         names = quoted(goal["held_by"])
         event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
+    if goal.get("limit_draws"):
+        said = _undecided_text(mc, goal, target_h, lever)
+    else:
+        said = (
+            f"Not confident: no plan was confirmed to meet {target_h:g} h. The "
+            f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
+            f"or below the goal, but the top of its 95% range is "
+            f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
+            f"{settle[0].upper()}{settle[1:]}. "
+        )
     return (
-        f"Not confident: no plan was confirmed to meet {target_h:g} h. The "
-        f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
-        f"or below the goal, but the top of its 95% range is "
-        f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
-        f"{settle[0].upper()}{settle[1:]}. "
+        said
         + (
             "The study ran on a copy, so your network is unchanged and does "
             "not hold that plan."
@@ -189,6 +245,28 @@ def not_confident_copy(
             "so the network you have now may be neither your own plan nor "
             "that one: re-solve before you use it."
         )
+    )
+
+
+def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str) -> str:
+    """A plan drawn up to the limit without a decision (``enough_draws``)."""
+    from services.adequacy.rare_outages import quoted
+
+    lo, hi = (float(x) for x in mc["lole_ci"])
+    head = (
+        f"Not decided: after {int(mc['n_samples']):,} draws, the most the loop "
+        f"makes for one plan, it can't be said whether the plan at {lever} meets "
+        f"{target_h:g} h. Its estimate is {float(mc['lole_hours']):.3g} h, with a "
+        f"95% range of {lo:.3g} to {hi:.3g} h. "
+    )
+    if goal.get("settle_draws") is not None:
+        return head + (
+            f"About {int(goal['settle_draws']):,} draws would decide it. Plan a "
+            "little more supply, or allow more shortfall. "
+        )
+    return head + (
+        f"Outages of {quoted(goal.get('held_by') or ())} are too rare to draw "
+        "often enough. Check their outage data, or plan supply for such an outage. "
     )
 
 

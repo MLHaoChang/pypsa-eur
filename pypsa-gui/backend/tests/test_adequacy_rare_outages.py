@@ -376,7 +376,7 @@ def test_a_stop_starts_no_further_run():
 def test_the_chance_that_all_feeders_are_out_together(step_h):
     feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
     load = np.array([0.0] * 6 + [1.0] * 18)
-    [one] = [R._joint_chance(feeders[:1], np.ones(24), step_h)]
+    [one] = [R.joint_chance(feeders[:1], np.ones(24), step_h)]
     assert one == pytest.approx(R.touch_probability(0.2, 8.0, 24, step_h))
     draws, paths = 400_000, []
     for k, (name, q, mttr) in enumerate(feeders):
@@ -386,7 +386,7 @@ def test_the_chance_that_all_feeders_are_out_together(step_h):
         mc._unit_chain(rng, unit, 24, draws, (("ALL", 0, 24),), path, step_h)
         paths.append(~path)
     seen = (paths[0] & paths[1])[load > 0].any(axis=0).mean()
-    assert R._joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
+    assert R.joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
 
 
 def test_no_run_is_made_when_the_result_is_a_pass_anyway():
@@ -508,17 +508,17 @@ def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
     assert out["lole_hours"] == res["lole_hours"]
 
 
-def test_the_joint_chance_of_two_feeders_by_hand():
+def test_thejoint_chance_of_two_feeders_by_hand():
     # Two steps, repair 2 h: up fails with 1/18 (q 0.1) and 1/8 (q 0.2), down stays with 1/2.
     a, b = 1 / 18, 1 / 8
     first = 0.1 * 0.2
     later = 0.9 * 0.8 * a * b + 0.9 * 0.2 * a / 2 + 0.1 * 0.8 * b / 2
     feeders = (("x", 0.1, 2.0), ("y", 0.2, 2.0))
-    got = R._joint_chance(feeders, np.ones(2))
+    got = R.joint_chance(feeders, np.ones(2))
     assert got == pytest.approx(first + later, rel=1e-12)
-    assert R._joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
+    assert R.joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
     # Without load at the first step, it counts at the second only.
-    assert R._joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
+    assert R.joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
 
 
 def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():
@@ -634,7 +634,7 @@ def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
     # The second period never cuts it off; the third has load at its first step only.
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(500 * 0.02)
     inputs.periods = ((0, 0, 24),)
-    want = 500 * R._joint_chance(feeders, np.ones(24), steps[:24])
+    want = 500 * R.joint_chance(feeders, np.ones(24), steps[:24])
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(want)
 
 

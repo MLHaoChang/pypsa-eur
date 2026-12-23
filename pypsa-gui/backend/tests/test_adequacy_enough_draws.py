@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-27: a sizing loop draws outages until a plan is clearly below or above the
+goal, and is rarely wrong about it although it looks several times."""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import threading
+
+import numpy as np
+import pytest
+
+from services.adequacy import enough_draws as E
+from services.adequacy import lole_verdict as lv
+from services.adequacy import mc
+from services.adequacy import rare_outages as ro
+from services.adequacy.copt import CoptUnit
+
+COUNTS = lv.looks(500, E.MAX_LOOP_DRAWS)
+WIDTH = lv.look_width(len(COUNTS))
+
+
+# ── The rule ──────────────────────────────────────────────────────────────
+
+
+def test_the_looks_are_fixed_beforehand():
+    assert COUNTS == tuple(500 * 2**k for k in range(10))
+    assert WIDTH == pytest.approx(2.807, abs=1e-3)
+    assert lv.looks(20, 256_000) == COUNTS  # never judged by fewer than 500
+    assert lv.looks(2_000, 256_000) == COUNTS[2:]
+    assert lv.look_width(1) == pytest.approx(1.96, abs=1e-3)
+    assert E.PlanDraws(_plan(), 1.0).counts == COUNTS
+
+
+def _called(seeds: int, p: float, least: float, plain: bool = False) -> tuple:
+    """The share of plans exactly at the goal called reached and missed. Half of
+    the shortfall comes from an outage that a draw holds with the chance ``p``."""
+    reached = missed = 0
+    for seed in range(seeds):
+        rng = np.random.default_rng(seed)
+        n = COUNTS[-1]
+        hours = np.where(rng.random(n) < 0.2, rng.exponential(2.5, n), 0.0)
+        held = rng.random(n) < p
+        hours[held] += rng.exponential(0.5 / p, held.sum())
+        sums, squares = np.cumsum(hours), np.cumsum(hours**2)
+        heaviest = np.maximum.accumulate(hours)
+        for k in COUNTS:
+            mean = sums[k - 1] / k
+            sem = math.sqrt((squares[k - 1] / k - mean**2) / (k - 1))
+            if plain and 0.0 < mean < 1.0:
+                sem *= math.sqrt(mean)  # takes the rule's own factor out again
+            got = lv.decided(mean, sem, heaviest[k - 1] / k, 1.0, WIDTH, 0.0, k * p >= least)  # fmt: skip
+            if got:
+                reached, missed = reached + (got == "pass"), missed + (got == "miss")
+                break
+    return reached / seeds, missed / seeds
+
+
+def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
+    """Allowed: 2.5 % each side, 3.6 % with the scatter of 1,000 seeds."""
+    reached, missed = _called(1000, 0.00285, ro.DECIDE_DRAWN)
+    assert reached <= 0.036 and missed <= 0.036
+    # Both parts of the rule are needed.
+    assert _called(1000, 0.00285, ro.MIN_DRAWN)[0] > 0.036
+    assert _called(1000, 0.00285, ro.MIN_DRAWN, plain=True)[0] > 0.07
+
+
+@pytest.mark.parametrize(
+    "mean, sem, event, rare, seen, want",
+    [
+        (5.0, 0.1, 0.0, 0.0, True, "pass"),
+        (5.0, 0.1, 0.0, 0.0, False, None),  # an outage was hardly drawn
+        (5.0, 0.1, 6.0, 0.0, True, None),  # one more heavy draw
+        (5.0, 0.1, None, 0.0, True, None),
+        (5.0, 0.1, 0.0, 5.0, True, None),  # what is too rare to draw
+        (5.0, 1.5, 0.0, 0.0, True, None),  # 5 + 2.81 x 1.5 < 10 without the root
+        (0.0, 0.0, 0.1, 0.0, True, "pass"),
+        (0.0, 0.0, 0.1, 0.0, False, None),
+        (13.0, 1.0, 0.1, 0.0, False, "miss"),  # needs no count
+        (12.0, 1.0, 0.1, 0.0, True, None),
+        (10.0, 0.0, 0.0, 0.0, True, "pass"),
+    ],
+)
+def test_one_look(mean, sem, event, rare, seen, want):
+    assert lv.decided(mean, sem, event, 10.0, WIDTH, rare, seen) == want
+
+
+# ── One plan ──────────────────────────────────────────────────────────────
+
+FEEDERS = (("a", 0.05, 24.0), ("b", 0.05, 24.0))
+
+
+def _plan(units=((10.0, 0.05), (10.0, 0.05)), load=5.0, feeders=FEEDERS, hours=168, **kw):  # fmt: skip
+    """``load`` MW in the hub and 5 MW behind two feeders, a week, without any
+    store: its hours short are known exactly (``_exact``)."""
+    pockets = (mc.PocketSpec("P", feeders, np.full(hours, 5.0)),) if feeders else ()
+    return mc.MCInputs(
+        units=tuple(CoptUnit(f"u{i}", c, q, mttr_hours=24.0) for i, (c, q) in enumerate(units)),
+        residual=np.full(hours, load + (5.0 if feeders else 0.0)),
+        weights=np.ones(hours), periods=(("ALL", 0, hours),), pockets=pockets,
+        nyears=hours / 8760.0, **kw)  # fmt: skip
+
+
+#: Both units out, or both feeders out.
+EXACT = 168 * (1 - (1 - 0.05**2) ** 2)
+
+
+def _simulate(hub, _areas, **kw):
+    return mc.mc_adequacy(hub, **kw)
+
+
+def _draw(plan, goal, **kw):
+    return E.draw_plan(_simulate, plan, goal, **kw)
+
+
+def test_a_plan_is_drawn_until_it_is_decided():
+    near = _draw(_plan(), 1.15 * EXACT)
+    assert near["goal"]["verdict"] == "pass" and near["n_samples"] in COUNTS[3:]
+    assert near["lole_hours"] == pytest.approx(EXACT, rel=0.1)
+    # Far from the goal an early look is enough.
+    for goal, verdict in ((20 * EXACT, "pass"), (0.2 * EXACT, "miss")):
+        far = _draw(_plan(), goal)
+        assert (far["goal"]["verdict"], far["n_samples"] <= 1000) == (verdict, True)
+    assert _draw(_plan(), 1.15 * EXACT)["lole_hours"] == near["lole_hours"]
+
+
+def test_two_plans_share_their_draws():
+    short, long = _draw(_plan(), 0.2 * EXACT), _draw(_plan(), 1.15 * EXACT)
+    n = short["n_samples"]
+    assert n < long["n_samples"]
+    again = mc.mc_adequacy(_plan(), draws=500, max_draws=n, seed=E.loop_seed(0), cov_target=0.0)  # fmt: skip
+    assert again["lole_hours"] == short["lole_hours"]
+
+
+def test_the_loops_numbers_are_not_those_of_a_study_with_the_same_seed():
+    ours = mc.mc_adequacy(_plan(), draws=500, max_draws=500, seed=E.loop_seed(3))
+    study = mc.mc_adequacy(_plan(), draws=500, max_draws=500, seed=3)
+    assert ours["lole_hours"] != study["lole_hours"]
+
+
+def test_the_limit_ends_undecided_and_says_what_it_would_take(monkeypatch):
+    monkeypatch.setattr(E, "MAX_LOOP_DRAWS", 2000)
+    plan = E.PlanDraws(_plan(), 1.02 * EXACT, limit=2000)
+    res = mc.mc_adequacy(_plan(), draws=500, max_draws=2000, seed=E.loop_seed(0), until=plan)  # fmt: skip
+    goal = plan.goal(res)
+    assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
+    assert res["n_samples"] == goal["limit_draws"] == 2000
+    assert goal["settle_draws"] > 2000 and goal["settle_reason"] is None
+    text = lv.not_confident_copy({**res, "goal": goal}, 1.0, "a margin of 5%")
+    assert "after 2,000 draws" in text and f"{goal['settle_draws']:,} draws" in text
+
+
+def test_a_stop_reaches_into_the_draws():
+    stop = threading.Event()
+
+    class After:
+        calls = 0
+
+        def is_set(self):
+            self.calls += 1
+            return stop.is_set() or self.calls > 700
+
+    with pytest.raises(mc.BatchStopped):
+        _draw(_plan(), 1.02 * EXACT, stop_event=After())
+
+
+def test_the_progress_names_the_draws_and_the_time_left(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(E.time, "monotonic", lambda: now[0])
+    seen = []
+    plan = E.PlanDraws(_plan(), 1.15 * EXACT, progress=seen.append)
+    now[0] = 2.0
+    plan.drew(500)
+    now[0] = 2.5
+    plan.drew(750)  # at most once a second
+    (at,) = seen
+    assert (at["draws"], at["limit_draws"]) == (500, 256_000)
+    assert at["seconds_left"] == pytest.approx((at["expected_draws"] - 500) / 250)
+    assert at["seconds_left_at_most"] == pytest.approx((256_000 - 500) / 250)
+
+
+# ── What can fail ─────────────────────────────────────────────────────────
+
+
+def test_everything_that_can_fail_must_be_drawn_often_enough():
+    chance = ro.joint_chance(FEEDERS, np.full(168, 5.0))
+    unit = ro.touch_probability(0.05, 24.0, 168)
+    assert E.PlanDraws(_plan(), 1.0).need == math.ceil(30 / chance) > math.ceil(30 / unit)  # fmt: skip
+    assert E.PlanDraws(_plan(feeders=()), 1.0).need == math.ceil(30 / unit)
+    # Neither an outage that never happens nor a unit of no size.
+    none = _plan(units=((10.0, 0.05), (10.0, 0.0), (0.0, 1e-4)), feeders=())
+    assert E.PlanDraws(none, 1.0).need == math.ceil(30 / unit)
+
+
+def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
+    q = 1e-7
+    rare = _plan(units=((10.0, q), (10.0, 0.05)), load=15.0, feeders=())
+    plan = E.PlanDraws(rare, 100.0)
+    assert [r.name for r in plan.rare] == ["u0"]
+    assert plan.line_h == pytest.approx(q * 168)
+    assert plan.need < 5000  # it does not keep the plan waiting
+    lole = 168 * 0.05
+    assert _draw(rare, 2 * lole)["goal"]["verdict"] == "pass"
+
+
+def test_feeders_too_rare_to_draw_count_on_the_upper_end():
+    feeders = (("a", 1e-4, 24.0), ("b", 1e-4, 24.0))
+    plan = E.PlanDraws(_plan(feeders=feeders), 1.0)
+    assert plan.rare_pockets == [("“a” and “b”", pytest.approx(1e-8 * 168))]
+    assert plan.need == math.ceil(30 / ro.touch_probability(0.05, 24.0, 168))
+
+
+def _with_store(**kw):
+    store = mc.StorageSpec("s", 10.0, 5000.0, 1.0, 1.0)
+    return _plan(feeders=(), storage=(store,), units=((10.0, 1e-7), (10.0, 0.05)), load=8.0, **kw)  # fmt: skip
+
+
+def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
+    """With a store the crude line is the chance x all hours; the store carries
+    the load, so an outage of the rare unit adds nothing."""
+    plan = E.PlanDraws(_with_store(), 1.0)
+    crude = plan.line_h
+    assert crude > 1e-7 * 168
+    got = _draw(_with_store(), 0.9 * crude)
+    assert got["lole_hours"] == 0.0
+    assert got["goal"]["verdict"] == "pass"
+
+
+def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
+    rare = _plan(units=((10.0, 1e-7), (10.0, 0.0)), load=15.0, feeders=())
+    monkeypatch.setattr(lv, "MIN_LOOK", 250)
+    plan = E.PlanDraws(rare, 0.5e-7 * 168, first=250, limit=500)
+    res = mc.mc_adequacy(rare, draws=250, max_draws=500, seed=E.loop_seed(0), until=plan)  # fmt: skip
+    goal = plan.goal(ro.raise_upper_end(res, plan.rare, rare))
+    assert goal["verdict"] == "not_confident" and goal["settle_draws"] is None
+    assert goal["held_by"] == ["u0"]
+    text = lv.not_confident_copy({**res, "goal": goal}, 1.0, "a margin of 5%")
+    assert "Outages of “u0” are too rare to draw often enough" in text
+
+
+# ── The controller ────────────────────────────────────────────────────────
+
+
+def _loop(metrics, **kw):
+    from services.adequacy.coupling import run_coupling_loop
+
+    def solve(eps):
+        return {"status": "ok", "condition": "optimal", "cost_eur": 100.0 / eps,
+                "ens_mwh": 40.0, "cap_mwh": 100.0, "binding": "system_cap"}  # fmt: skip
+
+    def evaluate():
+        got = metrics()
+        if isinstance(got, Exception):
+            raise got
+        return object(), got
+
+    return run_coupling_loop(solve, evaluate, target_lole_h=1.0, eps0=10.0, max_solves=3, **kw)  # fmt: skip
+
+
+def _metrics(lole, verdict):
+    return {"lole_hours": lole, "lole_ci": (0.0, 2.0), "n_samples": 10, "event_h": 0.1,
+            "goal": {"verdict": verdict, "confident": verdict == "pass"}}  # fmt: skip
+
+
+def test_the_controller_takes_the_plans_own_verdict():
+    out = _loop(lambda: _metrics(0.5, "pass"))
+    assert (out["status"], out["confident"]) == ("met", True)
+    # Below the goal, but undecided: more solves are not what is missing.
+    assert _loop(lambda: _metrics(0.5, "not_confident"))["status"] == "not_confident"
+    # Undecided above the goal: another solve may well reach it.
+    assert _loop(lambda: _metrics(1.5, "not_confident"))["status"] == "budget_exhausted"
+
+
+def test_the_nearest_plan_is_one_below_the_goal():
+    seq = iter([_metrics(1.5, "not_confident"), _metrics(0.9, "not_confident"), _metrics(0.8, "not_confident")])  # fmt: skip
+    out = _loop(lambda: next(seq))
+    assert out["nearest"]["mc"]["lole_hours"] == 0.9
+
+
+def test_a_stop_while_drawing_ends_the_loop_as_stopped():
+    seq = iter([_metrics(1.5, "miss"), mc.BatchStopped()])
+    out = _loop(lambda: next(seq))
+    assert out["status"] == "aborted" and out["final"] is None
+    assert [r["mc"] is None for r in out["iterations"]] == [False, True]
+    seq = iter([_metrics(1.5, "miss"), _metrics(0.5, "pass"), mc.BatchStopped()])
+    assert _loop(lambda: next(seq))["status"] == "aborted"  # in the refinement too
+
+
+def test_two_areas_count_the_grids_units_too():
+    from services.adequacy import mc_zonal
+
+    hub = _plan(feeders=())
+    grid = dataclasses.replace(hub, units=(CoptUnit("g", 50.0, 0.002, mttr_hours=24.0),))  # fmt: skip
+    area = mc_zonal.GridArea(grid=grid, import_idx=(), firm_import_mw=np.zeros(168), delivery_ratio=np.ones(168))  # fmt: skip
+    chance = ro.touch_probability(0.002, 24.0, 168)
+    assert E.PlanDraws(hub, 1.0, areas=(area,)).need == math.ceil(30 / chance)

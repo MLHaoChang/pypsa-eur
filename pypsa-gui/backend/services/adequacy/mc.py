@@ -1818,7 +1818,7 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                **sim_kwargs) -> dict:
+                until=None, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -1849,6 +1849,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
+    ``until`` (a sizing loop's ``enough_draws.PlanDraws``) replaces the
+    ``cov_target`` rule: ``until.room(n)`` says how many draws are left to its
+    next look, and ``until(lole)`` with every draw's hours whether it is the last.
+
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
@@ -1864,8 +1868,6 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     size = min(max(int(draws), 1), cap)
     n_total = 0
     converged = False
-    lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -1901,11 +1903,15 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if until is not None:
+            until.drew(n_total)
 
-        lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
-        mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        if until is None:
+            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            done = _cov(mean_l, sem_l) <= cov_target
+        else:
+            done = until.room(n_total) == 0 and until(np.concatenate(lole_parts))
+        if done:
             converged = True
             break
         if n_total >= cap:
@@ -1928,9 +1934,13 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         if stop_event is not None and stop_event.is_set():
             break
         size = min(int(batch), cap - n_total)
+        if until is not None:
+            size = min(size, until.room(n_total) or size)
         if size <= 0:
             break
 
+    lole_all = np.concatenate(lole_parts)
+    eue_all = np.concatenate(eue_parts)
     lole_mean, lole_ci, _ = _mean_ci(lole_all)
     eue_mean, eue_ci, _ = _mean_ci(eue_all)
     by_period = {}
