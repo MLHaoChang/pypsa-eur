@@ -150,7 +150,10 @@ def test_a_budget_that_limits_nothing_is_none():
         "2045": None,
     }
     assert capex_budget.budgets(_cfg(budget)) == {2030: 4e6}
-    assert _codes(_net(None), budget) == {}
+    # “later” and NaN are named; an empty year and a 0 are not (`unreadable`).
+    assert set(_codes(_net(None), budget)) == {"capex_budget_unreadable"}
+    readable = {"2030": 4e6, "2035": 0.0, "2045": None}
+    assert _codes(_net(None), readable) == {}
 
 
 def test_a_budget_that_cannot_be_added_stops_the_solve(monkeypatch):
@@ -575,3 +578,41 @@ def test_the_log_says_which_cost_was_converted_and_when_no_budget_applies():
     cfg = _cfg({"2030": 4e6})
     cfg.fixed_sizes = "nameplate"
     assert any(capex_budget.NOT_APPLIED in x for x in _budget_log(n, cfg))
+
+
+HUGE = 10**400  # a whole number that no float can hold
+
+
+@pytest.mark.parametrize(
+    "stored, held",
+    [
+        ({"2030": HUGE}, {}),
+        ({"2030": HUGE, "2035": 5e6}, {2035: 5e6}),
+        ({"2030": "much"}, {}),
+        ({"2030": [1.0]}, {}),
+        ({"soon": 5e6}, {}),
+        ({"2030": float("nan")}, {}),
+        ([5e6], {}),
+        ("5e6", {}),
+        (5e6, {}),
+    ],
+)
+def test_a_stored_budget_that_cannot_be_read_is_named_and_not_applied(stored, held):
+    n, cfg = _net(2030), SolverConfig(capex_budget_per_period=stored)
+    assert capex_budget.budgets(cfg) == held
+    assert not capex_budget.not_applied(cfg)
+    (issue,) = [
+        i for i in _check_capex_budget(n, cfg) if i.code == "capex_budget_unreadable"
+    ]
+    assert issue.severity == "warning"
+    assert "can't be read" in issue.message
+    solve_rules.touching(n, cfg)
+
+
+@pytest.mark.parametrize("stored", [None, {}, {"2030": 0}, {"2030": None}, {"2030": 5e6}])
+def test_a_budget_that_can_be_read_or_is_empty_gets_no_such_warning(stored):
+    cfg = SolverConfig(capex_budget_per_period=stored)
+    assert not capex_budget.unreadable(cfg)
+    assert "capex_budget_unreadable" not in {
+        i.code for i in _check_capex_budget(_net(2030), cfg)
+    }
