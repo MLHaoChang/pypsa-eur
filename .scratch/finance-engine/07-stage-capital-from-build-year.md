@@ -14,5 +14,5 @@ Found by the second pass on #3218: limits of 2 MW in 2030 and 3 MW in 2035 gave 
 
 ## Not here
 
-- The cost per kg of hydrogen and ammonia (`lcoh.py`, `lcoa.py`): see the follow-up below.
+- The cost per kg of hydrogen and ammonia (`lcoh.py`, `lcoa.py`) follows by itself once #3232 is in: it reads the same years in service. A test for it belongs in the change that lands second.
 - The finance case refuses limits per period, as before.
