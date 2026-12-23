@@ -144,3 +144,43 @@ def test_no_unit_is_named_when_not_every_turn_could_be_run(monkeypatch):
     n.remove("Generator", "local1")
     said = _certificate(n, target=20.0)["assumed_ranges"]
     assert said["cause"] == "not_looked" and said["deciding"] == []
+
+
+@pytest.mark.parametrize("name, target", [("wide", 20.0), ("mild", 50.0)])
+def test_the_hours_a_year_of_both_cases_are_those_of_their_own_runs(name, target):
+    """The study is one week long, so hours a year and hours of the horizon differ 52 times."""
+    n = _hub(local0=name)
+    n.remove("Generator", "local1")
+    payload = _certificate(n, target=target)
+    said = payload["assumed_ranges"]
+    assert said["bad_case"]["lole_h_per_year"] == pytest.approx(payload["mc_lole_h"])
+    lo, hi = said["bad_case"]["lole_ci_h_per_year"]
+    assert lo <= said["bad_case"]["lole_h_per_year"] <= hi
+    lo, hi = said["good_case"]["lole_ci_h_per_year"]
+    assert lo <= said["good_case"]["lole_h_per_year"] <= hi
+
+
+@pytest.mark.parametrize("small, large", [("local0", "local1"), ("local1", "local0")])
+def test_a_unit_that_differs_only_in_its_output_over_time_is_not_alike(small, large):
+    n = _hub(local0="wide", local1="wide")
+    n.generators_t.p_max_pu[small] = 0.01
+    payload = _certificate(n, target=20.0)
+    assert payload["assumed_ranges"]["cause"] == "units"
+    assert payload["assumed_ranges"]["deciding"] == [[large]]
+
+
+def test_alike_is_what_the_simulation_cannot_tell_apart():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = _hub(local0="wide", local1="wide")
+    for name, hours, bus in (
+        ("b1", 1.0, "hub"),
+        ("b2", 1.0, "hub"),
+        ("b3", 100.0, "hub"),
+    ):
+        n.add("StorageUnit", name, bus=bus, carrier="AC", p_nom=10.0, max_hours=hours)
+    n.storage_units["outage_range"] = "wide"
+    _units, alike = R.fleet_ranges(n, sampled_fleet(n))
+    assert alike["generators", "local0"] == alike["generators", "local1"]
+    assert alike["storage_units", "b1"] == alike["storage_units", "b2"]
+    assert alike["storage_units", "b1"] != alike["storage_units", "b3"]
