@@ -623,7 +623,7 @@ def _sccs(nodes: set[str], fwd: dict[str, set[str]]) -> dict[str, int]:
 
 
 def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
-                     active, *, best_hour: bool = False) -> dict:
+                     active) -> dict:
     """Which buses reach the site only through ``grid_import`` Links in ONE
     period, and by which hops (E3, G2; GK A on #1998 (1)-(3), (7)).
 
@@ -655,10 +655,6 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
     The imports are structural: one not active in the period is a hop rated
     0 MW, not a missing hop.
 
-    ``best_hour`` (``_let_in_by_no_import``) reads each Link at its highest
-    rating of the period instead, so one open in any hour is a path, and takes
-    every active Line and Transformer as open, as the Monte Carlo does.
-
     Returns ``{"stage_of": {bus: stage}, "next": {stage: (target, links,
     fanout)}}`` for the behind stages, where ``target`` is a stage,
     ``"SITE"`` or None, and ``links`` is empty for a free hop."""
@@ -666,7 +662,6 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
 
     links = n.links
     imp = set(imports)
-    low, high = (max, min) if best_hour else (min, max)
     fwd: dict[str, set[str]] = {b: set() for b in elec_buses}
 
     def _edge(a: str, b: str) -> None:
@@ -683,8 +678,7 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
                 continue
             # A path only when rated: s_nom (or s_nom_max, extendable) and
             # the lowest s_max_pu in the period both above 0.
-            if not best_hour and not (
-                    _branch_rated(n, comp, name, "s_nom")
+            if not (_branch_rated(n, comp, name, "s_nom")
                     and _link_value(n, str(name), "s_max_pu", snaps, min, 0.0,
                                     comp=comp)[0] > 0):
                 continue
@@ -700,8 +694,8 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
         if lk in imp or not bool(link_act.get(name, False)) \
                 or not _branch_rated(n, "links", name, "p_nom"):
             continue
-        forward = _link_value(n, lk, "p_max_pu", snaps, low, 0.0)[0] > 0
-        backward = _link_value(n, lk, "p_min_pu", snaps, high, 0.0)[0] < 0
+        forward = _link_value(n, lk, "p_max_pu", snaps, min, 0.0)[0] > 0
+        backward = _link_value(n, lk, "p_min_pu", snaps, max, 0.0)[0] < 0
         b0 = str(links.at[name, "bus0"])
         for c in ports:
             other = str(links.at[name, c])
@@ -799,56 +793,85 @@ def _import_trees(topo: dict) -> tuple[dict[int, int], dict[int, set[str]]]:
     return root_of, tree_links
 
 
-def _link_shut(n, lk: str, snaps, links_active) -> bool:
-    """Whether a ``grid_import`` Link delivers 0 MW in EVERY hour of ``snaps``:
-    not active, unrated (``_branch_rated``: an extendable one at its
-    p_nom_max), or its p_max_pu, its energization schedule or its efficiency at
-    0 throughout. One that can run backwards (p_min_pu below 0) in any hour is
-    not shut. Only whether power passes is read, never how much."""
-    from services.adequacy.energization import capped_mw
+def _open_edges(n, comp: str, name, snaps) -> set[tuple[str, str]]:
+    """``{(from bus, to bus)}`` over which one active branch can carry power in
+    ANY hour of ``snaps``. A Line or Transformer counts as open both ways
+    whatever its rating, as the Monte Carlo reads it. A Link is read hour by
+    hour at its p_max_pu, energization schedule, p_min_pu and the efficiency of
+    each port (a negative one draws power in)."""
     from services.adequacy.eh_stages import link_attr_series
+    from services.adequacy.energization import capped_mw
 
-    if not bool(links_active.get(lk, False)) or not _branch_rated(n, "links", lk, "p_nom"):
-        return True
-    if _link_value(n, lk, "p_min_pu", snaps, min, 0.0)[0] < 0:
-        return False
-    sending = capped_mw(n, lk, link_attr_series(n, lk, "p_max_pu", 1.0)[0])
-    delivered = sending * link_attr_series(n, lk, "efficiency", 1.0)[0]
-    return not bool((pd.Series(delivered, index=n.snapshots).reindex(snaps) > 0).any())
+    df = getattr(n, comp)
+    b0 = str(df.at[name, "bus0"])
+    if comp != "links":
+        b1 = str(df.at[name, "bus1"])
+        return {(b0, b1), (b1, b0)}
+    if not _branch_rated(n, "links", name, "p_nom"):
+        return set()
+    lk = str(name)
+    here = n.snapshots.isin(snaps)
+    up = link_attr_series(n, lk, "p_max_pu", 1.0)[0]
+    if _finite(df.at[name, "p_nom"], 0.0) > 0:
+        up = capped_mw(n, lk, up)  # the solve reads the schedule only then
+    forward = (up > 0) & here
+    backward = (link_attr_series(n, lk, "p_min_pu", 0.0)[0] < 0) & here
+    edges: set[tuple[str, str]] = set()
+    # What the Link draws from and feeds, per hour, when it runs forward. It is
+    # the other way round when it runs backward.
+    draws, feeds = {b0: here}, {}
+    for col in df.columns:
+        if not (col.startswith("bus") and col[3:].isdigit()) or col == "bus0":
+            continue
+        port = str(df.at[name, col])
+        if port.strip() in ("", "nan", "None"):
+            continue
+        eff = link_attr_series(n, lk, "efficiency" + ("" if col == "bus1" else col[3:]), 1.0)[0]
+        feeds[port] = feeds.get(port, False) | (eff > 0)
+        draws[port] = draws.get(port, False) | (eff < 0)
+    for a, out in draws.items():
+        for b, into in feeds.items():
+            if (forward & out & into).any():
+                edges.add((a, b))
+            if (backward & out & into).any():
+                edges.add((b, a))
+    return edges
 
 
-def _let_in_by_no_import(n, elec_buses: set[str], imports: list[str], members: list[dict],
+def _shut_out_by_imports(n, imports: list[str], members: list[dict],
                          snapshots, period_of, periods, active) -> dict[tuple[str, str], list[str]]:
-    """``{(kind, name): [its shut Links]}`` for the members no ``grid_import`` Link
-    lets in (E7-06): in every period a member is active, its only way to the
-    site runs through a hop whose Links are all shut in every hour
-    (``_link_shut``). Such a member delivers nothing whatever its outage rate.
-    Every path is read at its best hour, so one open hour of an import or of a
-    way round it is enough to leave the member out of the answer."""
+    """``{(kind, name): [the shut Links]}`` for the members that cannot deliver
+    because their grid imports are shut (E7-06). In every period such a member
+    is active, no branch open in any hour (``_open_edges``) leads from its bus,
+    over buses of any carrier, to a Load or an ``eh_critical`` bus, and at
+    least one ``grid_import`` Link would lead on from there."""
+    from services.solver.process_uc import flag_column
+
+    served = {str(b) for b in n.loads["bus"]} | {
+        str(b) for b in n.buses.index[flag_column(n.buses, "eh_critical")]}
     shut: dict[tuple[str, str], set[str]] = {}
-    let_in: set[tuple[str, str]] = set()
+    delivers: set[tuple[str, str]] = set()
     for P in periods:
         snaps = snapshots[(period_of == P).to_numpy()]
-        topo = _import_topology(n, elec_buses, imports, snaps,
-                                lambda comp, P=P: active(comp, P), best_hour=True)
-        paths = _import_paths(topo)
-        links_active = active("links", P)
+        fwd: dict[str, set[str]] = {}
+        for comp in ("lines", "transformers", "links"):
+            running = active(comp, P)
+            for name in getattr(n, comp).index:
+                if bool(running.get(name, False)):
+                    for a, b in _open_edges(n, comp, name, snaps):
+                        fwd.setdefault(a, set()).add(b)
         for mem in members:
             key = (mem["kind"], mem["name"])
             if not bool(active(mem["comp"], P).get(mem["name"], False)):
                 continue
-            closed: tuple = ()
-            for _target, links, fanout in paths.get(topo["stage_of"].get(mem["bus"]), ()):
-                if fanout:
-                    break
-                if links and all(_link_shut(n, lk, snaps, links_active) for lk in links):
-                    closed = links
-                    break
-            if closed:
+            reach = _reach({mem["bus"]}, fwd)
+            closed = {lk for lk in imports if str(n.links.at[lk, "bus0"]) in reach
+                      and str(n.links.at[lk, "bus1"]) not in reach}
+            if closed and not reach & served:
                 shut.setdefault(key, set()).update(closed)
             else:
-                let_in.add(key)
-    return {key: sorted(links) for key, links in shut.items() if key not in let_in}
+                delivers.add(key)
+    return {key: sorted(links) for key, links in shut.items() if key not in delivers}
 
 
 def not_counted_message(not_counted: dict[str, list[str]]) -> str:
@@ -858,8 +881,8 @@ def not_counted_message(not_counted: dict[str, list[str]]) -> str:
                       for name, links in sorted(not_counted.items()))
     return (
         f"The reserve margin leaves out supply that cannot reach the site: {parts}. "
-        "The grid import has no capacity in any hour, so this supply is not counted "
-        "and needs no outage data."
+        "The grid import is shut in every hour this supply could run, so it is not "
+        "counted and needs no outage data."
     )
 
 
@@ -1341,8 +1364,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     preflight and the LP wrapper refuse both. A network with no
     ``grid_import`` Link is untouched.
 
-    A fixed member without outage data that no import lets in
-    (``_let_in_by_no_import``) is not unpriceable: it keeps an ``assets`` row
+    A fixed member without outage data that a shut import keeps out
+    (``_shut_out_by_imports``) is not unpriceable: it keeps an ``assets`` row
     at derate 0 and is named in ``not_counted``.
 
     This is deliberately ONE function rather than two, because §3's preflight
@@ -1488,13 +1511,15 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     imports = _grid_imports(n, elec_buses)
     not_counted: dict[str, list[str]] = {}
     if no_data:
-        kept = {} if imports is None else _let_in_by_no_import(
-            n, elec_buses, imports,
+        shut_out = {} if imports is None else _shut_out_by_imports(
+            n, imports,
             [m for m in members if (m["kind"], m["name"]) in no_data and not m["extendable"]],
             snapshots, period_of, periods, _active)
-        not_counted = {name: links for (_kind, name), links in kept.items()}
-        unpriceable.extend(sorted(name for kind, name in no_data - set(kept)))
-        members = [m for m in members if (m["kind"], m["name"]) not in no_data - set(kept)]
+        for (_kind, name), lks in shut_out.items():
+            not_counted[name] = sorted({*not_counted.get(name, ()), *lks})
+        no_data -= set(shut_out)
+        unpriceable.extend(sorted(name for _kind, name in no_data))
+        members = [m for m in members if (m["kind"], m["name"]) not in no_data]
     if imports is not None:
         used: set[str] = set()
         ext_groups: dict[tuple, set[str]] = {}

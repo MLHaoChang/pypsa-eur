@@ -14,6 +14,7 @@ import pytest
 
 from services.solver_service import _wrap_with_reserve_margin, reserve_margin_facts
 from services.validation_service import _check_reserve_margin
+from tests.test_adequacy_margin_loop import _poll
 from tests.test_margin_import_cap import (
     _asset,
     _cfg,
@@ -149,6 +150,18 @@ def test_an_import_whose_schedule_opens_it_later_still_needs_the_data(monkeypatc
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
 
 
+def test_a_schedule_the_solve_does_not_read_shuts_nothing(monkeypatch):
+    """The solve skips the schedule of an import without a size, and may then build one."""
+    import numpy as np
+
+    from services.adequacy import energization
+
+    monkeypatch.setattr(energization, "energization_mw", lambda n, lk: np.zeros(4))
+    n = _no_data(_net(links=(("poc", 0.0, 0.002),)))
+    n.links.at["poc", "p_nom_extendable"] = True
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
 def test_an_extendable_supply_is_still_refused():
     n = _open(_no_data(_net()))
     n.generators.at["up", "p_nom_extendable"] = True
@@ -231,10 +244,100 @@ def test_a_line_or_transformer_round_the_import_counts_as_open(active, unpriceab
         assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable, comp
 
 
-def test_an_import_that_runs_backwards_in_one_hour_still_needs_the_data():
+def _second_import(n, **attrs):
+    n.add("Link", "second", p_nom=30.0, carrier="AC", **attrs)
+    n.links.at["second", "eh_role"] = "grid_import"
+    return n
+
+
+@pytest.mark.parametrize(
+    "bus0, bus1, unpriceable", [("site", "grid", ["up"]), ("grid", "site", [])]
+)
+def test_an_import_that_runs_backwards_feeds_its_bus0_only(bus0, bus1, unpriceable):
+    n = _second_import(_open(_no_data(_net())), bus0=bus0, bus1=bus1, p_max_pu=0.0)
+    n.links_t.p_min_pu["second"] = [0.0, 0.0, -0.5, 0.0]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+@pytest.mark.parametrize("cell, unpriceable", [(5.0, ["up"]), (0.0, [])])
+def test_a_way_round_through_hydrogen_still_needs_the_data(cell, unpriceable):
     n = _open(_no_data(_net()))
-    n.links_t.p_min_pu["poc"] = [0.0, 0.0, -0.5, 0.0]
+    n.add("Carrier", "H2")
+    n.add("Bus", "h2", carrier="H2")
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="grid",
+        bus1="h2",
+        p_nom=50.0,
+        carrier="H2",
+        efficiency=0.7,
+    )
+    n.add(
+        "Link",
+        "fuel_cell",
+        bus0="h2",
+        bus1="site",
+        p_nom=cell,
+        carrier="H2",
+        efficiency=0.5,
+    )
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+@pytest.mark.parametrize("share, unpriceable", [(0.5, ["up"]), (0.0, []), (-0.5, [])])
+def test_every_port_of_the_import_is_read(share, unpriceable):
+    n = _no_data(_net())
+    n.links.at["poc", "efficiency"] = 0.0
+    n.links["bus2"] = "site"
+    n.links["efficiency2"] = share
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+def test_a_port_that_draws_power_is_a_way_in():
+    """Compression power: the plant's third port draws from the grid what the site's port needs."""
+    n = _open(_no_data(_net()))
+    n.add("Bus", "gas", carrier="gas")
+    n.add(
+        "Link",
+        "plant",
+        bus0="gas",
+        bus1="site",
+        bus2="grid",
+        p_nom=5.0,
+        efficiency=0.5,
+        efficiency2=-0.1,
+    )
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_hours_that_never_meet_open_nothing():
+    n = _no_data(_net())
+    n.links_t.p_max_pu["poc"] = [1.0, 1.0, 0.0, 0.0]
+    n.links_t.efficiency["poc"] = [0.0, 0.0, 1.0, 1.0]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == []
+
+
+def test_a_load_beside_the_supply_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.add("Load", "village", bus="grid", p_set=2.0)
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
+
+
+def test_a_supply_on_an_island_of_its_own_still_needs_the_data():
+    n = _net()
+    n.add("Bus", "alone", carrier="AC")
+    n.add("Generator", "far", bus="alone", carrier="gas", p_nom=5.0)
+    assert reserve_margin_facts(_no_data(n, "far"), _cfg())["unpriceable"] == ["far"]
+
+
+def test_a_supply_and_a_battery_of_one_name_are_both_named():
+    n = _open(_no_data(_net()))
+    n.add("Bus", "grid2", carrier="AC")
+    _second_import(n, bus0="grid2", bus1="site", p_max_pu=0.0)
+    n.add("StorageUnit", "up", bus="grid2", carrier="AC", p_nom=5.0, max_hours=4.0)
+    f = reserve_margin_facts(n, _cfg())
+    assert f["unpriceable"] == [] and f["not_counted"] == {"up": ["poc", "second"]}
 
 
 def test_a_supply_gone_before_the_import_opens_needs_no_data():
@@ -324,7 +427,7 @@ def test_no_typed_rate_would_change_the_shipped_microgrids_margin(template):
     assert periods() == periods(0.0) == periods(0.01) == periods(0.5) == periods(0.99)
 
 
-def test_the_margin_loop_starts_on_the_shipped_microgrid(client, install_network):
+def test_the_margin_loop_runs_on_the_shipped_microgrid(client, install_network):
     from project_templates import eh_templates as T
 
     _loop_setup(client, install_network, T.BUILDERS["eh_microgrid"]())
@@ -333,6 +436,9 @@ def test_the_margin_loop_starts_on_the_shipped_microgrid(client, install_network
         json={"target_lole_h": 3.0, "draws": 50, "seed": 1, "max_solves": 2},
     )
     assert r.status_code in (200, 202), r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["lever_star"] > 0
 
 
 def test_the_report_lists_the_supply_at_zero_firm_mw():
