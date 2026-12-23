@@ -25,8 +25,9 @@ import pandas as pd
 import pytest
 import yaml
 
-#: Files a run gains with the ratings work; everything else is pinned.
-NEW_FILES = {"campus_lf_line.csv"}
+#: Files a run gained since: the ratings work, and the reactive dispatch of each
+#: selected hour (``test_corrected_hour.py``); everything else is pinned.
+NEW_FILES = {"campus_lf_line.csv", "campus_reactive_dispatch.json"}
 _VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
 
 

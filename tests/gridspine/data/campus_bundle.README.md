@@ -14,6 +14,10 @@ Islanding: trip the grid machine at bus 1, ID '1', at t = 0 (the .raw is the hou
 - GENCLS: 1
 - grid-forming converters in gfm_models.csv: 1
 
+## Reactive power of the hour
+
+This case is hour h18 before reactive correction: the steps are those of the campus's own load flow of the hour, and the converters give 0 Mvar. No reactive check of this hour was given.
+
 ## Pending verification
 
 - REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON order; their parameters are in gfm_models.csv by name, not in the .dyr
