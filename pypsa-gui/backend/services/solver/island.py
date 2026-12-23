@@ -1112,10 +1112,24 @@ def _yearly_cost(n, costs, comp, name) -> float | None:
     return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
 
 
+def _named(names, limit=5) -> str:
+    shown = ", ".join(f"“{name}”" for name in names[:limit])
+    return shown + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def _no_cost_entered(n, comp, name) -> bool:
+    """Whether a cost of 0 is an empty input: a purchase cost of 0 was typed,
+    an empty one is NaN, and ``capital_cost`` is 0 by default."""
+    frame = getattr(n, _LIST_NAMES[comp])
+    return "overnight_cost" not in frame.columns or math.isnan(float(frame.at[name, "overnight_cost"]))
+
+
 def _beyond_its_limit(n, comp, name, mw) -> str | None:
     frame = getattr(n, _LIST_NAMES[comp])
     left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
-    return f"{name} may grow by {max(left, 0.0):.3g} MW at most" if mw > left + 1e-6 else None
+    if mw <= left + 1e-6:
+        return None
+    return f"{_named([name])} can only grow by {max(left, 0.0):.3g} MW more, so it can't meet this cut alone."
 
 
 def cut_estimates(n, island, cuts, cfg) -> list[dict]:
@@ -1123,7 +1137,8 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     ``required − current`` met by the cheapest extendable candidate,
     ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
     project's solver config, for a unit without its own rate or life). A cut
-    already met costs 0; one no candidate can meet has no estimate.
+    already met costs 0; one no candidate can meet has no estimate, nor has a
+    candidate without a cost, which the solve counts as free.
     ``estimate_note`` says what the figure alone does not."""
     from services.solver.periodized_costs import periodized_capital_costs
 
@@ -1144,25 +1159,30 @@ def cut_estimates(n, island, cuts, cfg) -> list[dict]:
         unknown = [name for name, value in price.items() if value is None]
         priced = [(short / coef * price[name], name, comp, short / coef)
                   for name, comp, coef in units if price.get(name) is not None]
-        notes = [f"cost unknown, left out: {', '.join(unknown)}"] if unknown else []
+        notes = []
+        if unknown:
+            one = len(unknown) == 1
+            notes.append(f"The cost of {_named(unknown)} can't be worked out, so {'it is' if one else 'they are'} left "
+                         f"out. Check {'its' if one else 'their'} cost inputs.")
         if not priced:
             if idle:
-                notes.append(f"adds nothing to this cut: {', '.join(idle)}")
-            row["estimate_note"] = "; ".join(notes) or "no unit that can still grow adds to this cut"
-            row["label"] = f"no estimate: {row['estimate_note']}"
+                notes.append(f"No estimate: {_named(idle)} add{'s' if len(idle) == 1 else ''} nothing to this cut.")
+            row["estimate_note"] = " ".join(notes) or "No estimate: no unit that can still grow helps with this cut."
+            row["label"] = row["estimate_note"]
             continue
         cost, name, comp, mw = min(priced, key=lambda c: c[0])
         row.update(candidate=name, added_mw=mw, estimate=cost)
         limit = _beyond_its_limit(n, comp, name, mw)
         if limit:
             notes.insert(0, limit)
-        if cost == 0.0:
-            text = f"no cost entered for {name}"
+        if cost == 0.0 and _no_cost_entered(n, comp, name):
+            row["estimate"] = None
+            text = f"No cost is entered for {_named([name])}, so the solve counts it as free."
             paid = min((c for c in priced if c[0] > 0), key=lambda c: c[0], default=None)
             if paid:
-                text += f"; cheapest with a cost: {paid[1]}, {paid[3]:.3g} MW, {paid[0]:,.0f} per year"
+                text += f" Cheapest with a cost: {_named([paid[1]])}, {paid[3]:.3g} MW, {paid[0]:,.0f} EUR per year."
             notes.insert(0, text)
-        row["estimate_note"] = "; ".join(notes)
+        row["estimate_note"] = " ".join(notes)
     return rows
 
 

@@ -219,9 +219,11 @@ def test_a_blank_rate_and_life_come_from_the_projects_settings():
 
 def test_a_unit_without_a_cost_is_named_so_beside_the_cheapest_that_has_one():
     row = _two({"capital_cost": 0.0})
-    assert (row["candidate"], row["estimate"]) == ("g", 0.0)
-    assert row["estimate_note"] == "no cost entered for g; cheapest with a cost: bess, 10 MW, 1,000 per year"
-    assert _two({"capital_cost": 0.0}, capital_cost=0.0)["estimate_note"].startswith("no cost entered for ")
+    assert (row["candidate"], row["estimate"], row["added_mw"]) == ("g", None, pytest.approx(12.5 / 1.875))
+    free = "No cost is entered for “g”, so the solve counts it as free."
+    assert row["estimate_note"] == f"{free} Cheapest with a cost: “bess”, 10 MW, 1,000 EUR per year."
+    none = _two({"capital_cost": 0.0}, capital_cost=0.0)
+    assert none["estimate"] is None and none["estimate_note"] == free.replace("“g”", f"“{none['candidate']}”")
     assert _two({"capital_cost": 120.0})["estimate_note"] == ""
 
 
@@ -231,7 +233,8 @@ def test_an_unknown_cost_never_wins(unknown, g_first):
     known = {"capital_cost": 120.0}
     row = _two(*((unknown, known) if g_first else (known, unknown)))
     assert (row["candidate"], row["estimate"]) == ("h" if g_first else "g", pytest.approx(800.0))
-    assert row["estimate_note"] == f"cost unknown, left out: {'g' if g_first else 'h'}"
+    assert row["estimate_note"] == (f"The cost of “{'g' if g_first else 'h'}” can't be worked out, so it is left out. "
+                                    "Check its cost inputs.")
 
 
 def test_when_no_unit_is_left_the_note_names_them_and_says_why():
@@ -243,7 +246,8 @@ def test_when_no_unit_is_left_the_note_names_them_and_says_why():
     units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
     row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
     assert (row["candidate"], row["added_mw"], row["estimate"]) == (None, None, None)
-    assert row["estimate_note"] == "cost unknown, left out: bess; adds nothing to this cut: g"
+    assert row["estimate_note"] == ("The cost of “bess” can't be worked out, so it is left out. Check its cost inputs. "
+                                    "No estimate: “g” adds nothing to this cut.")
     n.storage_units.at["bess", "capital_cost"] = 100.0
     row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
     assert (row["candidate"], row["estimate_note"]) == ("bess", "")
@@ -252,7 +256,24 @@ def test_when_no_unit_is_left_the_note_names_them_and_says_why():
 def test_a_purchase_cost_of_zero_is_a_cost_of_zero_not_an_unknown_one():
     row = _two({"overnight_cost": 0.0})
     assert (row["candidate"], row["estimate"]) == ("g", 0.0)
-    assert row["estimate_note"].startswith("no cost entered for g")
+    assert row["estimate_note"] == ""                             # typed, so it is no missing input
+
+
+def test_several_units_are_named_in_the_plural_and_five_at_most():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "p_nom_extendable"] = False
+    names = [f"g{i}" for i in range(7)]
+    for name in names:
+        n.add("Generator", name, bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0, p_max_pu=0.3)
+    units = _units(gensets={name: _genset(spinning=True, p_min_pu=_a(0.3)) for name in names})
+    cut = {**_cut("headroom_up", 12.0), "current": 10.0}
+    shown = "“g0”, “g1”, “g2”, “g3”, “g4” and 2 more"
+    row = _estimate(cut, n=n, units=units)
+    assert row["estimate_note"] == row["label"] == f"No estimate: {shown} add nothing to this cut."
+    n.generators["p_max_pu"] = 1.0
+    n.generators["capital_cost"] = float("nan")
+    assert _estimate(cut, n=n, units=units)["estimate_note"] == (
+        f"The cost of {shown} can't be worked out, so they are left out. Check their cost inputs.")
 
 
 def test_a_class_whose_costs_cannot_be_read_leaves_its_units_out(monkeypatch):
@@ -262,12 +283,14 @@ def test_a_class_whose_costs_cannot_be_read_leaves_its_units_out(monkeypatch):
     monkeypatch.setattr(periodized_costs, "periodized_capital_costs",
                         lambda n, cfg: {k: v for k, v in real(n, cfg).items() if k != "generators"})
     row = _two({"capital_cost": 1.0})
-    assert (row["candidate"], row["estimate_note"]) == ("bess", "cost unknown, left out: g")
+    assert (row["candidate"], row["estimate_note"]) == (
+        "bess", "The cost of “g” can't be worked out, so it is left out. Check its cost inputs.")
 
 
 def test_more_than_the_unit_may_still_grow_is_said():
     assert _two(p_nom_max=15.0, p_nom_opt=5.0)["estimate_note"] == ""
-    assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == "bess may grow by 9 MW at most"
+    assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == (
+        "“bess” can only grow by 9 MW more, so it can't meet this cut alone.")
 
 
 def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
@@ -284,8 +307,8 @@ def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
     assert row["candidate"] is None and row["estimate"] is None
-    assert row["estimate_note"] == "no unit that can still grow adds to this cut"
-    assert row["label"].startswith("no estimate")
+    assert row["estimate_note"] == "No estimate: no unit that can still grow helps with this cut."
+    assert row["label"].startswith("No estimate")
 
 
 # ── the applied cuts ride on the sidecar the solve reads (owner QB) ─────────

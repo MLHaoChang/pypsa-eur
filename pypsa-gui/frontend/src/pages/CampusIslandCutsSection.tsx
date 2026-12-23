@@ -119,9 +119,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
-            Each estimate is primal: the cheapest extendable unit that meets the cut, at its yearly
-            cost (investment and fixed O&M).
-            It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
+            Each estimate takes the cheapest unit that can still grow, at its yearly cost (investment and
+            fixed O&M). It is not a solve. Inertia and headroom cuts are heuristic: the units' response is held at
             the current solution.
           </p>
         </>
@@ -215,7 +214,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
         <thead className="sticky top-0 bg-bg-2 z-10">
           <tr>
             {['Hour', 'Scenario', 'Event', 'Cut', 'Now', 'Needed', 'Limit reached', 'Cheapest unit', 'Added (MW)',
-              'Estimated cost per year'].map(h => <th key={h} className={TH}>{h}</th>)}
+              'Cost (EUR/year)'].map(h => <th key={h} className={TH}>{h}</th>)}
             <th />
           </tr>
         </thead>
@@ -236,7 +235,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
                     {c.estimate_note && <div className="text-[10px] text-muted w-[230px] whitespace-normal leading-snug">{c.estimate_note}</div>}
                   </td>
                   <td className={TD}>{num(c.added_mw)}</td>
-                  <td className={TD} title={c.label}>{cost(c.estimate)}</td>
+                  <td className={TD} title={c.label}>{c.candidate && c.estimate === null ? '—' : cost(c.estimate)}</td>
                 </>
               ) : (
                 <td className={`${TD} text-muted`} colSpan={3}>{c.reason}</td>
