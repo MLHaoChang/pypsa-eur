@@ -208,15 +208,12 @@ def test_an_import_the_solve_sizes_counts_at_what_it_may_become(most, unpriceabl
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
 
 
-@pytest.mark.parametrize("kind", ["line", "forward", "reverse"])
+@pytest.mark.parametrize("kind", ["forward", "reverse"])
 @pytest.mark.parametrize("best, unpriceable", [(1.0, ["up"]), (0.0, [])])
 def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceable):
     n = _open(_no_data(_net()))
     hours = [0.0, best, 0.0, 0.0]
-    if kind == "line":
-        n.add("Line", "round", bus0="grid", bus1="site", s_nom=5.0, x=0.1, r=0.01)
-        n.lines_t.s_max_pu["round"] = hours
-    elif kind == "forward":
+    if kind == "forward":
         n.add("Link", "round", bus0="grid", bus1="site", p_nom=5.0, carrier="AC")
         n.links_t.p_max_pu["round"] = hours
     else:
@@ -224,6 +221,20 @@ def test_every_kind_of_way_round_is_read_at_its_best_hour(kind, best, unpriceabl
         n.links.at["round", "p_max_pu"] = 0.0
         n.links_t.p_min_pu["round"] = [-h for h in hours]
     assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable
+
+
+@pytest.mark.parametrize("active, unpriceable", [(True, ["up"]), (False, [])])
+def test_a_line_or_transformer_round_the_import_counts_as_open(active, unpriceable):
+    for comp in ("Line", "Transformer"):
+        n = _open(_no_data(_net()))
+        n.add(comp, "round", bus0="grid", bus1="site", s_nom=0.0, x=0.1, active=active)
+        assert reserve_margin_facts(n, _cfg())["unpriceable"] == unpriceable, comp
+
+
+def test_an_import_that_runs_backwards_in_one_hour_still_needs_the_data():
+    n = _open(_no_data(_net()))
+    n.links_t.p_min_pu["poc"] = [0.0, 0.0, -0.5, 0.0]
+    assert reserve_margin_facts(n, _cfg())["unpriceable"] == ["up"]
 
 
 def test_a_supply_gone_before_the_import_opens_needs_no_data():
@@ -293,6 +304,24 @@ def test_the_shipped_microgrid_has_no_unpriceable_asset(template):
     f = reserve_margin_facts(T.BUILDERS[template](), _cfg())
     assert f["unpriceable"] == []
     assert f["not_counted"] == {"mainland_supply": ["subsea_tie"]}
+
+
+@pytest.mark.parametrize("template", ["eh_microgrid", "eh_microgrid_staged"])
+def test_no_typed_rate_would_change_the_shipped_microgrids_margin(template):
+    from project_templates import eh_templates as T
+
+    def periods(rate=None):
+        n = T.BUILDERS[template]()
+        if rate is not None:
+            cols = ["outage_rate_value", "mttr_hours"]
+            n.generators.loc["mainland_supply", cols] = [rate, 24.0]
+            n.generators.at["mainland_supply", "outage_rate_basis"] = "FOR"
+        f = reserve_margin_facts(n, _cfg(0.15))
+        assert f["unpriceable"] == []
+        keys = ("firm_fixed_mw", "max_achievable_mw", "required_mw", "peak_mw")
+        return {p: [v[k] for k in keys] for p, v in f["stash"]["periods"].items()}
+
+    assert periods() == periods(0.0) == periods(0.01) == periods(0.5) == periods(0.99)
 
 
 def test_the_margin_loop_starts_on_the_shipped_microgrid(client, install_network):

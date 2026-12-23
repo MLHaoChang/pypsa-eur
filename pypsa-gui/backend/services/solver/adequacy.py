@@ -655,8 +655,9 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
     The imports are structural: one not active in the period is a hop rated
     0 MW, not a missing hop.
 
-    ``best_hour`` reads each branch at its highest rating of the period
-    instead: a path open in any hour is then a path (``_let_in_by_no_import``).
+    ``best_hour`` (``_let_in_by_no_import``) reads each Link at its highest
+    rating of the period instead, so one open in any hour is a path, and takes
+    every active Line and Transformer as open, as the Monte Carlo does.
 
     Returns ``{"stage_of": {bus: stage}, "next": {stage: (target, links,
     fanout)}}`` for the behind stages, where ``target`` is a stage,
@@ -682,8 +683,9 @@ def _import_topology(n, elec_buses: set[str], imports: list[str], snaps,
                 continue
             # A path only when rated: s_nom (or s_nom_max, extendable) and
             # the lowest s_max_pu in the period both above 0.
-            if not (_branch_rated(n, comp, name, "s_nom")
-                    and _link_value(n, str(name), "s_max_pu", snaps, low, 0.0,
+            if not best_hour and not (
+                    _branch_rated(n, comp, name, "s_nom")
+                    and _link_value(n, str(name), "s_max_pu", snaps, min, 0.0,
                                     comp=comp)[0] > 0):
                 continue
             b0, b1 = str(df.at[name, "bus0"]), str(df.at[name, "bus1"])
@@ -801,12 +803,15 @@ def _link_shut(n, lk: str, snaps, links_active) -> bool:
     """Whether a ``grid_import`` Link delivers 0 MW in EVERY hour of ``snaps``:
     not active, unrated (``_branch_rated``: an extendable one at its
     p_nom_max), or its p_max_pu, its energization schedule or its efficiency at
-    0 throughout. Only whether power passes is read, never how much."""
+    0 throughout. One that can run backwards (p_min_pu below 0) in any hour is
+    not shut. Only whether power passes is read, never how much."""
     from services.adequacy.energization import capped_mw
     from services.adequacy.eh_stages import link_attr_series
 
     if not bool(links_active.get(lk, False)) or not _branch_rated(n, "links", lk, "p_nom"):
         return True
+    if _link_value(n, lk, "p_min_pu", snaps, min, 0.0)[0] < 0:
+        return False
     sending = capped_mw(n, lk, link_attr_series(n, lk, "p_max_pu", 1.0)[0])
     delivered = sending * link_attr_series(n, lk, "efficiency", 1.0)[0]
     return not bool((pd.Series(delivered, index=n.snapshots).reindex(snaps) > 0).any())
