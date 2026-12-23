@@ -81,6 +81,12 @@
       "value": "60.05 EUR/kWh_H2, 1.11 %/year, 30 years"
     },
     {
+      "item": "existing NH3 tank",
+      "note": "about one day of the first delivery; already there, so no cost. The loop makes at least 2.67 t/h and stays off for at least 8 h, so it needs a tank to run while the delivery is smaller; replace with the site's own tank",
+      "source": "assumed",
+      "value": "50 t (258 MWh_NH3)"
+    },
+    {
       "item": "tank size limits",
       "note": "finite upper bounds the solver needs; about 10 days of the 2035 H2 draw and 8 days of the 2035 delivery, more than the representative week can use",
       "source": "assumed",

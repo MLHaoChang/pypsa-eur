@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The green ammonia example has a 50 t ammonia tank that is already there (assumed, about one day of the first delivery). Without it, the site the investment case compares with could not run its ammonia plant in 2027 when starts and stops are planned for real.
