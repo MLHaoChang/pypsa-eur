@@ -676,8 +676,14 @@ def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs, load_ki
     def call():
         if isinstance(load_kinds, ContractError):
             raise load_kinds
-        cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
-                          pcc_tap_control=s["pcc_tap_control"], load_kinds=load_kinds)
+        try:
+            cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
+                              pcc_tap_control=s["pcc_tap_control"], load_kinds=load_kinds)
+        except ContractError:
+            raise
+        except Exception as exc:                               # the reason is shown: never an exception's own text
+            logger.exception("campus run: the load power factor checks failed in %s", run)
+            raise ContractError("an unexpected error, written to the server's log") from exc
         return {"equipment": "bought" if (run / cs.INVESTED_YAML).is_file() else "as described"}
 
     _gc03_screen(run, (cs.LOAD_PF_CSV, cs.LOAD_PF_LOADS_CSV, LOAD_PF_META, LOAD_PF_ERROR), "load power factor",

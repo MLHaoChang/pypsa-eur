@@ -244,13 +244,14 @@ def test_a_fail_in_a_solved_hour_stays_and_a_pass_with_an_unsolved_hour_is_not_j
     said = "No load-flow solution in 3 cases: period 2030 hour 1 intact, period 2030 hour 1 N-1:TR1, period 2030 hour 1 N-1:TR2."
     v = check(out, "lower", "campus_voltage")
     assert (v["status"], v["worst_hour"], v["detail"]) == ("fail", 2, said) and v["value"] < 0.9
+    assert [v[f"unsolved{x}"] for x in ("", "_period", "_hour", "_case")] == [3, 2030, 1, "intact"]
     q = check(out, "lower", "pcc_reactive")
     assert (q["status"], q["detail"]) == ("unknown", "No load-flow solution in 1 case: period 2030 hour 1 intact.")
     for name in ("transformer_loading", "cable_loading"):
         r = check(out, "lower", name)
         assert r["status"] == "unknown" and r["value"] < 100 and r["detail"].endswith(said), name
     unity = out["checks"].query("case == 'unity'")                  # every unity hour has a solution
-    assert set(unity["status"]) == {"pass"} and set(unity["detail"]) == {""}
+    assert set(unity["status"]) == {"pass"} and set(unity["detail"]) == {""} and set(unity["unsolved"]) == {0}
 
 
 def test_a_study_without_one_solved_hour_judges_nothing_and_says_so():
@@ -331,6 +332,8 @@ def test_a_pass_that_needs_the_inverters_says_how_many_mvar_and_on_what_rating()
         "checks"].to_dict("records") if r["check"] == "pcc_reactive" and r["case"] == "lower"]
     assert row["status"] == "pass"
     mvar = re.fullmatch(r"with (\d+\.\d) Mvar from the site's inverters \(rated power factor 0\.8, datasheet\)", row["detail"])
+    assert (row["own_mvar"], row["own_units"], row["own_rating"]) == (
+        float(mvar[1]), "inverters", "rated power factor 0.8, datasheet")
     assert mvar and 4.0 < float(mvar[1]) < 6.5                       # 5 Mvar, less the losses it saves
     (row,) = [r for r in load_pf_cases(s, *args, WIDE, PROFILE, k=1)["checks"].to_dict("records")
               if r["check"] == "pcc_reactive" and r["case"] == "lower"]
