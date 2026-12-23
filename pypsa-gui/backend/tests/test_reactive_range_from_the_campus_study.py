@@ -214,12 +214,10 @@ def test_an_unsolved_hour_never_passes(hub):
 
     def none(t):
         t["converged"] = False
-        t[["q0_mvar", "q_final_mvar"]] = float("nan")
 
     _table(hub, none)
-    got = _row(hub)
-    assert got["verdict"] == "unknown"
-    assert got["note"] == "No hour of the campus study has a load-flow solution."
+    assert _row(hub)["verdict"] == "unknown" and _row(hub)["project_value"] is None
+    assert _row(hub)["note"] == "No hour of the campus study has a load-flow solution."
 
 
 @pytest.mark.parametrize(
@@ -241,15 +239,7 @@ def test_the_proposal_is_said_in_words(entries, words):
         {"kind": k, "q_mvar": _v(q), **({"steps": s} if s else {})}
         for k, q, s in entries
     ]
-    from services.adequacy.grid_readiness import _in_words
-
-    assert _in_words(got) == words
-
-    def none(t):
-        t["converged"] = False
-
-    _table(hub, none)
-    assert _row(hub)["verdict"] == "unknown" and _row(hub)["project_value"] is None
+    assert G._in_words(got) == words
 
 
 def test_power_fed_into_the_grid_says_so(hub):
