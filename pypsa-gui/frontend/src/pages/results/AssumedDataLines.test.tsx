@@ -21,9 +21,10 @@ describe('AssumedDataLines', () => {
 describe('readAssumedData', () => {
   it('reads only text from a stored study', () => {
     expect(readAssumedData({ assumed_ranges: { text: 'T', figure: 'F', notes: ['n', 3] }, no_failure_data: { text: 'N' } }))
-      .toEqual({ said: { text: 'T', figure: 'F', notes: ['n'] }, noData: 'N' })
+      .toEqual({ said: { text: 'T', figure: 'F', notes: ['n'] }, noData: 'N', holds: null })
+    expect(readAssumedData({ no_failure_data: { text: 'N', holds: true } })).toEqual({ said: null, noData: null, holds: 'N' })
     for (const bad of [null, {}, { assumed_ranges: 'x', no_failure_data: 3 }, { assumed_ranges: { figure: {} } }]) {
-      expect(readAssumedData(bad as Record<string, unknown> | null)).toEqual({ said: null, noData: null })
+      expect(readAssumedData(bad as Record<string, unknown> | null)).toEqual({ said: null, noData: null, holds: null })
     }
   })
 })

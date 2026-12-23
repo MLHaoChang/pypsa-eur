@@ -349,6 +349,12 @@ describe('ReliabilityBullet', () => {
     expect(screen.getByTestId('hub-results-reliability-good-only').textContent).toBe('This is the good case. There is no bad case.')
     expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
   })
+  it('supply without failure data: under the goal is not a reached goal', () => {
+    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData />)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-muted')
+    expect(screen.getByTestId('hub-results-reliability-no-data').textContent).toBe('Supply without failure data is counted as never failing.')
+  })
   it('the good case alone never stands for a reached goal', () => {
     expect(assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'pass')).toBeNull()
   })
