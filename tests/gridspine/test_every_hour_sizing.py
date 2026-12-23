@@ -6,6 +6,7 @@ extremes the ranking takes, so a sizing of the chosen hours alone passes it.
 """
 
 import json
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -14,6 +15,7 @@ import yaml
 from gridspine.drivers import campus_study as cs
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_hours
+from gridspine.static.campus_compliance import count_hours, require_solved
 
 
 def t(value):
@@ -369,6 +371,47 @@ def test_hours_that_differ_in_anything_are_solved_each(
     hourly.to_csv(run / cs.HOURLY_CSV, index=False)
     cs.size_campus(run, progress=lambda *at: said.append(at))
     assert said[-1] == (solved, solved)
+
+
+def test_the_worst_hours_name_the_intact_and_the_outage_peak_and_pass_over_a_bus_without_voltage():
+    """Hour 1 is the intact peak, hour 2 the one in an outage; the bus DEAD has no voltage in any hour."""
+    at = {"period": 2030, "converged": True}
+    trafo = pd.DataFrame(
+        [{**at, "hour": h, "case": c, "trafo": "T1", "loading_pct": x}
+         for h, c, x in ((0, "intact", 50.0), (1, "intact", 60.0), (2, "intact", 40.0),
+                         (0, "N-1:T1", 80.0), (1, "N-1:T1", 70.0), (2, "N-1:T1", 90.0))])  # fmt: skip
+    bus = pd.DataFrame([{**at, "hour": h, "case": "intact", "bus": b, "vm_pu": v}
+                        for h in range(3) for b, v in (("MV", 1.0), ("DEAD", float("nan")))])  # fmt: skip
+    q = pd.DataFrame(
+        [{**at, "hour": h, "q0_mvar": 1.0, "q_comp_mvar": 0.0} for h in range(3)]
+    )
+    pcc = pd.DataFrame([{**at, "hour": h, "case": "intact"} for h in range(3)])
+    none = pd.DataFrame()
+    found = campus_hours.worst_hours(bus, trafo, none, none, q, pcc)
+    assert found[(2030, 1)] == ["largest transformer loading"]
+    assert found[(2030, 2)] == ["largest transformer loading in an outage"]
+    dead = campus_hours.worst_hours(bus[bus["bus"] == "DEAD"], none, none, none, q, pcc)
+    assert not [why for whys in dead.values() for why in whys if "voltage" in why]
+
+
+@pytest.mark.parametrize("n, more", [(5, False), (6, True)])
+def test_a_study_without_any_solution_names_five_hours(n, more):
+    pcc = pd.DataFrame(
+        {"period": 2030, "hour": range(n), "case": "intact", "converged": False}
+    )
+    with pytest.raises(ContractError, match="no hour has a load-flow solution") as said:
+        require_solved(pcc)
+    assert "hour 4" in str(said.value) and "hour 5" not in str(said.value)
+    assert ("and 1 more" in str(said.value)) is more
+
+
+def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
+    """The other rows withdraw their pass for an hour that nothing accounts for; the power factor names its own."""
+    none = SimpleNamespace(of=lambda check: ((), ()))
+    for check, status in (("pcc_reactive", "unknown"), ("pcc_power_factor", "pass")):
+        row = {"check": check, "status_as_is": "pass", "status_with_measures": "pass", "detail": "",
+               "_hours": ({(2030, 0)}, set())}  # fmt: skip
+        assert count_hours(row, none, [(2030, 0), (2030, 1)])["status_as_is"] == status
 
 
 def _dies(context, at):
