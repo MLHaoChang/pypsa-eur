@@ -238,28 +238,22 @@ def without_data(n, *, buses=None, storage=()) -> dict | None:
     }
 
 
-def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[str]:
-    """What the hours without electricity leave out at any site, whatever the verdict: a failure of the gas supply, and
-    the output of process machines and the failures of a battery as a whole. ``storage`` are the simulated stores; ``buses`` limits the machines
-    to one side; ``gas_counted`` are the units whose shared gas supply the simulation does let fail; ``cfg`` holds the
-    demand growth."""
+def not_counted(n, *, storage=(), buses=None, gas=(), cfg=None) -> list[str]:
+    """What the hours without electricity leave out at any site, whatever the verdict: what ``gas_line.notes`` says of
+    the gas supply (``gas``), the output of process machines and the failures of a battery as a whole. ``storage`` are
+    the simulated stores; ``buses`` limits the machines to one side; ``cfg`` holds the demand growth."""
     from services.adequacy.activity import active_mask, period_blocks
     from services.adequacy.bop import fuel_kind
-    from services.adequacy.copt import _membership_walk, solved_capacity
+    from services.adequacy.copt import solved_capacity
     from services.adequacy.demand import demand_frame_for, loads_in_service
+    from services.adequacy.gas_line import KEY
     from services.adequacy.metrics import electrical_columns
     from services.solver.assumptions import _canonical_load_carrier_key
     from services.solver.process_uc import process_mask
 
     electric = set(electrical_columns(n, list(n.buses.index)))
     side = electric if buses is None else electric & {str(b) for b in buses}
-    gens, links = n.generators, n.links
-    gas = [
-        g
-        for g, *_ in _membership_walk(n, electric)
-        if str(gens.at[g, "bus"]) in side
-        and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
-    ]
+    links = n.links
     stages = [p for p, *_ in period_blocks(n.snapshots)]
     on = {x for p in stages for x in links.index[active_mask(n, "links", p)]}
     built = [x for x, row in links.iterrows() if x in on and solved_capacity(row) > 0]
@@ -275,23 +269,14 @@ def not_counted(n, *, storage=(), buses=None, gas_counted=(), cfg=None) -> list[
         if not side.intersection(at.values()):
             continue
         carriers = {c: n.buses.at[b, "carrier"] for c, b in at.items()}
-        if (
-            at.get("bus1") in side
-            and fuel_kind(carriers.get("bus0")) == "gas_supply_line"
-        ):
-            gas.append(name)
-        elif process[name] or (
+        if at.get("bus1") in side and fuel_kind(carriers.get("bus0")) == KEY:
+            continue
+        if process[name] or (
             at.get("bus0") in side
             and _canonical_load_carrier_key(carriers.get("bus1")) == "hydrogen"
         ):
             makers.append(name)
-    gas = [x for x in gas if x not in gas_counted]
-    out = []
-    if gas:
-        out.append(
-            f"A failure of the gas supply line is not counted. It would stop {quoted(gas)}"
-            f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
-        )
+    out = list(gas)
     batteries = [str(s.name) for s in storage if s.q > 0 and s.p_nom_mw > 0]
     if batteries:
         one = len(batteries) == 1

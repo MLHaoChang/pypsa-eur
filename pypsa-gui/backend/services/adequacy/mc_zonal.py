@@ -403,7 +403,9 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     ``mc._simulate_blocks``'s.
     """
     hub = z.hub
-    if hub.common_cause or any(
+    beside = tuple(e for e in hub.common_cause if e.extra)
+    shared = {"common_cause": beside} if beside else {}
+    if len(beside) < len(hub.common_cause) or any(
             getattr(getattr(a, "grid", None), "common_cause", ())
             for a in z.areas):
         # Issue 15: the zonal samplers do not run shared events yet; a
@@ -426,7 +428,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
-            periods=hub.periods, **_step_kw(hub)).T)
+            periods=hub.periods, **_step_kw(hub), **shared).T)
         run = None
     else:
         # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
@@ -434,7 +436,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
-                                       **_step_kw(hub))
+                                       **_step_kw(hub), **shared)
         run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)

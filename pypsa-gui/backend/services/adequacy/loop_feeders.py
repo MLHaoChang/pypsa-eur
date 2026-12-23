@@ -67,8 +67,10 @@ class Plan:
 def snapshot(n, *, cfg=None) -> Plan:
     """The plan ``n`` holds now. Call under the PyPSAService lock."""
     from services.adequacy.eh_stages import _critical_pockets
+    from services.adequacy.gas_line import counted
     from services.adequacy.link_supply import assemble_fleet, loop_scope
 
+    n = counted(n)
     scope = loop_scope(n, keep_zero_capacity=True)
     rows = scope.critical_feeders
     scope.loop_note = cf.counted_note(rows)

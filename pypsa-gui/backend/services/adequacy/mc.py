@@ -984,21 +984,29 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
     if not common_cause:
         return [], {}
     member_of: dict[int, int] = {}
+    # Units of a group and of an event beside it: down in either.
+    both: dict[tuple[int, int], list[int]] = {}
     for j, ev in enumerate(common_cause):
         for i in ev.members:
             if not 0 <= int(i) < len(units):
                 raise ValueError(f"common-cause event {ev.name}: member index "
                                  f"{i} is not a unit of the fleet")
-            if int(i) in member_of:
+            if int(i) in member_of and not ev.extra:
                 raise ValueError(f"unit {units[int(i)].name} is in more than "
                                  "one common-cause event")
-            member_of[int(i)] = j
+            if int(i) in member_of:
+                both.setdefault((member_of[int(i)], j), []).append(int(i))
+            else:
+                member_of[int(i)] = j
     paths = []
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
         if float(ev.q) > 0.0:
             _unit_chain(stream, ev, H, draws, blocks, path, step_h)
         paths.append(path)
+    for (a, b), members in both.items():
+        member_of.update(dict.fromkeys(members, len(paths)))
+        paths.append(paths[a] & paths[b])
     return paths, member_of
 
 

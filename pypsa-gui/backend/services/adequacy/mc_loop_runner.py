@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy import gas_line
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
@@ -193,7 +194,7 @@ def start_mc(
             scope = loop_scope(n)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        side = fleet_side(n, scope)
+        side = fleet_side(gas_line.counted(n), scope)
         grid_side = grid_side_assets(n, scope)
         # Drawn by the reliability study, not here (E4-49).
         from services.adequacy.critical_feeders import depended_on
@@ -243,7 +244,7 @@ def start_mc(
         no_data = without_data(side, storage=inputs.storage)
         left_out = not_counted(
             side, storage=inputs.storage, cfg=solver_state.get("solver_config"),
-            gas_counted=_on_a_gas_group(project_dir, common_cause_block))
+            gas=gas_line.notes(side, inputs, _on_a_gas_group(project_dir, common_cause_block)))
         fleet_with = _ram_steps(n, project_dir) if ranged else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the

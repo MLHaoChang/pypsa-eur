@@ -17,7 +17,7 @@ from dataclasses import fields, replace
 import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import range_text
+from services.adequacy import gas_line, range_text
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
@@ -64,6 +64,9 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
     """A copy of ``n`` whose units in ``ends`` have that end typed in as their outage rate and repair time."""
     out = n.copy()
     for (component, name), end in ends.items():
+        if (component, name) == gas_line.UNIT:
+            gas_line.type_in(out, end)
+            continue
         df = getattr(out, component)
         machine_mw = ranges.machine_mw_of(df.loc[name])
         never = end is None or end.out <= 0.0
@@ -154,6 +157,7 @@ def fleet_ranges(n, inputs) -> tuple[dict, dict]:
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
     names |= {str(s.name) for s in inputs.storage}
     units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
+    units |= gas_line.ranged(inputs)
     key = _alike(n, units, [inputs])
     return units, {u: key(u) for u in units}
 
@@ -164,6 +168,8 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
     stores = {
         name: e for (c, name), e in ends.items() if c in ("storage_units", "stores")
     }
+    if gas_line.UNIT in ends:
+        inputs = gas_line.at_end(inputs, ends[gas_line.UNIT])
     units = {
         f"link:{name}" if c == "links" else name: e
         for (c, name), e in ends.items()
@@ -323,7 +329,7 @@ def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
     units = ranged_units(st.network)
-    if units:
+    if units or gas_line.on_gas(st.network):
         try:
             _boundary, frozen = fixed_plan(st)
         except Exception:  # noqa: BLE001 — the stage itself reports it
@@ -331,14 +337,13 @@ def _certify(st, once, fixed_plan) -> None:
         else:
             drawn = _drawn(frozen)
             units = {k: v for k, v in units.items() if k[1] in drawn}
+            units |= gas_line.ranged(_hub(frozen))
     if not units:
         return once(st)
 
     from services.adequacy.rare_outages import _stores, _stores_alike
 
-    hub = (
-        frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
-    )
+    hub = _hub(frozen)
     areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
     sides = [hub, *(a.grid for a in areas if a.grid is not None)]
     halted: list = []
@@ -415,6 +420,12 @@ def _certify(st, once, fixed_plan) -> None:
     return None
 
 
+def _hub(frozen):
+    """The site's own fleet of the certificate's simulation."""
+    zonal = frozen.zonal_inputs
+    return frozen.mc_inputs if zonal is None else zonal.hub
+
+
 class _NoFigure(Exception):
     """A case gave no figures; its own section says why."""
 
@@ -460,6 +471,16 @@ def _said(
 
 
 def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
+    if key == gas_line.KEY:
+        return {
+            "name": name,
+            "component": component,
+            "class": key,
+            "label": "Gas supply line",
+            "published": True,
+            "good": ranges.end_row(found.good, gas_line.GOOD_SOURCE),
+            "bad": ranges.end_row(found.bad, gas_line.bad_source(found.bad)),
+        }
     cls = ranges.CLASSES.get(key)
 
     own = "Your values"

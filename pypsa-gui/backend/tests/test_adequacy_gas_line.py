@@ -1,0 +1,328 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The gas supply of a site as one event of the simulation (E4-42): values worked out by hand."""
+
+from __future__ import annotations
+
+import dataclasses
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+from services.adequacy import gas_line as G
+from services.adequacy import mc
+from services.adequacy.assumed_ranges import End
+from services.adequacy.common_cause import CommonCauseGroup, mc_inputs
+from services.adequacy.link_supply import assemble_fleet, loop_scope
+
+H = 8760
+
+
+def site(engines=1, *, load=1.0, carrier="gas", q=0.05, mw=1.0, **bus):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=H, freq="h"))
+    n.add("Bus", "hub", carrier="AC", v_nom=20.0)
+    for k, v in bus.items():
+        n.buses[k] = v
+    n.add("Load", "site", bus="hub", p_set=load)
+    for i in range(engines):
+        n.add(
+            "Generator",
+            f"engine_{i + 1}",
+            bus="hub",
+            carrier=carrier,
+            p_nom=mw,
+            p_nom_opt=mw,
+        )
+    n.generators["outage_rate_value"] = q
+    n.generators["outage_rate_basis"] = "FOR"
+    n.generators["mttr_hours"] = 20.0
+    return n
+
+
+def fleet(n):
+    n = G.counted(n)
+    return assemble_fleet(n, loop_scope(n))
+
+
+def hours(inputs, draws=400, seed=5):
+    got = mc.mc_adequacy(inputs, draws=draws, max_draws=draws, seed=seed)
+    return got["lole_hours"], got["lole_ci"]
+
+
+# ── The values ─────────────────────────────────────────────────────────────
+
+
+def test_good_case_is_the_dutch_mean_and_the_pressure_station():
+    data, _code = G.failure_data(site(country="DE"))
+    # 0.0064 x 176.1 min + 4 min a year = 5.127 min = 0.0855 h
+    assert data.good.failures_per_year * data.good.hours_to_repair == pytest.approx(
+        0.0855, abs=1e-4
+    )
+
+
+@pytest.mark.parametrize(
+    "code, hours_a_year",
+    # Highest rate x longest hours + 4 min of the pressure station.
+    [
+        ("DE", 0.0334 * 21.4 + 4 / 60),
+        ("de ", 0.0334 * 21.4 + 4 / 60),
+        ("NL", 0.0084 * 8.7 + 4 / 60),
+        ("GE", 0.56 * 16.5 + 4 / 60),
+        ("ES", 0.56 * 16.5 + 4 / 60),  # no figure: the worst counted country
+        ("", 0.56 * 16.5 + 4 / 60),
+    ],
+)
+def test_bad_case_by_country(code, hours_a_year):
+    data, _code = G.failure_data(site(country=code))
+    assert data.bad.failures_per_year * data.bad.hours_to_repair == pytest.approx(
+        hours_a_year
+    )
+
+
+def test_every_country_makes_a_range_and_names_its_source():
+    for code, (name, _end) in G._COUNTRIES.items():
+        data, _code = G.failure_data(site(country=code))
+        assert name in G.bad_source(data.bad)
+
+
+def test_typed_numbers_win():
+    n = site(country="DE", gas_outages_per_year=2.0, gas_outage_hours=5.0)
+    assert G.failure_data(n) == (End(2.0, 5.0), "")
+    line = G.line_of(fleet(n))
+    assert (line.q, line.mttr_hours, line.range) == (
+        pytest.approx(10 / 8760),
+        5.0,
+        None,
+    )
+
+
+def test_different_countries_on_one_site_count_as_not_set():
+    n = site(2, country="DE")
+    n.add("Bus", "second", carrier="AC", country="NL")
+    n.generators.loc["engine_2", "bus"] = "second"
+    assert G.country(n) == ""
+
+
+# ── The simulation ─────────────────────────────────────────────────────────
+
+
+def test_one_engine_and_the_line():
+    n = site(gas_outages_per_year=30.0, gas_outage_hours=14.6)  # out 5 % of the year
+    got, (low, high) = hours(fleet(n))
+    want = H * (1 - 0.95 * 0.95)  # 854.1 h
+    assert low <= want <= high
+    assert got == pytest.approx(want, rel=0.02)
+
+
+def test_two_engines_and_the_line():
+    n = site(2, gas_outages_per_year=30.0, gas_outage_hours=14.6)
+    got, (low, high) = hours(fleet(n))
+    want = H * (1 - 0.95 * (1 - 0.05**2))  # 458.8 h; without the line 21.9 h
+    assert low <= want <= high
+    assert got == pytest.approx(want, rel=0.04)
+
+
+def test_a_site_without_gas_keeps_its_fleet_and_its_draws():
+    n = site(2, carrier="diesel", country="DE")
+    assert fleet(n).common_cause == ()
+
+
+def test_the_other_machines_draw_the_same_beside_the_line():
+    n = site(3, gas_outages_per_year=30.0, gas_outage_hours=14.6)
+    n.generators.loc["engine_2", "carrier"] = "diesel"
+    inputs = fleet(n)
+    without = dataclasses.replace(inputs, common_cause=())
+    kw = dict(H=H, draws=3, seed=1, periods=inputs.periods)
+    a = mc.sample_unit_states(inputs.units, common_cause=inputs.common_cause, **kw)
+    b = mc.sample_unit_states(without.units, **kw)
+    assert np.array_equal(a[1], b[1])  # the diesel engine
+    up = mc.sample_unit_states(
+        (dataclasses.replace(inputs.units[0], q=0.0), *inputs.units[1:]),
+        common_cause=inputs.common_cause,
+        **kw,
+    )[0]
+    # Each gas engine is up when it is up by itself and the line is.
+    assert np.array_equal(a[0], b[0] & up) and np.array_equal(a[2], b[2] & up)
+    assert not up.all()
+
+
+def test_a_group_on_the_gas_supply_replaces_the_line_for_its_members():
+    inputs = fleet(site(3, country="DE"))
+    grouped = mc_inputs(
+        inputs, [CommonCauseGroup("fuel", "gas_supply", ("engine_1", "engine_2"), 0.1)]
+    )
+    assert [e.name for e in grouped.common_cause] == ["fuel", G.NAME]
+    assert G.line_of(grouped).members == (2,)
+    everyone = mc_inputs(
+        inputs,
+        [
+            CommonCauseGroup(
+                "fuel", "gas_supply", ("engine_1", "engine_2", "engine_3"), 0.1
+            )
+        ],
+    )
+    assert G.line_of(everyone) is None
+
+
+def test_a_group_of_another_kind_and_the_line_both_stop_their_machines():
+    n = site(2, q=0.05, gas_outages_per_year=30.0, gas_outage_hours=14.6)
+    inputs = mc_inputs(
+        fleet(n),
+        [CommonCauseGroup("board", "shared_switchgear", ("engine_1", "engine_2"), 0.9)],
+    )
+    assert G.line_of(inputs).members == (0, 1)
+    got, (low, high) = hours(inputs, draws=2000)
+    failed = (
+        0.05 / 0.95
+    )  # failures an hour x 20 h of one engine: 90 % with the board, 10 % by itself
+    board, alone = 0.9 * failed / (1 + 0.9 * failed), 0.1 * failed / (1 + 0.1 * failed)
+    want = H * (1 - 0.95 * (1 - board) * (1 - alone**2))
+    assert low <= want <= high
+    assert got == pytest.approx(want, rel=0.03)
+
+
+# ── The contract ───────────────────────────────────────────────────────────
+
+
+def test_a_supplier_who_may_cut_the_gas_makes_the_engines_no_backup():
+    n = site(2, gas_supply_can_be_cut="yes")
+    n.add(
+        "Generator",
+        "diesel",
+        bus="hub",
+        carrier="diesel",
+        p_nom=1.0,
+        p_nom_opt=1.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="FOR",
+        mttr_hours=20.0,
+    )
+    inputs = fleet(n)
+    assert inputs.common_cause == ()
+    assert [u.name for u in inputs.units] == [
+        "engine_1",
+        "engine_2",
+        "diesel",
+    ]  # each keeps its place
+    got, (low, high) = hours(inputs)
+    assert low <= H * 0.05 <= high
+    assert got == pytest.approx(H * 0.05, rel=0.04)
+
+
+def test_an_engine_without_failure_data_is_no_backup_either():
+    n = site(1, carrier="biogas", gas_supply_can_be_cut="yes", q=float("nan"))
+    assert np.allclose(fleet(n).residual, 1.0)
+
+
+@pytest.mark.parametrize(
+    "said, want", [("yes", "yes"), ("no", "no"), ("", ""), (float("nan"), "")]
+)
+def test_what_is_stated_of_the_contract(said, want):
+    assert G.contract(site(gas_supply_can_be_cut=said), "hub") == want
+
+
+def test_only_the_machines_of_that_contract_are_no_backup():
+    n = site(2, country="DE", gas_supply_can_be_cut="yes")
+    n.add("Bus", "grid_side", carrier="AC", gas_supply_can_be_cut="no", country="DE")
+    n.generators.loc["engine_2", "bus"] = "grid_side"
+    inputs = fleet(n)
+    assert G.line_of(inputs).members == (1,)
+    assert inputs.units[0].profile.max() == 0.0 and inputs.units[1].profile is None
+
+
+# ── What the result says ───────────────────────────────────────────────────
+
+
+def said(n):
+    return G.notes(n, fleet(n))
+
+
+def test_the_result_names_what_is_not_stated():
+    lines = said(site())
+    assert lines == [
+        "The country of the site is not set, so the bad case counts 9.3 h a year without gas. Set the country under Gas "
+        "supply.",
+        "Extreme cold and a gas shortage are not counted.",
+        "It is not stated whether the supplier may cut the gas. This result assumes not, so the real shortfall can be "
+        "higher. State it under Gas supply.",
+    ]
+
+
+def test_the_result_of_a_stated_site():
+    assert said(site(country="DE", gas_supply_can_be_cut="no")) == [
+        "Extreme cold and a gas shortage are not counted."
+    ]
+    assert said(site(country="ES", gas_supply_can_be_cut="no"))[0] == (
+        "There is no figure for the country ES, so the bad case counts 9.3 h a year without gas."
+    )
+    assert said(site(2, country="DE", gas_supply_can_be_cut="yes")) == [
+        "The supplier may cut the gas, so “engine_1” and “engine_2” don’t count as backup. A second fuel stored on site "
+        "would let them count."
+    ]
+    assert said(site(carrier="diesel")) == []
+
+
+def test_an_engine_without_failure_data_is_outside_the_line_and_the_result_says_so():
+    lines = said(
+        site(
+            1,
+            carrier="biogas",
+            q=float("nan"),
+            country="DE",
+            gas_supply_can_be_cut="no",
+        )
+    )
+    assert lines == [
+        "A failure of the gas supply line is not counted. It would stop “engine_1”, so the real shortfall can be higher."
+    ]
+
+
+# ── The study and the reliability check ────────────────────────────────────
+
+
+def _study(target, **bus):
+    from tests.test_energy_hub_mc_certify import _cert, _cert_network, _pack, _run
+
+    n = _cert_network(units=1, unit_mw=100.0, load_mw=100.0, hours=H)
+    n.generators["outage_rate_value"], n.generators["outage_rate_basis"] = 0.0, "FOR"
+    n.generators["mttr_hours"] = 10.0
+    n.buses = n.buses.drop(columns=[G.RATE_COL, G.HOURS_COL])
+    for k, v in bus.items():
+        n.buses[k] = v
+    return _cert(_run(n, _pack(target=target))).payload
+
+
+def test_entering_the_country_changes_the_verdict():
+    """The engine itself never fails: 0.78 h a year without gas in Germany's bad case, 9.3 where no country is set."""
+    unknown = _study(3.0, gas_supply_can_be_cut="no")
+    assert unknown["verdict"] == "inconclusive"
+    assert unknown["assumed_ranges"]["deciding"] == [[G.NAME]]
+    low, high = unknown["assumed_ranges"]["bad_case"]["lole_ci_h_per_year"]
+    assert low <= 0.56 * 16.5 + 4 / 60 <= high
+    germany = _study(3.0, country="DE", gas_supply_can_be_cut="no")
+    assert germany["verdict"] == "pass"
+    [unit] = germany["assumed_ranges"]["units"]
+    assert unit["label"] == "Gas supply line" and "Germany" in unit["bad"]["source"]
+
+
+def test_the_study_says_that_the_engines_are_no_backup():
+    payload = _study(3.0, country="DE", gas_supply_can_be_cut="yes")
+    assert payload["verdict"] == "fail"
+    assert payload["not_counted"][0].startswith("The supplier may cut the gas, so “local0” doesn’t count as backup.")
+
+
+def test_the_line_beside_an_import_that_the_two_area_simulation_draws():
+    """The engine never fails; without electricity only while both the gas (5 %) and the import (10 %) are out."""
+    from services.adequacy import mc_zonal as Z
+    from services.adequacy.copt import CoptUnit
+
+    hub = fleet(site(1, q=0.0, gas_outages_per_year=30.0, gas_outage_hours=14.6))
+    link = CoptUnit("link:import", 1.0, 0.1, 10.0)
+    hub = dataclasses.replace(hub, units=(*hub.units, link))
+    area = Z.GridArea(None, (1,), np.zeros(H), np.ones(H))
+    got = Z.zonal_mc_adequacy(Z.ZonalInputs(hub, (area,)), draws=1000, max_draws=1000, seed=3)
+    low, high = got["lole_ci"]
+    assert low <= H * 0.05 * 0.1 <= high
+    assert got["lole_hours"] == pytest.approx(43.8, rel=0.1)

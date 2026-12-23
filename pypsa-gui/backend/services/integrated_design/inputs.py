@@ -77,6 +77,7 @@ RULE_MODULES = (
             "range_certificate",
             "range_text",
             "common_cause",
+            "gas_line",
             "maintenance",
             "eh_stages",
             "slack",

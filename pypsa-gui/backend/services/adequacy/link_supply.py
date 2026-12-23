@@ -186,6 +186,7 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
+    from services.adequacy.gas_line import with_line
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
@@ -228,11 +229,11 @@ def assemble_fleet(
         side, keep_zero_capacity=keep_zero_capacity
     )
     if firm is None and not candidates and not firm_cands and not notes:
-        return inputs  # AL-5: byte-equal
+        return with_line(side, inputs)  # AL-5: byte-equal without gas
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)
-    return dataclasses.replace(
+    whole = dataclasses.replace(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
@@ -240,6 +241,7 @@ def assemble_fleet(
         supply_links=tuple(candidates + firm_cands),
         loads_off=off,
     )
+    return with_line(side, whole)
 
 
 def _gen_series(n, name: str, attr: str, default: float) -> np.ndarray:

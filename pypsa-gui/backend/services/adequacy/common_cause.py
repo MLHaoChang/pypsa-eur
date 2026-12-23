@@ -49,6 +49,7 @@ from dataclasses import dataclass, replace
 
 
 from services.adequacy import mc, rbd
+from services.adequacy.assumed_ranges import Range
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 KINDS = ("gas_supply", "shared_switchgear", "shared_cooling")
@@ -83,6 +84,9 @@ class SharedEvent:
     q: float
     mttr_hours: float
     members: tuple
+    #: A cause beside the units' own failures and groups (``gas_line``), and the assumed range it is on.
+    extra: bool = False
+    range: Range | None = None
 
 
 def _rates(u) -> tuple[float, float]:
@@ -295,7 +299,8 @@ def cross_check(
 def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     """``inputs`` with its members at (1−β)λ and the groups' events, members
     resolved by unit name, for ``mc.simulate`` / ``mc.mc_adequacy``."""
-    if inputs.common_cause:
+    beside = tuple(e for e in inputs.common_cause if e.extra)
+    if len(beside) < len(inputs.common_cause):
         # A second application would scale the members' λ by (1 − β) again
         # and add a second event: an optimistic q.
         raise CommonCauseError(
@@ -325,4 +330,14 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     new_units = tuple(
         replace(u, q=scaled[u.name]) if u.name in scaled else u for u in units
     )
-    return replace(inputs, units=new_units, common_cause=events)
+    # A group on the gas supply is that cause for its members; the line keeps the others (GK A2).
+    grouped = {index[m] for g in groups if g.kind == "gas_supply" for m in g.members}
+    left = (
+        replace(e, members=tuple(i for i in e.members if i not in grouped))
+        for e in beside
+    )
+    return replace(
+        inputs,
+        units=new_units,
+        common_cause=(*events, *(e for e in left if e.members)),
+    )
