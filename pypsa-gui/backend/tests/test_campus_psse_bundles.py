@@ -268,7 +268,8 @@ def test_each_case_says_whether_its_hour_is_corrected(island_run):
     for b in listed:
         assert b["reactive"]["state"] == "after"
         assert (
-            b["reactive"]["text"] in (run / "psse" / b["name"] / "README.md").read_text()
+            b["reactive"]["text"]
+            in (run / "psse" / b["name"] / "README.md").read_text()
         )
     f = run / "psse" / listed[0]["name"] / "manifest.json"
     manifest = json.loads(f.read_text())

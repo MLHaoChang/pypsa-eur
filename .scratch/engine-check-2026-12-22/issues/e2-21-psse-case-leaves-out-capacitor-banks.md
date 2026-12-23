@@ -16,3 +16,5 @@ Size: S
 **Test.** The `.raw` read back gives the bus voltages of the campus's load flow of the same hour (`tests/gridspine/test_raw_shunts.py`).
 
 **Left open.** The hour is written before any reactive correction: every bank has 0 steps in and every converter gives 0 Mvar, as in the campus's own load flow of the hour. The reactive check works out steps and converter Mvar for the hour, but stores only the sums (`campus_reactive.csv`). To write the corrected hour, both would have to be stored and written together; steps alone would not give the study's flow. The README says which hour the file holds.
+
+**Later.** `claude/psse-corrected-hour` stores both for each checked hour and writes the case from them.

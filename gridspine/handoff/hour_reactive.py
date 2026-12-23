@@ -47,7 +47,9 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
             f" The installed equipment does not reach the band: {abs(short):.2f} Mvar "
             f"({'capacitive' if short > 0 else 'inductive'}) are missing. They are in no file."
         )
-    sgen, steps = (dict(reactive.setpoints.get(k) or {}) for k in ("sgen_q", "shunt_step"))
+    sgen, steps = (
+        dict(reactive.setpoints.get(k) or {}) for k in ("sgen_q", "shunt_step")
+    )
     return {
         "reactive": {
             "state": "after",
@@ -62,5 +64,13 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
 def reactive_readme(manifest) -> list[str]:
     """The README's section."""
     m = manifest["reactive"]
-    rows = [f"- {unit}: {q:.4g} Mvar" for unit, q in m.get("converters_mvar", {}).items()]
-    return ["## Reactive power of the hour", "", m["text"], "", *([*rows, ""] if rows else [])]
+    rows = [
+        f"- {unit}: {q:.4g} Mvar" for unit, q in m.get("converters_mvar", {}).items()
+    ]
+    return [
+        "## Reactive power of the hour",
+        "",
+        m["text"],
+        "",
+        *([*rows, ""] if rows else []),
+    ]
