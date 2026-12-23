@@ -706,6 +706,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
+        lines_of_pockets,
         rare_text,
         with_rare_outages,
     )
@@ -716,6 +717,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # E4-06: the same per combination of feeders out, where their MW are known.
     state_draws = expected_state_outages(
         sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
+    pocket_lines = lines_of_pockets(
+        sampled_hub, res.get("n_samples") or 0,
+        areas=() if zonal is None else zonal.areas)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -724,7 +729,7 @@ def _stage_mc_certify(st: _Study) -> None:
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
                                years=horizon_years, expected=pocket_draws,
-                               expected_states=state_draws)
+                               expected_states=state_draws, lines=pocket_lines)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -745,7 +750,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws)
+                                expected_states=state_draws, lines=pocket_lines)
 
     def _passes(r):
         return certification_verdict(
