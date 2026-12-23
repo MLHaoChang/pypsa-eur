@@ -11,7 +11,7 @@ import ResultState, { StatePill } from '@app/components/ResultState'
 import { ChartFrame, ChartSourceProvider, CHART_TICK } from '@app/components/charts/chartTheme'
 import { money } from '@app/utils/money'
 import {
-  MARK, MEANINGS, NOT_COVERED, NOT_COVERED_TITLE, OUTCOME, STEPS, amount, assumedBy, baseFigs, bought, causeWeights, contained, covered, figText, frontOf, goalRows, goalSentence, have, hoursOnly, leftOpen, limitWord, loss, notModelled, plain, rangeText, runOf, show, sizedFor, split, tell, unitCount, unitsText, worstPeriod,
+  MARK, MEANINGS, NOT_COVERED, NOT_COVERED_TITLE, OUTCOME, STATES, STEPS, amount, assumedBy, baseFigs, bought, boughtBy, causeWeights, contained, covered, figText, frontOf, goalRows, goalSentence, have, hoursOnly, leftOpen, limitWord, loss, notModelled, plain, rangeText, runOf, show, sizedFor, split, tell, unitCount, unitsText, worstPeriod,
   type Check, type Fig, type Goal, type Meaning, type Outcome, type Point, type Run, type RunState, type Site, type TableRow, type Target, type Version,
 } from './data'
 import { CampusOneLine, OneLineKey, changes } from './oneline'
@@ -163,6 +163,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
   const now = shown.figs[t.id][period], was = base.figs[t.id][period]
   const year = run.staged ? ` in ${site.periods[period].year}, the period furthest from the goal` : ''
   const fails = site.periods.some((_, i) => site.checks(state, i).some(k => k.state === 'fail')), failText = fails ? ', but one grid check fails' : ''
+  const note = state === 'validated' ? site.exampleNote : STATES.find(x => x.id === state)?.complete && site.complete ? site.completeNote : undefined
   const validated = state === 'validated' && result === 'reached', blind = site.noFailure
   const rule = run.ruleBreaker, onlyRule = missed && !!rule
   const head = quick ? (none ? 'The site would reach the goal without upgrades' : `About ${upgradesText(shown)} would reach the goal`)
@@ -176,10 +177,14 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
   const sub = none ? `${c.label}: ${text(now)}${year}, range ${rangeText(c, now)}. The goal is ${limitWord(c)} ${plain(limit)}.`
     : missed ? `The closest design leaves ${text(now)}${year}, for ${eur(shown.capex)}: ${unitsText(site, shown)}. As first dimensioned it is ${figText(c, was)}.`
       : `${c.label} ${goes} from ${figText(c, was)}, as first dimensioned, to ${text(now)}${year}, range ${rangeText(c, now)}. The goal is ${limitWord(c)} ${plain(limit)}.`
-  const why = quick || result !== 'not_decided' ? null
-    : state === 'undecided' && site.unjudged && site.noFailure?.alwaysOut !== undefined ? <>Hours with the grid out add {site.unjudged} h/yr to the upper end of the range: the project has no island data, so nobody could judge them. <button type="button" className={link} onClick={opens(say, 'Island data')}>Enter the island data ›</button></>
-      : blind && run.free ? <>{capital(blind.units)} {blind.one ? 'has' : 'have'} no failure data. The goal counts as reached only if it is still reached with {blind.one ? 'it' : 'them'} always out{blind.alwaysOut === undefined ? ', and that is not calculated.' : `. Then the upper end is ${tell(now.hi + blind.alwaysOut, limit, c.digits + 1)} ${c.unit}.`} <button type="button" className={link} onClick={opens(say, 'Assets & sizing')}>Assets & sizing ›</button></>
-        : 'The goal counts as reached when the whole likely range is within it.'
+  const why: ReactNode[] = quick || result !== 'not_decided' ? [] : [
+    ...(state === 'undecided' && site.unjudged ? [<>Hours with the grid out add {site.unjudged} h/yr to the upper end of the range: the project has no island data, so nobody could judge them. <button type="button" className={link} onClick={opens(say, 'Island data')}>Enter the island data ›</button></>] : []),
+    ...(blind ? [<>{capital(blind.units)} {blind.one ? 'has' : 'have'} no failure data. The goal counts as reached only when every unit has them. <button type="button" className={link} onClick={opens(say, 'Assets & sizing')}>Assets & sizing ›</button></>] : []),
+    ...(!run.free && !(state === 'undecided' && site.unjudged) ? ['The goal counts as reached when the whole likely range is within it.'] : []),
+  ]
+  // The one added effect that can decide the answer by itself, and that no further unit lowers.
+  const gear = quick || c.better === 'higher' ? undefined : site.sized.find(x => x.switchgear), gearHours = gear ? amount(t, gear, boughtBy(shown, period)) as number : 0
+  const decides = gearHours > 0 && now.hi > limit && now.hi - gearHours <= limit
   const dim = site.dimensioning, notMade = site.periods.flatMap((p, i) => site.checks(state, i).filter(k => k.state === 'not_checked').map(k => ({ ...k, year: p.year }))).reduce<(Check & { years: number[] })[]>((all, k) => { const x = all.find(q => q.name === k.name); if (x) x.years.push(k.year); else all.push({ ...k, years: [k.year] }); return all }, []), unjudged = site.open.filter(o => o.text !== 'none'), higher = c.better === 'lower' ? 'shortfall can be higher' : 'delivery can be lower'
   const missing: { text: string; fix?: string; to?: 'run' }[] = quick
     ? [{ text: 'This is a quick estimate. Only a full run can end as “' + MARK.word + '”.', fix: 'Go to Readiness and run', to: 'run' }]
@@ -190,12 +195,12 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
       ...notMade.map(k => ({ text: `One grid check was not made${run.staged ? ` for ${k.years.join(', ')}` : ''}: ${lower(k.name)}. ${k.why}`, fix: k.fix })),
       ...(site.time.gap ? [{ text: site.time.gap }] : []),
       ...(version === 'full' && unjudged.length ? [{ text: `Some outage states were left out: ${unjudged.map(o => `${lower(o.label)}, ${o.text}`).join('; ')}.` }] : []),
-      ...(site.noFailure ? [{ text: `No failure data for ${blind?.units}. The run takes ${blind?.one ? 'it' : 'them'} as never failing, so the real ${higher}.${result === 'reached' && blind?.alwaysOut !== undefined ? ` With ${blind.one ? 'it' : 'them'} always out the upper end is ${tell(now.hi + blind.alwaysOut, limit, c.digits + 1)} ${c.unit}: still within the goal.` : ''}`, fix: 'Assets & sizing' }] : []),
+      ...(site.noFailure ? [{ text: `No failure data for ${blind?.units}. The run takes ${blind?.one ? 'it' : 'them'} as never failing, so the real ${higher}.`, fix: 'Assets & sizing' }] : []),
       ...shown.unpriced.map(u => ({ text: `The ${u.one} has ${NO_PRICE}, so it is not shown that this design is the cheapest.` })),
     ]
   return (
     <section aria-label="Result" data-block="verdict" className="rounded-card border border-border-2 bg-panel px-4 py-3">
-      {validated && site.exampleNote && <p data-example className="mb-3 rounded-control border border-dashed border-border-3 px-3 py-2 text-[12px] text-text"><span className="font-semibold">Example. </span>{site.exampleNote}</p>}
+      {note && <p data-example className="mb-3 rounded-control border border-dashed border-border-3 px-3 py-2 text-[12px] text-text"><span className="font-semibold">Example. </span>{note}</p>}
       <div className="flex flex-wrap items-center gap-2" data-marks>
         {quick ? <Pill tone="info">Quick estimate</Pill> : <Pill tone={PILL_TONE[result]}>Reliability goal {OUTCOME[result]}</Pill>}
         {fails && <Pill tone="bad">1 grid check fails</Pill>}
@@ -211,11 +216,12 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
               <td className={`pl-5 font-semibold ${OUTCOME_TONE[o]}`}>{OUTCOME[o]}</td></tr>) })}</tbody></table></div>
       ) : <p className="mt-1 text-[13px] text-text">{sub}</p>}
       {many && missed && <p className="mt-1 text-[13px] text-text">The closest design is {unitsText(site, shown)}, for {eur(shown.capex)}.</p>}
-      {why && <p className="mt-1 text-[12px] text-text">{why}</p>}
+      {why.map((x, i) => <p key={i} className="mt-1 text-[12px] text-text">{x}</p>)}
+      {gear && !missed && <p className={`mt-1 text-[12px] ${decides ? 'text-text' : 'text-muted'}`} data-switchgear>Of the {tell(now.hi, limit, c.digits)} {c.unit} at the upper end, {gearHours.toFixed(1)} are assumed switchgear faults, with repair around the clock.{decides && ' They decide the answer: more units do not lower them, a switchboard in two sections would.'}</p>}
       {shown.unpriced.map(u => <p key={u.id} className="mt-1 text-[12px] text-text">The {u.one} has {NO_PRICE}, so {eur(shown.capex)} is not the whole sum. <button type="button" className={link} onClick={() => go('missing')}>Enter the price ›</button></p>)}
       {dim.capex > 0 && <p className="mt-1 text-[12px] text-text">First dimensioning costs {eur(dim.capex)} on top: it is needed even when nothing fails. Together {eur(dim.capex + shown.capex)}.</p>}
       {rule && (
-        <p className="mt-1 text-[12px] text-muted" data-rule>Without the project’s rule “{site.rule?.words}”, {eur(rule.capex)}{rule.unpriced.length ? ` plus the ${rule.unpriced[0].one}` : ''} would reach the goal: {unitsText(site, rule)}.{' '}
+        <p className="mt-1 text-[12px] text-muted" data-rule>Without the project’s rule “{site.rule?.words}”, {blind ? 'a cheaper set has its whole range within the goal: ' : ''}{eur(rule.capex)}{rule.unpriced.length ? ` plus the ${rule.unpriced[0].one}` : ''}{blind ? ', ' : ' would reach the goal: '}{unitsText(site, rule)}.{' '}
           <button type="button" className={link} onClick={opens(say, site.rule?.where ?? '')}>{site.rule?.where} ›</button></p>
       )}
       {run.open.length > 0 && !missed && <p className="mt-1 text-[12px] text-muted">Not settled: {run.open.slice(0, 2).map(p => `${unitsText(site, p)} for ${eur(p.capex)}`).join(' and ')} {run.open.length > 1 ? 'are' : 'is'} cheaper, and the range still crosses the goal.</p>}
@@ -237,7 +243,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {quick ? <p className={basisText.replace('mt-1 ', '')}>Effects of known size, such as a breaker that fails to open, are not added in a quick estimate.</p> : <Added run={run} />}
-          <div data-not-covered><h3 className={basisHead}>{NOT_COVERED_TITLE}</h3><Dots rows={notModelled(site.causes.some(x => x.common && (run.judged || x.fixed)))} /></div>
+          <div data-not-covered><h3 className={basisHead}>{NOT_COVERED_TITLE}</h3><Dots rows={notModelled({ cause: site.causes.some(x => x.common && (run.judged || x.fixed)), mustStay: site.mustStay, season: run.judged && !!site.maintenance && !!site.time.gap })} /></div>
         </div>
       </div>
     </section>
@@ -274,9 +280,9 @@ function Added({ run }: { run: Run }) {
       {firsts.map(q => {
         const c = q.counted, hours = c.better === 'lower', unit = hours ? c.unit : '%', same = site.targets.filter(t => t.counted.better === c.better)
         const open = run.judged ? leftOpen(site, q, period) : 0
-        const rows: [string, number][] = [...sizedFor(site, q).map((x): [string, number] => [`${x.label} · ${x.source}`, amount(q, x) as number]),
+        const rows: [string, number][] = [...sizedFor(site, q).map((x): [string, number] => [`${x.label} · ${x.source}`, amount(q, x, boughtBy(shown, period)) as number]),
           ...(open ? [['Outage states not judged or not checked', open] as [string, number]] : []),
-          ...(run.state === 'undecided' && site.unjudged && site.noFailure?.alwaysOut !== undefined ? [['Hours with the grid out, no island data', site.unjudged] as [string, number]] : [])]
+          ...(run.state === 'undecided' && site.unjudged ? [['Hours with the grid out, no island data', site.unjudged] as [string, number]] : [])]
         // Three digits at most, and the same rounding on every line: the column adds up as it is printed.
         const milli = (x: number) => Math.round(x * 1000), all = rows.reduce((n, [, x]) => n + milli(x), 0), end = (t: Target) => { const f = shown.figs[t.id][period]; return milli(hours ? f.hi : f.lo) }
         const digits = Math.max(c.digits + 1, ...rows.map(([, x]) => String(milli(x) / 1000).split('.')[1]?.length ?? 0), ...same.map(t => String(end(t) / 1000).split('.')[1]?.length ?? 0))
@@ -290,7 +296,7 @@ function Added({ run }: { run: Run }) {
               {seen.map(t => <li key={t.id} className={`${line} border-t border-border/60 pt-1 text-text`}><span className="min-w-0">{hours ? 'Upper' : 'Lower'} end with these effects{of(t)}</span><span className={`${figure} font-semibold`}>{put(end(t))}</span></li>)}
               {seen.length === 0 && <li>No loss was seen, so there is no range yet.</li>}
             </ul></div>) })}
-      {only.length > 0 && <p className="text-[12px] leading-snug text-muted">Size known for hours only: {only.map(x => lower(x.label)).join('; ')}.</p>}
+      {only.length > 0 && <p className="text-[12px] leading-snug text-muted">{site.targets.length > 1 && share ? `${share.counted.label}: size known for hours only: ` : 'Size known for hours only: '}{only.map(x => lower(x.label)).join('; ')}.</p>}
     </div>
   )
 }
@@ -577,7 +583,7 @@ function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
           </tbody>
         </table>
         <div className="text-[11.5px] text-muted"><p className="font-semibold text-text">Not in these figures, only in the {t.of ? 'lower' : 'upper'} end of the range</p>
-          <dl className="mt-0.5">{site.open.map(o => <div key={o.label} className="flex gap-2"><dt className="w-[76px] shrink-0">{o.label}</dt><dd className="m-0">{o.text}</dd></div>)}{sizedFor(site, t).length > 0 && !t.of && <div className="flex gap-2"><dt className="w-[76px] shrink-0">Added</dt><dd className="m-0">{plain(Math.round(sizedFor(site, t).reduce((n, q) => n + (amount(t, q) as number), 0) * 1000) / 1000)} {unit}: {sizedFor(site, t).map(q => lower(q.label)).join('; ')}</dd></div>}</dl></div></>)}
+          <dl className="mt-0.5">{site.open.map(o => <div key={o.label} className="flex gap-2"><dt className="w-[76px] shrink-0">{o.label}</dt><dd className="m-0">{o.text}</dd></div>)}{sizedFor(site, t).length > 0 && !t.of && <div className="flex gap-2"><dt className="w-[76px] shrink-0">Added</dt><dd className="m-0">{plain(Math.round(sizedFor(site, t).reduce((n, q) => n + (amount(t, q, boughtBy(shown, at)) as number), 0) * 1000) / 1000)} {unit}: {sizedFor(site, t).map(q => lower(q.label)).join('; ')}</dd></div>}</dl></div></>)}
     </Block>
   )
 }

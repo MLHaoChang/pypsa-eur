@@ -3,11 +3,11 @@
 
 # Integrated design: the goal setup (P9a) and the result page (P9b)
 
-Design for review, 22 December 2026. No production code yet.
+Reviewed by UX (68) on 22 December 2026; rule and figures updated on 23 December. No production code yet.
 
 **Open it:** `node .scratch/integrated-design/pages/prototype/build.mjs`, then `prototype/dist/integrated-design-prototype.html`. The dark bar at the bottom switches state, version and site type; Guided/Expert and the theme are in the header. Pictures: `shots/` (`r1-*` first version, `r2-*` full version, `s-*` other site types, `g-*` goal and run).
 
-**Which figures are real:** the shortfall per set of the data centre, the microgrid and hydrogen (single) is calculated without load flow (`../spec.md` on `claude/reliability-network-spec`). Everything else is invented. The line under the header says so per site.
+**Which figures are real:** the shortfall per set of the data centre, the microgrid and hydrogen (single) is calculated without load flow (`../spec.md` on `claude/reliability-network-spec`); the hospital's own figure is invented. The second transformer's price, about € 1.76 m, is an assumption from `cost-path.md`. The switchgear faults follow issue 01, condition 9. Everything else is invented. The line under the header says so per site.
 
 **Two versions:** "first" is P0's page (data centre, one period). "Full" adds what P2, P4, P6, P8b and P10 bring.
 
@@ -42,16 +42,17 @@ The word needs all of: goal reached, load flow of the outages done, grid checks 
 | **Missing for "validated"** | each reason, with a link where a field can fix it: no load flow; goal not reached or not decided; a grid check failed or not made, in **any** period; a week repeated for the year; outage states not judged or not checked; units without failure data; a unit without a price. With the word: one sentence on what ran |
 | **Assumed** | names by kind, up to five each, then "and N more" and "Show all". A default the user keeps stays assumed |
 | **Added to the upper end of the range** (a share: "Taken off the lower end of the range") | first the end of the simulation, then a row per effect with amount and source, then the end with these effects. The column adds up as printed. Several goals: a first and a last row each. A quick estimate says that it adds none |
-| **Not covered by this result:** | five fixed lines, the words of `NOT_MODELLED` in P0's `contracts.py` (PR #3098). The last one changes when a common cause is counted |
+| **Not covered by this result:** | five fixed lines, the words of `NOT_MODELLED` in P0's `contracts.py` (PR #3098). The last one changes when a common cause is counted. Three more only where they apply: two for a study with a must-stay-on bus (true once #3179 has landed), one for maintenance windows on hours that stand for the whole year (once #3190 has landed) |
 
-- **Shown once, as an example** (`r2-validated*`): the data centre with a full year, failure data for every unit and a price for the transformer. The page says that no template gets the word as shipped.
-- A size in hours is no size for energy, for the number of interruptions or for a share. There the page says "Size known for hours only".
+- **Shown once, as an example** (`r2-validated*`): the data centre with a full year, failure data for every unit and switchboards in two sections. The page says that no template gets the word as shipped. The states "goal reached", "no upgrade needed" and "only sets that break a rule" carry the same mark, since no template reads "reached" as shipped.
+- A size in hours is no size for energy, for the number of interruptions or for a share. There the page says "Size known for hours only"; with goals of both kinds it names the goal first.
 - Hours not judged and not checked have a row of their own in that list, so that the end can be added up.
 
 ## Rules for the figures
 
 - **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. 
-- **A unit without failure data** (rule of UX (68); the planning lead and GK A2 have to agree, since P0's records must enforce the same): the goal is "reached" only if it still is with that unit always out. If that is not calculated: "not decided", with the units named. In the prototype only the data centre has such a figure (+0.1 h/yr, invented); the other eight end as "not decided"
+- **A unit without failure data** (planning lead, 23 December, as P0's records have it): the goal is never "reached". It is "not decided", or "not reached" where that is certain, and the units are named. An exception may come later. All nine templates have such units today.
+- **Switchgear faults** stand on the upper end only, never on the mean, with repair around the clock: every connection of a board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr. The amount depends on the set (data centre 2.5 h/yr with two generators, microgrid 2.0 to 2.1 with a second cable). A line beside the answer says how much of the upper end they are. When they alone decide the answer, it adds that more units do not lower them and a switchboard in two sections would.
 - **Defaults:** 3 h/yr; 99 % of a contract; 97 % for the hybrid plant, of what the plant as first dimensioned would deliver without failures. All can be changed. A missed delivery counts when it is made up within 30 days.
 - **A goal for a part of the site** with the same or a looser limit says that it asks for nothing more.
 - **Baseline (BASELINE-1):** "As first dimensioned" by default. One without a figure says why.
@@ -116,15 +117,14 @@ It draws what it is given and derives nothing. States are told by line style and
 
 ## Open
 
-- The rule on units without failure data, see above.
+- The final words of the two switchgear sentences: with UX (68).
+- With all added rows (protection 0.1, cooling 0.2, breaker 0.015, not judged or checked 0.3 h/yr) the data centre with 2 generators and a second transformer ends above 3 h/yr. The planning lead's 2.8 holds only the switchgear faults.
 - The fixed list may change with P0's constant ("a flood on the site"). The app takes the constant, never a copy of the words.
 - The dashed "Example" box is for the prototype only.
 - May an effect sized in hours only stand beside "Validated" when the goal is a share? With GK A2.
-- The grid connection's new value (OUTAGE-DATA-4, 18.4 h/yr) is not in the data centre's figures; they change when the planning lead has the new table.
-- Three microgrid sets with a second cable are estimated (figure without the fuel store plus 0.3 to 0.5 h/yr).
 
 ## Checked and not checked
 
-- `typecheck.sh`; `check.mjs`, about 40 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes and added effects add up as printed, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Three planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list.
+- `typecheck.sh`; `check.mjs`, about 40 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes and added effects add up as printed, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Five planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list, a unit without failure data ignored, the switchgear line silent when it decides.
 - **Not checked:** a screen reader; other browsers; the shell, which is a stand-in; the invented figures against any run.
 - **Limits of the prototype:** unticking the first goal while another stays ticked leaves the first one on the result page. A run finishes by a button. A goal saved from the "Validated" example is not carried over to the data centre.

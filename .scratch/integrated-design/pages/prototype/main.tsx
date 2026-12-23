@@ -23,11 +23,12 @@ const TABS: Record<Mode, string[]> = {
   expert: ['Summary', 'Integrated design', 'Capacity expansion', 'AC power flow & grid', 'Control', 'Reliability', 'Commercial & finance', 'Hand-off'],
 }
 
-const statesOf = (v: View) => STATES.filter(s => (!s.only || s.only === v.version) && (!s.rule || siteById(v.site).rule) && (!s.example || siteById(v.site).example))
+const statesOf = (v: View) => STATES.filter(s => (!s.only || s.only === v.version) && (!s.rule || siteById(v.site).rule) && (!s.example || siteById(v.site).example) && (s.id !== 'goal_reached' || siteById(v.site).complete))
 
 function App() {
   const [v, setV] = useState<View>(fromHash)
-  const plainSite = siteById(v.site), site = v.state === 'validated' && plainSite.example ? { ...plainSite, ...plainSite.example, id: `${plainSite.id}_example` } : plainSite
+  const plainSite = siteById(v.site), extra = v.state === 'validated' ? plainSite.example : STATES.find(s => s.id === v.state)?.complete ? plainSite.complete : undefined
+  const site = extra ? { ...plainSite, ...extra, id: `${plainSite.id}_example` } : plainSite
   // Per site: the goal being typed, the saved one, and the one the last run used.
   const [goals, setGoals] = useState<Record<string, { typed?: Goal; saved: Goal; ran: Goal }>>({})
   const start = initialGoal(site), mine = goals[site.id] ?? { saved: start, ran: start }

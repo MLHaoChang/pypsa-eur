@@ -89,7 +89,9 @@ const YEAR: Site['time'] = { source: 'every hour of the year' }
 const WEEK: Site['time'] = { source: 'one week of hours, repeated for the year', gap: gapText('one week and repeats it for the whole year') }
 const WEEK_SHARE: Site['time'] = { ...WEEK, gap: gapText('one week and repeats it for the whole year', true) }
 const LIBRARY = 'Assumed, library value'
-const sized = (branches: number, boards = 1, more: Sized[] = []): Sized[] => [
+/** Every connection of every board 0.103 h/yr, every breaker that alone feeds a load 0.30 h/yr (issue 01, condition 9 of the spec). */
+const gear = (hours: number, per: Buy = {}): Sized => ({ label: 'Switchgear faults', switchgear: true, hours, per, source: LIBRARY })
+const sized = (branches: number, gears: Sized, more: Sized[] = [], boards = 1): Sized[] => [gears,
   { label: `Breaker that fails to open (${branches} branches)`, hours: Math.round(branches * 0.79) / 1000, source: LIBRARY },
   { label: `Protection that trips without a fault (${boards} source busbar${boards === 1 ? '' : 's'})`, hours: boards * 0.1, source: LIBRARY }, ...more]
 
@@ -98,7 +100,7 @@ const kindOf = (unit: string): GoalRow['kind'] => (unit.startsWith('€') ? 'Pri
 const LIB = 'Defaults library, 2026'
 const missing = (rows: [string, string, string, string, string?][]) => (): GoalRow[] => rows.map(([id, label, unit, value, source]) => ({ id, label, unit, value, kind: kindOf(unit), short: id === 'short' ? 'Longest short interruption' : undefined, on: true, hint: '', source: source ?? (value === '' ? '' : unit.startsWith('€') ? 'Technology catalogue, 2026' : LIB) }))
 const SHORT: [string, string, string, string, string] = ['short', 'Interruptions count as short up to', 'minutes', '3', 'EN 50160']
-const GRID_OUT: [string, string, string, string, string] = ['gridout', 'Grid connection: share of the year without supply', '%', '0.2', 'Default, no source yet']
+const GRID_OUT: [string, string, string, string, string] = ['gridout', 'Grid connection: share of the year without supply', '%', '0.21', 'Published data, 2026: one 110 kV breaker and one transformer']
 
 const grid2 = (a: string, na: number, b: string, nb: number): Buy[][] => {
   const all: Buy[][] = []
@@ -171,14 +173,14 @@ const millOutages: Site['outages'] = [
 ]
 
 // ── Data centre ──
-const dcSets = ([[0, 0, f(35.4, 34.6, 36.3), f(17.4, 16.6, 18.3)], [1, 0, f(20.6, 20.3, 20.9), f(2.6, 2.3, 2.9)], [1, 1, f(20.4, 20.2, 20.7), f(2.4, 2.1, 2.7)], [2, 0, f(18.2, 18.1, 18.7), f(0.2, 0.1, 0.3)],
-  [1, 2, f(19.4, 19.2, 19.6), f(1.3, 1.1, 1.5)], [3, 0, f(18.1, 18.1, 18.5), f(0.05, 0.04, 0.07)], [4, 0, f(18.1, 18.1, 18.5), f(0.04, 0.04, 0.05)]] as [number, number, Fig, Fig][])
+const dcSets = ([[0, 0, f(36.6, 36.2, 37), f(18.3, 17.9, 18.7)], [1, 0, f(20.7, 20.6, 20.8), f(2.7, 2.6, 2.8)], [1, 1, f(20.6, 20.5, 20.7), f(2.5, 2.5, 2.6)], [2, 0, f(18.3, 18.2, 18.4), f(0.28, 0.26, 0.3)],
+  [1, 2, f(20.1, 20, 20.2), f(2.1, 2, 2.1)], [3, 0, f(18.1, 18, 18.2), f(0.06, 0.05, 0.06)], [4, 0, f(18.1, 18, 18.2), f(0.04, 0.04, 0.05)]] as [number, number, Fig, Fig][])
   .flatMap(([gen, bat, one, two]) => [{ buy: [{ gen, bat, tr: 0 }], figs: { lole: [one] } }, { buy: [{ gen, bat, tr: 1 }], figs: { lole: [two] } }])
 const dc: Site = {
   id: 'dc', label: 'Data centre', siteType: 'Weak grid', figures: CALC, targets: [allLoad({ tight: 3 })], grid: 'connected', gridText: 'a grid connection of 40 MW',
   periods: [{ year: 2027, weight: 1, note: '', grow: 1 }],
-  units: [{ id: 'gen', one: 'generator', many: 'generators', size: '10 MW each', price: [5.815] }, { id: 'bat', one: 'battery', many: 'batteries', size: '5 MW / 20 MWh each', price: [4.867] }, { id: 'tr', one: 'second transformer', many: 'transformers', size: '50 MVA', single: true }],
-  sets: dcSets, net: 0.5, unjudged: 17.5, time: WEEK, noFailure: { units: 'rooftop solar', one: true, alwaysOut: 0.1 }, sized: sized(19, 1, [{ label: 'Cooling, two of three units out', hours: 0.2, source: LIBRARY }]),
+  units: [{ id: 'gen', one: 'generator', many: 'generators', size: '10 MW each', price: [5.815] }, { id: 'bat', one: 'battery', many: 'batteries', size: '5 MW / 20 MWh each', price: [4.867] }, { id: 'tr', one: 'second transformer', many: 'transformers', size: '50 MVA', price: [1.76], single: true }],
+  sets: dcSets, net: 0.5, unjudged: 18.4, time: WEEK, mustStay: true, maintenance: true, noFailure: { units: 'rooftop solar', one: true }, sized: sized(19, gear(2.3, { gen: 0.1, bat: 0.1 }), [{ label: 'Cooling, two of three units out', hours: 0.2, source: LIBRARY }]),
   rule: { words: 'Island limits in the optimisation', where: 'Solver settings', keeps: h => (h.gen ?? 0) >= 4 },
   offer: { not_reached: h => !h.tr, rule_only: h => (h.gen ?? 0) <= 3 },
   leftOver: 'What is left comes almost only from the one transformer: 18.1 h/yr. More generators or batteries do not help there, a second transformer does.',
@@ -191,11 +193,11 @@ const dc: Site = {
   checks: checks({ grid: true, ka: '22.4', kaHigh: '26.1', adds: 'The new generators add 3.7 kA.' }),
   control: [{ unit: 'Battery', does: 'Grid-forming (droop): it holds voltage and frequency when the grid is lost.' }, { unit: 'UPS', does: 'Grid-following with voltage control: it carries the critical load until the generators run.' }, { unit: 'Generators', does: 'Start when the grid is lost and share the load in proportion to their size.' }],
   goalGroups: () => [{ title: 'Electric load', rows: loadGoals({ lole: GB3, critical: true }) }],
-  missing: missing([SHORT, ['mttf', 'Generator: failures', 'per year', '4'], ['mttr', 'Generator: repair time', 'hours', '48'], GRID_OUT, ['gen', 'Generator, 10 MW: price', '€ m each', '5.8'], ['tr', 'Second transformer, 50 MVA: price', '€ m', '']]),
+  missing: missing([SHORT, ['mttf', 'Generator: failures', 'per year', '4'], ['mttr', 'Generator: repair time', 'hours', '48'], GRID_OUT, ['gen', 'Generator, 10 MW: price', '€ m each', '5.8'], ['tr', 'Second transformer, 50 MVA, with its bays: price', '€ m', '1.76'], ['solar', 'Rooftop solar: failures', 'per year', '']]),
   staleText: 'The critical load changed from 38 to 42 MW after this run. These figures are for 38 MW.', campus: dcCampus, outages: dcOutages,
 }
 const dcStaged: Site = {
-  ...dc, id: 'dc_staged', label: 'Data centre, staged', figures: FAKE, gridText: 'a grid connection of 15 MW in 2027 and 55 MW from 2030', targets: [allLoad({ tight: 0.5 })], rule: undefined, offer: undefined, sets: undefined, net: 0, unjudged: 17.5,
+  ...dc, id: 'dc_staged', label: 'Data centre, staged', figures: FAKE, gridText: 'a grid connection of 15 MW in 2027 and 55 MW from 2030', targets: [allLoad({ tight: 0.5 })], rule: undefined, offer: undefined, sets: undefined, net: 0, unjudged: 18.4,
   periods: [{ year: 2027, weight: 3, note: 'IT 12 MW · 15 MW from the grid', grow: 1.4 }, { year: 2030, weight: 5, note: 'IT 24 MW · 55 MW from the grid', grow: 0.6 }, { year: 2035, weight: 10, note: 'IT 36 MW · 55 MW from the grid', grow: 2.2 }],
   units: [{ ...dc.units[0], price: [5.8, 5.8, 5.8], factor: 0.45 }, { ...dc.units[1], price: [4.9, 4.1, 3.5], factor: 0.72 }],
   model: { base: 13, floor: 0.3, plans: [[{}, {}, {}], [{ gen: 1 }, {}, {}], [{ gen: 2 }, {}, {}], [{ gen: 2 }, {}, { bat: 1 }], [{ gen: 3 }, {}, {}], [{ gen: 3 }, {}, { bat: 1 }], [{ gen: 3 }, {}, { gen: 1 }], [{ gen: 3 }, {}, { gen: 1, bat: 1 }], [{ gen: 2, bat: 2 }, {}, { bat: 1 }]] },
@@ -208,15 +210,15 @@ const dcStaged: Site = {
 }
 
 // ── Microgrid ──
-/** With the failure of the shared fuel store. All load is calculated, except three sets with a second cable (no unit, one battery, two diesel sets): those are the figures without the store plus 0.3 to 0.5 h/yr. The hospital's own figure lies between its cable alone and all load; it is invented. */
-const mgSets = ([[0, 0, f(7.9, 7.6, 8.2), f(6, 5.7, 6.3)], [1, 0, f(2.7, 2.7, 2.8), f(0.8, 0.7, 0.9)], [0, 1, f(3.5, 3.3, 3.7), f(1.6, 1.4, 1.7)], [2, 0, f(2.4, 2.4, 2.5), f(0.5, 0.4, 0.6)]] as [number, number, Fig, Fig][])
+/** With the failure of the shared fuel store. All load is calculated. The hospital's own figure lies between its cable alone and all load; it is invented. */
+const mgSets = ([[0, 0, f(7.9, 7.6, 8.2), f(5.9, 5.6, 6.3)], [1, 0, f(2.7, 2.7, 2.8), f(0.8, 0.7, 0.9)], [0, 1, f(3.5, 3.3, 3.7), f(1.6, 1.4, 1.7)], [2, 0, f(2.4, 2.4, 2.5), f(0.5, 0.5, 0.5)]] as [number, number, Fig, Fig][])
   .flatMap(([gen, bat, one, two]) => [[one, 0], [two, 1]].map(([all, feed]) => {
     const a = all as Fig, wire = feed ? 0 : 1.95, part = (x: number) => wire + Math.max(x - wire, 0) * 0.4
     return { buy: [{ gen, bat, feed: feed as number }], figs: { lole: [a], crit: [f(part(a.v), part(a.lo), part(a.hi))] } }
   }))
 const microgrid: Site = {
-  ...dc, id: 'microgrid', label: 'Microgrid', siteType: 'Off-grid', figures: `${CALC.replace('Everything else', 'Three sets with a second cable are estimated. The hospital’s own shortfall and everything else')}`, grid: 'absent', gridText: 'no grid connection',
-  targets: [allLoad({ tight: 3 }), hospital(1)], rule: undefined, unjudged: undefined, net: 0, noFailure: { units: 'solar and wind' }, sized: sized(8),
+  ...dc, id: 'microgrid', label: 'Microgrid', siteType: 'Off-grid', figures: `${CALC.replace('Everything else', 'The hospital’s own shortfall and everything else')}`, grid: 'absent', gridText: 'no grid connection',
+  targets: [allLoad({ tight: 3 }), hospital(1)], rule: undefined, unjudged: undefined, net: 0, noFailure: { units: 'solar and wind' }, mustStay: undefined, maintenance: undefined, complete: undefined, sized: sized(8, gear(2.4, { gen: 0.1, bat: 0.1, feed: -0.45 })),
   units: [{ id: 'gen', one: 'diesel set', many: 'diesel sets', size: '3 MW each', price: [1.4] }, { id: 'bat', one: 'battery', many: 'batteries', size: '3 MW / 12 MWh each', price: [2.9] }, { id: 'feed', one: 'second hospital cable', many: 'cables', size: '1 km', single: true }],
   sets: mgSets, offer: { not_reached: h => !h.feed },
   restsOn: { text: 'This rests on an assumed cable of 1 km to the hospital. At 2 km the cable alone gives 3.9 h/yr, and only a second one helps.', unless: 'feed' },
@@ -230,7 +232,7 @@ const microgrid: Site = {
   notApplicable: { names: 'Reactive power and voltage unbalance at the grid connection', why: 'this site has no grid connection' },
   control: [{ unit: 'Diesel sets', does: 'Hold voltage and frequency (droop) and share the load in proportion to their size.' }, { unit: 'Wind and solar', does: 'Follow the voltage and reduce output when frequency rises.' }],
   goalGroups: () => [{ title: 'Electric load', rows: loadGoals({ lole: GB3, hospital: true }) }],
-  missing: missing([SHORT, ['mttf', 'Diesel set: failures', 'per year', '4'], ['mttr', 'Diesel set: repair time', 'hours', '48'], ['fuel', 'Shared fuel store: failures', 'per year', '0.05'], ['fuelr', 'Shared fuel store: repair time', 'hours', '24'], ['cable', 'Hospital cable: length', 'km', '1', 'Assumed, not measured'], ['gen', 'Diesel set, 3 MW: price', '€ m each', '1.4'], ['feed', 'Second hospital cable: price', '€ m', '']]),
+  missing: missing([SHORT, ['mttf', 'Diesel set: failures', 'per year', '4'], ['mttr', 'Diesel set: repair time', 'hours', '48'], ['fuel', 'Shared fuel store: failures', 'per year', '0.05'], ['fuelr', 'Shared fuel store: repair time', 'hours', '24'], ['solar', 'Solar and wind: failures', 'per year', ''], ['cable', 'Hospital cable: length', 'km', '1', 'Assumed, not measured'], ['gen', 'Diesel set, 3 MW: price', '€ m each', '1.4'], ['feed', 'Second hospital cable: price', '€ m', '']]),
   staleText: 'The load of the homes changed from 6 to 7 MW after this run. These figures are for 6 MW.', campus: islandCampus, outages: islandOutages, switchNote: NO_SWITCH,
 }
 const microgridStaged: Site = {
@@ -251,7 +253,7 @@ const microgridStaged: Site = {
 // ── Hydrogen ──
 const H2: Fig = f(99.4, 99.2, 99.6)
 const hydrogen: Site = {
-  ...dc, id: 'hydrogen', label: 'Hydrogen', siteType: 'Strong grid', gridText: 'a grid connection of 200 MW', targets: [contract('Hydrogen', 't', [4000], 99.8)], rule: undefined, net: 0.1, unjudged: undefined, time: WEEK_SHARE, noFailure: { units: 'wind and solar' }, sized: sized(12),
+  ...dc, id: 'hydrogen', label: 'Hydrogen', siteType: 'Strong grid', gridText: 'a grid connection of 200 MW', targets: [contract('Hydrogen', 't', [4000], 99.8)], rule: undefined, net: 0.1, unjudged: undefined, time: WEEK_SHARE, noFailure: { units: 'wind and solar' }, mustStay: undefined, sized: sized(12, gear(2.1)),
   figures: 'Hydrogen delivered per set: calculated on 22 December, without load flow, on a plan that changes with the interest rate. Everything else on this page is invented.',
   units: [{ id: 'store', one: 'hydrogen store', many: 'hydrogen stores', size: 'twice as large as today', price: [2.6] }, { id: 'ely', one: 'electrolyser as 4 × 15 MW', many: '', size: 'instead of 1 × 60 MW', price: [8.4], single: true }, { id: 'conn', one: 'second grid connection', many: '', size: '200 MW', price: [11.5], single: true }],
   sets: [{ buy: [{}], figs: { share: [H2] } }, { buy: [{ store: 1 }], figs: { share: [f(99.9, 99.8, 100)] } }, { buy: [{ ely: 1 }], figs: { share: [{ ...f(100, 100, 100), none: true }] } }, { buy: [{ conn: 1 }], figs: { share: [H2] } }],
@@ -265,7 +267,7 @@ const hydrogen: Site = {
   checks: checks({ grid: true, ka: '19.6', kaHigh: '25.8', adds: 'The electrolyser adds 1.4 kA.' }),
   control: [{ unit: 'Batteries', does: 'Grid-forming (droop): they carry the process load when the grid is lost.' }, { unit: 'Electrolyser', does: 'Reduces its power first, so that the process load stays supplied.' }],
   goalGroups: () => [productGoals('Hydrogen', '4,000 t a year'), { title: 'Electric load', intro: 'The process load of this site, 40 MW.', rows: loadGoals() }],
-  missing: missing([SHORT, ['ely', 'Electrolyser: share of the year out', '%', '4'], ['elyr', 'Electrolyser: repair time', 'hours', '48'], GRID_OUT, ['st', 'Hydrogen store: price', '€ m each', '2.6']]),
+  missing: missing([SHORT, ['ely', 'Electrolyser: share of the year out', '%', '4'], ['elyr', 'Electrolyser: repair time', 'hours', '48'], GRID_OUT, ['solar', 'Wind and solar: failures', 'per year', ''], ['st', 'Hydrogen store: price', '€ m each', '2.6']]),
   staleText: 'The hydrogen contract changed from 4,000 to 4,400 t a year after this run. These figures are for 4,000 t.',
   campus: plant({ board: 'Main board', kv: 33, sources: [{ id: 'w', name: 'Wind', bus: 'M', glyph: 'renewable', rating: '120 MW' }, { id: 'pv', name: 'Solar', bus: 'M', glyph: 'sun', rating: '80 MW' }, { id: 'b', name: 'Battery', bus: 'M', glyph: 'battery', rating: '10 MW' }], loads: [{ id: 'e', name: 'Electrolyser', bus: 'M', glyph: 'electrolyzer', rating: '60 MW' }, { id: 'p', name: 'Process', bus: 'M', rating: '40 MW' }] }),
   outages: plantOutage(['e'], { e: '24 of 60 MW' }), switchNote: NO_SWITCH,
@@ -289,7 +291,7 @@ const hydrogenStaged: Site = {
 // ── Hybrid plant ──
 const EXPORT = 165000
 const hybrid: Site = {
-  ...dc, id: 'hybrid', label: 'Hybrid plant', siteType: 'Strong grid', figures: FAKE, grid: 'export', gridText: 'a grid connection of 70 MW for export', sets: undefined, rule: undefined, offer: undefined, net: 0, unjudged: undefined, time: YEAR, noFailure: { units: 'wind and solar' }, sized: sized(6),
+  ...dc, id: 'hybrid', label: 'Hybrid plant', siteType: 'Strong grid', figures: FAKE, grid: 'export', gridText: 'a grid connection of 70 MW for export', sets: undefined, rule: undefined, offer: undefined, net: 0, unjudged: undefined, time: YEAR, noFailure: { units: 'wind and solar' }, mustStay: undefined, sized: sized(6, gear(0.7)),
   targets: [{ id: 'share', name: 'Export', counted: { ...share('Export', 'the failure-free export'), label: 'Export delivered' }, limit: 97, tight: 99.7, of: { unit: 'MWh', amount: [EXPORT], text: 'what the plant as first dimensioned would deliver without failures' } }],
   units: [{ id: 'tr', one: 'spare transformer', many: 'spare transformers', size: '70 MVA', price: [2.3], factor: 0.35 }, { id: 'bat', one: 'battery', many: 'batteries', size: '10 MW / 20 MWh each', price: [6.1], factor: 0.7 }],
   model: { plans: grid2('tr', 1, 'bat', 2), base: 5.2, floor: 0.4 },
@@ -314,7 +316,7 @@ const hybrid: Site = {
 // ── Ammonia ──
 const nh3 = [18250, 36500, 54750]
 const ammonia: Site = {
-  ...hydrogen, id: 'ammonia', label: 'Ammonia, staged', figures: FAKE, targets: [contract('Ammonia', 't', nh3, 99.8)], sets: undefined, offer: undefined, net: 0, noFailure: { units: 'wind, solar, the synthesis unit, the hydrogen store and the ammonia tank' }, sized: sized(14, 1, [{ label: 'Plant controls, a pair', share: 0.01, source: LIBRARY }]),
+  ...hydrogen, id: 'ammonia', label: 'Ammonia, staged', figures: FAKE, targets: [contract('Ammonia', 't', nh3, 99.8)], sets: undefined, offer: undefined, net: 0, noFailure: { units: 'wind, solar, the synthesis unit, the hydrogen store and the ammonia tank' }, sized: sized(14, gear(2.4), [{ label: 'Plant controls, a pair', share: 0.01, source: LIBRARY }]),
   periods: [{ year: 2027, weight: 3, note: 'contract 50 t a day', grow: 0.4 }, { year: 2030, weight: 5, note: 'contract 100 t a day', grow: 0.8 }, { year: 2035, weight: 10, note: 'contract 150 t a day', grow: 1 }],
   units: [{ id: 'ely', one: 'electrolyser', many: 'electrolysers', size: '10 MW each', price: [9.5, 8.6, 7.7], factor: 0.5 }, { id: 'tank', one: 'ammonia tank', many: 'ammonia tanks', size: '2,000 t each', price: [4, 4, 4], factor: 0.5 }],
   model: { base: 3, floor: 0.2, plans: [[{}, {}, {}], [{ tank: 1 }, {}, {}], [{ tank: 1 }, {}, { tank: 1 }], [{ tank: 1 }, { ely: 1 }, {}], [{ tank: 1 }, { ely: 1 }, { tank: 1 }], [{ tank: 1 }, { ely: 1 }, { ely: 1 }], [{ tank: 1 }, { ely: 1 }, { ely: 1, tank: 1 }], [{ ely: 1 }, { ely: 1 }, {}]] },
@@ -334,7 +336,7 @@ const ammonia: Site = {
 // ── Concentrator ──
 const ore = [160000, 200000, 240000]
 const concentrator: Site = {
-  ...dc, id: 'concentrator', label: 'Concentrator, staged', figures: FAKE, gridText: 'a grid connection of 25 MW, and 35 MW from 2035', sets: undefined, rule: undefined, offer: undefined, net: 0, unjudged: undefined, noFailure: { units: 'crushers, mills, flotation and solar' }, sized: sized(15),
+  ...dc, id: 'concentrator', label: 'Concentrator, staged', figures: FAKE, gridText: 'a grid connection of 25 MW, and 35 MW from 2035', sets: undefined, rule: undefined, offer: undefined, net: 0, unjudged: undefined, noFailure: { units: 'crushers, mills, flotation and solar' }, mustStay: undefined, maintenance: undefined, sized: sized(15, gear(0.4, { bat: 0.1 })),
   time: { source: '1,030 hours in a row, scaled to the year', gap: gapText('1,030 hours in a row and scales them to the whole year', false, 'Other times of the year') },
   targets: [allLoad({ tight: 0.5 }), { ...contract('Concentrate', 't', ore, 99.5) }],
   periods: [{ year: 2027, weight: 3, note: '800 t of ore an hour · grid not firm', grow: 1 }, { year: 2030, weight: 5, note: '1,000 t of ore an hour', grow: 0.5 }, { year: 2035, weight: 10, note: '1,200 t of ore an hour', grow: 1.6 }],
@@ -354,13 +356,17 @@ const concentrator: Site = {
 }
 // ── The one example that may say “Validated” (VALIDATED-1). Set last, so that no other site takes it over. ──
 dc.assumes = [{ kind: 'Failure rates and repair times', label: 'Transformer: failures' }, { kind: 'Failure rates and repair times', label: 'Transformer: repair time' }]
-dc.exampleNote = 'None of the nine templates gets this word as it is shipped, mainly because most of them calculate one week and repeat it for the year. This example has a full year, failure data for every unit and a price for the transformer.'
+dc.completeNote = 'This example has failure data for rooftop solar, and switchboards in two sections. As shipped, no template reads “reached”: each has units without failure data.'
+dc.complete = {
+  figures: 'An example with made-up additions. The shortfall of each set was calculated on 22 December, without load flow; everything else is invented.', noFailure: undefined,
+  sized: dc.sized.map(x => (x.switchgear ? { ...x, label: 'Switchgear faults, boards in two sections', hours: 0.5, per: { gen: 0.05, bat: 0.05 } } : x)),
+  missing: () => dc.missing().map(q => (q.id === 'solar' ? { ...q, value: '0.1', source: LIB } : q)),
+}
+dc.exampleNote = 'None of the nine templates gets this word as it is shipped, mainly because most of them calculate one week and repeat it for the year. This example has a full year, failure data for every unit, and switchboards in two sections.'
 dc.example = {
-  figures: 'An example with made-up additions, to show the word once. No template reaches it as shipped.', time: YEAR, noFailure: undefined, unjudged: undefined,
-  units: dc.units.map(u => (u.id === 'tr' ? { ...u, price: [1.9] } : u)),
+  ...dc.complete, figures: 'An example with made-up additions, to show the word once. No template reaches it as shipped.', time: YEAR, unjudged: undefined,
   open: [{ label: 'Not judged', text: 'none' }, { label: 'Not checked', text: 'none' }],
   assumes: [...dc.assumes, { kind: 'Load', label: 'Load in every hour of the year' }, { kind: 'Weather', label: 'Sun and temperature in every hour of the year' }],
-  missing: () => dc.missing().flatMap(q => (q.id === 'tr' ? [{ ...q, value: '1.9', source: 'Technology catalogue, 2026' }] : q.id === 'mttr' ? [q, { ...q, id: 'solar', label: 'Rooftop solar: failures', unit: 'per year', value: '0.1' }] : [q])),
 }
 export const SITES: Site[] = [dc, dcStaged, microgrid, microgridStaged, hydrogen, hydrogenStaged, hybrid, ammonia, concentrator]
 export const siteById = (id: string) => SITES.find(s => s.id === id) ?? dc

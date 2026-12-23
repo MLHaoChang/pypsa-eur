@@ -13,8 +13,8 @@ const block = b => `[data-block=${b}]`, page = 'main > div:last-child', answer =
 const step = i => [`ol[aria-label="Parts of the goal"] button >> nth=${i}`], outage = (id, before) => [`select[aria-label=Outage]=${id}`, ...(before ? ['button:has-text("Before switching over")'] : [])]
 const V = {
   // The first version (P0): the data centre in every state.
-  'r1-reached-answer': [R, answer], 'r1-reached-compare': [R, block('compare')], 'r1-reached-upgrades': [R, block('upgrades')], 'r1-reached-curve': [R, curve], 'r1-reached-grid': [R, block('grid')],
-  'r1-reached-expert-dark-compare': [R + X + D, block('compare')], 'r1-reached-expert-dark-curve': [R + X + D, curve],
+  'r1-answer': [R, answer], 'r1-compare': [R, block('compare')], 'r1-upgrades': [R, block('upgrades')], 'r1-curve': [R, curve], 'r1-grid': [R, block('grid')],
+  'r1-expert-dark-compare': [R + X + D, block('compare')], 'r1-expert-dark-curve': [R + X + D, curve],
   'r1-other-baseline': [R, block('compare'), ['select >> nth=0=bare']], 'r1-other-set': [R + D, 'main [role=status]:has-text("You are looking")', ['button:has-text("Show as table")', 'button[aria-label^="Show 1 generator + second"]']],
   'r1-not-decided': [`${R}&state=undecided`, answer], 'r1-no-upgrade': [`${R}&state=not_needed`, answer], 'r1-only-sets-that-break-a-rule': [`${R}&state=rule_only${D}`, answer],
   'r1-not-reached': [`${R}&state=not_reached`, answer], 'r1-check-fails': [`${R}&state=check_fails`, answer], 'r1-check-fails-grid-expert-dark': [`${R}&state=check_fails${X}${D}`, block('grid')],
@@ -22,7 +22,7 @@ const V = {
   'r1-out-of-date': [`${R}&state=stale`, page], 'r1-not-run': [`${R}&state=empty`, page], 'r1-no-goal': [`${R}&state=no_goal`, page], 'r1-not-covered': [`${R}&site=dc_staged`, page], 'r1-summary-line': [R, page, ['[role=tab]:has-text("Summary")']],
   'r1-1024px': [R, page, [], 1024], 'r1-phone': [R, page, [], 390], 'r1-phone-dark-expert': [R + X + D, page, [], 390],
   // The full version: what the later packages add.
-  'r2-causes': [F, block('causes')], 'r2-not-validated': [F, answer], 'r2-validated': [`${F}&state=validated`, answer], 'r2-validated-expert-dark': [`${F}&state=validated${X}${D}`, answer], 'r2-validated-phone': [`${F}&state=validated`, answer, [], 390], 'r2-quick-estimate': [`${F}&state=quick`, answer], 'r2-running-dark': [`${F}&state=running_old${D}`, block('progress')],
+  'r2-goal-reached': [`${F}&state=goal_reached`, answer], 'r2-causes': [F, block('causes')], 'r2-not-validated': [F, answer], 'r2-validated': [`${F}&state=validated`, answer], 'r2-validated-expert-dark': [`${F}&state=validated${X}${D}`, answer], 'r2-validated-phone': [`${F}&state=validated`, answer, [], 390], 'r2-quick-estimate': [`${F}&state=quick`, answer], 'r2-running-dark': [`${F}&state=running_old${D}`, block('progress')],
   'r2-outage-before': [F, block('outage'), outage('t2', true)], 'r2-outage-after': [F, block('outage'), outage('t2')], 'r2-outage-overloaded': [F, block('outage'), outage('t2b')], 'r2-outage-ring-dark': [`${F}&site=concentrator${D}`, block('outage'), outage('r2')],
   // Every other site type.
   's-dc-staged-answer': [`${F}&site=dc_staged`, answer], 's-dc-staged-periods': [`${F}&site=dc_staged`, block('periods')], 's-dc-staged-curve-expert-dark': [`${F}&site=dc_staged${X}${D}`, curve],

@@ -6,25 +6,29 @@ import type { OneLineCampus, OneLineState } from './oneline'
 
 export type Version = 'first' | 'full'
 export type RunState =
-  | 'reached' | 'validated' | 'undecided' | 'not_needed' | 'rule_only' | 'check_fails' | 'not_reached' | 'quick'
+  | 'reached' | 'goal_reached' | 'validated' | 'undecided' | 'not_needed' | 'rule_only' | 'check_fails' | 'not_reached' | 'quick'
   | 'running' | 'running_old' | 'stopped' | 'failed' | 'stale' | 'empty' | 'no_goal'
 /** The second mark, in one place. When it may be shown: owner decision VALIDATED-1. */
 export const MARK = { yes: 'Validated', no: 'Not validated', word: 'validated' }
 /** No run counts these and none has a known size. The same for every project, in the words of the stored result; a run cannot add to it. */
 export const NOT_COVERED_TITLE = 'Not covered by this result:'
-export const notModelled = (statedCause: boolean) => [
+export const notModelled = (o: { cause: boolean; mustStay?: boolean; season: boolean }) => [
   'Voltage dips during a fault in the grid or on the site',
   'Wrong protection settings that cut off more than the faulty part',
   'Operating errors',
   'Events that the failure data do not include, such as a flood or a storm',
-  statedCause ? 'Common causes other than the ones counted in this run' : 'One cause that takes out several units at the same time: units are taken to fail independently',
+  o.cause ? 'Common causes other than the ones counted in this run' : 'One cause that takes out several units at the same time: units are taken to fail independently',
+  // Only where the study has such a bus, or maintenance windows on hours that stand for the whole year.
+  ...(o.mustStay ? ['What a must-stay-on bus sends back to the hub is not limited by the size of its feeders', 'In the simulation of such a bus, power can flow both ways through a feeder that runs one way only'] : []),
+  ...(o.season ? ['The modelled hours have no season, so a maintenance window has none either'] : []),
 ]
-export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean; example?: boolean }[] = [
+export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean; example?: boolean; complete?: boolean }[] = [
   { id: 'reached', label: 'Finished' },
+  { id: 'goal_reached', label: 'Goal reached (example)', complete: true },
   { id: 'validated', label: `${MARK.yes} (example)`, only: 'full', example: true },
   { id: 'undecided', label: 'Not decided' },
-  { id: 'not_needed', label: 'No upgrade needed' },
-  { id: 'rule_only', label: 'Only sets that break a rule', rule: true },
+  { id: 'not_needed', label: 'No upgrade needed', complete: true },
+  { id: 'rule_only', label: 'Only sets that break a rule', rule: true, complete: true },
   { id: 'check_fails', label: 'A grid check fails' },
   { id: 'not_reached', label: 'Goal not reached' },
   { id: 'quick', label: 'Quick estimate', only: 'full' },
@@ -93,7 +97,7 @@ export interface Check { name: string; value: string; guided?: [string, string];
 export const KINDS = ['Failure rates and repair times', 'Prices', 'Lengths and ratings', 'Load', 'Weather', 'Limits', 'Goal'] as const
 export type Kind = typeof KINDS[number]
 /** An effect that is not simulated but whose size is known: h/yr, or points of the share delivered. A size for one is no size for the other. */
-export interface Sized { label: string; hours?: number; share?: number; source: string }
+export interface Sized { label: string; /** A switchgear fault: named beside the answer. `per`: what one more unit adds. */ switchgear?: boolean; per?: Buy; hours?: number; share?: number; source: string }
 
 export interface GoalRow {
   kind?: Kind
@@ -137,14 +141,18 @@ export interface Site {
   offer?: Partial<Record<RunState, (have: Buy) => boolean>>
   /** The hours the model covers. `gap`: why they may not stand for the year; without it they do. */
   time: { source: string; gap?: string }
-  /** Units that never fail in the run, because nobody has failure data for them. The goal counts as reached only if it still is
-   *  with them always out: `alwaysOut` is what that adds, in h/yr; without it nobody calculated it, and nothing is decided. */
-  noFailure?: { units: string; one?: boolean; alwaysOut?: number }
+  /** Units that never fail in the run, because nobody has failure data for them. While there is one, no goal counts as
+   *  reached (as in P0's records). */
+  noFailure?: { units: string; one?: boolean }
   sized: Sized[]
   /** Assumed inputs that no field of the goal page holds. */
   assumes?: { kind: Kind; label: string }[]
   /** What must be different for “Validated”. Shown once, marked as an example. */
   example?: Partial<Site>; exampleNote?: string
+  /** What the states need that no template can reach as shipped, because units have no failure data. */
+  complete?: Partial<Site>; completeNote?: string
+  /** The study has a bus that must stay on. */
+  mustStay?: boolean; maintenance?: boolean
   /** Hours with the grid out that nobody can judge without island data. */
   unjudged?: number
   /** An assumption the answer rests on. */
@@ -192,6 +200,7 @@ const beats = (c: Counted, a: number, b: number) => (c.better === 'lower' ? a < 
 // ── Simulated sets ──
 const total = (buy: Buy[]) => buy.reduce<Buy>((all, b) => { for (const k in b) all[k] = (all[k] ?? 0) + b[k]; return all }, {})
 export const have = (p: Point) => total(p.buy)
+export const boughtBy = (p: Point, period: number) => total(p.buy.slice(0, period + 1))
 const spread = (c: Counted, x: number, sure = 0): Fig => {
   const m = x - sure, [a, b] = [sure + m * 0.8, sure + m * 1.2]
   return c.better === 'lower' ? { v: x, lo: a, hi: b } : { v: 100 - x, lo: 100 - b, hi: 100 - a }
@@ -199,14 +208,14 @@ const spread = (c: Counted, x: number, sure = 0): Fig => {
 const add = (c: Counted, f: Fig, x: number): Fig => (c.better === 'lower' ? { ...f, v: f.v + x, lo: f.lo + x, hi: f.hi + x } : f.none ? f : { ...f, v: f.v - x, lo: f.lo - x, hi: f.hi - x })
 
 /** The effects of known size that belong to this goal's figure, and the ones that have a size in hours only. */
-export const amount = (t: Target, x: Sized) => (t.counted.better === 'lower' ? x.hours : x.share)
+export const amount = (t: Target, x: Sized, h: Buy = {}) => (t.counted.better === 'higher' ? x.share : x.hours === undefined ? undefined : r(Object.entries(x.per ?? {}).reduce((a, [id, n]) => a + n * (h[id] ?? 0), x.hours), 3))
 export const sizedFor = (s: Site, t: Target) => s.sized.filter(x => amount(t, x) !== undefined)
 export const hoursOnly = (s: Site, t: Target) => s.sized.filter(x => amount(t, x) === undefined)
 /** Outage states that were not judged or not checked: hours, or an amount not delivered as points of the share. */
 export const leftOpen = (s: Site, t: Target, i: number) => s.open.reduce((a, o) => a + (t.counted.better === 'lower' ? o.hours ?? 0 : t.of && o.amount ? (o.amount / t.of.amount[i]) * 100 : 0), 0)
 /** Both move only the end of the range that is worse for the goal. */
-const worsen = (s: Site, t: Target, f: Fig, i: number, judged: boolean): Fig => {
-  const x = sizedFor(s, t).reduce((a, e) => a + (amount(t, e) as number), 0) + (judged ? leftOpen(s, t, i) : 0)
+const worsen = (s: Site, t: Target, f: Fig, i: number, judged: boolean, h: Buy): Fig => {
+  const x = sizedFor(s, t).reduce((a, e) => a + (amount(t, e, h) as number), 0) + (judged ? leftOpen(s, t, i) : 0)
   return f.none ? f : t.counted.better === 'lower' ? { ...f, hi: f.hi + x } : { ...f, lo: f.lo - x }
 }
 /** As many digits as it takes to see on which side of the limit a figure lies. */
@@ -273,7 +282,7 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
     return {
       id: JSON.stringify(buy), buy, capex, yearly: r(capex * 0.102, 1),
       unpriced: s.units.filter(u => !u.price && h[u.id]), breaks: !!s.rule && Object.values(h).some(n => n > 0) && !s.rule.keeps(h),
-      figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map((f, i) => { const g = add(t.counted, f, net); return state === 'quick' ? g : worsen(s, t, g, i, version === 'full') })])),
+      figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map((f, i) => { const g = add(t.counted, f, net); return state === 'quick' ? g : worsen(s, t, g, i, version === 'full', total(buy.slice(0, i + 1))) })])),
     }
   }).sort((a, b) => a.capex - b.capex || a.unpriced.length - b.unpriced.length)
   const base = points[0], first = s.targets[0]
@@ -284,16 +293,15 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
   }))
   /** `free`: without the rule on missing failure data, to find the set the page shows. */
   const at = (t: Target, p: Point, i: number, free = false): Outcome => {
-    const f = p.figs[t.id][i], o = outcome(t, f, limits[t.id]), out = s.noFailure?.alwaysOut
-    if (free || o !== 'reached' || !s.noFailure) return o
-    return out !== undefined && t.counted.better === 'lower' && f.hi + out <= limits[t.id] ? 'reached' : 'not_decided'
+    const f = p.figs[t.id][i], o = outcome(t, f, limits[t.id])
+    return !free && o === 'reached' && s.noFailure ? 'not_decided' : o
   }
   const all = (p: Point, free = false) => join(s.targets.flatMap(t => s.periods.map((_, i) => at(t, p, i, free))))
   const fine = points.filter(p => all(p, true) === 'reached'), kept = fine.find(p => !p.breaks)
   const allowed = points.filter(p => !p.breaks)
   const score = (p: Point) => s.targets.reduce((x, t) => x + loss(t.counted, p.figs[t.id][far(t, p)].v) / Math.max(loss(t.counted, limits[t.id]), 0.1), 0)
   const shown = kept ?? (allowed.length ? allowed : points).reduce((a, b) => (score(b) < score(a) - 1e-9 ? b : a))
-  if (state === 'undecided' && (!s.noFailure || s.noFailure.alwaysOut !== undefined)) {
+  if (state === 'undecided' && (!s.noFailure || s.unjudged)) {
     const i = far(first, shown), f = shown.figs[first.id][i]
     if (s.unjudged) for (const p of points) for (const t of s.targets) p.figs[t.id] = p.figs[t.id].map(q => (t.counted.better === 'lower' ? { ...q, hi: q.hi + (s.unjudged as number) } : { ...q, lo: q.lo - (s.unjudged as number) }))
     else limits[first.id] = r(f.v, 1)
