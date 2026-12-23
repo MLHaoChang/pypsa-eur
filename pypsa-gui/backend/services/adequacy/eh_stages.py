@@ -573,6 +573,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src))
+            link_grid[str(lk)] = {"comp": comp[g], "delivered": delivered,
+                                  "sending": sending}
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",

@@ -531,6 +531,22 @@ def _read(n):
     return site_shortfall.loop_site(n, None)
 
 
+def test_a_connection_without_a_size_yet_still_belongs_to_its_grid():
+    """The loops keep it as a unit of 0 MW, on the grid it will draw from."""
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=GRID, grid_load=35.0)
+    n.generators["mttr_hours"] = 4.0
+    n.links["mttr_hours"] = 4.0
+    name = n.links.index[0]
+    sized = _read(n)
+    n.links.loc[name, ["p_nom", "p_nom_opt", "p_nom_extendable"]] = 0.0, 0.0, True
+    bare = _read(n)
+    assert [u.name for u in bare.inputs.units] == [u.name for u in sized.inputs.units]
+    (area,), (want,) = bare.zonal.areas, sized.zonal.areas
+    assert (area.import_idx, area.grid.units) == (want.import_idx, want.grid.units)
+    lole = [site_shortfall.sample(s, draws=200, seed=0)["lole_hours"] for s in (bare, sized)]  # fmt: skip
+    assert lole[0] > lole[1]
+
+
 def _with_ups(role="load_side"):
     """A battery the loop may size behind the feeder. One that only smooths the
     load is credited nothing in the draws."""
