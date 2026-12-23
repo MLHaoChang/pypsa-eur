@@ -368,6 +368,39 @@ def test_turning_the_plant_off_reports_no_move_when_the_bus_is_the_same(
     assert _marker(client, name)["spec"]["critical_share"] is None
 
 
+def test_a_bus_that_follows_the_it_load_already_reports_no_move(client, project):
+    name, ctx = project(share=None)
+    before = _loads(ctx)
+    phases = _marker(client, name)["spec"]["phases"]
+    r = _put(client, name, phases=[{"it_mw": p["it_mw"] * 0.9} for p in phases])
+    assert r.status_code == 200, r.text
+    assert not np.allclose(_loads(ctx)["it_load"], before["it_load"])
+    assert "critical_bus" not in r.json()
+
+
+_DRY = {"type": "dry"}
+
+
+@pytest.mark.parametrize(
+    "patches",
+    [
+        [{"cooling": _DRY}, {"pue_at_design": 1.35}, {"critical_share": None}],
+        [{"cooling": _DRY, "critical_share": None}],
+    ],
+)
+def test_a_cooling_plant_leaves_the_stored_share_and_reports_no_move(
+    client, project, patches
+):
+    """With a plant the bus carries what the plant leaves, not a share."""
+    name, _ctx = project()
+    for patch in patches:
+        r = _put(client, name, **patch)
+        assert r.status_code == 200, r.text
+        assert "critical_bus" not in r.json()
+        kept = None if "critical_share" in patch else 0.75
+        assert _marker(client, name)["spec"]["critical_share"] == kept
+
+
 # ── the architecture screen ───────────────────────────────────────────────
 
 
