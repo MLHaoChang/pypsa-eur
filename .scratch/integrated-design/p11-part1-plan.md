@@ -245,3 +245,22 @@ Limits:
 - It needs "one more machine out, or less in store, never helps". A machine whose failure helps stays up in the worst state; one that does both needs both turns.
 - A machine too rare to be drawn is taken out of the worst state and gets its own line (condition 3). Otherwise its long repair makes the second factor large.
 - **With make-up**, "a missed amount that is never made up" is only known at its deadline. There the worst state also owes a full make-up period (720 h of contract), so the bound is wider: about 0.92 % × 10 % = 0.1 % at 400 years, 0.02 % at 2,000.
+
+**GK A2, 23 December 2026, on the proposal @c0db0b66dc: the bound is right, GO with one change.** The switch at 30 loss years fails when a small frequent loss hides a large rare one (their case: 71 % and 45 % held). Instead, split at a level x fixed before the draws (W/50, W = share missed from the worst state): expected missed share ≤ E[min(year's miss, x)] + P(year misses more than x) × W. With make-up: the worst state owes a make-up period, earliest deadline. Too rare to be drawn: a line of its own, chance × missed share of a year begun with everything out. Conditions: say in the code that repairs have no memory; compare weekly starts once; the error of W is part of the 2.5 %, divided by the number of starts; test "never helps" on 200 random states; their cases as tests, each with a mutant.
+
+**Builder, 23 December 2026: built, with one further change that still needs GK A2's approval.** Code: `services/adequacy/product_range.py` in the patch.
+
+1. **Level at W instead of W/50, and Clopper-Pearson on the sum of the capped values** (in units of W) instead of the usual range. Script: `repro/unseen_losses_forms.py`, 4,000 runs per case, 14 cases, W = 2.5 %. Both forms held in at least 99.7 % of runs in every case (97.5 % intended). Median end over the true value:
+
+| Case | Years | Usual range | Split at W/50 | Capped sum at W |
+|---|---|---|---|---|
+| Small in 1 of 2 years, large in 1 of 1,000 | 400 | 1.1 (holds 71 %) | 17.1 | 6.8 |
+| Small every year, large in 1 of 2,000 | 2,000 | 1.0 (83 %) | 12.9 | 2.0 |
+| Loss in 1 of 28 years | 400 | 1.6 (89 %) | 13.9 | 7.3 |
+| Loss in 1 of 110 years, long | 400 | 2.0 (77 %) | 7.4 | 8.2 |
+| 0.7 % missed on average, every year, as hydrogen | 400 | 1.1 (97 %) | 3.6 | 1.3 |
+
+2. **The end of W was too low.** Repairs are skewed, and with 20 runs the usual formula misses the true value 6 to 24 times more often than allowed. It is now at least the end that is exact for exponential repairs (`repro/worst_state_end.py`). A mix with 10 % of repairs five times longer still goes beyond its error (3.3 % instead of 0.6 %).
+3. **Weekly against monthly starts, hydrogen:** highest 1.769 against 1.772 %, own error 0.30. Monthly starts stay.
+4. **"Never helps":** 200 random states in the tests, no violation for the share delivered in time. In a larger search (400 states) one violation of 1.6 % in what is lost for good, for a product of the lowest rank; the full make-up period that the worst state owes is many times that.
+5. **Two faults in the dispatch engine, found by that search and corrected.** The slack of an hour already served was as small as the solver's own error, so some plans had no solution. And HiGHS can end in an error when it goes on from its last solution; it then starts afresh once. The hydrogen figures are the same to every printed digit.
