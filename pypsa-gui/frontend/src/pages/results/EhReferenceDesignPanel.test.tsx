@@ -1360,6 +1360,18 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(note.className).toMatch(/text-warn/)
   })
 
+  it.each([[true, false], [false, false], [true, true]])(
+    'names an app update that corrected the study (solved since: %s, edited: %s)', async (stale, edited) => {
+      done()
+      vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+        { ...WITH_PIPE, stale, edited_since_study: edited, corrected_since_study: true } as never)
+      await openPanel()
+      const note = await screen.findByTestId('eh-report-stale')
+      expect(note.textContent).toBe('Out of date: an app update corrected the reliability calculation after the study ran. '
+        + 'Run the study again for a current export. The JSON file notes this too.')
+      expect(note.className).toMatch(/text-warn/)
+    })
+
   it('words the not-edited stale export as muted, without the edit warning', async () => {
     done()
     vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
@@ -1744,6 +1756,21 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.getAttribute('data-status')).toBe('skipped')
     expect(flag.textContent).toMatch(/no electrolyser/)
     expect(flag.textContent).not.toMatch(/0\.00/)
+  })
+
+  it('says that the hydrogen cost of an older study is out of date', async () => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: null, notes: null, unit_costs_out_of_date: true,
+        lcoh_status: 'not_established' as const, lcoh_note: 'The study counted every plant for all periods.' },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoh-flag')
+    expect(flag.textContent).toContain('out of date: run the study again')
+    expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {

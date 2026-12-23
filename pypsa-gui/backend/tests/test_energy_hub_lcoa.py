@@ -304,6 +304,7 @@ def test_a_study_without_ammonia_keeps_its_tea_block_but_the_new_null_fields():
         "divided by the energy served",
         "lcoh_status": "skipped",
         "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
+        "years_in_service": True,
     }
 
 

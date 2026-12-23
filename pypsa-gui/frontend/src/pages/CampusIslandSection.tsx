@@ -36,7 +36,8 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
+import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
@@ -58,7 +59,7 @@ const GROUP_TITLES: Record<IslandGroup, string> = {
 /** Column headers in the user's words. The report's columns are the engine's contract
  *  (kept as they are in the data); a column not listed reads as its name with spaces. */
 const COLUMN_WORDS: Record<string, string> = {
-  field: 'Setting', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
+  field: 'Setting', island_settings: 'In the island settings', campus_file: 'In the campus file', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
   'hours binding': 'Hours reached', 'sum of duals': 'Cost of the limit (per year)',
   status: 'Status', objective: 'Objective (per year)', period: 'Period', hour: 'Hour', event: 'Event', case: 'Case',
   viable: 'Viable', reason: 'Reason', assumed: 'Assumed inputs', ok: 'Passes', verdict: 'Verdict', detail: 'Detail',
@@ -76,7 +77,7 @@ const COLUMN_WORDS: Record<string, string> = {
   ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
-  method: 'Method', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
+  method: 'Method', trips: 'What trips', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
   lost_on_islanding: 'Lost on islanding', island_assumed: 'Island assumed', finding: 'Finding',
   i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current (kA)', fault_e_ka: 'Fault earth current (kA)',
   grid_e_ka: 'Grid earth current (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
@@ -102,16 +103,30 @@ const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
+  gfl_min_case: 'Grid-following units in the minimum fault case',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
   ride_through_storage: 'Ride-through storage', pickup_blocks: 'Pickup blocks',
   f_max_hz: 'Highest frequency (Hz)', f_min_hz: 'Lowest frequency (Hz)', qss_band_hz: 'Settled band (Hz)',
   rocof_hz_per_s: 'Rate of change (Hz/s)', rocof_hz_per_s_max: 'Rate of change (Hz/s)',
 }
 const fieldWords = (f: string) => {
-  const [head, ...rest] = f.split('.')
+  const control = CONTROL_FIELD_WORDS[f]
+  if (control) return control.unit ? `${control.label} (${control.unit})` : control.label
+  const [head, ...rest] = f.replace(/^frequency_limits\./, '').split('.')
   if (!rest.length) return FIELD_WORDS[f] ?? f.replace(/_/g, ' ')
   const field = rest.join('.')
   return `${head.replace(/_/g, ' ')}: ${(FIELD_WORDS[field] ?? field.replace(/_/g, ' ')).replace(/^./, c => c.toLowerCase())}`.replace(/^./, c => c.toUpperCase())
+}
+
+const valueWords = (v: IslandNote['settings']) =>
+  v === null || v === undefined ? 'nothing' : Array.isArray(v) ? v.join(' / ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)
+
+/** One note on what an edit of the island settings left in the campus file (`campus_island_sync`), as a sentence. */
+export function islandNoteText(note: IslandNote): string {
+  if (note.reason !== undefined) return note.reason
+  const what = note.unit === 'requirements' ? 'Island requirements' : displayName(note.unit ?? '')
+  if (!note.field) return `${what}: the campus file keeps its own control block, which was edited by hand.`
+  return `${what}, ${inSentence(fieldWords(note.field))}: ${valueWords(note.settings)} in the island settings, ${valueWords(note.campus)} in the campus file.`
 }
 
 /** The campus file's home, Grid connection. In Guided it replaces the drawer's content (the user
@@ -152,6 +167,9 @@ function cell(v: unknown): string {
 
 function ReportTable({ table }: { table: IslandTable }) {
   const assumed = new Set(table.assumed_rows)
+  // A summary's note speaks of its last sentences, so it stands below them.
+  const noteBelow = table.id.endsWith('_summary')
+  const note = table.note && <p className="text-[11px] text-muted my-1" data-testid="island-table-note">{table.note}</p>
   return (
     <div data-testid={`island-table-${table.id}`} className="mb-4">
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
@@ -162,6 +180,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           {table.cable_r_basis}
         </p>
       )}
+      {!noteBelow && note}
       {table.id === 'binding' && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
           Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.
@@ -180,12 +199,15 @@ function ReportTable({ table }: { table: IslandTable }) {
               <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
-                  const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
+                  const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field' && !String(v).includes(' '))) && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
+                  // A run's summary holds whole sentences: they wrap, so they are read without a hover.
+                  if (text.length > LONG && table.id.endsWith('_summary'))
+                    return <td key={j} className="px-2 min-w-[320px] max-w-[640px] whitespace-normal">{text}</td>
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
                     : <td key={j} className="px-2">{text}</td>
@@ -196,6 +218,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           </tbody>
         </table>
       </div>
+      {noteBelow && note}
     </div>
   )
 }
@@ -382,6 +405,17 @@ function UnitControlRows({ units, lists }: {
   )
 }
 
+/** Where the governor model written for PSS/E does worse than the frequency check, above the check's result. */
+function GovernorWarning({ table }: { table: IslandReport['tables'][number] }) {
+  const notes = table.rows.filter(r => r[0] === 'governor_notes').map(r => String(r[1]))
+  if (notes.length === 0) return null
+  return (
+    <div data-testid="island-governor-notes" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-1">
+      {notes.map(x => <p key={x}>{x}</p>)}
+    </div>
+  )
+}
+
 export function IslandReportView({ report }: { report: IslandReport | undefined }) {
   if (!report) return null
   // A table with no rows says nothing a header can; they are named in one line instead.
@@ -412,7 +446,9 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
               {GROUP_TITLES[t.group] ?? t.group}
             </h3>
           )}
-          <ReportTable table={t} />
+          {t.id === 'freq_summary' && <GovernorWarning table={t} />}
+          {/* the governor's notes stand in the box above; the report's table keeps them */}
+          <ReportTable table={t.id === 'freq_summary' ? { ...t, rows: t.rows.filter(r => r[0] !== 'governor_notes') } : t} />
         </div>
       ))}
     </div>
