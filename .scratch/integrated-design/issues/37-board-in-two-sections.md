@@ -61,7 +61,7 @@ Upper end, read from the network:
 | Two sections, two feeds for cooling and offices | 3.33 |
 | The same, IT board in two sections as well | 2.11 (P0's code; not checked by GK A2; failed starts not in it) |
 
-**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for about EUR 120,900 more (assumed, one bay's price per division). Condition 1 covers it: any board, also one behind another.
+**So the main board in two sections alone does not bring the data centre under 3.** In the 3.33, the IT load's own breaker is 0.80 and its board's four connections 0.56. The next remedy is the same as on the microgrid: the IT board in two sections as well, fed from both, for about EUR 161,200 more (4 bays of 40,300: coupler, division, both ends of the second feeder; assumed). Condition 1 covers it: any board, also one behind another.
 
 **Microgrid**, 1 added diesel, battery, two hospital feeders, homes fed from both sections. Figures of GK A2, 23 December, 14:07Z; they replace all earlier ones. One board fault in 650 years:
 
@@ -79,7 +79,7 @@ Upper end, read from the network:
 - Sources: start failures, Marqusee and Jenket 2020, table 3, OSTI 1659849; several together, NRC, CCF Parameter Estimations 2010 Update, p. 329 (start) and p. 331 (running).
 - Homes with one feed and only the main board split: a miss in every row of the first version (4.46 to 6.04), which counted failed starts twice; not recalculated.
 - Batteries full at the start of every week: no effect found on this site, 0.287 for one week and 0.293 for 52 in a row, both ± 0.022.
-- Price, 2025 euros: one-board design 1,503,500; main board in two + 239,500; hospital's board in two + 120,900. Assumed: 1 km per feeder, one bay's price (40,300) for each division.
+- Price, 2025 euros: one-board design 1,503,500; main board in two + 239,500; hospital's board in two + 161,200 (4 bays of 40,300: coupler, division, both ends of the second feeder); together + 400,700, about 27 %. Assumed: 1 km per feeder, one bay's price for each division. Plan: `issue-37-plan.md` on `claude/board-two-sections`.
 
 ## What made up the upper end before the bad ends (sums confirmed by GK A2)
 

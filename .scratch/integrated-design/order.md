@@ -24,7 +24,7 @@
 | Order | Package | State | Waits for |
 |---|---|---|---|
 | 1 | **01, P0's PR 2:** the run on the data centre | next | #3059, #3126, section 1's records |
-| 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan can start now, P0 (6) | code: 01's PR 2 |
+| 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan written, GO of GK GridSpine for the network part | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
 | beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, E4-35 (start of the week, being built) |

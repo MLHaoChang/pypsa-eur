@@ -16,7 +16,7 @@ Blocked by: 37, the chosen bad end for engines, code for several engines failing
 
 12.31 % out, 478 h per repair, several engines failing together at the 95 % end of INL/EXT-21-62940 (p. 387, emergency diesels, fail to run). Both boards in two sections, two hospital feeders, goal 3 h/yr. Whole site, homes included. Calculated: `../repro/engine_measures.py`, 30,000 years; first check, 5 % and nothing shared: 0.31 for the engines, P0 has 0.29.
 
-"Extra cost" is against today's best design (1 added diesel, both boards split, EUR 1,863,900): library prices, 2025 euros, EUR 1,374,500 per 3 MW diesel plus one bay of 40,300; without a second fuel store, building or fuel.
+"Extra cost" is against today's best design (1 added diesel, both boards split, EUR 1,904,200): library prices, 2025 euros, EUR 1,374,500 per 3 MW diesel plus one bay of 40,300; without a second fuel store, building or fuel.
 
 | Design | Upper end, h/yr | Extra cost, EUR | Reaches 3? |
 |---|---|---|---|
