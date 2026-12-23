@@ -62,6 +62,7 @@ export const BACKUP_WORDS: [IslandRequirementNumber, (v: number) => string][] = 
   ['sustained_h', v => `ride-through ${v} h`],
   ['bridge_s', v => `UPS ${v} s`],
   ['fuel_autonomy_h', v => `fuel ${v} h`],
+  ['fuel_delivery_h', v => `fuel delivery after ${v} h`],
   ['genset_redundancy_n', v => `generators N+${v}`],
   ['island_loss_mw', v => `losses ${v} MW`],
   ['battery_reserve_s', v => `batteries last ${v} s`],

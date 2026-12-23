@@ -100,6 +100,7 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
  *  reads as its name with spaces. A dotted field is a frequency limit of a named mode. */
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
+  fuel_delivery_h: 'Time until a fuel delivery (h)', fuel_pipeline_holds: 'The fuel pipeline holds during a grid outage',
   genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
   battery_reserve_s: 'Battery lasts after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
@@ -331,6 +332,11 @@ export default function CampusIslandSection({ name }: { name: string }) {
               <input type="checkbox" checked={!!req.linearised_uc}
                      onChange={e => setReq('linearised_uc', e.target.checked)} />
               Linearised unit commitment for the fixed-size gensets (u may be fractional)
+            </label>
+            <label className="flex gap-2 items-center text-[12px]">
+              <input type="checkbox" checked={!!req.fuel_pipeline_holds}
+                     onChange={e => setReq('fuel_pipeline_holds', e.target.checked)} />
+              The fuel pipeline holds during a grid outage (without this, fuel by pipeline is not checked)
             </label>
             <UnitControlRows units={(island.data as IslandControlsState | undefined)?.unit_controls ?? null} lists={lists} />
           </div>

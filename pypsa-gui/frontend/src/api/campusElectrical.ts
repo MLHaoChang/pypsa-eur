@@ -952,6 +952,7 @@ export interface IslandConfig {
   requirements: {
     scenarios: IslandScenario[]
     linearised_uc?: boolean
+    fuel_pipeline_holds?: boolean
     [k: string]: unknown
   }
 }

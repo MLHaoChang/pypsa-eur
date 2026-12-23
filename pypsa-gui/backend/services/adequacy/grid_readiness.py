@@ -2516,7 +2516,11 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = f"Not checked: {why}"
     elif "row" in fuels:
         verdict, value = "pass", "enough"
-        note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+        facts = fuels["row"]
+        note = (f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+                if any(b.get("status") in ("row", "pass") for b in facts["fuel"].get("buses", {}).values()) else
+                f"The pipeline is stated to hold for the {hours:g} h of the outage")
+        note = f"{note}. {study_rules.fuel_notes(facts)}".removesuffix(" ")
     elif not found:
         reasons = list(dict.fromkeys(study_rules.refusal_words(v.get("reason") or study_rules.no_reason_words(v))
                                      for v in variants))

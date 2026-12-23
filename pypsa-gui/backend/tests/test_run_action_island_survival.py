@@ -160,7 +160,7 @@ def _out(state=S.SURVIVES, **over):
         "periods": {},
         "critical_loads": ["hospital_load"],
         "seamless_bridge": None,
-        "fuel": {},
+        "fuel": {"status": "not checked", "reason": "the gensets have no fuel bus"},
         "missing": {},
     }
     return {**out, **over}
@@ -917,7 +917,7 @@ def test_survival_is_no_evidence_unless_current_and_judged(hub, case, state):
     elif case == "missing_key":
         result.pop("shortfalls")
     elif case == "wrong_version":
-        result["version"] = 2
+        result["version"] = 1
     elif case == "wrong_kind":
         result["kind"] = "dc_grid_code"
     elif case == "bool_revision":
@@ -947,9 +947,52 @@ def test_survival_is_no_evidence_unless_current_and_judged(hub, case, state):
         assert g["reason"] == f"{case} words"
 
 
-def test_fuel_autonomy_is_never_evaluated(hub):
-    g = _gate(hub, "mg.fuel.autonomy", value=True)
-    assert g["verdict"] == "not_evaluated" and g["reason"] == run_gates.MG_NO_FUEL
+def _fuel_of(status, bus_status, have):
+    return {
+        "status": status,
+        "rule": "usable-fuel-1",
+        "hours": 24.0,
+        "unchecked": [],
+        "notes": [],
+        "lasts_h": 2.4,
+        "buses": {"fuel": {"need_mwh": 600.0, "have_mwh": have, "status": bus_status}},
+    }
+
+
+@pytest.mark.parametrize(
+    "fuel, verdict, words",
+    [
+        (
+            {"status": "not checked", "reason": "the gensets have no fuel bus"},
+            "not_evaluated",
+            run_gates.MG_NO_FUEL,
+        ),
+        (_fuel_of("row", "pass", 600.0), "pass", None),
+        (_fuel_of("fail", "fail", 60.0), "fail", None),
+        (_fuel_of("pipeline", "pipeline", 0.0), "not_evaluated", "comes by pipeline"),
+        (
+            {**_fuel_of("row", "pass", 600.0), "unchecked": ["g2"]},
+            "not_evaluated",
+            "G2",
+        ),
+    ],
+)
+def test_fuel_autonomy_reads_the_runs_own_island_check(hub, fuel, verdict, words):
+    """E4-19: a tank held or short is judged; a pipeline and gensets without a tank are not."""
+    g = _gate(hub, "mg.fuel.autonomy", value=True, task=_done(hub, {"fuel": fuel}))
+    assert g["verdict"] == verdict, g
+    if words:
+        assert words in g["reason"]
+    if verdict == "fail":
+        assert "lasts 2.4 h of the 24 h" in g["facts"][0]["detail"][0]
+
+
+def test_a_check_stored_before_the_fuel_was_judged_is_not_read(hub):
+    for task in (_done(hub, {"version": 1}), _done(hub, drop="fuel")):
+        g = _gate(hub, "mg.island.survival", value="survives", task=task)
+        assert (
+            g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "unreadable"
+        )
 
 
 def _island_network():
@@ -1621,7 +1664,10 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(
     )
 
 
-SHORT = {"what": "battery_reserve_s", "text": "a battery must last 40 s, the plan held 20 s"}
+SHORT = {
+    "what": "battery_reserve_s",
+    "text": "a battery must last 40 s, the plan held 20 s",
+}
 
 
 def test_frequency_of_a_plan_that_held_too_little_is_no_pass(hub, monkeypatch):

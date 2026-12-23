@@ -43,7 +43,7 @@ describe('the plan\'s reserve', () => {
   })
 
   it('says what is used for a number that is not set', () => {
-    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['island_loss_mw', 'battery_reserve_s'])
+    expect(Object.keys(ISLAND_REQUIREMENT_DEFAULTS)).toEqual(['fuel_delivery_h', 'island_loss_mw', 'battery_reserve_s'])
     expect(read('./hubDesign/cards/BackupInputs.tsx')).toContain('ISLAND_REQUIREMENT_DEFAULTS[f]')
   })
 })

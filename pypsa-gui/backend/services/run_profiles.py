@@ -1414,8 +1414,8 @@ def mg_budget_words(k: int) -> str:
 MG_PASS_SOLVES = mg_pass_solves(MG_CONTINGENCIES)
 # The profile's own budget, for the shipped templates' K = 1: 5 x 3 + 4 = 19.
 MG_BUDGET_SOLVES = mg_budget(MG_CONTINGENCIES)
-MG_FUEL_BASIS = ("The gensets' fuel lasts the island's fuel autonomy (h). The gensets draw no modelled "
-                 "fuel, so it is not evaluated and never counts toward a pass.")
+MG_FUEL_BASIS = ("The gensets' fuel lasts the island's fuel autonomy (h). Where they draw no modelled "
+                 "fuel, or it comes by pipeline, it is not evaluated and never counts toward a pass.")
 
 
 def _eh_microgrid(staged: bool) -> dict:

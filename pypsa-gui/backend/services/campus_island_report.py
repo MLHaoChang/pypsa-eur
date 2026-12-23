@@ -94,7 +94,7 @@ def _requirements(island) -> dict:
             if source == "assumed":
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
-    for field in ("scenarios", "linearised_uc", "ride_through_storage"):
+    for field in ("scenarios", "linearised_uc", "ride_through_storage", "fuel_pipeline_holds"):
         rows.append([field, req[field], "definition"])
     return _table("requirements", "Island requirements", _INPUTS_MODEL,
                   ("field", "value", "source"), rows, assumed)

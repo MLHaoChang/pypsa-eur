@@ -383,6 +383,8 @@ _ISLAND_WORDS = {
     "sustained_h": ("Sustained ride-through", "h"),
     "bridge_s": ("UPS bridge", "s"),
     "fuel_autonomy_h": ("Fuel autonomy", "h"),
+    "fuel_delivery_h": ("Time until a fuel delivery", "h"),
+    "fuel_pipeline_holds": ("The fuel pipeline holds during a grid outage", ""),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
     "island_loss_mw": ("Losses of the island", "MW"),
     "battery_reserve_s": ("Battery lasts after an outage", "s"),

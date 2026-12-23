@@ -9,6 +9,7 @@ export const ISLAND_REQUIREMENT_LABELS = {
   sustained_h: 'Sustained ride-through (h)',
   bridge_s: 'UPS bridge (s)',
   fuel_autonomy_h: 'Fuel autonomy (h)',
+  fuel_delivery_h: 'Time until a fuel delivery (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)',
   island_loss_mw: 'Losses of the island (MW)',
   battery_reserve_s: 'Battery lasts after an outage (s)',
@@ -17,6 +18,7 @@ export const ISLAND_REQUIREMENT_LABELS = {
 /** What the plan of a site that must survive an unplanned islanding uses for a number that is not set. */
 export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<keyof typeof ISLAND_REQUIREMENT_LABELS, string>> = {
   island_loss_mw: '1 % of the largest load is used',
+  fuel_delivery_h: 'none is shown; a delivery is never counted',
   battery_reserve_s: 'the time until the event settles or the slowest genset has started is used',
 }
 
