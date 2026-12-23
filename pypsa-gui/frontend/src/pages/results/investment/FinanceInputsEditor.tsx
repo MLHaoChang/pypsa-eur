@@ -236,6 +236,31 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
   )
 }
 
+/** Which start sizes are already on the site (E1-14): the assets the server lists, the
+ *  unanswered first, plus a stored answer for one it no longer lists. */
+function StartSizes({ rows, map, onChange, errors }: {
+  rows: Array<{ asset: string; size: string }>; map: FinanceDraft['start_size_by_asset']
+  onChange: (next: Record<string, unknown>) => void; errors: Errs
+}) {
+  const answers = (map ?? {}) as Record<string, unknown>
+  const all = [...rows, ...Object.keys(answers).filter(a => !rows.some(r => r.asset === a)).map(asset => ({ asset, size: '' }))]
+    .sort((x, y) => Number(!!answers[x.asset]) - Number(!!answers[y.asset]))
+  if (!all.length) return null
+  return (
+    <fieldset className="border border-border rounded p-2 space-y-1" data-testid="fi-start-sizes">
+      <legend className="font-semibold">Start sizes</legend>
+      <p className="text-muted">Is the size an asset starts with already on the site, or does the project buy it? A size already there is not
+        charged. The NPV and the IRR need the answer.</p>
+      {all.map(r => (
+        <SelectField key={r.asset} label={`“${r.asset}”${r.size && `, ${r.size}`}`} value={answers[r.asset]}
+                     errors={errorsFor(errors, `start_size_by_asset.${r.asset}`)} empty="not answered yet"
+                     options={[['there', 'already on the site'], ['bought', 'bought by the project']]}
+                     onChange={v => onChange(withKey(answers, r.asset, v ?? undefined))} />
+      ))}
+    </fieldset>
+  )
+}
+
 function IdsInput({ label, value, onChange, report }: {
   label: string; value: string[] | undefined; onChange: (v: string[]) => void; report: Report
 }) {
@@ -390,13 +415,14 @@ function IncentiveEditor({ inc, i, set, remove, errors, report, currency }: {
 
 /** Every top-level path the form places; the rest of a 422 is shown at the top. */
 const PLACED = ['currency', 'currency_year', 'price_basis', 'financial_close', 'acquisition_date', 'construction_start', 'analysis_years',
-  'annualise', 'cod_by_asset', 'capex_phasing', 'contingency_share', 'replacement_rule', 'escalation',
+  'annualise', 'cod_by_asset', 'start_size_by_asset', 'capex_phasing', 'contingency_share', 'replacement_rule', 'escalation',
   'degradation_by_asset',
   'debt', 'tax_pack_id', 'hebesatz_pct', 'state_rate', 'tax_losses', 'financing_fee_tax', 'pwa_met',
   'small_business_163j', 'depreciation_class_by_asset', 'incentives', 'wacc_nominal', 'cost_of_equity',
   'inflation', 'reserves_rate', 'terminal_value', 'solve_ppa', 'island_outage']
 
-function Form({ d, set, errors, report, assets }: {
+function Form({ d, set, errors, report, assets, startSizes }: {
+  startSizes: Array<{ asset: string; size: string }>
   d: FinanceDraft; set: (key: string, v: unknown) => void; errors: Errs; report: Report; assets: string
 }) {
   const e = (p: string) => errorsFor(errors, p)
@@ -448,6 +474,8 @@ function Form({ d, set, errors, report, assets }: {
       </fieldset>
       <AssetMap title="COD" noun="a COD" path="cod_by_asset" map={d.cod_by_asset} kind="date" errors={errors}
                 report={report} assets={assets} onChange={m => set('cod_by_asset', m)} />
+      <StartSizes rows={startSizes} map={d.start_size_by_asset} errors={errors}
+                  onChange={m => set('start_size_by_asset', m)} />
       <fieldset className="border border-border rounded p-2 space-y-1">
         <legend className="font-semibold">Capex</legend>
         <Row label="Capex phasing" hint="(a share per construction year, summing to 1; blank: all at close)"
@@ -717,7 +745,7 @@ export default function FinanceInputsEditor() {
         <>
           {blocked && <p role="alert" className="text-danger" data-testid="fi-blocked">
             Fix the values that are not numbers ({[...invalid.values()].join(', ')}) before saving.</p>}
-          <Form d={draft} errors={errors} report={report} assets={assets}
+          <Form d={draft} errors={errors} report={report} assets={assets} startSizes={state.data?.start_sizes ?? []}
                 set={(k, v) => setDraft(prev => withKey(prev ?? {}, k, v))} />
           <div className="flex flex-wrap gap-2 items-center">
             <button type="button" className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"

@@ -35,6 +35,11 @@ class UpfrontPart:
     derived_from_capital_cost: bool = False
 
 
+#: Optional column of a single-part asset: the years after which its purchase is made again while the asset stays
+#: in service. `lifetime` is then how long the plan runs it. Blank: the purchase lasts as long as the asset.
+INVESTMENT_LIFE = "investment_lifetime"
+
+
 def upfront_parts(n, component_class: str, name: str, *,
                   discount_rate: float | None = None) -> list[UpfrontPart] | None:
     df = getattr(n, CLASS_ATTR[component_class])
@@ -50,7 +55,8 @@ def upfront_parts(n, component_class: str, name: str, *,
             out.append(UpfrontPart(spec.name, overnight * scale, number(life),
                                    number(row.get(spec.column("fom_share")))))
         return out
-    lifetime = number(row.get("lifetime"))
+    again = number(row.get(INVESTMENT_LIFE))
+    lifetime = number(row.get("lifetime")) if again is None else again
     typed = number(row.get("overnight_cost"))
     if typed is not None and typed != 0:
         return [UpfrontPart("investment", typed, lifetime, None)]

@@ -491,6 +491,22 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(words.join(' ')).not.toMatch(/_|bill:/)
   })
 
+  it('leaves the start size not charged to the counterfactual notes that say it (E1-14)', () => {
+    const flags = ['start_size_not_charged:fuel_cell:10 MW', 'start_size_bought:tank:20 MWh', 'start_size_unanswered:pv:5 MW:2500000']
+    const rep = (notes: string[]) => ({ sections: { project: { status: 'ok', payload: {
+      flags, counterfactual: { present: true, counterfactual_basis: 'site_today', basis: 'the site today', notes } } } } }) as never
+    expect(projectFlagWords(flags, statedFlags(rep(['fuel_cell: 10 MW is already there …'])))).toEqual([])
+    expect(projectFlagWords(flags, statedFlags(rep([])))).toEqual(flags.map(() => UNDESCRIBED_FLAG))
+  })
+
+  it('says why a case that adds no generation has no LCOE (E1-14)', () => {
+    const rep = { lcoe_finance_consistent_eur_per_mwh: null, sections: { project: { status: 'ok', payload: {
+      lcoe_real_per_mwh: null, flags: ['lcoe_not_established:nothing_added'] } } } } as never
+    const why = 'the project adds no generation to what is already on the site'
+    expect(headlines(rep).filter(h => h.id.startsWith('lcoe')).map(h => h.note)).toEqual([why, why])
+    expect(projectFlagWords(['lcoe_not_established:nothing_added'])).toEqual([`The LCOE is not established: ${why}.`])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
@@ -554,11 +570,11 @@ describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () =>
     // lcos.py: 116 wacc_nominal_missing, 122 degradation_missing, 140 charging_cost_not_established,
     // 149/186 escalation_missing, 156 om_not_established, 162 capex_not_established, 164 overnight_cost_missing,
     // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate,
-    // 200 no_discharge, 218 real_not_established.
+    // 200 no_discharge, 218 real_not_established; nothing_added (E1-14).
     expect(LCOS_REASON_KEYS).toEqual(new Set(['wacc_nominal_missing', 'degradation_missing',
       'charging_cost_not_established', 'escalation_missing', 'om_not_established', 'capex_not_established',
       'overnight_cost_missing', 'terminal_needs_part_lifetimes', 'terminal_part_unknown', 'terminal_needs_lp_rate',
-      'no_discharge', 'real_not_established']))
+      'nothing_added', 'no_discharge', 'real_not_established']))
   })
 
   it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {

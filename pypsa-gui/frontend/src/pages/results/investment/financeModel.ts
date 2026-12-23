@@ -253,6 +253,11 @@ export const HEADLINES: HeadlineSpec[] = [
     asks: 'Break-even for the PPA alone: the PPA’s price that reaches the target equity IRR, with the market sales and other revenue kept as they are.' },
 ]
 
+function lcoeReason(report: InvestmentCaseReportPayload): string | null {
+  const flag = reportFlags(report, 'project').find(f => f.startsWith('lcoe_not_established:'))
+  return flag ? LCOE_REASON_WORDS[flag.slice(flag.indexOf(':') + 1)] ?? UNDESCRIBED_REASON : null
+}
+
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
   const out: Headline[] = []
@@ -272,6 +277,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
         ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
+        ?? (h.id.startsWith('lcoe') ? lcoeReason(report) : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
@@ -343,6 +349,7 @@ const LCOS_REASON_WORDS: Record<string, (tail: string) => string> = {
     return `the lifetime of ${assetLabel(v.slice(0, split))}, ${v.slice(split + 1).replace(/_/g, ' ')}, is not known`
   },
   terminal_needs_lp_rate: () => "the value at the end of the case needs the optimisation's discount rate",
+  nothing_added: v => `the project adds nothing to ${assetLabel(v)}, which is already on the site`,
   no_discharge: v => `${assetLabel(v)} does not discharge in the solved dispatch`,
   real_not_established: v => v === 'inflation_missing' ? 'the real figure needs an inflation rate' : UNDESCRIBED_REASON,
 }
@@ -355,6 +362,11 @@ function lcosReasonWords(reason: string): string {
   const colon = reason.indexOf(':')
   const words = LCOS_REASON_WORDS[colon < 0 ? reason : reason.slice(0, colon)]
   return words ? words(colon < 0 ? '' : reason.slice(colon + 1)) : UNDESCRIBED_REASON
+}
+
+/** Why the engine gives no LCOE (`lcoe_not_established:<reason>`). */
+const LCOE_REASON_WORDS: Record<string, string> = {
+  nothing_added: 'the project adds no generation to what is already on the site',
 }
 
 const PPA_NOT_ASKED = 'no PPA price was asked for. Ask for one under Solve for a PPA price in the finance inputs.'
@@ -517,8 +529,22 @@ export function counterfactualBasis(report: InvestmentCaseReportPayload):
   return {
     basis: typeof cf.counterfactual_basis === 'string' ? cf.counterfactual_basis : 'analytic',
     text: sentence.endsWith('.') ? sentence : `${sentence}.`,
-    notes: Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [],
+    // A start size has its own block with the buttons (`StartSizeQuestion`).
+    notes: (Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [])
+      .filter(x => !startSizes(report).some(r => r.note === x)),
   }
+}
+
+export type StartSizeAnswer = 'there' | 'bought'
+
+/** The start sizes the case asks about (`answer` null) or was told about (E1-14). */
+export function startSizes(report: InvestmentCaseReportPayload):
+  Array<{ asset: string; size: string; answer: StartSizeAnswer | null; note: string }> {
+  const cf = payloadOf(report, 'project').counterfactual
+  const rows = isObj(cf) && Array.isArray(cf.start_sizes) ? cf.start_sizes : []
+  return rows.filter(isObj).filter(r => typeof r.asset === 'string' && typeof r.note === 'string')
+    .map(r => ({ asset: r.asset as string, size: typeof r.size === 'string' ? r.size : '',
+      answer: r.answer === 'there' || r.answer === 'bought' ? r.answer : null, note: r.note as string }))
 }
 
 /** What the island capability would have to be worth for the case to break
@@ -971,6 +997,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
     + 'so the price that reaches the target IRR is not unique.',
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
+  lcoe_not_established: v => `The LCOE is not established: ${LCOE_REASON_WORDS[v] ?? UNDESCRIBED_REASON}.`,
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
@@ -998,6 +1025,9 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
   ['no_plant', 'counterfactual_no_plant'], ['existing_only', 'counterfactual_existing_only'],
 ])
 
+/** Flags with a value that `baseline_text.flag_text` words into the counterfactual notes. */
+const NOTE_FLAGS = ['start_size_not_charged', 'start_size_bought', 'start_size_unanswered']
+
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
@@ -1013,6 +1043,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
+    ...(cf && (cf.notes.length > 0 || startSizes(report).length > 0) ? reportFlags(report, 'project').filter(f => NOTE_FLAGS.includes(f.split(':', 1)[0])) : []),
   ])
 }
 

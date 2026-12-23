@@ -510,6 +510,8 @@ def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolyse
         new = now[key].pop("StorageUnit:bess_smoothing_new")
         bess = next(v for a, v in now[key].items() if a.startswith("StorageUnit:bess_new"))
         assert {c: new[c] for c in same} == {c: bess[c] for c in same}, key
+    # E1-14 (owner decision HUB-FC-1): the staged hub buys its fuel cell, at the single-year hub's price.
+    before["eh_h2_hub_staged"]["Link:fuel_cell"] = before["eh_h2_hub"]["Link:fuel_cell"]
     changed = []
     for template, assets in before.items():
         assert now[template].keys() == assets.keys(), template

@@ -1619,7 +1619,9 @@ def scenario_l() -> None:
     _step("L/7-day: the xlsx writes not_established", all(summary.get(k) == NE for k in keys),
           f"{ {k: summary.get(k) for k in keys} }")
     d0 = client.get(FIN_URL).json()["digest"]
-    client.put(FIN_URL, json={"finance": _fin_json(annualise=True)}, headers={"If-Match": d0})
+    # The PV has a start size (E1-14): the project buys it, so the whole plant is charged.
+    fin = _fin_json(annualise=True, start_size_by_asset={"pv": "bought"})
+    client.put(FIN_URL, json={"finance": fin}, headers={"If-Match": d0})
     body = _run_study("L/7-day annualised", layers=_layer())
     full = client.get(REPORT_URL, params={"detail": "full"}).json()
     flags = full["sections"]["project"]["payload"].get("flags") or []

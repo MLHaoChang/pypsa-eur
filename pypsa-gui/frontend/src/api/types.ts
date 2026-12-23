@@ -1322,6 +1322,8 @@ export interface FinanceInputs {
   financial_close: string
   cod_by_asset?: Record<string, string>
   construction_months_by_asset?: Record<string, number>
+  /** A priced asset's start size: already on the site, or bought by the project (E1-14). */
+  start_size_by_asset?: Record<string, 'there' | 'bought'>
   capex_phasing?: number[]
   contingency_share?: number | null
   escalation?: Partial<Record<EscalationClass, number>>
@@ -1487,6 +1489,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The priced assets that start above 0 (E1-14). */
+  start_sizes?: Array<{ asset: string; size: string }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):

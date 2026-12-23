@@ -85,7 +85,8 @@ _NOT_WRITTEN = {
 
 
 def _own_custom_columns(cls: str) -> list[str]:
-    """The custom columns with their own reading: investment parts, eh_* tags and the outage flag."""
+    """The custom columns with their own reading: investment parts, the years between two purchases, eh_* tags
+    and the outage flag."""
     from services.adequacy.eh_columns import eh_columns_for
     from services.adequacy.occurrence import FLAG_COL
     from services.asset_schema.schema import part_columns
@@ -93,9 +94,23 @@ def _own_custom_columns(cls: str) -> list[str]:
     flag = [FLAG_COL] if cls == "Generator" else []
     return list(
         dict.fromkeys(
-            [*part_columns(cls), *eh_columns_for(cls), *flag, *_technology_column(cls)]
+            [
+                *part_columns(cls),
+                *_repeated_purchase_column(cls),
+                *eh_columns_for(cls),
+                *flag,
+                *_technology_column(cls),
+            ]
         )
     )
+
+
+def _repeated_purchase_column(cls: str) -> list[str]:
+    """The years after which an asset's purchase is made again (E1-14); the form does not offer it."""
+    from services.asset_schema.access import INVESTMENT_LIFE
+    from services.solver.periodized_costs import _COST_CLASSES
+
+    return [INVESTMENT_LIFE] if cls in {c for _, c in _COST_CLASSES} else []
 
 
 def _technology_column(cls: str) -> list[str]:
@@ -235,6 +250,7 @@ def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
                 for c in cols
                 if c not in pack_only_part_columns(cls)
                 and c not in _technology_column(cls)
+                and c not in _repeated_purchase_column(cls)
             ]
             for cls, cols in custom.items()
         }

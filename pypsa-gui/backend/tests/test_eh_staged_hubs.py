@@ -251,7 +251,7 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
         e = n.stores_t.e["h2_storage"].loc[p]
         p_store = n.stores_t.p["h2_storage"].loc[p]
         assert float(e.iloc[-1]) == pytest.approx(float(e.iloc[0] + p_store.iloc[0]), abs=1e-3)
-    # The existing fuel cell can run (it is in service).
+    # The fuel cell bought with the first period can run.
     assert n.links.at["fuel_cell", "p_nom"] == 10.0
     # The investment case from the template's own shipped config, on the
     # site-today basis (as the IC route): the hub as it stands today buys grey
@@ -276,7 +276,11 @@ def test_the_h2_hub_plans_electrolysis_for_the_growing_offtake(reset_backend, mo
     r = run_case(case)
     # Re-measured 2026-10-21 (GS-2b): the electrolysers cost the row's price per MW of electrical
     # input, not x0.68; the demo NPV was +14.6 M EUR, is -2.65 M (same tolerance).
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(-2_645_035.0, rel=0.01)
+    # Owner decision HUB-FC-1 (2026-12-23): the 10 MW fuel cell is bought, so the hub as it stands
+    # today has none. By hand, at 7 % and 2 %/yr: bought -7.35 M, its upkeep over 18 years -4.24 M,
+    # bought again in 2036 -4.46 M, two years of life left at the end +0.67 M, and the power the hub
+    # of today now buys in 2027-2029 +2.03 M: -13.35 M on the -2.65 M above.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(-15_998_072.0, rel=0.01)
 
 
 def _h2_case(n, cfg, state):
@@ -314,7 +318,10 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert bought == pytest.approx(64_120.0, rel=0.05)              # MWh of H2 a year
     # The demo's NPV, pinned (measured 2026-10-28, live solve): re-derive it if the
     # baseline or the solver changes, never loosen the tolerance.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_823_212.0, rel=0.01)
+    # 7,823,212 before the fuel cell was bought (HUB-FC-1): the hub of today no longer pays its
+    # upkeep, EUR 367,346 a year over 15 years at 7 % and 2 %/yr = 3,763,057. Its price was charged
+    # before too.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(4_060_155.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -329,7 +336,8 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_440_773.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(
+        11_440_773.0 - 3_763_057.0, rel=0.01)                       # the same upkeep
 
 
 @pytest.mark.live_solve
@@ -384,13 +392,14 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
 
 
 def test_a_sunk_existing_unit_does_not_call_its_zero_cost_a_pack_default(staged):
-    """App walk 2026-11-17: the staged H2 hub's fuel cell read "Default 0 €/kW"."""
+    """App walk 2026-11-17: the staged H2 hub's fuel cell read "Default 0 €/kW". It is bought since
+    HUB-FC-1 (2026-12-23) and reads the pack's price as the pack's."""
     from services.asset_schema import provenance
 
     tid, n = staged
     cls = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link",
            "stores": "Store"}
-    sunk = kept = 0
+    sunk = 0
     for frame, klass in cls.items():
         df = getattr(n, frame)
         for a in (a for a in EXISTING[tid] if a in df.index):
@@ -401,18 +410,15 @@ def test_a_sunk_existing_unit_does_not_call_its_zero_cost_a_pack_default(staged)
                 assert stamps["overnight_cost"]["source"] == H._site().SUNK_COST_SOURCE, (tid, a)
                 # only that stamp goes: the pack's lifetime still reads as a pack default
                 if "lifetime" in stamps:
-                    kept += 1
                     assert stamps["lifetime"]["status"] == "default", (tid, a)
     assert sunk
     if tid == "eh_h2_hub_staged":
-        assert kept  # the fuel cell is the pack-priced existing unit
-        # the 0 reads as the ledger's assumption, not as a user's value
         rows = T.template_meta(tid)["ledger"]
         assert any(r.get("source") == "assumed" and r.get("item") == "fuel cell"
-                   and "overnight cost 0" in str(r.get("value")) for r in rows)
-        assert n.links.at["fuel_cell", "overnight_cost"] == 0.0
-        assert provenance.get(n, "Link", "fuel_cell")["overnight_cost"]["source"].startswith(
-            "template assumption")
+                   and "bought in the first period" in str(r.get("value")) for r in rows)
+        assert n.links.at["fuel_cell", "overnight_cost"] > 0.0
+        stamp = provenance.get(n, "Link", "fuel_cell")["overnight_cost"]
+        assert stamp["status"] == "default" and stamp["source"].startswith("generic_defaults@")
     # a candidate keeps its pack stamp
     cand = next(a for a in n.generators.index if a.startswith(("wind_new", "pv_new", "solar_new")))
     assert provenance.get(n, "Generator", cand)["overnight_cost"]["status"] == "default"
@@ -440,3 +446,25 @@ def test_the_sunk_cost_stamp_feeds_no_input_fingerprint_or_case_digest():
     after = (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True),
              owner_assets_digest(n, owners))
     assert before == after
+
+
+def test_a_plan_that_outlasts_the_fuel_cell_keeps_it_running_and_buys_it_again():
+    """E1-14: the fuel cell lives 10 years. The shipped years end before that; with a last
+    period later than 10 years after the first, it stays in service and each purchase lives 10."""
+    from services.asset_schema.access import upfront_parts
+    from services.results.finance_case import owner_assets_digest
+
+    shipped = T.BUILDERS["eh_h2_hub_staged"]()
+    assert shipped.links.at["fuel_cell", "lifetime"] == 10.0
+    assert "investment_lifetime" not in shipped.links
+    plan = T.planning_spec("eh_h2_hub_staged", {"start_year": 2026, "end_year": 2050, "dates": [2029, 2040]})
+    n = T.BUILDERS["eh_h2_hub_staged"](planning=plan)
+    assert all(n.components["Link"].get_active_assets(y)["fuel_cell"] for y in plan.years)
+    (part,), (before,) = (upfront_parts(x, "Link", "fuel_cell") for x in (n, shipped))
+    assert part == before and part.lifetime == 10.0
+    (other,) = upfront_parts(n, "Link", "electrolyser") or (None,)
+    assert other is None or other.lifetime == n.links.at["electrolyser", "lifetime"]
+    owners = {"value_flows": {"asset_owners": [{"component": "Link", "asset_id": "fuel_cell"}]}}
+    was = owner_assets_digest(n, owners)
+    n.links.at["fuel_cell", "investment_lifetime"] = 12.0
+    assert owner_assets_digest(n, owners) != was

@@ -266,6 +266,11 @@ class FinanceInputs(BaseModel):
     financial_close: date
     cod_by_asset: dict[str, date] = Field(default_factory=dict)
     construction_months_by_asset: dict[str, int] = Field(default_factory=dict)
+    # A priced asset's start size (E1-14): `there` = plant the site already has
+    # (on both sides of the case, not charged), `bought` = part of the project
+    # (charged, and not in the comparison site). None stated for a size the
+    # comparison site keeps: the NPV and IRR are not established.
+    start_size_by_asset: dict[str, Literal["there", "bought"]] = Field(default_factory=dict)
     capex_phasing: list[float] = Field(default_factory=lambda: [1.0])
     # A later stage's capex is paid this many years before its COD (P5; E2E
     # demo plan 2026-10-14 §7.1): one year by default, 0 = in the COD year.
@@ -320,6 +325,14 @@ class FinanceInputs(BaseModel):
     incentives: list[Incentive] = Field(default_factory=list)
     tax_equity: TaxEquityStructure | None = None
     participants: list[Participant] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _no_empty_start_sizes(self, handler):
+        """Inputs without a start size answer keep their stored form and digest (E1-14)."""
+        out = handler(self)
+        if not self.start_size_by_asset:
+            out.pop("start_size_by_asset", None)
+        return out
 
     @model_validator(mode="after")
     def _phasing_sums_to_one(self) -> "FinanceInputs":

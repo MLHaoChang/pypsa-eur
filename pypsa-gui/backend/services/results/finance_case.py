@@ -207,7 +207,7 @@ from models.process_unit import product_roles
 from services import fuel_curve
 from services.adequacy.slack import lost_slack_name
 from services.asset_schema import schema as _schema
-from services.asset_schema.access import upfront_parts
+from services.asset_schema.access import INVESTMENT_LIFE, upfront_parts
 from services.asset_schema.derive import has_parts, number
 from services.commercial import billing as _billing
 from services.commercial import contracts as _K
@@ -1614,7 +1614,10 @@ def baseline_plan(n, cfg, owner: str | None = None):
         _owner, owned = _resolve_owner(vf, owner)
     except (P.ValueFlowsInvalid, FinanceRefused, ValueError, TypeError):
         return None
-    return _B.plan_baseline(n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned)))
+    fin = getattr(cfg, "finance", None)
+    stated = (fin.get("start_size_by_asset") if isinstance(fin, dict) else getattr(fin, "start_size_by_asset", None))
+    return _B.plan_baseline(n, owned, meter_links=tuple(_uncosted_meter_links(n, parsed, owned)),
+                            bought=frozenset(a for a, v in (stated or {}).items() if v == "bought"))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1924,18 +1927,40 @@ def _run_hour_life(n, name: str, parts: tuple[AssetPart, ...], life: float | Non
             [f"run_hour_lifetime:{name}", *flags])
 
 
-def _assets(n, owned_list, *, discount_rate: float | None = None
+def _assets(n, owned_list, *, discount_rate: float | None = None,
+            kept: dict[tuple[str, str], float] | None = None,
+            stated: dict[str, str] | None = None
             ) -> tuple[tuple[AssetFinance, ...], dict[str, float | None], list[str]]:
     """The owner's `AssetFinance`s with their parts (S1, S2), their own
     discount rates, and the flags (`upfront_only_from_capital_cost:<a>`).
     `discount_rate` is the config's: passed so a back-calculation from
-    `capital_cost` is detected and flagged rather than read as None."""
+    `capital_cost` is detected and flagged rather than read as None. `kept`:
+    the size of an asset the solved baseline keeps (`BaselinePlan.fixed`). It
+    is on both sides of the case. Where it has a price, `stated`
+    (`FinanceInputs.start_size_by_asset`) must say that it is already there
+    (E1-14): then only the size above it is bought, flagged
+    `start_size_not_charged:<a>:<size>`. Without it the cost is unknown,
+    flagged `start_size_unanswered:<a>:<size>:<EUR>`."""
     assets, rates, flags = [], {}, []
+    kept = kept or {}
     for comp, name in owned_list:
         df = getattr(n, _frame_of(comp) or "", None)
         if df is None or name not in df.index:
             raise FinanceRefused("owner_asset_missing", f"{comp} {name!r} is not in the network")
         cap = _capacity(df, name, _CAPACITY_COLS[comp])
+        there = kept.get((comp, name), 0.0)
+        added = 1.0
+        if cap is not None and there > _EPS_MW:
+            start = [p.overnight_cost for p in _parts(n, comp, name, df, there, discount_rate=discount_rate)[0]]
+            worth = sum(start) if start and None not in start else 0.0
+            size = f"{_num(there)} {'MWh' if comp == 'Store' else 'MW'}"
+            cap = max(cap - there, 0.0)
+            if worth > 0.0 and (stated or {}).get(name) == "there":
+                flags.append(f"start_size_not_charged:{name}:{size}")
+                added = cap / (cap + there)
+            elif worth > 0.0:
+                cap = None                          # its cost is unknown until the user says
+                flags.append(f"start_size_unanswered:{name}:{size}:{_num(worth)}")
         parts, f = _parts(n, comp, name, df, cap, discount_rate=discount_rate)
         flags += f
         costs = [p.overnight_cost for p in parts]
@@ -1946,7 +1971,7 @@ def _assets(n, owned_list, *, discount_rate: float | None = None
             flags += run_flags
         carrier = str(df.at[name, "carrier"]) if "carrier" in df.columns else None
         assets.append(AssetFinance(name=name, component=comp, overnight_cost=overnight,
-                                   lifetime_years=life, carrier=carrier or None, parts=parts))
+                                   lifetime_years=life, carrier=carrier or None, parts=parts, added_share=added))
         rates[name] = _fin(df.at[name, "discount_rate"]) if "discount_rate" in df.columns \
             else None
     return tuple(assets), rates, flags
@@ -1997,6 +2022,7 @@ def owner_assets_digest(n, commercial) -> str:
                 cols.append(fuel_curve.LIFE_HOURS)      # homer-parity 02b: it wears the parts (present only if set)
             if comp == "Transformer":
                 cols.append("s_nom_opt")
+            cols.append(INVESTMENT_LIFE)                # present only if set
             out.append([comp, name, {c: _raw_value(df.at[name, c]) for c in cols
                                      if c in df.columns}])
         return json_digest(sorted(out, key=lambda e: (e[0], e[1])))
@@ -2331,15 +2357,52 @@ def network_rules(n) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `running_costs` 1: the case counts start-up costs weighted like the objective (E5-06) and the opex
-    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). Never raises (a network
-    it cannot read is version 0); the caller holds the network lock."""
+    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). `start_size` 1: the size
+    an asset starts with is not charged where the comparison site keeps it (E1-14). Never raises (a network it
+    cannot read is version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
+    rules = {"running_costs": lambda: counts_starts(n) or running_costs(n),
+             "start_size": lambda: any(True for _ in _growing_starts(n))}
+    out = {}
+    for rule, touches in rules.items():
+        try:
+            if touches():
+                out[rule] = 1
+        except Exception:                           # noqa: BLE001 — a key part never raises
+            out[rule] = 0
+    return out
+
+
+def _growing_starts(n):
+    """(component, frame, size column, name) of every asset that may grow from a priced size above 0 that is
+    there in the first period."""
+    from services.results.baseline import _FRAMES, built_later, priced
+
+    for comp, (frame, col) in _FRAMES.items():
+        df = getattr(n, frame)
+        if not df.empty:
+            for name in df.index[df[f"{col}_extendable"].astype(bool) & (df[col] > _EPS_MW)]:
+                if priced(comp, df.loc[name]) and not built_later(n, df.loc[name]):
+                    yield comp, frame, col, name
+
+
+def start_sizes(n, commercial, discount_rate: float | None = None) -> list[dict]:
+    """`[{asset, size}]`: the site party's assets that may grow from a priced start size above 0, for the finance
+    inputs' block (E1-14). Another owner's case has no comparison site. Empty when it cannot be read."""
     try:
-        return {"running_costs": 1} if counts_starts(n) or running_costs(n) else {}
-    except Exception:                               # noqa: BLE001 — a key part never raises
-        return {"running_costs": 0}
+        site = commercial.get("site_party", "site")
+        owned = {o["asset_id"] for o in commercial["value_flows"]["asset_owners"] if same_party(o["owner"], site)}
+        out = []
+        for comp, frame, col, name in _growing_starts(n):
+            df = getattr(n, frame)
+            parts, _flags = _parts(n, comp, name, df, float(df.at[name, col]), discount_rate=discount_rate)
+            if name in owned and any((p.overnight_cost or 0.0) > 0.0 for p in parts):
+                out.append({"asset": name, "size": f"{_num(df.at[name, col])} {'MWh' if comp == 'Store' else 'MW'}"})
+        return out
+    except Exception:                               # noqa: BLE001 — a list beside the inputs, never a refusal
+        return []
 
 
 def degradation_digest(n, commercial) -> str | None:
@@ -2803,7 +2866,13 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     flags += list(ledger.flags) + list(conservation.flags)
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
-    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
+    kept = {(c, a): size for c, a, size in baseline.plan.fixed} if cf_lines and baseline is not None else {}
+    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept,
+                                         stated=fin.start_size_by_asset)
+    if cf_lines:                                     # the answer is stated beside the figures (E1-14)
+        mine = {name for _comp, name in invest_list}
+        flags += [f"start_size_bought:{s['asset']}:{s['size']}" for s in start_sizes(n, cfg.commercial, lp_rate)
+                  if s["asset"] in mine and fin.start_size_by_asset.get(s["asset"]) == "bought"]
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)
@@ -2912,6 +2981,9 @@ def _canon(o):
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]
+        # An asset the project adds whole (E1-14) keeps its hash.
+        if isinstance(o, AssetFinance) and o.added_share == 1.0:
+            del out["added_share"]
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:
             del out["price_qty_mwh"]
