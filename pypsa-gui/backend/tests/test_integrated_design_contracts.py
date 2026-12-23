@@ -3363,3 +3363,12 @@ def test_an_input_names_its_source_or_says_that_it_is_not_known():
     kept = result(inputs=(known, R(known, id="b", source=None)))
     back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
     assert [x.source for x in back.inputs] == [ASSUMED, None]
+
+
+def test_the_ids_that_the_pages_read_stay_as_they_are():
+    assert C.SWITCHGEAR == "switchgear_faults"
+    assert SOME_STUDIES == (
+        "must_stay_on_return",
+        "must_stay_on_one_way",
+        "maintenance_season",
+    )

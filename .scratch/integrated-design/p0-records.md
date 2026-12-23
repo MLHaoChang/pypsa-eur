@@ -116,6 +116,7 @@ Earlier rules and where they are:
 
 **Choices the reviewers should see**
 - Every change of a field raises `SCHEMA_VERSION`: a result is read only with exactly the fields of its version.
+- Version 3, for the design pages: `InputValue.source` has no default, so an engine that forgets it fails, and None says "not known"; `SWITCHGEAR` is the `Sized.id` of the shared switchgear; three ids of `NOT_MODELLED` apply only to some studies, and the two on a must-stay-on bus come together. The record cannot know whether a line applies: that the engine names each one that does is for the tests of PR 2.
 - The rule stamp is a digest of the compiled code of the reliability engine (`inputs.RULE_MODULES`, and `RULE_HELPERS` for what it uses of larger modules). Comments and moved functions change nothing; a docstring or a new Python version does (GK A2 (14): fine). A test reads the engine's imports, so a new module fails it until it is listed, or named with the reason it changes no figure. The modules of PR 2 join the list. The grid-check engine is not in it.
 - The settings are pinned from the open project, without those at their default, not as the file `solver_config.json`: a first save would create that file and change nothing.
 - A blank cell, NaN and False are no input, because saving a network fills columns with them. 0 is one.
