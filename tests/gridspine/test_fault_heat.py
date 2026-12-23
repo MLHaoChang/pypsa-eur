@@ -422,3 +422,19 @@ def test_cables_that_do_not_settle_are_named_in_the_tables(monkeypatch):
     assert SEQ.NOT_SETTLED in _relay(0.1)["detail"]
     island = ISC.island_fault_levels(one_bus(20.0, 1, 0, 0.1))
     assert island["method_min"].str.contains(SEQ.NOT_SETTLED, regex=False).all()
+
+
+def test_a_second_calculation_does_not_wrap_pandapower_again():
+    """One more layer per calculation would end a long run at the recursion limit."""
+    from pandapower import build_bus
+
+    net = pp.create_empty_network()
+    bus = pp.create_bus(net, 0.4)
+    pp.create_ext_grid(
+        net, bus, s_sc_max_mva=10.0, s_sc_min_mva=8.0, rx_max=0.1, rx_min=0.1
+    )
+    VF.calc_sc(net, case="min")
+    taught, first = build_bus._add_c_to_ppc, net.res_bus_sc["ikss_ka"].at[bus]
+    VF.calc_sc(net, case="min")
+    assert build_bus._add_c_to_ppc is taught
+    assert net.res_bus_sc["ikss_ka"].at[bus] == first
