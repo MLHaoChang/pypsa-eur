@@ -9,7 +9,8 @@ what the bill rates, per item kind:
   * kinds: `energy` (per-interval €/kWh items), `demand`, `tiers` (tiered
     energy), `capacity` (tariff capacity items), `fixed`, `contracts`;
   * basis: the UNWEIGHTED period-year amounts — the bill's `per_item_sampled`
-    (the WP2.1b convention: sampled to sampled), the settlement lines as
+    (the WP2.1b convention: sampled to sampled; a demand item that the solve
+    scaled to the year is billed × the same factor, E1-07), the settlement lines as
     produced, and the LP amounts per period before any `years` weighting;
   * the LP side is recomputed from what the solve COMMITTED, on the same
     dispatch: energy from `links_t["ic_energy_price"]` (less the export
@@ -35,6 +36,7 @@ Every difference the model explains is a cause with a COMPUTED amount:
   * `settlement_only` — a contract with no LP term: its settled amount;
   * `months_not_established` / `partial_months` — disclosures: both sides
     compare the same sampled months (WP2.1b), so their amount is 0;
+  * `months_scaled` — a disclosure too: both sides × 12 / the modelled months;
   * `ratchet_seed` — a ratchet whose lookback is partly unknown: amount None
     plus `ratchet_seed_missing` (both sides bill the lower bound);
   * `config_changed_since_solve` — the bill rates an edited config on the old

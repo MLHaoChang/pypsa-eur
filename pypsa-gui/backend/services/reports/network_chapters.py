@@ -337,6 +337,8 @@ def _prices(digest: dict | None, results: dict | None) -> dict | None:
     return {
         "price_eur_per_mwh": prices,
         "cost_by_component": by_component,
+        **({"demand_charge_note": note} if (note := (
+            ((results or {}).get("cost_breakdown") or {}).get("commercial") or {}).get("demand_charge_note")) else {}),
         "price_basis": ((digest or {}).get("prices") or {}).get("basis"),
     }
 

@@ -287,3 +287,36 @@ def test_the_run_log_says_how_the_charge_was_scaled():
         lines: list[str] = []
         L.materialise_poc_prices(_flat(weight=weight), _commercial(_tariff(_item())), log=lines.append)
         assert any("multiplied by 12 to cover a full year" in x for x in lines) is said
+
+
+def test_a_charge_of_0_marks_no_old_plan():
+    free = _commercial(_tariff(_item(rate=0.0)))
+    assert not L.demand_scaled_by_config(_flat(), free)
+
+
+def test_a_seasonal_item_of_an_old_solve_states_no_figure_either():
+    """Its record has no list of such items, and a new solve would charge the same."""
+    winter = _item("winter", periods=[{"name": "w", "rate": 12.0, "months": [1, 2]}])
+    for weight, unknown in ((None, True), (1.0, False)):
+        n = _flat(weight=weight)
+        _old_record(n, [winter])
+        terms = commercial_cost_terms(n, _commercial(_tariff(winter)))
+        block = terms["block"]
+        assert (block["demand_charge"] is None) is unknown
+        assert ("demand_charge_seasonal_not_established" in terms["flags"]) is unknown
+        assert ("winter is not established" in (block.get("demand_charge_note") or "")) is unknown
+        assert "demand_recipe_changed" not in terms["flags"]
+
+
+def test_the_bill_and_the_report_say_that_the_plan_counts_more():
+    from services.reports.network_chapters import _prices
+
+    info = _spec(_flat(), _item())["info"]
+    note = L.demand_bill_note(info)
+    assert "covers only the modelled months" in note and "multiplies it by 12 " in note
+    assert L.demand_bill_note(None) is None
+    assert L.demand_bill_note(_spec(_flat(weight=1.0), _item())["info"]) is None
+    cost = {"by_component": [{"component": "Commercial", "total": 1.0}]}
+    assert "demand_charge_note" not in _prices(None, {"cost_breakdown": cost})
+    cost["commercial"] = {"demand_charge_note": "why"}
+    assert _prices(None, {"cost_breakdown": cost})["demand_charge_note"] == "why"

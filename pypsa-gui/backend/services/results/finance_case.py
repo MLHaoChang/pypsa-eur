@@ -2816,7 +2816,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             # fewer than 12 billing months would book that month's charge as
             # the year's: None unless `annualise` (U1 follow-up g, owner rule).
             for item, restricted in monthly_items.items():
-                if f == 1.0 and not fin.annualise:
+                if f == 1.0 and not fin.annualise and not restricted:
                     monthly[item] = None
                     flags.append(f"monthly_item_months_missing:{item}:{months}")
                 elif restricted or months <= 0:

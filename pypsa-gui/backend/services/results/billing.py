@@ -410,12 +410,14 @@ def compute_billing(n, cfg, *, state: dict | None = None,
     per_period = {_key(p): _period_payload(r) for p, r in bill.per_period.items()}
     reserve, reserve_flags = reserve_lines(n, cfg, parsed.site_party)
     # Summary first, detail last: a chat reads the head of the payload (F7).
+    demand_note = _lp.demand_bill_note(n.meta.get(_lp.META_DEMAND_INFO))
     return _json({
         "summary": {k: (None if v is None else {"total": v["total"],
                                                 "total_supported": v["total_supported"],
                                                 "per_item": v["per_item"]})
                     for k, v in per_period.items()},
         "flags": sorted(set(flags)),
+        **({"demand_charge_note": demand_note} if demand_note else {}),
         "contracts": {"lines": [asdict(ln) for ln in lines],
                       "flags": sorted(set(contract_flags + retail_flags)),
                       "retail": retail},

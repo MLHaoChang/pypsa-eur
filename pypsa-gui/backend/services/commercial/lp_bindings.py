@@ -1175,8 +1175,8 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
 
     One key per (item, period window, investment period, local month) with at
     least one snapshot; the months between the first and last snapshot that
-    have none are listed as not established (spec §5.2), and never weighted
-    from their neighbours."""
+    have none are listed as not established (spec §5.2), except in a sampled
+    year, whose modelled months are charged for them (E1-07)."""
     items = demand_lp_items(cfg)
     if not items:
         return None, [], [], []
@@ -1427,8 +1427,20 @@ def demand_all_newly_bound(links_rec: dict | None, wanted_items: list) -> bool:
 def scales_demand_to_the_year(n, cfg: CommercialConfig) -> bool:
     """Whether a solve of `cfg` on `n` charges some demand item for more
     months than it models (E1-07)."""
-    return (any(not month_restricted(i) for i in demand_lp_items(cfg))
-            and bool(demand_month_factors(n, cfg)))
+    if not demand_month_factors(n, cfg):
+        return False
+    spec, *_ = _demand_spec(n, cfg)  # its keys leave out what is charged at 0
+    return spec is not None and any(k["months_factor"] != 1.0 for k in spec["keys"])
+
+
+def seasonal_items(n, info: dict, cfg) -> list[str]:
+    """The items whose full-year demand charge a sampled year cannot state: as
+    recorded by the solve, or for a record from before E1-07 as configured."""
+    if "seasonal_items" in info:
+        return list(info["seasonal_items"])
+    if cfg is None or not demand_month_factors(n, cfg):
+        return []
+    return [i.id for i in demand_lp_items(cfg) if month_restricted(i)]
 
 
 def demand_year_unscaled(n, info: dict | None, cfg) -> bool:
@@ -1450,16 +1462,28 @@ def demand_scaled_by_config(n, commercial) -> bool:
         return False
 
 
+def _scaled_by(info: dict) -> str:
+    """The factors a solve multiplied its monthly demand charge by, in words; "" when none."""
+    factors = info.get("month_factors") or {}
+    if not set(info.get("items") or []) - set(info.get("seasonal_items") or []):
+        return ""
+    return ", ".join(f"{f:g}" + ("" if p == "_" else f" in {p}") for p, f in sorted(factors.items()))
+
+
+def demand_bill_note(info: dict | None) -> str | None:
+    """What the bill's monthly demand charge leaves out of the plan's, in words."""
+    by = _scaled_by(info or {})
+    return (f"The monthly demand charge here covers only the modelled months. The plan's cost multiplies it by {by} "
+            "to cover a full year.") if by else None
+
+
 def demand_year_note(info: dict | None) -> str | None:
     """How a sampled year's monthly demand charge was taken to twelve months,
     in words; None when it was not."""
     info = info or {}
-    factors = info.get("month_factors") or {}
     seasonal = info.get("seasonal_items") or []
     out = []
-    if factors and set(info.get("items") or []) - set(seasonal):
-        by = ", ".join(f"{f:g}" + ("" if p == "_" else f" in {p}")
-                       for p, f in sorted(factors.items()))
+    if by := _scaled_by(info):
         out.append(f"The monthly demand charge is multiplied by {by} to cover a full year. "
                    "This assumes that the months not modelled have the same peaks as the "
                    "modelled ones.")

@@ -123,17 +123,19 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
             items.append(("demand_charge", v.get("inv_period"), 0.0, amount))
             _by_item(block, "demand_charge", v.get("item"), v.get("inv_period"), amount)
         block["demand_charge"] = weighted("demand_charge")
-        note = _lp.demand_year_note(info)
+        seasonal = _lp.seasonal_items(n, info, cfg_parsed)
+        note = _lp.demand_year_note({**info, "seasonal_items": seasonal})
         if note:
             block["demand_charge_note"] = note
         if info.get("scaled_months"):
             flags.append("demand_months_scaled")
             block["demand_months_scaled"] = list(info["scaled_months"])
-        for item_id in info.get("seasonal_items") or []:
-            # Its months outside the sample are unknown (E1-07, as in finance):
+        if seasonal:
+            # Their months outside the sample are unknown (E1-07, as in finance):
             # the totals keep what the LP charged, the item states no figure.
             block["demand_charge"] = None
             flags.append("demand_charge_seasonal_not_established")
+        for item_id in seasonal:
             block.setdefault("by_item", {}).setdefault("demand_charge", {})[item_id] = None
         drift = sorted(info.get("items", [])) != sorted(wanted) or (
             info.get("items_hash") is not None and info.get("items_hash") != wanted_hash)
