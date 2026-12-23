@@ -350,7 +350,7 @@ def key(inputs) -> bytes:
         return repr((sets, groups))  # repr-ok: hash key material
 
     both = [said(m) for m in (model, model.high) if m is not None]
-    return ("\x19" + "\x1f".join(both)).encode()
+    return ("\x18" + "\x1f".join(both)).encode()
 
 
 def above_rate(inputs, key=()) -> list[str]:

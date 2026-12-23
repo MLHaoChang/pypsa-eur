@@ -94,6 +94,8 @@ class RareOutage:
     chain: object = dataclasses.field(default=None, compare=False, repr=False)
     #: What the chain takes out (``_chains``), for the steps in which that could give something.
     members: tuple = ()
+    #: For ``APART``: the time steps without the connection, in words.
+    when: str = ""
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -146,7 +148,7 @@ def _stores_alike(stores) -> bool:
         on = tuple(
             None if when is None else np.asarray(when, dtype=bool).tobytes()
             for when in (getattr(s, "connected", None), getattr(s, "chargeable", None))
-        )
+        ) + tuple((group, most.tobytes()) for group, most in getattr(s, "limits", ()))
         return s.p_nom_mw, s.e_nom_mwh, s.eff_store, s.eff_dispatch, series, on
 
     return len({shape(s) for s in stores}) <= 1
@@ -154,7 +156,7 @@ def _stores_alike(stores) -> bool:
 
 def _serving(unit, start: int, end: int) -> np.ndarray:
     """The steps in which the unit could give something: an outage outside them changes nothing (E4-38)."""
-    out = np.full(end - start, float(unit.capacity_mw) > 0.0)
+    out = np.full(end - start, getattr(unit, "capacity_mw", 1.0) > 0.0)
     for series in (
         getattr(unit, "capacity_series", None),
         getattr(unit, "profile", None),
@@ -459,6 +461,8 @@ def _apart(inputs, areas) -> list[RareOutage]:
     """Hours in which some supply has more than the loads it reaches can use (``surplus``, E4-38). The simulation
     gives the rest to the other loads, so its shortfall is the least there can be: each of these hours may be short as
     well, and with a store every hour of the period, since energy it lent to the wrong part is missing later."""
+    from services.adequacy.connected import time_steps
+
     weights = np.asarray(inputs.weights, dtype=float)
     load = _short_at_most(inputs, True)
     store = bool(_stores(inputs, areas))
@@ -478,9 +482,31 @@ def _apart(inputs, areas) -> list[RareOutage]:
             mwh.append(float((w * most[start:end]).sum()))
         out.append(
             RareOutage(
-                hidden.phrase, APART, tuple(some), tuple(hours), tuple(mwh), None, ()
+                hidden.phrase,
+                APART,
+                tuple(some),
+                tuple(hours),
+                tuple(mwh),
+                None,
+                (),
+                when=time_steps(hidden.hours),
             )
         )
+    return out
+
+
+def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
+    """``{pocket: [(Links, per period whether they have a line)]}`` of the lines of ``rare_outages``. Such a line is
+    simulated with those Links out, so it holds what the pocket itself lacks then as well, and
+    ``critical_feeders.bound_undrawn`` need not add that again."""
+    out: dict = {}
+    if not any(p.units or p.stores for p in inputs.pockets):
+        return out
+    for line in rare_outages(inputs, n_samples, areas=areas):
+        if line.place and line.place[0] == "pockets":
+            _, k, (names, _q, _mttr) = line.place
+            has = tuple(x > 0.0 for x in line.counted)
+            out.setdefault(inputs.pockets[k].name, []).append((frozenset(names), has))
     return out
 
 
@@ -528,6 +554,7 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
             "draws_needed": r.draws_needed,
             "upper_h_per_year": sum(r.hours) / years,
             "upper_h": sum(r.hours),
+            **({"when": r.when} if r.when else {}),
         }
         for r in rare
     ]
@@ -941,8 +968,11 @@ def _starts_text(line: dict, n_samples: int, max_draws: int) -> str:
 
 
 def _apart_text(lines: list[dict]) -> str:
+    gone = " or ".join(
+        f"{x['name']} in {x.get('when') or 'some time steps'}" for x in lines
+    )
     return (
-        f"No open connection {' or '.join(x['name'] for x in lines)} in some time steps. The simulation adds up all supply "
+        f"No open connection {gone}. The simulation adds up all supply "
         "as if there were one, so a surplus in one part may hide a shortfall in another. The upper end of the range "
         f"therefore counts what that may hide: up to {sum(x['upper_h_per_year'] for x in lines):,.4g} h/yr. More runs "
         "can't settle it: join the parts, or study each one on its own."

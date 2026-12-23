@@ -446,9 +446,10 @@ def test_a_bus_that_is_not_simulated_and_could_send_more_gets_no_pass(p_min, ver
     [row] = sec.payload["critical_feeders"]
     assert row["model"] == "unsampled"
     assert sec.payload["verdict"] == verdict, sec.note
-    assert (
-        "can give more than its own load and its feeders take" in (sec.note or "")
-    ) is (verdict != "pass")
+    # E4-38: the hours in which it has more than the bus takes are named first.
+    assert ("No open connection leads from “pv” to “town” in " in (sec.note or "")) is (
+        verdict != "pass"
+    )
 
 
 @pytest.mark.parametrize(

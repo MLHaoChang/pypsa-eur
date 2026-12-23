@@ -634,7 +634,9 @@ def snapshot_hash(mc_inputs) -> str:
              + (b"" if getattr(s, "connected", None) is None
                 else b"\x1e" + _np.asarray(s.connected, dtype=bool).tobytes())
              + (b"" if getattr(s, "chargeable", None) is None
-                else b"\x1c" + _np.asarray(s.chargeable, dtype=bool).tobytes()))
+                else b"\x1c" + _np.asarray(s.chargeable, dtype=bool).tobytes())
+             + b"".join(b"\x1a" + group.encode() + _np.asarray(most, dtype=float).tobytes()
+                        for group, most in getattr(s, "limits", ())))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")

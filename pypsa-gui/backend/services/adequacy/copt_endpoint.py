@@ -75,7 +75,8 @@ def build_copt_payload(
         seen = connected(n, cfg)
         netted: dict = {}
         units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen, netted_mw=netted)
-        reach = reach_lines(n, seen, units, spare_supply(n, seen, units, netted)[0])
+        spare = spare_supply(n, seen, units, netted)[0]
+        reach = reach_lines(n, seen, units, spare and spare.hidden())
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(must_take_generators(n))

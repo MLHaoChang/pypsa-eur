@@ -63,8 +63,7 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
-    charge_gate,
-    store_power,
+    store_gate,
 )
 
 #: The grid area's substream key, appended to the batch seed's spawn key.
@@ -281,9 +280,8 @@ class _AreaState:
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
-        self.power = store_power(self.stores, self.p_nom, start, end,
-                                 any_series=self.any_series)
-        self.gate = charge_gate(self.stores, start, end, any_series=self.any_series)
+        self.gate = store_gate(self.stores, start, end, any_series=self.any_series,
+                               by_time=self.step_h is not None)
         level = self.e_nom * self.soc_frac if level is None else level
         self.soc = (np.repeat(level[:, None], self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -293,7 +291,6 @@ class _AreaState:
         Grid-first → ``(offered, imp)`` in hub-side MW for hour ``h``;
         also leaves the hour's grid state for ``support`` / ``charge``.
         """
-        self.p_nom = self.power(h)
         offered = self.link_t[h] + self.firm[h]
         if self.cm_up is not None:
             # A common-mode event takes the Links AND the grid down together.
@@ -307,8 +304,7 @@ class _AreaState:
         if self.n_s and self.step_h is None:
             self.p_rem = np.repeat(self.p_nom[:, None], self.draws, axis=1)
             if self.own.any():
-                unmet, given = _discharge_only(self.own, self.soc, self.p_rem,
-                                               self.e_nom, self.eff_s, self.eff_d)
+                unmet, given = self._give(h, self.own)
                 if self.track:
                     self.own_mwh += float(given.sum())
                 g_def = np.where(g_def > 0.0, unmet, g_def)
@@ -316,6 +312,17 @@ class _AreaState:
         if self.cm_up is not None:
             self.surplus_g = self.surplus_g * self.cm_up[h]
         return offered, np.minimum(offered, self.surplus_g * self.ratio[h])
+
+    def _give(self, h, need):
+        """``_discharge_only`` of the stores that reach a load in step ``h``."""
+        held = self.gate(h, self.p_rem, np.ones(self.draws), self.soc,
+                         given=self.p_nom[:, None] - self.p_rem)
+        kept = None if held is self.p_rem else self.p_rem - held
+        out = _discharge_only(need, self.soc, held, self.e_nom, self.eff_s,
+                              self.eff_d)
+        if kept is not None:
+            self.p_rem = held + kept
+        return out
 
     def support(self, h, deficit, offered, imp):
         """
@@ -331,8 +338,7 @@ class _AreaState:
                             np.maximum(offered - imp, 0.0))
         if not need_h.any():
             return deficit
-        _, given = _discharge_only(need_h / r, self.soc, self.p_rem,
-                                   self.e_nom, self.eff_s, self.eff_d)
+        _, given = self._give(h, need_h / r)
         if self.track:
             self.support_mwh += float(given.sum())
         return deficit - given * r
@@ -346,7 +352,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - reserved, 0.0)
         if left.any():
             before = self.soc.sum() if self.track else 0.0
-            _charge_only(left, self.soc, self.gate(h, self.p_rem, -left), self.e_nom, self.eff_s,
+            _charge_only(left, self.soc, self.gate(h, self.p_rem, -left, self.soc), self.e_nom, self.eff_s,
                          self.eff_d)
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
@@ -366,7 +372,7 @@ class _AreaState:
         left = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0)
         rest, slope = _fullest_first(
             np.where(need > 0.0, need, -left), self.soc,
-            self.gate(h, self.p_nom[:, None], need), self.e_nom, self.eff_s, self.eff_d, busy)
+            self.gate(h, self.p_nom[:, None], need, self.soc), self.e_nom, self.eff_s, self.eff_d, busy)
         given = np.where(need > 0.0, need - rest, 0.0)
         support = np.maximum(given - self.own, 0.0)
         self.now = (given - support, support, np.maximum(slope, 0.0).sum(axis=0))
@@ -545,10 +551,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     for b, (label, first, last) in enumerate(hub.periods):
         if calls is not None:
             calls.start_block(first, last, hub.run_up[b] if hub.run_up else 0)
-        n_store, p_full, e_nom, eff_s, eff_d = block_store_arrays(
+        n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
             all_stores, first, last, any_series=any_series)
-        power = store_power(all_stores, p_full, first, last, any_series=any_series)
-        gate = charge_gate(all_stores, first, last, any_series=any_series)
+        gate = store_gate(all_stores, first, last, any_series=any_series,
+                          by_time=by_time)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -560,7 +566,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                     for x in (soc, *(a.soc for a in areas))]
 
         if run is not None:
-            run.start_block(all_stores, first, last, any_series=any_series)
+            run.start_block(all_stores, first, last, any_series=any_series,
+                            by_time=by_time)
         for h in range(first, last):
             _check_stop(stop_event)
             if h in places:
@@ -574,7 +581,6 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 for k, a in enumerate(areas):
                     a.start_block(first, last,
                                   None if start is None else start[place][k + 1])
-            p_nom = power(h)
             for a in areas:
                 a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]
@@ -596,7 +602,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 def flows(busy):
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, gate(h, p_nom[:, None], deficit),
+                            deficit, soc, gate(h, p_nom[:, None], deficit, soc),
                             e_nom, eff_s, eff_d, busy)
                         own, short = 0.0, False
                     else:
@@ -624,7 +630,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
-                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit),
+                    deficit = _dispatch(deficit, soc, gate(h, p_nom, deficit, soc),
                                         e_nom, eff_s, eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,

@@ -165,7 +165,7 @@ def test_a_battery_its_links_charge_too_slowly_gives_no_pass():
     assert _held(_night_shift(20.0))[1]["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("back, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
+@pytest.mark.parametrize("back, verdict", [(0.0, "fail"), (-1.0, "pass")])
 def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     # 58 MW of units and a battery of 5 MW for 60 MW every other hour.
     n = _hub_with_one_critical_feeder(feeder_rate=1e-6)
@@ -177,8 +177,10 @@ def test_a_battery_that_can_only_give_gives_no_pass(back, verdict):
     n.links.at["yard_link", "p_min_pu"] = back
     _, payload, note = _held(n)
     assert payload["verdict"] == verdict
-    assert ("no Link leads there. A Link to “yard” would settle it" in note) is (
-        back == 0.0
+    # E4-38: nothing fills it again, so in a week that stands for the year (E4-35) all 84 h lack 2 MW.
+    short = 84 if back == 0.0 else 0
+    assert payload["lole_h_per_year"] == pytest.approx(short * 8760 / 168, abs=0.1), (
+        note
     )
 
 
@@ -1012,3 +1014,34 @@ def test_a_part_needs_what_its_load_grows_to(monkeypatch):
     ways, payload, note = _held(n)
     hours = 438.0 * (1 - 1e-4) * 10 / 15
     assert ways.get(("crit", "mid")) == pytest.approx(hours, rel=1e-5), note
+
+
+def test_the_largest_of_the_small_parts_is_named():
+    short = {
+        "short": [
+            {"buses": [x], "links": [], "no_data": [], "lole_h": h}
+            for x, h in (("a", 0.001), ("b", 0.004), ("c", 0.002))
+        ]
+    }
+    parts = [
+        cf.Pocket(
+            buses=["b"],
+            feeders=[],
+            u=float("nan"),
+            load=np.zeros(1),
+            bound=True,
+            unmet=np.array([0.007]),
+        )
+    ]
+    _, note, _ = cf.bounded_verdict(
+        "pass",
+        "",
+        hi=1.999,
+        pockets=parts,
+        rows=[],
+        weights=np.ones(1),
+        target_h=2.0,
+        years=1.0,
+        short=short,
+    )
+    assert "The largest is “b”." in note

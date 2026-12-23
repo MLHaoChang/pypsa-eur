@@ -622,7 +622,13 @@ def _stage_mc_certify(st: _Study) -> None:
     if frozen.mc_inputs is None:
         return _not_established(
             frozen.mc_error or "MC inputs unavailable", dict(disclosure))
-    inputs = frozen.mc_inputs
+    # DC COH 28: the pockets' feeder outages are drawn in this run; every
+    # other MC reader keeps the copper plate.
+    try:
+        inputs = mc_mod.with_pockets(
+            frozen.mc_inputs, tuple(getattr(frozen, "mc_pockets", ()) or ()))
+    except ValueError as exc:
+        return _not_established(f"MC certification failed: {exc}", dict(disclosure))
     if getattr(inputs, "reach", ()):
         # E4-38: the supplies it leaves out and the loads that lie apart.
         disclosure["supply_reach"] = [list(line) for line in inputs.reach]
@@ -655,21 +661,16 @@ def _stage_mc_certify(st: _Study) -> None:
              "max_mttr_hours": max_mttr})
 
     try:
-        # DC COH 28: the pockets' feeder outages are drawn in this run;
-        # every other MC reader keeps the copper plate.
-        mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
         if zonal is not None:
-            if mc_pockets:
-                zonal = dataclasses.replace(zonal, hub=dataclasses.replace(
-                    zonal.hub, pockets=mc_pockets))
+            if inputs.pockets:
+                zonal = dataclasses.replace(zonal, hub=mc_mod.with_pockets(
+                    zonal.hub, inputs.pockets))
             res = zonal_mod.zonal_mc_adequacy(
                 zonal, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
         else:
-            pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
-                        if mc_pockets else inputs)
             res = mc_mod.mc_adequacy(
-                pocketed, draws=st.mc_draws, seed=st.mc_seed,
+                inputs, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
     except mc_mod.BatchStopped:
         pass  # no figures; the stop itself is recorded below
@@ -699,16 +700,19 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
+        lines_of_pockets,
         rare_text,
         with_rare_outages,
     )
 
-    sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
-                   if mc_pockets else inputs)
-    pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
+    pocket_draws = expected_pocket_outages(inputs, res.get("n_samples") or 0)
     # E4-06: the same per combination of feeders out, where their MW are known.
     state_draws = expected_state_outages(
-        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+        inputs, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
+    pocket_lines = lines_of_pockets(
+        inputs, res.get("n_samples") or 0,
+        areas=() if zonal is None else zonal.areas)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -717,7 +721,7 @@ def _stage_mc_certify(st: _Study) -> None:
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
                                years=horizon_years, expected=pocket_draws,
-                               expected_states=state_draws)
+                               expected_states=state_draws, lines=pocket_lines)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -738,7 +742,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws)
+                                expected_states=state_draws, lines=pocket_lines)
 
     def _passes(r):
         return certification_verdict(
@@ -749,7 +753,7 @@ def _stage_mc_certify(st: _Study) -> None:
     drawn_ci = res["lole_ci"]
     try:
         res = with_rare_outages(
-            res, sampled_hub, _again,
+            res, inputs, _again,
             areas=tuple(zonal.areas) if zonal is not None else (),
             passes=_passes, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage

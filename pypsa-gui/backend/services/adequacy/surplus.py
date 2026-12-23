@@ -23,7 +23,7 @@ import numpy as np
 
 from services.adequacy.supply_reach import reach_through
 
-__all__ = ["Hidden", "Supply", "charge_hours", "hidden_hours"]
+__all__ = ["Hidden", "Spare", "Supply", "charge_hours", "hidden_hours"]
 
 #: Load sets tried for one state of the connections. Beyond it every hour of
 #: that state counts as one that may hide something.
@@ -57,6 +57,41 @@ class Hidden:
         )
 
 
+@dataclasses.dataclass(frozen=True, eq=False)
+class Spare:
+    """What ``hidden_hours`` reads of a study, kept for a run with pockets."""
+
+    hours: int
+    ways: tuple
+    wants: tuple
+    supplies: tuple
+    charged: dict[str, np.ndarray]
+
+    def hidden(self, pockets=()) -> Hidden | None:
+        return hidden_hours(
+            self.hours,
+            self.ways,
+            self.wants,
+            [_held_back(s, pockets, self.supplies) for s in self.supplies],
+            self.charged,
+        )
+
+
+def _held_back(supply: Supply, pockets, supplies) -> Supply:
+    """``supply`` in a run with ``pockets`` (``mc.PocketSpec``): the units and
+    stores of one give together at most its own load and what its Links take
+    back to the hub (E4-28), each its share of that."""
+    for p in pockets:
+        inside = {*p.units, *p.stores}
+        if supply.name not in inside or not p.back_mw:
+            continue
+        own = sum(s.mw for s in supplies if s.name in inside)
+        most = np.asarray(p.load, dtype=float) + sum(p.back_mw)
+        part = np.divide(most, own, out=np.ones(len(own)), where=own > most)
+        return dataclasses.replace(supply, mw=supply.mw * part)
+    return supply
+
+
 def _opened(ways) -> dict[tuple[str, str], np.ndarray]:
     edges: dict[tuple[str, str], np.ndarray] = {}
     for branch in ways:
@@ -87,11 +122,15 @@ def charge_hours(n, ways, supplies: Iterable[Supply]) -> dict[str, np.ndarray]:
 
 
 def hidden_hours(
-    n, ways, wants, supplies: Iterable[Supply], charged: dict[str, np.ndarray]
+    n_hours: int,
+    ways,
+    wants,
+    supplies: Iterable[Supply],
+    charged: dict[str, np.ndarray],
 ) -> Hidden | None:
     """``wants``: ``(load, bus, MW per hour)``. ``supplies``: those the study
-    counts, 0 MW in the hours in which they reach no load. ``charged``: from
-    ``charge_hours``."""
+    counts, 0 MW in the hours in which they reach no load that needs power.
+    ``charged``: the hours in which a store can be charged, also some of those."""
     supplies = [s for s in supplies if (s.mw > 0).any()]
     wants = [w for w in wants if (w[2] > 0).any()]
     if not supplies or not wants:
@@ -99,14 +138,14 @@ def hidden_hours(
     sinks = [
         *((name, bus, mw, mw > 0) for name, bus, mw in wants),
         *(
-            (s.name, s.bus, np.zeros(len(s.mw)), charged[s.name] & (s.mw > 0))
+            (s.name, s.bus, np.zeros(len(s.mw)), charged[s.name])
             for s in supplies
             if s.store
         ),
     ]
     edges = _opened(ways)
-    hours = np.zeros(len(n.snapshots), dtype=bool)
-    most = np.zeros(len(n.snapshots))
+    hours = np.zeros(n_hours, dtype=bool)
+    most = np.zeros(n_hours)
     found: dict[str, int] = {}
     rows = (
         np.array([*edges.values()]) if edges else np.zeros((1, len(hours)), dtype=bool)

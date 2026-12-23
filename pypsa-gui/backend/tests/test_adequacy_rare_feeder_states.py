@@ -58,7 +58,7 @@ def test_the_chance_of_a_combination_equals_every_sequence_counted(out):
     assert got == pytest.approx(_brute(out, load), rel=1e-12)
 
 
-def test_all_out_equals_the_joint_chance_with_steps_of_unequal_length():
+def test_all_out_equals_thejoint_chance_with_steps_of_unequal_length():
     load, steps = (
         np.array([0.0, 1.0, 1.0, 0.0, 1.0, 1.0]),
         [1.0, 3.0, 3.0, 1.0, 2.0, 2.0],
@@ -121,7 +121,8 @@ def test_the_front_hears_of_a_rare_combination_behind_a_common_one():
 def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
     import types
 
-    from services.adequacy import eh_stages, front
+    # ``mc_zonal`` takes ``mc_adequacy`` when it is first loaded: not the stand-in.
+    from services.adequacy import eh_stages, front, mc_zonal  # noqa: F401
     from tests.test_adequacy_front import _cfg, _mc_result
 
     # 5,000 draws hold "b" out alone some 15 times, both out some 4 times.
