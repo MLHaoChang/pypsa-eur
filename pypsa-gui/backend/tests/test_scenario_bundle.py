@@ -829,10 +829,12 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
-# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
+# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and with the case
+# rule `first_investment_money` (E5-24). Without that rule the hashes are 48271a4a… and 22aeaab8…,
+# as before it.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
-    "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
+    "eh_datacenter": "e3d83ae4283eaf4d99090c19e3d62016",
+    "eh_datacenter_staged": "fcf7521a16bb7a45d97ca30a511cc226",
 }
 
 
