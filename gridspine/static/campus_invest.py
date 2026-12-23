@@ -1169,7 +1169,7 @@ def _misses(study, compliance, fails, needs, req, lib_by_id):
             out[key, check] = float(q.max()) - req.q_limit_mvar
         elif check == "campus_voltage":
             out[key, check] = _excursion(compliance)
-        elif check == "switchgear" and need is not None and need.choice is not None:
+        elif check == "switchgear" and need is not None and need.choice is not None and need.choice.items:
             out[key, check] = -value(lib_by_id[need.choice.items[0][1]]["ik_rated_ka"])     # the strongest
     return out
 

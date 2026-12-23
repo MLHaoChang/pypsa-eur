@@ -408,6 +408,22 @@ def test_a_need_that_nothing_in_the_library_cures_is_held_after_a_search_without
     assert {u["need"].split()[0] for u in out["unresolved"]} == {"switchgear"} and not out["summary"]["complete"]
 
 
+@pytest.mark.parametrize("both, chosen, wins", [(True, ["1 x T_A", "1 x CAP4"], False), (False, ["1 x T_B", "none"], True)])
+def test_an_existing_board_that_is_too_weak_is_held_too(tmp_path, both, chosen, wins):
+    """Boards on site rated 5 kA, so the check itself fails; the library has nothing strong enough. With both
+    transformers to choose from T_B raises the fault current and does not win; with T_B alone the bank is saved."""
+    def weak(spec, lib):
+        _weak_switchgear(spec, lib)
+        if not both:
+            lib["transformers"] = lib["transformers"][1:]
+        for bus in ("MV1", "MV2"):
+            spec["campus"]["buses"][bus]["ik_rated_ka"] = {"value": 5.0, "source": "assumed"}
+
+    out, got = _held_joint(tmp_path, weak)
+    assert got == chosen and (out["fallback"] is None) is wins
+    assert {u["need"].split()[0] for u in out["unresolved"]} == {"switchgear"} and not out["summary"]["complete"]
+
+
 def test_an_open_need_whose_own_check_passes_at_the_end_is_met():
     from types import SimpleNamespace
 
