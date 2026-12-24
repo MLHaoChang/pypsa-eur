@@ -47,17 +47,17 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection)
-        "scorecard": "76b3289910149d74bda41a57c1d878076094cd9755ccb1e5c43b3db31c36e33a",
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection)
-        "chapter": "20a0b84533567a6f5102c453efaeece6fb8b5db92691c117bb7eb141aa4d69bc",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "scorecard": "0887f584e6339841a97117b028b8be351fc49f9b0b9cccde896049f4773cc734",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "chapter": "94d14f17315402a4b38ee051d7f7c3900e3ec94146a8e5ad5a9803e6f5096e4c",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection)
-        "scorecard": "058bd2e23d473aaad637c62a8d594795822b5350123ac80d91d15dde38f344f1",
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection)
-        "chapter": "eb88e80d8b07567afe9922749dd935631b986634c2bc5059c26a9fd3992f3477",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "scorecard": "43ddc6c4b68f47a5fe5817fb1e61318b4da47a518556614806f3dafaf4d4fec3",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "chapter": "405159353341d83b28161863164c2a00a7d876aab2205c1bcb50a3f0b4057e17",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
 }
