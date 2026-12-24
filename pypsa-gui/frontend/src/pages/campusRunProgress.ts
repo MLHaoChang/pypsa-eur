@@ -49,9 +49,11 @@ export function elapsed(fromS: number | null | undefined, toS?: number | null): 
 export const isRunJob = (j: CampusRunJob | null | undefined): j is CampusRunJob =>
   j != null && j.stage !== 'gfm_settings'
 
-/** "step 3 of 5", when the job reports its total. */
+/** "step 3 of 5, 17 of 168 hours", as far as the job reports them. */
 export function stepText(job: CampusRunJob): string {
-  return job.stage_total ? `step ${Math.min((job.stage_done ?? 0) + 1, job.stage_total)} of ${job.stage_total}` : ''
+  const step = job.stage_total ? `step ${Math.min((job.stage_done ?? 0) + 1, job.stage_total)} of ${job.stage_total}` : ''
+  const hours = job.hours_total ? `${job.hours_done ?? 0} of ${job.hours_total} hours` : ''
+  return [step, hours].filter(Boolean).join(', ')
 }
 
 /** One line for a study run that is going on: null when it is not. */

@@ -36,6 +36,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import fault_basis
 
@@ -272,7 +273,10 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
-    k, the rest out of service. ``island`` takes the grid out."""
+    k, the rest out of service. ``island`` takes the grid out, and refuses
+    switches."""
+    if island:
+        refuse_built(campus)
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
@@ -412,6 +416,7 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     not calculated and so NaN). ``online`` is the set
     of units in the island (None: every unit). ``gfl_min_case`` defaults to
     the campus requirements', else ``drop``."""
+    refuse_built(campus)
     import pandapower.shortcircuit as sc
 
     req = campus.island.get("requirements")
@@ -475,7 +480,11 @@ def _decay(campus, relay):
     return sustained
 
 
-def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
+#: The verdict of a relay that picks the fault up.
+SEES = "sees the fault"
+
+
+def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
     """One row per relay with a phase pickup: the current it sees in the island's minimum case, every source
     solved together and the gensets' part decayed to its operating time (``SEQ.relay_fault``; ``relay_ka``;
     ``initial_ka`` before decay; every relay current is negative when it flows away from the fault), the fault's total there
@@ -487,11 +496,13 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     current with the largest source out (``relay_n1_ka``, reported only: a
     feeder whose only source is out carries no fault to clear), and the
     current at each GFM current limit in ``sensitivity`` (default: the
-    requirements' ``i_max_sensitivity_pu``). A screening, not a protection
-    study.
+    requirements' ``i_max_sensitivity_pu``). ``as_built``: the campus of the
+    grid-connected figures, where ``campus`` holds only running units. A
+    screening, not a protection study.
 
     A relay on a transformer measures on its ``side``; without one it has no
     current and is not judged (``NO_SIDE``), unless it is blind on both."""
+    refuse_built(campus)
     from gridspine.static import island_sc_seq as SEQ       # no cycle at import
     from gridspine.static.campus_sc import campus_fault_levels
 
@@ -504,7 +515,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     sources = _sources(campus, online)
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: v for u, v in sources.items() if u != largest}
-    grid = campus_fault_levels(campus, set(campus.units.index)).set_index("bus")
+    grid = campus_fault_levels(as_built or campus, set(campus.units.index)).set_index("bus")
     vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"].astype(float)))
     nets = {}
     rows = []
@@ -532,7 +543,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
             verdict = NOT_CALCULATED
             detail = f"no island data for {', '.join(no_data)}, so its current at the relay's time is not known"
         elif relay_ka >= need:
-            verdict, detail = "sees the fault", f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
+            verdict, detail = SEES, f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
         else:
             verdict = "protection blind in island"
             detail = (f"{-relay_ka:.3f} kA flows through the relay away from the fault; the check "

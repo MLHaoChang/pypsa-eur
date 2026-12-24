@@ -760,7 +760,9 @@ DC_SCORECARD = (
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
-DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal"}
+DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal",
+                # A new gate needs a new profile version: @1 stays byte-equal for the runs started on it (L8).
+                "fuel_on_site": "not gated: read on the scorecard; the ride-through rules warn on every run"}
 
 
 def _dc_scorecard_rules():
@@ -1458,8 +1460,8 @@ def _eh_microgrid(staged: bool) -> dict:
                 _rule("mg.critical.tagged", "mg.critical.tagged", "eq", "tagged",
                       basis="The island settings and the network name the same critical loads."),
                 {**_rule("mg.island.critical_served", "mg.island.critical_served", "le", 0.0,
-                         basis="No critical load is shed on island (MWh, summed over the islanding contingencies "
-                               "of the run's own EH study's off-grid stress)."), "unit": "MWh"},
+                         basis="No critical load is shed with the whole grid connection lost (every connection at "
+                               "once; MWh, from the off-grid stress of the run's own EH study)."), "unit": "MWh"},
                 {**_rule("mg.island.frequency", "mg.island.frequency", "le", 0, severity="warn",
                          basis="No island hour fails the frequency judge (h, a count of hours of the run's own "
                                "campus run). 12c runs no campus study, so it reads not run and never counts "

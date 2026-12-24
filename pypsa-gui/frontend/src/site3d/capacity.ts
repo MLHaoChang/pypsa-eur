@@ -18,6 +18,13 @@ export function capOf(c: Record<string, unknown>, param: 'p_nom' | 'e_nom' | 's_
   return typeof nom === 'number' && Number.isFinite(nom) && nom > 0 ? nom : null
 }
 
+/** The rows with the sizes a finished Guided study chose (`/network/vintage_results`): the study solves a copy
+ *  of the network, so its sizes are not on the project's own components. Unchanged without them. */
+export function withStudySizes<T extends { name: string }>(rows: T[], sizes: Record<string, number> | undefined, param: 'p_nom' | 'e_nom' | 's_nom'): T[] {
+  if (!sizes) return rows
+  return rows.map(r => (r.name in sizes ? { ...r, [`${param}_opt`]: sizes[r.name] } : r))
+}
+
 /**
  * The capacity in force in `period`: the initial capacity plus every vintage
  * built by then (every vintage when there is no period: single-period or
@@ -48,21 +55,17 @@ type ScalerConfig = Pick<SolverConfig, 'multi_investment_periods' | 'load_scaler
  * be lower) times the largest factor the solver applies to it over the
  * network's investment periods — per carrier bucket first, then the legacy map, 1
  * where neither says (backend demand.py `load_scale_factors`; multi-period
- * runs only, time series only). A static load: |p_set|, never scaled.
+ * runs only). A static load: |p_set| times the same factor.
  * Null when there is none.
  */
 export function loadPeak(load: { name: string; carrier?: string; p_set?: number }, profile: LoadProfileMeta | undefined, cfg: ScalerConfig | undefined, periods: readonly number[] | undefined): number | null {
-  if (profile?.has_profile) {
-    const peak = profile.peak
-    if (!Number.isFinite(peak) || peak <= 0) return null
-    if (!cfg?.multi_investment_periods || !periods?.length) return peak
-    const block = cfg.load_scalers_by_carrier?.[loadCarrierKey(load.carrier)]
-    const factors = periods.map(p => {
-      const f = block?.[String(p)] ?? cfg.load_scalers?.[String(p)]
-      return f != null && Number.isFinite(f) ? f : 1
-    })
-    return peak * Math.max(...factors)
-  }
-  const base = Math.abs(load.p_set ?? 0)
-  return Number.isFinite(base) && base > 0 ? base : null
+  const peak = profile?.has_profile ? profile.peak : Math.abs(load.p_set ?? 0)
+  if (!Number.isFinite(peak) || peak <= 0) return null
+  if (!cfg?.multi_investment_periods || !periods?.length) return peak
+  const block = cfg.load_scalers_by_carrier?.[loadCarrierKey(load.carrier)]
+  const factors = periods.map(p => {
+    const f = block?.[String(p)] ?? cfg.load_scalers?.[String(p)]
+    return f != null && Number.isFinite(f) ? f : 1
+  })
+  return peak * Math.max(...factors)
 }

@@ -75,6 +75,14 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-branches')).toBeNull()
   })
 
+  it('links that may be one connection: says no filter is designed, and leaves the reason to the scan above', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({
+      state: 'not evaluated', rows: [row({ verdict: 'not evaluated', kind: null })], branches: [], scan: [], envelope: [],
+      open_links: [['a', 'b'], ['c', 'd']],
+    })} />)
+    expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: two links may be one connection, so no filter is designed.')
+  })
+
   it('says out of date or not checked in words, never "stale" or a raw reason', () => {
     render(<CampusHarmonicFilterBlock filter={filter({ freshness: 'stale', changed: ['inputs', 'sk_mva'] })} />)
     expect(screen.getByTestId('filter-freshness-line').textContent).toMatch(/^Out of date:/)

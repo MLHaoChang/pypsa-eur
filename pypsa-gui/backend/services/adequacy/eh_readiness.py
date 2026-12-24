@@ -113,7 +113,8 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
                 "per_load: no critical Loads on the critical buses — the "
                 "DtC stage refuses (tag a bus with Loads eh_critical, or use "
                 "bus_aggregate_not_per_load)")
-        return len(ctx["dtc"]["islanding_contingencies"]), "upper_bound", None
+        cases = "planning_cases" if stage == "dtc_planning" else "stress_cases"
+        return len(ctx["dtc"][cases]), "upper_bound", None
     return 0, "exact", None
 
 
@@ -361,6 +362,10 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
                              + " — or pass dtc_config"})
     # P18: the Loads a per_load stress would treat as critical (the same
     # resolver the stage uses), so a per_load refusal is predicted.
+    cases = dtc_mod.islanding_cases(net, dtc_block["islanding_contingencies"])
+    dtc_block["stress_cases"] = [c.name for c in cases]
+    dtc_block["planning_cases"] = [c.name for c in dtc_mod.planning_cases(dtc_mod.islanding_cases(
+        net, dtc_block["islanding_contingencies"], sizing=True))]
     dtc_block["attribution"] = attribution
     dtc_block["critical_loads"] = (
         sorted(dtc_mod._critical_loads(net, dtc)) if dtc is not None else [])

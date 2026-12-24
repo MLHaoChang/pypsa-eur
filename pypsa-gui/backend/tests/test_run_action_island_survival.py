@@ -1049,28 +1049,26 @@ def _dtc(rows, status="ok"):
     return {"status": status, "note": None, "payload": {"contingencies": rows}}
 
 
-def test_critical_served_sums_each_contingency_with_its_name(hub, monkeypatch):
-    _eh(
-        monkeypatch,
-        _dtc(
-            [
-                {
-                    "contingency": "subsea_tie",
-                    "status": "ok",
-                    "critical_unserved_mwh": 1.5,
-                },
-                {
-                    "contingency": "tie_2",
-                    "status": "optimal",
-                    "critical_unserved_mwh": 0.25,
-                },
-            ]
-        ),
-    )
+def test_critical_served_reads_the_loss_of_every_connection_alone(hub, monkeypatch):
+    def rows(first):
+        return [
+            {"contingency": name, "kind": kind, "status": "ok", "critical_unserved_mwh": mwh}
+            for name, kind, mwh in (
+                ("the whole grid connection", first, 1.5),
+                ("subsea_tie", "connection", 0.25),
+                ("tie_2", "connection", 0.0),
+            )
+        ]  # fmt: skip
+
+    _eh(monkeypatch, _dtc(rows("grid_loss")))
     g = _gate(hub, "mg.island.critical_served", op="le", value=0.0)
-    assert g["facts"][0]["value"] == 1.75 and g["facts"][0]["unit"] == "MWh"
+    assert g["facts"][0]["value"] == 1.5 and g["facts"][0]["unit"] == "MWh"
     assert g["verdict"] == "fail"
-    assert g["facts"][0]["detail"] == ["subsea_tie: 1.5 MWh", "tie_2: 0.25 MWh"]
+    assert g["facts"][0]["detail"] == ["the whole grid connection: 1.5 MWh"]
+    # one connection lost at a time is no island: no evidence, whatever it left unserved
+    _eh(monkeypatch, _dtc(rows("connection")))
+    g = _gate(hub, "mg.island.critical_served", op="le", value=0.0)
+    assert (g["verdict"], g["facts"][0]["value"]) == ("not_evaluated", "partial")
 
 
 @pytest.mark.parametrize(
@@ -1091,7 +1089,12 @@ def test_critical_served_sums_each_contingency_with_its_name(hub, monkeypatch):
 def test_critical_served_is_no_evidence_unless_every_contingency_solved(
     hub, monkeypatch, case, state
 ):
-    row = {"contingency": "subsea_tie", "status": "ok", "critical_unserved_mwh": 0.0}
+    row = {
+        "contingency": "subsea_tie",
+        "kind": "grid_loss",
+        "status": "ok",
+        "critical_unserved_mwh": 0.0,
+    }
     section = _dtc([row])
     if case == "skipped":
         section = {
@@ -1147,6 +1150,7 @@ def test_critical_served_reads_energy_weighted_by_the_snapshot_weightings(
             [
                 {
                     "contingency": "subsea_tie",
+                    "kind": "grid_loss",
                     "status": "ok",
                     "critical_unserved_mwh": mwh,
                 }
@@ -1191,8 +1195,25 @@ def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
 
 
 def _summary(**over):
+    from gridspine.static.frequency import RUNNING_RULE
+
     base = {k: [] for k in run_actions.MG_FREQUENCY_LISTS}
-    return {**base, **over}
+    return {**base, "running_rule": RUNNING_RULE, **over}
+
+
+@pytest.mark.parametrize("rule", [None, "an earlier rule"])
+def test_frequency_judged_under_an_earlier_rule_is_no_evidence(hub, monkeypatch, rule):
+    """OFFGRID-DIESEL-1: a clean summary that counted idle diesels passes nothing, whether it names its rule or not."""
+    summary = _summary(running_rule=rule)
+    if rule is None:
+        del summary["running_rule"]
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
+    assert (
+        "earlier rule for which gensets count. Run the campus study again"
+        in g["reason"]
+    )
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
@@ -1215,6 +1236,23 @@ def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
     assert g["verdict"] == "fail"
     assert g["facts"][0]["basis"] == run_actions.MG_FREQUENCY_BASIS
     assert "not weighted" in run_actions.MG_FREQUENCY_BASIS
+
+
+def test_a_limit_with_two_values_never_hides_the_hours_that_fail(hub, monkeypatch):
+    """The island settings and the campus file hold one limit differently: hours that fail on another
+    limit fail whichever is meant, and come first; without one the check has no verdict."""
+    two = "not judged: the island settings and the campus file hold different values for the pickup blocks"
+    summary = _summary(failing_hours=[[2030, 5], [2030, 7]], not_judged=[two])
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "fail" and g["facts"][0]["value"] == 2
+    assert g["facts"][0]["detail"][:2] == [
+        f"Fails in 2 hours on other limits. Not judged: {two.removeprefix('not judged: ')}",
+        "period 2030 hour 5",
+    ]
+    task = _campus_step(hub, monkeypatch, _summary(not_judged=[two]))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and "pickup blocks" in json.dumps(g)
 
 
 def test_frequency_counts_hours_not_weighted_hours(hub, monkeypatch):
@@ -1530,6 +1568,7 @@ def test_frequency_names_tie_open_hours_without_counting_them(hub, monkeypatch):
         "hours": [(2030, 5)],
         "tie_open_hours": [(2030, 2), (2030, 9)],
         "note": None,
+        "governor_notes": [],
     }
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["facts"][0]["value"] == 1
@@ -1555,6 +1594,13 @@ def test_frequency_with_every_island_hour_tie_open_says_not_evaluated(hub, monke
     ]
 
 
+def test_a_goal_that_is_met_names_what_the_governor_model_says(hub, monkeypatch):
+    notes = ["GEN1: its largest load step goes below the limit"]
+    task = _campus_step(hub, monkeypatch, _summary(governor_notes=notes))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "pass" and g["facts"][0]["detail"] == notes
+
+
 def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
     hub, monkeypatch
 ):
@@ -1563,12 +1609,19 @@ def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
         "hours": [(2030, 5)],
         "tie_open_hours": [],
         "note": None,
+        "governor_notes": [],
     }
 
 
 @pytest.mark.parametrize(
     "bad",
-    [{"tie_open_hours": [["x", 1]]}, {"tie_open_hours": 5}, {"e1_bridge_note": 3}],
+    [
+        {"tie_open_hours": [["x", 1]]},
+        {"tie_open_hours": 5},
+        {"e1_bridge_note": 3},
+        {"governor_notes": 3},
+        {"governor_notes": [3]},
+    ],
 )
 def test_frequency_with_a_malformed_tie_open_entry_is_unreadable(hub, monkeypatch, bad):
     task = _campus_step(hub, monkeypatch, _summary(**bad))

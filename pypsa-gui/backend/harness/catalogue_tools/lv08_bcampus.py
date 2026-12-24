@@ -17,6 +17,7 @@ from harness.catalogue_base import _t
 _ISLAND_TABLE_IDS = (
     "requirements",
     "units",
+    "differences",
     "costs",
     "binding",
     "facts",
@@ -39,6 +40,7 @@ _ISLAND_TABLE_IDS = (
     "freq_bridge",
     "freq_planned",
     "freq_ups",
+    "freq_whole_genset",
 )
 
 TOOLS = [
@@ -46,7 +48,7 @@ TOOLS = [
     # Each calls its GUI route's own handler in-process (TOOL_ROUTES below).
     _t(
         "campus_save_campus",
-        "Save a hub project's campus file (the YAML campus_get_study returns as campus_yaml) as the Campus electrical panel's editor does: it is validated by building the campus, so a file that does not build is 422 naming the problem and nothing is saved. Read the current file first (campus_get_study: campus_yaml and campus_sha256), change only what the user asked and keep every value's measured|datasheet|assumed tag. A relay on a transformer needs side: hv or lv, the winding it measures at; its pickup is in kA on that side; without it the relay is not judged, so ask the user, never choose it. Then pass that campus_sha256 as base_sha256 (omit it only when there is no file yet). The user sees a card of what changes before it is saved. 409 file_changed_since_read when the file changed since you read it (read it again); 409 project_locked under another user's edit lock; 413 over the size cap. Returns {campus_sha256, campus_yaml}. Safety: write.",
+        "Save a hub project's campus file (the YAML campus_get_study returns as campus_yaml) as the Campus electrical panel's editor does: it is validated by building the campus, so a file that does not build is 422 naming the problem and nothing is saved. Read the current file first (campus_get_study: campus_yaml and campus_sha256), change only what the user asked and keep the source tag of every value you leave alone; a value you change gets user, or measured or datasheet when the user names one. A relay on a transformer needs side: hv or lv, the winding it measures at; its pickup is in kA on that side; without it the relay is not judged, so ask the user, never choose it. Then pass that campus_sha256 as base_sha256 (omit it only when there is no file yet). The user sees a card of what changes before it is saved. 409 file_changed_since_read when the file changed since you read it (read it again); 409 project_locked under another user's edit lock; 413 over the size cap. Returns {campus_sha256, campus_yaml}. Safety: write.",
         {
             "project_id": {"type": "string"},
             "yaml": {"type": "string"},
@@ -73,6 +75,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),

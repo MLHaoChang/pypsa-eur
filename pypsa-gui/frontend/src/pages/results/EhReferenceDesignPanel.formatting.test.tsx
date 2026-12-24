@@ -63,6 +63,35 @@ describe('DtC tables', () => {
     expect(tds[3]).toBe(fmtEnergy(0.25, 2))
     const plan = await screen.findByTestId('eh-dtc-planning-row-grid_import')
     expect(plan.textContent).not.toMatch(/1234567/)
+    expect(screen.queryByTestId('eh-dtc-stress-counts')).toBeNull()
+  })
+
+  // E4-15: with several connections, only the loss of all of them is judged.
+  it('say which stress row counts when a row loses one connection alone', async () => {
+    const row = (contingency: string, kind: string, mwh: number) =>
+      ({ contingency, kind, status: 'ok', critical_unserved_mwh: mwh, noncritical_unserved_mwh: 0 })
+    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({ contingencies: [
+      row('the whole grid connection', 'grid_loss', 54.6), row('grid_import_2 alone', 'connection', 0)] } as never)
+    const user = userEvent.setup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><EhReferenceDesignPanel /></QueryClientProvider>)
+    await user.click(screen.getByTestId('eh-reference-design-toggle'))
+    expect((await screen.findByTestId('eh-dtc-stress-counts')).textContent).toBe(
+      'Only the loss of the whole grid connection counts. The rows for one connection alone are for information.')
+    expect(screen.queryByTestId('eh-dtc-stress-still-fed')).toBeNull()
+  })
+
+  it('say that no row is a loss of the grid while it still feeds the site another way', async () => {
+    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({ grid_still_feeds: 'Line “town_line”', contingencies: [
+      { contingency: 'grid_import alone', kind: 'connection', status: 'ok', critical_unserved_mwh: 0 }] } as never)
+    const user = userEvent.setup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><EhReferenceDesignPanel /></QueryClientProvider>)
+    await user.click(screen.getByTestId('eh-reference-design-toggle'))
+    expect((await screen.findByTestId('eh-dtc-stress-still-fed')).textContent).toBe(
+      'The grid still reaches the site through Line “town_line”, so no row shows the loss of the grid. ' +
+      'Draw every grid connection as a link marked as grid import, then run the study again.')
+    expect(screen.queryByTestId('eh-dtc-stress-counts')).toBeNull()
   })
 })
 

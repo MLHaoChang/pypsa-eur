@@ -10,7 +10,7 @@
 //   and the cuts, the island report and the campus state are read again when
 //   it ends;
 // - the trials and the applied cuts are listed; a cut can be taken back.
-// The limit is stated: bridge-energy failures get no cut.
+// What no cut can fix is stated (the backend's words).
 //
 // W10 R3: the cuts have two places. `mode="read"` is the Control › Island & ride-through tab
 // (the proposals, the trials and the applied cuts, read-only); `mode="actions"` is Grid study
@@ -36,7 +36,8 @@ const cost = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', 
 /** One line per refreshed rating or added unit (owner: each trial lists them). */
 const refreshedText = (r: RefreshedRating) =>
   'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
-    : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
+    : 'built' in r ? `“${r.unit}” is out of service in the study, because this solve does not build it`
+      : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
 /** Scenario ids in the user's words, as the island Scenarios checkboxes name them. */
 export const scenarioWords = islandScenarioLabel
 
@@ -112,7 +113,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {shown?.state === 'unreadable' && (
         <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
-      {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
+      {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
       {data && read && (
@@ -167,7 +168,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
                   <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
-                  <td className={TD}>{t.verdict}</td>
+                  <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>
                 </tr>
               ))}
             </tbody>

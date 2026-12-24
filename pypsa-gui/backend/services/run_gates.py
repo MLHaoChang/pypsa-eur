@@ -264,17 +264,26 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 04 (D3): the goal verdict's numbers.
                "event_h", "settle_draws", "settle_reason",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
-               "fleet_notes")
+               "fleet_notes",
+               # E4-14: the import Links whose site side was assumed.
+               "site_assumed")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
 
-def _firm_import_words(loop):
-    """AL-2: the loop's own notes that a grid import was taken as never failing,
-    so the LOLE verdict rests on it; "" when the loop made none."""
+def _assumption_words(loop):
+    """What the loop's LOLE verdict rests on: an import taken as never failing
+    (AL-2) and a site side that the network does not settle (E4-14); "" when
+    it rests on neither."""
+    from services.adequacy.eh_stages import site_step
+
+    rows = (loop.get("site_assumed") if isinstance(loop, dict) else None) or ()
+    site = "; ".join(f"with “{row['site_bus']}” taken as the site, {row['reason']}; if that is wrong, {site_step(row)}"
+                     for row in rows)
     notes = loop.get("fleet_notes") if isinstance(loop, dict) else None
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
-    return ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    return "; ".join(filter(None, (site, taken)))
 
 # Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
 # below the goal without confidence, within one more sampled draw of it.
@@ -288,7 +297,7 @@ def _not_confident_words(loop):
     return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
             "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
             f"it never counts as met; {settle_text(loop)}"
-            + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
+            + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
 def converged(record) -> bool:
@@ -532,6 +541,8 @@ def _eh_record(env):
     from services import dirty_state, study_state
     if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
+    if study_state.corrected_since(record, ctx=env.ctx):
+        return NoEvidence("inputs_changed", "an app update corrected the reliability calculation after the run's EH study")
     return record
 
 
@@ -1056,11 +1067,13 @@ def _ic_figure(env, reader, key):
 def _ic_pre_tax_irr(env):
     """I5: the stored case's project pre-tax IRR (a current case, an
     established counterfactual, an IRR the case established), as `{"irr":
-    value}` so the rule asks that it is present, never what it is worth (the
+    value}` with its note, if it has one (`irr_note`), so the rule asks that it is present, never what it is worth (the
     gate reports it, as `ic.returns`)."""
     from services import ic_counterfactual as ic
-    out = _ic_figure(env, ic.read_pre_tax_irr, "irr")
-    return out if isinstance(out, NoEvidence) else {"irr": out}
+    fact = ic.read_pre_tax_irr(env.ctx, lambda fn: _on(env.ctx, fn))
+    if fact["irr"] is None:
+        return NoEvidence(fact["state"], ic.reason_words(fact))
+    return {k: fact[k] for k in ("irr", "irr_note") if k in fact}
 
 
 def _ic_min_dscr(env):
@@ -1312,11 +1325,12 @@ def _mg_critical(env):
 
 
 def _mg_critical_served(env):
-    """GK A Q4, B6: the critical load's unserved energy on island, MWh,
-    summed over the islanding contingencies of the reliability study's
-    off-grid stress (`dtc.run_dtc_stress`, weighted there by the snapshot
-    weightings), from the run's own EH study record while it is current;
-    each contingency named. A contingency left unsolved is no evidence.
+    """GK A Q4, B6: the critical load's unserved energy on island, MWh: the
+    row of the reliability study's off-grid stress with every grid connection
+    lost at once (`dtc.run_dtc_stress`, weighted there by the snapshot
+    weightings), from the run's own EH study record while it is current. The
+    rows that lose one connection of several are no island and never counted;
+    a study without the grid loss, or one left unsolved, is no evidence.
     B6's currency is the EH record's revision alone: the stress reads the
     network's own tags, never the island sidecar."""
     record = _eh_record(env)
@@ -1340,16 +1354,19 @@ def _mg_critical_served(env):
     if payload.get("budget_exhausted") or payload.get("aborted") or (held is not None and names != held):
         return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)} of "
                                      f"{', '.join(held) if held is not None else 'its contingencies'}")
-    total, detail = 0.0, []
-    for row in rows:
-        name = str((row or {}).get("contingency"))
-        value = (row or {}).get("critical_unserved_mwh")
-        if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
-                or (row or {}).get("status") not in ("ok", "optimal")):
-            return NoEvidence("not_solved", f"the off-grid stress did not solve the contingency {name}")
-        total += float(value)
-        detail.append(f"{name}: {float(value):.4g} MWh")
-    return Detailed(total, detail)
+    lost = [row for row in rows if (row or {}).get("kind") == "grid_loss"]
+    if payload.get("grid_still_feeds"):
+        return NoEvidence("partial", f"the grid still reaches the site through {payload['grid_still_feeds']} in the "
+                                     "off-grid stress, so it shows no loss of the grid; draw every grid connection as "
+                                     "a link marked as grid import and run the reliability study again")
+    if len(lost) != 1:
+        return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)}, not the loss of every grid "
+                                     "connection at once; run the reliability study again")
+    name, value = names[rows.index(lost[0])], lost[0].get("critical_unserved_mwh")
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or lost[0].get("status") not in ("ok", "optimal")):
+        return NoEvidence("not_solved", f"the off-grid stress did not solve the contingency {name}")
+    return Detailed(float(value), [f"{name}: {float(value):.4g} MWh"])
 
 
 def _eh_contingencies(task):
@@ -1359,7 +1376,10 @@ def _eh_contingencies(task):
     step = next((s for s in reversed(task.get("steps") or []) if run_eh.is_eh_step(s) and not s.get("superseded")),
                 None)
     held = ((step or {}).get("frozen") or {}).get("contingencies")
-    return list(held["links"]) if isinstance(held, dict) and isinstance(held.get("links"), list) else None
+    if not isinstance(held, dict):
+        return None
+    names = held.get("cases") or held.get("links")   # a step frozen before the cases were named holds the links
+    return list(names) if isinstance(names, list) else None
 
 
 def _mg_frequency(env):
@@ -1376,11 +1396,13 @@ def _mg_frequency(env):
         return NoEvidence(out["state"], out["reason"])
     # SH 40: an island hour with the tie open is named, never counted: E1 and
     # the bridge were not judged there (neither failing nor passing).
-    detail = [f"period {p} hour {h}" for p, h in out["hours"]]
+    detail = [out["two_values"]] if out.get("two_values") else []
+    detail += [f"period {p} hour {h}" for p, h in out["hours"]]
     detail += [f"period {p} hour {h}: E1 and bridge not applicable (tie open)"
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 
 
@@ -1799,8 +1821,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _firm_import_words(looped.record):
-                result["note"] = _firm_import_words(looped.record)
+            if _assumption_words(looped.record):
+                result["note"] = _assumption_words(looped.record)
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:

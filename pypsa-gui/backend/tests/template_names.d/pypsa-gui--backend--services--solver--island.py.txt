@@ -1,0 +1,32 @@
+"ups": "UPS", "ride_through_storage": "ride-through battery",
+(re.compile(r"^Island-ups-bridge-(.+)$"), lambda m: f"Island: UPS bridging, {_display(m[1])}"),
+seamless = study.get("cost_of_seamless") if checked("seamless") and checked("ups_bridged") else None
+if sc == "ups_bridged" and "pickup_blocks" not in one["requirements"]["values"]:
+"reason": "the UPS-bridged scenario needs the pickup blocks, and the island "
+seamless = (obj("seamless") - obj("ups_bridged")
+if obj("seamless") is not None and obj("ups_bridged") is not None else None)
+ups_p = active(upss, lambda _: "StorageUnit", period)
+upss=ups_p, l_c=l_c, unit_rating=unit_rating, joins_s=joins_p, k=k,
+for u in (ups_p if scenarios & {"seamless", "ups_bridged"} else ()):
+need = _it_load(n, units, u, sns_p) * vals["bridge_s"] / 3600.0
+def _it_load(n, units, u, sns_p) -> pd.Series:
+it = [x for x in units[u]["it_load"] if x in n.loads.index]
+seamless, bridged = "seamless" in scenarios, "ups_bridged" in scenarios
+x = m.add_variables(lower=0.0, upper=xr_series(_it_load(n, units, u, sns_p), coord),
+dp_down.plus(_it_load(n, units, u, sns_p))
+dp_down_joined.plus(_it_load(n, units, u, sns_p))
+transfer_loads = sorted({x for u in transferring for x in units[u]["it_load"]
+"p_ups_it_mw": "additive",
+ups_p = [u for u in upss if on("StorageUnit", u)]
+def it_load(u):
+it = [x for x in units[u]["it_load"] if x in loads.columns]
+late = [u for u in ups_p if units[u]["transfers_on_islanding"] and g_p
+transferring = [u for u in ups_p if units[u]["transfers_on_islanding"]]
+dp_up = p_imp - sum((np.minimum(it_load(u), _solved_nom(n, "StorageUnit", u))
+dp_down = -p_imp + sum((it_load(u) for u in transferring), pd.Series(0.0, index=sns_p))
+m = m_bridged if sc == "ups_bridged" else m_instant
+"headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
+if s in ups_p:
+"p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
+"headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}

@@ -11,6 +11,8 @@ captures an undo snapshot and clears stale solver dispatch automatically.
 """
 from __future__ import annotations
 
+import math
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from services import change_log_service
@@ -88,13 +90,35 @@ def list_vintage_results():
     Used by the Capacity Expansion view to emit one row per (asset, period)
     build year instead of collapsing every vintage onto the parent's row
     (which only has a single, pre-expansion build_year).
+
+    `study` holds the finished Guided study's own sizes while its solve is the one the results pages show:
+    it solves a copy, so they are not on the project's components. `{"sizes": {class: {name: size}},
+    "results": <the shape above>}`, in MW, MWh (Store) or MVA (Line, Transformer); null otherwise.
     """
     n = PyPSAService.get_network()
     meta = getattr(n, "meta", None) or {}
     results = meta.get("vintage_results")
     if not isinstance(results, dict):
         results = {}
-    return {"results": results}
+    return {"results": results, "study": _study_sizes()}
+
+
+def _study_sizes() -> dict | None:
+    from routers.results import _results_run
+
+    run = _results_run()
+    if run is None or run.source != "study":
+        return None
+    n = run.network
+    results = (n.meta or {}).get("vintage_results")
+    return {
+        "sizes": {cls: {str(name): float(v) for name, v in df[f"{nom}_nom_opt"].items() if math.isfinite(v)}
+                  for cls, df, nom in (("Generator", n.generators, "p"), ("StorageUnit", n.storage_units, "p"),
+                                       ("Store", n.stores, "e"), ("Link", n.links, "p"),
+                                       ("Line", n.lines, "s"), ("Transformer", n.transformers, "s"))
+                  if len(df)},
+        "results": results if isinstance(results, dict) else {},
+    }
 
 
 @router.put("/vintage_bounds/{component_class}/{name}")

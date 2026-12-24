@@ -28,6 +28,12 @@ import math
 
 import pandas as pd
 
+try:
+    from gridspine.schema.sources import is_assumed
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
+
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
 
@@ -56,6 +62,7 @@ _FREQ_TITLES = {
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
     "ups": "UPS ride-through",
+    "whole_genset": "Loss of a whole genset at once",
 }
 
 
@@ -64,12 +71,12 @@ _FREQ_TITLES = {
 #: importing this module. The chat tool's `table` argument reads this list, and
 #: a test pins it to the builders' title maps.
 TABLE_IDS = (
-    "requirements", "units", "costs", "binding", "facts", "island_hours",
+    "requirements", "units", "differences", "costs", "binding", "facts", "island_hours",
     "static_summary", "static_flow", "static_flow_units", "static_flow_bus",
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
     "freq_summary", "freq_e1_hourly", "freq_events", "freq_losses",
-    "freq_bridge", "freq_planned", "freq_ups",
+    "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset",
 )
 
 
@@ -84,14 +91,14 @@ def _requirements(island) -> dict:
     rows, assumed = [], []
     for field in sorted(req["values"]):
         source = req["sources"].get(field, "assumed")
-        if source == "assumed":
+        if is_assumed(source):
             assumed.append(len(rows))
         rows.append([field, req["values"][field], source])
     for name in sorted(req["frequency_limits"]):
         lim = req["frequency_limits"][name]
         for field in sorted(lim["values"]):
             source = lim["sources"][field]
-            if source == "assumed":
+            if is_assumed(source):
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
     for field in ("scenarios", "linearised_uc", "ride_through_storage"):
@@ -105,7 +112,7 @@ def _units(island) -> dict:
     for name in sorted(island["units"]):
         unit = island["units"][name]
         mode = unit.get("control") or unit.get("governor") or ""
-        guessed = sorted(f for f, s in unit.get("sources", {}).items() if s == "assumed")
+        guessed = sorted(f for f, s in unit.get("sources", {}).items() if is_assumed(s))
         if guessed:
             assumed.append(len(rows))
         rows.append([name, unit["kind"], mode, ", ".join(guessed)])
@@ -113,21 +120,58 @@ def _units(island) -> dict:
                   ("unit", "kind", "control or governor", "assumed fields"), rows, assumed)
 
 
+#: The report's word for a variant that checked nothing (``services.solver.island.not_checked_reason``).
+NOT_CHECKED_WORDS = "Not checked"
+
+
+def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
+    """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
+    status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
+
+    status, reason = v.get("status"), v.get("reason")
+    if status == NOT_CHECKED:
+        status = NOT_CHECKED_WORDS
+    elif status == "refused":
+        status, reason = "Refused", refusal_words(reason) if reason else None
+    elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
+        status, reason = "Infeasible", reason or (
+            "no plan within the allowed sizes meets the island limits" if limits else
+            "no plan within the allowed sizes serves the site, even without the island limits")
+    if short := fuel_shortfall(v.get("facts")):
+        # Only an unchecked variant has a reason beside its shortfall.
+        reason = f"{short}. The rest was not checked: {reason}" if reason else short
+        status = "Fuel too small" if status == "ok" else status
+    if reason:
+        reason = capital(reason)
+        reason += "" if reason.endswith(".") else "."
+    return status, reason
+
+
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    rows = [["baseline (no island rows)", variants["baseline"]["status"],
-             variants["baseline"].get("objective"), 0.0]]
+    baseline = variants.get("baseline") or {}
+    status, reason = _outcome(baseline, limits=False)
+    rows = [["baseline (no island rows)", status, baseline.get("objective"),
+             0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:
         v = variants.get(sc) or {}
-        rows.append([sc, v.get("status"), v.get("objective"), capability.get(sc)])
+        status, reason = _outcome(v)
+        rows.append([sc, status, v.get("objective"), capability.get(sc), reason])
     return _table("costs", "Cost of island capability", study.get("model", "hub LP"),
-                  ("scenario", "status", "objective", "cost of island capability"), rows, group="study")
+                  ("scenario", "status", "objective", "cost of island capability", "reason"), rows, group="study")
 
 
 def _binding(study) -> dict:
     rows = []
+    from services.solver.island import NOT_CHECKED
+
     for sc, v in study["variants"].items():
+        if v.get("status") == NOT_CHECKED:         # never "none reached": no limit was applied or proven
+            if sc != "baseline":
+                rows.append([sc, NOT_CHECKED_WORDS, None, None])
+            continue
         if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
             rows.append([sc, v["binding_note"], None, None])
             continue
@@ -143,7 +187,7 @@ def _facts(study) -> dict:
     rows = []
     for sc, v in study["variants"].items():
         facts = v.get("facts") or {}
-        if not facts:
+        if not facts or facts.get("skipped"):      # no rows were built, so there is nothing to state
             continue
         uc = facts.get("uc") or {}
         rows.append([sc, facts.get("n_plus_k"), (facts.get("fuel") or {}).get("status"),
@@ -180,29 +224,101 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
+def _old_rule(rule) -> bool:
+    from services.campus_electrical_service import RUNNING_RULE
+
+    return rule != RUNNING_RULE
+
+
+OLD_RULE_TEXT = "This run used an earlier rule for which gensets count. Run the campus study again."
+
+
+def _rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
+        "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
+
+
+def _static_rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
+        "unit.")
+
+
+def _not_viable_text(entries) -> str:
+    from services.campus_island_verdict import flow_words
+
+    said = []
+    for period, hour, note in entries:
+        how, why = flow_words(note)
+        said.append(f"hour {hour} of {period}: the island load flow {how} ({why})")
+    return "; ".join(said) or "none"
+
+
+def _keep_text(entries) -> str:
+    """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
+    from services.campus_island_verdict import F
+
+    said = []
+    for period, hour, genset, units, mw, note in entries:
+        if genset is None:
+            what = KEEP_NONE_TEXT if note == F.KEEP_NONE else note
+        else:
+            size = "running" if units is None else f"{units} unit{'' if units == 1 else 's'} running"
+            total = " in total" if units is not None and units > 1 else ""
+            what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(F.KEEP_HELPS)}"
+        said.append(f"hour {hour} of {period}: {what}")
+    return "; ".join(said) or "none"
+
+
+KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the number of its units"
+#: Muted, below the summary that names a genset to keep running.
+KEEP_NOTE = "Only this check was run again with these units."
+
+
+#: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
+_SUMMARY_TEXT = {
+    "frequency": {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "static": {"running_rule": _static_rule_text},
+}
+
+
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one ``ledger`` row per ledger line."""
+    other values as they are, then one row per governor note and per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models", "fault_rule") or key not in summary:
+        # a run from before the rule was recorded names none, which says that it used an earlier one
+        if key in ("label", "ledger", "models", "fault_rule", "governor_notes", "hours_note") or key not in summary and key != "running_rule":
             continue
-        value = summary[key]
-        if isinstance(value, list) and all(isinstance(e, list) for e in value):
+        value = summary.get(key)
+        if key in _SUMMARY_TEXT.get(group, ()):
+            value = _SUMMARY_TEXT[group][key](value)
+        elif isinstance(value, list) and all(isinstance(e, list) for e in value):
             value = _hours_text(value)
         elif isinstance(value, list):
             value = ", ".join(str(v) for v in value)
         rows.append([key, value])
+    rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
-#: Columns a later contract added (``trip_s``: the frequency check's trip
-#: floor; ``side``: the winding a relay on a transformer measures at), with what the
-#: report says of a run written before them: it reads them as empty, not as off the contract.
+#: Columns a later contract added, and what a run written before them lacks.
+#: Such a run reads them as empty, not as off the contract.
 _LATER_COLUMNS = {
-    "trip_s": "written before the trip floor: re-run for trip times",
-    "side": "written before a relay on a transformer had a side: re-run for its verdict",
+    "trip_s": "trip times",
+    "trips": "how much of a genset the unit trip takes out",
+    "pickup_complete": "whether the start from a dead bus settled after its last block",
+    "side": "the verdict of a relay on a transformer",
 }
 
 
@@ -224,11 +340,12 @@ def _read(path, columns, missing, notes=None, note_column=None):
             notes[note_column] = text
     have, want = list(df.columns), list(columns)
     if have != want:
-        if have != [c for c in want if c not in _LATER_COLUMNS]:
+        if have != [c for c in want if c in have or c not in _LATER_COLUMNS]:
             missing.append(f"{path.name} (columns differ from the contract)")
             return None
-        # empty is not "no trip": the run predates the floor
-        missing.extend(f"{path.name} {why}" for c, why in _LATER_COLUMNS.items() if c in want and c not in have)
+        # empty is not "no trip": the run predates the column
+        lacks = ", ".join(_LATER_COLUMNS[c] for c in want if c in _LATER_COLUMNS and c not in have)
+        missing.append(f"{path.name} was written by an earlier version: re-run for {lacks}")
     df = df.reindex(columns=want)
     return df.astype(object).where(pd.notna(df), None)
 
@@ -258,7 +375,7 @@ def _static_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers.campus_study import ISLAND_STATIC_CSV, ISLAND_STATIC_SUMMARY_JSON
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
-        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES
+        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES, TWO_VALUES_KEYS
     except ImportError:                          # a build without gridspine has no island hours
         missing.append(STATIC_MISSING)
         return []
@@ -269,7 +386,7 @@ def _static_tables(run_dir, missing) -> list:
     summary = json.loads(summary_path.read_text())
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
-                             summary, SUMMARY_KEYS, "static")]
+                             summary, (*SUMMARY_KEYS, *TWO_VALUES_KEYS), "static")]
     for name, columns in TABLES:
         fname = ISLAND_STATIC_CSV[name]
         if not (run_dir / fname).is_file():
@@ -290,6 +407,10 @@ def _static_tables(run_dir, missing) -> list:
     return tables
 
 
+#: An older run has no such table: never read as "the site holds it".
+WHOLE_GENSET_MISSING = "loss of a whole genset at once (not calculated in this run: run the campus study again)"
+WHOLE_GENSET_NOTE = "Shown for comparison with the unit trip. It does not change the verdict."
+
 #: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).
 E1_ROWS_SHOWN = 200
 
@@ -308,13 +429,16 @@ def _freq_tables(run_dir, missing) -> list:
         return []
     summary = json.loads(summary_path.read_text())
     model = summary.get("label") or F.LABEL
-    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
-                             "frequency")]
+    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary,
+                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS), "frequency")]
+    if any(entry[2] is not None for entry in summary.get("keep_running") or ()):
+        tables[0]["note"] = KEEP_NOTE
     for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
-                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS)):
+                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
+                           (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS)):
         if not (run_dir / fname).is_file():
-            missing.append(fname)
+            missing.append(WHOLE_GENSET_MISSING if fname == cs.FREQ_WHOLE_GENSET_CSV else fname)
             continue
         notes = {}   # LG-05 (GK A R3): the losses come from a load flow, which names its cable R basis
         df = _read(run_dir / fname, columns, missing, notes,
@@ -332,6 +456,8 @@ def _freq_tables(run_dir, missing) -> list:
             total = len(df)
             na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
             n_na = int(_tie_open_rows(df, F).sum())
+            two = df[_two_value_rows(df, F)]
+            n_two = len(two)
             df = df[df["ok"].map(F.failed)]
             failing = len(df)
             title = f"{title} ({failing} of {total} rows"
@@ -343,12 +469,17 @@ def _freq_tables(run_dir, missing) -> list:
                           f"{fname}")
             if n_na:
                 title += f"; {n_na} {F.TIE_OPEN_NA}, not judged"
+            if n_two:
+                title += f"; {n_two} not judged, a limit has two values"
             title += ")"
-            df = pd.concat([df, na])
+            df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
+        if fname == cs.FREQ_WHOLE_GENSET_CSV:
+            table["note"] = WHOLE_GENSET_NOTE
         # only then, so a run without a library cable keeps its payload (as the flow tables)
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
             table[BASIS_COLUMN] = line
@@ -362,6 +493,32 @@ def _tie_open_rows(df, F):
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+
+
+def _two_value_rows(df, F):
+    """The rows not judged because the limit has two values (``binding`` says which)."""
+    if "binding" not in df.columns:
+        return pd.Series(False, index=df.index)
+    return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)
+
+
+def _differences(run_dir) -> list:
+    """What the island settings and the campus file held differently at the run, as one table; none when
+    they agreed."""
+    from services import campus_island_sync as sync
+
+    try:
+        rows = json.loads((run_dir / sync.DIFFERENCES_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    cells = [["Island requirements" if x["unit"] == sync.REQUIREMENTS else x["unit"] or "", x["field"] or "all of it" if "field" in x else x["reason"],
+              _cell(x.get("settings")), _cell(x.get("campus"))] for x in rows]
+    return [_table("differences", "Where the island settings and the campus file differ", sync.WHO_USES_WHICH,
+                   ("unit", "field", "island_settings", "campus_file"), cells)]
+
+
+def _cell(value):
+    return " / ".join(str(v) for v in value) if isinstance(value, list) else value
 
 
 def _finite(value):
@@ -401,6 +558,7 @@ def island_report(project) -> dict:
     else:
         tables.append(hours)
     run_dir = ce.campus_dir(project) / "run"
+    tables += _differences(run_dir)
     tables += _static_tables(run_dir, missing)
     tables += _freq_tables(run_dir, missing)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},

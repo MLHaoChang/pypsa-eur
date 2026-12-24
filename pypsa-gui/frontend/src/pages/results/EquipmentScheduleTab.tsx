@@ -10,7 +10,7 @@ import toast from 'react-hot-toast'
 import { FileDown } from 'lucide-react'
 import { campusApi, type EquipmentSchedule, type EquipmentScheduleRow } from '../../api/campusElectrical'
 import { blobErrorReason } from '../../api/io'
-import { Btn, PageBody, PageSection } from '../../components/PageKit'
+import { Btn, PageBody, PageSection, Tag } from '../../components/PageKit'
 import { useUIStore } from '../../store/uiStore'
 import { openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { money } from '../../utils/money'
@@ -38,6 +38,8 @@ const qtyText = (r: EquipmentScheduleRow) => (r.quantity == null ? 'Not evaluate
 function ScheduleTable({ data }: { data: EquipmentSchedule }) {
   const rows = data.rows
   const priced = rows.filter(r => r.capex_eur != null)
+  // compensation the study found no need for (0 Mvar) is not missing from the total
+  const unpriced = rows.filter(r => r.capex_eur == null && !(r.source === 'computed' && r.quantity === 0)).length
   const total = priced.reduce((s, r) => s + (r.capex_eur as number), 0)
   return (
     <>
@@ -60,7 +62,7 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
                 <td className="px-2 py-1">{r.location ?? (r.source === 'not sized' ? 'Not placed yet' : 'Not stated')}</td>
                 <td className={`px-2 py-1 whitespace-nowrap ${r.rating == null ? 'text-muted' : 'tabular-nums'}`}>{ratingText(r)}</td>
                 <td className="px-2 py-1 text-right tabular-nums">{qtyText(r)}</td>
-                <td className="px-2 py-1">{r.governing ? cap(r.governing) : 'Not evaluated'}</td>
+                <td className="px-2 py-1">{r.governing ? cap(r.links_note ?? r.governing) : 'Not evaluated'}</td>
                 <td className="px-2 py-1"><SourceChip source={r.source} /></td>
                 <td className="px-2 py-1 whitespace-nowrap">{declaredText(r)}</td>
                 <td className="px-2 py-1"><FlagCell row={r} /></td>
@@ -70,9 +72,13 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
           </tbody>
         </table>
       </ScheduleScroll>
+      {[...new Set(rows.map(r => r.links_reason).filter(r => r != null))].map(why => (
+        <p key={why} className="text-[11px] mt-2" data-testid="schedule-links-reason">{cap(why)}</p>
+      ))}
       <p className="text-[11px] mt-2 tabular-nums" data-testid="schedule-total">
-        Capex total of the {priced.length} priced rows: {money(total, 'EUR')}
-        {rows.length > priced.length && <span className="text-muted"> · {rows.length - priced.length} rows not priced are left out</span>}
+        Capex total of the {priced.length} priced {priced.length === 1 ? 'row' : 'rows'}: {money(total, 'EUR')}
+        {unpriced > 0 && <span className="text-muted"> · Without {unpriced} {unpriced === 1 ? 'item that has' : 'items that have'} no price</span>}
+        {rows.some(r => r.bays_as_drawn) && <span className="text-muted"> · Switchgear bays are counted for the links as drawn</span>}
       </p>
     </>
   )
@@ -82,11 +88,11 @@ function Assumptions({ data }: { data: EquipmentSchedule }) {
   if (data.assumptions.length === 0) return null
   const kinds = new Map(data.rows.map(r => [r.kind, r.kind_label]))
   return (
-    <PageSection title="Assumptions" hint="the study assumed these values">
+    <PageSection title="Assumptions" hint="assumed by the study, or set in the study settings">
       <ul className="text-[11px] space-y-1" data-testid="schedule-assumptions">
         {data.assumptions.map((a, i) => (
           <li key={`${a.applies_to}-${a.name}-${i}`} className="flex items-center gap-2">
-            <SourceChip source="assumed" />
+            {a.source === 'declared' ? <Tag tone="purple">Study setting</Tag> : <SourceChip source="assumed" />}
             <span>
               <span className="text-muted">{kinds.get(a.applies_to) ?? cap(a.applies_to)}: </span>
               {a.label}: {String(a.value)}{a.unit ? ` ${a.unit}` : ''}
@@ -146,8 +152,8 @@ export default function EquipmentScheduleTab() {
     <PageBody className="pb-20">
       {data.stale && (
         <p data-testid="schedule-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          These ratings are out of date: the campus file, the network or the ratings library changed after this
-          study ran. Run the DC Grid study again before using them.
+          These ratings are out of date: the campus file, the network, the ratings library or the app&apos;s own checks
+          changed after this study ran. Run the DC Grid study again before using them.
         </p>
       )}
       {data.missing.map(m => (

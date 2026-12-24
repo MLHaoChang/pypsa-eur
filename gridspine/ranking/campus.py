@@ -29,11 +29,15 @@ different hours, and this module ranks on those.
     - The estimate is lossless. It is exact in P for a radial campus.
     - A group whose removal cuts nothing off is meshed. It gets no column,
       since its flow cannot be estimated without impedances.
+``no_supply_mw``
+    Only with switches: the power of the units on buses without supply.
 
 ``select_campus_hours(metrics, k)`` takes, within each investment period,
 the union of the k most extreme hours per criterion:
 ``max_import_mw``, ``max_export_mw``, ``max_consumption_mw``,
-``max_renewable_mw``, and ``max_trafo_<NAME>_mw`` per group.
+``max_renewable_mw``, and ``max_trafo_<NAME>_mw`` per group; with switches
+also ``max_no_supply_mw``: the hours with the most power on buses without
+supply, of any period that has one, so that the study fails there.
 - A criterion whose column never rises above zero in a period selects
   nothing there. A campus that never exports has no export hour to study,
   and ranking a column of zeros would pick hours for no reason.
@@ -64,7 +68,14 @@ just as a base column that never rises above zero. ``select_campus_hours``
 ranks these columns (``ISLAND_CRITERIA``) with the base ones when they are
 present; without them the selection is unchanged.
 
-Engine cage: pandas/numpy only, plus the campus schema and ``select``.
+Engine cage: pandas/numpy only, plus the campus and switch schemas and
+``select``.
+
+**Switches** stand in their normal position. Buses that a closed one joins
+count as one, so transformers that feed them form one group, and an open one
+is no way. What stands on buses without supply still counts in
+``consumption_mw`` and ``renewable_mw``, so that such an hour is selected and
+its study can fail, and is downstream of no transformer.
 """
 from collections import deque
 
@@ -72,8 +83,9 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ranking.select import _top_k_spread
-from gridspine.schema.campus import validate_hourly, validate_pcc
+from gridspine.schema.campus import P_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import contacts, refuse_switches
 
 BASE_CRITERIA = (
     ("max_import_mw", "import_mw"),
@@ -97,19 +109,26 @@ _GFM = frozenset({"gfm_droop", "gfm_vsm"})
 
 
 def _downstream(campus_spec):
-    """``{group name: set of buses cut off from the PCC by removing it}``,
-    for every transformer group whose removal cuts something off."""
+    """``({group name: set of buses cut off from the PCC by removing it},
+    the buses with supply)``, for every transformer group whose removal cuts
+    something off."""
     c = campus_spec["campus"]
     pcc = str(c["pcc"]["bus"])
     buses = {pcc, *map(str, c.get("buses") or {})}
+    node = {b: b for b in buses}                      # one name for buses that closed switches join
+    for name, row in (c.get("switches") or {}).items():
+        for _, a, b, closing in contacts(name, row):
+            if row["normal_position"] == closing:
+                node = {k: node[a] if v == node[b] else v for k, v in node.items()}
     groups = {}
     for name, tr in (c.get("transformers") or {}).items():
-        key = frozenset((str(tr["hv_bus"]), str(tr["lv_bus"])))
+        key = frozenset((node[str(tr["hv_bus"])], node[str(tr["lv_bus"])]))
         groups.setdefault(key, []).append(str(name))
-    edges = [frozenset((str(cb["from_bus"]), str(cb["to_bus"]))) for cb in (c.get("cables") or {}).values()]
+    edges = [ends for cb in (c.get("cables") or {}).values()
+             if len(ends := frozenset((node[str(cb["from_bus"])], node[str(cb["to_bus"])]))) == 2]
 
     def reach(skip):
-        adj = {b: set() for b in buses}
+        adj = {b: set() for b in node.values()}
         for key in groups:
             if key != skip:
                 a, b = tuple(key)
@@ -117,24 +136,25 @@ def _downstream(campus_spec):
         for e in edges:
             a, b = tuple(e)
             adj[a].add(b), adj[b].add(a)
-        seen, todo = {pcc}, deque([pcc])
+        seen, todo = {node[pcc]}, deque([node[pcc]])
         while todo:
             for nxt in adj[todo.popleft()] - seen:
                 seen.add(nxt)
                 todo.append(nxt)
-        return seen
+        return {b for b in buses if node[b] in seen}
 
-    out = {}
+    out, supplied = {}, reach(None)
     for key, names in groups.items():
-        cut = buses - reach(key)
+        cut = supplied - reach(key)
         if cut:
             out["+".join(sorted(names))] = cut
-    return out
+    return out, supplied
 
 
 def campus_metrics(hourly: pd.DataFrame, pcc: pd.DataFrame, campus_spec: dict) -> pd.DataFrame:
     """One row per ``(period, hour)`` (a MultiIndex) of the columns in the
     module docstring."""
+    refuse_switches(campus_spec, __name__)
     hourly, pcc = validate_hourly(hourly), validate_pcc(pcc)
     units = campus_spec["campus"]["units"]
     unknown = sorted(set(hourly["unit_id"]) - set(map(str, units)))
@@ -148,9 +168,14 @@ def campus_metrics(hourly: pd.DataFrame, pcc: pd.DataFrame, campus_spec: dict) -
     out["export_mw"] = (-out["import_mw"]).clip(lower=0.0)
     out["consumption_mw"] = (-h["p_mw"].clip(upper=0.0)).groupby([h["period"], h["hour"]]).sum()
     out["renewable_mw"] = h.loc[h["kind"].isin(_RENEWABLE)].groupby(key)["p_mw"].sum()
-    for group, cut in _downstream(campus_spec).items():
+    downstream, supplied = _downstream(campus_spec)
+    for group, cut in downstream.items():
         inj = h.loc[h["bus"].isin(cut)].groupby(key)["p_mw"].sum()
         out[f"trafo_{group}_mw"] = inj.abs()
+    if campus_spec["campus"].get("switches"):
+        # an outage cuts nothing more off: the study takes a unit out only beside another one
+        off = h[~h["bus"].isin(supplied) & (h["p_mw"].abs() > P_TOL_MW)]
+        out["no_supply_mw"] = off["p_mw"].abs().groupby([off["period"], off["hour"]]).sum()
     return out.fillna(0.0).astype("float64").sort_index()
 
 
@@ -198,7 +223,7 @@ def select_campus_hours(metrics: pd.DataFrame, k: int = 3) -> pd.DataFrame:
         raise ContractError(f"k must be a positive integer, got {k!r}")
     criteria = list(BASE_CRITERIA) + [
         (f"max_{c}", c) for c in metrics.columns if c.startswith("trafo_")
-    ] + [(r, c) for r, c in ISLAND_CRITERIA if c in metrics.columns]
+    ] + [("max_no_supply_mw", "no_supply_mw")] + [(r, c) for r, c in ISLAND_CRITERIA if c in metrics.columns]
     rows = []
     for period, block in metrics.groupby(level="period"):
         block = block.droplevel("period").sort_index(kind="mergesort")

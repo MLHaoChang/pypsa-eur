@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
@@ -98,6 +99,12 @@ vi.mock('../api/flow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/flow')>()),
   getReliabilityGoal: (...a: unknown[]) => goalApi.getReliabilityGoal(...a),
 }))
+
+const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
+  need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
+  opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
+  action: 'buy', purchase: 1, build_year: 2030,
+})
 
 function renderPanel(Panel: typeof CampusElectricalPanel = CampusElectricalPanel) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -210,7 +217,7 @@ describe('CampusElectricalPanel', () => {
   })
 
   it('edits the campus file as a form and saves it as YAML text', async () => {
-    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n'
+    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n  units:\n    HALL: {kind: load, load_kind: {value: it, source: template}}\n'
     api.state.mockResolvedValue({ ...empty, campus_yaml: rich })
     api.save.mockResolvedValue({ campus_yaml: rich })
     renderPanel()
@@ -223,6 +230,25 @@ describe('CampusElectricalPanel', () => {
     expect(saved).toMatch(/value: 1234\b/)
     expect(saved).toMatch(/source: datasheet/)
     expect(saved).toContain('# the grid bus') // a form edit keeps the file's comments
+    expect(saved).toContain('load_kind: { value: it, source: template }') // and does not take the draft's kind for the user's
+  })
+
+  it('a load kind the project supplies is no unsaved edit; only the load the user picks for is written', async () => {
+    const loads = 'campus:\n  units:\n    HALL: {kind: load, pypsa_name: hall}\n    COOL: {kind: load, pypsa_name: cool}\n'
+    api.state.mockResolvedValue({ ...empty, campus_yaml: loads, site_load_kinds: { hall: 'it', cool: 'cooling' } })
+    api.save.mockResolvedValue({ campus_yaml: loads })
+    renderPanel()
+    const [hall] = await screen.findAllByLabelText('Load kind')
+    expect(screen.getAllByText('from the project')).toHaveLength(2)
+    expect((screen.getByRole('button', { name: 'Save campus file' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.selectOptions(hall, 'Not stated')
+    expect(screen.getAllByText('from the project')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    expect(parse(String(api.save.mock.calls[0][1])).campus.units).toEqual({
+      HALL: { kind: 'load', pypsa_name: 'hall', load_kind: { value: 'not_stated', source: 'user' } },
+      COOL: { kind: 'load', pypsa_name: 'cool' },
+    })
   })
 
   it('drafting again asks before overwriting the edits', async () => {
@@ -247,7 +273,7 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', {
       k: 2, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true,
-      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
     }))
   })
 
@@ -271,6 +297,36 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ invest: false })))
+  })
+
+  it('takes 80 % of a library cable\'s rated current unless the user types another share', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    api.run.mockResolvedValue(sized())
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.value).toBe('80')
+    await userEvent.clear(share)
+    await userEvent.type(share, '72.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
+    await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ cable_derating: 0.725 })))
+  })
+
+  it.each(['0', '', '120', 'abc'])('does not start a run with "%s" as the usable cable current, and says why at the field', async typed => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.getAttribute('aria-invalid')).toBeNull()
+    await userEvent.clear(share)
+    if (typed) await userEvent.type(share, typed)
+    const why = document.getElementById(share.getAttribute('aria-describedby')!)!
+    expect(why.textContent).toBe('Usable cable current must be above 0 and at most 100 %.')
+    expect(share.getAttribute('aria-invalid')).toBe('true')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    await userEvent.clear(share)
+    await userEvent.type(share, '100')
+    expect(screen.queryByText(/must be above 0/)).toBeNull()
+    expect(run.disabled).toBe(false)
   })
 
   it('leaves the PCC switchgear to the campus by default, and sends the operator setting when it is ticked', async () => {
@@ -353,6 +409,20 @@ describe('CampusElectricalPanel', () => {
     expect(row.textContent).toContain('power factor 0.95')
     expect(row.textContent).toContain('assumed')
     expect(screen.getByTestId('compliance-pcc_voltage').textContent).toContain('not re-checked')
+  })
+
+  it('checks that rest on two links that may be one connection say so in short, and the reason stands once below', async () => {
+    const s = sized()
+    const row = { ...s.results!.compliance[0], status_as_is: 'unknown' as const, status_with_measures: 'unknown' as const, detail: 'the long sentence',
+      links_note: 'Not judged: two links may be one connection.' }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null, links_reason: 'the project does not say whether …',
+      compliance: [{ ...row, check: 'pcc_reactive', as_drawn: 'worst at POI' }, { ...row, check: 'transformer_loading', as_drawn: '' }] } })
+    renderPanel()
+    const first = await screen.findByTestId('compliance-pcc_reactive')
+    expect(first.textContent).toContain('Not judged: two links may be one connection. As drawn: worst at POI')
+    expect(screen.getByTestId('compliance-transformer_loading').textContent).not.toContain('As drawn')
+    expect(document.body.textContent).not.toContain('the long sentence')
+    expect(screen.getAllByTestId('compliance-links-reason').map(e => e.textContent)).toEqual(['The project does not say whether …'])
   })
 
   it('shows a check whose limit the profile does not set as "no limit", never pass or fail', async () => {
@@ -453,6 +523,21 @@ describe('CampusElectricalPanel', () => {
     expect(screen.queryByTestId('compliance-rms')).toBeNull()
   })
 
+  it('a transformer that may be half of one connection reads not judged with the reason, and an undersized one keeps its verdict', async () => {
+    const s = sized()
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    const half = { ...s.results!.transformers[0], recommended_unit_mva: null }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, links_reason: why, transformers: [
+      { ...half, group: 'A', adequate: null, note: `Not judged: ${why}`, not_judged: why },
+      { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
+    renderPanel()
+    const a = await screen.findByTestId('trafo-verdict-A')
+    expect(a.textContent).toBe('not judged Two links may be one connection.')
+    expect(a.closest('tr')!.textContent).toContain('51.78 MVA—not judged')
+    expect(screen.getByTestId('trafo-verdict-B').textContent).toBe('undersized The split of the flow over two links may be the only cause.')
+    expect(screen.getByTestId('trafo-links-reason').textContent).toBe('The project does not say whether the links “a” and “b” are one connection.')
+  })
+
   it('labels a transformer group the investment buys as planned, not as a bare verdict', async () => {
     // A drafted rating can pass while the investment still buys the group
     // (a placeholder 1 x 100 MVA beside 3 x 25 MVA bought for N-1): the verdict
@@ -460,11 +545,6 @@ describe('CampusElectricalPanel', () => {
     const s = sized()
     const site = { ...s.results!.transformers[0], group: 'SITE_TRANSFO', unit_rating_mva: 100, adequate: true,
                    n_minus_1: true, recommended_unit_mva: 50 }
-    const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
-      need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
-      opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
-      action: 'buy', purchase: 1, build_year: 2030,
-    })
     api.state.mockResolvedValue({ ...s, results: { ...s.results!,
       transformers: [s.results!.transformers[0], site],
       investment: [buy('transformer SITE_TRANSFO', 'TR_33_11_25', 3), buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)],
@@ -519,6 +599,62 @@ describe('CampusElectricalPanel', () => {
     expect(v.textContent).toBe('undersized')
   })
 
+  it('does not call a size undersized when only the load flow did not converge', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, adequate: false, utilisation: 0.8, unconverged_hours: 2 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toBe('not confirmed')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe('undersized')
+    cleanup()
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t], cost: [], history: [], unresolved: [],
+      investment: [buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)] } })
+    renderPanel()
+    const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
+    expect(bought).toContain('drafted rating not confirmed')
+  })
+
+  it('says when the compensation is sized without some of the hours', async () => {
+    const s = sized()
+    const why = 'The load flow found no solution in 1 of 4 hours, so the size is for the other hours only. First one: period 2030, hour 1.'
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!,
+      compensation: s.results!.compensation.map(c => ({ ...c, not_judged: why })) } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('comp-not-judged')).textContent).toBe(why)
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    expect(screen.queryByTestId('comp-not-judged')).toBeNull()
+  })
+
+  it('names the units of a group that differ in size', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, unit_rating_mva: 5 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
+      { ...t, group: 'UNEQUAL', unit_ratings_mva: '63 + 5' }, { ...t, group: 'EQUAL', unit_ratings_mva: null }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-UNEQUAL')).textContent).toContain('63 + 5 MVA')
+    expect(screen.getByTestId('trafo-EQUAL').textContent).toContain('2 × 5 MVA')
+  })
+
+  it('says once what no solution can mean, and that an older run passed beside one', async () => {
+    const s = sized()
+    const shown = async (unsolved: { out: boolean, older: boolean } | null) => {
+      cleanup()
+      api.state.mockResolvedValue({ ...s, results: { ...s.results!, unsolved } })
+      renderPanel()
+      await screen.findByTestId('compliance-pcc_reactive')
+      return [screen.queryByTestId('compliance-no-solution'), screen.queryByTestId('compliance-older-run')].map(e => e?.textContent ?? null)
+    }
+    expect(await shown(null)).toEqual([null, null])
+    expect(await shown({ out: false, older: false })).toEqual([null, null])
+    expect(await shown({ out: true, older: true })).toEqual([
+      'No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.',
+      'This run is from before the app checked for hours without a solution. Run the campus study again.'])
+  })
+
   it('shows the transformer and compensation recommendations', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
@@ -565,7 +701,77 @@ describe('CampusElectricalPanel', () => {
   it('warns when the results are stale', async () => {
     api.state.mockResolvedValue({ ...sized(), stale: true })
     renderPanel()
-    expect(await screen.findByText(/the project or the app's own checks have changed since this run/)).toBeTruthy()
+    expect(await screen.findByText(/^The campus file, the project or the app's own checks have changed since this run\. Run the study again/)).toBeTruthy()
+  })
+
+  it('says that an older run judged the chosen hours only', async () => {
+    api.state.mockResolvedValue({ ...sized(), stale: true, chosen_hours_only: true })
+    renderPanel()
+    const banner = await screen.findByTestId('campus-results-stale')
+    expect(banner.textContent).toMatch(/judged the chosen hours only, not every hour/)
+    expect(banner.textContent).not.toMatch(/has changed/)
+  })
+
+  it('says in how many hours a check fails, as is from every hour and with the assets from its own', async () => {
+    const results = sized().results!
+    const counted = results.compliance.map(c => (
+      { ...c, hours_judged: 168, hours_failing: c.check === 'pcc_reactive' ? 41 : 0, hours_unsolved: 0 }))
+    const hours = { hours_total: 168, hours_judged: 168, hours_per_period: { 2030: 168 }, ranked: 9, studied_further: 12, rows_kept_of_hours: 50, failing_hours_left_out: {} }
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, hours } })
+    renderPanel()
+    const cell = (check: string, n: number) => screen.getByTestId(`compliance-${check}`).querySelectorAll('td')[n].textContent
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(cell('pcc_reactive', 1)).toContain('Fails in 41 of 168 hours')
+    expect(cell('pcc_voltage', 1)).toContain('168 hours judged')
+    expect(screen.getByTestId('compliance-hours').textContent).toBe('The checks as is cover all 168 hours of the run.')
+    cleanup()
+    const lower = { case: 'lower', check: 'pcc_voltage', status: 'pass', unsolved: 0 }
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, hours, load_pf: { rows: [lower], loads: [] } } as never })
+    renderPanel()
+    expect((await screen.findByTestId('compliance-hours')).textContent).toMatch(/The checks at other load power factors judged chosen hours only\.$/)
+    cleanup()
+    // the investment's own table read the chosen hours: 2 of 12 as is, and one of them without a solution after
+    const invested = counted.map(c => ({ ...c, status_as_is: 'pass' as const, hours_judged: 12, hours_failing: 0, value_with_measures: 1,
+      limit_with_measures: 99, detail_with_measures: 'Worst at the bus. Judged at the chosen hours only, 11 of 168.', hours_judged_with_measures: 11, hours_failing_with_measures: 0, hours_unsolved_with_measures: 1 }))
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, compliance_invested: invested, hours: { ...hours, hours_judged: 165 } } })
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(cell('pcc_reactive', 1)).toMatch(/fail.*Fails in 41 of 168 hours/i)
+    expect(cell('pcc_reactive', 2)).toContain('11 of 168 hours judged, 1 without a solution')
+    // each verdict stands with its own worst value, and the reason is not told again in the detail
+    expect(cell('pcc_reactive', 1)).toMatch(/Worst [\d.]+ Mvar, limit [\d.]+/)
+    expect(cell('pcc_reactive', 5)).toMatch(/^Worst at the bus\.(?!.*chosen hours)/)
+    expect(screen.getByText('Worst with the assets')).toBeTruthy()
+    expect(screen.getByTestId('compliance-hours').textContent).toMatch(
+      /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
+  })
+
+  it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
+    const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
+    api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
+      { unit: 'bess', field: 'droop_pct', settings: 5, campus: 4 },
+      { unit: 'requirements', field: 'frequency_limits.transition.rocof_hz_per_s', settings: 0.5, campus: 1 },
+      { unit: 'requirements', field: 'pickup_blocks', settings: [2, 2], campus: null },
+      { unit: 'g', field: null, settings: null, campus: null },
+      { unit: 'chp', field: 'droop_pct', settings: 5, campus: 3 },
+      { unit: 'pv', field: 'i_max_pu', settings: 1.2, campus: 1.1 },
+      { unit: null, reason: 'The last change of the island settings did not reach the campus file.' },
+    ] })
+    renderPanel()
+    const box = await screen.findByTestId('campus-island-notes')
+    expect([...box.querySelectorAll('li')].map(li => li.textContent)).toEqual([
+      'BESS, frequency droop (%): 5 in the island settings, 4 in the campus file.',
+      'Island requirements, transition: rate of change (Hz/s): 0.5 in the island settings, 1 in the campus file.',
+      'Island requirements, pickup blocks: 2 / 2 in the island settings, nothing in the campus file.',
+      'G: the campus file keeps its own control block, which was edited by hand.',
+      expect.stringMatching(/: 5 in the island settings, 3 in the campus file\.$/),
+      'and 1 more',
+    ])
+    expect(box.textContent).toContain('Set each to the same value in both and run the study again.')
+    expect([...box.querySelectorAll('p')].map(p => p.textContent)).toEqual([
+      'The last change of the island settings did not reach the campus file.',
+    ])
+    expect(screen.getByTestId('campus-results-stale').textContent).toBe(why)
   })
 
   it('says the grid code changed since the run in the results banner, once', async () => {
@@ -615,7 +821,7 @@ describe('CampusElectricalPanel', () => {
   describe('a run that gets no answer (it timed out or the connection dropped)', () => {
     const TIMEOUT = { code: 'ECONNABORTED', message: 'timeout of 900000ms exceeded' }
     const asked = { k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const }
+                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const, cable_derating: 0.8 }
 
     it('re-reads the state and never shows the previous results as the new run while the backend runs it', async () => {
       api.state.mockResolvedValue(sized())
@@ -668,7 +874,7 @@ describe('CampusElectricalPanel', () => {
       expect(screen.getByTestId('campus-run-pending')).toBeTruthy()
       api.state.mockResolvedValue({ ...sized(), settings: asked })
       expect((await screen.findByTestId('campus-run-outcome', {}, { timeout: 5000 })).textContent).toMatch(/finished the run/)
-    })
+    }, 15000)  // it waits for three real reads, 4.5 s
 
     it('keeps a refusal the backend answered as a refusal, without re-reading', async () => {
       api.state.mockResolvedValue(sized())
@@ -726,7 +932,7 @@ describe('CampusElectricalPanel', () => {
       await userEvent.click(btn)
       await waitFor(() => expect(api.startMilp).toHaveBeenCalledWith('Hub A', {
         k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
       }))
       const line = await screen.findByTestId('milp-progress')
       await waitFor(() => expect(line.textContent).toContain('Iteration 2 of 20 · best €80,000/a vs least cost €95,000/a'))
@@ -754,6 +960,17 @@ describe('CampusElectricalPanel', () => {
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }
+    })
+
+    it('does not start with a usable cable current that is not a share', async () => {
+      api.state.mockResolvedValue(leastCost())
+      renderPanel()
+      const start = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
+      await waitFor(() => expect(start.disabled).toBe(false))
+      const share = screen.getByLabelText('Usable cable current (% of rated)')
+      await userEvent.clear(share)
+      await userEvent.type(share, '120')
+      expect(start.disabled).toBe(true)
     })
 
     it('says where a fresh result is shown', async () => {
@@ -827,6 +1044,12 @@ describe('CampusElectricalPanel', () => {
 
 
 describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
+  it('says how many hours of the sizing are done', async () => {
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ stage: 'size', stage_done: 4, stage_total: 12, hours_done: 17, hours_total: 168 }) })
+    renderPanel()
+    expect((await screen.findByTestId('campus-run-status')).textContent).toMatch(/step 5 of 12, 17 of 168 hours/)
+  })
+
   const job = (over: Partial<CampusRunJob>): CampusRunJob => ({
     id: 'j1', kind: 'campus', status: 'running', position: null, error: null, enqueued_at: 1, started_at: Date.now() / 1000 - 75,
     finished_at: null, stage: 'island_checks', stage_done: 2, stage_total: 5, ...over,
@@ -838,7 +1061,7 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
     expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5/)
+    expect(status.textContent).toMatch(/step 3 of 5\)/)
     expect(status.textContent).toMatch(/please wait/i)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement

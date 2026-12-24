@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A reliability study names the fuel store or gas line that its generators share, and says that the study does not count a failure of it. The reliability diagram does count it, so the two could differ without a reason on the page. No figure changes.

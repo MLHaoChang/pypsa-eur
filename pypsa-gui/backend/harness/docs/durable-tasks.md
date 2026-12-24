@@ -688,8 +688,10 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   - `mg.island.survival`: `survives` or `fails` (shortfalls in `detail`),
     current only at the live edit counter and sidecar digest (B4).
   - `mg.island.critical_served` (MWh): the critical load's unserved energy
-    over the islanding contingencies of the EH study's `dtc_stress` stage,
-    from the run's own current EH record (B6: its revision; the stress reads
+    with every grid connection lost at once (the `grid_loss` row of the EH
+    study's `dtc_stress` stage; the rows that lose one connection of several
+    are never read, and a stress the grid still feeds another way is no
+    evidence and names that way), from the run's own current EH record (B6: its revision; the stress reads
     no island sidecar).
   - `mg.island.frequency` (h): the island hours the run's own campus run
     fails the frequency judge in, each (period, hour) once and named, not
@@ -710,10 +712,11 @@ archetype `off_grid` the template card's.
   (the off_grid pack does not run it by default), then `mg_island_survival`.
 - **K (G1).** The EH block's `contingency_solves` makes `run_eh.freeze`
   count the islanding contingencies K on the project's network
-  (`run_eh.islanding`, as the study derives them), freeze them as the args'
+  (`run_eh.islanding`, the names of `dtc.islanding_cases`: the whole grid
+  connection, then each connection alone when there are several), freeze them as the args'
   `dtc_config` (so the digest binds them) and set `budget_solves = 2 + K`,
   never capped down: too few solves left refuses the freeze. The step's
-  `card` and the granted envelope's text show K and the links. `admit`
+  `card` and the granted envelope's text show K and what is lost in each. `admit`
   derives them again before any reservation; a different set stops the run
   with `eh_contingencies`.
 - **Budget (G1, G2).** `run_profiles.mg_budget(K)`: one pass is the solve,
@@ -819,8 +822,9 @@ this network.
   - `process.motor_start` (warn, `eq pass`): the scorecard's own rows
     (`grid_readiness._motor_start_rows`) on the live network and the project's
     campus grid code (settings or a grid code it cannot read are no evidence,
-    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU and the limit; an unknown
-    row with no fail is no evidence;
+    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU, the limit and the ΔU of
+    each start method the screen knows; an unknown
+    row with no fail is no evidence, and its reason names the units with no motor data and the computed starts;
   - `process.restart` (warn, `eq 0`): the units that fail to restart after a
     grid trip (`gridspine` restart sequence on the units the dip classes trip,
     each start on the motor-start rows' PoC source);
@@ -1105,7 +1109,10 @@ else.
     the edit counter. It also copies, byte for byte, every other file the
     queued solve reads, plus the template sidecars (`solve_capture.sidecars()`:
     the island config, cuts and campus input; `eh_template.json` and
-    `grid_readiness_limits.json`). The directory is written under a temporary
+    `grid_readiness_limits.json`) and the common-cause groups
+    (`solve_capture.captured_only()`: a contingency rule reads them, but they
+    are no sidecar, so only a rule that uses them puts them in the compare,
+    through the exact fingerprint). The directory is written under a temporary
     name, `manifest.json` (each file's sha256, the exact fingerprint, the
     edit counter) last, then renamed. The manifest's sha256 is the identity on
     the job row (`solve_jobs.capture`, migration 0011).
@@ -1126,7 +1133,9 @@ else.
     runs with user code off. A file the manifest names that is missing from
     the capture is `capture_mismatch`; the loaders never fall back to the
     project's copy. `results_state.pkl` is not captured: the write-back saves
-    the new solve's own results, never an older state.
+    the new solve's own results. Of the older state it carries over only the
+    finished Energy Hub study record; while a study runs, the finished one on
+    disk stays.
   - **Write-back.** Under the project's locks, the result is saved to the
     project only when the full identity (exact fingerprint, edit counter,
     sidecar sha256) still equals the capture's. Otherwise nothing is written,
@@ -1134,12 +1143,16 @@ else.
     Sidecar writers (campus and island routes, the island-cuts apply loop,
     grid limits) hold no context lock, so the compare and the save are not
     atomic for sidecars: after the save, still under the locks, the sidecars
-    are hashed again, and any change also records `applied: false,
+    (and, with a contingency rule, the common-cause groups) are hashed again, and any change also records `applied: false,
     inputs_changed` (the saved network then sits beside the newer sidecar,
     and is not the run's evidence). Only `applied: true` counts: the
     `solve.*` gate facts read anything else on a captured job as no
     evidence, so the run stops for the user, and the run evidence's summary
-    names the capture.
+    names the capture. The config saved is the project's own at that moment,
+    not the job's: the compare showed they agree on everything the solve
+    reads, so a finance or business-case edit made meanwhile is kept. A
+    pending market-pack pin is written beside it; if that write fails, it
+    stays pending.
   - **Refusals and cleanup.** A run's enqueue is refused
     `solve_already_queued` while another job of the project is active: it is
     never merged into one. One naming another project is refused

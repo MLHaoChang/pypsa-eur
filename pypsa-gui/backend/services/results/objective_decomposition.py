@@ -130,25 +130,30 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
         # A period the stamp does not price (the network's periods changed since the solve):
         # the weights the LP used are not known, so the discount reads unknown (GK B F5).
         stamp, disc = UNKNOWN, None
+
+    def lp_weight(p) -> float:
+        if p is None:
+            return 1.0
+        return (disc["factors"][int(p)] if disc is not None
+                else float(n.investment_period_weightings.at[p, "objective"]))
+
     lp_basis = 0.0
     nonext_reported = 0.0
     for p, f in fixed.items():
         if p is None:
-            years, weight = 1.0, 1.0
+            years = 1.0
             opex_raw = float(cost_breakdown.get("opex", 0.0) or 0.0)
         else:
             years = years_for_period(years_map, p)
-            weight = (disc["factors"][int(p)] if disc is not None
-                      else float(n.investment_period_weightings.at[p, "objective"]))
             entry = by_period.get(int(p))
             # by_period OPEX is already × years; one period's worth is / years.
             opex_raw = (float(entry["opex"]) / years) if entry and years else 0.0
-        lp_basis += weight * (opex_raw + f["extendable"])
+        lp_basis += lp_weight(p) * (opex_raw + f["extendable"])
         nonext_reported += years * f["nonextendable"]
     # AS-12: the PCS/STATCOM capital cost is in the objective and in `cost_breakdown`, but in no component.
     from services.solver.pcs_statcom import cost_terms
 
-    lp_basis += sum(cost_terms(n).values())
+    lp_basis += sum(cost_terms(n, lp_weight).values())
     # DC 06: reserve capacity revenue is in the objective (negative), in no component.
     from services.solver.reserve_products import objective_revenue
 

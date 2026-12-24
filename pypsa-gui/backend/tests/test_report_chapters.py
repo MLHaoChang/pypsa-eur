@@ -105,8 +105,9 @@ def test_the_investment_chapter_carries_the_headline_figures_and_the_basis():
 def test_a_stale_investment_case_says_so():
     ev = _collect(ic_report=_ic_report(), ic_stale=True)
     s = ev.sections[chapters.INVESTMENT]
-    assert s.status == "ok" and "inputs changed" in (s.note or "")
-    assert any("Investment case" in d and "inputs changed" in d for d in ev.required_disclosures)
+    assert s.status == "ok" and "its inputs or the app's calculation changed" in (s.note or "")
+    assert any("Investment case" in d and "its inputs or the app's calculation changed" in d
+               for d in ev.required_disclosures)
 
 
 # ── the island (control) chapter ────────────────────────────────────────────
@@ -128,6 +129,15 @@ def test_the_island_chapter_shows_the_checks_and_the_gfm_settings():
     disc = " ".join(ev.required_disclosures)
     assert "heuristic screening" in disc and "capacity is needed" in disc
     assert "screening, not a dynamic study" in disc
+
+
+def test_the_island_chapter_says_that_a_verdict_rests_on_chosen_hours():
+    report = _island_report()
+    plain = _collect(island={"report": _island_report(), "gfm": None}).tables["island_freq_summary"].caption
+    assert plain == "Frequency check (I6) (RMS)"
+    report["tables"][1]["hours_note"] = "Judged at the chosen hours only, 5 of 168."
+    ev = _collect(island={"report": report, "gfm": None})
+    assert ev.tables["island_freq_summary"].caption == f"{plain}. Judged at the chosen hours only, 5 of 168."
 
 
 def test_a_collapse_row_names_what_it_needs_without_a_number():

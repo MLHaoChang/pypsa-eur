@@ -22,7 +22,7 @@ import yaml
 
 from gridspine.ingest.campus import build_campus, load_campus
 from gridspine.static.campus_flow import SizingCriteria
-from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, parallel_check, select_assets
+from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, drawn_as, parallel_check, select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
@@ -60,7 +60,7 @@ def tr(i, s, capex, vk=12.0, life=40, opex=0.01, vector_group=None, tap=None):
 
 
 def cable(i, max_i, per_km, r=0.1, x=0.1, c=300.0):
-    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(100.0), "r_ohm_per_km": t(r),
+    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(400.0), "r_ohm_per_km": t(r),
             "x_ohm_per_km": t(x), "c_nf_per_km": t(c), "max_i_ka": t(max_i), "capex_eur_per_km": t(per_km),
             "opex_frac": t(0.005), "lifetime_a": t(40)}
 
@@ -306,13 +306,13 @@ def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_car
     spec = campus_spec()                                  # CB1: 1.2 kA, loaded about 110 % at H7
     i_worst = float(solve_direct(H7, [(40.0, 12.0)] * 2, lv_kv=21.0, cable_max_i=1.2).res_line.at[0, "i_ka"])
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
-                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.0, 200e3)])
+                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.05, 200e3)])
     table, sel = hourly((2030, 7, H7, {}))
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE, SizingCriteria(margin=0.2))
-    # by hand: runs x max_i >= i_worst x 1.2, cheapest per km x 2 km x runs
+    # by hand: runs x max_i x 0.8 (as laid) >= i_worst x 1.2, cheapest per km x 2 km x runs
     options = [(n * per_km, i, n) for i, (imax, per_km) in {"C240": (0.6, 100e3), "C400": (0.8, 150e3),
-                                                             "C630": (1.0, 200e3)}.items()
-               for n in (1, 2, 3) if n * imax >= i_worst * 1.2]
+                                                             "C630": (1.05, 200e3)}.items()
+               for n in (1, 2, 3) if n * imax * 0.8 >= i_worst * 1.2]
     _, best_id, best_n = min(options)
     got = row(out, "cable CB1")
     assert (got["library_id"], got["units"], got["length_km"]) == (best_id, best_n, 2.0)
@@ -320,7 +320,7 @@ def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_car
     assert got["capex_eur"] == pytest.approx(capex)
     assert got["annualised_eur_per_a"] == pytest.approx(capex * (crf(RATE, 40) + 0.005))
     cb = out["spec"]["campus"]["cables"]["CB1"]
-    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == dict(C240=0.6, C400=0.8, C630=1.0)[best_id]
+    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == 0.8 * dict(C240=0.6, C400=0.8, C630=1.05)[best_id]
     comp = out["compliance"].set_index("check")
     assert comp.at["cable_loading", "status_as_is"] == "fail"
     assert comp.at["cable_loading", "status_with_measures"] == "pass"
@@ -1321,6 +1321,9 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
         {"check": "campus_voltage", "status_as_is": "pass", "status_with_measures": "pass", "value": 0.9001,
          "limit": 0.9, "unit": "pu", "worst_period": 2030, "worst_hour": 117, "worst_case": "N-1:SITE_TRANSFO",
          "clause": "c", "source": "assumed", "detail": "re-checked", "limit_min": None, "limit_max": None}])
+    for frame, counts in ((as_is, (168, 3, 0)), (recheck, (12, 0, 1))):
+        for col, n in zip(("hours_judged", "hours_failing", "hours_unsolved"), counts):
+            frame[col] = n
     table = with_measures(as_is, recheck)
     out = table.set_index("check")
     v = out.loc["campus_voltage"]
@@ -1328,11 +1331,14 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
     assert (v["worst_period_with_measures"], v["worst_hour_with_measures"], v["worst_case_with_measures"],
             v["value_with_measures"], v["status_with_measures"], v["detail_with_measures"]) == (
         2030, 117, "N-1:SITE_TRANSFO", 0.9001, "pass", "re-checked")
+    assert (v["hours_judged"], v["hours_failing"], v["hours_unsolved"]) == (168, 3, 0)
+    assert (v["hours_judged_with_measures"], v["hours_failing_with_measures"], v["hours_unsolved_with_measures"]) == (12, 0, 1)
     assert list(table.columns) == [
         "check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
         "clause", "source", "detail", "value_with_measures", "detail_with_measures",       # in use first
-        "worst_case", "limit_min", "limit_max",
+        "worst_case", "limit_min", "limit_max", "hours_judged", "hours_failing", "hours_unsolved",
         "worst_period_with_measures", "worst_hour_with_measures", "worst_case_with_measures",
+        "hours_judged_with_measures", "hours_failing_with_measures", "hours_unsolved_with_measures",
         "limit_with_measures", "limit_min_with_measures", "limit_max_with_measures"]
     assert out.loc["switchgear", "limit_with_measures"] == 31.5             # the rating the verdict used
     no_limit = recheck.assign(limit=float("nan"))
@@ -1416,3 +1422,20 @@ def test_the_horizon_notes_speak_plain_words():
     """The ranking note reaches the panel: no plan step names in it."""
     from gridspine.static.campus_invest import RANKING_NOTE
     assert "plan C" not in RANKING_NOTE and RANKING_NOTE.startswith("Replacements are reported, not ranked")
+
+
+def test_a_need_names_the_project_elements_it_was_drawn_from():
+    """E6-13: transformers in parallel are one need, whichever way round they are drawn."""
+    campus = {
+        "transformers": {
+            "T2": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link b"},
+            "T1": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link a"},
+            "T3": {"hv_bus": "MV", "lv_bus": "LV"},
+        },
+        "cables": {"C1": {"from_bus": "MV", "to_bus": "MV2", "pypsa_name": "line 1"}},
+    }
+    assert drawn_as({"campus": campus}) == {
+        "transformer T1+T2": ["link a", "link b"],
+        "transformer T3": [],
+        "cable C1": ["line 1"],
+    }
