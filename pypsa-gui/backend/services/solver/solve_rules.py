@@ -102,7 +102,7 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
 
 
 def _electric_rings_split_by_reactance(n, cfg) -> bool:
-    """E1-53: in a ring on electric buses not called "AC", power split by resistance."""
+    """E1-53: in a ring on buses not called "AC", power split by resistance, not only for direct current."""
     from services.solver.open_branches import renamed_rings
 
     return renamed_rings(n, n.snapshots)
