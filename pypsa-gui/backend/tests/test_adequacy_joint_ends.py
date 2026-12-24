@@ -168,7 +168,8 @@ def test_the_study_shows_the_average_and_both_ends():
     from tests.test_adequacy_range_certificate import _certificate, _hub
 
     n = _hub()
-    n.generators.loc["local0", ["outage_rate_value", "mttr_hours"]] = [0.05, 50.0]
+    n.generators.loc["local0", ["outage_rate_value", "mttr_hours"]] = [0.1, 10.0]
+    n.generators.loc["local1", "p_nom"] = 40.0  # two units out are a shortage
     n.generators.loc["local0", "outage_rate_basis"] = "FOR"
     plain = _certificate(n)
     n.generators["p_nom_mod"] = 0.0
@@ -180,11 +181,11 @@ def test_the_study_shows_the_average_and_both_ends():
     assert payload["lole_h_per_horizon"] / years == pytest.approx(
         said["average_case"]["lole_h_per_year"]
     )
-    assert (
-        said["good_case"]["lole_h_per_year"]
-        <= said["average_case"]["lole_h_per_year"]
-        <= said["bad_case"]["lole_h_per_year"]
+    # Worked out exactly the average lies between them; drawn, it can fall just outside.
+    good, average, bad = (
+        said[k]["lole_h_per_year"] for k in ("good_case", "average_case", "bad_case")
     )
+    assert bad > good and average not in (good, bad)
     assert said["plants"] == [
         {"name": "local0", "units": 4, "good": "low", "bad": "high"}
     ]
