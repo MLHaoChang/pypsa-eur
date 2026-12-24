@@ -137,7 +137,8 @@ def test_an_element_that_stands_in_some_stages_only_is_listed_with_them():
     m = next(m for m in p["damage_by_stage"] if m["name"] == "old")
     assert m["eur_per_year"][0] is not None and m["eur_per_year"][2] is None
     table = C.study_ram_fmeca_table(_report(p, C.STUDY_RAM_FMECA), "x")
-    assert any(r[0] == "old" for r in table.rows)
+    old = next(r for r in table.rows if r[0] == "old")
+    assert old[table.columns.index("Criticality in 2035")] == "Not in this period"
     assert {len(r) for r in table.rows} == {len(table.columns)}
 
 
@@ -157,7 +158,15 @@ def test_a_stage_without_a_diagram_says_why():
     p = _payload(n)
     assert p["stage"] == 2030
     assert "has no load" in p["stages"][0]["refused"]
-    assert "no reliability diagram" in dict(stage_lines(p))["Stage 2027, 3 years"]
+    # Its column says so, in the workbook and the report, and the total names the gap.
+    assert "without 2027, which has no diagram" in p["damage_text"]
+    sheet = openpyxl.load_workbook(io.BytesIO(fmeca_workbook(p)))["Periods"]
+    assert {r[2] for r in sheet.iter_rows(min_row=3, values_only=True)} == {
+        "No diagram"
+    }
+    table = C.study_ram_fmeca_table(_report(p, C.STUDY_RAM_FMECA), "x")
+    assert table.rows[-1][table.columns.index("Criticality in 2027")] == "No diagram"
+    assert "no reliability diagram" in dict(stage_lines(p))["Period 2027, 3 years"]
 
 
 def test_a_plan_with_one_stage_reads_as_before():
@@ -185,14 +194,14 @@ def test_the_workbook_and_the_report_carry_the_same_stages_and_figures():
     p = _payload(_site({2027: 25.0, 2030: 15.0, 2035: 8.0}))
     lines = stage_lines(p)
     assert [k for k, _ in lines] == [
-        "Stage 2027, 3 years",
-        "Stage 2030, 5 years",
-        "Stage 2035, 10 years",
+        "Period 2027, 3 years",
+        "Period 2030, 5 years",
+        "Period 2035, 10 years",
     ]
     wb = openpyxl.load_workbook(io.BytesIO(fmeca_workbook(p)))
     about = {r[0].value: r[1].value for r in wb["About"].iter_rows()}
     assert {k: about[k] for k, _ in lines} == dict(lines)
-    sheet = list(wb["Stages"].iter_rows(min_row=3, values_only=True))
+    sheet = list(wb["Periods"].iter_rows(min_row=3, values_only=True))
     assert [r[0] for r in sheet] == [m["name"] for m in p["damage_by_stage"]]
     assert sheet[0][-1] == pytest.approx(p["damage_by_stage"][0]["total_eur"])
     for kind in C.RAM_CHAPTERS:

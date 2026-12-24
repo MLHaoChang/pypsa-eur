@@ -358,7 +358,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     stages = " ".join(f"{k}: {v}." for k, v in stage_lines(p))
     if stages:
         total = {m["mode_id"]: m["total_eur"] for m in p["damage_by_stage"]}
-        frame["Damage over the plan (€)"] = [total[r["mode_id"]] for r in p["rows"]]
+        frame["Criticality over the plan (€)"] = [total[r["mode_id"]] for r in p["rows"]]
         stages = f" {stages} {p['damage_text']}"
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "

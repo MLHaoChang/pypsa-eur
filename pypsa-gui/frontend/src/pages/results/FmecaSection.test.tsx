@@ -249,13 +249,14 @@ describe('a plan built in stages (E4-55)', () => {
     { stage: 2035, years: 10, critical_peak_mw: 51.13, downtime_h_per_year: 38.09, rows: two, spofs: ['site_transformer', 'grid_import'], rbd_rows: [], not_credited: [], truncated: false },
   ]
   const staged = payload(two, { stage: 2035, stages, damage_text: 'Added without discounting.',
-    damage_by_stage: [{ mode_id: 'rbd:grid_import', name: 'grid_import', failure_mode: 'forced outage in service', eur_per_year: [null, null, 4.5e6], total_eur: 4.5e7 }] })
+    damage_by_stage: [{ mode_id: 'rbd:grid_import', name: 'grid_import', failure_mode: 'forced outage in service', eur_per_year: [null, null, 4.5e6], total_eur: 4.5e7 },
+      { mode_id: 'rbd:gas', name: 'gas', failure_mode: 'forced outage in service', eur_per_year: [0.2, null, 30], total_eur: 300 }] })
 
   it.each(['guided', 'expert'] as const)('%s: the worst stage leads, every stage is listed, a click shows its own', async mode => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
     renderIt(mode)
     const list = await screen.findByTestId('ram-stages')
-    expect(list.textContent).toContain('The figures below are for 2035, the worst stage.')
+    expect(list.textContent).toContain('The figures below are for 2035, the period with the most downtime.')
     expect(within(list).getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
       '2027317.020.61', '20305No diagram. The critical bus “it” has no load.', '2035worst1051.138.12'])
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('2 single points of failure in 2035')
@@ -268,7 +269,9 @@ describe('a plan built in stages (E4-55)', () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
     renderIt('expert')
     const box = await screen.findByTestId('damage-by-stage')
-    expect(box.textContent).toContain('Not in this stage')
+    expect(box.textContent).toContain('Not in this period')
+    expect(box.textContent).toContain('No diagram')
+    expect(box.textContent).toContain('under € 1')
     expect(box.textContent).toContain('Added without discounting.')
   })
   it('a plan with one stage has no list of stages', async () => {

@@ -7,7 +7,6 @@ import { useState } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { useUIStore } from '../../store/uiStore'
-import { money } from '../../utils/money'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { Term } from '../hubDesign/shared/Term'
@@ -16,7 +15,7 @@ import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
-import { atStage, DamageByStage, RamStages } from './RamStages'
+import { atStage, DamageByStage, euros, RamStages } from './RamStages'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
 import { failedReadState } from '../../components/ResultState'
@@ -135,7 +134,7 @@ const stickyCell = 'sticky left-0 z-[1] bg-bg-2'
 function Euro({ v, missing }: { v: number | null; missing: string }) {
   return v === null
     ? <td className={missCell}>{missing}</td>
-    : <td className={figCell}>{money(v, 'EUR')}</td>
+    : <td className={figCell}>{euros(v)}</td>
 }
 
 function ExpertTable({ data }: { data: FmecaPayload }) {

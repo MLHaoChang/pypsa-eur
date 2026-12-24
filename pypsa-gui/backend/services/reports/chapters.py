@@ -1398,7 +1398,11 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
         out.update(_ram_stages(figs))
-        for k in ("maintenance", "maintenance_note", "damage_by_stage", "damage_text"):
+        if figs.get("damage_by_stage"):
+            from services.adequacy.fmea_sweep_runner import damage_cells
+
+            out["damage_by_stage"] = [{**m, "cells": damage_cells(figs, m)} for m in figs["damage_by_stage"]]
+        for k in ("maintenance", "maintenance_note", "damage_text"):
             if k in figs:
                 out[k] = figs[k]
         return out
@@ -1471,16 +1475,16 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
     if swept:
         cols += ["Sweep criticality", "Sweep basis"]
     if payload.get("damage_by_stage"):
-        cols += [*(f"Criticality in {s['stage']}" for s in payload["stages"]), "Damage over the plan"]
+        cols += [*(f"Criticality in {s['stage']}" for s in payload["stages"]), "Criticality over the plan"]
         damage = {m["mode_id"]: m for m in payload["damage_by_stage"]}
         own = {r["mode_id"] for r in payload["rows"]}
 
         def cells(m):
-            return [*("" if e is None else _stored(e, "EUR/year") for e in m["eur_per_year"]),
+            return [*(e if isinstance(e, str) else _stored(e, "EUR/year") for e in m["cells"]),
                     _stored(m["total_eur"], "EUR")]
 
         rows = [row + cells(damage[r["mode_id"]]) for row, r in zip(rows, payload["rows"])]
-        # An element that stands only in other stages than the worst one.
+        # An element that stands only in other stages than the one shown.
         blank = [""] * (len(cols) - 4 - len(payload["stages"]))
         rows += [[F.fmt_text(m["name"]), "", F.fmt_text(m["failure_mode"]), *blank, *cells(m)]
                  for m in payload["damage_by_stage"] if m["mode_id"] not in own]

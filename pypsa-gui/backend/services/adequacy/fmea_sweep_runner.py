@@ -361,16 +361,36 @@ def stage_lines(payload: dict) -> list[tuple[str, str]]:
                 f"{', '.join(s['spofs']) or 'none'}"
             )
             if s["stage"] == payload["stage"]:
-                words += ". The worst stage: the figures here are for it"
-        out.append((f"Stage {s['stage']}, {s['years']:g} years", words))
+                words += ". The period with the most downtime: the figures here are for it"
+        out.append((f"Period {s['stage']}, {s['years']:g} years", words))
     return out
 
 
-#: How the yearly damage of the stages adds up to one figure for the plan.
-DAMAGE_TEXT = (
-    "Damage over the plan: each stage's damage a year, at that stage's own load, times "
-    "the years the stage stands for, added without discounting."
-)
+def damage_text(stages) -> str:
+    """How the yearly criticality of the periods adds up to one figure for the plan, and
+    which period it leaves out."""
+    gap = [str(s["stage"]) for s in stages if "refused" in s]
+    without = (
+        f", without {' and '.join(gap)}, which {'has' if len(gap) == 1 else 'have'} no diagram"
+        if gap else ""
+    )
+    return (
+        f"Criticality over the plan{without}: each period's criticality a year, at that "
+        "period's own load, times the years the period stands for, added without discounting."
+    )
+
+
+def damage_cells(payload: dict, mode: dict) -> list:
+    """One failure mode's yearly criticality per period; words where there is none."""
+    out = []
+    for s, eur in zip(payload["stages"], mode["eur_per_year"]):
+        if "refused" in s:
+            out.append("No diagram")
+        elif all(r["mode_id"] != mode["mode_id"] for r in s["rows"]):
+            out.append("Not in this period")
+        else:
+            out.append(eur)
+    return out
 
 
 def _groups_there(groups, there: set[str]) -> tuple:
@@ -411,7 +431,7 @@ def _by_stage(n, figures) -> dict:
         "stage": worst["stage"],
         "stages": stages,
         "damage_by_stage": _damage_by_stage(stages),
-        "damage_text": DAMAGE_TEXT,
+        "damage_text": damage_text(stages),
     }
 
 
@@ -471,17 +491,17 @@ HEADER_ROW = 2
 
 
 def _stages_sheet(wb, payload: dict) -> None:
-    """Every failure mode's damage in each stage and over the plan (E4-55)."""
+    """Every failure mode's criticality in each period and over the plan (E4-55)."""
     from services.results_workbook.cells import heading, put, width
 
-    ws = wb.create_sheet("Stages")
-    put(ws, 1, 1, f"The sheet FMECA is for stage {payload['stage']}, the worst one. "
+    ws = wb.create_sheet("Periods")
+    put(ws, 1, 1, f"The sheet FMECA is for {payload['stage']}, the period with the most downtime. "
                   f"{payload['damage_text']}")
     heading(ws, HEADER_ROW, ["Element", "Failure mode",
                              *(f"Criticality €/yr in {s['stage']}" for s in payload["stages"]),
-                             "Damage over the plan (€)"])
+                             "Criticality over the plan (€)"])
     for i, m in enumerate(payload["damage_by_stage"], start=HEADER_ROW + 1):
-        for j, v in enumerate([m["name"], m["failure_mode"], *m["eur_per_year"], m["total_eur"]],
+        for j, v in enumerate([m["name"], m["failure_mode"], *damage_cells(payload, m), m["total_eur"]],
                               start=1):
             put(ws, i, j, v)
     width(ws, {"A": 34, "B": 30})
@@ -550,8 +570,8 @@ def fmeca_workbook(payload: dict) -> bytes:
         lines += [
             ("Maintenance windows", f"{calendar['windows']} windows, "
                                     f"{calendar['maintenance_h']} h out per year"),
-            *([("Windows in other stages",
-                f"{calendar['windows_elsewhere']} more, for equipment that is not there in this stage")]
+            *([("Windows in other periods",
+                f"{calendar['windows_elsewhere']} more, for equipment that is not there in this period")]
               if calendar.get("windows_elsewhere") else []),
             ("Calendar availability", calendar["availability"]),
             ("Overlap hours", calendar["overlap_h"]),
