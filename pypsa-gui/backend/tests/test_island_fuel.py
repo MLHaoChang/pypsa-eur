@@ -719,6 +719,23 @@ def test_a_site_that_needs_the_pipeline_is_solved_and_not_judged(tank, gensets):
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize("holds, status", [(True, "row"), (False, "pipeline")])
+@pytest.mark.parametrize("k, built", [(0, 10.0), (1, 15.0)])
+def test_a_genset_to_size_on_a_pipeline_gets_the_power_of_the_load(
+    holds, status, k, built
+):
+    """Only the fuel asks for it: the battery carries the hour until a genset has to run. Units of 5 MW."""
+    n = _net(eta=(0.4, 0.4), supply=50.0)
+    gensets = ["g0", "g1"]
+    n.links.loc[gensets, ["p_nom", "p_nom_extendable", "capital_cost"]] = 0.0, True, 1.0
+    island = _island(n, k=k, fuel_pipeline_holds=holds)
+    for g in gensets:
+        island["units"][g]["values"]["unit_mw"] = 5.0
+    assert _planned(n, island)["status"] == status
+    assert 0.4 * n.links.p_nom_opt[gensets].sum() == pytest.approx(built, abs=1e-2)
+
+
+@pytest.mark.live_solve
 def test_a_burner_on_a_pipeline_needs_the_pipeline():
     n = _beside_a_pipeline({"e_nom": 900.0})
     assert _survival(n, _island(n))["state"] == S.SURVIVES

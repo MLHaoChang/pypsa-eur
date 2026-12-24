@@ -2678,7 +2678,9 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
-    if any(not isinstance(r, float) for r in reserve.values()):
+    # Also with no tank to hold a reserve in: the gensets of a pipeline still need the power.
+    if any(not isinstance(r, float) for r in reserve.values()) or (
+            capped and any(var is not None for var, _ in sized_g.values())):
         # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
         ways = pd.RangeIndex(len(losses), name="outage_way")
