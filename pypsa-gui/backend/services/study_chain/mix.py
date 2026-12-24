@@ -203,6 +203,8 @@ _CANDIDATE_HINT = {
     FC_PV_BESS: "the fuel cell candidate",
 }
 
+_WHERE_CANDIDATES = "in the network (for a data centre, in the data-centre load settings)"
+
 
 def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
     """``check_forks``, then held against the mixes the base offers
@@ -222,7 +224,7 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
                 f"Only {len(picked)} of the candidate mixes can be compared on this project; "
                 f"a comparison needs {MIN_FORKS}. Offer "
                 + " or ".join(missing)
-                + " in the data-centre load settings, then make the comparison again.",
+                + f" {_WHERE_CANDIDATES}, then make the comparison again.",
                 409,
             )
         return check_forks(picked)
@@ -233,7 +235,7 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
             "mix_not_offered",
             "; ".join(
                 f"the {label(m)} mix has nothing of its own to build: offer "
-                f"{_CANDIDATE_HINT[m]} in the data-centre load settings"
+                f"{_CANDIDATE_HINT[m]} {_WHERE_CANDIDATES}"
                 for m in absent
             ),
             409,

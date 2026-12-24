@@ -75,6 +75,7 @@ def test_no_other_module_records_a_study_stage():
 def test_a_project_is_told_what_the_app_cannot_do(tmp_path, stage, where, words):
     got = marking.of(tmp_path, stage)
     assert got["where"] == where and words in got["note"]
+    assert f"{got['reason']}." in got["note"]
     assert f"“{R.STAGE_LABELS[stage]}”" in got["note"]
     assert "a limit of the app, not of your inputs" in got["note"]
 
@@ -82,5 +83,7 @@ def test_a_project_is_told_what_the_app_cannot_do(tmp_path, stage, where, words)
 @pytest.mark.parametrize("held", [{"co2": 1.0}, {}, "damaged"])
 def test_a_scenario_copy_marks_the_stages_that_have_a_runner(tmp_path, held):
     (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: held}))
-    assert marking.of(tmp_path, "ram") == {"where": "here", "by": ["scenario_copy"], "note": None}  # fmt: skip
+    assert marking.of(tmp_path, "ram") == {
+        "where": "here", "by": ["scenario_copy"], "reason": None, "note": None,
+    }  # fmt: skip
     assert marking.of(tmp_path, "load")["where"] == "not_yet"

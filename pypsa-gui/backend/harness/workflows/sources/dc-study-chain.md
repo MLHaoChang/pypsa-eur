@@ -1,11 +1,11 @@
 ---
 id: dc-study-chain
-title: Data-centre study, full chain
-intent: The data-centre microgrid study end to end in eight stages, from inputs to the report, each checked before the next.
+title: Full site study in eight stages
+intent: Study a site from its inputs to the report in eight stages, each checked before the next.
 when: [guided, expert]
 order: 6
 needs_project: true
-opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
+opening_request: Walk me through the full study of this site, stage by stage, starting with what we know and what we assumed.
 steps:
   - id: inputs
     title: Inputs and assumptions
@@ -40,9 +40,9 @@ steps:
     done_when: The PDF is generated and the user has heard what it cannot claim.
     chain_stage: report
 ---
-Rules for every stage of the data-centre study chain: the data centre's
-load, the reliability goal and the grid frequency are the user's, never
-changed or reshaped by a step. Fill a gap only from the sources the step
+Rules for every stage of the site study: the site's load, the
+reliability goal and the grid frequency are the user's, never changed or
+reshaped by a step. Fill a gap only from the sources the step
 lists, mark it assumed and say where it came from; never pick a number of
 your own. Before any write or run, say in one sentence what will change;
 a confirmation card follows. A stage is done only when
@@ -52,12 +52,31 @@ the study basis. When a gate fails, say which rule failed and what
 the user can do; when a stage cannot be run from chat yet, say so and
 point the user to the stage's card. A finished step names the next one.
 
+At the start read `get_study_chain` and tell the user, once, which stages
+the app can't mark as done on this project, from its
+`cannot_be_finished_here`: "N of the eight stages can't be finished on
+this project yet:" and a list of name and reason, or for one stage "The
+stage “<name>” can't be finished on this project yet: <reason>." The
+report then lists them as not done. That is a limit of the app, never a
+mistake in the user's inputs. Still do each stage's work and go on to the next;
+never call such a stage done, and offer a skip for dynamics only.
+
+A part for a data-centre load follows `data_centre_load` in the same
+answer. True: do it. False: say it does not apply, for example "“Power
+quality” does not apply: the project has no data-centre load.", never that
+it passed. Null: the app can't tell, so ask with `ask_user` "The app can't
+tell whether this project has a data-centre load. Does it have one?" with
+the answers "It has one" and "It has none"; "If it has one, power quality
+is checked too." Use the answer in this chat as the user's; the app does
+not store it. A stage is a step of this study; the years of a plan are
+periods.
+
 ## Step: inputs
 
-"What we know and what we assumed." Read the ledger with
-`gridspine_get_assumption_ledger` and say in plain words which values the
-user gave and which are assumed, the ones that move the result first;
-`get_study_chain_assumptions` lists every assumption the runs used.
+"What we know and what we assumed." Read
+`get_study_chain_assumptions`, which lists every assumption the runs used,
+and say in plain words which values the user gave and which are assumed,
+the ones that move the result first.
 For each gap, ask for the value with `ask_user` or offer the listed
 source; then the candidate picks (gas simple or combined cycle, fuel cell,
 solar, battery). Check the stage with `study_chain_gate` (stage inputs).
@@ -96,17 +115,19 @@ constraints reliability handed on hold. Check the stage with
 
 "Normal day, bad day." Say how the chosen mix runs on a normal day and in
 an emergency, and each contingency's verdict in plain words. Check the
-stage with `study_chain_gate` (stage dispatch). To compare the plan under
+stage with `study_chain_gate` (stage dispatch). Power quality at the
+connection is checked for data-centre loads only. To compare the plan under
 three futures (a stress member, load growth and fuel price for each), point
 the user to the Three futures line on the Improve card. The bundle runs in
 the app, not through chat.
 
 ## Step: dynamics
 
-"Checks in PSS/E and PSCAD." These run outside the app. Offer the case
-download with `gridspine_export_handoff_bundle`, take the user's result
-files with `gridspine_upload_readback` and say the verdict from
-`gridspine_get_readback`. When the user does not run them now, the stage
+"Checks in PSS/E and PSCAD." These run outside the app. The campus study
+(`campus_get_study`, run with `campus_run_study`) writes the PSS/E,
+PowerFactory and EMT cases; point the user to the campus electrical page
+to download them and to upload the EMT result files, and say the verdict
+from `campus_get_emt_judgment`. When the user does not run them now, the stage
 is skipped with that reason and shown as not run yet; never estimate a
 verdict. Check the stage with `study_chain_gate` (stage dynamics).
 

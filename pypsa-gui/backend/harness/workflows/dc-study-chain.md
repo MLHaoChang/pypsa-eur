@@ -1,42 +1,42 @@
 ---
 id: dc-study-chain
-title: Data-centre study, full chain
-intent: The data-centre microgrid study end to end in eight stages, from inputs to the report, each checked before the next.
+title: Full site study in eight stages
+intent: Study a site from its inputs to the report in eight stages, each checked before the next.
 when:
 - guided
 - expert
 order: 6
 needs_project: true
-opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
+opening_request: Walk me through the full study of this site, stage by stage, starting with what we know and what we assumed.
 steps:
 - id: inputs
   title: Inputs and assumptions
-  done_when: 'The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked. Gate rules (eh_datacenter chain inputs): dc.chain.inputs.record.'
+  done_when: 'The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked. Gate rules (chain inputs): dc.chain.inputs.record.'
 - id: load
   title: Load and load-side BESS
-  done_when: 'The user has seen the raw and the smoothed load and the battery requirement it sets. Gate rules (eh_datacenter chain load): dc.chain.load.upstream, dc.chain.load.record.'
+  done_when: 'The user has seen the raw and the smoothed load and the battery requirement it sets. Gate rules (chain load): dc.chain.load.upstream, dc.chain.load.record.'
 - id: time-base
   title: Time base
-  done_when: 'The user has seen how the year is represented, its fidelity score and the stress cases. Gate rules (eh_datacenter chain time_base): dc.chain.time_base.upstream, dc.chain.time_base.record.'
+  done_when: 'The user has seen how the year is represented, its fidelity score and the stress cases. Gate rules (chain time_base): dc.chain.time_base.upstream, dc.chain.time_base.record.'
 - id: reliability
   title: Reliability (RAM)
-  done_when: 'The user has heard the availability against the target and each single point of failure in a sentence. Gate rules (eh_datacenter chain ram): dc.chain.ram.upstream, dc.chain.ram.record.'
+  done_when: 'The user has heard the availability against the target and each single point of failure in a sentence. Gate rules (chain ram): dc.chain.ram.upstream, dc.chain.ram.record.'
 - id: plan
   title: Capacity planning
-  done_when: 'The user has compared the mixes and the chosen mix is recorded. Gate rules (eh_datacenter chain planning): dc.chain.planning.upstream, dc.chain.planning.record.'
+  done_when: 'The user has compared the mixes and the chosen mix is recorded. Gate rules (chain planning): dc.chain.planning.upstream, dc.chain.planning.record.'
 - id: operate
   title: Resilient dispatch
-  done_when: 'The user has seen the normal and the bad day and each contingency''s verdict. Gate rules (eh_datacenter chain dispatch): dc.chain.dispatch.upstream, dc.chain.dispatch.record.'
+  done_when: 'The user has seen the normal and the bad day and each contingency''s verdict. Gate rules (chain dispatch): dc.chain.dispatch.upstream, dc.chain.dispatch.record.'
 - id: dynamics
   title: Dynamics
-  done_when: 'The external checks are downloaded, uploaded and judged, or the user skipped them and the record says not run yet. Gate rules (eh_datacenter chain dynamics): dc.chain.dynamics.upstream, dc.chain.dynamics.record.'
+  done_when: 'The external checks are downloaded, uploaded and judged, or the user skipped them and the record says not run yet. Gate rules (chain dynamics): dc.chain.dynamics.upstream, dc.chain.dynamics.record.'
 - id: report
   title: Report
-  done_when: 'The PDF is generated and the user has heard what it cannot claim. Gate rules (eh_datacenter chain report): dc.chain.report.upstream, dc.chain.report.record.'
+  done_when: 'The PDF is generated and the user has heard what it cannot claim. Gate rules (chain report): dc.chain.report.upstream, dc.chain.report.record.'
 ---
-Rules for every stage of the data-centre study chain: the data centre's
-load, the reliability goal and the grid frequency are the user's, never
-changed or reshaped by a step. Fill a gap only from the sources the step
+Rules for every stage of the site study: the site's load, the
+reliability goal and the grid frequency are the user's, never changed or
+reshaped by a step. Fill a gap only from the sources the step
 lists, mark it assumed and say where it came from; never pick a number of
 your own. Before any write or run, say in one sentence what will change;
 a confirmation card follows. A stage is done only when
@@ -46,31 +46,50 @@ the study basis. When a gate fails, say which rule failed and what
 the user can do; when a stage cannot be run from chat yet, say so and
 point the user to the stage's card. A finished step names the next one.
 
+At the start read `get_study_chain` and tell the user, once, which stages
+the app can't mark as done on this project, from its
+`cannot_be_finished_here`: "N of the eight stages can't be finished on
+this project yet:" and a list of name and reason, or for one stage "The
+stage “<name>” can't be finished on this project yet: <reason>." The
+report then lists them as not done. That is a limit of the app, never a
+mistake in the user's inputs. Still do each stage's work and go on to the next;
+never call such a stage done, and offer a skip for dynamics only.
+
+A part for a data-centre load follows `data_centre_load` in the same
+answer. True: do it. False: say it does not apply, for example "“Power
+quality” does not apply: the project has no data-centre load.", never that
+it passed. Null: the app can't tell, so ask with `ask_user` "The app can't
+tell whether this project has a data-centre load. Does it have one?" with
+the answers "It has one" and "It has none"; "If it has one, power quality
+is checked too." Use the answer in this chat as the user's; the app does
+not store it. A stage is a step of this study; the years of a plan are
+periods.
+
 ## Step: inputs
 
-"What we know and what we assumed." Read the ledger with
-`gridspine_get_assumption_ledger` and say in plain words which values the
-user gave and which are assumed, the ones that move the result first;
-`get_study_chain_assumptions` lists every assumption the runs used.
+"What we know and what we assumed." Read
+`get_study_chain_assumptions`, which lists every assumption the runs used,
+and say in plain words which values the user gave and which are assumed,
+the ones that move the result first.
 For each gap, ask for the value with `ask_user` or offer the listed
 source; then the candidate picks (gas simple or combined cycle, fuel cell,
 solar, battery). Check the stage with `study_chain_gate` (stage inputs).
 
-Stage 1 of the data-centre study chain: inputs.
+Stage 1 of the site study: inputs.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
-- The template's own value, already marked assumed by the data-centre set-up.
+- The template's own value, already marked assumed, when the project came from a template.
 - A Library item the user picks; name the item and its version.
 - A file or a value the user gives in this chat or uploads.
 
 Never change:
 
-- The IT load, its phases, the PUE, the critical share and the backup choice: the user's or the template's, never yours.
+- The site's loads and the backup choice, and for a data-centre load its phases, the PUE and the critical share: the user's or the template's, never yours.
 - The reliability goal and the grid frequency.
 - A candidate the user removed.
 
@@ -84,20 +103,20 @@ requirement rows (power, energy, ramp, cycles, state-of-charge band). The
 smoothing is the battery's job: the load itself stays as the user gave it.
 Check the stage with `study_chain_gate` (stage load).
 
-Stage 2 of the data-centre study chain: the load and the load-side battery.
+Stage 2 of the site study: the load and the load-side battery.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
-- The workload shapes and the defaults the template ships, each marked assumed.
+- The load shapes and the defaults the template ships, each marked assumed.
 - A load series the user uploads; it replaces nothing without the user's confirmation.
 
 Never change:
 
-- The data centre's load: never scale, reshape, smooth away or trim it. Smoothing is the battery's job and is shown next to the raw series.
+- The site's load: never scale, reshape, smooth away or trim it. Smoothing is the battery's job and is shown next to the raw series.
 - The reliability goal and the grid frequency.
 
 Hands on: The hourly load at the point of connection after smoothing, and the battery's operating requirement (power, energy, ramp, cycles, state-of-charge band).
@@ -109,11 +128,11 @@ fidelity score against the full year, and the stress cases with
 `get_stress_scenarios`. Check the stage with `study_chain_gate` (stage
 time_base).
 
-Stage 3 of the data-centre study chain: the time base.
+Stage 3 of the site study: the time base.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
@@ -135,11 +154,11 @@ worksheet (single points of failure and criticality), `get_fmea_worksheet`
 holds the failure modes, and `run_fmea_sweep` runs the outage sweep on request
 (a card follows). Check the stage with `study_chain_gate` (stage ram).
 
-Stage 4 of the data-centre study chain: reliability, availability and maintainability.
+Stage 4 of the site study: reliability, availability and maintainability.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
@@ -160,11 +179,11 @@ them) on cost and availability, and say which one is chosen and why. The
 constraints reliability handed on hold. Check the stage with
 `study_chain_gate` (stage planning).
 
-Stage 5 of the data-centre study chain: planning.
+Stage 5 of the site study: planning.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
@@ -182,16 +201,17 @@ Hands on: The chosen mix with its capacities, its capital and running cost, and 
 
 "Normal day, bad day." Say how the chosen mix runs on a normal day and in
 an emergency, and each contingency's verdict in plain words. Check the
-stage with `study_chain_gate` (stage dispatch). To compare the plan under
+stage with `study_chain_gate` (stage dispatch). Power quality at the
+connection is checked for data-centre loads only. To compare the plan under
 three futures (a stress member, load growth and fuel price for each), point
 the user to the Three futures line on the Improve card. The bundle runs in
 the app, not through chat.
 
-Stage 6 of the data-centre study chain: dispatch.
+Stage 6 of the site study: dispatch.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
@@ -207,18 +227,19 @@ Hands on: Dispatch per operating mode (normal and emergency), the contingency ve
 
 ## Step: dynamics
 
-"Checks in PSS/E and PSCAD." These run outside the app. Offer the case
-download with `gridspine_export_handoff_bundle`, take the user's result
-files with `gridspine_upload_readback` and say the verdict from
-`gridspine_get_readback`. When the user does not run them now, the stage
+"Checks in PSS/E and PSCAD." These run outside the app. The campus study
+(`campus_get_study`, run with `campus_run_study`) writes the PSS/E,
+PowerFactory and EMT cases; point the user to the campus electrical page
+to download them and to upload the EMT result files, and say the verdict
+from `campus_get_emt_judgment`. When the user does not run them now, the stage
 is skipped with that reason and shown as not run yet; never estimate a
 verdict. Check the stage with `study_chain_gate` (stage dynamics).
 
-Stage 7 of the data-centre study chain: dynamics, run outside the app.
+Stage 7 of the site study: dynamics, run outside the app.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 
@@ -237,11 +258,11 @@ Hands on: The judged cases and the constraints they hand back to planning. When 
 cannot claim: skipped stages, out-of-date stages and assumed values that
 move the result. Check the stage with `study_chain_gate` (stage report).
 
-Stage 8 of the data-centre study chain: the report.
+Stage 8 of the site study: the report.
 
 The step is checked by the gate rules its completion criterion names. Done means the stage's record is current: it ran (or, for dynamics only, was skipped with its reason) and no input it read has changed since.
 
-The data centre's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
+The site's load, the reliability goal and the grid frequency are the user's in every stage: never change them, and never let a step's result move them.
 
 A gap may be filled only from these sources; mark each filled value assumed and say where it came from. Never pick a number of your own:
 

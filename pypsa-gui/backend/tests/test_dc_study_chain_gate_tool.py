@@ -1,7 +1,7 @@
 """DC study chain 35: `study_chain_gate`, through the chat loop's dispatch.
 
 The tool reads one stage's gate on the active project. Its refusals each carry
-an `error_kind`: unknown stage, a project that is not a data-centre template,
+an `error_kind`: unknown stage,
 an unreadable record, and a project the acting user cannot open.
 """
 

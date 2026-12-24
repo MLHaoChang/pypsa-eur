@@ -2,7 +2,7 @@
 The study chain's read route (DC chain 01): ``GET /api/projects/{name}/study-chain``,
 and the study basis's two writes (DC chain 40b, at the end of the file).
 
-The read is read only. It returns every stage of the data-centre study chain with its
+The read is read only. It returns every stage of the site study chain with its
 stored record, its effective status and its freshness, "out of date" worked
 out from exact fingerprint compares (``services.study_chain.chain_state``).
 The network is compared only on this project's own resident context and takes

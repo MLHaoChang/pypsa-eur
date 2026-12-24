@@ -554,8 +554,8 @@ export interface WorkflowMenu {
   workflows: WorkflowMenuEntry[]
 }
 
-/** `project` is the open project: the backend reads its template, so a
- *  template-bound workflow (the data-centre study chain) is offered only there. */
+/** `project` is the open project: the backend reads whether it can be read, so
+ *  the site study is offered only with a project that can be read. */
 export async function getWorkflowMenu(
   context: WorkflowContext,
   project?: string | null,

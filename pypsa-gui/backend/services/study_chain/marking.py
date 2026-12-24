@@ -30,12 +30,13 @@ def writers(stage: str) -> list[str]:
 
 
 def of(project_dir, stage: str) -> dict:
-    """``{"where", "by", "note"}`` of ``stage`` on the project; ``note`` is None where the app marks it."""
+    """``{"where", "by", "reason", "note"}`` of ``stage`` on the project: the reason as a clause, the note as the
+    whole statement; both None where the app marks it."""
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
     held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
     if SCENARIO_COPY in by and (held is not None or problem):
-        return {"where": HERE, "by": by, "note": None}
+        return {"where": HERE, "by": by, "reason": None, "note": None}
     reason = (
         f"the app marks it as done only {' or '.join(_WHERE[w] for w in by)}"
         if by
@@ -44,6 +45,7 @@ def of(project_dir, stage: str) -> dict:
     return {
         "where": ELSEWHERE if by else NOT_YET,
         "by": by,
+        "reason": reason,
         "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet: {reason}. "
         "This is a limit of the app, not of your inputs. Until then the report lists the stage as not done.",
     }
