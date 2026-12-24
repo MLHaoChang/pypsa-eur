@@ -179,6 +179,11 @@ class ProjectContext:
     # two orgs owned the same name.
     storage_dir: str | None = None
 
+    # Whether a session may take this context over from the process foreground
+    # outside local mode (`PyPSAService.adopt_process_foreground`). The app
+    # never sets it; the test helpers do, for the network they install.
+    adoptable: bool = False
+
     # Transient LP-scaffolding rows the solver adds for the duration of one solve
     # (vintage clones `parent@<year>`, VOLL slacks `__voll_<bus>` — convention
     # owned by services/adequacy/slack.py) and reverts in

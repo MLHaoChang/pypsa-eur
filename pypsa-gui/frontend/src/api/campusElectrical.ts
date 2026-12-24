@@ -244,6 +244,8 @@ export interface EmtJudgmentCase {
   kind: string
   status: string
   detail?: string | null
+  /** One row per check; empty when no check could be read, for instance without a result file. */
+  rows?: { status: string }[]
 }
 
 /** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
@@ -757,9 +759,24 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -978,6 +995,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1040,6 +1059,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */
@@ -1135,7 +1156,7 @@ export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
   reason: string
   /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
-  cause: 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
+  cause: 'no_connection' | 'unmarked_connection' | 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null
@@ -1335,6 +1356,10 @@ export interface DcBackupProof {
   on_grid_unserved_mwh: number | null
   /** The genset MW this proof dispatched (the fleet its cost leg prices). */
   genset_fleet_mw?: number
+  /** The spare gensets this proof took out, and the MW left running (E4-20). */
+  gensets_out?: { name: string; mw: number; units: number }[]
+  genset_in_service_mw?: number
+  gensets_out_notes?: string[]
 }
 
 export interface DcBackupWindow { first: string; hours: number; snapshots: number; energy_mwh: number }
@@ -2005,6 +2030,12 @@ export function isNoAnswer(err: unknown): boolean {
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
 }
+
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while a bound view was read among them, is said as it is (A5.2 S6c, S6d). */
+export const isWrongProjectKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
 
 /** The island sidecar changed since it was read: a 409 whose
  *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A campus run whose purchases are refused now shows its own settings beside its new sizing, and a run that is stopped keeps the earlier study with the settings of that study. The page used to keep the previous run's settings, such as the margin, and called the study up to date.

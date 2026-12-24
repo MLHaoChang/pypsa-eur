@@ -50,6 +50,7 @@ from gridspine.ingest.synthetic_profiles import (
     wind_cf,
     year_load_shape,
 )
+from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.pypsa_nodal import (
     DEFAULT_MIP_REL_GAP,
     load_solved_network,
@@ -350,12 +351,14 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
         progress.tick("ingest", 1, 1)
 
         stage = "dispatch"
-        n = load_solved_network(src)
+        with netcdf_lock():  # one block: the sha256 names the file that was read
+            n = load_solved_network(src)
+            network_sha256 = _sha256(src)
         dispatch, loads, commitment = tables_from_network(n, net, registry)
         _write_stage_tables(outdir, loads, dispatch)
         dispatch_source = {
             "network": str(src),
-            "network_sha256": _sha256(src),
+            "network_sha256": network_sha256,
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
             "commitment": commitment,
         }
