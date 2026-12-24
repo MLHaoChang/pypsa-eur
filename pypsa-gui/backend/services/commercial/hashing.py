@@ -53,6 +53,8 @@ FIELDS_AFTER_V1: dict[tuple[str, str], Any] = {
     ("CfdContract", "share"): 1.0,                       # IPP ticket 01 (G1)
     ("PpaContract", "settlement"): "physical",           # IPP ticket 01 (G2)
     ("PpaContract", "suspend_on_negative_price"): None,  # IPP ticket 01 (G2)
+    **{(cls, "start_year"): None for cls in  # E5-20
+       ("PpaContract", "CfdContract", "LeaseContract", "EaasContract")},
     ("CommercialConfig", "import_price_ref"): None,      # IPP ticket 07 (G7)
     ("CommercialConfig", "provenance"): {},              # data-to-model slice 2
     # A currency its jurisdiction implies is left out of every dump too (the `Tariff`

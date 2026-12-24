@@ -177,6 +177,25 @@ def _ref(contract, inputs: SettlementInputs) -> tuple[np.ndarray | None, list[st
     return (None, ["reference_price_missing"]) if out is None else (out, [])
 
 
+def _within_volume_cap(contract, mwh: np.ndarray, w: np.ndarray, y: int | None) -> np.ndarray:
+    """`mwh` as far as the yearly volume cap reaches: the cap pro-rated to the represented share
+    of the year, filled chronologically; the rest is not settled under the PPA."""
+    cap = contract.volume_cap_mwh_per_year
+    if cap is None:
+        return mwh
+    cap_eff = cap * float(w.sum()) / _hours_in_year(y)
+    cum = np.cumsum(mwh)
+    return np.clip(cap_eff - (cum - mwh), 0.0, mwh)
+
+
+def physical_mwh(contract, inputs: SettlementInputs) -> np.ndarray:
+    """The MWh per interval a physical pay-as-produced or sleeved PPA settles, as `_ppa` counts
+    them: its share of its assets' output, up to its volume cap. NaN where the output is unknown."""
+    w = np.asarray(inputs.weights, dtype=float)
+    mwh = _gen(contract, inputs) * getattr(contract, "share", 1.0) * w
+    return _within_volume_cap(contract, mwh, w, modelled_year(inputs))
+
+
 def _ppa(contract, inputs: SettlementInputs) -> list[Line]:
     y = modelled_year(inputs)
     w = np.asarray(inputs.weights, dtype=float)
@@ -249,16 +268,9 @@ def _ppa(contract, inputs: SettlementInputs) -> list[Line]:
         # Suspended intervals settle nothing, so they take no share of the volume
         # cap (as a physical PPA with the clause).
         mwh = np.where(ref < 0, 0.0, mwh)
-    excess = 0.0
-    cap = contract.volume_cap_mwh_per_year
-    if cap is not None:
-        # The annual cap pro-rated to the represented share of the year,
-        # filled chronologically; the rest is not settled under the PPA.
-        cap_eff = cap * float(w.sum()) / _hours_in_year(y)
-        cum = np.cumsum(mwh)
-        settled = np.clip(cap_eff - (cum - mwh), 0.0, mwh)
-        excess = float(mwh.sum() - settled.sum())
-        mwh = settled
+    settled = _within_volume_cap(contract, mwh, w, y)
+    excess = float(mwh.sum() - settled.sum())
+    mwh = settled
     if financial:
         # Suspension is already in `mwh` (before the cap).
         amount, paid = _difference(indexed(contract.price, idx, base, y), ref, mwh,

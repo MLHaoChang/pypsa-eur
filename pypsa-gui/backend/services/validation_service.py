@@ -746,6 +746,10 @@ def _check_sclopf(n, cfg) -> list[Issue]:
         return out
     from services.solver.open_branches import hourly_opening_text, shut_by_the_hour
 
+    from services.solver import built_rings
+
+    if refused := built_rings.refusal(n, cfg):
+        out.append(_err("sclopf_sizes_in_a_ring", "", "", refused))
     if by_the_hour := shut_by_the_hour(n, n.snapshots):
         out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
     # PyPSA works out where the power of a lost branch goes once per solve, from the grid of the last period in it.
@@ -1038,6 +1042,10 @@ def _check_rolling_horizon(n, cfg) -> list[Issue]:
             "rolling-horizon strategy yet: the dispatch fix needs a per-window "
             "slack story. Switch off What the Run computes › Load flow, or use "
             "the full solve."))
+    from services.solver import built_rings
+
+    if not getattr(cfg, "sclopf", False) and (refused := built_rings.refusal(n, cfg)):
+        out.append(_err("rolling_sizes_in_a_ring", "", "", refused))
     total = len(n.snapshots) if hasattr(n, "snapshots") else 0
     if H > total and total > 0:
         out.append(_warn("rolling_horizon_exceeds_snapshots", "", "",
@@ -2493,6 +2501,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
 _MARGIN_CHECK_SECONDS = 10.0
 
 
+def _check_sizes_in_rings(n, solver_config) -> list[Issue]:
+    """Lines sized in a ring make the run solve the plan many times (E1-42)."""
+    from services.solver import built_rings
+
+    text = built_rings.many_solves(n, solver_config)
+    return [_warn("sizes_in_a_ring_take_many_solves", "", "", text)] if text else []
+
+
+def _check_line_losses(n, solver_config) -> list[Issue]:
+    """The segments of a line's loss need an end (E1-50)."""
+    from services.solver import line_losses
+
+    if not getattr(solver_config, "transmission_losses", False) or n.has_scenarios:
+        return []
+    if getattr(solver_config, "fixed_sizes", "off") != "off":
+        return []
+    names = line_losses.without_a_largest_size(n)
+    return [_err("line_losses_need_a_largest_size", "Line", names[0], line_losses.largest_size_message(names))] if names else []
+
+
 def _check_capex_budget(n, solver_config) -> list[Issue]:
     """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
     from services.solver import capex_budget
@@ -2622,6 +2650,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
         ))
 
     from services.solver.adequacy import left_out_messages, unreachable_text
+    from services.solver.margin_batteries import not_counted_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
 
@@ -2636,9 +2665,6 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
 
     if facts.get("longer_solve"):
         issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
-
-    if facts.get("warning"):
-        issues.append(_warn("reserve_margin_ring", "", "", facts["warning"]))
 
     no_rate = list(facts.get("imports_without_data") or [])
     if no_rate:
@@ -2681,7 +2707,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                unreachable_text(n, margin, where, per),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -3068,6 +3094,8 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
         issues += _check_capex_budget(n, solver_config)
+        issues += _check_sizes_in_rings(n, solver_config)
+        issues += _check_line_losses(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

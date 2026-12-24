@@ -90,7 +90,7 @@ _LOAD_OPTIONAL = ("f_trip_hz",)
 
 _REQ_REQUIRED = ("bridge_s", "sustained_h", "rocof_window_ms", "gfm_margin")
 _REQ_OPTIONAL = ("fuel_autonomy_h", "genset_redundancy_n", "pickup_blocks", "i_max_sensitivity_pu",
-                 "relay_sensitivity", "gfm_tuning_margin")
+                 "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s")
 _REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case")
 _LIMIT_FIELDS = ("rocof_hz_per_s", "f_min_hz", "f_max_hz", "qss_band_hz")
 REQ_DEFAULTS = {"genset_redundancy_n": 1, "i_max_sensitivity_pu": [1.2, 1.5, 2.0], "relay_sensitivity": 1.5}
@@ -153,6 +153,8 @@ _SCALAR = {
     "fuel_autonomy_h": (_pos, "positive"),
     "rocof_window_ms": (_pos, "positive"),
     "gfm_margin": (_nonneg, "non-negative"),
+    "island_loss_mw": (_nonneg, "non-negative"),
+    "battery_reserve_s": (_pos, "positive"),
     "gfm_tuning_margin": (lambda v: 0 <= v < 1, "in [0, 1)"),
     "genset_redundancy_n": (lambda v: v >= 0 and float(v).is_integer(), "a whole number of at least 0"),
     "rocof_hz_per_s": (_pos, "positive"),
@@ -231,6 +233,8 @@ FIELD_USERS = {
     "qss_band_hz": ("I2b", "I6"),
     "rocof_window_ms": ("I6",),
     "gfm_margin": ("I2b",),
+    "island_loss_mw": ("I2b",),                 # the site's losses the event rows hold power for
+    "battery_reserve_s": ("I2b",),              # how long each grid-forming battery can give its rating
     "gfm_tuning_margin": ("GFM-a",),            # recommended GFM settings (gfm_tuning), not I2b's margin
     "gfl_min_case": ("I5",),
     "i_max_sensitivity_pu": ("I5", "I6"),
@@ -831,6 +835,9 @@ ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
                          "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS)
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
+#: What the plan held for the losses and in each battery, beside the hourly tables:
+#: ``{seconds, needed_s, for, loss_mw: {period: MW}, loss_assumed}``; no file where it held nothing.
+ISLAND_RESERVE_JSON = "island_reserve.json"
 
 
 def _empty(v) -> bool:

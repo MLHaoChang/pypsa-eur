@@ -114,9 +114,10 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
     bess = {r["field"]: r for r in trial["refreshed"] if r.get("unit") == "BESS"}
     assert bess["p_mw"]["from"] == pytest.approx(10.0) and bess["p_mw"]["to"] > 300.0
     left = cic.get_cuts(hub)["proposed"]
-    assert {(r["hour"], r["event"]) for r in left} == {(0, "E3")}    # only the trip no cut can fix
+    # only the trip no cut can fix, in every hour: the rerun judges hour 1 too, no longer a critical one
+    assert {(r["hour"], r["event"]) for r in left} == {(0, "E3"), (1, "E3")}
     assert not any(r["applicable"] for r in left)
-    assert trial["verdict"] == "fails in 1 hour. No new cut is proposed for: unit trip (E3) at hour 0 of 2030"
+    assert trial["verdict"] == "fails in 2 hours. No new cut is proposed for: unit trip (E3) at hours 0 and 1 of 2030"
 
 
 def test_without_the_refresh_the_loop_does_not_get_there(hub, monkeypatch):

@@ -384,6 +384,8 @@ _ISLAND_WORDS = {
     "bridge_s": ("UPS bridge", "s"),
     "fuel_autonomy_h": ("Fuel autonomy", "h"),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
+    "island_loss_mw": ("Losses of the island", "MW"),
+    "battery_reserve_s": ("Battery must last after an outage", "s"),
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),

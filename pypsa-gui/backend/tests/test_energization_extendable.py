@@ -619,15 +619,23 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 4,  # build_lp_chain: full, SCLOPF, rolling; and a power flow
+    ): 3,  # build_lp_chain: SCLOPF, rolling; and a power flow
+    (
+        "services/solver_service.py",
+        "_solve_once",
+    ): 1,  # build_lp_chain: full, once per round of sized rings
     (
         "services/solver/myopic.py",
         "_run_myopic_foresight",
-    ): 3,  # the same extra_fn, per period and operational step
+    ): 2,  # the same extra_fn, per period and operational step
     (
         "services/solver/myopic.py",
         "secured_solve",
     ): 1,  # the same extra_fn, a period with its outages
+    (
+        "services/solver/myopic.py",
+        "_solve_once",
+    ): 1,  # the same extra_fn, a period once per round of sized rings
     (
         "services/solver/operational.py",
         "run_windows",
@@ -644,7 +652,7 @@ SOLVES = {
     ("services/adequacy/island_survival.py", "_solve"): 1,  # wrap_lp in survival
     (
         "services/adequacy/sizing_loop_runner.py",
-        "solve_once",
+        "solve",
     ): 1,  # build_lp_chain in _prepare
     ("project_templates/_build.py", "_verify_feasible"): 1,  # wrap_lp in it
     (
@@ -655,6 +663,9 @@ SOLVES = {
     # Under every solve above: linopy's own, whose model already holds the schedule's rows.
     ("services/solver/module_stages.py", "install"): 2,
     ("services/solver/module_stages.py", "solve"): 1,
+    # The solve it is given: one of the calls above.
+    ("services/solver/built_rings.py", "_run"): 1,
+    ("services/solver/built_rings.py", "__init__"): 1,
     # Not a network's solve: the dispatch of one simulated outage, over a finished plan.
     ("services/adequacy/product_dispatch.py", "_in_steps"): 8,
     # Not a network's solve: numpy's, and the runner a fork's stage is given.
