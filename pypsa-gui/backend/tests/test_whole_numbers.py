@@ -3,7 +3,10 @@
 import ast
 import dataclasses
 import gzip
+import os
 import queue
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -76,7 +79,24 @@ def test_plants_that_the_old_solver_got_wrong_without_presolve(name, tmp_path):
         h = _loaded(name, seed, tmp_path)
         h.setOptionValue("presolve", "off")
         h.run()
-        assert _right((h.getModelStatus(), h.getInfo().objective_function_value), name), seed
+        assert _right(
+            (h.getModelStatus(), h.getInfo().objective_function_value), name
+        ), seed
+
+
+@pytest.mark.parametrize("presolve", ["choose", "off"])
+def test_the_solver_survives_a_plan_that_ended_the_old_one(presolve):
+    """HiGHS 1.14.0 and 1.15.1 read memory that isn't theirs here, and the process dies. MALLOC_PERTURB_ fills freed
+    memory, so that it isn't chance."""
+    done = subprocess.run(
+        [sys.executable, str(MODELS / "crash_48h.py"), presolve],
+        env={**os.environ, "MALLOC_PERTURB_": "20"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "kOptimal 13509.597" in done.stdout
 
 
 def test_the_step_that_the_message_names_leads_to_a_result(tmp_path):
