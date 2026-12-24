@@ -356,12 +356,22 @@ def _second_transformers(
 ) -> None:
     from services.adequacy.bop import BOP_LIBRARY, unavailability
     from services.adequacy.link_supply import loop_scope
-    from gridspine.templates.campus_assets import (
-        annualised_cost,
-        load_asset_library,
-        value,
-    )
 
+    try:
+        from gridspine.templates.campus_assets import (
+            annualised_cost,
+            load_asset_library,
+            value,
+        )
+    except ImportError:  # a build without gridspine
+        if loop_scope(n).critical_feeders:
+            left.append(
+                _left(
+                    "a second transformer",
+                    "this build of the app has no asset library to size it from",
+                )
+            )
+        return
     library = library or load_asset_library()
     rating = n.get_switchable_as_dense("Link", "p_max_pu")
     efficiency = n.get_switchable_as_dense("Link", "efficiency")
