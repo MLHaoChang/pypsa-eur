@@ -298,6 +298,15 @@ def _not_confident_words(loop):
             + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
 
 
+def _refusal_words(reason, most=240):
+    """Why the loop did not start, for the reader: without the code in front, and whole sentences where it is long."""
+    words = reason.removeprefix("engine_refused: ")
+    if len(words) <= most:
+        return words
+    whole, stop, _rest = words[:most].rpartition(". ")
+    return whole + "." if stop else words[:most]
+
+
 def converged(record) -> bool:
     """A loop record meets its target only when it says `met`; every other
     status, a known terminal one or not, does not (GK A (11)(a))."""
@@ -333,7 +342,7 @@ def _loop_converged(env, rule):
             return NoEvidence(LOOP_NOTHING_TO_SAMPLE, NOTHING_TO_SAMPLE_DETAIL)
         if reason == LOOP_BUDGET_SPENT:  # the reservation found no solve left: the loop never started
             return NoEvidence(LOOP_BUDGET_SPENT, LOOP_REFUSED_WORDS)
-        return NoEvidence((step.get("job") or {}).get("outcome") or step["status"], str(reason)[:240])
+        return NoEvidence((step.get("job") or {}).get("outcome") or step["status"], _refusal_words(str(reason)))
     if loop.get("applied") is False:  # a user edit landed while the loop ran (H3): not this project's
         return NoEvidence("inputs_changed", "the inputs changed while the engine loop ran")
     problem = _goal_problem(env, loop)

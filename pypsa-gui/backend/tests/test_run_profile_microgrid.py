@@ -746,6 +746,9 @@ def baseline(
         from tests._outage_data_before import with_former_outage_data
 
         n = with_former_outage_data(n)
+        # A feeder of the user's own record, out 1 h a year: the former 87.6 h alone miss the goal of 2 h.
+        own = ["outage_rate_value", "mttr_hours"]
+        n.links.loc["hospital_feeder", own] = (1.0 / 8760.0, 8.0)
     if seeded is not None:
         n.storage_units.at["bess_new", "p_nom_max"] = seeded
     for i in range(ties):
@@ -1774,13 +1777,12 @@ def goal_granted(session, site, detached):
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize("failure_data", ["shipped"], indirect=True)
-@pytest.mark.parametrize("template", ["eh_microgrid"], indirect=True)
+@pytest.mark.parametrize("template", list(REFS), indirect=True)
 def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
     goal_granted, rated, fake_report, template, seeded, failure_data
 ):
-    """ASSUMED-RANGE-1: with the bad case of each machine the one-year microgrid misses 2 h/yr, so no run
-    may hand it off as met. 500 draws held one shortfall and read 0.1 h/yr; the loop draws until it is
-    decided (E4-27). The staged one is left out: its loop meets 2 h/yr, without the hospital feeder."""
+    """E4-49: the hospital hangs on one feeder, out 1.95 h a year in the good case and 5.83 h in the bad one, so no
+    plan can be shown to reach 2 h a year. The loop says so before its first solve, and no run hands it off as met."""
     from tests.test_harness_run_loops import go
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
@@ -1791,9 +1793,12 @@ def test_a_run_on_the_shipped_failure_data_stops_at_the_goal(
     assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
     rules = {r["rule"]: r for r in run["stages"]["result_gate"]["gate"]["rules"]}
     lole = rules["eh.adequacy.lole"]
-    assert lole["verdict"] in ("fail", "not_evaluated")
-    assert lole["facts"][0]["value"] is not True
-    assert lole["facts"][0]["loop"]["status"] != "met"
+    assert lole["verdict"] == "not_evaluated"
+    assert lole["facts"][0]["value"] == "failed" and "loop" not in lole["facts"][0]
+    assert lole["reason"] == (
+        "No plan can be shown to reach the goal of at most 2 h a year until you enter the failure rate and repair "
+        "time of “hospital_feeder”. The load at “hospital” depends on this feeder, whatever is built elsewhere."
+    )
 
 
 @pytest.mark.live_solve
