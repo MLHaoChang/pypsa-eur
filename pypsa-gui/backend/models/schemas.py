@@ -229,7 +229,8 @@ LINK_LAZY_COLUMNS = frozenset({"eh_process", "criticality_tier", "throughput_uni
                                "rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter",
                                "flicker_step_mva", "flicker_changes_per_min",
                                "single_phase_share", "motor_kw", "start_method", "i_start_pu",
-                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"})
+                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar",
+                               "physical_connection"})
 BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_value", "temperature_c",
                               "pressure_bar"})
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
@@ -332,6 +333,8 @@ class LinkCreate(BaseModel):
     # A heat or steam device's reach (issue 15), lazy the same way: °C and barg.
     max_supply_temp_c: float | None = None
     max_pressure_bar: float | None = None
+    # Links with the same text are one cable or transformer (integrated design issue 24), lazy the same way.
+    physical_connection: str | None = None
 
     @model_validator(mode="after")
     def _process_unit_ports_state_their_efficiency(self):
@@ -891,7 +894,8 @@ class SolverConfigSchema(BaseModel):
     # Per-investment-period upper bound on overnight CAPEX (€). Keyed by
     # period year (str). Empty / missing entries are unconstrained. Adds an
     # LP constraint Σ overnight_cost × Δp_nom ≤ budget[P] for all
-    # extendable assets with build_year=P.
+    # extendable assets with build_year=P; on a single-period project one
+    # budget covers them all.
     capex_budget_per_period: dict[str, float] = {}
     # Security-Constrained LOPF (N-1). When `sclopf` is True and mode == "lopf",
     # solver_service routes the solve through PyPSA's
@@ -1015,6 +1019,14 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+
+
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):
@@ -1221,6 +1233,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: The cost is withheld: an older rule worked it out.
+    cost_out_of_date: bool = False
     period_basis: str | None = None
     #: Unserved energy reached and allowed, ‱ of demand.
     achieved_ens_permyriad: float | None = None
@@ -1546,6 +1560,8 @@ class EmissionsComparison(BaseModel):
     total_kt: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     by_carrier_kt: dict[str, CarrierPeriodValue] = Field(default_factory=dict)
     intensity_kg_per_mwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    #: Set while a fuel unit states no efficiency, so the figures are too low (E5-34).
+    efficiency_note: str | None = None
 
 
 class CarrierEconomics(BaseModel):
@@ -1819,6 +1835,11 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # True when the app now solves this project by a corrected rule that its
+    # stored solve did not have (`services/solver/solve_rules.py`). Compare
+    # says so above both sides: a plan from before a rule beside one from
+    # after it would show the correction as a difference between the projects.
+    solve_outdated: bool = False
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None

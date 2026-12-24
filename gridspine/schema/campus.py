@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import short
 
 HOURLY_COLUMNS = ("unit_id", "period", "hour", "p_mw", "status")
 PCC_COLUMNS = ("period", "hour", "weight", "import_mw")
@@ -49,6 +50,25 @@ P_TOL_MW = 1e-6
 TIE_OPEN_TOL_MW = 0.01
 
 _TRUE = frozenset({"true", "1", "1.0"})
+
+
+#: A sentence shows this many characters of a name, and this many names.
+QUOTED_CHARS, QUOTED_NAMES = 60, 5
+
+
+def clipped(name) -> str:
+    """A name for a sentence, cut when it is long."""
+    text = str(name)
+    return text if len(text) <= QUOTED_CHARS else f"{text[:QUOTED_CHARS]}…"
+
+
+def quoted(names) -> str:
+    """The names for a sentence: “a”, “b” and “c”. Of many, the first few and how many more there are."""
+    names = list(names)
+    words = [f"“{clipped(x)}”" for x in names[:QUOTED_NAMES]]
+    if len(names) > QUOTED_NAMES:
+        words.append(f"{len(names) - QUOTED_NAMES} more")
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
 
 
 def _tie_flag(v) -> bool:
@@ -142,12 +162,12 @@ def check_vendor_models(block, kinds) -> dict:
     for kind, ref in block.items():
         where = f"vendor_models.{kind}"
         if kind not in kinds:
-            raise ContractError(f"{where}: unknown unit kind {kind!r}; allowed {sorted(kinds)}")
+            raise ContractError(f"{where}: unknown unit kind {short(kind)}; allowed {sorted(kinds)}")
         if not isinstance(ref, dict):
             raise ContractError(f"{where}: must be a mapping of {list(VENDOR_MODEL_FIELDS)}")
-        unknown = sorted(set(ref) - set(VENDOR_MODEL_FIELDS))
+        unknown = sorted(set(ref) - set(VENDOR_MODEL_FIELDS), key=str)
         if unknown:
-            raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {list(VENDOR_MODEL_FIELDS)}")
+            raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {list(VENDOR_MODEL_FIELDS)}")
         missing = [f for f in VENDOR_MODEL_FIELDS if f not in ref]
         if missing:
             raise ContractError(f"{where}: missing field(s) {missing}")
@@ -187,13 +207,13 @@ def check_torsional_modes(where, entries, f0, sources) -> list:
     for i, entry in enumerate(entries):
         at = f"{key}[{i}]"
         if not isinstance(entry, dict) or set(entry) != {"value", "source"}:
-            raise ContractError(f"{at} must be a mapping with exactly 'value' and 'source', got {entry!r}")
-        if entry["source"] not in sources:
-            raise ContractError(f"{at} has unknown source {entry['source']!r}; allowed {sorted(sources)}")
+            raise ContractError(f"{at} must be a mapping with exactly 'value' and 'source', got {short(entry)}")
+        if not isinstance(entry["source"], str) or entry["source"] not in sources:
+            raise ContractError(f"{at} has unknown source {short(entry['source'])}; allowed {sorted(sources)}")
         v = entry["value"]
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise ContractError(f"{at} value must be a number, got {v!r}")
+            raise ContractError(f"{at} value must be a number, got {short(v)}")
         if not 0 < v < f0:  # also false for NaN and +-inf
-            raise ContractError(f"{at} must be a finite frequency in (0, {f0:g}) Hz, got {v!r}")
+            raise ContractError(f"{at} must be a finite frequency in (0, {f0:g}) Hz, got {short(v)}")
         out.append((float(v), entry["source"]))
     return out

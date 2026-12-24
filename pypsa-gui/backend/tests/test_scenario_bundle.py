@@ -450,6 +450,33 @@ def test_an_emitting_unit_with_no_fuel_path_is_named_as_not_scaled():
     )
 
 
+def test_fuel_price_reads_the_hourly_efficiency_the_solve_reads():
+    """E1-06: a unit burns fuel by its hourly efficiency, whatever its single value says."""
+    n = _net()
+    for name, single in (("hourly", 1.0), ("hourly_import", 0.5)):
+        n.add(
+            "Generator",
+            name,
+            bus="el",
+            carrier="fossil_x",
+            p_nom=5,
+            marginal_cost=150.0,
+            efficiency=single,
+        )
+    n.generators_t.efficiency["hourly"] = 0.5
+    n.generators_t.efficiency["hourly_import"] = 1.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 300.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+    # A gap reads the single value, and an hour at 0 burns nothing.
+    n.generators_t.efficiency["hourly"] = float("nan")
+    n.generators.loc["hourly", "efficiency"] = 0.5
+    n.generators_t.efficiency.loc[n.snapshots[0], "hourly_import"] = 0.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 600.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+
+
 def test_fuel_price_scales_a_time_varying_marginal_cost():
     n = _net()
     n.generators_t.marginal_cost["genset"] = 100.0
@@ -829,10 +856,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
-# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
+# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
+# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
-    "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
+    "eh_datacenter": "750fc3ee081658eb8030fb05532fb038",
+    "eh_datacenter_staged": "aede56f41e81e188788e9160be3ee5fe",
 }
 
 

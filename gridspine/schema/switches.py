@@ -82,6 +82,9 @@ SWITCH_READERS = frozenset(
         "gridspine.drivers.campus_study.rank_campus",
         "gridspine.drivers.campus_study.size_campus",
         "gridspine.drivers.campus_study.rate_campus",
+        # these two read the ids, buses and project names only
+        "gridspine.drivers.campus_study.run_unstated",
+        "gridspine.drivers.campus_study.counted_unbuilt",
     }
 )
 

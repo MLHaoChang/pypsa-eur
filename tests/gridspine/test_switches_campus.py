@@ -252,6 +252,7 @@ GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
+TEXT = "names a line of a text file, never a cable or an overhead line"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
 
 HOW = {
@@ -276,10 +277,12 @@ HOW = {
     "gridspine/producers/pypsa_nodal.py": GRID,
     "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
+    "gridspine/schema/refusal.py": TEXT,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_invest.py": GATE,
+    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_sc.py": KNOWS,
@@ -306,6 +309,7 @@ HOW = {
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
     "pypsa-gui/backend/services/run_gates.py": RESULT,
+    "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
 }
 
 
@@ -343,7 +347,11 @@ def _calls(tree, *names):
 #: not from a net. Each must be reached only behind the gate; a new one is
 #: added here after that is checked.
 RAW = {
-    "gridspine/drivers/campus_study.py": {"rate_campus", "size_campus"},
+    "gridspine/drivers/campus_study.py": {
+        "_compliance_not_judged",
+        "rate_campus",
+        "size_campus",
+    },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
         "_collector",
@@ -364,14 +372,18 @@ RAW = {
         "_needs",
         "_taken",
         "_trafo_candidates",
+        "drawn_as",  # their names only, switched on or off
         "select_assets",
     },
     "gridspine/static/campus_ratings.py": {
         "assumptions_table",
         "choose_cable",
     },  # library
-    # the name of a result table
-    "pypsa-gui/backend/services/campus_electrical_service.py": {"_run_results"},
+    # the name of a result table; and a draft made now, which writes no switches
+    "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_read_site_values",
+        "_run_results",
+    },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
         "_transformers",
@@ -518,6 +530,8 @@ def test_every_module_on_the_list_exists():
             "rank_campus",
             "size_campus",
             "rate_campus",
+            "run_unstated",
+            "counted_unbuilt",
         )
     }
     assert S.SWITCH_READERS == {READER, "gridspine.ranking.campus"} | studies

@@ -206,8 +206,10 @@ def test_M2_scalar_sampling_path_is_byte_identical():
     best-effort, so the test skips — naming the version — rather than fail
     for a reason that is not the engine's.
 
-    Bite (verified): accumulate in float64 instead of float32 — the returned
-    bytes change. (Forcing every unit through the (H, 1) path with a profile
+    E4-02: the sum is float64 now. The RBTS sizes are whole MW, so its values
+    are exactly the pinned float32 ones, and the pin still holds on them.
+
+    Bite (verified): accumulate in float32 — the dtype check fails. (Forcing every unit through the (H, 1) path with a profile
     of ones is NOT a broken variant: it is byte-identical, which is exactly
     the broadcast claim, confirmed by that attempt.)
     """
@@ -215,7 +217,9 @@ def test_M2_scalar_sampling_path_is_byte_identical():
         pytest.skip(f"M2 pinned under numpy 2.x; running {np.__version__}")
     units = _units_csv(BENCH / "rbts_units.csv")
     cap = M.sample_capacity(units, 8736, 64, 20260828)
-    assert hashlib.sha256(np.ascontiguousarray(cap).tobytes()).hexdigest() == M2_SHA256
+    assert cap.dtype == np.float64 and np.array_equal(cap, cap.astype(np.float32))
+    pinned = np.ascontiguousarray(cap.astype(np.float32))
+    assert hashlib.sha256(pinned.tobytes()).hexdigest() == M2_SHA256
 
 
 # ── A12 / A13: the vectorised evaluators and their cost ──────────────────

@@ -69,7 +69,7 @@ def test_recording_a_cutout_holds_the_netcdf_lock(tmp_path, monkeypatch):
     held, real = [], xr.open_dataset
 
     def opened(*args, **kwargs):
-        held.append(PyPSAService.get_netcdf_io_lock().locked())
+        held.append(PyPSAService.get_netcdf_io_lock()._is_owned())
         return real(*args, **kwargs)
 
     monkeypatch.setattr(xr, "open_dataset", opened)

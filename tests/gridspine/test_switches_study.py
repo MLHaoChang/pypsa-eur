@@ -4,10 +4,12 @@ of a run (slice 3).
 """
 
 import ast
+import json
 import math
 from pathlib import Path
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 
@@ -152,6 +154,8 @@ def run_dir(path, spec, hours):
         {"period": 2030, "hour": net.index, "weight": 1.0, "import_mw": net.to_numpy()}
     )
     (path / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    gone = {"network_path": str(path / "gone.nc"), "network_sha256": ""}
+    (path / cs.CAMPUS_MANIFEST).write_text(json.dumps(gone))
     hourly.to_csv(path / HOURLY_CSV, index=False)
     pcc.to_csv(path / PCC_CSV, index=False)
     return path
@@ -412,7 +416,7 @@ def test_every_other_way_in_still_refuses_switches(tmp_path, monkeypatch):
     spec = rated(mill("A"))
     run, *_ = study(tmp_path, spec, {0: {}})
     # some check first that the project has not changed since the run was prepared
-    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: None)
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: pypsa.Network())
     for closed in CLOSED:
         with pytest.raises(ContractError, match="switches"):
             closed(run)
@@ -429,10 +433,11 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
         and getattr(call.func, "id", None) in ("_run_campus_spec", "load_run_campus")
         and len(call.args) + len(call.keywords) > 1
     }
-    assert named == {(n, n) for n in ("rank_campus", "size_campus", "rate_campus")}
+    own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt")  # fmt: skip
+    assert named == {(n, n) for n in own} | {("_compliance_not_judged", "run_unstated")}
     mine = f"{cs.__name__}."
     assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {
-        *(n for n, _ in named),
+        *(n for _, n in named),
         "check_campus",  # these two build the file itself, under their own name
         "prepare_campus",
     }
@@ -577,3 +582,44 @@ def test_a_study_whose_every_hour_cuts_a_load_off_finishes_and_says_which(tmp_pa
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
     faults = ["switchgear", "switch_fault_level"]
     assert "pass" not in set(rows.drop(faults)["status_as_is"])
+
+
+def test_two_links_that_may_be_one_leave_the_switches_unjudged_too(tmp_path):
+    """A mill whose project draws its grid connection as an import and an export link, behind TA and TB."""
+    n = pypsa.Network()
+    n.add("Bus", ["grid", "site"], v_nom=[33.0, 10.0])
+    n.add("Link", "import", bus0="grid", bus1="site", p_nom=20.0)
+    n.add("Link", "export", bus0="site", bus1="grid", p_nom=20.0)
+    network = tmp_path / "network.nc"
+    n.export_to_netcdf(network)
+    spec = rated(mill("A"))
+    c = spec["campus"]
+    c["transformers"]["TA"]["pypsa_name"] = "import"
+    c["transformers"]["TB"]["pypsa_name"] = "export"
+    (tmp_path / "run").mkdir()
+    run = run_dir(tmp_path / "run", spec, {0: {}})
+    manifest = {
+        "network_path": str(network),
+        "network_sha256": cs._sha256_file(network),
+    }
+    (run / cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
+    assert set(cs.run_unstated(run)) == {"TA", "TB"}
+    cs.rank_campus(run, k=1)
+    rows = cs.size_campus(run, F.SizingCriteria(margin=0.0))["compliance"]
+    status = rows.set_index("check")["status_as_is"]
+    assert status["transformer_loading"] == status["switch_loading"] == "unknown"
+    said = rows.set_index("check")["detail"]
+    assert "import" in said["switch_loading"]
+    assert "higher" in said["switch_fault_level"]
+
+
+def test_a_unit_that_was_not_built_is_found_on_a_site_with_switches(
+    tmp_path, monkeypatch
+):
+    spec = rated(mill("A"))
+    unit = next(iter(spec["campus"]["units"]))
+    spec["campus"]["units"][unit]["pypsa_name"] = "never"
+    run = run_dir(tmp_path, spec, {0: {unit: 0.0}})
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: None)
+    monkeypatch.setattr(cs, "not_built", lambda n, name: name == "never")
+    assert cs.counted_unbuilt(run) == [unit]

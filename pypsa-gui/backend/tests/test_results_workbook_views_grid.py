@@ -28,6 +28,7 @@ from services.results_workbook import scenarios as S
 from services.results_workbook.views import HORIZON
 from services.results_workbook.views_grid import NO_PERIODS
 from services.solver_service import SolverConfig
+from tests.conftest import open_as_project
 
 PROJECT = "44444444-4444-4444-4444-444444444444"
 SCEN = "55555555-5555-5555-5555-555555555555"
@@ -127,12 +128,13 @@ def _about(wb) -> dict:
 # ── condition 1: the lifted load-flow read changes nothing ───────────────
 
 def test_loadflow_route_json_is_unchanged_and_a_context_read_of_the_active_run_equals_it(
-        client, active_lf, monkeypatch):
+        client, active_lf, _auth_db, seeded_identity, monkeypatch):
     plain = get_loadflow_view()
     assert plain["status"] == "ok"
     # Passing the active context explicitly reads exactly what the default reads.
     active = PyPSAService.get_active_context()
     monkeypatch.setattr(active, "project_uuid", PROJECT, raising=False)
+    open_as_project(active, _auth_db[1], seeded_identity)
     dump = lambda x: json.dumps(x, sort_keys=True)  # noqa: E731
     assert dump(get_loadflow_view(context=active)) == dump(plain)
     windows = {(a, b): get_loadflow_view("lopf", a, b) for a, b in ((0, 1), (2, 3))}
@@ -258,9 +260,9 @@ def _island_report(scale: float = 1.0) -> dict:
                 {"id": "requirements", "group": "inputs", "title": "Island requirements",
                  "columns": ["field", "value"], "rows": [["rocof_hz_s", 1.0]], "assumed_rows": []},
                 {"id": "costs", "group": "study", "title": "Cost of island capability",
-                 "columns": ["scenario", "status", "objective", "cost of island capability"],
-                 "rows": [["baseline (no island rows)", "ok", 1.0e6, 0.0],
-                          ["seamless", "ok", 1.0e6 + 5.0e4 * scale, 5.0e4 * scale]],
+                 "columns": ["scenario", "status", "objective", "cost of island capability", "reason"],
+                 "rows": [["baseline (no island rows)", "ok", 1.0e6, 0.0, None],
+                          ["seamless", "ok", 1.0e6 + 5.0e4 * scale, 5.0e4 * scale, None]],
                  "assumed_rows": [1]},
                 {"id": "island_hours", "group": "hours", "title": "Island critical hours",
                  "columns": ["period", "hour", "island reasons"],

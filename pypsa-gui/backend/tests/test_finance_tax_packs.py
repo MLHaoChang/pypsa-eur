@@ -56,7 +56,7 @@ def _tl(n):
 def test_f2_germany_by_hand():
     pack = load_pack("eu_de", as_of=date(2030, 6, 1).replace(year=2026))
     fin = FinanceInputs(financial_close=COD, tax_losses="carryforward", hebesatz_pct=400.0,
-                        acquisition_date=date(2024, 6, 1))
+                        acquisition_date=date(2024, 2, 1))      # between two windows: straight line
     res = resolve_tax_layers(pack, fin, [OwnerAsset("pv", "solar", 2_000_000.0)], COD)
     assert res.missing == [] and [l.name for l in res.layers] == ["gewst", "kst"]
     t = compute_tax(_tl(6), res.layers, ebitda=np.array([-3e6, -1e6, 2.5e6, 4e6, 4e6, 4e6]),
@@ -167,7 +167,24 @@ def test_b1_degressive_afa_is_pro_rata_by_month_in_the_first_year(cod, year1):
     assert 1_000_000.0 * sched[0] == pytest.approx(year1)
     assert sum(sched) == pytest.approx(1.0) and min(sched) >= 0.0
     assert len(sched) == (21 if cod.month == 12 else 20)
-    assert "degressive_afa_elected" in res.flags
+    assert res.flags.count("degressive_afa_elected:pv") == 1
+
+
+@pytest.mark.parametrize(
+    "cls, why",
+    [
+        ("macrs_5", ":this tax pack has no class “macrs_5”"),
+        ("cca_43.2", ":this tax pack has no class “cca_43.2”"),
+        ("wrong", ":the class “wrong” is not known"),
+        ("afa_0", ":the class “afa_0” needs at least one year"),
+        ("afa_many", ""),  # no words of its own: left out, and in the log
+    ],
+)
+def test_a_class_that_cannot_be_applied_says_why_in_words(cls, why):
+    de = load_pack("eu_de", as_of=date(2026, 1, 1))
+    fin = _de(depreciation_class_by_asset={"pv": cls})
+    res = resolve_tax_layers(de, fin, [OwnerAsset("pv", "solar", 1_000_000.0)], date(2027, 1, 1))
+    assert res.missing == [f"depreciation_class:pv{why}"]
 
 
 def test_b2_a_missing_acquisition_date_is_missing_in_germany():
