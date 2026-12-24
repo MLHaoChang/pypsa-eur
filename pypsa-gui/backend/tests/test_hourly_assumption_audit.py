@@ -66,6 +66,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
                                        "its artifact has at least 8760 rows at any resolution of hourly "
                                        "or finer — hours per year as a lower bound, not a step"),
+    "adequacy/enough_draws.py": (1, "BATCH_CELLS: how many draws times hours are simulated at once, a size of the "
+                                    "computer's memory and no length of a step (E4-32)"),
     "study_chain/data_request.py": (2, "the h and h/yr range [0, 8760] in the request sheet's allowed ranges "
                                        "(DC chain 41) — hours per year, a unit, not a step"),
     "study_chain/basis.py": (1, "the availability criterion's LOLE range [0, 8760] h/yr "
@@ -233,6 +235,7 @@ def test_the_inventory_is_pinned():
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
     # E4-27: adequacy/lole_verdict.py (1), the hours modelled in a loop's verdict.
-    assert sum(c for c, _ in ALLOWED.values()) == 126
-    assert len(ALLOWED) == 66
+    # E4-32: adequacy/enough_draws.py (1), the memory one batch of draws takes.
+    assert sum(c for c, _ in ALLOWED.values()) == 127
+    assert len(ALLOWED) == 67
     assert all(reason for _, reason in ALLOWED.values())
