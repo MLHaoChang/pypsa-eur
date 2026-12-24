@@ -588,8 +588,8 @@ def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_
     before = gate._state(world)
     viewer = as_user(world["viewer"])
     assert viewer.get(_url(world["project"])).status_code == 200
-    # Who may not change the goal has nothing to check.
-    assert viewer.post(_url(world["project"], "check"), json={}).status_code == 403
+    # A check stores nothing, so a viewer may ask for it.
+    assert viewer.post(_url(world["project"], "check"), json={}).status_code == 200
     editor = as_user(world["editor"])
     assert editor.post(_url(world["project"], "check"), json={}).status_code == 200
     assert gate._state(world) == before
