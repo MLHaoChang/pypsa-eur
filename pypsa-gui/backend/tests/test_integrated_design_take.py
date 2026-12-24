@@ -255,8 +255,8 @@ def test_the_list_says_what_comes_and_what_leaves(client, opened):
         ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.7 m (assumed)"),
     ]  # fmt: skip
     assert told["holds"]["rows"] == [
-        "genset_new: the 2 units above replace its open size.",
-        "bess_new: the unit above replaces its open size.",
+        "genset_new: the 2 units above take its place.",
+        "bess_new: the unit above takes its place.",
         "bess_smoothing_new leaves the project: the design has none of it.",
     ]
     assert told["notes"] == [take.UNDO]
@@ -572,6 +572,15 @@ def test_the_campus_page_says_which_unit_of_its_file_is_gone(client, opened):
     gone = client.get(f"/api/campus-electrical/{name}").json()["site_missing"]
     assert gone == {"genset_new": "removed"}
     assert path.read_bytes() == before
+
+
+def test_the_list_is_whole_or_refused(client, opened, monkeypatch):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1})
+    told = listed(client, name)
+    assert told["headline"].startswith("The design adds 1 unit for")
+    assert (told["adds"]["more"], told["holds"]["more"]) == (0, 0)
+    monkeypatch.setattr(take, "MOST_ROWS", 2)
+    assert "more than 2 rows" in listed(client, name)["reason"]
 
 
 def test_no_battery_left_to_bridge_is_told(client, opened):

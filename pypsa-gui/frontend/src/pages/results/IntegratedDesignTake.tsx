@@ -16,6 +16,16 @@ export const USE_LIST_FAILED = 'The list of changes could not be read. Try again
 export const USE_FAILED = 'The design was not put into the project. Try again.'
 export const USE_NOT_SAVED = 'The design is in the project, but the app could not save it. Save the project now.'
 
+export const USE_UNKNOWN = 'No answer came, so it is not known whether the design is in the project. This page is reading it again.'
+export const USE_NOT_YET = 'No answer came, and the design is not in the project so far. Look at the list again before you repeat it.'
+export const USE_SAVES = 'The app saves the project right after. Undo still works then.'
+export const USE_READ_ONLY = 'This project is read-only now.'
+/** The sentence on the result page that says so. */
+export const DESIGN_TAKEN = 'design-taken-now'
+const CANCEL = 'design-take-cancel'
+
+const answered = (error: unknown) => (error as { response?: unknown } | null)?.response != null
+
 const note = 'text-[11.5px] leading-snug text-muted'
 
 function Changes({ list, marks }: { list: Extract<TakeList, { ready: true }>; marks: string }) {
@@ -61,42 +71,52 @@ function Changes({ list, marks }: { list: Extract<TakeList, { ready: true }>; ma
   )
 }
 
-/** The button below the answer, and the question with the list. Nothing for a design that the project cannot take. */
+/** The button below the answer, for a design that is current. The question behind it has the list, or says why the
+ *  project cannot take the design. */
 export function TakeDesign({ project, design }: { project: string; design: IntegratedDesign }) {
   const qc = useQueryClient()
   const readOnly = useUIStore(s => s.readOnly)
+  const lastSaved = useUIStore(s => s.lastSavedByProject[project])
   const [open, setOpen] = useState(false)
-  const [unsaved, setUnsaved] = useState(false)
-  const place = useRef<HTMLDivElement>(null)
-  const taken = useRef(false)
+  // The save time when a save failed: the warning ends with the next save that works.
+  const [failedAfter, setFailedAfter] = useState<{ saved?: string } | null>(null)
   const list = useQuery({
     queryKey: designTakeKey(project), queryFn: () => integratedDesignApi.takeList(project),
     enabled: open, retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false,
   })
-  const take = useMutation({
-    mutationFn: async (seen: string) => {
-      await integratedDesignApi.take(project, seen)
-      // The settings for running without the grid are in their file already; the network gets there with a save.
-      return saveProjectQuietly(project)
-    },
-    onSuccess: saved => {
-      setUnsaved(!saved)
-      taken.current = true
-      setOpen(false)
-      invalidateNetworkQueries(qc, project)
-    },
-    // The project may have changed since the list was made: the new list is what can be agreed to now.
-    onError: () => void list.refetch(),
+  // The settings for running without the grid are in their file already; the network gets there with a save.
+  const save = useMutation({
+    mutationFn: () => saveProjectQuietly(project),
+    onMutate: () => setFailedAfter(null),
+    onSuccess: ok => { if (!ok) setFailedAfter({ saved: useUIStore.getState().lastSavedByProject[project] }) },
   })
-  // The button that had the focus is gone then: the keyboard stays on the page.
+  const take = useMutation({
+    mutationFn: (seen: string) => integratedDesignApi.take(project, seen),
+    onSuccess: () => { setOpen(false); save.mutate() },
+    // It may have gone in although no answer came, or the project changed since the list was made: read all again.
+    onSettled: () => invalidateNetworkQueries(qc, project),
+  })
+  const { isPending, isError, reset } = take
+  const { mutate: saveNow } = save
+  // No answer came, but the design is in the project.
+  const inAfterAll = open && isError && design.taken_at != null
   useEffect(() => {
-    if (taken.current && design.taken_at) { taken.current = false; place.current?.focus() }
-  }, [design.taken_at])
+    if (inAfterAll) { setOpen(false); reset(); saveNow() }
+  }, [inAfterAll, reset, saveNow])
+  const asked = useRef(false)
+  // The button that had the focus is gone then: the sentence that replaces it takes it, and is read out.
+  useEffect(() => {
+    if (open) { asked.current = true; return }
+    if (!asked.current || !design.taken_at) return
+    asked.current = false
+    document.getElementById(DESIGN_TAKEN)?.focus()
+  }, [open, design.taken_at])
   const shown = list.isFetching ? undefined : list.data
-  const close = () => { if (!take.isPending) { setOpen(false); take.reset() } }
+  const close = () => { if (!isPending) { setOpen(false); reset() } }
   return (
-    <div ref={place} tabIndex={-1} className="focus:outline-none">
-      {unsaved && <p role="alert" className="text-[12px] text-warn">{USE_NOT_SAVED}</p>}
+    <>
+      {save.isPending && <p role="status" className="text-[12px] text-muted">Saving the project…</p>}
+      {failedAfter && failedAfter.saved === lastSaved && design.taken_at && <p role="alert" className="text-[12px] text-warn">{USE_NOT_SAVED}</p>}
       {design.state === 'current' && !design.taken_at && !readOnly && (
         <div className="flex flex-wrap items-center gap-3" data-testid="design-take">
           <Btn variant="primary" onClick={() => setOpen(true)}>{USE_DESIGN}</Btn>
@@ -108,21 +128,24 @@ export function TakeDesign({ project, design }: { project: string; design: Integ
           panelClassName="flex max-h-[85vh] w-[680px] max-w-[95vw] flex-col overflow-hidden rounded-xl border border-border bg-bg shadow-2xl">
           <h2 aria-hidden className="border-b border-border px-4 py-3 text-[14px] font-semibold text-text">{USE_DESIGN}?</h2>
           <div className="flex flex-col gap-3 overflow-y-auto px-4 py-3">
-            {take.isError && <p role="alert" className="text-[12px] text-warn">{said(take.error, USE_FAILED)}</p>}
+            {isError && <p role="alert" className="text-[12px] text-warn">{answered(take.error) ? said(take.error, USE_FAILED) : list.isFetching ? USE_UNKNOWN : USE_NOT_YET}</p>}
             {list.isFetching && <p role="status" className="text-[12px] text-muted">Reading what changes…</p>}
             {list.isError && !list.isFetching && <p role="alert" className="text-[12px] text-warn">{said(list.error, USE_LIST_FAILED)}</p>}
             {shown && !list.isError && (shown.ready
-              ? <Changes list={shown} marks={design.answer?.marks.map(m => m.text).join(' · ') ?? ''} />
+              ? <><Changes list={shown} marks={design.answer?.marks.map(m => m.text).join(' · ') ?? ''} /><p className="text-[12px] text-text">{USE_SAVES}</p></>
               : <p role="alert" className="text-[12px] text-text">{shown.reason}</p>)}
+            {readOnly && <p role="alert" className="text-[12px] text-warn">{USE_READ_ONLY}</p>}
           </div>
           <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-            <Btn autoFocus disabled={take.isPending} onClick={close}>{shown && !shown.ready ? 'Close' : 'Cancel'}</Btn>
-            <Btn variant="primary" disabled={!shown?.ready || list.isError || take.isPending} onClick={() => shown?.ready && take.mutate(shown.seen)}>
-              {take.isPending ? 'Putting it in…' : USE_DESIGN}
+            {/* It keeps the focus while the other button is off, so that the keyboard stays in the question. */}
+            <Btn id={CANCEL} autoFocus aria-disabled={isPending} onClick={close}>{shown && !shown.ready ? 'Close' : 'Cancel'}</Btn>
+            <Btn variant="primary" disabled={!shown?.ready || list.isError || isPending || readOnly}
+              onClick={() => { if (shown?.ready) { document.getElementById(CANCEL)?.focus(); take.mutate(shown.seen) } }}>
+              {isPending ? 'Putting it in…' : USE_DESIGN}
             </Btn>
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   )
 }

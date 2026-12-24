@@ -50,8 +50,10 @@ _SIZED = (
     ("lines", "s_nom", "MVA"),
     ("transformers", "s_nom", "MVA"),
 )
-UNDO = "One undo takes all of it back, until you save or close the project."
+UNDO = "One undo takes all of it back, until you save it yourself or close the project."
 CAMPUS = "The campus study keeps its own list of units. Draft it again to have the new ones in it."
+#: Every unit has to be on the list the user agrees to: more kinds than this are refused.
+MOST_ROWS = 500
 NO_BRIDGE = "The settings for running without the grid name no battery any more, for the design has none."
 _CHANGED = "The project or its design has changed since this list was made. Look at the new list, and start again."
 
@@ -343,6 +345,8 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         note={"stored_at": design.stored_at},
         told={},
     )
+    if len(chosen) > MOST_ROWS or sum(map(len, held.values())) > MOST_ROWS:
+        raise Refused(f"The list would have more than {MOST_ROWS} rows, which nobody can check in one look.")  # fmt: skip
     _can_be_solved(n, config, plan)
     told = _told(result, chosen, offered, held, config, project_dir, n, plan)
     if (
@@ -509,6 +513,7 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
                 + (" (assumed)" if c.sources["capex_eur"].kind == C.ASSUMED else ""),
             }
         )
+    count = sum(k for _, k in chosen)
     units = {df: unit for df, _, unit in _SIZED}
     units_of = {(_TABLES[c.component], c.id): k for c, k in chosen}
 
@@ -517,7 +522,7 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
         if x in plan.gone.get(df, ()):
             k = units_of.get((df, x), 0)
             if k:
-                return f"{name}: {'the unit above replaces' if k == 1 else f'the {k} units above replace'} its open size"  # fmt: skip
+                return f"{name}: {'the unit above takes' if k == 1 else f'the {k} units above take'} its place"  # fmt: skip
             left = f", with its {W._plain(now)} {unit}" if now else ""
             return f"{name} leaves the project{left}: the design has none of it"
         if math.isclose(now, least, abs_tol=1e-9):
@@ -535,11 +540,11 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
     if placed:
         notes.append(f"The 3D view loses the place of {W._and(map(W._clean, placed))}. Undo does not bring that back.")  # fmt: skip
     return {
-        "headline": f"The design adds {sum(k for _, k in chosen)} units for {W._money(total, money)}."
+        "headline": f"The design adds {count} {'unit' if count == 1 else 'units'} for {W._money(total, money)}."
         if chosen
         else "The design adds no unit.",
-        "adds": W._rows(rows),
-        "holds": W._rows(kept),
+        "adds": W._rows(rows, MOST_ROWS),
+        "holds": W._rows(kept, MOST_ROWS),
         "budget": _budget(config, by_year, total, n, money),
         "notes": notes,
         "reached": _reached(result),

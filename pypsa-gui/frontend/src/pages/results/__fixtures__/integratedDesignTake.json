@@ -34,15 +34,15 @@
   },
   "holds": {
    "rows": [
-    "genset_new: the 2 units above replace its open size.",
-    "bess_new: the unit above replaces its open size.",
+    "genset_new: the 2 units above take its place.",
+    "bess_new: the unit above takes its place.",
     "bess_smoothing_new leaves the project: the design has none of it."
    ],
    "more": 0
   },
   "budget": "",
   "notes": [
-   "One undo takes all of it back, until you save or close the project."
+   "One undo takes all of it back, until you save it yourself or close the project."
   ],
   "reached": "Reliability goal reached",
   "seen": "the digest"
@@ -75,10 +75,10 @@
   "holds": {
    "rows": [
     "genset_new_2027 leaves the project: the design has none of it.",
-    "genset_new_2030: the 2 units above replace its open size.",
+    "genset_new_2030: the 2 units above take its place.",
     "genset_new_2035 leaves the project: the design has none of it.",
     "bess_smoothing_new leaves the project: the design has none of it.",
-    "bess_new_2027: the unit above replaces its open size.",
+    "bess_new_2027: the unit above takes its place.",
     "bess_new_2030 leaves the project: the design has none of it.",
     "bess_new_2035 leaves the project: the design has none of it."
    ],
@@ -86,7 +86,7 @@
   },
   "budget": "",
   "notes": [
-   "One undo takes all of it back, until you save or close the project."
+   "One undo takes all of it back, until you save it yourself or close the project."
   ],
   "reached": "Reliability goal reached",
   "seen": "the digest"

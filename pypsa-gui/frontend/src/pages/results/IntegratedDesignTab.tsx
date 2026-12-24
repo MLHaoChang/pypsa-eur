@@ -16,7 +16,7 @@ import { useUIStore } from '../../store/uiStore'
 import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
-import { TakeDesign } from './IntegratedDesignTake'
+import { DESIGN_TAKEN, TakeDesign } from './IntegratedDesignTake'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -235,7 +235,7 @@ function Changed({ of }: { of: IntegratedDesign }) {
   if (of.taken_at) {
     const when = runWhen(of.taken_at)
     return (
-      <div role="status" data-testid="design-taken" className="flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
+      <div id={DESIGN_TAKEN} tabIndex={-1} role="status" data-testid="design-taken" className="focus:outline-none flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
         <p>{of.text}</p>
         {when && <p className="text-muted">Put into the project: {when}</p>}
       </div>
@@ -304,7 +304,7 @@ export function IntegratedDesignLine({ open }: { open: () => void }) {
   const { data, isError } = useIntegratedDesign()
   if (isError || !data?.answer) return null
   const marks = data.answer.marks.map(m => m.text).join(' · ')
-  const age = data.taken_at ? ' (in the project)' : data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
+  const age = data.taken_at ? ' (out of date, its units are in the project)' : data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
   return (
     <button type="button" data-testid="design-summary-line" className="self-start text-left text-[12px] text-link underline underline-offset-2" onClick={open}>
       {INTEGRATED_DESIGN_TITLE}{age}: {marks} ›

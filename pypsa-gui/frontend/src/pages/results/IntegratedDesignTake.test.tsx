@@ -1,7 +1,7 @@
 // “Use this design”: the question shows the backend's own list (`__fixtures__/integratedDesignTake.json`, held to it by
 // `backend/tests/test_integrated_design_take.py`), and only that list goes in.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import designs from './__fixtures__/integratedDesign.json'
 import lists from './__fixtures__/integratedDesignTake.json'
@@ -14,7 +14,7 @@ const actions = vi.hoisted(() => ({ saveProjectQuietly: vi.fn(async (_: string) 
 vi.mock('../../utils/projectActions', () => actions)
 
 import IntegratedDesignTab, { IntegratedDesignLine } from './IntegratedDesignTab'
-import { USE_DESIGN, USE_FAILED, USE_LIST_FAILED, USE_NOT_SAVED } from './IntegratedDesignTake'
+import { USE_DESIGN, USE_FAILED, USE_LIST_FAILED, USE_NOT_SAVED, USE_NOT_YET, USE_READ_ONLY } from './IntegratedDesignTake'
 
 const URL = '/projects/My%20site/integrated-design'
 const examples = designs as unknown as Record<string, IntegratedDesign>
@@ -31,7 +31,8 @@ const show = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   // As the app does after an edit: everything of the project is read again.
   actions.invalidateNetworkQueries.mockImplementation(() => void qc.invalidateQueries())
-  return render(<QueryClientProvider client={qc}><IntegratedDesignTab /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><IntegratedDesignTab /></QueryClientProvider>)
+  return () => void qc.invalidateQueries()
 }
 const button = () => screen.getByRole('button', { name: USE_DESIGN }) as HTMLButtonElement
 const ask = async () => { fireEvent.click(await screen.findByRole('button', { name: USE_DESIGN })); return within(await screen.findByRole('dialog')) }
@@ -40,7 +41,7 @@ const lastOf = (d: ReturnType<typeof within>) => d.getByRole('button', { name: U
 beforeEach(() => {
   vi.clearAllMocks()
   actions.saveProjectQuietly.mockResolvedValue(true)
-  useUIStore.setState({ currentProject: 'My site', uiMode: 'guided', readOnly: false })
+  useUIStore.setState({ currentProject: 'My site', uiMode: 'guided', readOnly: false, lastSavedByProject: {} })
   design = current; list = lists.eh_datacenter; run = IDLE
   http.get.mockImplementation(async (url: string) => ({
     data: url === URL ? design : url === `${URL}/take` ? list : url === `${URL}/run` ? run : {},
@@ -90,7 +91,7 @@ describe('TakeDesign', () => {
     expect(screen.getByTestId('design-taken').textContent).toContain('are in the project now')
     // Why it is out of date is the design itself: nobody has to find out what changed.
     expect(screen.queryByTestId('design-changed')).toBeNull()
-    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('design-taken')))
     expect(screen.queryByText(USE_NOT_SAVED)).toBeNull()
   })
 
@@ -101,8 +102,65 @@ describe('TakeDesign', () => {
     await d.findByText(lists.eh_datacenter.headline)
     fireEvent.click(lastOf(d))
     expect((await screen.findByText(USE_NOT_SAVED)).getAttribute('role')).toBe('alert')
-    await screen.findByTestId('design-taken')
-    expect(screen.getByText(USE_NOT_SAVED)).toBeTruthy()
+    // Until a save works.
+    act(() => useUIStore.setState({ lastSavedByProject: { 'My site': '2026-12-24T11:00:00Z' } }))
+    expect(screen.queryByText(USE_NOT_SAVED)).toBeNull()
+  })
+
+  it('undo ends the warning too', async () => {
+    actions.saveProjectQuietly.mockResolvedValue(false)
+    const readAgain = show()
+    const d = await ask()
+    await d.findByText(lists.eh_datacenter.headline)
+    fireEvent.click(lastOf(d))
+    await screen.findByText(USE_NOT_SAVED)
+    design = current
+    readAgain()
+    await screen.findByRole('button', { name: USE_DESIGN })
+    expect(screen.queryByText(USE_NOT_SAVED)).toBeNull()
+  })
+
+  it('a slow save shows that the design is in, not a refusal', async () => {
+    let done: (ok: boolean) => void = () => {}
+    actions.saveProjectQuietly.mockImplementation(() => new Promise(r => { done = r }))
+    show()
+    const d = await ask()
+    await d.findByText(lists.eh_datacenter.headline)
+    list = { ready: false, reason: 'The project has changed since this design was made.' }
+    fireEvent.click(lastOf(d))
+    await screen.findByText('Saving the project…')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('design-taken')))
+    await act(async () => done(true))
+    await waitFor(() => expect(screen.queryByText('Saving the project…')).toBeNull())
+  })
+
+  it.each([true, false])('no answer to the click: it reads whether the design is in (%s)', async isIn => {
+    http.post.mockImplementationOnce(async () => {
+      if (isIn) design = { ...old, taken_at: '2026-12-24T10:00:00+00:00' }
+      throw new Error('timeout of 30000ms exceeded')
+    })
+    show()
+    const d = await ask()
+    await d.findByText(lists.eh_datacenter.headline)
+    fireEvent.click(lastOf(d))
+    if (isIn) {
+      await waitFor(() => expect(actions.saveProjectQuietly).toHaveBeenCalledOnce())
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByTestId('design-taken')).toBeTruthy()
+    } else {
+      await d.findByText(USE_NOT_YET)
+      expect(actions.saveProjectQuietly).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a project that becomes read-only while the question is open cannot take it', async () => {
+    show()
+    const d = await ask()
+    await d.findByText(lists.eh_datacenter.headline)
+    act(() => useUIStore.setState({ readOnly: true }))
+    await d.findByText(USE_READ_ONLY)
+    expect(lastOf(d).disabled).toBe(true)
   })
 
   it('a refusal keeps the question open, says why and shows the list as it is now', async () => {
@@ -113,6 +171,7 @@ describe('TakeDesign', () => {
     list = { ...lists.eh_datacenter, headline: 'The design adds 4 units for € 20 m.', seen: 'another' }
     fireEvent.click(lastOf(d))
     await d.findByText('The project has changed since this list was made.')
+    expect(document.activeElement).toBe(d.getByRole('button', { name: 'Cancel' }))
     await d.findByText('The design adds 4 units for € 20 m.')
     expect(actions.saveProjectQuietly).not.toHaveBeenCalled()
     fireEvent.click(lastOf(d))
@@ -174,6 +233,6 @@ describe('TakeDesign', () => {
   it('Summary says that the design is in the project', async () => {
     design = { ...old, taken_at: '2026-12-24T10:00:00+00:00' }
     render(<QueryClientProvider client={new QueryClient()}><IntegratedDesignLine open={vi.fn()} /></QueryClientProvider>)
-    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('(in the project)')
+    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('(out of date, its units are in the project)')
   })
 })
