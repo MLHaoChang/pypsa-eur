@@ -83,6 +83,10 @@ def _formula(per_year, mttr, battery=0):
         (6.0, 24.0, 0, 20_000),
         (6.0, 24.0, 4, 20_000),
         (0.5, 48.0, 4, 60_000),
+        # The transformer's repair, far longer than the week.
+        (2.0, 1178.5, 4, 8_000),
+        # A battery that lasts longer than most outages.
+        (0.5, 48.0, 120, 180_000),
     ],
 )
 def test_a_week_counts_what_the_formula_says(per_year, mttr, battery, draws, seed):
@@ -581,6 +585,86 @@ def test_a_shortfall_of_the_hub_reaches_only_a_pocket_that_is_joined():
     got = _count(site(0.999), draws=20, seed=1, critical=crit)  # cut off in all draws
     assert got[of.ALL_LOAD]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_FIRST]["per_year"] == 0
+
+
+def _joined(into, back, *, eff=(), own=5.0, stores=(), base=5.0, step=1.0, load=5.0):
+    """``base`` MW of critical load in the hub without supply for 10 h, beside a
+    pocket of ``load`` MW with ``own`` MW and a feeder of these sizes."""
+    n = int(160 / step)
+    up = np.ones(n)
+    up[int(10 / step) : int(20 / step)] = 0.0
+    pocket = PocketSpec(
+        "it",
+        (("feeder", 0.0, 1.0),),
+        np.full(n, load),
+        units=("own",),
+        stores=tuple(s.name for s in stores),
+        feeder_mw=(np.full(n, into),),
+        back_mw=(np.full(n, back),),
+        back_eff=eff and (np.full(n, eff[0]),),
+    )
+    # The surplus of the base unit charges the battery.
+    unit = _unit("base", 40.0, profile=up)
+    return _inputs(
+        [_unit("own", own), unit],
+        stores,
+        load=base + load,
+        hours=n,
+        weight=step * 8760.0 / 160,
+        pockets=(pocket,),
+        **({} if step == 1.0 else {"step_h": np.full(n, step)}),
+    )
+
+
+@pytest.mark.parametrize("step", [1.0, 2.0])
+@pytest.mark.parametrize(
+    "site, short",
+    [
+        (dict(into=20.0, back=20.0), 0),
+        (dict(into=2.0, back=0.0), 1),
+        (dict(into=0.0, back=0.0), 1),
+        (dict(into=20.0, back=4.9), 1),
+        # It draws 3 MW, which it leaves to the hub, and sends 2 MW more.
+        (dict(into=20.0, back=2.0, own=2.0, base=2.0), 0),
+        (dict(into=20.0, back=1.9, own=2.0, base=2.0), 1),
+        # It sends 3 MW of its own surplus as it is.
+        (dict(into=20.0, back=5.0, own=8.0), 0),
+        (dict(into=20.0, back=4.9, own=8.0), 1),
+        # Ten percent lost on the way back: 5 MW cut are 4.5 MW there.
+        (dict(into=20.0, back=20.0, eff=(0.9,), base=4.5), 0),
+        (dict(into=20.0, back=20.0, eff=(0.9,), base=4.6), 1),
+        # A battery that gives 2 MW fills that much of the way back.
+        (dict(into=20.0, back=5.0, stores=(_battery(40, 2.0),)), 0),
+        (dict(into=20.0, back=5.0, stores=(_battery(40, 2.0),), base=5.1), 1),
+        (
+            dict(
+                into=20.0, back=5.0, eff=(0.9,), stores=(_battery(40, 2.0),), base=4.5
+            ),
+            0,
+        ),
+        (
+            dict(
+                into=20.0, back=5.0, eff=(0.9,), stores=(_battery(40, 2.0),), base=4.6
+            ),
+            1,
+        ),
+    ],
+)
+def test_other_load_in_a_pocket_helps_the_hub_by_what_gets_there(site, short, step):
+    n = int(160 / step)
+    critical = _critical(site.get("base", 5.0), 0.0, hours=n, it=(0.0, 5.0))
+    got = _count(_joined(**site, step=step), critical=critical)
+    assert got[of.ALL_LOAD]["per_year"] == pytest.approx(8760.0 / 160)
+    assert got[of.CUT_LAST]["per_year"] == pytest.approx(short * 8760.0 / 160)
+    assert got[of.CUT_FIRST]["per_year"] == pytest.approx(8760.0 / 160)
+
+
+@pytest.mark.parametrize("back, first", [(0.0, 0), (20.0, 1)])
+def test_a_pocket_that_gives_the_hub_nothing_is_not_cut_for_it(back, first):
+    critical = _critical(0.0, 5.0, hours=160, it=(5.0, 0.0))
+    got = _count(_joined(20.0, back), critical=critical)
+    assert got[of.CUT_FIRST]["per_year"] == pytest.approx(first * 8760.0 / 160)
+    assert got[of.CUT_LAST]["per_year"] == 0
 
 
 def test_a_pocket_is_followed_inside_a_step_too():
