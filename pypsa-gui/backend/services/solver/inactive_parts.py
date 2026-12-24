@@ -30,6 +30,8 @@ from pypsa.common import as_index
 from pypsa.network.power_flow import find_cycles
 from scipy.sparse import csgraph
 
+from services.solver import label_order
+
 #: Least output (MW, Mvar) of a switched-off slack unit that counts as serving
 #: something: a balanced island leaves it the solver's and the flow's rounding.
 SOURCELESS_TOL = 1e-3
@@ -42,6 +44,8 @@ def install() -> None:
     does not import one that does. Not from ``services/__init__``: the
     live-parse sandbox child must never load PyPSA.
     """
+    # Every module that solves calls this one.
+    label_order.install()
     original = pypsa.Network.determine_network_topology
     if getattr(original, "hides_inactive_parts", False):
         return

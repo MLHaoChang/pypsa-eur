@@ -144,6 +144,7 @@ from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
+from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -1610,6 +1611,8 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
+                    if config.mode == "lopf":
+                        status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time

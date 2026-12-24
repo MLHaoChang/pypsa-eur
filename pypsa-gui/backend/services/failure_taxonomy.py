@@ -99,6 +99,14 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "if it happens again, please report it with the log.",
     ),
     (
+        ("ramp_limit_exceeded",),
+        "ramp_limit_exceeded",
+        "Ramp limit not held",
+        "The plan changes an asset's output faster than its ramp limit allows, so it is not shown "
+        "as a result. The log names the asset, the step and the limit. Run it again; if it happens "
+        "again, please report it with the log.",
+    ),
+    (
         ("validation_failed",),
         "validation",
         "Validation failed before solving",
