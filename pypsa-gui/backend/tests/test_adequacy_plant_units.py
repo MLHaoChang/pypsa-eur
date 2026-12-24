@@ -254,11 +254,15 @@ def test_the_hourly_sum_holds_a_table_far_larger_than_the_plants(monkeypatch):
     )
     plant = [_plant(4, 40.0, profile=rng.uniform(0.2, 1.0, 200))]
     load = rng.uniform(1500.0, 1950.0, 200)
-    exact = copt.mixture_surfaces(dist, [load], plant)[0]
+
+    def run():
+        always_up = copt.mixture_hourly(dist, load, plant, fixed_up=frozenset({0}))
+        return [*copt.mixture_surfaces(dist, [load], plant)[0], *always_up]
+
+    exact = [x.sum() for x in run()]
     monkeypatch.setattr(copt, "MAX_STATES", 1)
-    summed = copt.mixture_surfaces(dist, [load], plant)[0]
-    for a, b in zip(summed, exact):
-        assert a.sum() == pytest.approx(b.sum(), rel=5e-3)
+    assert [x.sum() for x in run()] == pytest.approx(exact, rel=5e-3)
+    assert exact[0] > exact[2]
     assert copt.mixture_surfaces(dist, [], plant) == []
 
 

@@ -89,6 +89,21 @@ def test_forced_draws_start_down_as_often_as_they_should():
     assert abs(got - want) < 3.5 * np.sqrt(want * (1 - want) / 20_000)
 
 
+def test_a_forced_draw_that_starts_down_goes_on_like_any_other():
+    """Its outage is already there, so nothing steers the hours after it."""
+    u = _plant(shares=(0.5, 0.5), q=0.1, mttr=5.0)
+    blocks = (("ALL", 0, 12),)
+    after = []
+    for unit in (u, mc.with_certain_outage(u, (1,))):
+        up = mc.sample_capacity([unit], 12, 60_000, 4, periods=blocks)
+        up = up / unit.capacity_mw
+        after.append(up[np.isclose(up[:, 0], 0.5)][:, 6] < 1.0)
+    plain, forced = after
+    p = plain.mean()
+    error = np.sqrt(p * (1 - p) * (1 / len(plain) + 1 / len(forced)))
+    assert abs(p - forced.mean()) < 4 * error
+
+
 def test_the_chance_times_the_forced_draws_gives_the_exact_hours():
     u = _plant(shares=(0.25,) * 4, q=0.002)
     chance, share = plant_chain.reach_probability(u, 4, 0, H)
