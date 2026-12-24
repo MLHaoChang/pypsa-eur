@@ -11,7 +11,7 @@ An absent entry means "not recorded", which is not the same as `default` (ADR-00
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Mapping
 from typing import Any
 
 STATUSES = ("default", "customised", "measured")
@@ -120,10 +120,11 @@ def annotate(n, component_class: str, name: str, field: str, **extra: Any) -> No
 _DROPPED_ON_EDIT = ("approved_by", "approved_at", "scaled_by", "dc_ac_ratio")
 
 
-def mark_customised(n, component_class: str, name: str, fields: Iterable[str]) -> None:
-    """A person changed these fields. The source they overrode stays, so the card can say what it replaced."""
+def mark_customised(n, component_class: str, name: str, before: Mapping[str, Any]) -> None:
+    """A person changed these fields (``{field: its value until now}``). The source they overrode stays, so the card
+    can say what it replaced."""
     asset = _root(n).setdefault(component_class, {}).setdefault(name, {})
-    for f in fields:
+    for f in before:
         entry = asset.get(f) or {"source": None, "source_year": None, "currency_year": None, "range": None}
         # A later edit is not the approval of an applied reference: that approval goes, and so
         # does the scale input it was priced with (a typed value has none, TCU-05).
@@ -133,7 +134,7 @@ def mark_customised(n, component_class: str, name: str, fields: Iterable[str]) -
     # A rating the person typed is stated, not the importer's assumption (psse-import 05).
     from services import assumed_rating
 
-    assumed_rating.mark_entered(n, component_class, name, set(fields))
+    assumed_rating.mark_entered(n, component_class, name, before)
 
 
 def rename(n, component_class: str, old: str, new: str) -> None:

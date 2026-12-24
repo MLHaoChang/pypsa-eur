@@ -117,6 +117,7 @@ try:
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
+    from gridspine.static.campus_invest import drawn_as
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
@@ -136,6 +137,7 @@ try:
     CAMPUS_AVAILABLE = True
     CAMPUS_IMPORT_ERROR = None
 except ImportError as exc:                      # pragma: no cover - build-shape branch
+    drawn_as = None
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
@@ -1964,7 +1966,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
          "source_hash": str,  # campus_study_hash(project): the same for every entry
          "meta": {"need", "library_id", "units", "length_km", "currency", "price_year",
                   "provenance", "illustrative", "study_method", "action",
-                  "purchase", "lineage", "replaces", "service_to", "commissioned_source"}}
+                  "purchase", "lineage", "replaces", "service_to", "commissioned_source",
+                  "stands_for"}}
 
     ``quantity x upfront_per_unit`` is the item's total overnight cost in the
     library's currency, in the library's price year (no escalation).
@@ -1987,7 +1990,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     study horizon's end) and ``commissioned_source`` (for an existing asset's
     replacement, how its commissioning year is known: a source tag, or
     ``assumed: mid-life at the first period``); a table from before C14 gives
-    ``purchase`` 1 and None for the others. An engine kind that ``IC_KIND``
+    ``purchase`` 1 and None for the others. ``stands_for`` lists the project's
+    elements a transformer or cable was drawn from (E6-13). An engine kind that ``IC_KIND``
     does not list is refused with 422 naming it.
 
     Read from that run directory: ``campus_investment.csv`` (the items, their
@@ -2017,6 +2021,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
     rows += [r for r, again in zip(bought, renewal) if again and replacements]
     names: dict = {}
+    drawn = drawn_as(cs._run_campus_spec(run_dir)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
         if r["library_id"] not in priced:
             raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
@@ -2064,7 +2069,8 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
                      "action": _str_or_none(r.get("action")),
                      "purchase": purchase, "lineage": lineage,
                      "replaces": _str_or_none(r.get("replaces")), "service_to": service_to,
-                     "commissioned_source": _str_or_none(r.get("commissioned_source"))},
+                     "commissioned_source": _str_or_none(r.get("commissioned_source")),
+                     "stands_for": drawn.get(r["need"], [])},
         })
     for a in out:                     # the row it replaces, as that row's entry name (None when it is no entry)
         a["meta"]["replaces"] = names.get(a["meta"]["replaces"])
@@ -2414,10 +2420,42 @@ def _jsonable(value):
     return str(value)
 
 
+@functools.lru_cache(maxsize=32)
+def _stages_of(key: tuple) -> tuple[int, ...]:
+    """The investment periods of the saved network ``_file_key`` names, from its snapshot index alone (the
+    whole network takes seconds to load); ``()`` for a single-period one."""
+    import xarray as xr
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        if "snapshots_period" not in ds.variables:
+            return ()
+        return tuple(int(p) for p in pd.unique(ds["snapshots_period"].values))
+
+
+def island_study_refusal(project) -> dict | None:
+    """``{error_kind, message, years}`` when the cost-of-islanding study does not run on this project (it is
+    staged), in the words of the study's own 422; None when it does, or when the saved network cannot be
+    read here (the study then answers with its own error)."""
+    from services.solver.island import IslandMultiPeriodRefusal
+
+    try:
+        years = _stages_of(_file_key(_network(project)))
+    except (HTTPException, OSError, ValueError) as exc:
+        logger.info("island: the stages of %s could not be read: %s", project.name, exc)
+        return None
+    return _study_refusal(IslandMultiPeriodRefusal(years)) if years else None
+
+
+def _study_refusal(exc) -> dict:
+    return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
+
+
 def get_island(project) -> dict:
-    """``{config, study, presets, services, warnings}``: the project's island
+    """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
-    when none has run since the sidecar was saved), the control presets a
+    when none has run since the sidecar was saved; a scenario that checked nothing
+    reads ``not_checked``, ``settled_study``), why the study does not run on this project
+    (``island_study_refusal``, else None), the control presets a
     project can select, the grid services its converters offer
     (``offered_services``; None without a valid sidecar) and its typed
     warnings (``island_warnings``).
@@ -2436,12 +2474,14 @@ def get_island(project) -> dict:
         offered_services,
         validate,
     )
+    from services.solver.island import multi_period_reason, settled_study
 
     require_capacity_expansion(project)
     sidecar, study = _island_paths(project)
     # One read: the revision is the hash of the very bytes parsed (GK B3 (6)).
     raw = sidecar.read_bytes() if sidecar.is_file() else None
     config = json.loads(raw) if raw is not None else None
+    refusal = island_study_refusal(project)
     services, warnings, unit_controls = None, [], None
     if config is not None:
         try:
@@ -2455,7 +2495,9 @@ def get_island(project) -> dict:
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": json.loads(study.read_text()) if study.is_file() else None,
+            "study": settled_study(json.loads(study.read_text()), refused=multi_period_reason(refusal["years"])
+                                   if refusal else None) if study.is_file() else None,
+            "study_refusal": refusal,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -2773,7 +2815,7 @@ def run_island_study(project, scenarios=None) -> dict:
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.island import IslandMultiPeriodRefusal, IslandRefusal, campus_f_hz, island_study
     from services.solver.periodized_costs import make_rates_real
 
     require_capacity_expansion(project)
@@ -2799,6 +2841,8 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
         out = island_study(n, island, scenarios=scenarios)
+    except IslandMultiPeriodRefusal as exc:
+        raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))
@@ -3487,11 +3531,20 @@ def _milp_results(milp_dir: Path):
     }
 
 
-def _milp_stale(project, d: Path) -> bool:
+def _milp_solve_rules() -> dict[str, int]:
+    """The corrected solve rules a joint optimisation runs under (``solve_rules``' idea; the campus has no
+    network to record them in)."""
+    from services.solver import whole_numbers
+
+    return {whole_numbers.RULE: whole_numbers.VERSION}
+
+
+def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     """Stale when the least-cost run is (campus, network, library, cost
     basis), or when the least-cost run it was made from has been made again
     with other settings or other results: the files it copied are compared
-    by hash with ``run/`` now. A basis that cannot be read: stale."""
+    by hash with ``run/`` now. A basis that cannot be read: stale.
+    So is one from before a corrected solve rule, unless ``rules`` is False."""
     if _stale(project, d):
         return True
     try:
@@ -3504,6 +3557,8 @@ def _milp_stale(project, d: Path) -> bool:
         pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
                 *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
                   for name, recorded in basis["inputs"].items())]
+        if rules:
+            pins.append(Pin("solve_rules", basis.get("solve_rules") or {}, _milp_solve_rules))
     except Exception:                                          # noqa: BLE001 - see the docstring
         return True
     return pin_stale(f"campus_milp:{d}", pins)
@@ -3511,8 +3566,11 @@ def _milp_stale(project, d: Path) -> bool:
 
 def _milp_state(project, d: Path) -> dict:
     results = _milp_results(d / MILP_SUBDIR)
-    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
-            "stale": bool(results) and _milp_stale(project, d)}
+    stale = bool(results) and _milp_stale(project, d)
+    rules_only = stale and not _milp_stale(project, d, rules=False)
+    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results, "stale": stale,
+            # Out of date although nothing it was made from changed: the app now solves it more accurately.
+            **({"only_rules_changed": True} if rules_only else {})}
 
 
 MILP_NOTES = (
@@ -3578,7 +3636,8 @@ def _prepare_milp_dir(d: Path, s: dict) -> Path:
                 continue
             shutil.copyfile(run_dir / name, milp_dir / name)
             inputs[name] = _sha256_file(milp_dir / name)
-    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps({"settings": s, "inputs": inputs}))
+    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps(
+        {"settings": s, "inputs": inputs, "solve_rules": _milp_solve_rules()}))
     return milp_dir
 
 

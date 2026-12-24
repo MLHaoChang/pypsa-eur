@@ -30,8 +30,9 @@ import pandas as pd
 
 try:
     from gridspine.schema.sources import is_assumed
-except ImportError:                              # a build without gridspine: ``validate`` refuses the island data first
-    is_assumed = None
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
 
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
@@ -119,21 +120,58 @@ def _units(island) -> dict:
                   ("unit", "kind", "control or governor", "assumed fields"), rows, assumed)
 
 
+#: The report's word for a variant that checked nothing (``services.solver.island.not_checked_reason``).
+NOT_CHECKED_WORDS = "Not checked"
+
+
+def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
+    """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
+    status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
+    from services.solver.island import INFEASIBLE, NOT_CHECKED, capital, fuel_shortfall, refusal_words
+
+    status, reason = v.get("status"), v.get("reason")
+    if status == NOT_CHECKED:
+        status = NOT_CHECKED_WORDS
+    elif status == "refused":
+        status, reason = "Refused", refusal_words(reason) if reason else None
+    elif status in INFEASIBLE or v.get("condition") in INFEASIBLE:
+        status, reason = "Infeasible", reason or (
+            "no plan within the allowed sizes meets the island limits" if limits else
+            "no plan within the allowed sizes serves the site, even without the island limits")
+    if short := fuel_shortfall(v.get("facts")):
+        # Only an unchecked variant has a reason beside its shortfall.
+        reason = f"{short}. The rest was not checked: {reason}" if reason else short
+        status = "Fuel too small" if status == "ok" else status
+    if reason:
+        reason = capital(reason)
+        reason += "" if reason.endswith(".") else "."
+    return status, reason
+
+
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    rows = [["baseline (no island rows)", variants["baseline"]["status"],
-             variants["baseline"].get("objective"), 0.0]]
+    baseline = variants.get("baseline") or {}
+    status, reason = _outcome(baseline, limits=False)
+    rows = [["baseline (no island rows)", status, baseline.get("objective"),
+             0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:
         v = variants.get(sc) or {}
-        rows.append([sc, v.get("status"), v.get("objective"), capability.get(sc)])
+        status, reason = _outcome(v)
+        rows.append([sc, status, v.get("objective"), capability.get(sc), reason])
     return _table("costs", "Cost of island capability", study.get("model", "hub LP"),
-                  ("scenario", "status", "objective", "cost of island capability"), rows, group="study")
+                  ("scenario", "status", "objective", "cost of island capability", "reason"), rows, group="study")
 
 
 def _binding(study) -> dict:
     rows = []
+    from services.solver.island import NOT_CHECKED
+
     for sc, v in study["variants"].items():
+        if v.get("status") == NOT_CHECKED:         # never "none reached": no limit was applied or proven
+            if sc != "baseline":
+                rows.append([sc, NOT_CHECKED_WORDS, None, None])
+            continue
         if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
             rows.append([sc, v["binding_note"], None, None])
             continue
@@ -149,7 +187,7 @@ def _facts(study) -> dict:
     rows = []
     for sc, v in study["variants"].items():
         facts = v.get("facts") or {}
-        if not facts:
+        if not facts or facts.get("skipped"):      # no rows were built, so there is nothing to state
             continue
         uc = facts.get("uc") or {}
         rows.append([sc, facts.get("n_plus_k"), (facts.get("fuel") or {}).get("status"),

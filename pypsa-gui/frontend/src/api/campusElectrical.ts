@@ -805,8 +805,10 @@ export type DipsRestart =
 export interface CampusMilp {
   status: MilpJobRecord | null
   results: MilpResults | null
-  /** The least-cost run it was made from has changed since. */
+  /** The least-cost run it was made from has changed since, or `only_rules_changed`. */
   stale: boolean
+  /** Out of date although that run has not changed: the app now solves it more accurately. */
+  only_rules_changed?: boolean
 }
 
 /** What the campus file holds differently from the island settings, or why an edit did not reach it. */
@@ -1067,6 +1069,8 @@ export interface IslandState {
   study: Record<string, unknown> | null
   /** When the study was written (UTC, ISO 8601); null without one. Absent from a server that predates it. */
   study_at?: string | null
+  /** Why the island study does not run on this project (it is staged); null when it does. */
+  study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }

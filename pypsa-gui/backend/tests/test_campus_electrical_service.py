@@ -1267,7 +1267,8 @@ import hashlib
 
 CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
-               "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source"}
+               "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
+               "stands_for"}
 
 
 def total_of(asset):
@@ -1290,7 +1291,8 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  "study_method": "least_cost",
                  "action": None,                          # a table from before plan C13 has no action column
                  # nor the purchase columns of plan C14: one first purchase, no lineage
-                 "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None}}
+                 "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
+                 "stands_for": []}}                       # a run without its campus file names no element
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):
