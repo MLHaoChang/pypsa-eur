@@ -60,6 +60,9 @@ def _on_the_way(unit=None, *, before=20.0, before_rate=0.05, **kw):
 
 def _held(n, target=2.0):
     """``({buses of a part: its h/yr short, from 0.001}, payload, note)``"""
+    if len(n.storage_units):
+        # Without failure data a battery withholds the pass by itself.
+        n.storage_units[["outage_rate_value", "mttr_hours"]] = 1e-9, 8.0
     report = _run(n, _pack(target_lole_h=target))
     sec = report.sections["certification"]
     ways = {
@@ -1035,6 +1038,11 @@ def test_a_part_needs_what_its_load_grows_to(monkeypatch):
     ways, payload, note = _held(n)
     hours = 438.0 * (1 - 1e-4) * 10 / 15
     assert ways.get(("crit", "mid")) == pytest.approx(hours, rel=1e-5), note
+    # E4-11: the stage that misses the goal is judged and said with its own
+    # hours, not with the average of the 15 years.
+    assert payload["verdict"] == "inconclusive"
+    assert note.startswith("In the 2035 period: ")
+    assert "up to 437.96 h/yr" in note and "292" not in note
 
 
 def test_the_largest_of_the_small_parts_is_named():

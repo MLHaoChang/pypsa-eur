@@ -117,13 +117,17 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
-def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held, revision 9
-    # (E4-39) on several that hardly came together; revision 7
-    # (E4-29): or on Links inside the hub that carry too little.
+@pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
+@pytest.mark.parametrize(
+    "made_with, old", [(None, True), (3, True), (5, True), (10, True), (11, False)]
+)
+def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
+    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
+    # Revision 6: on the average of several periods. Revision 9 (E4-29): on Links inside the hub that carry too little.
+    # Revision 11 (E4-39): on several outages that hardly came together.
     def rec(verdict):
-        sections = {"certification": {"payload": {"verdict": verdict}}}
+        payload = {"verdict": verdict, "by_period": by_period}
+        sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
@@ -330,11 +334,11 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (6, True), (7, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
 def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
     made_with, old
 ):
-    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 7
+    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 9
     # (E4-28): neither does what goes back to the hub.
     for verdict in ("fail", "inconclusive", None):
         pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
@@ -401,9 +405,9 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (7, True), (8, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
 def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, old):
-    # Revision 8 (E4-35): storage no longer starts such a week full.
+    # Revision 10 (E4-35): storage no longer starts such a week full.
     def net(weight, store=True):
         n = _net()
         n.snapshot_weightings.loc[:] = weight
@@ -422,4 +426,166 @@ def test_a_store_alone_is_storage_too():
     n = _net()
     n.snapshot_weightings.loc[:] = 4.0
     n.add("Store", "tank", bus="b", e_nom=20.0)
-    assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
+
+
+def test_every_revision_has_its_rule(monkeypatch):
+    """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
+    without a study that it alone marks is a rule lost on the way. Add yours here."""
+
+    def passed(*periods):
+        payload = {"verdict": "pass", "by_period": {p: {} for p in periods}}
+        sections = {"certification": {"payload": payload}}
+        return {"mc_lole_h": 1.0, "sections": sections}
+
+    fed = {
+        "certification": {
+            "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
+        }
+    }
+    week = _net()
+    week.snapshot_weightings.loc[:] = 1095.0
+    week.add("StorageUnit", "battery", bus="b", p_nom=5.0, max_hours=2.0)
+    linked = _net()
+    linked.add("Bus", "grid side")
+    linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
+    marked_by = {
+        2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
+        5: ({"mc_lole_h": 1.0}, linked),
+        9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
+        10: ({"mc_lole_h": 1.0}, week),
+        11: (passed("ALL"), _net()),
+    }
+    # 11 marks every "pass" and 9 every study with must-stay-on feeders, so 3, 4
+    # and 6 mark no study alone any more; 7 and 8 come with other changes.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 7, 8}
+    # Each rule names its own number: a later revision marks no study again.
+    monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
+    for revision, (report, net) in marked_by.items():
+        for made_with, old in ((revision - 1, True), (revision, False)):
+            rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+            assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_a_staged_pass_names_the_rule_as_the_cause():
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = {"report": {"mc_lole_h": 1.0, "sections": sections}}
+    assert R.cause_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
+    # A study that already judged each period is marked for another reason.
+    assert R.cause_text({**staged, R.ENGINE_KEY: 6}) == R.CORRECTED_TEXT
+    assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
+    assert R.STAGES_TEXT in R.cause_text({**staged, R.ENGINE_KEY: 5})
+
+
+@pytest.mark.parametrize(
+    "by_period, named",
+    [({"ALL": {}}, False), ({}, True), ([1], True), (None, True)],
+)
+def test_only_a_pass_of_several_or_unknown_periods_names_the_rule(by_period, named):
+    payload = {"verdict": "pass", "by_period": by_period}
+    sections = {"certification": {"payload": payload}}
+    record = {"report": {"mc_lole_h": 1.0, "sections": sections}}
+    assert (R.STAGES_TEXT in R.cause_text(record)) is named
+
+
+# ── a changed end of an assumed range ─────────────────────────────────────
+
+
+def _ranged(key="battery"):
+    from services.adequacy import assumed_ranges as A
+
+    n = _net()
+    n.generators["outage_range"] = [key, ""]
+    return _record(**{R.ENGINE_KEY: R.ENGINE_REVISION, A.RECORD_KEY: A.ends_used(n)})
+
+
+def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
+    from services.adequacy import assumed_ranges as A
+
+    used, other = _ranged(), _ranged("grinding_mill")
+    assert used[A.RECORD_KEY] == {"battery": [2.0, 5.0, 8.0, 126.0]}
+    assert not R.outdated(used) and not R.outdated(other)
+    battery = A.CLASSES["battery"]
+    changed = A.MachineClass("Battery", A.Range(battery.range.good, None), "p. 1")
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    assert R.outdated(used, _net()) and not R.outdated(other, _net())
+    monkeypatch.delitem(A.CLASSES, "battery")
+    assert R.outdated(used)
+    assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
+
+
+def test_an_unreadable_note_of_the_ends_marks_the_study():
+    from services.adequacy import assumed_ranges as A
+
+    for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
+        assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
+    assert not R.outdated({**_ranged(), A.RECORD_KEY: None})
+
+
+def test_a_study_that_only_a_changed_range_marks_says_so(open_project, monkeypatch):
+    """UX (68): its cause is the assumed failure data; the calculation goes first where both changed."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+    from services.adequacy import front_words as W
+
+    rec = _ranged()
+    battery = A.CLASSES["battery"]
+    monkeypatch.setitem(
+        A.CLASSES,
+        "battery",
+        dataclasses.replace(battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)),
+    )
+    field = study_state.corrected_since_field(rec)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    told = W.describe_front({"status": "done", "result": {}, **field}, "eh_study", 0)
+    assert told["out_of_date"] == (
+        "Out of date: an app update changed the assumed failure data that this study used. Run the study again to "
+        "refresh."
+    )
+    payload = {"verdict": "pass", "by_period": {"ALL": {}}}
+    passed = {"sections": {"certification": {"payload": payload}}}
+    older = {**rec, R.ENGINE_KEY: 3, "report": {**rec["report"], **passed}}
+    assert R.cause_text(older) == R.CORRECTED_TEXT
+
+
+def test_the_screens_know_the_text_of_a_changed_range():
+    root = pathlib.Path(__file__).parents[2]
+    ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
+    assert f"const RANGE_CAUSE = '{R.RANGE_TEXT}'" in ts
+
+
+def test_the_energy_hub_study_is_the_only_reliability_record_a_project_keeps():
+    """The others end with the process, so none can outlive an app update; one that is kept needs a mark too."""
+    from services.project_context import RESULT_STATE_KEYS, STUDY_KEYS
+
+    assert "mc" in STUDY_KEYS
+    assert set(STUDY_KEYS) & set(RESULT_STATE_KEYS) == set()
+    assert "eh_study_record" in RESULT_STATE_KEYS
+
+
+def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cause(
+    open_project, monkeypatch
+):
+    """A study from before revision 2 on hourly steps and whole MW: only its changed range can matter."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+
+    old = {**_ranged(), R.ENGINE_KEY: 1}
+    battery = A.CLASSES["battery"]
+    changed = dataclasses.replace(
+        battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)
+    )
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    ctx = types.SimpleNamespace(network=_net(), storage_dir=None)
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: False)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.CORRECTED_TEXT

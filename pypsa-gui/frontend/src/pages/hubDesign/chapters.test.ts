@@ -33,7 +33,7 @@ describe('chapterTiles', () => {
       expect(tile.reason).toBeTruthy()
     }
     expect(t.reliability.open).toEqual({ step: 'goal' })
-    expect(t.investment.open).toEqual({ panel: 'results', tab: 'investment' })
+    expect(t.investment.open).toEqual({ panel: 'results', tab: 'investment', section: 'case' })
     expect(t.grid_plan.open).toEqual({ panel: 'campusStudy' })
     expect(t.operation.open).toEqual({ panel: 'results', tab: 'dispatch' })
   })
@@ -43,6 +43,22 @@ describe('chapterTiles', () => {
                                              target: 3, verdict: 'fail', horizonYears: 1 } })
     expect(t.reliability).toMatchObject({ state: 'ready', value: '12.38', unit: 'h/yr',
       basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
+  })
+
+  it.each([
+    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+  ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
+      assumed: { good: 3.2, bad: 41, verdict } } })
+    expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
+  })
+
+  it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
+      assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
   })
 
   it('reliability: the basis names the hours the study modelled (N10)', () => {
@@ -78,7 +94,7 @@ describe('chapterTiles', () => {
   it('investment: the post-tax NPV when established, else the pre-tax one, said so', () => {
     const report = (npv: number | null, pre: number | null) => ({
       npv_at_wacc: npv,
-      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: pre } } },
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', project_pre_tax_npv: pre } } },
     }) as unknown as InvestmentCaseReportPayload
     const done = { status: 'done' } as never
     // With a tax pack: the after-tax name and value (GK B (73), cond. 2).
@@ -100,13 +116,13 @@ describe('chapterTiles', () => {
     const report = (coe: number | null, wacc: number | null) => ({
       // Where the report carries them: the project section's payload (report.py `_project_payload`).
       npv_at_wacc: 13e6,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
+      sections: { project: { status: 'ok', payload: { currency: 'EUR', equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
     }) as unknown as InvestmentCaseReportPayload
     const done = { status: 'done' } as never
     let t = byId({ ...NONE, investment: { study: done, report: report(0.12, 0.08) } })
     expect(t.investment.value).toBe(signedMoney(13e6, 'EUR'))
-    expect(t.investment.basis).toBe(`${figureBasis('project_npv')} · ${equityNpvLine(-11.19e6)}`)
-    expect(equityNpvLine(-11.19e6)).toBe(`${figureName('equity_npv')}: ${signedMoney(-11.19e6, 'EUR')}`)
+    expect(t.investment.basis).toBe(`${figureBasis('project_npv')} · ${equityNpvLine(-11.19e6, 'EUR')}`)
+    expect(equityNpvLine(-11.19e6, 'EUR')).toBe(`${figureName('equity_npv')}: ${signedMoney(-11.19e6, 'EUR')}`)
     // Equal rates, or a rate the report does not state: the one NPV says it all.
     for (const [coe, wacc] of [[0.08, 0.08], [null, 0.08], [0.12, null]] as const) {
       t = byId({ ...NONE, investment: { study: done, report: report(coe, wacc) } })
@@ -120,6 +136,16 @@ describe('chapterTiles', () => {
       sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
         cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
     expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
+  })
+
+  it('investment: the case\'s own currency; one it does not record is said, never EUR (GK I5)', () => {
+    const value = (currency?: string) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency, equity_post_tax_npv: -11.19e6,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } }).investment
+    expect(value('USD').value).toBe(signedMoney(13e6, 'USD'))
+    expect(value('USD').basis).toContain(equityNpvLine(-11.19e6, 'USD'))
+    expect(value().value).toBe(signedMoney(13e6, 'report currency'))
+    expect(value().basis).toContain(equityNpvLine(-11.19e6, 'report currency'))
   })
 
   it('investment: running, stale, refused', () => {
@@ -157,7 +183,7 @@ describe('chapterTiles', () => {
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
-    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })
+    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass', caveat: '1 without a limit · 1 not checked' })
     t = byId({ ...NONE, grid: { campus: campus(true), notHub: false, count: count({ state: 'stale' }) } })
     expect(t.grid_plan.state).toBe('stale')
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })

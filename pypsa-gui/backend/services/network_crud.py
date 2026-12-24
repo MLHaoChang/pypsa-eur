@@ -75,11 +75,13 @@ def _serialize_component(
     # spells it — NaN before a save, "" after a netCDF round trip of a mixed
     # column (whole-branch review, M13) — so a row read here can be sent
     # back unchanged.
-    if "outage_rate_basis" in df.columns:
+    for col in ("outage_rate_basis", "outage_range"):
+        if col not in df.columns:
+            continue
         for row in rows:
-            v = row.get("outage_rate_basis")
+            v = row.get(col)
             if isinstance(v, str) and v.strip() in _BLANK_SPELLINGS:
-                row["outage_rate_basis"] = None
+                row[col] = None
     if attr == "loads":
         _add_load_peak(n, rows)
     return rows
@@ -657,7 +659,8 @@ def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
     df = getattr(n, attr)
     try:
         defaults = getattr(n.components, attr).defaults
-        mask = defaults["status"].str.startswith("Input", na=False)
+        # PyPSA writes one status with a space before it, that of a transformer's `model`.
+        mask = defaults["status"].str.strip().str.startswith("Input", na=False)
         input_cols = list(defaults.index[mask])
         # AND custom GUI-added columns (curtailment_cost, etc.) — any column on
         # the DataFrame that PyPSA's defaults don't know about. They are inputs
@@ -752,6 +755,35 @@ def _reattach_component_series(n, attr: str, name: str,
             df[name] = series.reindex(df.index)
         except Exception:                                     # noqa: BLE001
             continue
+
+
+def _table_order(n, attr: str) -> list[tuple[str | None, pd.Index]]:
+    """``(table, its labels in order)`` for the component's row table (None) and every ``n.<attr>_t``
+    table, read before a remove+add."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    out = [(None, getattr(n, attr).index.copy())]
+    for ts_attr in (list(ts_store.keys()) if ts_store is not None else []):
+        out.append((ts_attr, ts_store[ts_attr].columns.copy()))
+    return out
+
+
+def _keep_table_order(n, attr: str, order: list[tuple[str | None, pd.Index]]) -> None:
+    """Put the re-added component back in its place, in its row table and its time-series tables.
+
+    ``n.add`` appends, so an edit moved the asset to the end of its table. The solve's input
+    fingerprint reads the tables in order, and a save writes the profiles back in their old order:
+    an edited project read out of date even after its next solve (engine check E7-03), and so did
+    one whose edit was undone. Labels not in ``order`` go last."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    for ts_attr, labels in order:
+        rows = ts_attr is None
+        df = getattr(n, attr) if rows else ts_store[ts_attr]
+        now = df.index if rows else df.columns
+        if now.equals(labels):
+            continue
+        place = {label: i for i, label in enumerate(labels)}
+        df.sort_index(axis=0 if rows else 1, inplace=True, kind="stable",
+                      key=lambda ix, place=place: pd.Index([place.get(x, len(place)) for x in ix]))
 
 
 def _rename_component_safely(n, component_class: str, old: str, new: str) -> None:
@@ -898,6 +930,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
+        order = _table_order(n, attr)
         n.remove(component_class, name)
         # Re-add under the OLD name and rename separately. A rename by
         # remove+add does NOT re-point the components that REFER to this one:
@@ -916,6 +949,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         _apply_investment_parts(n, component_class, name, parts)
         _apply_fuel_curve(n, component_class, name, stamp=True)
         _reattach_component_series(n, attr, name, saved_series)
+        _keep_table_order(n, attr, order)
         if new_name == name:
             from services.dispatch_status import note_edit_kept
 
@@ -947,7 +981,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         changed = [k for k, v in before.items()
                    if k in after.columns and not _same_value(v, after.at[new_name, k])]
         if changed:
-            asset_provenance.mark_customised(n, component_class, new_name, changed)
+            asset_provenance.mark_customised(n, component_class, new_name, {k: before[k] for k in changed})
         _normalise_flag_column(n, attr)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")

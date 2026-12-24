@@ -497,13 +497,29 @@ def test_a_study_without_front_is_masters():
     # master's report had no valued_to_year (template-e2e 28, None on this single-period run): leave it out, so
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
+    # Nor the battery wear in the sizing (None: no battery here is charged for it): pinned here by value.
+    assert report.battery_wear_eur is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
-    new = {"lcoa_eur_per_t", "lcoa_status", "lcoa_note", "currency"}
+    # So is the mark that the unit costs count years in service only (E1-27), and the cost per MWh's (E1-28).
+    new = {
+        "lcoa_eur_per_t",
+        "lcoa_status",
+        "lcoa_note",
+        "currency",
+        "years_in_service",
+        "idle_electrolysers",
+        "electricity_only",
+        "lcoe_note",
+    }
     skipped = {
         "lcoa_eur_per_t": None,
         "lcoa_status": "skipped",
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
+        "years_in_service": True,
+        "idle_electrolysers": None,
+        "electricity_only": True,
+        "lcoe_note": None,
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped
@@ -527,6 +543,18 @@ def test_a_study_without_front_is_masters():
         "The longest repair (100 h) is longer than the 8 h modelled at a time. "
         "It is cut off at the end. The yearly hours stay right on average."
     )
+    # What a verdict on one period needs (E4-11): one period, so no list and no worst period.
+    certified = report.sections["certification"].payload
+    assert certified["stages"] is None and certified["worst_stage"] is None
+    per_period = {"years", "event_h", "resolution_floor_h"}
+    assert all(per_period <= set(row) for row in certified["by_period"].values())
+    report.sections["certification"].payload = {
+        **{k: v for k, v in certified.items() if k not in ("stages", "worst_stage")},
+        "by_period": {
+            p: {k: v for k, v in row.items() if k not in per_period}
+            for p, row in certified["by_period"].items()
+        },
+    }
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
@@ -536,6 +564,26 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # E7-02: the screening's totals are the exact calculation's; those it ranks
+    # with stay beside them. Pinned here by value; the digest sees master's form.
+    totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    metrics = fmea["class_a"]["copt_metrics"]
+    exact, ranking = metrics["import_exact"], metrics["ranking_totals"]
+    # …and the sentences beside them, as the Reliability tab shows them.
+    counted = fmea["class_a"]["scope"]
+    assert counted["mode"] == "hub_side"
+    assert [s["id"] for s in counted["statements"]][-1:] == ["ranking"]
+    assert {k: metrics[k] for k in totals} == {k: exact[k] for k in totals}
+    assert exact["lole_hours"] == pytest.approx(576.222945)
+    assert exact["eue_mwh"] == pytest.approx(12165.5376)
+    screening = {
+        **{k: ranking.get(k, v) for k, v in metrics.items() if k != "ranking_totals"},
+        "import_exact": {
+            k: v
+            for k, v in exact.items()
+            if k not in ("lolp_max", "by_period", "rounded_mw")
+        },
+    }
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,
@@ -547,15 +595,16 @@ def test_a_study_without_front_is_masters():
             for r in b_rows
         ],
         "class_a": {
-            **fmea["class_a"],
+            **{k: v for k, v in fmea["class_a"].items() if k != "scope"},
+            "copt_metrics": screening,
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
-    # The LCOE note is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
     # master's wording.
     notes = (
-        "LCOE: the cost at the reliability target, without the cost of shed load, "
-        "divided by the energy served"
+        "Cost per MWh served: the cost at target, without the cost of unserved energy, "
+        "divided by the electricity served"
     )
     tea = report.sections["tea"].payload
     assert (report.tea.notes, tea["notes"]) == (notes, notes)
@@ -567,6 +616,7 @@ def test_a_study_without_front_is_masters():
             report.model_dump_json(
                 exclude={
                     "valued_to_year": True,
+                    "battery_wear_eur": True,
                     "tea": new,
                     "sections": {
                         "tea": {"payload": new},

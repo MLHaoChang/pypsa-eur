@@ -1348,6 +1348,7 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     goal field the project stores (``cfg``, W3b-R) is not raised: the stored
     value, not the template's, is the one the run uses."""
     from services.reliability_goal import STORED, effective_goal
+    from services.study_chain.data_gaps import outage_rate_text
 
     goal = effective_goal(cfg or {}, template)
     stored = {k for k, v in goal.items() if v["source"] == STORED}
@@ -1365,6 +1366,11 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         value = row.get("value")
         unit = row.get("unit")
         shown = f"{_shown(value)} {unit}" if unit else _shown(value)
+        # Easier to read; ``value`` below stays as stored, as it binds the acknowledgement.
+        if row.get("field") == "outage_rate_value":
+            shown = outage_rate_text(value) or shown
+        elif row.get("field") == "mttr_hours" and isinstance(value, float):
+            shown = f"{value:,.10g} {unit}" if unit else f"{value:,.10g}"
         plain_label, shown = _plain_words(item, shown)
         # "<label>: <value> <unit> (assumed): <hint>"; without a label the
         # item, humanised (checklist §6.9: no raw ids in the UI).
@@ -1837,6 +1843,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     states = _run_states(solving=solving)
     freshness = _freshness(states, running=running)
     by_kind = _freshness_by_kind(states, has_study=body is not None)
+    from services.provenance_graph import runs
+
+    # Out of date although nobody changed an input: the Results page then says so (`solve_rules`).
+    rules_only = ({"only_rules_changed": True}
+                  if by_kind["optimisation"] == "stale" and runs.only_rules_changed() else {})
     loadflow_requested = _loadflow_requested(facts)
 
     run_request = {"optimisation": True, "study": study_requested,
@@ -1846,7 +1857,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         sections = [{"section": s, "label": F.SECTION_LABELS[s],
                      "state": "unknown" if s in F.INPUT_SECTIONS else None,
                      "required": s in F.INPUT_SECTIONS, "items": [], "summary": None,
-                     **({"freshness": freshness, "freshness_by_kind": by_kind}
+                     **({"freshness": freshness, "freshness_by_kind": by_kind, **rules_only}
                         if s == "results" else {})}
                     for s in F.SECTION_IDS]
         reason = deferred.get("deferred_reason") or "validation deferred"
@@ -1966,7 +1977,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     check = sum(1 for it in shown if it["severity"] == "warning" and not it["acknowledged"])
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
-    by_id["results"]["freshness_by_kind"] = by_kind
+    by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

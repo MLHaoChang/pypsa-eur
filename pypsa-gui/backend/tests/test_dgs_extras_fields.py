@@ -43,13 +43,14 @@ LOAD = {
     "harmonic_spectrum": "5:20, 7:14",
 }
 
-# Bus, Line and Transformer re-recorded on purpose by expert-catalogue 10 (the load-flow inputs became entries).
+# Bus, Line and Transformer re-recorded on purpose by expert-catalogue 10 (the load-flow inputs became entries),
+# and Link by integrated design issue 24 (`physical_connection`).
 PRE_DGS_EXTRAS_SHA256 = {
     "Bus": "e3355ec9f6d5dc2a22344c613a75d825e29c05c4bea3c161457dc2a256a2a5ca",
     "Carrier": "a1285884064f19c0e275e8aa3d07e9ef2cb6e8924d4f50c79c22bf725dcd962d",
     "GlobalConstraint": "0ce876213a5b687d73814bfb9ae47be96be6bce48c5e92b90ab106f423894a17",
     "Line": "98710bd35eb4e67b15f636b507158403be5eca799015f19cd046b45696c41ed1",
-    "Link": "5f2d6bb286c637254baeff134d32e74d3c8d727da15e8b6f8254e7c1221b83e0",
+    "Link": "632c649586e04ca481b8bc66b25c728c5cd7658996c20acf7f6bc003d56b1fee",
     "ShuntImpedance": "cfe3cac8aa4bd4593c2b65fd4c0583e8c2524fa5663d21f6f9016a008d033097",
     "StorageUnit": "b1c244222129e35e87f29e25e36e487161bcf8018acf88de0d70767b96a040ba",
     "Store": "52f631a4f0341c8c625463fcdd807cb64f0f038cd80a8ac9992f04c2904e3e09",
@@ -449,12 +450,19 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
     import json
     import pathlib
 
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS
+
     fixture = (
         pathlib.Path(__file__).parent
         / "fixtures"
         / "asset_schema_payload_pre_catalogue.json"
     )
     recorded = json.loads(fixture.read_text("utf-8"))
+    # ASSUMED-RANGE-1 added these to every supply class since; without them each class is as it was.
+    added = {"outage_range", *GOOD_COLS, *BAD_COLS}
+    for payload in recorded.values():
+        for group in payload["groups"]:
+            group["fields"] = [f for f in group["fields"] if f["key"] not in added]
     now = {
         c: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
         for c, v in recorded.items()

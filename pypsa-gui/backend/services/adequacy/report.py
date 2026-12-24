@@ -268,6 +268,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 # the rule by accident and hide a regression of this line —
                 # the first bite of B10 did not bite for exactly that reason.
                 contrib = row["profile"].reindex(demand.index).fillna(0.0) * float(cap)
+                if row.get("reaches") is not None:      # E1-31: only what arrives
+                    contrib = contrib.where(row["reaches"].reindex(demand.index), 0.0)
                 netted_series = netted_series + contrib
             net = net - netted_series
             net_idx = peak_window(net, n_override=per.get("peak_hours_override"))
@@ -285,7 +287,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 firm_net = 0.0
                 for row, cap in rows:
                     kind = str(row.get("profile_kind") or "none")
-                    if kind == "none":
+                    reaches = row.get("reaches")
+                    if kind == "none" and reaches is None:
                         continue
                     derate = float(row.get("derate", 0.0) or 0.0)
                     if kind == "varying":
@@ -293,9 +296,18 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                         # the other window — a `_finite`-guarded skipna mean,
                         # so an all-NaN window reads 0.0, not NaN.
                         q = _fin(row.get("q"), 0.0)
-                        avail = _fin(row["profile"].reindex(net_idx).mean(), 0.0)
+                        prof = row["profile"].reindex(net_idx)
+                        if reaches is not None:
+                            prof = prof.where(reaches.reindex(net_idx), 0.0)
+                        avail = _fin(prof.mean(), 0.0)
                         dn = (1.0 - q) * avail
                         dn = max(0.0, min(1.0, dn if math.isfinite(dn) else 0.0))
+                        derate_net_by_row[id(row)] = dn
+                    elif reaches is not None:
+                        # Constant, but it reaches the site in some hours only.
+                        dn = max(0.0, min(1.0, (1.0 - _fin(row.get("q"), 0.0))
+                                          * _fin(row.get("avail"), 0.0)))
+                        dn *= float(reaches.reindex(net_idx).mean())
                         derate_net_by_row[id(row)] = dn
                     else:
                         dn = derate            # constant: window-independent
@@ -341,6 +353,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "nettable": bool(row.get("nettable")),
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
+                "peak_hours_reached": row.get("peak_hours_reached"),
+                "over_other_carrier": bool(row.get("over_other_carrier", False)),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
@@ -461,16 +475,35 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
     return out
 
 
+def old_shortfall_capture(n, captured: dict | None) -> bool:
+    """Whether an older solve over several periods kept its lost-load cost by the years only (E1-28):
+    the objective may hold it discounted, so what was left without it is not known."""
+    captured = captured or {}
+    return bool("lost_load_objective_eur" not in captured and captured.get("lost_load_cost_eur")
+                and isinstance(getattr(n, "snapshots", None), pd.MultiIndex))
+
+
 def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
     the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
-    (template-e2e 58). None when the objective is not a finite number."""
-    shed_cost = float((captured or {}).get("lost_load_cost_eur", 0.0) or 0.0)
+    (template-e2e 58). None when the objective is not a finite number, or
+    of an older solve (`old_shortfall_capture`)."""
+    if old_shortfall_capture(n, captured):
+        return None
+    captured = captured or {}
+    shed_cost = float(captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur")) or 0.0)
     try:
         objective = float(n.objective)
     except (TypeError, ValueError, AttributeError):
         return None
     return objective - shed_cost if math.isfinite(objective) else None
+
+
+def battery_wear_eur(n) -> float | None:
+    """The part of `cost_before_shortfall` that is the wear of battery cells, which nobody pays; None without any."""
+    from services.solver.battery_wear import charged
+
+    return sum(w["objective_eur"] for w in charged(n)) or None
 
 
 def build_adequacy_report(n, cfg, targets: dict, captured: dict,
@@ -609,6 +642,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
         cost=CostBlock(
             total_system_cost_eur=total_system_cost,
             total_system_cost_reason=total_system_cost_reason,
+            battery_wear_eur=None if total_system_cost is None else battery_wear_eur(n),
             period_basis="npv_multi_period" if multi else "single_period",
             valued_to_year=_valued_to_year(n) if multi else None,
         ),

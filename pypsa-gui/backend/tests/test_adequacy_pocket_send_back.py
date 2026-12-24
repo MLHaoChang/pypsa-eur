@@ -442,6 +442,8 @@ def test_a_bus_that_is_not_simulated_and_could_send_more_gets_no_pass(p_min, ver
         p_nom=15.0,
         p_max_pu=np.linspace(0.0, 1.0, len(n.snapshots)),
     )
+    # Its outages are in the profile: without data it withholds the pass itself.
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "pv"
     sec = _run(n, _pack()).sections["certification"]
     [row] = sec.payload["critical_feeders"]
     assert row["model"] == "unsampled"
@@ -482,7 +484,7 @@ def test_what_a_bus_can_send_more_than_its_links_take(comp, kw, more):
         pocket_buses=["crit", "aux"],
         back={"f": (0.0, 8.0, five, np.ones(2))},
     )
-    assert cf._can_send_more(n, p) is more
+    assert cf._sends_more_in(n, p) == ([[0, 2]] if more else [])
 
 
 def test_a_fail_stays_a_fail_there():
@@ -524,6 +526,9 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
         efficiency_dispatch=0.95,
     )
     n.links.at["site_transformer", "p_min_pu"] = p_min
+    # Its own failure data, so that the hours don't move with the template's.
+    transformer = ["outage_rate_value", "mttr_hours"]
+    n.links.loc["site_transformer", transformer] = 0.005, 72.0
     sets = [x for x in n.generators.index if x.startswith("genset")]
     n.generators.loc[sets[1:], "active"] = False
     n.generators.loc[sets[:1], ["p_nom", "p_nom_extendable"]] = [1.0, False]

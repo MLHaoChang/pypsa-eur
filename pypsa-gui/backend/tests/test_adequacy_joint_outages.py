@@ -10,13 +10,14 @@ import math
 from dataclasses import replace
 
 import numpy as np
+import pypsa
 import pytest
 
 from services.adequacy import joint_outages as J
 from services.adequacy import mc, mc_zonal, rare_outages
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
-from services.adequacy.lole_verdict import lole_verdict
+from services.adequacy.lole_verdict import lole_verdict, plan_verdict
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 
 
@@ -577,6 +578,41 @@ def test_several_periods_together_are_not_below_the_sum_of_theirs():
     assert sum(x[0] for x in figures) == pytest.approx(4.38)
 
 
+def test_each_stage_of_a_plan_has_its_own_line():
+    """Two years of the hand case (E4-11). The first has a line of its own already."""
+    year = 8760
+    site = _two(
+        load=np.full(2 * year, 10.0),
+        hours=2 * year,
+        periods=(("2030", 0, year), ("2035", year, 2 * year)),
+        nyears=2.0,
+    )
+    runs = (mc.mc_adequacy(site, draws=200, max_draws=200, seed=k) for k in range(50))
+    res = next(r for r in runs if r["lole_ci"][1] == 0.0)  # it saw nothing
+    poc = rare_outages.RareOutage(
+        "link:poc", "rare", (1e-3, 0.0), (0.3, 0.0), (3.0, 0.0), 10_000
+    )
+    out = rare_outages.with_joint_line(
+        rare_outages.raise_upper_end(res, [poc], site), site
+    )
+    lines = {lab: row["rare_outages"] for lab, row in out["by_period"].items()}
+    several = rare_outages.SEVERAL
+    assert [x["name"] for x in lines["2030"]] == ["poc", several]
+    assert [x["name"] for x in lines["2035"]] == [several]
+    for lab, rest in (("2030", 0.876 - 0.3), ("2035", 0.876)):
+        row, line = out["by_period"][lab], lines[lab][-1]
+        assert row["lole_ci"][1] == pytest.approx(0.876)
+        assert row["drawn_lole_ci"] == [0.0, 0.0]
+        assert line["upper_h"] == pytest.approx(rest)
+        assert line["at_least_h"] == pytest.approx(0.876)
+        assert line["draws_needed"] == 6000 and line["expected_draws"] == 0.0
+    # A goal of 0.5 h a year: no stage passes, and the runs that settle it are named.
+    verdict = plan_verdict(out, 2 * 0.5, 20_000)
+    assert [s["verdict"] for s in verdict["stages"]] == ["not_confident"] * 2
+    assert plan_verdict(res, 2 * 0.5, 20_000)["verdict"] == "pass"
+    assert plan_verdict(out, 2 * 0.9, 20_000)["verdict"] == "pass"
+
+
 def test_a_period_with_enough_short_years_counts_with_its_own_end():
     site = _five_years()
     whole = {"lole_ci": [3.0, 5.0], "eue_ci": [30.0, 50.0]}
@@ -722,7 +758,7 @@ def test_a_point_of_the_front_says_that_the_line_is_missing(
     res = next(r for r in runs if r["lole_ci"][1] == 0.0)  # it saw nothing
     res = {**res, "short_draws": drawn}
     monkeypatch.setattr(mc, "mc_adequacy", lambda *a, **k: res)
-    rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+    rec, err = front._mc_point(pypsa.Network(), _cfg(), None, None, 7, 3)
     assert err is None and rec.get("rare_outages_left_out", False) is left_out
 
 

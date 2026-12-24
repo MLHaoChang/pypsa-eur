@@ -46,6 +46,9 @@ import threading
 from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
+from services.solver import inactive_parts
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +311,7 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     ``in_metric_scope=False`` with zeroed severity, never ranked as
     beneficial criticality.
     """
-    from services.solver_service import _canonical_load_carrier_key
+    from services.carrier_kind import demand_buses
 
     links = getattr(n, "links", None)
     if links is None or name not in links.index:
@@ -325,7 +328,8 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     buses = getattr(n, "buses", None)
     if buses is None or buses.empty or "carrier" not in buses.columns:
         return True
-    keys: list[str] = []
+    electric = demand_buses(n)
+    electrical: list[bool] = []
     for col in ("bus0", "bus1"):
         if col not in links.columns:
             continue
@@ -335,9 +339,8 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
         bus = str(bus)
         if bus not in buses.index:
             continue
-        keys.append(_canonical_load_carrier_key(buses.at[bus, "carrier"]))
-    if len(keys) >= 2:
-        electrical = [k == "electrical" for k in keys]
+        electrical.append(bus in electric)
+    if len(electrical) >= 2:
         # Mixed electrical / non-electrical endpoints ⇒ conversion / P2X.
         if any(electrical) and not all(electrical):
             return False
@@ -351,6 +354,7 @@ def _solve_once(cfg, n, lock, log_queue, sink: dict) -> None:
         cfg, n, lock, threading.Event(),
         log_queue if log_queue is not None else queue.SimpleQueue(),
         state_update=lambda **kw: sink.update(kw),
+        uc_check=False,  # every caller reads its figures from `sink` and drops it
     )
     sink["_status"] = status
     sink["_condition"] = condition

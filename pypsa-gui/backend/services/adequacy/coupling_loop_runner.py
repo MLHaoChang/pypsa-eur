@@ -20,9 +20,19 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    not_confident_copy,
+)
+from services.adequacy.range_text import (
+    met_condition,
+    missing_note,
+    sizing_note,
+    without_data,
+)
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
@@ -63,41 +73,45 @@ MULTI_PERIOD_WARNING_V1 = (
 # name is worse than no pointer at all.
 MARGIN_LOOP_PANEL_LABEL = "Reliability-targeted reserve margin loop"
 
+#: Unserved energy up to this is a rounding of the solver: the plan serves all demand.
+SERVED_MWH = 1e-3
+
+# No sentence may say that no plan can reach the goal: this search moves one lever.
+SEARCH_MISSED_COPY = (
+    "This search did not reach the target; a larger plan may. It only tightened "
+    "the limit on unserved energy, and it does not try spare units or a second "
+    "transformer. "
+)
+_NEVER_BOUND = (
+    SEARCH_MISSED_COPY + "The limit never took effect: as long as every "
+    "machine works, the plan already serves all demand, so a tighter limit "
+    "changes nothing. "
+)
+
 NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling, so tightening the cap could not change "
-    "the plan — and no cap can. What DID shape this plan is the firm-capacity "
-    "standard: a reserve margin is already in force, and the loop is reporting "
-    "the cap's failure, not the margin's. The loss of load the MC still sees "
-    "comes from outages beyond what that margin buys. Raise the margin (or "
-    "lower the target) rather than capping harder; the cap has no leverage "
-    'here either way. HOW MUCH to raise it by is what the "'
+    _NEVER_BOUND + "A reserve margin is already in force, and the missing "
+    'hours come from outages beyond what it covers. A higher margin may help: the "'
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab searches for: the same '
-    "target and the same sampler, on the lever that is actually shaping "
-    "this plan."
+    + '" on this tab searches for it, with the same target.'
 )
 
 NEVER_BOUND_COPY_V1 = (
-    "The cap never bound. On every iterate that solved, the LP's own shed "
-    "energy stayed under the ceiling (the binding column reads something "
-    "other than 'system_cap' throughout), so tightening the cap could not "
-    "change the plan — and no cap can. The loss of load the MC reports here "
-    "comes from OUTAGES the LP does not model at all, not from energy the LP "
-    "chose to shed: its deterministic view already covers demand, which is "
-    "exactly why the cap has no leverage. What would move this number is firm "
-    "capacity the LP sees no deterministic reason to build — a planning "
-    "reserve margin, or the candidate unit itself. Capping harder will not. "
-    'You do not have to size that margin by hand: the "'
+    _NEVER_BOUND + "The missing hours come from outages, which the sizing does "
+    "not see. More firm capacity would help: a planning reserve margin or a "
+    'spare unit. The "'
     + MARGIN_LOOP_PANEL_LABEL
-    + '" on this tab runs this same search on '
-    "that lever and certifies what it finds against this same MC-LOLE "
-    "target."
+    + '" on this tab searches for that margin, with the same target.'
+)
+
+NO_SOLUTION_COPY = (
+    "It ended because one of these limits has no solution: "
+    "even with every machine working, the supply and connections you allow "
+    "cannot keep the unserved energy that low. Allow more supply, then run the "
+    "search again."
 )
 
 UNREACHABLE_COPY_V1 = (
-    "No cap this search could reach produced a plan that met the target on "
-    "the MC's own LOLE. Three mechanisms produce this, and they call for "
+    SEARCH_MISSED_COPY + "Three mechanisms can produce this, and they call for "
     "different responses: (a) the LP has perfect FORESIGHT over storage while "
     "the MC dispatches greedily, so a plan that leans on storage looks "
     "adequate to the solver and is not; (b) demand response serves the LP's "
@@ -190,6 +204,7 @@ def start_coupling_loop(
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -312,6 +327,8 @@ def start_coupling_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -380,6 +397,15 @@ def start_coupling_loop(
 
     _margin_bound_flag = [False]
 
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _snapshot().storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
+
     def solve_at(eps: float) -> dict:
         """One capped capacity-expansion solve into a PRIVATE sink, read out
         exactly as ``run_frontier_sweep`` reads its points. Solve failures
@@ -436,6 +462,7 @@ def start_coupling_loop(
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
         )
+        _note_missing(eps)
         return out
 
     # The floor the payload reports, refreshed by every evaluation so the
@@ -481,10 +508,9 @@ def start_coupling_loop(
         "study": "coupling_loop",
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
-        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,
@@ -504,7 +530,8 @@ def start_coupling_loop(
         "nearest": None,
         "verdict": None,
         "warning": with_loads_off(
-            MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
+            inputs.loads_off,
         ),
         "error": None,
         "started_at": time.time(),
@@ -643,10 +670,24 @@ def start_coupling_loop(
             # already covers demand — and telling that user to check storage
             # foresight and DSR sends them after mechanisms that are not
             # happening. It is diagnosable from the rows, so diagnose it.
+            no_solution = any(
+                _is_infeasible(r.get("solve_status"), r.get("condition"))
+                for r in rows or []
+            )
             solved = [
                 r for r in (rows or []) if r.get("solve_status") in ("ok", "optimal")
             ]
-            if solved and not any(r.get("binding") == "system_cap" for r in solved):
+            bound = any(r.get("binding") == "system_cap" for r in solved)
+            if no_solution and not bound:
+                return SEARCH_MISSED_COPY + NO_SOLUTION_COPY
+            if (
+                solved
+                and not bound
+                and all(
+                    r.get("ens_mwh") is not None and r["ens_mwh"] <= SERVED_MWH
+                    for r in solved
+                )
+            ):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
                 # is what actually shaped the plan. Prescribing a margin to a
@@ -657,7 +698,7 @@ def start_coupling_loop(
                 if _margin_bound:
                     return NEVER_BOUND_WITH_MARGIN_COPY_V1
                 return NEVER_BOUND_COPY_V1
-            return UNREACHABLE_COPY_V1
+            return UNREACHABLE_COPY_V1 + (f" {NO_SOLUTION_COPY}" if no_solution else "")
         if status == "met" and eps_star is not None:
             # `format_lever_value`, never `%g` — and never the badge's two
             # significant figures either. The panel's own restore explainer
@@ -756,13 +797,24 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = with_loads_off(
-                MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = (
+                plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             )
-            if any(
+            warning = with_loads_off(
+                MC_WARNING_V1
+                + " "
+                + LOOP_WARNING_V1
+                + sized_on
+                + missing_note(missing),
+                inputs.loads_off,
+            )
+            staged = any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
-            ):
-                warning += " " + MULTI_PERIOD_WARNING_V1
+            )
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -795,8 +847,11 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_condition(status, missing)
                 + ram_floor_copy(status, record.get("ram")),
+                no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )
