@@ -387,10 +387,7 @@ class _Reader:
         rows = self.s.rows[sheet]
         width = max((len(r) for r in rows), default=0)
         allowed = set(
-            defaults.index[
-                defaults["static"]
-                & L.is_input(defaults["status"])
-            ]
+            defaults.index[defaults["static"] & L.is_input(defaults["status"])]
         )
         allowed |= self.custom.get(cls, set())
         out: list[tuple[int, str, str, float]] = []

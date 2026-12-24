@@ -34,8 +34,14 @@ LABEL = "rating assumed"
 # the nominal column a person types, and the marker column that qualifies it
 SOURCE_COLUMN = {"s_nom": "s_nom_source", "p_nom": "p_nom_source"}
 #: Per class whose ratings an importer may assume: the rating, and its marker.
-MARKERS = {cls: {nom: SOURCE_COLUMN[nom]} for cls, nom in
-           (("Line", "s_nom"), ("Transformer", "s_nom"), ("Generator", "p_nom"))}
+MARKERS = {
+    cls: {nom: SOURCE_COLUMN[nom]}
+    for cls, nom in (
+        ("Line", "s_nom"),
+        ("Transformer", "s_nom"),
+        ("Generator", "p_nom"),
+    )
+}
 
 
 def is_assumed(row: Any, nom: str = "s_nom") -> bool:
@@ -90,15 +96,21 @@ def with_the_number(n: Any) -> Any:
     ``n`` for a sheet that a person edits: each marker names the number it is about, "assumed 250.0", so that a rating
     typed over it is not read as assumed (``keep_unchanged``). ``n`` itself when no rating is assumed.
     """
-    rows = [(cls, nom, column) for cls, markers in MARKERS.items() for nom, column in markers.items()
-            if column in n.static(cls) and (n.static(cls)[column] == ASSUMED).any()]
+    rows = [
+        (cls, nom, column)
+        for cls, markers in MARKERS.items()
+        for nom, column in markers.items()
+        if column in n.static(cls) and (n.static(cls)[column] == ASSUMED).any()
+    ]
     if not rows:
         return n
     n = n.copy()
     for cls, nom, column in rows:
         frame = n.static(cls)
         mine = frame[column] == ASSUMED
-        frame.loc[mine, column] = [f"{ASSUMED} {float(v)!r}" for v in frame.loc[mine, nom]]
+        frame.loc[mine, column] = [
+            f"{ASSUMED} {float(v)!r}" for v in frame.loc[mine, nom]
+        ]
     return n
 
 
@@ -121,7 +133,9 @@ def keep_unchanged(n: Any) -> list[str]:
                     changed.append(name)
     if not changed:
         return []
-    shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+    shown = ", ".join(changed[:5]) + (
+        f" and {len(changed) - 5} more" if len(changed) > 5 else ""
+    )
     return [
         f"The sheet gives a rating where the app had assumed one: {shown}. Impedances are per unit of the rating, so "
         "check that x and r of these transformers are stated on the new one."
