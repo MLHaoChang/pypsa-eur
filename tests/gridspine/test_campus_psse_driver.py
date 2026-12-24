@@ -57,6 +57,9 @@ PLANT = Plant("PV1", PocBranch("trafo", 0, 0))  # TR1, grid end at the PCC
 #: psse_v35 manifest; every .raw is unchanged.
 #: The running-genset rule (#3124) re-recorded each hour's README.md: six assumption lines more (checked by
 #: stripping them back to G2's digest).
+#: DC 47 issue 83 (the PSS/E pack states each genset's ZX) re-recorded each hour's
+#: manifest.json (recomputed with DC 50 PR-1 merged), psse_v35/README.md and psse_v35/manifest.json;
+#: every .raw and .dyr is unchanged, since this genset's X''d is the 0.15 pu written before.
 MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/build_network.py": "8f3ab0b009e72a19489ce1070914d81096eef673fc60fd75dc0b828d8f8b9f6c",  # DC 50 PR-1
     "TEST_HUB_p2030_h0/emt/network/branches.csv": "3e5009a0c0611e830a688af80272521afda8ccce006b81d552cdc09a4c50697c",  # DC 50 PR-1
@@ -93,8 +96,8 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/to_be_supplied.csv": "e983a89d56ae0c9f05f1ad6940e33547bf8723adb2cf9facdb86ca08741fc84b",
     "TEST_HUB_p2030_h0/emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "TEST_HUB_p2030_h0/gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "TEST_HUB_p2030_h0/manifest.json": "125cdcfd0d57fcdaf4358d1a4d7e56883e4d701fb0646b500aff5b4613e526e2",
-    "TEST_HUB_p2030_h0/psse_v35/README.md": "3472997a50b4342250491dffccf75e7f807882aa3942591e3f19189a27e9ede9",
+    "TEST_HUB_p2030_h0/manifest.json": "4d7be7796fc0a1b65a2297430f2351c627d483165cd4fc6a82547dd559905858",
+    "TEST_HUB_p2030_h0/psse_v35/README.md": "342be38ba60fc9b2a1632807d0b9e38cd7c179f7d71fb92d517adcf1ef70bc3a",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.con": "a29a2f212b370b74305ebf070f8b0c24f0de0cbf6aea9797a3f39004e1d9c49b",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.conmap.csv": "6ee3d7f208adb5eb9ca99a909be4fcd03ccff4851fb194c8143689945eb49a3d",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
@@ -102,7 +105,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.raw": "029169314605de53508a0878486515acda92427122cb2cdbf8e6c1297cb39393",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "TEST_HUB_p2030_h0/psse_v35/manifest.json": "6cc12220885346b080979623efae13cad7336232df124826b7bc571c59f7f67c",
+    "TEST_HUB_p2030_h0/psse_v35/manifest.json": "0cd795e52425ede0e8f2408f26b1dd82a2bfb55803fc2dfc7997449c890c8a26",
     "TEST_HUB_p2030_h2/README.md": "fbec00356a71c968bfb90a2fd955e19e994a0e13f0d45a972d89928121470821",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.raw": "0ef76ab523c2cca01f59de8bf7ffb480444635952e81db9d89f8264369b6f373",
@@ -124,8 +127,8 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/emt/to_be_supplied.csv": "e983a89d56ae0c9f05f1ad6940e33547bf8723adb2cf9facdb86ca08741fc84b",
     "TEST_HUB_p2030_h2/emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "TEST_HUB_p2030_h2/gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "TEST_HUB_p2030_h2/manifest.json": "8b1fe5c01d8e891248dcdc12f9b3b960a3a0330199fbcbf0af8f7be85cefef74",
-    "TEST_HUB_p2030_h2/psse_v35/README.md": "e82406997f66ce6aae56c8486e1e1a106fd727831329416426cc2a47e5d94441",
+    "TEST_HUB_p2030_h2/manifest.json": "3bc89ce225cc17f70aa518ec87d405b94e22b0e4ac24467207f2c1e8bd1f3fb9",
+    "TEST_HUB_p2030_h2/psse_v35/README.md": "dd5a699730dbd0e8e39abb8a367090dbb492666b40450c9a324d3fce5a1e7632",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.con": "4f0eb08ab7f472a9b4bb2606fb6aa2de0f4f3179019c1bde332e714c80cd5dc7",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.conmap.csv": "6ee3d7f208adb5eb9ca99a909be4fcd03ccff4851fb194c8143689945eb49a3d",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
@@ -133,7 +136,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.raw": "35381d8cfeed9b18716debd6d40cdd6eb364e958b5479f585856c066a24e5641",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "TEST_HUB_p2030_h2/psse_v35/manifest.json": "e08be41fb7ba2315c9e9f3995a20f6e97c574927908279dc0094dfdf23f645fa",
+    "TEST_HUB_p2030_h2/psse_v35/manifest.json": "d6ed44d698a8a314ad4cf6edb05cbec0e3f9d269f42db6538cfe30374ee9edc2",
 }
 
 

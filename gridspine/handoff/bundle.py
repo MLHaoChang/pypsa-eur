@@ -29,7 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 from gridspine.handoff.contingencies import write_contingencies
-from gridspine.handoff.dyr_writer import _machines, write_dyr
+from gridspine.handoff.dyr_writer import _machines, source_reactances, write_dyr
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.ingest.pandapower_source import RES_LEDGER
 from gridspine.ingest.synthetic_profiles import PROFILE_LEDGER
@@ -251,11 +251,12 @@ def export_bundle(outdir, inp: BundleInputs) -> Path:
     files = []
 
     raw = bundle / f"{stem}.raw"
-    write_raw(inp.net, raw, title=f"{inp.case_name} UC dispatch hour {hour}", f_hz=inp.f_hz)
-    files.append(raw.name)
-
     dyr = bundle / f"{stem}.dyr"
     written = write_dyr(inp.net, inp.unit_params, dyr, ibr=ibr_params(inp.templates))
+    write_raw(inp.net, raw, title=f"{inp.case_name} UC dispatch hour {hour}", f_hz=inp.f_hz,
+              xdpp=source_reactances(dyr.read_text().splitlines()))
+    files.append(raw.name)
+
     omitted = [uid for uid, _n, _i, _mb, _sync in _machines(inp.net) if uid not in written]
     files.append(dyr.name)
 

@@ -15,6 +15,8 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
+
 URL = "/api/results/front"
 
 
@@ -173,6 +175,7 @@ def test_a_front_runs_over_http_and_leaves_the_network_alone(
     assert rec["result"]["solves_planned"] == 2
     assert rec["plan"]["lever"] == "ens_cap"
     assert rec["edited_since_study"] is False
+    assert rec[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
     assert "thread" not in rec and "stop_event" not in rec
     pd.testing.assert_frame_equal(gens(client), before)
     assert _revision(session_ctx, client) == rev

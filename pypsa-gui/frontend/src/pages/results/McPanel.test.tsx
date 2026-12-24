@@ -535,6 +535,11 @@ describe('McPanel ELCC table', () => {
 describe('mcGoalText', () => {
   const g = { target_lole_h: 3, target_source: 'stored' as const, confident: true,
     settle_draws: null, settle_reason: null }
+  it('says that only one of the two battery results meets the goal, never "at or under"', () => {
+    const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
+      .toBe(`Not confident: ${settle_reason}.`)
+  })
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
