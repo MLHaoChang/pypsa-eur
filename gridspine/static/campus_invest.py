@@ -1327,7 +1327,7 @@ def _outgrown(need, study):
     ik, ip = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max())
     if judge(ik, ip, t["rated"], int(round(float(study.campus.net.f_hz))))[0] is not False:
         ik, ip = t["ik_ka"], t["ip_ka"]
-    return (f"Replaces the board that stands: its rating of {t['rated']:g} kA is not enough for Ik'' {ik:.2f} kA and "
+    return (f"Replaces the existing board: its rating of {t['rated']:g} kA is not enough for Ik'' {ik:.2f} kA and "
             f"peak {ip:.2f} kA")
 
 

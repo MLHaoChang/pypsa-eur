@@ -69,14 +69,14 @@ class BoardNotes:
             if judge(ik_ups, ip_ups, value(e["ik_rated_ka"]), self.f_hz)[0]
         ]
         if own:
-            then = f"more than its rating of {rated_ka:g} kA allows"
+            then = f"more than the board's rating of {rated_ka:g} kA allows"
         elif strong:
-            then = f"and needs the {min(strong):g} kA type"
+            then = f"and the board needs the {min(strong):g} kA type"
         else:
             then = "and no type in the library is enough"
         return (
-            f"Assumes that the UPS feeds no fault current ({ik:.1f} kA, peak {ip:.1f} kA). If yours can, the board sees "
-            f"{ik_ups:.1f} kA, peak {ip_ups:.1f} kA, {then}"
+            f"Assumes that the UPS feeds no fault current: the fault level is then {ik:.1f} kA, peak {ip:.1f} kA. If yours "
+            f"can, it is {ik_ups:.1f} kA, peak {ip_ups:.1f} kA, {then}"
         )
 
     def grid(self, bus: str) -> str:

@@ -1137,6 +1137,34 @@ def test_a_board_whose_rating_is_enough_is_priced_for_the_added_bays_only(
     )
 
 
+@pytest.mark.parametrize("rated", [25.0, None])
+@pytest.mark.parametrize("marked", [True, False])
+def test_the_board_s_note_says_which_reason_applies(tmp_path, rated, marked):
+    """Marked as existing, or only rated strong enough; with neither the whole board is priced."""
+    run = _run(tmp_path, mv1_rated=rated or 1.0)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    board = spec["campus"]["buses"]["MV1"]
+    if rated is None:
+        del board["ik_rated_ka"]
+    if marked:
+        board["existing"] = True
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    cs.rate_campus(run)
+    row = next(r for r in es.build(run)["rows"] if r["asset"] == "MV1 switchgear")
+    only = ", so only the bays the design adds are priced: "
+    notes = (
+        f"The board exists already{only}",
+        f"The board's stated rating is enough{only}",
+        "The campus file does not say whether the board exists",
+    )
+    rating_alone = rated is not None and not marked
+    assert [x in (row["governing"] or "") for x in notes] == [
+        marked,
+        rating_alone,
+        rating_alone,
+    ]
+
+
 @pytest.mark.parametrize("rated, bay_ka", [(35.0, 40.0), (100.0, None)])
 def test_an_added_bay_is_as_strong_as_the_board_as_in_the_investment(
     tmp_path, rated, bay_ka
@@ -1166,6 +1194,9 @@ def test_an_added_bay_is_as_strong_as_the_board_as_in_the_investment(
         assert "no bay as strong as the board" in row["governing"]
     else:
         assert row["capex_eur"] == pytest.approx(price[bay_ka])
-        assert f"of the {bay_ka:g} kA type, as strong as the board" in row["governing"]
+        assert (
+            f"of the {bay_ka:g} kA type, at least as strong as the board"
+            in row["governing"]
+        )
         units = [a["unit"] for a in out["assumptions"] if a["name"] == "bay_price"]
         assert any(f"20 kV, {bay_ka:g} kA" in u for u in units)

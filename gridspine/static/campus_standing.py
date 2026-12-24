@@ -144,7 +144,7 @@ def added_note(before: dict, bus: str, added: dict, built) -> str:
         return some + (f" and {more} more" if more > 0 else "")
 
     new = [f for f in added if added[f] > 0]
-    said = [f"Only the bays the design adds are counted: for {names(new)}"]
+    said = [f"Only the bays the design adds are counted, those for {names(new)}"]
     freed = -sum(n for n in added.values() if n < 0)
     if freed:
         said.append(
@@ -154,7 +154,7 @@ def added_note(before: dict, bus: str, added: dict, built) -> str:
     if unknown:
         said.append(
             f"The campus file does not say whether {names(unknown)} "
-            f"{'stands' if len(unknown) == 1 else 'stand'} already, so {'it counts' if len(unknown) == 1 else 'they count'}"
+            f"{'exists' if len(unknown) == 1 else 'exist'} already, so {'it counts' if len(unknown) == 1 else 'they count'}"
             " as new"
         )
     return ". ".join(said)

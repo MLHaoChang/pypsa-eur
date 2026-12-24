@@ -141,7 +141,7 @@ def test_what_the_file_does_not_say_counts_as_new_and_is_named(tmp_path):
     add = rows(run(tmp_path, spec), spec).iloc[1]
     assert add["units"] == 1
     assert (
-        f"does not say whether “{name}” stands already, so it counts as new"
+        f"does not say whether “{name}” exists already, so it counts as new"
         in add["reason"]
     )
 
@@ -168,7 +168,7 @@ def test_a_marked_board_that_is_too_weak_is_replaced_whole_and_says_why(tmp_path
     assert (r["action"], r["library_id"], r["status"]) == ("replace", "SG25", "chosen")
     assert r["units"] > 1
     assert r["reason"].startswith(
-        "Replaces the board that stands: its rating of 1 kA is not enough for Ik''"
+        "Replaces the existing board: its rating of 1 kA is not enough for Ik''"
     )
 
 
@@ -239,7 +239,7 @@ UPS_IDLE = (2030, 7, {**LIGHT[2], "UPS1": 0.0}, {})
 @pytest.mark.parametrize(
     "types, then",
     [
-        ((20.0, 25.0), "and needs the 25 kA type"),
+        ((20.0, 25.0), "and the board needs the 25 kA type"),
         ((20.0,), "and no type in the library is enough"),
         ((25.0,), None),  # enough either way: the UPS decides nothing
     ],
@@ -253,7 +253,7 @@ def test_a_board_says_when_the_ups_decides_its_type(tmp_path, types, then):
     assert (
         r["library_id"] == f"SG{types[0]:g}"
     )  # the bought type is the one without the UPS
-    said = "Assumes that the UPS feeds no fault current (19.5 kA, peak 49.7 kA). If yours can, the board sees 21.6 kA"
+    said = "Assumes that the UPS feeds no fault current: the fault level is then 19.5 kA, peak 49.7 kA. If yours can, it is 21.6 kA"
     assert (said in r["reason"]) == (then is not None)
     if then:
         assert then in r["reason"]
@@ -263,7 +263,7 @@ def test_a_stated_rating_says_when_the_ups_would_be_too_much_for_it(tmp_path):
     spec = with_ups(site(rated=20.0, marked=True))
     r = rows(run(tmp_path, spec, hours=(UPS_IDLE,)), spec).iloc[0]
     assert r["status"] == "kept"
-    assert "more than its rating of 20 kA allows" in r["reason"]
+    assert "more than the board's rating of 20 kA allows" in r["reason"]
 
 
 @pytest.mark.parametrize("mva", [3000.0, 1250.0])
@@ -494,7 +494,7 @@ def test_the_levels_in_the_ups_sentence_are_the_studys_with_a_statcom_too(tmp_pa
     level = _highest_ka(out, spec)
     boards = [sg("SGA", 20.0, level + 0.5, 1e3)]
     out = run(tmp_path, spec, hours=(UPS_IDLE,), kinds={"switchgear": boards})
-    said = f"Assumes that the UPS feeds no fault current ({level:.1f} kA"
+    said = f"Assumes that the UPS feeds no fault current: the fault level is then {level:.1f} kA"
     assert said in rows(out, spec).iloc[0]["reason"]
 
 
@@ -634,7 +634,7 @@ def test_the_bays_of_what_goes_are_used_again(gone, says):
 
 def test_a_note_without_freed_bays_says_nothing_of_them():
     note = added_note(BY_HAND, "B", {"NEW": 1, "T1": 0}, BUILT)
-    assert note == "Only the bays the design adds are counted: for “NEW”"
+    assert note == "Only the bays the design adds are counted, those for “NEW”"
 
 
 def test_a_note_names_as_many_feeders_as_it_may_and_counts_the_rest():

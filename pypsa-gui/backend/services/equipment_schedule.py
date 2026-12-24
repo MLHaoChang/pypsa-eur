@@ -40,13 +40,14 @@ try:
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
     from gridspine.static import campus_bays
     from gridspine.static import harmonic_filter as hf
+    from gridspine.static.campus_standing import stands
     from gridspine.templates.campus_assets import (
         library_entries,
         load_asset_library,
         value,
     )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = campus_bays = library_entries = load_asset_library = value = (
+    cs = hf = campus_bays = library_entries = load_asset_library = value = stands = (
         LAYOUT_CLASS_TAG
     ) = None
 
@@ -101,6 +102,7 @@ def _num(x):
 NOT_EVALUATED = "not evaluated"
 #: A run rated before the bays were counted by one rule.
 NO_BAYS = "bays not counted: run the DC Grid study again"
+BOARD_IS_ENOUGH = "The board's stated rating is enough"
 
 # ── the one word map: the table, the switchgear sub-table and the .xlsx read these ──
 
@@ -664,16 +666,20 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
         n = None if n is None else int(n)
         buy = n if n is None or to_buy is None else int(to_buy)
         if None not in (n, to_buy):
+            marked = stands(spec, str(r.bus))
             said.append(
-                f"The board stands or its stated rating is enough, so only the bays the design adds are priced: {buy} of {n}"
+                f"{'The board exists already' if marked else BOARD_IS_ENOUGH}, "
+                f"so only the bays the design adds are priced: {buy} of {n}"
             )
+            if not marked:
+                said.append("The campus file does not say whether the board exists")
         capex = _num(r.capex_eur) if rated is not None else None
         added = by_id.get(_text(r.added_id)) if buy and to_buy is not None else None
         if added is not None:
             capex = value(added["capex_eur"])
             if added["id"] != _text(r.chosen_id):
                 said.append(
-                    f"The added bays are of the {value(added['ik_rated_ka']):g} kA type, as strong as the board"
+                    f"The added bays are of the {value(added['ik_rated_ka']):g} kA type, at least as strong as the board"
                 )
         elif buy and to_buy is not None and _num(r.declared_ka) is not None:
             capex = None
