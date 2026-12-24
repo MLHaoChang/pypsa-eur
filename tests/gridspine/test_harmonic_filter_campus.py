@@ -7,10 +7,12 @@ import json
 
 import pandas as pd
 import pytest
+import yaml
 
 from gridspine.drivers.campus_study import (
     BALANCE_COLUMNS,
     BALANCE_NOT_SIZED,
+    CAMPUS_YAML,
     HARMONIC_FILTER_BRANCHES_CSV,
     HARMONIC_FILTER_CSV,
     HARMONIC_FILTER_ENVELOPE_CSV,
@@ -84,6 +86,12 @@ def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     from gridspine.drivers.campus_study import campus_tables
 
     run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
+    path = run / CAMPUS_YAML  # PLAIN_Q0 is at the load power factor drafts had then
+    spec = yaml.safe_load(path.read_text())
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["pf"]["value"] = 0.98
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
     campus = load_run_campus(run)
     hourly, _ = campus_tables(run)
     rows = hourly[

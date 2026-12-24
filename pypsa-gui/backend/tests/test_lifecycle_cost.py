@@ -576,6 +576,30 @@ def test_the_degradation_pair_is_not_a_cost():
     assert with_pair.total == without.total
 
 
+def test_a_losing_sale_is_revenue_and_the_same_contract_bought_is_a_cost():
+    """E5-01: `engine._asset_costs` skips the settlement of a sale; so does this."""
+    import dataclasses
+
+    from services.finance.case import CONTRACT_CLASS, TemplateLine
+
+    base = (TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset"),)
+    ppa = TemplateLine(
+        "contract:c1:ppa_energy",
+        "ppa_settlement",
+        -500.0,
+        CONTRACT_CLASS,
+        indexation=0.0,
+        sale=True,
+    )
+    without = lc.from_finance_result(_finance_result(lines=base))
+    sold = lc.from_finance_result(_finance_result(lines=(*base, ppa)))
+    bought = lc.from_finance_result(
+        _finance_result(lines=(*base, dataclasses.replace(ppa, sale=False)))
+    )
+    assert sold.total == without.total
+    assert bought.total > without.total
+
+
 def test_capex_not_established_in_the_cash_is_refused_by_name():
     """F3: no 0 % contingency stands in for a missing one."""
     res = _finance_result(contingency_share=None)

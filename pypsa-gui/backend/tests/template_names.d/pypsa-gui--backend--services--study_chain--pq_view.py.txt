@@ -1,0 +1,3 @@
+UNIT_LOADS = {"ups_rectifiers": "it_load", "cooling_drives": "cooling"}
+class NotADataCentre(ValueError):
+raise NotADataCentre("the project has no data-centre load")

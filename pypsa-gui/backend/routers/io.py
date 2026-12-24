@@ -4,6 +4,7 @@ import csv
 import io
 import logging
 import pathlib
+import re
 import tempfile
 import zipfile
 
@@ -11,8 +12,8 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ExcelImportSummary, ImportSummary
-from services import active_project, change_log_service
+from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
+from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
@@ -25,6 +26,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 BASE_DIR = pathlib.Path(__file__).parent.parent
+#: What the exported file leaves out, ``{class: rows}`` as JSON (the page says it beside the download).
+NOT_CARRIED_HEADER = "X-Not-Carried"
+#: The one snapshot that a MATPOWER case holds, as JSON (`_matpower_hour`).
+SNAPSHOT_HEADER = "X-Exported-Snapshot"
 
 
 def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
@@ -259,73 +264,304 @@ def export_excel():
     )
 
 
-def _export_matpower_text() -> str:
+def _export_matpower(snapshot: str | None = None, period: int | None = None) -> tuple[str, dict[str, int], dict]:
+    """The file, what it leaves out and the snapshot it holds, of one state of the network."""
+
+    def read(n):
+        at, hour = _matpower_hour(n, snapshot, period)
+        text, left_out = _matpower_text(n, at), _matpower_left_out(n)
+        return text, left_out, hour, _unrated(n)
+
     # AA 39: the whole read goes through the context's write epoch.
-    content = ctx_read(PyPSAService.get_active_context(), _matpower_text)
-    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
-    return content
+    text, left_out, hour, unrated = ctx_read(PyPSAService.get_active_context(), read)
+    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)"
+                           + (f". Not limited in the file, since their rating is 0: {_names(unrated)}"
+                              if unrated else ""))
+    return text, left_out, hour
 
 
-def _matpower_text(n) -> str:
+def _one_line(text, limit: int = 100) -> str:
+    """``text`` on one line, in characters that can be written, cut at ``limit``."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())[:limit]
+
+
+def _per_unit(n):
+    """The branches and shunts of ``n`` alone, on a new network, with PyPSA's own per-unit values on 1 MVA: types
+    resolved, a transformer's own base and T model converted. The live network stays as it is."""
+    import pypsa
+
+    for table in (n.lines, n.transformers):
+        for end in ("bus0", "bus1"):
+            if len(lost := table.index[~table[end].isin(n.buses.index)]):
+                raise HTTPException(422, f"The bus of “{_one_line(lost[0], 40)}” is not in the network: "
+                                         f"“{_one_line(table.at[lost[0], end], 40)}”. Choose another bus for it.")
+    m = pypsa.Network()
+    m.add("Bus", n.buses.index, v_nom=n.buses["v_nom"])
+    for cls in ("LineType", "TransformerType", "Line", "Transformer", "ShuntImpedance"):
+        table, defaults = n.static(cls), m.components[cls].defaults
+        # Not "starts with Input": PyPSA writes the status of a transformer's `model` with a space before it.
+        attrs = defaults.index[~defaults["status"].str.contains("Output")].intersection(table.columns)
+        if known := m.static(cls).index.tolist():  # the standard types, which the user may have changed
+            m.remove(cls, known)
+        if len(table):
+            m.add(cls, table.index, **{a: table[a] for a in attrs})
+    try:
+        m.calculate_dependent_values()
+    except ValueError as e:  # a line or transformer names a type that the network does not have
+        unknown = [t for table, types in ((m.lines, m.line_types), (m.transformers, m.transformer_types))
+                   for t in dict.fromkeys(table["type"]) if t and t not in types.index]
+        why = _one_line(e, 200)
+        if unknown:
+            why = f"the network does not have the type{'s' if len(unknown) > 1 else ''} "
+            why += ", ".join(f"“{_one_line(t, 40)}”" for t in unknown[:3])
+            why += f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+            why += ". Choose another type for these branches"
+        raise HTTPException(422, f"The branches' values cannot be read: {why}.") from e
+    for cls in ("Line", "Transformer"):
+        # 0 is "no limit" in the format: what an assumed or infinite rating means, and all that one of 0 can be.
+        size = m.static(cls)["s_nom"]
+        m.static(cls)["limit"] = size.where((size > 0) & (size < float("inf")) & ~_assumed(n, cls), 0.0)
+    return m
+
+
+def _unsized(transformers):
+    """Which transformers have no size of their own or of a type: their impedance is per unit of it."""
+    return (transformers["type"] == "") & ~transformers["s_nom"].between(0, float("inf"), inclusive="neither")
+
+
+def _assumed(n, cls: str):
+    """Which lines or transformers have an importer's assumed rating, which is no real one, also where a solve may
+    change it. A transformer's type brings its own rating."""
+    import pandas as pd
+
+    table = n.static(cls)
+    own = table["type"] == "" if cls == "Transformer" else True
+    return (table.get(assumed_rating.SOURCE_COLUMN["s_nom"], pd.Series("", table.index)) == assumed_rating.ASSUMED) & own
+
+
+def _assumed_ratings(n) -> int:
+    return int(_assumed(n, "Line").sum() + _assumed(n, "Transformer").sum())
+
+
+def _unrated(n) -> list[str]:
+    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out."""
+    return n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")].tolist()
+
+
+def _names(names: list[str]) -> str:
+    """The first five of ``names``, and how many more there are."""
+    return ", ".join(f"“{_one_line(name, 40)}”" for name in names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else "")
+
+
+def _matpower_branches(m, bus_idx: dict, base_mva: float) -> tuple[list[dict], dict]:
+    """The branch rows of ``m`` (``_per_unit``), lines first, and what each bus has to earth, ``{bus: MW + j MVAr at 1 pu}``.
+
+    A transformer's ratio is at ``fbus`` in the format, so one with its tap at ``bus1`` is written from there. The
+    format has no column for a branch's conductance to earth (a transformer's iron losses): it is put on the buses at
+    its two ends, which is the same circuit."""
+    rows, earth = [], {}
+    for _, row in m.shunt_impedances.iterrows():
+        if row["active"]:
+            earth[row["bus"]] = earth.get(row["bus"], 0.0) + complex(row["g_pu"], row["b_pu"])
+    for table, ratio in ((m.lines, False), (m.transformers[~_unsized(m.transformers)], True)):
+        for _, row in table.iterrows():
+            f, t, tap, angle = row["bus0"], row["bus1"], 1.0, 0.0
+            if ratio:
+                tap, angle = float(row["tap_ratio"]) or 1.0, float(row["phase_shift"])
+                if row["tap_side"] == 1:
+                    f, t, angle = t, f, -angle
+            if row["g_pu"] and row["active"]:
+                earth[f] = earth.get(f, 0.0) + row["g_pu"] / 2 / tap**2
+                earth[t] = earth.get(t, 0.0) + row["g_pu"] / 2
+            rows.append({
+                "fbus": bus_idx[f],
+                "tbus": bus_idx[t],
+                "r": float(row["r_pu"]) * base_mva,
+                "x": float(row["x_pu"]) * base_mva,
+                "b": float(row["b_pu"]) / base_mva,
+                "rateA": float(row["limit"]),
+                "ratio": tap if ratio else 0,
+                "angle": angle,
+                "status": int(row["active"]),
+            })
+    return rows, earth
+
+
+def _matpower_bus_types(m, generators) -> dict:
+    """``{bus: 3 reference, 2 holds its voltage, 1 the rest}`` from the ``generators`` that are on, by PyPSA's own rule:
+    each part of the network that is connected by lines and transformers has one reference, its first generator set to
+    Slack or else its first one. A bus's ``control`` in the network is only right after a flow. The parts are found in
+    one pass: PyPSA's own way makes an object for each, and here every heat or hydrogen bus is a part."""
+    import pandas as pd
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    number = pd.Series(range(len(m.buses)), m.buses.index)
+    ends = pd.concat([t.loc[t["active"].astype(bool), ["bus0", "bus1"]]
+                      for t in (m.lines, m.transformers[~_unsized(m.transformers)])])
+    joined = coo_matrix(([1] * len(ends), (number[ends["bus0"]], number[ends["bus1"]])), shape=(len(number),) * 2)
+    gens = generators.loc[generators["bus"].isin(number.index), ["bus", "control"]]
+    gens = gens.assign(part=connected_components(joined, directed=False)[1][number[gens["bus"]]])
+    holds = gens.loc[gens["control"].isin(["PV", "Slack"]), "bus"]
+    first = gens.sort_values("control", key=lambda c: c != "Slack", kind="stable").drop_duplicates("part")
+    return dict.fromkeys(number.index, 1) | dict.fromkeys(holds, 2) | dict.fromkeys(first["bus"], 3)
+
+
+#: What a MATPOWER case holds of a network; the types are in its values.
+_MATPOWER_CLASSES = ("Bus", "Load", "Generator", "Line", "Transformer", "ShuntImpedance", "LineType",
+                     "TransformerType", "SubNetwork")
+
+
+def _matpower_left_out(n) -> dict[str, int]:
+    """``{class: rows}`` that the file does not hold: what the format has no place for, transformers without a size,
+    and "series", the time series with values, of which the file has one snapshot at most."""
+    out = {c: len(n.static(c)) for c in n.all_components if c not in _MATPOWER_CLASSES and len(n.static(c))}
+    if unsized := int(_unsized(n.transformers).sum()):
+        out["Transformer"] = unsized
+    series = sum(not t.empty for c in n.all_components for t in n.dynamic(c).values())
+    return dict(sorted(out.items())) | ({"series": series} if series else {})
+
+
+def _in_service(n, cls: str, at):
+    """Which rows of ``cls`` exist and are on in the snapshot: its investment period counts too."""
+    return n.c[cls].get_activity_mask().loc[at].reindex(n.static(cls).index).astype(bool)
+
+
+def _without_figure(n, cls: str, at, *attrs: str) -> int:
+    """How many rows of ``cls`` that are on in the snapshot have no value for one of ``attrs`` in it."""
+    on = _in_service(n, cls, at)
+    gap = sum(n.get_switchable_as_dense(cls, attr).loc[at].reindex(on.index).isna() for attr in attrs) > 0
+    return int((gap & on).sum())
+
+
+def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) -> tuple[object, dict]:
+    """The snapshot that the case holds, and what the export's answer says of it. The default is the snapshot with
+    the highest total demand, the first one of equals; another one is asked for by its time, and by its investment
+    period where the network has several."""
+    import pandas as pd
+
+    several = isinstance(n.snapshots, pd.MultiIndex)
+
+    def parts(at) -> tuple[str, int | None]:
+        time = at[1] if several else at
+        return time.isoformat() if hasattr(time, "isoformat") else _one_line(time), int(at[0]) if several else None
+
+    load = n.get_switchable_as_dense("Load", "p_set")
+    # A load's `sign` is -1; one that feeds in has 1 and counts against the demand.
+    # A gap in a load's series is left out, as in Pd: the sum skips it, a matrix product would not.
+    demand = (load.where(n.c.loads.get_activity_mask()[load.columns], 0.0)
+              * -n.loads["sign"].loc[load.columns]).sum(axis=1)
+    if snapshot is None and period is None:
+        at = demand.index[int(demand.to_numpy().argmax())]
+    else:
+        asked = snapshot and _one_line(snapshot).replace(" ", "T")
+
+        def same(at) -> bool:
+            time, own_period = parts(at)
+            return asked in (None, time.replace(" ", "T"), time.removesuffix(":00")) and period in (None, own_period)
+
+        def shown(time: str) -> str:
+            return re.sub(r"(:\d\d):00$", r"\1", time.replace("T", " "))
+
+        found = [at for at in n.snapshots if same(at)]
+        if not found:
+            first, last = (parts(at) for at in (n.snapshots[0], n.snapshots[-1]))
+            wanted = " in ".join([f"hour {shown(at)}" for at in [asked] if at]
+                                 + [f"period {p}" for p in [period] if p is not None])
+            periods = f", in the periods {', '.join(map(str, n.investment_periods))}" if several else ""
+            raise HTTPException(422, f"The network has no {wanted}. It has {len(n.snapshots)}, from "
+                                     f"{shown(first[0])} to {shown(last[0])}{periods}.")
+        at = demand[found].idxmax()
+    time, own_period = parts(at)
+    return at, {"snapshot": time, "period": own_period, "demand_mw": round(float(demand[at]), 4),
+                "highest": bool(demand[at] >= demand.max()), "snapshots": len(n.snapshots),
+                "assumed_output": _without_figure(n, "Generator", at, "p_set"),
+                "loads_without_figure": _without_figure(n, "Load", at, "p_set", "q_set"),
+                "assumed_ratings": _assumed_ratings(n),
+                "unrated": len(_unrated(n)),
+                "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
+                                  (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
+
+
+def _matpower_text(n, at=None) -> str:
+    """The case at one snapshot: its demand, its fixed generation, and what each generator can deliver in it."""
     from jinja2 import Environment, FileSystemLoader
 
-    bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
-    control_map = {"Slack": 3, "PV": 2, "PQ": 1}
+    if at is None:
+        at, _ = _matpower_hour(n)
 
+    def value(cls: str, attr: str):
+        return n.get_switchable_as_dense(cls, attr).loc[at].reindex(n.static(cls).index)
+
+    bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
+    m, on = _per_unit(n), _in_service(n, "Generator", at)
+    for cls in ("Line", "Transformer", "ShuntImpedance"):
+        m.static(cls)["active"] = _in_service(n, cls, at)
+    branches, earth = _matpower_branches(m, bus_idx, 100)
+    types = _matpower_bus_types(m, n.generators[on])
+    voltage = value("Bus", "v_mag_pu_set").fillna(1.0)
+    left_out = _matpower_left_out(n)
+
+    drawn = {attr: (-n.loads["sign"] * value("Load", attr)).where(_in_service(n, "Load", at), 0.0)
+             .groupby(n.loads["bus"]).sum() for attr in ("p_set", "q_set")}
     buses = []
     for name, row in n.buses.iterrows():
-        Pd, Qd = 0.0, 0.0
-        if not n.loads.empty:
-            bus_loads = n.loads[n.loads.bus == name]
-            Pd = float(bus_loads["p_set"].sum()) if not bus_loads.empty else 0.0
-            Qd = float(bus_loads["q_set"].sum()) if not bus_loads.empty else 0.0
+        Pd, Qd = float(drawn["p_set"].get(name, 0.0)), float(drawn["q_set"].get(name, 0.0))
         buses.append({
             "bus_i": bus_idx[name],
-            "type": control_map.get(getattr(row, "control", "PQ"), 1),
+            "type": types[name],
+            "Vm": float(voltage[name]),
             "Pd": round(Pd, 4), "Qd": round(Qd, 4),
             "baseKV": float(row.get("v_nom", 1.0)),
+            "Gs": float(complex(earth.get(name, 0.0)).real),
+            "Bs": float(complex(earth.get(name, 0.0)).imag),
         })
 
     gens = []
+    fixed = value("Generator", "p_set")
+    most, least = (value("Generator", attr) * n.generators["p_nom"] for attr in ("p_max_pu", "p_min_pu"))
     for name, row in n.generators.iterrows():
         gens.append({
             "bus_i": bus_idx.get(row.bus, 1),
-            "Pg": round(float(row.get("p_nom", 0)) * 0.5, 4),
-            "Pmax": round(float(row.get("p_nom", 0)), 4),
-            "Pmin": round(float(row.get("p_min_pu", 0)) * float(row.get("p_nom", 0)), 4),
+            "Pg": round(float(most[name] / 2 if fixed.isna()[name] else fixed[name]), 4),
+            "Vg": float(voltage.get(row.bus, 1.0)),
+            "status": int(on[name]),
+            "Pmax": round(float(most[name]), 4),
+            "Pmin": round(float(least[name]), 4),
             "marginal_cost": round(float(row.get("marginal_cost", 0)), 4),
-        })
-
-    branches = []
-    for name, row in n.lines.iterrows():
-        impedance_base = float(n.buses.at[row.bus0, "v_nom"]) ** 2 / 100
-        branches.append({
-            "fbus": bus_idx.get(row.bus0, 1),
-            "tbus": bus_idx.get(row.bus1, 2),
-            "r": float(row.get("r", 0)) / impedance_base,
-            "x": float(row.get("x", 0.01)) / impedance_base,
-            "b": float(row.get("b", 0)) * impedance_base,
-            "rateA": round(float(row.get("s_nom", 0)), 4),
         })
 
     env = Environment(loader=FileSystemLoader(str(BASE_DIR / "templates")))
     tmpl = env.get_template("matpower.jinja2")
     content = tmpl.render(
-        name=n.name,
+        name=_one_line(n.name),
         baseMVA=100,
         buses=buses,
         gens=gens,
         branches=branches,
+        left_out=", ".join(f"{c} ({k})" for c, k in left_out.items()),
+        gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
+        assumed=_assumed_ratings(n),
+        unrated=_names(_unrated(n)),
+        hour=_one_line(" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))),
     )
     return content
 
 
 @router.get("/export/matpower")
-def export_matpower():
+def export_matpower(snapshot: str | None = None, period: int | None = None):
+    import json
+
+    text, left_out, hour = _export_matpower(snapshot, period)
     return StreamingResponse(
-        io.StringIO(_export_matpower_text()),
+        io.StringIO(text),
         media_type="text/plain",
-        headers={"Content-Disposition": "attachment; filename=network.m"},
+        headers={
+            "Content-Disposition": "attachment; filename=network.m",
+            NOT_CARRIED_HEADER: json.dumps(left_out),
+            SNAPSHOT_HEADER: json.dumps(hour),
+        },
     )
 
 
@@ -563,25 +799,45 @@ async def import_matpower(
     data = await read_capped(file)
     # No `_refuse_invalid_names`: every MATPOWER name is built from an int.
     n = _parse_candidate(
-        "MATPOWER case", lambda c: _parse_matpower(c, data.decode("utf-8")),
-        check_names=False,
+        "MATPOWER case", lambda c: _parse_matpower(c, data.decode("utf-8")), check_names=False
     )
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = _build_summary(n, flagged)
+    assumed = _assumed_ratings(n)
+    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), assumed_ratings=assumed,
+                                    notes=_voltage_notes(n) + _rating_notes(assumed))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
-        f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",
+        f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators"
+        + (f", {assumed} assumed rating{'s' if assumed > 1 else ''}" if assumed else ""),
     )
     _unbind_session(db, session)
     return summary
 
 
+def _rating_notes(assumed: int) -> list[str]:
+    """What the user is told of branches that the case gives no limit."""
+    if not assumed:
+        return []
+    branches, them, theirs = (("1 branch", "it", "its") if assumed == 1 else
+                              (f"{assumed} branches", "them", "their"))
+    return [f"The file states no limit (rateA 0) for {branches}. The app assumes a rating too high to limit {them}, and "
+            f"shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
+
+
+def _voltage_notes(n) -> list[str]:
+    """What the user is told of buses whose voltage the case does not state."""
+    unstated = int((n.buses["v_nom"] == 0).sum())
+    if not unstated:
+        return []
+    buses, voltages, them = ("1 bus", "voltage", "it") if unstated == 1 else (f"{unstated} buses", "voltages", "them")
+    return [f"The file states no voltage for {buses}, so no load flow can run. Enter the {voltages} in the file (baseKV) "
+            f"and import it again. Entering {them} in the app is not enough: the impedances were worked out for 1 kV at "
+            "the import."]
+
+
 def _parse_matpower(n, text: str) -> None:
-    import re
-
-
     def _section(label):
         pattern = rf"mpc\.{label}\s*=\s*\[(.*?)\]"
         m = re.search(pattern, text, re.DOTALL)
@@ -600,16 +856,24 @@ def _parse_matpower(n, text: str) -> None:
     if not math.isfinite(base_mva) or base_mva <= 0:
         raise HTTPException(422, "MATPOWER baseMVA must be positive and finite")
     buses_data = _section("bus")
-    bus_map = {}
+    bus_map, bus_types = {}, {}
     for row in buses_data:
         bus_i = int(row[0])
         bus_name = f"bus_{bus_i}"
         bus_map[bus_i] = bus_name
-        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0)
+        bus_types[bus_i] = row[1] if len(row) > 1 else 1
+        if len(row) > 9 and not math.isfinite(row[9]):
+            raise HTTPException(422, "MATPOWER bus voltages (baseKV) must be finite numbers")
+        n.add("Bus", bus_name, v_nom=float(row[9]) if len(row) > 9 else 1.0,
+              v_mag_pu_set=row[7] if len(row) > 9 else 1.0)
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
-            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
+            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd, q_set_source="file")
+        # Gs and Bs are MW drawn and MVAr given at 1 pu.
+        if len(row) > 9 and (row[4] or row[5]):
+            kv = row[9] or 1.0
+            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / kv ** 2, b=row[5] / kv ** 2)
 
     costs = _section("gencost")
     for i, row in enumerate(_section("gen")):
@@ -618,17 +882,52 @@ def _parse_matpower(n, text: str) -> None:
         p_min = float(row[9]) if len(row) > 9 else 0
         cost = costs[i] if i < len(costs) else []
         marginal_cost = cost[4] if len(cost) >= 6 and int(cost[0]) == 2 and int(cost[3]) == 2 else 0
+        active = row[7] > 0 if len(row) > 7 else True
+        # The first generator that is on at a reference bus is the slack; one that is off holds no voltage.
+        control = {3: "Slack", 2: "PV"}.get(bus_types.get(bus_i), "PQ") if active else "PQ"
+        if control != "PQ":
+            if len(row) > 5:
+                n.buses.at[bus_map[bus_i], "v_mag_pu_set"] = row[5]
+            if control == "Slack":
+                bus_types[bus_i] = 2
         n.add("Generator", f"gen_{i+1}",
               bus=bus_map.get(bus_i, f"bus_{bus_i}"),
-              p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0,
+              p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0, control=control, active=active,
               marginal_cost=marginal_cost)
 
+    demand = max(assumed_rating.total_load_mva(n.loads), base_mva)
+
+    def rating(i: int, row: list[float]) -> tuple[float, str]:
+        """The branch's rating and its source. In the format, 0 is no limit."""
+        rate = row[5] if len(row) > 5 else 0.0
+        if math.isnan(rate) or rate < 0:
+            raise HTTPException(422, f"MATPOWER branch {i + 1} (bus {row[0]:g} to bus {row[1]:g}) has a rateA of "
+                                     f"{rate:g}. It must be a positive number, or 0 for no limit.")
+        if 0 < rate < math.inf:
+            return rate, "file"
+        ends = (n.buses.at[bus_map[int(end)], "v_nom"] for end in row[:2])
+        return assumed_rating.assumed_rating_mva(demand, *ends), assumed_rating.ASSUMED
+
+    transformers = 0
     for i, row in enumerate(_section("branch")):
         fbus, tbus = int(row[0]), int(row[1])
-        impedance_base = float(n.buses.at[bus_map[fbus], "v_nom"]) ** 2 / base_mva
+        ratio, angle = (row[8], row[9]) if len(row) > 9 else (0.0, 0.0)
+        active = row[10] > 0 if len(row) > 10 else True
+        s_nom, source = rating(i, row)
+        if ratio or angle:
+            # A ratio, 1 included, is a transformer in the format; its impedance is on the case's base.
+            transformers += 1
+            n.add("Transformer", f"transformer_{transformers}", bus0=bus_map[fbus], bus1=bus_map[tbus], model="pi",
+                  r=row[2] * s_nom / base_mva, x=row[3] * s_nom / base_mva, b=row[4] * base_mva / s_nom,
+                  s_nom=s_nom, s_nom_source=source, tap_ratio=ratio or 1.0, phase_shift=angle, active=active)
+            continue
+        # MATPOWER's own cases state 0 kV where the voltage is not given. The bus keeps it, and the import flags
+        # it; the impedances are then those of 1 kV.
+        impedance_base = float(n.buses.at[bus_map[fbus], "v_nom"] or 1.0) ** 2 / base_mva
         n.add("Line", f"line_{i+1}",
               bus0=bus_map.get(fbus, f"bus_{fbus}"),
               bus1=bus_map.get(tbus, f"bus_{tbus}"),
               r=float(row[2]) * impedance_base, x=float(row[3]) * impedance_base,
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
-              s_nom=float(row[5]) if len(row) > 5 else 0.0)
+              s_nom=s_nom, s_nom_source=source, active=active)
+
