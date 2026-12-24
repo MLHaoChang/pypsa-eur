@@ -267,7 +267,8 @@ class _Model:
             self.solver.setOptionValue(key, value)
         self.solver.passModel(lp)
         self.optimal = highspy.HighsModelStatus.kOptimal
-        self.infeasible = highspy.HighsModelStatus.kInfeasible
+        # The answers that can be true of a plan with whole states: the best one, or no more branches.
+        self.answers = self.optimal, highspy.HighsModelStatus.kSolutionLimit
         self.all_columns = np.arange(shape[1], dtype=np.int32)
         self.all_rows = np.arange(shape[0], dtype=np.int32)
         self.low, self.high = np.array(low), np.array(high)
@@ -302,12 +303,13 @@ class _Model:
         self.solver.setOptionValue("presolve", "off")
         nodes = FEW_NODES if settled else MOST_NODES
         self.solver.setOptionValue("mip_max_nodes", nodes)
-        # There is always a plan, the one of the step before. "Infeasible" is a rounding error: once more, less exact.
+        # There is always a plan, the one of the step before, and none is without limit. "Infeasible" and "unbounded"
+        # are rounding errors of the solver: once more, less exact.
         for exact in (_EXACT, _LESS_EXACT):
             self.solver.clearSolver()
             self.solver.setOptionValue("mip_feasibility_tolerance", exact)
             self.solver.run()
-            if self.solver.getModelStatus() != self.infeasible:
+            if self.solver.getModelStatus() in self.answers:
                 break
         self.solver.setOptionValue("mip_feasibility_tolerance", _EXACT)
         self.solver.setOptionValue("presolve", "choose")
