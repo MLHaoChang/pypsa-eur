@@ -33,8 +33,8 @@ A PR goes into the next batch as soon as its reviews are in on its last version;
 4. Batch 39 = claude/batch-1222-83 @4ac026b2 (#3345 #3362 #3358 #3342), complete
 4. Batch 40 = claude/batch-1222-84 @2c8e7e52 (#3363 #3360 #3375 #3309 #3376 #3372), complete
 4. Batch 41 = claude/batch-1222-85 @ffb7ad1a (#3177 #3294 #3310 #3227), complete
-4. Batch 42 = claude/batch-1222-86 @cf418365 (#3099 #3131 #3133 #3159), one join being read
-4. Batch 43 (being built): #3371 #3128 #3158 #3239
+4. Batch 42 = claude/batch-1222-86 @b48a4ff5 (#3099 #3131 #3133 #3159), one join being read
+4. Batch 43 = claude/batch-1222-87 @291f3a97 (#3371 #3128; #3158 #3239 follow)
 4. After it: the island changes #3215 with #3197 #3199 #3212 #3204 #3142, then #3219 #3261
 4. Then: #3158 #3239 #3115 #3243 #3276
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
