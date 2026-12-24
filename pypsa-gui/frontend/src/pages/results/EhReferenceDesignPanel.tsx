@@ -836,9 +836,9 @@ export function dtcPriorityCaveat(t: EhDtcStressTable): string | null {
     'The critical unserved energy is then too high, never too low.'
 }
 
-/** The attribution chip: the raw mode, plus the disclosed premium. */
+/** The attribution chip: how the study counts, plus the disclosed premium. */
 export function dtcAttributionLabel(t: EhDtcStressTable): string {
-  const base = t.attribution ?? ''
+  const base = t.attribution === 'per_load' ? 'counted load by load' : t.attribution ?? ''
   if (t.attribution === 'per_load' && t.voll_premium_eps != null) {
     return `${base} · critical VOLL +${+(t.voll_premium_eps * 100).toFixed(2)}% priority`
   }

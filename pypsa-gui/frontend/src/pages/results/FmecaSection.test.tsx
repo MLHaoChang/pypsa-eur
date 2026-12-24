@@ -239,3 +239,43 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     expect(FMECA_HEADERS).toContain('Criticality €/yr')
   })
 })
+
+describe('a plan built in stages (E4-55)', () => {
+  const one = [row({ name: 'site_transformer', spof: true, lowest_cut_order: 1 })]
+  const two = [...one, row({ name: 'grid_import', spof: true, lowest_cut_order: 1 })]
+  const stages = [
+    { stage: 2027, years: 3, critical_peak_mw: 17.04, downtime_h_per_year: 20.55, rows: one, spofs: ['site_transformer'], rbd_rows: [], not_credited: [], truncated: false },
+    { stage: 2030, years: 5, refused: 'The critical bus “it” has no load.' },
+    { stage: 2035, years: 10, critical_peak_mw: 51.13, downtime_h_per_year: 38.09, rows: two, spofs: ['site_transformer', 'grid_import'], rbd_rows: [], not_credited: [], truncated: false },
+  ]
+  const staged = payload(two, { stage: 2035, stages, damage_text: 'Added without discounting.',
+    damage_by_stage: [{ mode_id: 'rbd:grid_import', name: 'grid_import', failure_mode: 'forced outage in service', eur_per_year: [null, null, 4.5e6], total_eur: 4.5e7 }] })
+
+  it.each(['guided', 'expert'] as const)('%s: the worst stage leads, every stage is listed, a click shows its own', async mode => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt(mode)
+    const list = await screen.findByTestId('ram-stages')
+    expect(list.textContent).toContain('The figures below are for 2035, the worst stage.')
+    expect(within(list).getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
+      '2027317.020.61', '20305No diagram. The critical bus “it” has no load.', '2035worst1051.138.12'])
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('2 single points of failure in 2035')
+    fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure in 2027')
+    expect(screen.queryByText(/Grid import alone can cut supply/)).toBeNull()
+    expect(within(list).getByRole('button', { name: '2027' }).getAttribute('aria-pressed')).toBe('true')
+  })
+  it('expert: the damage of each stage and over the plan, with how it adds up', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt('expert')
+    const box = await screen.findByTestId('damage-by-stage')
+    expect(box.textContent).toContain('Not in this stage')
+    expect(box.textContent).toContain('Added without discounting.')
+  })
+  it('a plan with one stage has no list of stages', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(two) as never)
+    renderIt('expert')
+    expect((await screen.findByTestId('ram-summary-spof')).textContent).toBe('2 single points of failure')
+    expect(screen.queryByTestId('ram-stages')).toBeNull()
+    expect(screen.queryByTestId('damage-by-stage')).toBeNull()
+  })
+})

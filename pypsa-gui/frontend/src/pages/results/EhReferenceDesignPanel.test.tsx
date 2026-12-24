@@ -1076,7 +1076,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     } as never)
     await openPanel()
     const chip = await screen.findByTestId('eh-dtc-attribution')
-    expect(chip.textContent).toBe('per_load · critical VOLL +5% priority')
+    expect(chip.textContent).toBe('counted load by load · critical VOLL +5% priority')
     expect(screen.queryByTestId('eh-dtc-priority-caveat')).toBeNull()
     expect(screen.getByTestId('eh-dtc-by-load-grid_import').textContent)
       .toBe('hospital=40; pump=0')

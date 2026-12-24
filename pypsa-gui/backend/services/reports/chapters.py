@@ -1357,6 +1357,15 @@ def _ram_identity(src: dict) -> dict:
     return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
 
 
+def _ram_stages(figs: dict) -> dict:
+    """A plan built in stages: which stage the chapter's figures are for, and every stage's own (E4-55)."""
+    from services.adequacy.fmea_sweep_runner import STAGE_KEYS
+
+    if not figs.get("stages"):
+        return {}
+    return {"stage": figs["stage"], "stages": [{k: s[k] for k in STAGE_KEYS if k in s} for s in figs["stages"]]}
+
+
 def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
     rows = figs.get(key)
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -1376,7 +1385,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
         nc = figs.get("not_credited")
         if rows is None or not isinstance(nc, list):
             return None
-        return {**ident, "rows": rows, "not_credited": nc,
+        return {**ident, "rows": rows, "not_credited": nc, **_ram_stages(figs),
                 **({"stage_record_lines": lines} if (lines := ram_record_lines(record)) else {})}
     if kind == STUDY_RAM_FMECA:
         rows = _ram_rows(figs, "rows", kind)
@@ -1388,7 +1397,8 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             for r_out, r_in in zip(out["rows"], figs["rows"]):
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
-        for k in ("maintenance", "maintenance_note"):
+        out.update(_ram_stages(figs))
+        for k in ("maintenance", "maintenance_note", "damage_by_stage", "damage_text"):
             if k in figs:
                 out[k] = figs[k]
         return out
@@ -1398,7 +1408,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             or not all(isinstance(r, dict) for r in rows):
         return None
     flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
-    return {**ident, "spofs": spofs, "rows": flagged}
+    return {**ident, "spofs": spofs, "rows": flagged, **_ram_stages(figs)}
 
 
 def study_ram_reason(kind: str, src: dict | None) -> str:
@@ -1460,6 +1470,20 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
             "Recommendation"]
     if swept:
         cols += ["Sweep criticality", "Sweep basis"]
+    if payload.get("damage_by_stage"):
+        cols += [*(f"Criticality in {s['stage']}" for s in payload["stages"]), "Damage over the plan"]
+        damage = {m["mode_id"]: m for m in payload["damage_by_stage"]}
+        own = {r["mode_id"] for r in payload["rows"]}
+
+        def cells(m):
+            return [*("" if e is None else _stored(e, "EUR/year") for e in m["eur_per_year"]),
+                    _stored(m["total_eur"], "EUR")]
+
+        rows = [row + cells(damage[r["mode_id"]]) for row, r in zip(rows, payload["rows"])]
+        # An element that stands only in other stages than the worst one.
+        blank = [""] * (len(cols) - 4 - len(payload["stages"]))
+        rows += [[F.fmt_text(m["name"]), "", F.fmt_text(m["failure_mode"]), *blank, *cells(m)]
+                 for m in payload["damage_by_stage"] if m["mode_id"] not in own]
     head = [["Critical bus", F.fmt_text(payload["critical_bus"])],
             ["Critical peak", _stored(payload["critical_peak_mw"], "MW")],
             ["Value of lost load", _stored(payload["voll_eur_per_mwh"], "EUR/MWh")],
@@ -1485,12 +1509,17 @@ def study_ram_spofs_table(payload: dict, source_path: str):
 
 
 def study_ram_disclosures(payload: dict) -> list[str]:
+    from services.adequacy.fmea_sweep_runner import stage_lines
+
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
     out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    out += [f"{k}: {v}." for k, v in stage_lines(payload)]
+    if payload.get("damage_text"):
+        out.append(payload["damage_text"])
     if "criticality_basis_text" in payload:
         out.append(F.fmt_text(payload["criticality_basis_text"]))
         out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")
