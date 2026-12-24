@@ -98,3 +98,16 @@ def test_the_optimisation_verdict_and_the_figures_guard_follow_the_record(
     }
     workflow_tools._record_solve_inputs(n, cfg)
     assert state() == "fresh" and solve_matches_inputs(ctx)
+
+
+def test_no_merge_drops_a_rule():
+    """Several branches add a line to the table. A new rule adds its name here."""
+    assert list(R.RULES) == [
+        "budget_single_period",
+        "budget_counts_additions",
+        "limits_per_period",
+        "whole_numbers_without_presolve",
+        "ramp_start_stop",
+        "module_units",
+        "candidate_start",
+    ]
