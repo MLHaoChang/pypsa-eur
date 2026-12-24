@@ -117,20 +117,20 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (6, True), (7, False)])
-def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held; revision 7
-    # (E4-29): or on Links inside the hub that carry too little.
+@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
+def test_an_older_verdict_is_old_on_any_network(made_with, old):
+    # Revision 10 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
         sections = {"certification": {"payload": {"verdict": verdict}}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
-    assert R.outdated(rec("pass"), _net()) is old
-    for verdict in ("fail", "inconclusive", None):
-        assert R.outdated(rec(verdict), _net()) is False
-        # Revision 2's own corrections do not mark a study made with it.
-        assert R.outdated(rec(verdict), _net(p_nom=33.3)) is (made_with is None)
+    for verdict in ("pass", "fail", "inconclusive"):
+        assert R.outdated(rec(verdict), _net()) is old
+    # Without a goal nothing was judged.
+    assert R.outdated(rec(None), _net()) is False
+    # Revision 2's own corrections do not mark a study made with it.
+    assert R.outdated(rec(None), _net(p_nom=33.3)) is (made_with is None)
 
 
 @pytest.mark.parametrize("damaged", ["text", ["a"], 3, True])
@@ -330,16 +330,16 @@ def test_every_surface_says_the_same_sentence():
 
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (6, True), (7, False)])
-def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+def test_an_older_study_with_must_stay_on_feeders_is_old_without_a_goal_too(
     made_with, old
 ):
     # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 7
     # (E4-28): neither does what goes back to the hub.
-    for verdict in ("fail", "inconclusive", None):
-        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
-        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
-        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
-        assert R.outdated(rec, _net()) is old
+    # Without a goal, so that no verdict marks it (revision 10).
+    pay = {"verdict": None, "critical_feeders": [{"name": "feeder"}]}
+    report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+    rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+    assert R.outdated(rec, _net()) is old
 
 
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):

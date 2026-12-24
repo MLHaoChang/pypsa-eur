@@ -399,29 +399,31 @@ def test_s5_a_pocket_battery_lowers_the_lole_by_riding_through(cut_hours):
     assert (_per_draw(with_it)[0], _per_draw(without)[0]) == (1.0, 2.0)
 
 
-# ── B3: a reliable sampled pocket under the floor is never a pass ──────
+# ── B3: a reliable sampled pocket is never a pass unseen ──────
 
 
-def test_b3_a_reliable_pocket_under_the_resolution_floor_reads_below_floor():
-    from services.adequacy.eh_study import below_floor, certification_verdict
+def test_b3_a_reliable_pocket_is_not_a_pass_on_draws_that_never_saw_its_outage():
+    """The feeder is out 0.00876 h a year, over the goal of 0.001 h; hardly a draw holds that."""
+    from services.adequacy.enough_draws import draw_plan
 
     pocket = PocketSpec(
         name="it", feeders=(("it_f", 1e-6, 8.0),), load=np.full(168, 10.0)
     )
     z = _zonal((), 50.0, link_mw=500.0, pockets=(pocket,), h=168, weights=8760.0 / 168)
-    res = zonal_mc_adequacy(z, draws=64, seed=2, batch=32, cov_target=1.0, max_draws=64)
-    assert res["lole_hours"] == 0.0 and tuple(res["lole_ci"]) == (0.0, 0.0)
-    floor = res["resolution_floor_h"]
-    target_h = 1e-3 * res["horizon_years"]
-    assert below_floor(target_h, floor)
-    verdict, _ = certification_verdict(
-        lole_ci=tuple(res["lole_ci"]),
-        target_h=target_h,
-        resolution_floor_h=floor,
-        n_samples=res["n_samples"],
-        horizon_years=res["horizon_years"],
-    )
-    assert verdict == "inconclusive"
+
+    def simulate(hub, areas, **kw):
+        return zonal_mc_adequacy(dataclasses.replace(z, hub=hub, areas=areas), **kw)
+
+    def judged(goal_h):
+        return draw_plan(simulate, z.hub, goal_h, areas=z.areas, seed=2, limit=1000)
+
+    res = judged(1e-3)
+    assert res["lole_hours"] == 0.0 and res["goal"]["verdict"] == "not_confident"
+    # Drawn itself, at its own rate: enough of its outages take far more than the 1,000 draws there are.
+    assert res["goal"]["settle_draws"] > 1000
+    assert res["lole_ci"][1] >= 1e-6 * 8760.0
+    # A goal clearly over the feeder's hours and one full step in a draw is met.
+    assert judged(1.0)["goal"]["verdict"] == "pass"
 
 
 # ── B4: an hour both sides are short counts once, energy summed ────────

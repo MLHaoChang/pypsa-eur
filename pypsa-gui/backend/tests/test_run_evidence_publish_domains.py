@@ -128,6 +128,27 @@ def test_unreachable_study_publishes_instead_of_staying_running(evidence_root, m
     assert 'unreachable' in detail['error']['message']
 
 
+def test_a_loop_undecided_at_its_draw_limit_says_so(evidence_root, monkeypatch):
+    """E4-27: the estimate may lie above the goal too, so no side is claimed."""
+    monkeypatch.setattr(re_, '_authority', lambda: (evidence_root, PROJECT, OWNER))
+    record = {'status': 'not_confident', 'error': None, 'draws_limit': 256_000}
+    re_.watch_study_run('coupling_loop', record)
+    run_id = record['_run_evidence']['run_id']
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        items = re_.list_project_runs()['items']
+        if items and items[0]['status'] == 'failed':
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError(re_.list_project_runs())
+    detail = re_.get_run_evidence(run_id)
+    assert detail['status'] == 'failed'
+    assert detail['error']['message'] == (
+        'The study finished without a decision: after 256,000 draws, the most for one plan, '
+        "it can't be said whether the nearest plan meets the goal.")
+
+
 def test_study_failed_publishes_failed_run(evidence_root, monkeypatch):
     monkeypatch.setattr(re_, '_authority', lambda: (evidence_root, PROJECT, OWNER))
     record = {'status': 'running', 'error': None}

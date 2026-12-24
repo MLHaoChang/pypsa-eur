@@ -509,16 +509,29 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _lole_interval(payload: dict) -> str:
+    """The certification's interval per year: the payload holds it over the whole horizon. A missed goal's range is
+    open at the top (E4-32)."""
+    ci, years = payload.get("lole_ci"), payload.get("horizon_years") or 1.0
+    if not isinstance(ci, (list, tuple)) or len(ci) != 2:
+        return F.fmt_ci(ci, unit="h/yr")
+    low, high = (None if x is None else x / years for x in ci)
+    if low is not None and high is None:
+        return f"above {F.fmt_number(low, digits=2)} h/yr"
+    return F.fmt_ci([low, high], unit="h/yr")
+
+
 def _t_certification(payload: dict) -> EvidenceTable:
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
-        ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
+        ("LOLE interval", _lole_interval(payload)),
         ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
-        ("Draws (sampled / requested)",
+        ("Draws (sampled / at the first look)" if "limit_draws" in payload
+         else "Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),

@@ -95,6 +95,7 @@ def start_mc(
     # re-implementing the name lookup here to keep the import public would fork
     # the very mapping (kind → removal semantics) the 404/422 split depends on.
     from services.adequacy.elcc import _resolve as _resolve_elcc_asset
+    from services.adequacy.enough_draws import MAX_LOOP_DRAWS
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -117,8 +118,9 @@ def start_mc(
         # deeper budgets by calling the engine directly (spec §7).
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "study — the adaptive batching stops at that budget anyway")
+            f"draws={draws} exceeds {MAX_DRAWS}, the most for the first look: "
+            f"the study draws on by itself, up to {MAX_LOOP_DRAWS:,}, until the "
+            "goal is decided")
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
     cov_target = getattr(body, "cov_target", None)
@@ -287,7 +289,7 @@ def start_mc(
     # project context, and a worker thread has no request context — it would
     # resolve a different dict and write its result where no reader looks.
     stop_event = _threading.Event()
-    record: dict = {"status": "running", "result": None, "error": None,
+    record: dict = {"status": "running", "result": None, "error": None, "drawing": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
                     "project_dir": project_dir,
@@ -298,6 +300,10 @@ def start_mc(
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
+    def on_drawing(at: dict) -> None:
+        """Where the drawing is, how far it may go and how long that takes."""
+        write_if_current(study_ctx, KEY, record, drawing=at)
+
     def worker():
         # Phase 12h: the rule that decides which profiled units had no
         # outages sampled. Imported from the COPT so `/mc`'s lists and
@@ -305,14 +311,25 @@ def start_mc(
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
-            # The ONLY call in the codebase that may carry the flag: this
-            # is the study's own baseline, not a replay of one. Every ELCC
-            # and loop call passes `stop_event=None` (see `mc_adequacy`).
-            metrics = mc_adequacy(inputs, draws=draws, seed=seed,
-                                  cov_target=cov_target, stop_event=stop_event)
-            # Phase 12c: the headline metrics ARE the baseline every ELCC
-            # row needs, argument for argument; injected with a content key
-            # the callee recomputes (the N+1 baseline, closed with CRN kept).
+            # E4-32: drawn until the goal is decided, by the rule of the energy
+            # hub study and the sizing loops; a stop keeps the last look.
+            from services.adequacy.enough_draws import draw_plan, study_seed
+
+            metrics = draw_plan(
+                lambda hub, _areas, *, stop_event, **kw: mc_adequacy(hub, stop_event=stop_event, **kw), inputs, target_horizon,
+                first=draws, seed=seed, seeded=study_seed, stop_event=stop_event,
+                keep_stopped=True, cov_target=cov_target, progress=on_drawing)
+            # Phase 12c: ELCC compares runs of the same draws, so its rows keep
+            # a baseline of their own, at most MAX_DRAWS draws; injected with a
+            # content key the callee recomputes (the N+1 baseline, closed with
+            # CRN kept). The flag may stop this one: it is no replay.
+            baseline = None
+            if (assets or want_portfolio) and not stop_event.is_set():
+                try:
+                    baseline = mc_adequacy(inputs, draws=draws, seed=seed,
+                                           cov_target=cov_target, stop_event=stop_event)
+                except BatchStopped:
+                    pass  # stopped in its first batch: the headline stays
             from services.adequacy.elcc import baseline_key as _baseline_key
             from services.adequacy.mc import MAX_DRAWS as _MAX_DRAWS
             key = _baseline_key(inputs, draws=draws, seed=seed,
@@ -323,12 +340,12 @@ def start_mc(
                 # Between assets: a stopped study keeps the rows it priced and
                 # never starts another. The bisection inside each asset is
                 # checked too, so the worst case is one probe, not one asset.
-                if stop_event.is_set():
+                if baseline is None or stop_event.is_set():
                     break
                 try:
                     rows.append(elcc_for_asset(
                         inputs, kind, name, seed=seed, draws=draws,
-                        cov_target=cov_target, baseline=metrics,
+                        cov_target=cov_target, baseline=baseline,
                         baseline_key=key, stop_event=stop_event))
                 except KeyError as exc:
                     # Belt-and-braces for the 404 the POST already raised
@@ -345,24 +362,17 @@ def start_mc(
                               f"(kind {kind!r}): {msg}")
                     return
             portfolio = None
-            if want_portfolio:
+            if want_portfolio and baseline is not None:
                 from services.adequacy.portfolio import portfolio_block
                 portfolio = portfolio_block(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
-                    cov_target=cov_target, baseline=metrics, baseline_key=key,
+                    cov_target=cov_target, baseline=baseline, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
-            # The rows above replay the simulation's own figures; the goal is
-            # judged, and the range shown, with the outages it drew too rarely
-            # on the upper end.
-            from services.adequacy.rare_outages import against_goal
-
-            metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
-                                   stop_event=stop_event, skip_miss=False)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
-                error=None, finished_at=time.time(),
+                error=None, finished_at=time.time(), drawing=None,
                 result={
                     # A SIBLING payload, deliberately not folded into
                     # AdequacyReport: the MC is an engine-local study (like the
@@ -379,8 +389,10 @@ def start_mc(
                     "goal": _with_maintenance(_with_common_cause(
                         _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
                         common_cause_block), maintenance_block),
-                    "draws": {"first_batch": draws, "max": MAX_DRAWS,
+                    "draws": {"first_batch": draws, "max": MAX_LOOP_DRAWS,
                               "cov_target": cov_target},
+                    # The runs behind the ELCC figures, a simulation of their own.
+                    **({"elcc_draws": baseline["n_samples"]} if baseline else {}),
                     "elcc": rows,
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
@@ -574,22 +586,19 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
-    """``lole_verdict`` of this run against the project's goal, with the goal
-    in h/yr and where it came from (``default`` = the site type's assumed
-    goal); None when no goal applies. Stored with the result, so a later
-    goal change never re-labels it."""
-    if target_horizon is None:
+def _goal_block(metrics: dict, target: dict, target_horizon: float | None) -> dict | None:
+    """How ``enough_draws`` decided this run against the project's goal, with
+    the goal in h/yr and where it came from (``default`` = the site type's
+    assumed goal); None when no goal applies. Stored with the result, so a
+    later goal change never re-labels it."""
+    if metrics.get("goal") is None:
         return None
-    from services.adequacy.lole_verdict import lole_verdict
-    from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.lole_verdict import undecided_text
 
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
-            **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
-                           target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"))}
+    goal, target_h = metrics["goal"], float(target["value"])
+    return {"target_lole_h": target_h, "target_source": target["source"], **goal,
+            **({"undecided": undecided_text(metrics, target_horizon, target_horizon / target_h)}
+               if goal["verdict"] == "not_confident" else {})}
 
 
 def _installed(n, name: str) -> dict | None:

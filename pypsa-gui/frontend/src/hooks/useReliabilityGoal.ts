@@ -36,8 +36,13 @@ export type GoalPatch = Partial<Pick<SolverConfig,
 export const CO2_LIMIT_UNIT = 't CO₂/yr'
 export const CO2_LIMIT_ERROR = `CO₂ limit must be 0 or more ${CO2_LIMIT_UNIT}.`
 
-/** The engine's draw cap (`services/adequacy/mc.py` MAX_DRAWS). */
+/** The most draws the first look may have (`services/adequacy/mc.py` MAX_DRAWS). */
 export const MAX_GOAL_DRAWS = 2000
+/** The first look's least draws and the most in all (`lole_verdict.MIN_LOOK`, `enough_draws.MAX_LOOP_DRAWS`). */
+export const MIN_FIRST_LOOK = 500
+export const MAX_STUDY_DRAWS = 256_000
+/** The goal's draws as a study starts with them. */
+export const firstLook = (draws: number): number => Math.max(draws, MIN_FIRST_LOOK)
 
 export const reliabilityGoalKey = (project: string | null) => nk(project, 'reliabilityGoal')
 
@@ -64,7 +69,7 @@ export function goalPatchFromEdits(edits: GoalEdits): { patch: GoalPatch; error:
     const v = Number(raw('mc_draws'))
     if (raw('mc_draws') === '') patch.mc_draws = null
     else if (!Number.isInteger(v) || v < 1 || v > MAX_GOAL_DRAWS) {
-      return { patch: {}, error: `MC draws must be a whole number from 1 to ${MAX_GOAL_DRAWS}.` }
+      return { patch: {}, error: `Draws at the first look must be a whole number from 1 to ${MAX_GOAL_DRAWS}.` }
     } else patch.mc_draws = v
   }
   if (CO2_LIMIT in edits) {

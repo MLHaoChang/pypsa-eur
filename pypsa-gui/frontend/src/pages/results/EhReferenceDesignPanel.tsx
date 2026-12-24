@@ -168,7 +168,7 @@ export function buildEhStudyBody(
         '≥ 0 MWh/yr') : undefined,
     budget: num(form.budget, 'budget', v => Number.isInteger(v) && v >= 1 && v <= 120,
       'an integer 1–120'),
-    draws: num(form.draws, 'MC draws', v => Number.isInteger(v) && v >= 1 && v <= 2000,
+    draws: num(form.draws, 'draws at the first look', v => Number.isInteger(v) && v >= 1 && v <= 2000,
       'an integer 1–2000'),
     seed: num(form.seed, 'MC seed', v => Number.isInteger(v) && v >= 0,
       'an integer ≥ 0'),
@@ -295,9 +295,8 @@ export function normalisedVerdict(verdict: unknown): string | null {
 /** What to do after each verdict (spec §2.9); null when nothing is owed. */
 export const CERTIFICATION_NEXT = {
   fail: 'Next: tighten the energy target or add firm capacity — press Ask the assistant for a reviewed recommendation.',
-  // The draws and the target are the reliability goal's (W3b-R); the line
-  // links there ("Change in Scenarios & optimisation ›").
-  inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
+  // A study from before E4-32; a newer one says why itself (`undecided`).
+  inconclusive: 'Next: run the study again: it now draws outages until the goal is decided. An inconclusive verdict is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
@@ -330,7 +329,7 @@ export function belowFloorNext(minDraws: unknown, partSteps = false): string {
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
-  ci: [number, number] | null
+  ci: [number, number | null] | null
   verdict: string | null
   target: number | null
   next: string | null
@@ -347,8 +346,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
   const ci = raw && years > 0
-    && typeof raw[0] === 'number' && typeof raw[1] === 'number'
-    ? [raw[0] / years, raw[1] / years] as [number, number]
+    && typeof raw[0] === 'number' && (typeof raw[1] === 'number' || raw[1] === null)
+    ? [raw[0] / years, raw[1] === null ? null : raw[1] / years] as [number, number | null]
     : null
   const verdict = normalisedVerdict(payload.verdict)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
@@ -358,6 +357,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
+        : typeof payload.undecided === 'string' ? payload.undecided
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
@@ -1694,7 +1694,7 @@ export function EhReferenceDesignPanel() {
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
-                        {' '}[{cert.ci[0].toFixed(2)}–{cert.ci[1].toFixed(2)}]
+                        {' '}{cert.ci[1] === null ? `(above ${cert.ci[0].toFixed(2)})` : `[${cert.ci[0].toFixed(2)}–${cert.ci[1].toFixed(2)}]`}
                       </span>
                     )}
                   </span>
@@ -1846,7 +1846,7 @@ export function EhReferenceDesignPanel() {
                           {Number(certification.mc_lole_h).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
                           {cert?.ci
-                            ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
+                            ? cert.ci[1] === null ? ` (above ${cert.ci[0].toFixed(2)})` : ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>

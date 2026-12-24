@@ -6,7 +6,7 @@ import type { GoalValue } from '../../api/flow'
 import { openReliabilityGoal, openSiteType } from '../../layout/flowNavigation'
 import { Fragment } from 'react'
 import {
-  ASSUMED_GOAL_SOURCE, assumedLole, GOAL_DEFAULT_KEY, goalIsDefault, goalWords, MAX_GOAL_DRAWS, useReliabilityGoal,
+  ASSUMED_GOAL_SOURCE, assumedLole, GOAL_DEFAULT_KEY, goalIsDefault, firstLook, goalWords, MAX_GOAL_DRAWS, MAX_STUDY_DRAWS, MIN_FIRST_LOOK, useReliabilityGoal,
 } from '../../hooks/useReliabilityGoal'
 import { AssumedChip, AssumedOnlyKey } from '../AssumedChip'
 import { siteTypeShort } from './SiteTypeSelect'
@@ -23,6 +23,9 @@ export const MC_COV_TARGET = 0.05
 
 // 0.05 → "5", never "5.000000000000001".
 const pct = (v: number): string => (v * 100).toLocaleString('en-GB', { maximumFractionDigits: 2 })
+/** When a study stops drawing; the spread only counts without a goal. */
+const decidedWhen = (cov: number): string =>
+  `it is clear whether the goal is met (without a goal: until the estimate's spread is under ${pct(cov)} %)`
 
 // A default carries no words: its part gets the shared "Assumed" chip.
 const sourceNote = (f: GoalValue<unknown>): string => (f.source === 'template' ? ' (template)' : '')
@@ -76,16 +79,19 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
       else if (it === 'ens') push(`ENS target ${goalWords(goal, 'ens_cap_permyriad')}`,
         goalIsDefault(goal, 'ens_cap_permyriad'))
       else if (it === 'draws') push(ranDraws != null && ranDraws !== goal.mc_draws.value
-        ? `MC draws ${ranDraws.toLocaleString('en-GB')} in the last run · first batch ${goalWords(goal, 'mc_draws')}`
-        : `MC draws ${goalWords(goal, 'mc_draws')}`, goalIsDefault(goal, 'mc_draws'))
-      // The Expert MC batches adaptively (walkthrough asset-investment 08):
-      // the goal's draws are its first batch, not its whole run.
-      else if (it === 'mc_budget') push(mcBudget
+        ? `${ranDraws.toLocaleString('en-GB')} draws in the last run · first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK)} draws`
+        : `first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK)} draws`, goalIsDefault(goal, 'mc_draws'))
+      // The studies draw until the goal is decided (E4-32): the goal's draws
+      // are the first look, not the whole run.
+      else if (it === 'mc_budget') push(mcBudget && mcBudget.max <= MAX_GOAL_DRAWS
+        // A run from before E4-32 stopped on the estimate's spread.
         ? `MC draws ${mcBudget.first_batch.toLocaleString('en-GB')} first, then more until the estimate's `
           + `spread is under ${pct(mcBudget.cov_target)} %, up to ${mcBudget.max.toLocaleString('en-GB')}`
-        : `MC draws ${goalWords(goal, 'mc_draws')} first, then more `
-          + `until the estimate's spread is under ${pct(MC_COV_TARGET)} %, up to `
-          + MAX_GOAL_DRAWS.toLocaleString('en-GB'), !mcBudget && goalIsDefault(goal, 'mc_draws'))
+        : mcBudget
+        ? `first look at ${firstLook(mcBudget.first_batch).toLocaleString('en-GB')} draws, then more until ${decidedWhen(mcBudget.cov_target)}, `
+          + `up to ${mcBudget.max.toLocaleString('en-GB')}`
+        : `first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK).toLocaleString('en-GB')} draws, then more until ${decidedWhen(MC_COV_TARGET)}, `
+          + `up to ${MAX_STUDY_DRAWS.toLocaleString('en-GB')}`, !mcBudget && goalIsDefault(goal, 'mc_draws'))
       else {
         push(`grid connection: ${siteTypeShort(goal.site_archetype.value)}${sourceNote(goal.site_archetype)}`,
           goalIsDefault(goal, 'site_archetype'))

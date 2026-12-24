@@ -29,13 +29,21 @@ The same studies are marked as for revisions 3 and 4.
 Revision 8 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
+
+Revision 9 (E4-39): outages that rarely come together count in the range. It can
+only take a "pass" away, as revision 3.
+
+Revision 10 (E4-32): the study draws until the whole range lies on one side of
+the goal. Older verdicts were taken after a fixed number of draws and with a
+narrower range, so every one of them is marked. Without a goal nothing was
+judged, and the study stays valid.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 8
+ENGINE_REVISION = 10
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -65,12 +73,10 @@ def outdated(record, n=None) -> bool:
         return False
     report = record["report"]
     return (
-        (made_with < 2 and not _proved(_unaffected, n))
-        or (
-            made_with < 7
-            and (_may_have_passed(report) or _has_critical_feeders(report))
-        )
-        or not _proved(_no_run_up, n)
+        (made_with < 10 and _has_verdict(report))
+        or (made_with < 2 and not _proved(_unaffected, n))
+        or (made_with < 7 and _has_critical_feeders(report))
+        or (made_with < 8 and not _proved(_no_run_up, n))
     )
 
 
@@ -102,8 +108,8 @@ def _has_mc_figures(report) -> bool:
     )
 
 
-def _may_have_passed(report) -> bool:
-    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+def _has_verdict(report) -> bool:
+    """Whether the certification judged a goal; a damaged one that cannot be read may have."""
     part = report
     for key in ("sections", "certification", "payload", "verdict"):
         if part is None:
@@ -111,12 +117,12 @@ def _may_have_passed(report) -> bool:
         if not isinstance(part, dict):
             return True
         part = part.get(key)
-    return part == "pass"
+    return part is not None
 
 
 def _has_critical_feeders(report) -> bool:
     """Whether the certification lists feeders of a must-stay-on bus; only
-    asked where its payload was readable (``_may_have_passed``)."""
+    asked where its payload was readable (``_has_verdict``)."""
     part = report
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)

@@ -16,6 +16,7 @@ from services.adequacy import critical_feeders as cf
 from services.adequacy import mc, rare_outages
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
+from tests._against_goal import against_goal
 
 H = 48
 
@@ -203,7 +204,8 @@ def test_a_store_drained_behind_its_feeder_is_missing_in_the_hub_later():
 
     base = run(inputs, (), 300)
     assert base["lole_hours"] == 0.0
-    res = rare_outages.with_rare_outages(base, inputs, run)
+    # The feeder's own line; ``joint_line`` comes on top (E4-39).
+    res = rare_outages._with_lines(base, inputs, run)
     [(*_, place, _)] = [x for x in rare_outages._chains(inputs, ()) if x[0] == "f"]
     marked, _ = rare_outages._with_certain(inputs, (), place)
     chance = rare_outages.touch_probability(1e-5, 48.0, hours)
@@ -285,7 +287,7 @@ def test_two_feeders_out_count_though_one_alone_costs_something(eff):
     blind = 0
     for seed in range(1, 7):
         res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
-        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        out = against_goal(res, inputs, 2.0, seed=seed)
         blind += res["lole_ci"][1] < 2.0
         assert out["lole_ci"][1] > 2.0
     assert blind
@@ -346,7 +348,7 @@ def test_a_loss_one_way_does_not_hide_what_two_cost_the_other_way():
     empty = 0
     for seed in range(12):
         res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
-        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        out = against_goal(res, inputs, 2.0, seed=seed)
         empty += res["lole_ci"][1] == 0.0
         assert out["lole_ci"][1] > 3.5
     assert empty

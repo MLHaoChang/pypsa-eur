@@ -131,7 +131,7 @@ function horizonYearsOf(report: ReturnType<typeof useHubReport>): number | null 
 
 /** The study's likely range for the shortfall in h/yr: `certification.lole_ci` covers the whole
  *  horizon, so it is converted as the headline figure is. */
-export function loleCi(report: ReturnType<typeof useHubReport>): [number, number] | null {
+export function loleCi(report: ReturnType<typeof useHubReport>): [number, number | null] | null {
   return report ? certificationHeadline(report)?.ci ?? null : null
 }
 
@@ -204,7 +204,8 @@ export function ResultsCard() {
     corrected: studyCorrected(study),
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
-    feederBound: summary.feeder_bound != null,
+    feederBound: summary.feeder_bound != null
+      || (report ? certificationPayload(report) : null)?.undecided != null || summary.rare_outages_held != null,
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
 

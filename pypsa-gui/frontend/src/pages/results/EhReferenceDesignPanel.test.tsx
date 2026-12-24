@@ -352,7 +352,7 @@ describe('EhReferenceDesignPanel', () => {
     // The goal, read-only, with "›" links to its editors (W3b-R).
     await waitFor(() => expect(screen.getByTestId('eh-goal-values').textContent)
       .toBe('grid connection: strong Assumed · allowed shortfall not set · '
-        + 'ENS target off · MC draws 500 Assumed'))
+        + 'ENS target off · first look at 500 draws Assumed'))
     expect(screen.getByTestId('eh-archetype').textContent).toMatch(/^Strong grid: /)
     expect(screen.queryByRole('combobox', { name: /archetype/i })).toBeNull()
     expect(screen.getByTestId('eh-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')

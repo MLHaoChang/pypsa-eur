@@ -102,6 +102,7 @@ class StorageSpec:
     there is nothing to bound the hourly discharge with and a greedy dispatch
     would let it behave as unlimited-power energy. Revisit with H2.
     """
+
     name: str
     p_nom_mw: float          # copt.solved_capacity's rule (spec §1.1)
     e_nom_mwh: float         # max_hours × p_nom_mw (a split storage: its Store's size)
@@ -134,6 +135,7 @@ class StorageSpec:
 class MCInputs:
     """Everything the simulation needs, as plain arrays — no live network
     reference survives the snapshot (spec §§1, 2.1)."""
+
     units: tuple                    # CoptUnit list from fleet_and_residual
     residual: np.ndarray            # float64 (H,) — load minus must-take
     weights: np.ndarray             # float64 (H,) — same source
@@ -223,6 +225,7 @@ class PocketSpec:
     ``outlets``, in the form of ``feeders``: the Links that only lead out of
     the pocket. With sizes and no ``back_mw`` nothing limits what the pocket
     sends. What the feeders lose on the way in is not counted."""
+
     name: str
     feeders: tuple
     load: np.ndarray
@@ -2315,7 +2318,7 @@ def _storage_kw(kw: dict) -> dict:
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                **sim_kwargs) -> dict:
+                until=None, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -2346,6 +2349,11 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
+    ``until`` (``enough_draws.PlanDraws``) replaces the ``cov_target`` rule:
+    it looks at the draws in ``until.counts``, ``until.room(n)`` says how many
+    are left to the next look, and ``until(hours)``, with every draw's hours per period, whether it is the
+    last. ``until.looked``: the draws of its last look, 0 before the first.
+
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
@@ -2363,8 +2371,6 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     size = min(max(int(draws), 1), cap)
     n_total = 0
     converged = False
-    lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -2400,11 +2406,16 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if until is not None:
+            until.drew(n_total)
 
-        lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
-        mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        if until is None:
+            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            done = _cov(mean_l, sem_l) <= cov_target
+        else:
+            done = n_total in until.counts and until(
+                [np.concatenate(parts[lab][0]) for lab in labels])
+        if done:
             converged = True
             break
         if n_total >= cap:
@@ -2415,21 +2426,33 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # from the batches that actually ran, so a stopped run describes
         # itself honestly.
         #
-        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC OR LOOP CALL
-        # SITE. `elcc.metrics_at`, `elcc_of_portfolio` and both certifying
-        # loops call `mc_adequacy` to REPLAY a baseline's batch sequence bit
-        # for bit — that replay is what common random numbers rest on. A
-        # truncated candidate compared against a full-budget baseline breaks
-        # CRN and returns a wrong `elcc_mw` with `status="ok"`, which
-        # `baseline_key` cannot catch because it hashes the arguments and
-        # never the result. Those callers pass `stop_event=None`; only the
-        # `/mc` worker's own baseline passes the flag.
+        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC CALL SITE.
+        # `elcc.metrics_at` and `elcc_of_portfolio` call `mc_adequacy` to
+        # REPLAY a baseline's batch sequence bit for bit — that replay is what
+        # common random numbers rest on. A truncated candidate compared
+        # against a full-budget baseline breaks CRN and returns a wrong
+        # `elcc_mw` with `status="ok"`, which `baseline_key` cannot catch
+        # because it hashes the arguments and never the result. Those callers
+        # pass `stop_event=None`. The sizing loops pass the flag, but never use
+        # a stopped result: `enough_draws.draw_plan` raises instead.
         if stop_event is not None and stop_event.is_set():
             break
         size = min(int(batch), cap - n_total)
+        if until is not None:
+            size = min(size, until.room(n_total))
         if size <= 0:
             break
 
+    if until is not None and not converged and until.looked:
+        # A run stopped between two looks counts up to the last one, so that its
+        # figures belong to the range that look gave.
+        n_total = min(n_total, until.looked)
+        lole_parts, eue_parts = ([np.concatenate(x)[:n_total]] for x in (lole_parts, eue_parts))
+        parts = {lab: tuple([np.concatenate(x)[:n_total]] for x in both)
+                 for lab, both in parts.items()}
+
+    lole_all = np.concatenate(lole_parts)
+    eue_all = np.concatenate(eue_parts)
     lole_mean, lole_ci, _ = _mean_ci(lole_all)
     eue_mean, eue_ci, _ = _mean_ci(eue_all)
     by_period = {}
@@ -2450,6 +2473,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     nyears = float(inputs.nyears)
     from services.adequacy.demand import with_loads_off
     from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.rare_outages import FADED
+
+    counts = [int(np.count_nonzero(np.concatenate(parts[lab][0]))) for lab in labels]
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
@@ -2481,6 +2507,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()
                                        if isinstance(k, str)}}
            if drawn is not None else {}),
+        # E4-39: per period the draws with a shortfall, where they are few, and
+        # after how many batches the run stopped.
+        **({"short_draws": {"per_period": counts, "looks": len(lole_parts)}}
+           if min(counts, default=FADED) < FADED else {}),
         # E4-06: the same per combination of feeders out, where sizes are known.
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),

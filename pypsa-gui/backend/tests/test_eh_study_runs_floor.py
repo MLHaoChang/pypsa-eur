@@ -24,7 +24,7 @@ STUDY_IDS = sorted(
     t for t in T.BUILDERS if not T.TEMPLATE_META.get(t, {}).get("generation_only")
 )
 
-LABEL = "Simulation runs per check: "
+LABEL = "Reliability goal: "
 
 
 def _draws(client, value):
@@ -42,12 +42,12 @@ def _goal(client, value):
 
 
 # Owner decision on #1927: the start refuses only a goal that no draw count up
-# to the 2000 cap resolves. The microgrid's 168 h weeks: one draw resolves
-# 8760/168 = 52.1 h/yr, 2000 draws 0.0261 h/yr.
+# to the cap resolves (E4-32: 256,000). The microgrid's 168 h weeks: one draw
+# resolves 8760/168 = 52.1 h/yr, 256,000 draws 0.000204 h/yr.
 CAP_REFUSAL = (
-    LABEL + "the 0.01 h/yr goal cannot be decided. A check that finds no "
-    "shortfall cannot show it is met. With 2000 runs (the most allowed), "
-    "one full time step without supply still counts as 0.0261 h/yr. Allow more shortfall in the goal."
+    LABEL + "the 0.0001 h/yr goal cannot be decided. A check that finds no "
+    "shortfall cannot show it is met. With 256,000 runs, the most there are, "
+    "one full time step without supply still counts as 0.000204 h/yr. Allow more shortfall in the goal."
 )
 
 
@@ -88,7 +88,7 @@ def test_a_goal_past_the_draw_cap_is_refused_at_the_study_start(
 ):
     _project(client)
     _draws(client, 1)
-    _goal(client, 0.01)
+    _goal(client, 0.0001)
     r = client.post("/api/results/eh_study", json={})
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
@@ -105,7 +105,7 @@ def test_readiness_blocks_run_only_past_the_draw_cap_and_a_larger_goal_clears_it
     name = _project(client)
     _draws(client, 1)
     assert _runs_items(client, name)[1] == []  # 1 run below the floor runs
-    _goal(client, 0.01)
+    _goal(client, 0.0001)
     body, items = _runs_items(client, name)
     assert body["run_ready"] is False
     assert len(items) == 1, [i["message"] for i in items]
@@ -114,7 +114,7 @@ def test_readiness_blocks_run_only_past_the_draw_cap_and_a_larger_goal_clears_it
     assert item["message"] == CAP_REFUSAL
     _draws(client, 2000)  # more runs do not clear it
     assert len(_runs_items(client, name)[1]) == 1
-    _goal(client, 0.03)
+    _goal(client, 0.0003)
     assert _runs_items(client, name)[1] == []
 
 
@@ -155,7 +155,7 @@ def test_the_runs_check_applies_only_when_the_study_certifies(
     cfg = client.get("/api/simulation/solver_config").json()
     r = client.put(
         "/api/simulation/solver_config",
-        json={**cfg, "mc_draws": 1, "voll": 0.0, "target_lole_h": 0.01},
+        json={**cfg, "mc_draws": 1, "voll": 0.0, "target_lole_h": 0.0001},
     )
     assert r.status_code == 200, r.text
     r = client.post("/api/results/eh_study", json={"stages": stages} if stages else {})

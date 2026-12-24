@@ -53,7 +53,7 @@ describe('Solver settings — the reliability goal', () => {
     render(<ReliabilityAssumptions draft={DRAFT} patch={patch} />)
     fireEvent.change(screen.getByTestId('solver-goal-draws'), { target: { value: '2.5' } })
     expect(patch).not.toHaveBeenCalled()
-    expect(screen.getByTestId('solver-goal-error').textContent).toMatch(/MC draws/)
+    expect(screen.getByTestId('solver-goal-error').textContent).toMatch(/Draws at the first look/)
   })
 
   it('keeps the ENS warning for a generous target', () => {

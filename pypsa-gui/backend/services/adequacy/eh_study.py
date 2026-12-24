@@ -65,7 +65,7 @@ __all__ = [
     "REQUIRED_STAGES",
     "SIBLING_STORE_KEYS",
     "ZERO_SOLVE_STAGES",
-    "certification_verdict",
+    "study_verdict",
     "certification_wanted",
     "default_stages_for",
     "frontier_targets",
@@ -432,43 +432,6 @@ def repair_note(inputs, max_mttr: float) -> str | None:
     return note + (". The yearly hours stay right on average." if modelled < 8760 else ".")
 
 
-def min_draws_to_resolve(resolution_floor_h, n_samples,
-                         target_h) -> int | None:
-    """The fewest MC draws whose resolution floor is at or under ``target_h``
-    (template-e2e 21). The MC's floor is ``w_min / n`` (``mc_adequacy``) and
-    its first batch is ``min(draws, MAX_DRAWS)``, so a run of ``draws`` draws
-    has ``n ≥ draws``: ``w_min = floor · n_samples`` comes back from any run,
-    and the answer is the least ``m`` with ``w_min / m ≤ target_h``. None
-    when there is no floor to state, or the target is 0 (no draw count
-    resolves a zero target)."""
-    if resolution_floor_h is None or n_samples is None or target_h is None:
-        return None
-    w_min = float(resolution_floor_h) * int(n_samples)
-    target_h = float(target_h)
-    if not (math.isfinite(w_min) and math.isfinite(target_h)) or target_h <= 0:
-        return None
-    return min_draws_for_weight(w_min, target_h)
-
-
-def min_draws_for_weight(w_min: float, target_h: float) -> int:
-    """The least ``m ≥ 1`` with ``w_min / m ≤ target_h`` (``target_h > 0``),
-    compared as the MC computes its floor, not through a rounded ratio."""
-    m = max(1, math.ceil(w_min / target_h))
-    while w_min / m > target_h:
-        m += 1
-    while m > 1 and w_min / (m - 1) <= target_h:
-        m -= 1
-    return m
-
-
-def below_floor(target_h, resolution_floor_h) -> bool:
-    """template-e2e 21: the target sits strictly under the MC resolution
-    floor. A target equal to the floor is resolved: its verdict follows the
-    LOLE interval (pass, fail or a straddle)."""
-    return (target_h is not None and resolution_floor_h is not None
-            and float(target_h) < float(resolution_floor_h))
-
-
 def resolution_weight(n) -> tuple[float, float] | None:
     """``(w_min, horizon_years)`` of network ``n`` as the MC samples it: the
     smallest positive weight of ``copt.fleet_weights`` (the MC's own) and
@@ -493,81 +456,56 @@ def draws_short_of_target(n, pack, draws: int | None) -> str | None:
 
 def draws_short_for(weight: tuple[float, float] | None, pack,
                     draws: int | None = None) -> str | None:
-    """The refusal text when no draw count up to the MC's cap (``MAX_DRAWS``)
-    can resolve the pack's LOLE target on a network of ``weight``
+    """The refusal text when no draw count up to the study's limit
+    (``enough_draws.MAX_LOOP_DRAWS``) can resolve the pack's LOLE target on a network of ``weight``
     (``resolution_weight``), else None (owner decision on #1927: refuse at the
     start only then). The target goes on the horizon as ``_stage_mc_certify``
-    puts it. ``draws`` is the requested count; it does not decide the
-    refusal: a run below the floor at that count still runs, as the MC may
-    draw on to the cap, and the verdict then names the floor and the fewest
-    draws. No target, a zero target (no draw count resolves it; the verdict
+    puts it. ``draws`` is the requested first look; it does not decide
+    the refusal, since the study draws on by itself. No target, a zero target (no draw count resolves it; the verdict
     says so) or a network without a positive weight or horizon is not
     refused."""
-    from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.enough_draws import MAX_LOOP_DRAWS
 
     target = pack.availability.target_lole_h
     if weight is None or target is None or not float(target) > 0:
         return None
     w_min, years = weight
     target_h = float(target) * years
-    if w_min / MAX_DRAWS <= target_h:
+    if w_min / MAX_LOOP_DRAWS <= target_h:
         return None
-    return (f"Simulation runs per check: the {float(target):g} h/yr goal "
+    return (f"Reliability goal: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. With {MAX_DRAWS} runs (the most allowed), one full "
+            f"it is met. With {MAX_LOOP_DRAWS:,} runs, the most there are, one full "
             "time step without supply still counts as "
-            f"{w_min / MAX_DRAWS / years:.3g} h/yr. Allow more shortfall in "
+            f"{w_min / MAX_LOOP_DRAWS / years:.3g} h/yr. Allow more shortfall in "
             "the goal.")
 
 
-def certification_verdict(*, lole_ci, target_h: float | None,
-                          resolution_floor_h: float | None = None,
-                          n_samples=None, ens_met: bool | None = None,
-                          horizon_years: float = 1.0,
-                          ) -> tuple[str | None, str | None]:
-    """The P11 verdict rule (spec §4 amendment, Q1; decision 2) →
-    ``(verdict, note)``.
+#: A plan's verdict (``enough_draws``) in the words of the study's record.
+STUDY_VERDICT = {"pass": "pass", "miss": "fail", "not_confident": "inconclusive"}
 
-    ``target_h`` is the target over the modelled horizon (h/yr ×
-    horizon_years). ``pass`` iff the LOLE CI upper bound ≤ target; ``fail``
-    iff its lower bound > target — even when the ENS target is met; else
-    ``inconclusive``, as is a target below the MC resolution floor. No
-    target → no verdict.
-    """
-    if lole_ci is None or len(lole_ci) != 2 or any(
-            x is None or not math.isfinite(float(x)) for x in lole_ci):
-        # The MC produced no LOLE: no verdict; the caller marks the section
-        # not_established with the MC's reason.
-        return None, "MC LOLE not established — no verdict"
+
+def study_verdict(res: dict, target_h: float | None, *, years: float,
+                  ens_met: bool | None = None) -> tuple[str | None, str | None]:
+    """``(verdict, note)`` of a result of ``enough_draws.draw_plan`` (E4-32; GK
+    A2 (14)): the plan is drawn until the whole range lies on one side of the
+    goal, so there is no second rule here. ``target_h`` over the horizon of
+    ``years``; no goal, no verdict."""
+    from services.adequacy.lole_verdict import undecided_text
+
+    ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        return None, "no target_lole_h — LOLE reported, not certified"
-    lo, hi = (float(x) for x in lole_ci)
-    if below_floor(target_h, resolution_floor_h):
-        # template-e2e 21: per year, as the goal is set, with the fewest draws
-        # that resolve it.
-        # template-e2e 42: past the MC's draws cap no count can be set, so the
-        # note names the cap, not the count.
-        from services.adequacy.mc import MAX_DRAWS
-
-        years = float(horizon_years) if horizon_years else 1.0
-        need = min_draws_to_resolve(resolution_floor_h, n_samples, target_h)
-        if need is None:
-            tail = "no draw count resolves a zero target"
-        elif need > MAX_DRAWS:
-            tail = (f"even {MAX_DRAWS} draws (the most allowed) could not "
-                    "resolve it")
-        else:
-            tail = f"at least {need} draws resolve it"
-        return "inconclusive", (
-            f"target {target_h / years:g} h/yr is below the MC resolution "
-            f"floor {float(resolution_floor_h) / years:g} h/yr at "
-            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + tail)
-    if hi <= target_h:
-        return "pass", None
-    if lo > target_h:
-        return "fail", ("LOLE fails the target although the ENS target is "
-                        "met (spec decision 2)" if ens_met else None)
-    return "inconclusive", "the LOLE 95% CI straddles the target"
+        note = "no target_lole_h — LOLE reported, not certified"
+        if res.get("stopped"):
+            note += f"; stopped after {ran}"
+        elif not res.get("precise"):
+            note += f"; not more precise after {ran}, the most there are"
+        return None, note
+    verdict = STUDY_VERDICT[res["goal"]["verdict"]]
+    if verdict == "inconclusive":
+        return verdict, undecided_text(res, target_h, years)
+    return verdict, ("LOLE fails the target although the ENS target is "
+                     "met (spec decision 2)" if verdict == "fail" and ens_met else None)
 
 
 def _stage_mc_certify(st: _Study) -> None:
@@ -576,9 +514,9 @@ def _stage_mc_certify(st: _Study) -> None:
     Samples the SOLVED plan (extendables at ``p_nom_opt``) on the hub side
     of the import boundary — the MC is copper-plate, so the far side of the
     import Links must not count as local capacity. Charges no LP solve.
-    Verdict (Q1): pass iff CI upper ≤ target, fail iff CI lower > target,
-    else inconclusive; target below the resolution floor → inconclusive.
-    Target basis (Q2): h/yr × horizon_years, refused when the horizon is
+    Verdict (E4-32): ``enough_draws`` draws until the range lies on one side of
+    the target, at most ``MAX_LOOP_DRAWS`` draws; undecided then, or stopped
+    before, → inconclusive. Target basis (Q2): h/yr × horizon_years, refused when the horizon is
     shorter than the largest MTTR.
 
     Import (merge of master PR #55, within decision 6): a counted import
@@ -651,29 +589,50 @@ def _stage_mc_certify(st: _Study) -> None:
             {**disclosure, "horizon_years": horizon_years,
              "max_mttr_hours": max_mttr})
 
-    try:
-        # DC COH 28: the pockets' feeder outages are drawn in this run;
-        # every other MC reader keeps the copper plate.
-        mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
-        if zonal is not None:
-            if mc_pockets:
-                zonal = dataclasses.replace(zonal, hub=dataclasses.replace(
-                    zonal.hub, pockets=mc_pockets))
-            res = zonal_mod.zonal_mc_adequacy(
-                zonal, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
-        else:
-            pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
-                        if mc_pockets else inputs)
-            res = mc_mod.mc_adequacy(
-                pocketed, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
-    except mc_mod.BatchStopped:
-        pass  # no figures; the stop itself is recorded below
-    except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("MC certification failed")
-        return _not_established(f"MC certification failed: {exc}",
-                                dict(disclosure))
+    # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
+    # is out loses supply whatever the hub's fleet does; the copper-plate MC
+    # never draws that, so its hours are added in closed form
+    # (`critical_feeders`), and count towards the goal at every look.
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.enough_draws import draw_plan, study_seed
+    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.rare_outages import (
+        expected_pocket_outages,
+        expected_state_outages,
+        lines_of_pockets,
+        rare_text,
+    )
+
+    # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
+    # frozen plan a later stage (fmea_top) records.
+    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
+    pockets = list(frozen.critical_pockets or [])
+    # DC COH 28: the pockets' feeder outages are drawn in this run.
+    mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
+    sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
+                   if mc_pockets else inputs)
+    areas = tuple(zonal.areas) if zonal is not None else ()
+    goal_h = None if target is None else float(target) * horizon_years
+
+    def _simulate(hub, sides, *, stop_event, **kw):
+        if zonal is None:
+            return mc_mod.mc_adequacy(hub, stop_event=stop_event, **kw)
+        return zonal_mod.zonal_mc_adequacy(
+            dataclasses.replace(zonal, hub=hub, areas=sides),
+            stop_event=stop_event, **kw)
+
+    def _missed(res, rows=()):
+        """DC COH 29b: a sampled pocket whose draws held no outage, or few,
+        carries its closed-form figure on the upper end, not a bare [0, 0]."""
+        n = int(res.get("n_samples") or 0)
+        return cf.bound_undrawn(
+            res, pockets, rows, weights=inputs.weights, periods=inputs.periods,
+            years=horizon_years, expected=expected_pocket_outages(sampled_hub, n),
+            # E4-06: the same per combination of feeders out, where their MW are known.
+            expected_states=expected_state_outages(
+                sampled_hub, res.get("pocket_states_drawn") or {}, n),
+            # E4-37: outages with a line of their own (`rare_outages`).
+            lines=lines_of_pockets(sampled_hub, n, areas=areas))
 
     def _stopped():
         st.aborted = True
@@ -681,118 +640,64 @@ def _stage_mc_certify(st: _Study) -> None:
         st.sections["certification"] = (
             "not_established", None, "MC aborted — no verdict")
 
-    if st.stop_event.is_set():
-        return _stopped()
-
-    # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
-    # is out loses supply whatever the hub's fleet does; the copper-plate MC
-    # never draws that, so its hours are added here (`critical_feeders`).
-    from services.adequacy import critical_feeders as cf
-
-    # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
-    # frozen plan a later stage (fmea_top) records.
-    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    from services.adequacy.lole_verdict import deciding_outages
-    from services.adequacy.rare_outages import (
-        expected_pocket_outages,
-        expected_state_outages,
-        lines_of_pockets,
-        rare_text,
-        with_rare_outages,
-    )
-
-    sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
-                   if mc_pockets else inputs)
-    pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
-    # E4-06: the same per combination of feeders out, where their MW are known.
-    state_draws = expected_state_outages(
-        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
-    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
-    pocket_lines = lines_of_pockets(
-        sampled_hub, res.get("n_samples") or 0,
-        areas=() if zonal is None else zonal.areas)
     try:
-        res = cf.compose(res, list(frozen.critical_pockets or []),
-                         weights=inputs.weights, periods=inputs.periods)
-        # DC COH 29b: a sampled pocket whose draws held no outage carries its
-        # closed-form figure on the interval's upper end, not a bare [0, 0].
-        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                               weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws,
-                               expected_states=state_draws, lines=pocket_lines)
+        res = draw_plan(
+            _simulate, sampled_hub, goal_h, areas=areas, first=st.mc_draws,
+            seed=st.mc_seed, seeded=study_seed, stop_event=st.stop_event,
+            closed=[p for p in pockets if not p.bound and not p.sampled],
+            bound=_missed if mc_pockets else None, keep_stopped=True,
+            cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None))
+        _missed(res, feeders)
+    except mc_mod.BatchStopped:
+        return _stopped()
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
-
-    # An outage drawn too rarely to have been seen goes on the upper end; a
-    # simulation with that outage in every draw then sharpens it (GK A2 (14)).
-    goal_h = None if target is None else float(target) * horizon_years
-
-    def _again(hub, areas, draws):
-        # A replay of the draws above; one cut short by the stop flag is
-        # thrown away (`with_rare_outages`).
-        if zonal is None:
-            again = mc_mod.mc_adequacy(hub, draws=draws, max_draws=draws,
-                                       seed=st.mc_seed, stop_event=st.stop_event)
-        else:
-            again = zonal_mod.zonal_mc_adequacy(
-                dataclasses.replace(zonal, hub=hub, areas=areas),
-                draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
-        return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
-                                weights=inputs.weights, periods=inputs.periods,
-                                years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws, lines=pocket_lines)
-
-    def _passes(r):
-        return certification_verdict(
-            lole_ci=r["lole_ci"], target_h=goal_h,
-            resolution_floor_h=r.get("resolution_floor_h"),
-            n_samples=r.get("n_samples"))[0] == "pass"
-
-    drawn_ci = res["lole_ci"]
-    try:
-        res = with_rare_outages(
-            res, sampled_hub, _again,
-            areas=tuple(zonal.areas) if zonal is not None else (),
-            passes=_passes, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
-        logger.exception("the rare outages' upper end failed")
+        logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
                                 dict(disclosure))
-    if st.stop_event.is_set():
-        return _stopped()
+
     lole = float(res["lole_hours"])
-    lo, hi = (float(x) for x in res["lole_ci"])
-    floor = res.get("resolution_floor_h")
+    # A miss has no upper end: it is settled before every rare outage was drawn.
+    lo, hi = res["lole_ci"]
+    goal = res.get("goal") or {}
     met = confident = target_h = None
-    if target is not None:
-        target_h = float(target) * horizon_years
+    if goal_h is not None:
+        target_h = goal_h
         met = lole <= target_h
-        confident = hi <= target_h
-    verdict, note = certification_verdict(
-        lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
-        n_samples=res.get("n_samples"), ens_met=st.ens_met,
-        horizon_years=horizon_years)
+        confident = bool(goal["confident"])
+    verdict, note = study_verdict(res, target_h, ens_met=st.ens_met,
+                                  years=horizon_years)
     rare_held = None
-    if verdict == "inconclusive" and res.get("rare_outages") and _passes(
-            {**res, "lole_ci": drawn_ci}):
+    if goal.get("held_by") or "joint" in goal.get("held_by_also", ()):
         held = deciding_outages(res["rare_outages"], hi - target_h)
-        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
+        note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
         rare_held = {"text": note,
                      "names": [x["name"] for x in held],
                      "draws_needed": max(x["draws_needed"] for x in held)}
-    # template-e2e 21: a target under the floor is not a straddle; the
-    # verdict text and Improve state the floor and the fewest draws.
-    is_below = below_floor(target_h, floor)
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
-    verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years, short=scope.get("critical_parts"))
+    def _bounded(verdict, note, hi):
+        return cf.bounded_verdict(
+            verdict, note, hi=hi, pockets=pockets, rows=feeders,
+            weights=inputs.weights, target_h=target_h, years=horizon_years,
+            short=scope.get("critical_parts"))
+
+    if rare_held:
+        # What would withhold the pass without those lines is said first: more
+        # draws would not bring it back.
+        feeder_bound = None
+        lines_h = sum(float(x["upper_h"]) for x in res["rare_outages"])
+        _, also, bound = _bounded("pass", None, hi - lines_h)
+        if bound:
+            note = f"{also} {note}"
+            rare_held["text"] = note
+    else:
+        verdict, note, feeder_bound = _bounded(
+            verdict, note, math.inf if hi is None else hi)
     if verdict != "pass" and confident:
         confident = False
-    pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
-                                    inputs.weights)
+    pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
     payload = {
@@ -818,10 +723,15 @@ def _stage_mc_certify(st: _Study) -> None:
         "draws_requested": st.mc_draws,
         "seed": st.mc_seed,
         "cov_target": st.mc_cov_target,
-        "resolution_floor_h": floor,
-        "below_floor": is_below,
-        "min_draws": (min_draws_to_resolve(floor, res.get("n_samples"), target_h)
-                      if is_below else None),
+        "resolution_floor_h": res.get("resolution_floor_h"),
+        # E4-32: how the plan was decided (``enough_draws.PlanDraws.goal``):
+        # the range that decided it, and what would settle an undecided one.
+        **({"goal": goal} if goal else {"precise": res["precise"]}),
+        "limit_draws": goal.get("limit_draws", res.get("limit_draws")),
+        "stopped": bool(goal.get("stopped") or res.get("stopped")),
+        # Why it stayed undecided, in the user's words (the review, the panel).
+        **({"undecided": note} if verdict == "inconclusive" and not rare_held
+           and not feeder_bound else {}),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
@@ -868,6 +778,11 @@ def _stage_mc_certify(st: _Study) -> None:
     st.mc_lole_h = lole / horizon_years
     st.certified = (verdict == "pass") if verdict is not None else None
     st.sections["certification"] = ("ok", payload, note)
+    if st.stop_event.is_set():
+        # What was drawn before the stop stays; the stages after it do not run.
+        st.aborted = True
+        st.mark("mc_certify", "aborted", note=note or f"verdict {verdict}")
+        return
     st.mark("mc_certify", "run", solves_charged=0,
             note=f"verdict {verdict}" if verdict else note)
 
@@ -1556,6 +1471,7 @@ def _run_eh_study(
     mc_cov_target: float | None = None,
     on_private_copy=None,
     on_solves=None,
+    on_drawing=None,
     on_copy_locked=None,
     source_ctx=None,
     on_sidecars=None,
@@ -1576,6 +1492,8 @@ def _run_eh_study(
     records the run's assumed inputs from it, template-e2e 08); it must not
     change it.
 
+    ``on_drawing(dict)``, when given, hears where the certification's drawing
+    is, its likely end and its limit (``enough_draws.PlanDraws.drew``).
     ``on_solves(n)``, when given, receives the solves charged so far: 0 when
     the study starts, then the new total each time a stage charges solves
     (template-e2e 69: the runner's live "N of M calculation steps"). It runs
@@ -1731,7 +1649,7 @@ def _run_eh_study(
         achieved_ens_permyriad=None, achieved_shed_hours=None,
         cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
-        fixed_plan=None, on_solves=on_solves,
+        fixed_plan=None, on_solves=on_solves, on_drawing=on_drawing,
     )
     sections = st.sections
     gates_obj = None

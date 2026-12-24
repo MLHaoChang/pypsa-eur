@@ -15,6 +15,7 @@ from services.adequacy import mc
 from services.adequacy import mc_zonal as Z
 from services.adequacy import rare_outages as R
 from services.adequacy.copt import CoptUnit
+from tests._against_goal import against_goal
 from services.adequacy.lole_verdict import (
     deciding_outages,
     lole_verdict,
@@ -440,7 +441,7 @@ def test_the_extra_runs_have_a_limit_and_take_the_largest_lines_first(stores, fi
 def test_the_chance_that_all_feeders_are_out_together(step_h):
     feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
     load = np.array([0.0] * 6 + [1.0] * 18)
-    [one] = [R._joint_chance(feeders[:1], np.ones(24), step_h)]
+    [one] = [R.joint_chance(feeders[:1], np.ones(24), step_h)]
     assert one == pytest.approx(R.touch_probability(0.2, 8.0, 24, step_h))
     draws, paths = 400_000, []
     for k, (name, q, mttr) in enumerate(feeders):
@@ -450,7 +451,7 @@ def test_the_chance_that_all_feeders_are_out_together(step_h):
         mc._unit_chain(rng, unit, 24, draws, (("ALL", 0, 24),), path, step_h)
         paths.append(~path)
     seen = (paths[0] & paths[1])[load > 0].any(axis=0).mean()
-    assert R._joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
+    assert R.joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
 
 
 def test_no_run_is_made_when_the_result_is_a_pass_anyway():
@@ -486,10 +487,10 @@ def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
         m.get("rare_outages"),
     )
     assert judge(res, 3.0)["verdict"] == "pass"
-    got = judge(R.against_goal(res, inputs, 3.0, seed=22), 3.0)
+    got = judge(against_goal(res, inputs, 3.0, seed=22), 3.0)
     assert got["verdict"] == "not_confident"
     assert got["settle_draws"] is None and "2000" in got["settle_reason"]
-    assert judge(R.against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
+    assert judge(against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
     # One more draw as heavy as the heaviest seen is no help either.
     heavy = {
         **res,
@@ -560,29 +561,29 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     res = _simulate(inputs, 100)
     assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    assert R.against_goal(res, inputs, 3.0, seed=0) is res
+    assert against_goal(res, inputs, 3.0, seed=0) is res
 
 
 def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
     # Its range is what the user reads, so it counts the outage there too.
     inputs = _inputs([_unit("own", cap=5.0, q=0.3, mttr=4.0), _unit("grid")])
     res = _simulate(inputs, 200, seed=2)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
     assert [x["name"] for x in out["rare_outages"]] == ["grid"]
     assert out["lole_hours"] == res["lole_hours"]
 
 
-def test_the_joint_chance_of_two_feeders_by_hand():
+def test_thejoint_chance_of_two_feeders_by_hand():
     # Two steps, repair 2 h: up fails with 1/18 (q 0.1) and 1/8 (q 0.2), down stays with 1/2.
     a, b = 1 / 18, 1 / 8
     first = 0.1 * 0.2
     later = 0.9 * 0.8 * a * b + 0.9 * 0.2 * a / 2 + 0.1 * 0.8 * b / 2
     feeders = (("x", 0.1, 2.0), ("y", 0.2, 2.0))
-    got = R._joint_chance(feeders, np.ones(2))
+    got = R.joint_chance(feeders, np.ones(2))
     assert got == pytest.approx(first + later, rel=1e-12)
-    assert R._joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
+    assert R.joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
     # Without load at the first step, it counts at the second only.
-    assert R._joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
+    assert R.joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
 
 
 def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():
@@ -654,7 +655,7 @@ def test_one_rare_unit_takes_one_run_and_a_pass_with_the_lines_none():
 
 def test_without_a_goal_the_range_still_counts_the_outage():
     inputs = _inputs([_unit()])
-    out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
+    out = against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
 
 
@@ -698,7 +699,7 @@ def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
     # The second period never cuts it off; the third has load at its first step only.
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(500 * 0.02)
     inputs.periods = ((0, 0, 24),)
-    want = 500 * R._joint_chance(feeders, np.ones(24), steps[:24])
+    want = 500 * R.joint_chance(feeders, np.ones(24), steps[:24])
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(want)
 
 
@@ -722,7 +723,7 @@ def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
     inputs = _inputs([_unit()], storage=(_store(),))
     res = _simulate(inputs, 500, seed=22)
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    out = R.against_goal(res, inputs, 130.0, seed=22)
+    out = against_goal(res, inputs, 130.0, seed=22)
     assert out["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
 
 
@@ -766,8 +767,8 @@ def test_a_pocket_with_many_feeders_counts_as_too_rarely_drawn_at_once():
     assert expected([*many[:39], ("sure", 0.0, 24.0)], load) == 0.0
     # The short way out is never above the exact chance, and one feeder fewer is still exact.
     feeders = [(f"f{i}", 0.6, 5.0) for i in range(most + 1)]
-    assert R._joint_chance(feeders, load) == pytest.approx(0.6 ** (most + 1))
-    assert R._joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
+    assert R.joint_chance(feeders, load) == pytest.approx(0.6 ** (most + 1))
+    assert R.joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
 
 
 def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
@@ -783,6 +784,6 @@ def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
         return real(*a, **kw)
 
     monkeypatch.setattr(mc, "mc_adequacy", pressed)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
     assert seen == [stop]
     assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]
