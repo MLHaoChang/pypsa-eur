@@ -16,8 +16,14 @@ from tests.test_run_profile_datacenter_staged import T, _cases, _contingency, _s
 
 
 # CT-5: what the shipped templates read, check by check, with the generic code published.
-@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(hub, tid):
+# Judged in every hour, the staged one misses the campus band in 2035 with a site transformer out: 0.949 pu at the IT
+# bus against 0.95. None of those 48 hours was among the 26 chosen before, so it read "pass" then.
+@pytest.mark.parametrize(
+    ("tid", "voltage"), [("eh_datacenter", "pass"), ("eh_datacenter_staged", "fail")]
+)
+def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
+    hub, tid, voltage
+):
     from services import project_registry
 
     n = T.BUILDERS[tid]()
@@ -36,7 +42,10 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(hub,
         c: (table.at[c, "status_with_measures"], table.at[c, "source"])
         for c in run_actions.CONTINGENCY_CHECKS
     }
-    assert read == {c: ("pass", "assumed") for c in run_actions.CONTINGENCY_CHECKS}
+    assert read == {
+        **{c: ("pass", "assumed") for c in run_actions.CONTINGENCY_CHECKS},
+        "campus_voltage": (voltage, "assumed"),
+    }
     step = {
         "id": "solve.3",
         "tool": run_actions.CAMPUS,
@@ -46,6 +55,20 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(hub,
         "result": {"run_files": run_actions.run_files(run), "network_revision": 0},
     }
     result = _contingency(hub, step, revision=0)
+    if voltage == "fail":  # an assumed band never passes, but a miss counts at once
+        assert result["verdict"] == "fail"
+        (missed,) = result["facts"][0]["value"]
+        assert (missed["check"], missed["worst_case"], missed["worst_period"]) == (
+            "campus_voltage",
+            "N-1:SITE_TRANSFO",
+            2035,
+        )
+        assert missed["value"] == pytest.approx(0.94897, abs=2e-5)
+        assert missed["limit"] == 0.95
+        row = table.loc["campus_voltage"]
+        assert row["hours_judged_with_measures"] == len(n.snapshots) == 504
+        assert row["hours_failing_with_measures"] == 48
+        return
     assert (
         result["verdict"] == "not_evaluated"
     )  # CT-5c: the generic code's voltage bands are assumed (D3)
