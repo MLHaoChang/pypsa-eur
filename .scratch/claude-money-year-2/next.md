@@ -3,6 +3,9 @@
 
 # MONEY-YEAR-2 / -3: state of 2026-12-22, evening
 
+**2026-12-24: merged on the contract chain (#3195 @ `09ead7f1`) and measured again; `before-after.md` holds the new figures. The
+battery's tests moved to `test_case_money_year_battery.py`, because the hybrid plant builds no battery now.**
+
 Read this first; `handoff.md` keeps the decisions, GK finance's conditions and the design. Where they differ, this one holds.
 Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf` (still open). No PR, no OK.
 
