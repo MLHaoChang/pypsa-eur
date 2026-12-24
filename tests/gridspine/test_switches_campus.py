@@ -291,6 +291,7 @@ HOW = {
     "gridspine/templates/campus_assets.py": LIBRARY,
     "pypsa-gui/backend/harness/edit_card.py": RESULT,
     "pypsa-gui/backend/harness/edit_card_campus.py": LIBRARY,
+    "pypsa-gui/backend/services/adequacy/grid_readiness.py": BUILT,
     "pypsa-gui/backend/services/campus_electrical_service.py": GATE,
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
