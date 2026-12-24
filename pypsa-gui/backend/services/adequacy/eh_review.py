@@ -61,6 +61,28 @@ def _rare_held(cert: dict) -> dict | None:
             "draws_needed": int(need) if need is not None and need >= 1 else None}
 
 
+def _assumed(cert: dict) -> dict | None:
+    """The certification's sentences on assumed failure data (``range_text``), as far as they can be read."""
+    said = cert.get("assumed_ranges")
+    if not isinstance(said, dict):
+        return None
+    notes = said.get("notes")
+
+    def hours(case: str) -> float | None:
+        return _num(said[case].get("lole_h_per_year")) if isinstance(said.get(case), dict) else None
+
+    return {"good_h_per_year": hours("good_case"),
+            "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
+            "notes": [x for v in (notes[:10] if isinstance(notes, list) else []) if (x := _stored_text(v, 1000))]}
+
+
+def _no_data(cert: dict) -> str:
+    """The certification's sentence on units without failure data; "" without one."""
+    said = cert.get("no_failure_data")
+    return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
+
+
 def _rare_lines(cert: dict) -> list[dict]:
     """The certification's ``rare_outages`` as far as they can be read: the names, and the numbers that are finite."""
     out = []
@@ -183,6 +205,8 @@ def review_report(report: dict, record: dict | None = None,
     cert = (sections.get("certification") or {}).get("payload") or {}
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
+    assumed, no_data = _assumed(cert), _no_data(cert)
+    data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -190,7 +214,15 @@ def review_report(report: dict, record: dict | None = None,
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
-    if verdict == "fail":
+    if data_holds:
+        add("certification_inconclusive", "medium", "Certification not decided: some supply has no failure data", ev, no_data)
+    elif verdict == "inconclusive" and assumed and assumed["text"]:
+        # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
+        add("certification_inconclusive", "medium",
+            "Certification not decided: it depends on assumed failure data",
+            {**ev, "assumed_data": assumed},
+            " ".join([assumed["text"], f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
+    elif verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
         energy_limited = (achieved0 is not None and pack_ens
                           and achieved0 >= 0.5 * pack_ens)
@@ -287,11 +319,17 @@ def review_report(report: dict, record: dict | None = None,
                "Not a failure: this upper bound leaves out the bus's own "
                "units, which the certification does not simulate behind its "
                "feeder. A")
-        add("certification_inconclusive", "medium", title,
-            {**ev, "feeder_bound": fb},
-            why + " second feeder, a lower outage rate on the feeder or "
-            "simulating the bus as its own area (the two-area treatment, "
-            "issue 09) settles it; more simulation draws do not.")
+        if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                "Not a failure: " + ". ".join(map(str, fb["unbounded"])) + ".")
+        else:
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                why + " second feeder, a lower outage rate on the feeder or "
+                "simulating the bus as its own area (the two-area treatment, "
+                "issue 09) settles it; more simulation draws do not."
+                + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
@@ -377,6 +415,14 @@ def review_report(report: dict, record: dict | None = None,
                      rerun.with_(pack={"target_lole_h": 3.0,
                                        "certification_metric": "mc_lole"}),
                      "certify the plan against 3 h/yr")])
+
+    if assumed and not (verdict == "inconclusive" and assumed["text"]):
+        add("certification_assumed_data", "info", "The certification rests on assumed failure data",
+            {"assumed_data": assumed}, " ".join([*([assumed["text"]] if assumed["text"] else []),
+                                                f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
+    if no_data and not data_holds:
+        add("certification_no_failure_data", "low", "Some supply has no failure data", {},
+            no_data)
 
     # ── ENS target ─────────────────────────────────────────────────────
     achieved = _num(report.get("achieved_ens_permyriad"))
@@ -628,6 +674,9 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"assumed_ranges": assumed} if assumed else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
+        **({"no_failure_data_holds": True} if data_holds else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

@@ -1530,7 +1530,7 @@ class SolveQueue:
             log_queue.put(None)
             self._finish(job, status, error=error)
 
-    def _apply_capture(self, job: SolveJob, solved, config, manifest, final_status) -> None:
+    def _apply_capture(self, job: SolveJob, solved, manifest, final_status) -> None:
         """HH-10 write-back (C6e, C6f): the captured solve's result becomes the
         project's only when, under the project's locks, its full identity
         (exact input fingerprint, edit counter, sidecar sha256) still equals
@@ -1539,6 +1539,7 @@ class SolveQueue:
         project's."""
         from routers.projects import _hydrate_context_from_disk, _save_context
         from services import solve_capture
+        from services.commercial import market_packs
         from services.pypsa_service import PyPSAService
 
         def settle(applied, reason=None):
@@ -1559,6 +1560,9 @@ class SolveQueue:
             else:
                 probe = PyPSAService.build_context()
                 _hydrate_context_from_disk(probe, project_dir, job.project_id)
+                probe.storage_dir = str(project_dir)  # the identity reads project files through it
+            config = probe.solver_state["solver_config"]
+            rule_files = solve_capture.rule_file_hashes(project_dir, config)  # before the compare reads them
             now = solve_capture.current(probe, project_dir)
             if not solve_capture.unchanged(manifest, now):
                 settle(False, "inputs_changed")
@@ -1567,7 +1571,11 @@ class SolveQueue:
             # the project's own directory, so `_save_context` keeps that
             # directory's settings table and study-fork owner keys.
             solved.storage_dir = str(project_dir)
+            solved.solver_state["eh_study"] = self._study_to_keep(probe, project_dir)
             try:
+                # The project's config as it is now, not the job's: `unchanged`
+                # passed, so they agree on everything the solve reads, and a
+                # finance or business-case edit made meanwhile is kept.
                 _save_context(solved, job.project_id, expect=job.project_id,
                               solver_config_override=config,
                               persist_user_ts=True, storage_dir=project_dir)
@@ -1575,15 +1583,54 @@ class SolveQueue:
                 settle(False, "write_back_failed")  # never read as the project's
                 raise
             if resident is not None:
+                unwritten = self._write_pending_pin(resident, project_dir, job.project_id)
                 _hydrate_context_from_disk(resident, project_dir, job.project_id)
+                if unwritten is not None:  # the re-hydrate cleared it: the next save retries
+                    resident.solver_state[market_packs.PENDING_KEY] = unwritten
             # Sidecar writers (campus and island routes, the island-cuts apply
-            # loop, grid limits) hold no context lock, so one may have landed
-            # between the compare and the save: the result is then not the
-            # project's (GK B, 4 Nov).
-            if solve_capture.sidecar_hashes(project_dir) != now["sidecars"]:
+            # loop, grid limits, the common-cause groups) hold no context lock,
+            # so one may have landed between the compare and the save: the
+            # result is then not the project's (GK B, 4 Nov).
+            if (solve_capture.sidecar_hashes(project_dir) != now["sidecars"]
+                    or solve_capture.rule_file_hashes(project_dir, config) != rule_files):
                 settle(False, "inputs_changed")
                 return
             settle(True)
+
+    @staticmethod
+    def _study_to_keep(probe, project_dir: pathlib.Path) -> dict | None:
+        """The project's finished Energy Hub study, for the save of a captured
+        solve: its private context holds none, and a save without it drops the
+        record from disk. While a study runs, the finished one on disk stays."""
+        from routers.compare import _saved_results_state
+        from services.study_state import finished_study_record, record_is_running
+
+        study = probe.solver_state.get("eh_study")
+        if record_is_running(study):
+            return _saved_results_state(project_dir).get("eh_study_record")
+        return finished_study_record(study)
+
+    @staticmethod
+    def _write_pending_pin(resident, project_dir: pathlib.Path, name: str) -> dict | None:
+        """Write the open project's pending market-pack pin beside the config a
+        captured solve just saved (SCU06B-PIN-1); the pin when it could not be
+        written, else None. The caller holds the solver lock since the identity
+        compare, which covers every commercial setting a pack writes, so the
+        saved config holds the values this pin names."""
+        from services import change_log_service
+        from services.commercial import market_packs
+
+        pending = resident.solver_state.get(market_packs.PENDING_KEY)
+        if not pending or pending["dir"] != str(project_dir):
+            return None
+        try:
+            market_packs.flush_pending(pending, project_dir)
+        except OSError as exc:
+            message = f"The market-pack pin could not be written ({exc}); it stays pending."
+            logger.warning("market-pack pin not written for %r", name, exc_info=True)
+            change_log_service.log("warn", "Project", name, message)
+            return pending
+        return None
 
     def _run_solve_job(self, job: SolveJob) -> None:
         """
@@ -1928,7 +1975,7 @@ class SolveQueue:
                 #    The save is logged under THIS job's org (`_owning_org`).
                 with _owning_org(job.project_key):
                     if manifest is not None:
-                        self._apply_capture(job, ctx, config, manifest, final_status)
+                        self._apply_capture(job, ctx, manifest, final_status)
                     elif final_status == "completed":
                         _save_context(
                             ctx, project_id, expect=project_id,

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from services.adequacy.demand import refuse_no_load
 from services.adequacy.run_assumptions import (
     common_cause_row,
+    loads_off_rows,
     maintenance_row,
     voll_is_set,
     voll_missing_row,
@@ -39,15 +41,14 @@ def screened_scope(n, cfg):
     E7-02: the same boundary as the Monte Carlo tab and the loops
     (``link_supply.loop_scope``), through the study's own ``scope_fleet``: a
     network that joins the grid through a Link is read on its own side, with
-    the Link as a unit. Without such a Link, the whole network. A grid without
-    outage data gives no more than its units have left, which the study and
-    the Monte Carlo do not count yet (E4-50). Call under the PyPSAService lock.
+    the Link as a unit. Without such a Link, the whole network. Call under
+    the PyPSAService lock.
     """
     from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg, limit_firm_grids=True))
+    return (scope, *scope_fleet(n, scope, cfg=cfg))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -85,6 +86,7 @@ def build_copt_payload(
         _rank_import_links_once,
         _screen,
         exact_headline,
+        something_fails,
     )
     from services.adequacy.link_supply import grid_side_assets
     from services.adequacy.mc_zonal import exact_import_metrics
@@ -98,6 +100,7 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
+        refuse_no_load(n)
         scope, inputs, zonal = screened_scope(n, cfg)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
@@ -115,7 +118,8 @@ def build_copt_payload(
         # hold as the fleet it describes.
         blocks = _period_blocks(index)
         activity = _activity_summary(n, blocks)
-    if not inputs.units and zonal is None:
+        off_rows = loads_off_rows(n)
+    if not inputs.units and not something_fails(zonal):
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
     priced = voll_is_set(cfg)
@@ -173,7 +177,7 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

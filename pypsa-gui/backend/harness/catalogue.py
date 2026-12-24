@@ -397,7 +397,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _empty(
         "get_vintage_results",
-        "Per-vintage p_nom_opt aggregates from the most recent solve. Safety: read.",
+        "Per-vintage p_nom_opt aggregates from the most recent solve; `study` has the sizes a finished "
+        "Guided study chose. Safety: read.",
     ),
     _t(
         "get_timeseries",
@@ -981,11 +982,12 @@ TOOLS: list[dict[str, Any]] = [
         "The per-asset outage-rate PROVENANCE ledger for a project, "
         "reconciled against the live network. Returns {entries, version, "
         "provenance: {sourced, unsourced, drifted, orphaned, counts}}. "
-        "`unsourced` is the finding to lead with: those assets carry a rate "
-        "that OVERRIDES the carrier library with no recorded source, so any "
-        "LOLE / COPT / FMEA number resting on them is an unexplained claim. "
-        "`drifted` means the recorded measurement no longer matches what the "
-        "engines will read. `provenance` is null (with a note) when this "
+        "`unsourced` is the finding to lead with: those assets carry a rate, "
+        "basis or repair time of their own (`values`) with no recorded source, "
+        "so any LOLE / COPT / FMEA number resting on them is an unexplained "
+        "claim. `drifted` means a recorded value (`differs`) is not what the "
+        "engines read. `counts` counts assets per list; an asset can be in "
+        "both. `provenance` is null (with a note) when this "
         "project is not the one in the foreground — a reconciliation against "
         "someone else's network would be worse than none. Safety: read.",
         {"name": {"type": "string"}},
@@ -2009,8 +2011,8 @@ TOOLS: list[dict[str, Any]] = [
         "import_matpower",
         "Import a MATPOWER case file (.m). Returns ImportSummary {buses, "
         "generators, lines, links, storage_units, stores, loads, transformers, "
-        "snapshots, range_flags, range_flags_total} per schemas.py:455-464. "
-        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. Safety: destructive.",
+        "snapshots, range_flags, range_flags_total, notes} per schemas.py:455-464. "
+        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. notes are what the reader had to assume, in sentences: tell the user. Safety: destructive.",
         {
             "bytes_b64": {"type": "string"},
             "filename": {"type": "string"},
@@ -4112,9 +4114,10 @@ TOOLS: list[dict[str, Any]] = [
         "asset's provenance (a part priced only through an annual capital_cost is "
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
-        "metadata for component. asset_schema and attribute_catalog need component. "
+        "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
+        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4782,7 +4785,8 @@ TOOL_ROUTES: dict[str, list] = {
     # network topology and sites (8) — LV08 B1, in process through `_route`.
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
-                            ("GET", "/api/network/catalog/{component}")],
+                            ("GET", "/api/network/catalog/{component}"),
+                            ("GET", "/api/network/assumed_ranges")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

@@ -1384,7 +1384,7 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1397,6 +1397,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
             "message": f"view must be one of {list(_ASSET_REFERENCE_VIEWS)}, got {_cut(view, 40)!r}"})
     if view == "asset_costs":
         return R.get_asset_costs()
+    if view == "assumed_ranges":
+        return R.get_assumed_ranges()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})
@@ -8641,8 +8643,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT

@@ -117,9 +117,11 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
+@pytest.mark.parametrize(
+    "made_with, old", [(None, True), (3, True), (4, True), (5, False)]
+)
 def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held.
+    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
     def rec(verdict):
         sections = {"certification": {"payload": {"verdict": verdict}}}
         report = {"mc_lole_h": 1.0, "sections": sections}
@@ -328,6 +330,18 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
+@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
+def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+    made_with, old
+):
+    # Revision 4 (E4-06): such a feeder carries no more than its MW.
+    for verdict in ("fail", "inconclusive", None):
+        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
+        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+        assert R.outdated(rec, _net()) is old
+
+
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
     from routers import results
     from services.adequacy import eh_review, verdict_line
@@ -384,3 +398,101 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+# ── a changed end of an assumed range ─────────────────────────────────────
+
+
+def _ranged(key="battery"):
+    from services.adequacy import assumed_ranges as A
+
+    n = _net()
+    n.generators["outage_range"] = [key, ""]
+    return _record(**{R.ENGINE_KEY: R.ENGINE_REVISION, A.RECORD_KEY: A.ends_used(n)})
+
+
+def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
+    from services.adequacy import assumed_ranges as A
+
+    used, other = _ranged(), _ranged("grinding_mill")
+    assert used[A.RECORD_KEY] == {"battery": [2.0, 5.0, 8.0, 126.0]}
+    assert not R.outdated(used) and not R.outdated(other)
+    battery = A.CLASSES["battery"]
+    changed = A.MachineClass("Battery", A.Range(battery.range.good, None), "p. 1")
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    assert R.outdated(used, _net()) and not R.outdated(other, _net())
+    monkeypatch.delitem(A.CLASSES, "battery")
+    assert R.outdated(used)
+    assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
+
+
+def test_an_unreadable_note_of_the_ends_marks_the_study():
+    from services.adequacy import assumed_ranges as A
+
+    for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
+        assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
+    assert not R.outdated({**_ranged(), A.RECORD_KEY: None})
+
+
+def test_a_study_that_only_a_changed_range_marks_says_so(open_project, monkeypatch):
+    """UX (68): its cause is the assumed failure data; the calculation goes first where both changed."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+    from services.adequacy import front_words as W
+
+    rec = _ranged()
+    battery = A.CLASSES["battery"]
+    monkeypatch.setitem(
+        A.CLASSES,
+        "battery",
+        dataclasses.replace(battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)),
+    )
+    field = study_state.corrected_since_field(rec)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    told = W.describe_front({"status": "done", "result": {}, **field}, "eh_study", 0)
+    assert told["out_of_date"] == (
+        "Out of date: an app update changed the assumed failure data that this study used. Run the study again to "
+        "refresh."
+    )
+    passed = {"sections": {"certification": {"payload": {"verdict": "pass"}}}}
+    older = {**rec, R.ENGINE_KEY: 3, "report": {**rec["report"], **passed}}
+    assert R.cause_text(older) == R.CORRECTED_TEXT
+
+
+def test_the_screens_know_the_text_of_a_changed_range():
+    root = pathlib.Path(__file__).parents[2]
+    ts = (root / "frontend/src/utils/correctedStudy.ts").read_text(encoding="utf-8")
+    assert f"const RANGE_CAUSE = '{R.RANGE_TEXT}'" in ts
+
+
+def test_the_energy_hub_study_is_the_only_reliability_record_a_project_keeps():
+    """The others end with the process, so none can outlive an app update; one that is kept needs a mark too."""
+    from services.project_context import RESULT_STATE_KEYS, STUDY_KEYS
+
+    assert "mc" in STUDY_KEYS
+    assert set(STUDY_KEYS) & set(RESULT_STATE_KEYS) == set()
+    assert "eh_study_record" in RESULT_STATE_KEYS
+
+
+def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cause(
+    open_project, monkeypatch
+):
+    """A study from before revision 2 on hourly steps and whole MW: only its changed range can matter."""
+    import dataclasses
+
+    from services.adequacy import assumed_ranges as A
+
+    old = {**_ranged(), R.ENGINE_KEY: 1}
+    battery = A.CLASSES["battery"]
+    changed = dataclasses.replace(
+        battery, range=A.Range(A.End(1.0, 5.0), battery.range.bad)
+    )
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    ctx = types.SimpleNamespace(network=_net(), storage_dir=None)
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: False)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.RANGE_TEXT
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
+    field = study_state.corrected_since_field(old, ctx=ctx)
+    assert field["corrected_since_text"] == R.CORRECTED_TEXT

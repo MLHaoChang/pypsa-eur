@@ -1619,3 +1619,76 @@ def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
     assert nearest["goal"]["held_by"] == ["connection"]
     assert body["status"] == "not_confident" and body["confident"] is False
     assert "too few outages of “connection”" in body["verdict"]
+
+
+def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(client, install_network, monkeypatch):
+    from routers import results
+
+    started, publish = [], results._publish_study
+
+    def record_start(key, record, *a, **kw):
+        started.append(record["warning"])
+        return publish(key, record, *a, **kw)
+
+    monkeypatch.setattr(results, "_publish_study", record_start)
+    n = _network()
+    n.generators["outage_range"] = ""
+    n.generators.loc["firm", "outage_rate_value"] = float("nan")
+    n.generators.loc["firm", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["firm", col] = v
+    _install_stubs(monkeypatch, _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2))
+    _setup(client, install_network, n, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    said = "The bad case of the assumed failure data of “firm” is used throughout"
+    assert body["status"] == "met"
+    assert said in started[0] and said in body["warning"]
+
+
+def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
+    client, install_network, monkeypatch
+):
+    """The loop still sizes the plan, but its verdict names the condition it holds under."""
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    n = _network()
+    n.add("Generator", "Solar 1", bus=n.buses.index[0], carrier="my source", p_nom=1.0)
+    n.generators_t.p_max_pu["Solar 1"] = 0.5
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["Solar 1"]
+    assert "This holds only if “Solar 1” never fails" in body["verdict"]
+
+
+def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
+    client, install_network, monkeypatch
+):
+    """Second pass: it starts at 0 MW, so a look before the first solve does not find it."""
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+
+    def solve_and_build(cfg, n, *a):
+        stubs.solve_once(cfg, n, *a)
+        n.generators.loc["new", "p_nom_opt"] = 10.0
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
+    n = _network()
+    n.add("Generator", "new", bus=n.buses.index[0], carrier="my source", p_nom_extendable=True)
+    n.generators_t.p_max_pu["new"] = 0.5  # the margin refuses one without data or profile
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["new"]
+    assert "This holds only if “new” never fails" in body["verdict"]
+    assert "“new” has no failure data" in body["warning"]

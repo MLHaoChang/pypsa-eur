@@ -1758,6 +1758,21 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.textContent).not.toMatch(/0\.00/)
   })
 
+  it('says that the hydrogen cost of an older study is out of date', async () => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: null, notes: null, unit_costs_out_of_date: true,
+        lcoh_status: 'not_established' as const, lcoh_note: 'The study counted every plant for all periods.' },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoh-flag')
+    expect(flag.textContent).toContain('out of date: run the study again')
+    expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
+  })
+
   it('shows the not_established certification reason without inventing a LOLE', async () => {
     const report = {
       ...REPORT,
@@ -1809,6 +1824,12 @@ describe('import model in the certification (2026-09-27)', () => {
   it('labels each import model and never invents one', () => {
     expect(importModelLabel(cert({ import_model: 'zonal', fleet_scope: scope() })))
       .toMatch(/grid-side surplus sampled.*cap 50 MW/)
+    // A grid without outage data is held to its size, not sampled (E4-51).
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'outage_and_grid_limited',
+      fleet_scope: scope() })))
+      .toBe('Link outages sampled; the grid gives no more than its generators have left, and has no outage data (cap 50 MW)')
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'grid_limited', fleet_scope: scope() })))
+      .toMatch(/^Links firm; the grid gives no more/)
     expect(importModelLabel(cert({ import_model: 'sampled_unit', fleet_scope: scope() })))
       .toMatch(/Link outages sampled/)
     expect(importModelLabel(cert({ import_model: 'islanded',
@@ -1878,6 +1899,9 @@ describe('zonal open items: grid areas, COPT import, common mode (2026-09-28)', 
     expect(two).toMatch(/2 grid areas, 1 sampled/)
     expect(two).toMatch(/grid storage dispatched: grid_bat/)
     expect(two).toMatch(/poc_b.*unbounded.*no occurrence data/)
+    // Held to its size, with no unit to sample (E4-51).
+    expect(gridAreasSummary({ mode: 'hub_side', grid_areas: [area({ units: [], n_units: 0, sampled: false, limited: true })] }))
+      .toBe('1 grid area, 0 sampled; poc_a: no more than the grid\'s generators have left (no outage data, so none fails)')
   })
 
   it('lists common-mode events, applied or with the reason they are not', () => {

@@ -115,6 +115,19 @@ def test_an_unfinished_study_is_no_result(client, eh_base, status):
     assert _listed(client)["Tool Baseline"]["study_finished"] is False
 
 
+@pytest.mark.parametrize("verdict", ["pass", "fail", "inconclusive"])
+def test_the_studys_own_verdict_is_passed_on(client, eh_base, verdict):
+    """``certified`` is False for a missed goal and for one that is not decided."""
+    report = {
+        **REPORT,
+        "certified": verdict == "pass",
+        "sections": {"certification": {"payload": {"verdict": verdict}}},
+    }
+    eh_base.ctx.solver_state["eh_study"] = {"status": "done", "report": report}
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    assert _study(client, "Tool Baseline")["verdict"] == verdict
+
+
 def test_a_project_without_a_study_has_none(client, eh_base):
     assert client.post("/api/projects/Tool Baseline").status_code == 200
     assert _study(client, "Tool Baseline") is None

@@ -530,8 +530,8 @@ def test_a_grid_without_outage_data_gives_no_more_than_it_has_left(town, hours, 
     m = out["metrics"]
     assert (m["lole_hours"], m["eue_mwh"]) == pytest.approx((hours, mwh))
     said = {s["id"]: s["text"] for s in out["scope"]["statements"]}
-    assert "count the link at its full size" in said["grid_limited"]
-    assert "mc_differs" not in said
+    assert "no more than its generators have left" in said["grid_limited"]
+    assert "counts the link at its full size" in said["mc_differs"]
     # With enough left it is the link's size that counts, and nothing is said.
     n.loads_t.p_set["town"] = 10.0
     n.loads["p_set"] = n.loads["p_set"].where(n.loads.index != "town", 10.0)
@@ -552,18 +552,15 @@ def test_what_the_grid_has_left_is_measured_behind_the_links_losses():
 
 
 @pytest.mark.parametrize("supply", ["none", "slack"])
-def test_a_grid_without_a_unit_to_count_gives_the_links_size(supply):
-    link = (12.0, 1.0, 0.02)
-    n = _site(DIESELS, link=link, supply=[(1.0, None)], grid_load=5.0)
+def test_a_grid_without_a_unit_to_count_brings_nothing(supply):
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=[(1.0, None)])
     if supply == "none":
         n.remove("Generator", "grid_0")
     else:
         n.generators.loc["grid_0", "carrier"] = "load_shedding"
     out = _copt(n)
-    assert out["scope"]["import_model"] == "sampled_unit"
-    assert out["metrics"]["lole_hours"] == pytest.approx(
-        _counted(DIESELS, link, BIG)[0]
-    )
+    assert out["scope"]["import_model"] == "zonal"
+    assert out["metrics"]["lole_hours"] == pytest.approx(_counted(DIESELS)[0])
 
 
 def test_left_out_feeders_are_named_with_their_hours():
@@ -757,7 +754,8 @@ def test_the_report_says_how_many_more_links_a_warning_is_about():
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
 def test_a_feeder_that_only_the_study_counts_is_named(tid):
-    """The data centre's transformer is 43.8 of the study's 44.4 h."""
+    """The data centre's transformer is out 0.002065 of the year, 18.1 h; its UPS may carry some of them, which nothing
+    simulates."""
     from project_templates import eh_templates as T
 
     n = T.BUILDERS[tid]()
@@ -765,19 +763,23 @@ def test_a_feeder_that_only_the_study_counts_is_named(tid):
     scope = _copt(n)["scope"]
     first, (left_out,) = scope["statements"][0], scope["left_out_feeders"]
     assert (first["id"], first["names"]) == ("feeder_not_counted", [feeder[tid]])
-    assert left_out["known"] == "exact"
+    known, at_most, is_, study = {
+        "eh_datacenter": ("at_most", "at most ", "can be", "'s verdict takes them into account"),
+        "eh_microgrid": ("exact", "", "is", " counts them"),
+    }[tid]  # fmt: skip
+    assert left_out["known"] == known
     assert first["text"] == (
-        f"Outages of “{feeder[tid]}” ({left_out['h_per_year']:.3g} h/yr) are not counted "
-        "here, although it feeds loads that must stay on. The real shortfall is higher. "
-        "The energy hub study counts them."
+        f"Outages of “{feeder[tid]}” ({at_most}{left_out['h_per_year']:.3g} h/yr) are not counted "
+        f"here, although it feeds loads that must stay on. The real shortfall {is_} higher. "
+        f"The energy hub study{study}."
     )
     if tid == "eh_datacenter":
-        assert left_out["h_per_year"] == pytest.approx(43.8)
+        assert left_out["h_per_year"] == pytest.approx(0.002065448 * 8760)
     assert _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["left_out_feeders"] == []
 
 
 def test_no_goal_is_called_met_beside_the_screening():
-    """GK A2: 0.53 h/yr is under a goal of 1 h/yr, the transformer's 43.8 is not."""
+    """GK A2: 0.53 h/yr is under a goal of 1 h/yr, the transformer's hours are not."""
     from project_templates import eh_templates as T
 
     payload = _copt(T.BUILDERS["eh_datacenter"]())
@@ -804,7 +806,7 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     payload = _copt(T.BUILDERS["eh_datacenter"]())
     rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith(
-        "Outages of “site_transformer” (43.8 h/yr) are"
+        "Outages of “site_transformer” (at most 18.1 h/yr) are"
     )
     assert "screening only" in rows["copt"]["caveat"]
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
@@ -865,8 +867,8 @@ def test_exactly_five_names_need_no_count():
     assert quoted(["a"]) == "“a”"
 
 
-@pytest.mark.parametrize("grid, said", [(None, False), ([], False), (["u"], True)])
-def test_the_run_differs_only_where_the_grid_has_units_of_its_own(grid, said):
+@pytest.mark.parametrize("grid, said", [(None, False), ([], True), (["u"], True)])
+def test_the_run_differs_where_the_grid_is_counted_on_its_own(grid, said):
     from types import SimpleNamespace as N
 
     from services.adequacy.link_supply import loop_scope

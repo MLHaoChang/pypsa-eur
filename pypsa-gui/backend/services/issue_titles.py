@@ -128,10 +128,14 @@ ISSUE_TITLES: dict[str, str] = {
     "min_cfe_share_needs_meter": "Carbon-free energy target needs the site meter",
     "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
+    "capex_budget_unclear": "Several investment budgets for a project with a single period",
+    "capex_budget_not_applied": "Investment budget not applied, sizes are fixed",
+    "capex_budget_asset_not_covered": "Investment budget leaves out some assets",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
     "reserve_margin_unreadable": "Reserve margin cannot read which units are active",
     "reserve_margin_myopic_report_is_partial": "Reserve margin report covers only part of a myopic run",
     "reserve_margin_unpriceable_assets": "Reserve margin cannot price some assets",
+    "reserve_margin_supply_not_counted": "Reserve margin leaves out supply that cannot reach the site",
     "reserve_margin_import_group_extendable": "Reserve margin cannot credit candidates behind the grid import",
     "reserve_margin_import_link_extendable": "Reserve margin cannot credit supply behind an extendable grid import",
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
@@ -167,6 +171,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
 
     # Outages and availability
+    "assumed_range_unreadable": "Assumed failure data cannot be used",
     "outage_params_implausible": "Outage data looks implausible",
     "profile_and_outage_modelled": "Outages may be counted twice (profile and sampled outages)",
     "availability_may_include_outages": "Availability may already include outages",

@@ -871,10 +871,10 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             "engine on this network.")
     demand = pd.Series(0.0, index=snapshots)
     if loads is not None and not loads.empty and "bus" in loads.columns:
-        from services.adequacy.demand import demand_frame_for
+        from services.adequacy.demand import demand_frame_for, loads_in_service
         p_set_t = demand_frame_for(
             n, cfg, demand_scaled_in_place=demand_scaled_in_place)
-        for l in loads.index:
+        for l in loads_in_service(n):
             if str(loads.at[l, "bus"]) not in elec_buses:
                 continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
