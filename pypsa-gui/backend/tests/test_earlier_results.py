@@ -1,0 +1,463 @@
+"""E1-62: a run in windows or period by period that ends without a plan leaves the results of the run before it whole.
+
+The case: 50 MW of load; `g` holds 60 MW at 10, `x` can be built up to 40 MW and runs at 5. The first run builds 40 MW
+and runs `g` at 10 MW. In the second run the load is 20 MW, and the last of three parts fails.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+import time
+import uuid
+from types import SimpleNamespace
+
+import linopy
+import pandas as pd
+import pypsa
+import pytest
+from fastapi import HTTPException
+
+from gridspine.producers import campus
+from services.solver_service import SolverConfig
+from services.failure_taxonomy import saved_run_status
+from services.gridspine_service import _require_solved_network
+from services.provenance_graph import runs
+from services.solve_queue import solve_queue
+from services.solve_snapshot import TAG_KEY
+from services.solver import earlier_results, solve_rules
+from services.solver.operational_gap import GAP_KEY
+from services.solver_service import run_simulation
+
+SETTINGS = {
+    "myopic": {"solve_strategy": "myopic", "multi_investment_periods": True},
+    "rolling": {
+        "solve_strategy": "rolling",
+        "rolling_horizon": 2,
+        "rolling_overlap": 0,
+    },
+    "one go": {},
+}
+KINDS = ("myopic", "rolling", "one go")
+PARTS = {"myopic": 3, "rolling": 3, "one go": 1}
+ENDS = ("infeasible", "error", "stop")
+
+
+def _net(kind, load=50.0, g=60.0):
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=6 if kind != "myopic" else 2, freq="h")
+    if kind == "myopic":
+        years = [2030, 2035, 2045]
+        n.set_snapshots(
+            pd.MultiIndex.from_product([years, hours], names=["period", "timestep"])
+        )
+        n.investment_periods = years
+    else:
+        n.set_snapshots(hours)
+    n.add("Carrier", "gas")
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=load)
+    life = {"build_year": 2020, "lifetime": 60}
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=g, marginal_cost=10.0, **life)
+    n.add(
+        "Generator",
+        "x",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=40.0,
+        capital_cost=5.0,
+        marginal_cost=5.0,
+        **life,
+    )
+    return n
+
+
+def _solve(n, kind, stop=None):
+    log = queue.Queue()
+    said = {}
+    end = run_simulation(
+        SolverConfig(solver_name="highs", **SETTINGS[kind]),
+        n,
+        threading.RLock(),
+        stop or threading.Event(),
+        log,
+        state_update=lambda **kw: said.update(kw),
+    )
+    return end, "\n".join(str(line) for line in log.queue), said
+
+
+def _shown(n):
+    """Every table, asset column and total on the network, inputs included."""
+    totals = {k: v for k, v in vars(n).items() if isinstance(v, int | float | list)}
+    out = {("total", a): v for a, v in totals.items()}
+    out |= {("record", k): repr(v) for k, v in n.meta.items() if k != GAP_KEY}
+    for c in n.components:
+        if c.name == "SubNetwork":  # worked out anew from the inputs by every solve
+            continue
+        out[c.name, "static"] = c.static.copy()
+        out |= {
+            # On all hours: a run in windows leaves the angles of its last one, and the next run fills them up.
+            (c.name, a): t.reindex(n.snapshots)
+            for a, t in c.dynamic.items()
+            if not t.columns.empty
+        }
+    return out
+
+
+def _same(a, b):
+    assert set(a) == set(b)
+    for key in a:
+        if isinstance(a[key], pd.DataFrame):
+            pd.testing.assert_frame_equal(a[key], b[key], obj=str(key))
+        else:
+            assert a[key] == b[key], key
+
+
+def _fail(monkeypatch, n, kind, how):
+    """The next run fails in its last part."""
+    if how == "infeasible":
+        n.loads_t.p_set["l"] = pd.Series([20.0] * 4 + [500.0] * 2, index=n.snapshots)
+        return threading.Event()
+    n.loads.at["l", "p_set"] = 20.0
+    stop, solve, parts = threading.Event(), linopy.Model.solve, []
+
+    def last_fails(self, *args, **kwargs):
+        parts.append(1)
+        if len(parts) < PARTS[kind]:
+            return solve(self, *args, **kwargs)
+        if how == "stop":
+            stop.set()
+            raise KeyboardInterrupt
+        raise RuntimeError("the solver broke down")
+
+    monkeypatch.setattr(linopy.Model, "solve", last_fails)
+    return stop
+
+
+@pytest.mark.parametrize(
+    "how,status", [("infeasible", None), ("error", "error"), ("stop", "aborted")]
+)
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_earlier_results_stay_whole(monkeypatch, reset_backend, kind, how, status):
+    n = _net(kind)
+    assert _solve(n, kind)[0][0] == "ok"
+    before = _shown(n)
+    assert n.generators.at["x", "p_nom_opt"] == pytest.approx(40)
+    assert n.generators_t.p["g"].tolist() == pytest.approx([10] * 6)
+
+    stop = _fail(monkeypatch, n, kind, how)
+    (end, _), log, said = _solve(n, kind, stop)
+
+    assert end not in ("ok", "optimal") and (status is None or end == status)
+    after = _shown(n)
+    # The load is what the user changed between the runs.
+    for key in (("Load", "static"), ("Load", "p_set")):
+        before.pop(key, None), after.pop(key, None)
+    _same(before, after)
+    assert earlier_results.KEPT in log
+    if how != "stop":
+        assert said["last_failure"]["hint"].endswith(earlier_results.KEPT)
+
+
+@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_first_run_without_a_plan_leaves_no_results(
+    monkeypatch, reset_backend, kind, how
+):
+    n = _net(kind)
+    stop = _fail(monkeypatch, n, kind, how)
+    (end, _), log, _ = _solve(n, kind, stop)
+
+    assert end not in ("ok", "optimal")
+    assert not n.is_solved
+    assert n.generators_t.p.empty and n.buses_t.marginal_price.empty
+    assert n.generators.at["x", "p_nom_opt"] == 0
+    assert earlier_results.NONE in log
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_run_with_a_plan_replaces_the_earlier_results(reset_backend, kind):
+    n = _net(kind)
+    assert _solve(n, kind)[0][0] == "ok"
+    n.loads.at["l", "p_set"] = 20.0
+    end, log, said = _solve(n, kind)
+
+    assert end[0] == "ok"
+    assert n.generators_t.p["g"].tolist() == pytest.approx([0] * 6)
+    assert n.generators.at["x", "p_nom_opt"] == pytest.approx(20)
+    assert earlier_results.KEPT not in log and earlier_results.NONE not in log
+    assert said["last_failure"] is None
+
+
+def test_a_stop_after_the_plan_undoes_the_records_of_that_run_too(
+    monkeypatch, reset_backend
+):
+    """The user stops between the plan and the power flow that follows it: nothing of that run is kept."""
+    n = _net("one go")
+    assert _solve(n, "one go")[0][0] == "ok"
+    before = _shown(n)
+    stop, solve = threading.Event(), linopy.Model.solve
+
+    def and_stop(self, *args, **kwargs):
+        out = solve(self, *args, **kwargs)
+        monkeypatch.setattr(
+            "services.solver_service._persist_reserves", lambda _n: stop.set()
+        )
+        return out
+
+    monkeypatch.setattr(linopy.Model, "solve", and_stop)
+    n.loads.at["l", "p_set"] = 20.0
+    (end, _), _, said = _solve(n, "one go", stop)
+
+    assert end == "aborted"
+    after = _shown(n)
+    before.pop(("Load", "static")), after.pop(("Load", "static"))
+    _same(before, after)
+    assert said["last_solve_settings"] is None
+
+
+def _run(client):
+    assert client.post("/api/simulation/run").status_code < 300
+    for _ in range(600):
+        state = client.get("/api/simulation/status").json()
+        if not state["running"]:
+            return state["status"], state["condition"]
+        time.sleep(0.1)
+    raise AssertionError("the run did not end")
+
+
+def _cost(client):
+    answer = client.get("/api/results/cost_breakdown")
+    return answer.json()["total"] if answer.status_code == 200 else None
+
+
+@pytest.fixture
+def project(client, install_network, session_ctx):
+    def start(kind, **case):
+        install_network(_net(kind, **case), name="demo")
+        assert (
+            client.post(
+                "/api/projects/demo", params={"force": True, "rebind": True}
+            ).status_code
+            == 200
+        )
+        settings = {"solver_name": "highs", **SETTINGS[kind]}
+        assert (
+            client.put("/api/simulation/solver_config", json=settings).status_code
+            == 200
+        )
+        return session_ctx(client)
+
+    return start
+
+
+def _reopen(client):
+    assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
+    assert client.get("/api/projects/demo").status_code == 200
+    state = client.get("/api/simulation/status").json()
+    return state["status"], state["condition"]
+
+
+def _load(client, mw):
+    body = {"name": "l", "bus": "b", "p_set": mw}
+    assert client.put("/api/network/loads/l", json=body).status_code == 200
+
+
+def _fail_through_the_app(monkeypatch, client, n, kind, how):
+    """A run of the app that ends without a plan in its last part; its inputs are those of the page."""
+    with monkeypatch.context() as patch:
+        if how == "infeasible":
+            solve, parts = linopy.Model.solve, []
+
+            def last_has_no_plan(self, *args, **kwargs):
+                parts.append(1)
+                if len(parts) == PARTS[kind]:
+                    p = self.variables["Generator-p"]
+                    self.add_constraints(p.sum() <= -1, name="none")
+                return solve(self, *args, **kwargs)
+
+            patch.setattr(linopy.Model, "solve", last_has_no_plan)
+        else:
+            at = n.loads.at["l", "p_set"]
+            _fail(patch, n, kind, how)
+            n.loads.at["l", "p_set"] = at
+        return _run(client)
+
+
+@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_pages_show_the_earlier_run_once_its_inputs_are_back(
+    monkeypatch, client, project, kind, how
+):
+    """They showed 1,000 for the mix as the current system cost, now and after opening the project again."""
+    ctx = project(kind)
+    assert _run(client)[0] == "completed"
+    cost = _cost(client)
+    assert cost == pytest.approx(1800, abs=1)
+    ended = "aborted" if how == "stop" else "failed"
+
+    _load(client, 20.0)
+    end = _fail_through_the_app(monkeypatch, client, ctx.network, kind, how)
+    assert end[0] == ended
+    assert _cost(client) is None  # the inputs are not those of the results
+    _load(client, 50.0)
+    assert _cost(client) == cost
+
+    assert _reopen(client)[0] == ended
+    assert _cost(client) == cost
+
+
+@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_pages_show_nothing_of_a_first_run_that_failed(
+    monkeypatch, client, project, kind, how
+):
+    ctx = project(kind)
+    _fail_through_the_app(monkeypatch, client, ctx.network, kind, how)
+    for _ in range(2):
+        assert _cost(client) is None
+        assert client.get("/api/results/generators").status_code == 204
+        assert client.get("/api/results/headline_kpis").status_code == 204
+        assert _reopen(client)[0] == "idle"
+
+
+def _freshness(ctx):
+    return runs.results_verdicts(runs.read(ctx))["optimisation"].state
+
+
+@pytest.mark.parametrize("kind", ["myopic", "rolling"])
+def test_a_plan_solved_in_parts_before_reads_out_of_date(
+    client, project, session_ctx, kind
+):
+    ctx = project(kind)
+    assert _run(client)[0] == "completed"
+    assert _freshness(ctx) == "fresh"
+    ctx.network.meta[solve_rules.META_KEY].pop(earlier_results.RULE)
+    _reopen(client)
+    assert _freshness(session_ctx(client)) == "stale"
+
+
+def _without_a_fingerprint(ctx):
+    for key in [k for k in ctx.network.meta if k.startswith("assistant_solve")]:
+        del ctx.network.meta[key]
+
+
+@pytest.mark.parametrize("kind", ["myopic", "rolling"])
+def test_a_first_run_saved_with_gaps_before_shows_no_results(
+    monkeypatch, client, project, project_storage_dir, session_ctx, kind
+):
+    """As the app saved it: the hours before the failure solved, zeros after it, and no fingerprint."""
+    ctx = project(kind)
+    with monkeypatch.context() as patch:
+        patch.setattr(earlier_results.Earlier, "put_back", lambda *_: "")
+        _fail_through_the_app(patch, client, ctx.network, kind, "infeasible")
+    assert ctx.network.is_solved and _cost(client) is not None
+
+    assert client.post("/api/projects/demo", params={"force": True}).status_code == 200
+    stored = pypsa.Network(str(project_storage_dir("demo") / "network.nc"))
+    assert stored.is_solved
+    # The checks of the electrical design refuse it, and the project's cost has none.
+    assert not campus.is_solved(stored)
+    with pytest.raises(HTTPException, match="is not solved"):
+        _require_solved_network(
+            project_storage_dir("demo") / "network.nc", SimpleNamespace(name="demo")
+        )
+    assert _reopen(client) == ("failed", "no_plan_for_all_hours")
+    assert _cost(client) is None
+    n = session_ctx(client).network
+    assert not n.is_solved and n.generators.at["x", "p_nom_opt"] == 0
+    failure = client.get("/api/simulation/status").json()["failure"]
+    assert "Run it again" in failure["hint"]
+
+
+@pytest.mark.parametrize("empty_hours", [False, True])
+def test_an_old_plan_for_all_hours_stays(client, project, session_ctx, empty_hours):
+    """Without a fingerprint it can't be compared, but it is a plan, also where a load is 0 or was edited since."""
+    ctx = project("one go")
+    if empty_hours:
+        load = pd.Series([20.0] * 4 + [0.0] * 2, index=ctx.network.snapshots)
+        ctx.network.loads_t.p_set["l"] = load
+    assert _run(client)[0] == "completed"
+    cost = _cost(client)
+    _without_a_fingerprint(ctx)
+    if not empty_hours:
+        ctx.network.loads.at["l", "p_set"] = 70.0
+    assert _reopen(client)[0] == "completed"
+    assert _cost(client) == cost
+    assert _freshness(session_ctx(client)) == "uncompared"
+
+
+def _queue(client):
+    job = client.post("/api/simulation/queue", json={"project_id": "demo"}).json()
+    for _ in range(900):
+        done = solve_queue.get_job(uuid.UUID(str(job["id"]))) or {}
+        if done.get("status") in ("completed", "failed", "aborted"):
+            return done["status"]
+        time.sleep(0.1)
+    raise AssertionError("the job did not end")
+
+
+def test_a_queued_run_without_a_plan_leaves_the_earlier_results(
+    monkeypatch, client, project, session_ctx
+):
+    """The queue starts and ends a run itself: the results and the records beside them are of the run before."""
+    ctx = project("one go", g=5.0)
+    settings = {"solver_name": "highs", "voll": 3000.0}
+    assert client.put("/api/simulation/solver_config", json=settings).status_code == 200
+    _reopen(client)
+    assert _queue(client) == "completed"
+    ctx = session_ctx(client)
+    before, lost = _shown(ctx.network), client.get("/api/results/lost_load").json()
+    assert lost["total_mwh"] > 0
+
+    with monkeypatch.context() as patch:
+        at = ctx.network.loads.at["l", "p_set"]
+        _fail(patch, ctx.network, "one go", "error")
+        ctx.network.loads.at["l", "p_set"] = at
+        assert _queue(client) == "failed"
+    ctx = session_ctx(client)
+    # The copy kept for a later edit goes at the start of every run (`solve_snapshot.begin`), and its tag with it.
+    before.pop(("record", TAG_KEY))
+    _same(before, _shown(ctx.network))
+    assert client.get("/api/results/lost_load").json() == lost
+
+
+@pytest.mark.parametrize("page", ["lost_load", "adequacy", "reserve_margin"])
+@pytest.mark.parametrize("how", ENDS)
+def test_the_records_beside_the_results_are_those_of_the_earlier_run(
+    monkeypatch, client, project, page, how
+):
+    """Without them a reader would take a missing record for no lost load or a goal that is met."""
+    if page == "reserve_margin":
+        ctx, goal = project("one go"), {"reserve_margin": 0.1}
+    else:  # 5 MW and at most 40 MW for 50 MW of load
+        ctx = project("one go", g=5.0)
+        goal = {"voll": 3000.0, "ens_cap_permyriad": 2000.0}
+    settings = {"solver_name": "highs", **goal}
+    assert client.put("/api/simulation/solver_config", json=settings).status_code == 200
+    assert _run(client)[0] == "completed"
+    before = client.get(f"/api/results/{page}")
+    assert before.status_code == 200
+
+    _fail_through_the_app(monkeypatch, client, ctx.network, "one go", how)
+    assert client.get(f"/api/results/{page}").json() == before.json()
+    _reopen(client)
+    assert client.get(f"/api/results/{page}").json() == before.json()
+
+
+@pytest.mark.parametrize(
+    "condition,objective,status",
+    [
+        ("optimal", 5.0, "completed"),
+        (None, None, "completed"),
+        ("time_limit", 5.0, "completed"),
+        ("ok", None, "completed"),
+        ("ac_pf_ok", None, "completed"),
+        ("infeasible", None, "failed"),
+        ("time_limit", None, "failed"),
+        ("user_aborted:native_solve", None, "aborted"),
+    ],
+)
+def test_an_opened_project_says_how_its_last_run_ended(condition, objective, status):
+    assert saved_run_status(condition, objective) == status

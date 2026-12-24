@@ -9,6 +9,7 @@ import pypsa
 
 from gridspine.handoff import raw_writer as RAW
 from gridspine.netcdf_lock import netcdf_lock
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
@@ -702,6 +703,11 @@ def tables_from_network(n: pypsa.Network, net, registry):
             + "; ".join(f"{u} on {got}, grid has it on {want}" for u, got, want in wrong_bus)
         )
     p = n.generators_t.p
+    if has_unsolved_hours(n):
+        raise ContractError(
+            "network is not solved: its last run ended without a plan for all hours — "
+            "solve the project and save it, then pick it as the dispatch source"
+        )
     if p.empty or set(p.columns) != units or p.isna().any().any():
         raise ContractError(
             "network is not solved: generators_t.p does not cover every unit — "

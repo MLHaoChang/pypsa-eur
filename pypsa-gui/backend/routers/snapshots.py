@@ -47,7 +47,9 @@ from services.dispatch_status import (
     network_has_dispatch,
 )
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from services.failure_taxonomy import opened_run
 from services.pypsa_service import PyPSAService
+from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.reports import store as report_store
 
 # Reuse the same path-validation pattern as projects.py — snapshots inherit the
@@ -567,6 +569,7 @@ def _capture_snapshot(
                 # runs on the in-memory result, so it stays outside the lock.
                 with PyPSAService.get_netcdf_io_lock():
                     snap_n = pypsa.Network(str(snap_nc))
+                drop_a_plan_with_gaps(snap_n)
                 snap_dispatch_status = _classify_dispatch(snap_n)
             except Exception:
                 # Broad except is intentional: PyPSA / xarray / pandas can
@@ -968,15 +971,7 @@ def restore_snapshot(
     # Gate on `has_dispatch` ALONE (computed from the loaded network), not the
     # cached `meta["has_results"]` flag which can drift stale — same fix as
     # load_project. A stale/absent flag must not hide genuinely-present dispatch.
-    if has_dispatch:
-        _sim_state_update(
-            status="completed",
-            condition=proj_meta.get("condition") or "optimal",
-            objective=proj_meta.get("objective"),
-            solve_time=proj_meta.get("solve_time"),
-        )
-    else:
-        _sim_state_update(status="idle", condition=None, objective=None, solve_time=None)
+    _sim_state_update(**opened_run(n_loaded, proj_meta, has_dispatch))
 
     # Restore the solve-time _state side-results (lopf_results / ac_pf_results /
     # last_lost_load) from the snapshot's results_state.pkl — same as

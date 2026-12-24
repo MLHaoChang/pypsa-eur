@@ -46,8 +46,10 @@ from services.atomic_io import (
 )
 from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
+from services.failure_taxonomy import opened_run
 from services.project_context import RESULT_STATE_KEYS
 from services.pypsa_service import PyPSAService
+from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.reports import store as report_store
 from services.http_filenames import content_disposition
 from settings import get_settings
@@ -2001,20 +2003,7 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
     # assignment window). Mirror of the F11 fix on the solver-worker
     # write path; same race vector via the project-import handler.
     from routers.simulation import _state_update as _sim_state_update
-    if has_dispatch_bundle and meta_bundle.get("has_results"):
-        _sim_state_update(
-            status="completed",
-            condition=meta_bundle.get("condition") or "optimal",
-            objective=meta_bundle.get("objective"),
-            solve_time=meta_bundle.get("solve_time"),
-        )
-    else:
-        _sim_state_update(
-            status="idle",
-            condition=None,
-            objective=None,
-            solve_time=None,
-        )
+    _sim_state_update(**opened_run(n, meta_bundle, bool(has_dispatch_bundle and meta_bundle.get("has_results"))))
 
     # Persist the pointer, mirroring activate_project. Written AFTER the swap
     # succeeds so a failed import does not leave the session pointing at a
@@ -4204,17 +4193,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
     # dispatcher caller: it resets the lifecycle to "running" immediately after.
     nctx = ctx.network
     has_dispatch = network_has_dispatch(nctx)
-    if has_dispatch:
-        meta = _read_meta(src)
-        ctx.solver_state["status"] = "completed"
-        ctx.solver_state["condition"] = meta.get("condition") or "optimal"
-        ctx.solver_state["objective"] = meta.get("objective")
-        ctx.solver_state["solve_time"] = meta.get("solve_time")
-    else:
-        ctx.solver_state["status"] = "idle"
-        ctx.solver_state["condition"] = None
-        ctx.solver_state["objective"] = None
-        ctx.solver_state["solve_time"] = None
+    ctx.solver_state.update(opened_run(nctx, _read_meta(src) if has_dispatch else {}, has_dispatch))
     _keep_lp_dispatch(
         {k: ctx.solver_state.get(k) for k in ("lopf_results", "ac_pf_results")},
         name, src, ctx,
@@ -4667,16 +4646,7 @@ def load_project(
     # AND-gate let a stale/absent flag suppress genuinely-present dispatch,
     # leaving the GUI showing "idle" on a solved project. Metadata is still
     # used for the display-only objective/condition/solve_time values.
-    if has_dispatch:
-        _sim_state_update(
-            status="completed",
-            condition=meta.get("condition") or "optimal",
-            objective=meta.get("objective"),
-            solve_time=meta.get("solve_time"),
-        )
-    else:
-        # Loading an unsolved project clears any stale state from a prior run.
-        _sim_state_update(status="idle", condition=None, objective=None, solve_time=None)
+    _sim_state_update(**opened_run(n_loaded, meta, has_dispatch))
 
     # Restore the solve-time _state side-results from results_state.pkl
     # (counterpart of the save block in save_project). Same helper used by
@@ -5463,6 +5433,7 @@ def get_results_bundle(
     try:
         with PyPSAService.get_netcdf_io_lock():
             temp_n.import_from_netcdf(str(nc_path))
+            drop_a_plan_with_gaps(temp_n)
     except Exception as exc:  # noqa: BLE001 — surface PyPSA-side errors, path-stripped
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
@@ -6353,6 +6324,7 @@ def project_statistics(
         # never touch the live singleton here).
         with PyPSAService.get_netcdf_io_lock():
             n = pypsa.Network(str(nc_path))
+        drop_a_plan_with_gaps(n)
         cfg_path = src / "solver_config.json"
         solver_config = (_solver_config_from_dict(json.loads(cfg_path.read_text()))
                          if cfg_path.exists() else _solver_config_from_dict({}))

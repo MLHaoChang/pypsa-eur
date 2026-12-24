@@ -24,6 +24,9 @@ from __future__ import annotations
 _SUCCESS_CONDITIONS = {"optimal", "lopf+ac_pf_ok", "ok"}
 _SUCCESS_STATUSES = {"ok", "optimal"}
 
+#: Of a project saved after a first run that failed, before such a run was undone (`earlier_results`).
+NO_PLAN_FOR_ALL_HOURS = "no_plan_for_all_hours"
+
 # Substring → (category, title, hint). Checked in ORDER, first match wins, so
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
 # Matched against a lowercased haystack built from condition (+ optional detail).
@@ -36,6 +39,13 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "The solve built a size outside the limits you set for a period, so its result "
         "is not used. This is a fault in the app, not in your project. Please report it "
         "with the lines below.",
+    ),
+    (
+        (NO_PLAN_FOR_ALL_HOURS,),
+        NO_PLAN_FOR_ALL_HOURS,
+        "The last run has no plan for all hours",
+        "This project was saved after a run that ended without a plan for all hours, so its "
+        "results are not shown. Run it again.",
     ),
     (
         ("site_location_missing",),
@@ -199,6 +209,35 @@ def _constraint_hints() -> list[dict]:
         return take_constraint_hints()
     except Exception:
         return []
+
+
+def saved_run_status(condition: str | None, objective) -> str:
+    """How the last run of an opened project ended, from what was saved with it. A run that found no plan is saved
+    with its condition and without an objective, beside the results of the run before it (E1-62)."""
+    condition = (condition or "").strip().lower()
+    if objective is not None or not condition or condition in _SUCCESS_CONDITIONS or "ac_pf" in condition:
+        return "completed"  # a power flow runs on a plan, whatever came of the flow
+    stopped = condition.startswith("user_aborted") or condition == "superseded"
+    return "aborted" if stopped else "failed"
+
+
+def opened_run(network, meta: dict, has_results: bool) -> dict:
+    """The run state of a project just opened: ``meta`` as saved with it, ``has_results`` as its network reads."""
+    from services.solver import earlier_results, solve_rules
+
+    out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
+    if getattr(network, "_plan_with_gaps", False):
+        out.update(status="failed", condition=NO_PLAN_FOR_ALL_HOURS)
+        out["last_failure"] = classify_failure("failed", NO_PLAN_FOR_ALL_HOURS)
+    elif has_results:
+        out.update({k: meta.get(k) for k in ("objective", "solve_time")})
+        out["condition"] = meta.get("condition") or "optimal"
+        out["status"] = saved_run_status(meta.get("condition"), out["objective"])
+        if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
+            out["last_failure"] = card
+            if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule
+                card["hint"] = f"{card['hint']} {earlier_results.KEPT}"
+    return out
 
 
 def classify_failure(status: str | None, condition: str | None) -> dict | None:
