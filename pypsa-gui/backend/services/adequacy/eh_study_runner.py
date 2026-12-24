@@ -28,6 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy.assumed_ranges import RECORD_KEY, ends_used
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
@@ -581,6 +582,9 @@ def start_eh_study(
         "study": "eh_study",
         # E4-02 / E4-03: which correction of the Monte Carlo made its figures.
         ENGINE_KEY: ENGINE_REVISION,
+        # The ends of every machine class the study's network used; an update
+        # that changes one puts the study out of date (``outdated``).
+        RECORD_KEY: {},
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
@@ -635,6 +639,7 @@ def start_eh_study(
         (template-e2e 12), so an edit is in both the copy and the revision or
         in neither. The mutation lock is held here: no ``lock=``."""
         dirty_state.capture(record, study_ctx)
+        record[RECORD_KEY] = ends_used(live)
         if cap_mw is not None:
             # template-e2e 02c (GK A 32 D1): the cap is read again in the
             # hold the revision is captured in; any later edit is counted.

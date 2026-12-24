@@ -225,3 +225,27 @@ def test_cdsapirc_new_format_accepted(monkeypatch, tmp_path):
                         downloader=_stub_downloader(calls))
     assert calls == list(range(1, 13))
     assert out.exists()
+
+
+def test_a_month_that_fails_to_load_is_closed_under_the_lock(tmp_path, monkeypatch):
+    """Left open, it would be closed whenever it is collected, on any thread
+    and without the process netCDF lock."""
+    import xarray as xr
+    from xarray.backends.file_manager import FILE_CACHE
+
+    from services.profile_gen import cutout_cache
+    from tests import cutout_fakes
+
+    part = tmp_path / "m01.nc"
+    cutout_fakes.write_month(part, 2020, 1)
+
+    held = []  # the traceback keeps the dataset alive, so nothing is collected
+
+    def broken(self):
+        held.append(self)
+        raise OSError("NetCDF: HDF error")
+
+    monkeypatch.setattr(xr.Dataset, "load", broken)
+    with pytest.raises(OSError, match="HDF error"):
+        cutout_cache._merge_months([part], tmp_path / "final.nc")
+    assert held and not [key for key in FILE_CACHE if str(part) in repr(key)]

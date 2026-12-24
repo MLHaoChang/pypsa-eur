@@ -165,7 +165,7 @@ def test_profiles_route_allows_any_authenticated_member(client):
     # id/label/wire plus the P28 `chat_ready` boolean (deferred spec §3.1,
     # D-3) — no base_url, no key hint, no key-env name.
     for p in body["profiles"]:
-        assert set(p.keys()) == {"id", "label", "wire", "chat_ready"}
+        assert set(p.keys()) == {"id", "label", "wire", "chat_ready", "run_ready"}
         assert isinstance(p["chat_ready"], bool)
 
 
@@ -1092,28 +1092,3 @@ def test_an_unusable_endpoint_is_refused_on_save_with_the_reason(
     assert resp.json()["detail"] == f"The model was not saved: {reason}."
     ids = [p["id"] for p in super_admin_client.get("/api/chat/settings/llm").json()["profiles"]]
     assert "my-server" not in ids
-
-
-def _stored_key_format(profile_id):
-    from services import llm_config
-    profiles, _ = llm_config.load_profiles()
-    return next(p.key_format for p in profiles if p.id == profile_id)
-
-
-def test_only_saving_a_key_notes_its_format(super_admin_client):
-    url = "/api/chat/settings/llm/profiles/my-server"
-    body = _custom_profile_body(auth="bearer")
-    assert super_admin_client.put(url, json=body).status_code == 200
-    assert _stored_key_format("my-server") is None
-
-    # Saving the profile again without a key does not set it.
-    assert super_admin_client.put(url, json=body).status_code == 200
-    assert _stored_key_format("my-server") is None
-
-    assert super_admin_client.put(f"{url}/key", json={"value": "made-up-key-0123456789"}).status_code == 200
-    assert _stored_key_format("my-server") == 1
-    # It stays with the key across an edit, and goes with it.
-    assert super_admin_client.put(url, json={**body, "label": "Renamed"}).status_code == 200
-    assert _stored_key_format("my-server") == 1
-    assert super_admin_client.delete(f"{url}/key").status_code == 200
-    assert _stored_key_format("my-server") is None

@@ -24,6 +24,8 @@ import math
 import re
 from typing import Any
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
+
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
 CARD = "reliability"
@@ -125,6 +127,31 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
+def _range_row(component: str, name: str, found) -> dict:
+    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it."""
+
+    def case(end) -> str:
+        return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
+
+    if found is None:
+        shown = "the good and bad case cannot be read"
+    else:
+        bad = "no bad case" if found.bad is None else f"bad case {case(found.bad)}"
+        shown = f"good case {case(found.good)}; {bad}"
+    return _row(
+        f"outage_range:{component}:{name}",
+        f"Failure data of {name}",
+        None if found is None or found.bad is None else found.bad.out,
+        shown,
+        RANGE_SOURCE,
+        "no failure data was entered, so both cases are simulated",
+        ASSET_SECTION,
+        component=component,
+        entity=name,
+        field="outage_range",
+    )
+
+
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
@@ -152,7 +179,9 @@ def _outage_rows(n) -> list[dict]:
             # so nothing about that unit's outages is assumed.
             if params.at[name, "outages_in_availability"]:
                 continue
-            if src == "carrier_default":
+            if src == RANGE_SOURCE:
+                out.append(_range_row(component, str(name), params.at[name, "range"]))
+            elif src == "carrier_default":
                 groups.setdefault(("rate", carriers[name]), []).append(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.

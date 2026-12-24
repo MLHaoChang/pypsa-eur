@@ -621,9 +621,9 @@ def from_finance_result(result) -> LifecycleCost:
 
     The cost side only, before tax, debt and incentives (those are the
     financing metrics': NPV, IRR, LCOE, unchanged). Each operating line's cost
-    part (its negative years, as `engine._asset_costs` takes them) goes to its
+    part (its negative years) goes to its
     stream's term (`STREAM_TERM`); the degradation pair and the settlement of a
-    sale are skipped as `_asset_costs` skips them. A line the counterfactual also books (the site's
+    sale are skipped, as the LCOE skips them. A line the counterfactual also books (the site's
     bill, a new asset's FOM) books only the cost the investment adds over the
     counterfactual's, year by year: the investment's own incremental costs,
     with savings excluded rather than netted. A line only the counterfactual
@@ -642,6 +642,7 @@ def from_finance_result(result) -> LifecycleCost:
     no part life to annualise over."""
     import numpy as np
 
+    from services.finance.added_energy import product_reason
     from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
     from services.finance.replacements import PART_LIFETIMES
 
@@ -669,7 +670,7 @@ def from_finance_result(result) -> LifecycleCost:
         if meta is not None and meta.value_not_cost:
             # The C5 bill-effect pair is avoided-bill value and a sale's
             # settlement is revenue, also in a losing year (E5-01): neither is a
-            # cost of the investment, as `engine._asset_costs` skips them.
+            # cost of the investment, as in `added_energy.added_costs`.
             continue
         stream = meta.stream if meta is not None else None
         cost = np.clip(-np.asarray(arr, dtype=float), 0.0, None)
@@ -741,10 +742,13 @@ def from_finance_result(result) -> LifecycleCost:
         invs.append(
             Investment(x.asset, int(x.year) + 1, float(v), life, term=REPLACEMENT)
         )
-    energy = list(op.energy_mwh.values())
-    e_by_year = None
-    if energy and all(e is not None for e in energy):
-        tot = np.sum(energy, axis=0)
+    # Per MWh only without a comparison site: with one, this total leaves savings out,
+    # so no energy covers the same units (E5-02). The LCOE nets both. Nor when part of
+    # the investment makes another product, as for the LCOE.
+    e_by_year, no_unit_cost = None, bool(case.counterfactual or product_reason(case))
+    electricity = list(op.electricity().values())
+    if not no_unit_cost and electricity and all(e is not None for e in electricity):
+        tot = np.sum(electricity, axis=0)
         e_by_year = {y: float(e) for y, e in zip(years, tot)}
     return lifecycle_cost(
         items,
@@ -756,10 +760,20 @@ def from_finance_result(result) -> LifecycleCost:
         rate_basis=basis,
         horizon_years=tl.n,
         energy_mwh=e_by_year,
-        scope="owner investment (finance case)",
+        scope="owner investment (finance case)"
+        + (": added costs, savings not deducted" if case.counterfactual else ""),
         excludes=FINANCE_EXCLUDES,
         unserved_energy_basis="lost production value (the finance case's lost_production lines)",
-        flags=(f"price_basis:{fin.price_basis}",),
+        flags=(
+            f"price_basis:{fin.price_basis}",
+            *(
+                ("levelised_per_mwh_not_established:savings_left_out",)
+                if case.counterfactual
+                else ("levelised_per_mwh_not_established:makes_another_product",)
+                if no_unit_cost
+                else ()
+            ),
+        ),
         # DC chain 45: the cycling life is already the fading part's life in
         # `case.assets`, so the re-buys above are the degradation's; this is
         # the ledger's record of why (parameters, source, fade by year).

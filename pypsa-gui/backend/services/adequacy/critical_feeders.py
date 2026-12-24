@@ -6,8 +6,8 @@ The sequential MC and the COPT are single-area: ``hub_fleet_scope`` merges
 every bus on the hub side of the import Link into one copper plate, so the
 outage of an internal Link that is the only path to an ``eh_critical`` bus is
 never drawn. On the Island Microgrid template the study certified 0.0 h/yr
-while the hospital's only feeder (unavailability 0.01) cuts it off
-0.01 × 8,760 = 87.6 h/yr.
+while the hospital's only feeder (unavailability 0.01 at the time) cut it off
+0.01 × 8,760 = 87.6 h/yr (about 1.95 h/yr with the template's values today).
 
 This module finds those buses and states what the certification does with
 them:
@@ -740,9 +740,10 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
-def _can_send_more(n, p: Pocket) -> bool:
-    """Whether the units and batteries at the pocket's buses, at full size,
-    exceed its load and what the hub can get back through its Links (E4-28).
+def _sends_more_in(n, p: Pocket) -> list[list[int]]:
+    """The periods (first and last snapshot + 1) in which the units and
+    batteries at the pocket's buses, at full size, exceed its load and what the
+    hub can get back through its Links (E4-28).
     Asked for a pocket that is not simulated: the hub counts them in full."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import SHORTFALL_TOL
@@ -775,10 +776,11 @@ def _can_send_more(n, p: Pocket) -> bool:
     take = np.clip(np.asarray(p.load, dtype=float), 0.0, None)
     for _, _, mw, _ in p.back.values():
         take = take + mw
-    return any(
-        (mw - take[start:stop] > SHORTFALL_TOL).any()
+    return [
+        [int(start), int(stop)]
         for (_, start, stop), mw in zip(blocks, give)
-    )
+        if (mw - take[start:stop] > SHORTFALL_TOL).any()
+    ]
 
 
 def mc_pocket_name(p: Pocket) -> str:
@@ -880,10 +882,10 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 # Its hours are the MC's, not a closed-form figure.
                 r["lole_h"] = r["eue_mwh"] = None
     for p in pockets:
-        if p.own_units and p.bound and _can_send_more(n, p):
+        if p.own_units and p.bound and (periods := _sends_more_in(n, p)):
             for r in rows:
                 if r["name"] in p.feeders:
-                    r["sends_unlimited"] = True
+                    r["sends_unlimited"] = periods
     return tuple(specs)
 
 
@@ -983,7 +985,7 @@ def _period_value(label):
     return int(x) if x.is_integer() else str(label)
 
 
-def _paired_blocks(by_period: dict, periods) -> list | None:
+def paired_blocks(by_period: dict, periods) -> list | None:
     """``[(the MC's own key, slice)]`` per block of ``periods``; None when the
     MC reports no period, or only some of them (the caller then works on the
     whole horizon). A key no block has is refused by name: read as "not
@@ -1023,7 +1025,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     w = np.asarray(weights, dtype=float)
     by_period = res.get("by_period") or {}
     # Every period the MC reports, a single one too, so it matches the total.
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     use_periods = blocks is not None
     if not use_periods:
         blocks = [("_all", slice(None))]
@@ -1200,7 +1202,7 @@ def bound_undrawn(
         return res
     out = dict(res)
     by_period = res.get("by_period") or {}
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0
@@ -1277,6 +1279,22 @@ def _part_short(buses, links, hours: float, no_data=()) -> str:
     )
 
 
+def parts_in(
+    parts: dict | None, pockets: list[Pocket], weights: np.ndarray, years: float
+) -> dict | None:
+    """``FleetScope.critical_parts`` with the hours per year of one stage
+    (E4-11): ``weights`` are zero outside it."""
+    if not (parts or {}).get("short"):
+        return parts
+    w = np.asarray(weights, dtype=float)
+    bounds = [p for p in pockets if p.unmet is not None]
+    short = [
+        {**x, "lole_h": pocket_terms([p], w)[0] / (years or 1.0)}
+        for x, p in zip(parts["short"], bounds, strict=True)
+    ]
+    return {**parts, "short": short}
+
+
 def _said_parts(parts: dict | None) -> list[dict]:
     return [x for x in (parts or {}).get("short", ()) if x["lole_h"] >= SAID_FROM_H]
 
@@ -1327,7 +1345,14 @@ def bounded_verdict(
             "look better supplied than it is. Outage data for its feeders and units "
             "would settle it"
             for buses in sorted(
-                {tuple(r["buses"]) for r in rows if r.get("sends_unlimited")}
+                {
+                    tuple(r["buses"])
+                    for r in rows
+                    # Only where it falls in the hours judged here (E4-11).
+                    if any(
+                        np.any(weights[a:b]) for a, b in r.get("sends_unlimited", ())
+                    )
+                }
             )
         ]
     )

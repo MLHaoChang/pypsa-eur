@@ -19,6 +19,7 @@ import {
 import { projectsApi } from '../api/projects'
 import type { ImportSummary, ProjectInfo } from '../api/types'
 import { ImportZone } from '../pages/ImportExport'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
@@ -81,6 +82,7 @@ function IoModal({ onClose }: { onClose: () => void }) {
     const msg = `Network imported${fileName ? ` (${fileName})` : ''}: ${summary.buses} buses, ${summary.generators} generators, ${summary.lines} lines, ${summary.snapshots} snapshots`
     toast.success(`Imported: ${summary.buses} buses · ${summary.generators} generators · ${summary.snapshots} snapshots`)
     appLog('INFO', msg)
+    showImportNotes(summary)
   }
 
   // Marked so a click in the dialog, or on its backdrop, leaves the slide
@@ -517,7 +519,7 @@ function ProjectSectionContent({
       const rebind = setAsCurrent
       // Explicit user saves drop the undo stack (act as a checkpoint).
       // Autosave preserves it so the user can still revert recent edits.
-      const result = await projectsApi.save(name, false, !auto, expect, rebind)
+      const result = await projectsApi.save(name, false, !auto, expect, rebind, auto)
       // Flush the diagram layout (node positions + edge waypoints) to
       // layout.json AFTER the project save creates the directory. Without
       // this, the Sidebar Save path persists network.nc but never updates
@@ -589,7 +591,9 @@ function ProjectSectionContent({
             : layoutFlushResult === 'error'
               ? ` · ⚠ layout flush failed`
               : ''
-      if (mode === 'cancelled') {
+      if (result.side_files_warning) {
+        // The notice already says that the project was saved.
+      } else if (mode === 'cancelled') {
         // User cancelled the save dialog; backend save still succeeded.
         toast(`Saved on server · ${name}${layoutHint}`, { icon: '💾' })
       } else {

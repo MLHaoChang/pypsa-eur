@@ -315,6 +315,7 @@ def _fuel_exclusions(
     """``(why_not, fuel_generators)`` for one input ``port`` of a firm Link.
     ``why_not`` lists EVERY failed condition of the unlimited-fuel rule (each
     test reads its own words, #1257 F1a); empty means the port is fine."""
+    from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
     from services.adequacy.slack import slack_generator_mask
 
     why: list[str] = []
@@ -373,7 +374,10 @@ def _fuel_exclusions(
                 f"{port} {bus} fuel Generator {g} (carrier {carrier}) is under "
                 f"an energy cap (GlobalConstraint {', '.join(caps)})"
             )
-        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) == "asset":
+        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) in (
+            "asset",
+            RANGE_SOURCE,
+        ):
             why.append(
                 f"{port} {bus} fuel Generator {g} has its own outage data, "
                 "which the Link's outage does not carry"
