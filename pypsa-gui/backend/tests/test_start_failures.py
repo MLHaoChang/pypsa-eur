@@ -293,3 +293,21 @@ def test_without_sets_nothing_changes_with_or_without_the_module():
     fleet = sampled_fleet(_net(carrier="solar"))
     own = _run(fleet, (), 300, 7)
     assert "worst_starts" not in ro.with_rare_outages(own, fleet, _run)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_the_microgrids_upper_end_holds_against_a_long_run(seed):
+    """GK A2: many more draws at the worst values, nothing made more frequent."""
+    import tests.test_energy_hub_templates_e2e as e2e
+    from project_templates import eh_templates
+
+    fleet = sampled_fleet(e2e.build_for_solve(eh_templates, "eh_microgrid"))
+    assert len(fleet.starts.sets) == 3
+
+    def run(hub, areas, draws):
+        return _run(hub, areas, draws, seed)
+
+    res = ro.with_rare_outages(run(fleet, (), 500), fleet, run)
+    long, _ = simulate(start_range.worst(fleet), draws=15000, seed=99)
+    assert res["lole_ci"][1] > long.mean() + 2 * long.std() / 15000**0.5
+    assert res["lole_ci"][1] < 5 * long.mean()
