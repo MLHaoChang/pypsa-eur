@@ -2860,12 +2860,17 @@ def run_island_study(project, scenarios=None) -> dict:
     their duals. ``scenarios`` defaults to the sidecar's. The solves are the
     plain LOPF with HiGHS and the island rows, not the project's own solver
     settings (ledgered). Stored beside the campus run and returned."""
+    import dataclasses
+
     import pypsa
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver.island import IslandMultiPeriodRefusal, IslandRefusal, campus_f_hz, island_study
-    from services.solver.periodized_costs import make_rates_real
+    from services.solver import battery_wear
+    from services.solver.island import (
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+    )
+    from services.solver.periodized_costs import make_rates_real, rates_in_force
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2885,18 +2890,22 @@ def run_island_study(project, scenarios=None) -> dict:
         n = pypsa.Network(str(nc))
     try:
         # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
-        make_rates_real(n, _solver_config(project))
+        cfg = _solver_config(project)
+        make_rates_real(n, cfg)
+        # The network's rates are real now, so the wear reads them as they are.
+        real = dataclasses.replace(cfg, discount_rate=rates_in_force(cfg).real(), inflation_rate=0.0)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
-        out = island_study(n, island, scenarios=scenarios)
+        out = island_study(n, island, scenarios=scenarios, solve=lambda net, rows, **kw: _default_solve(
+            net, battery_wear.wrap_lp(net, rows, real), **kw))
     except IslandMultiPeriodRefusal as exc:
         raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))
     out["model"] = ("hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment "
-                    "where the sidecar asks for it")
+                    "where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve")
     out["scenarios"] = list(scenarios or island["requirements"]["scenarios"])
     atomic_write_text(study_path, json.dumps(out, indent=2))
     return out
