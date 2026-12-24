@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { assetSchemaApi } from '../../api/assetSchema'
-import type { LoadReactiveBasis } from '../../api/types'
+import type { LoadPfUnused, LoadReactiveBasis } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 
@@ -13,9 +13,10 @@ export const badLoadPf = (text: string | undefined) => {
 const num = (pf: number) => String(Number(Math.abs(pf).toFixed(3)))
 
 /** What the load flow does with the field, from what the backend says counts without it (`basis`). */
-export function loadPfHint(text: string | undefined, qSet: string | undefined, basis?: LoadReactiveBasis): { text: string; warn?: boolean } | null {
+export function loadPfHint(text: string | undefined, qSet: string | undefined, basis?: LoadReactiveBasis | LoadPfUnused): { text: string; warn?: boolean } | null {
   if (badLoadPf(text)) return { text: 'Enter a number above 0 and up to 1.', warn: true }
   const typed = typedPf(text) !== ''
+  if (basis && 'unused' in basis) return typed ? { text: `Not used: this load is ${basis.unused}.`, warn: true } : null
   // The reactive demand as it stands in this form, saved or not; an hourly series counts before it.
   const own = basis?.source === 'project' && basis.series && !basis.file_zero ? 'series' : Number(qSet) ? 'value' : null
   if (typed && own) {
@@ -25,7 +26,7 @@ export function loadPfHint(text: string | undefined, qSet: string | undefined, b
   if (own) return { text: 'Not needed: this load has its own reactive demand.' }
   if (!basis) return null
   if (basis.file_zero) {
-    return { text: typed ? 'The grid file gives this load 0 Mvar. The value here is used.' : 'From the grid file: 0 Mvar.' }
+    return { text: typed ? 'The grid file gives this load 0 MVAr. The value here is used.' : 'From the grid file: 0 MVAr.' }
   }
   if (basis.source === 'campus file' && basis.pf != null) {
     if (!typed) return { text: `From the campus file: ${num(basis.pf)}` }

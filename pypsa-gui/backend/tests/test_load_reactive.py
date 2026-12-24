@@ -425,3 +425,16 @@ def test_the_field_is_saved_checked_and_cleared_through_the_api(
         == 200
     )
     assert math.isnan(n.loads.at["mill", "load_pf"])
+
+
+def test_the_field_says_why_a_load_never_reads_it():
+    n = pypsa.Network()
+    n.add("Bus", "ac")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "mill", bus="ac", p_set=1.0)
+    n.add("Load", "off", bus="ac", p_set=1.0, active=False)
+    n.add("Load", "gas", bus="h2", p_set=1.0)
+    ctx = SimpleNamespace(network=n, project_dir=None)
+    assert load_reactive.card_basis(ctx, "mill")["source"] == "assumed"
+    assert load_reactive.card_basis(ctx, "off")["unused"] == "switched off"
+    assert load_reactive.card_basis(ctx, "gas")["unused"] == "not on an AC bus"

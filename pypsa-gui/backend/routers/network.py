@@ -836,7 +836,7 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
     the class-level unit from `asset_schema/{component}`. With `bus` the asset need not exist: the creation form
     asks what a new asset attached to that bus would read (`name` is then only a label). For a Load also
-    ``reactive``: what counts while its power factor is empty (`load_reactive.without_card`), None off an AC bus."""
+    ``reactive``: what counts while its power factor is empty (`load_reactive.card_basis`)."""
     if component not in CLASS_ATTR:
         raise HTTPException(400, f"No asset schema for '{component}'.")
     n = PyPSAService.get_network()
@@ -853,8 +853,7 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
         from services import load_reactive
 
         with PyPSAService.get_lock():
-            rows = load_reactive.without_card(PyPSAService.get_active_context())
-        out["reactive"] = next((x for x in rows if x["load"] == name), None)
+            out["reactive"] = load_reactive.card_basis(PyPSAService.get_active_context(), name)
     return out
 
 

@@ -3192,7 +3192,7 @@
       "key": "load_pf",
       "group": "size",
       "label": "Power factor of this load",
-      "help": "Used instead of the assumed value. The load then draws reactive power: 10 MW at 0.9 draws 4.8 Mvar. For a load that supplies reactive power, enter a negative reactive demand instead.",
+      "help": "Used instead of the assumed value. The load then draws reactive power: 10 MW at 0.9 draws 4.8 MVAr. For a load that supplies reactive power, enter a negative reactive demand instead.",
       "unit_display": "",
       "unit_storage": "",
       "scale": 1.0,

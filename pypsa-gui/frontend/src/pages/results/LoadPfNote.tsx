@@ -29,7 +29,7 @@ function sourceText(r: LoadPfRow): string {
   if (r.source === 'campus file') return 'Entered in the campus file'
   const file = differs(r) ? `. Campus file: ${pfText(r.pf_campus_file)}` : ''
   if (r.source === 'load') return `Entered on the load${r.file_zero ? '. The grid file’s 0 Mvar is not used' : ''}${file}`
-  const unused = r.pf_load != null ? `. The ${num(r.pf_load)} entered on the load is not used` : ''
+  const unused = r.pf_load != null ? `. The ${num(r.pf_load)} entered on the load is not used, because its reactive demand counts first` : ''
   return `From the project (entered or imported)${unused}${file}`
 }
 /** Different as shown: two numbers that read the same are no disagreement to act on. */

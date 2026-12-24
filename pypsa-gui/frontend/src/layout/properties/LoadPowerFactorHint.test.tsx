@@ -15,8 +15,8 @@ it.each([
   ['', '0', basis({ source: 'campus file', pf: 0.82 }), 'From the campus file: 0.82'],
   ['0.9', '0', basis({ source: 'campus file', pf: 0.82 }), 'The campus file says 0.82 for this load. The value here is used.'],
   ['0.82', '0', basis({ source: 'campus file', pf: 0.82 }), null],
-  ['', '0', basis({ source: 'project', pf: 1, file_zero: true }), 'From the grid file: 0 Mvar.'],
-  ['0.9', '0', basis({ source: 'project', pf: 1, file_zero: true }), 'The grid file gives this load 0 Mvar. The value here is used.'],
+  ['', '0', basis({ source: 'project', pf: 1, file_zero: true }), 'From the grid file: 0 MVAr.'],
+  ['0.9', '0', basis({ source: 'project', pf: 1, file_zero: true }), 'The grid file gives this load 0 MVAr. The value here is used.'],
   // the reactive demand was just set to 0 in this form: what counts then is not known before the save
   ['', '0', basis({ source: 'project', pf: 0.8 }), null],
   ['0.9', '0', undefined, null],
@@ -31,4 +31,9 @@ it.each(['0', '-0.9', '1.01', '95', 'abc'])('refuses %s', text => {
 
 it.each(['', ' ', undefined, '1', '0.001'])('takes %s', text => {
   expect(badLoadPf(text)).toBe(false)
+})
+
+it.each(['switched off', 'not on an AC bus'] as const)('says that a number is not used for a load that is %s', unused => {
+  expect(loadPfHint('0.9', '3', { load: 'Mill', unused })).toEqual({ text: `Not used: this load is ${unused}.`, warn: true })
+  expect(loadPfHint('', '3', { load: 'Mill', unused })).toBeNull()
 })

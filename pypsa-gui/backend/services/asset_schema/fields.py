@@ -409,7 +409,7 @@ LOAD: tuple[FieldSpec, ...] = (
     FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand. Used by the AC power flow, to size "
               "converters, and by the campus study, which takes its value in the load's peak hour.", "MVAr", "MVAr"),
     FieldSpec("load_pf", "size", "Power factor of this load", "Used instead of the assumed value. The load "
-              "then draws reactive power: 10 MW at 0.9 draws 4.8 Mvar. For a load that supplies reactive power, enter a "
+              "then draws reactive power: 10 MW at 0.9 draws 4.8 MVAr. For a load that supplies reactive power, enter a "
               "negative reactive demand instead.", depth="basic"),
     FieldSpec("sign", "performance", "Sign", "Power sign convention: −1 for a consumer (the default), +1 to make the "
               "load inject power.", "", ""),

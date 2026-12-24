@@ -92,7 +92,7 @@ it('says when the number typed on the load counts, and what it counts before or 
   expect(screen.getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
     'Hall0.9Entered on the load', 'Pump0.9Entered on the load. Campus file: 0.82',
     'Mill0.8Entered on the load. The grid file’s 0 Mvar is not used',
-    'Fan0.7From the project (entered or imported). The 0.9 entered on the load is not used'])
+    'Fan0.7From the project (entered or imported). The 0.9 entered on the load is not used, because its reactive demand counts first'])
   fireEvent.click(screen.getByRole('button', { name: 'Fan' }))
   expect(openComponentField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'q_set' }))
 })

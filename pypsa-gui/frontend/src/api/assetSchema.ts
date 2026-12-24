@@ -1,5 +1,5 @@
 import client from './client'
-import type { LoadReactiveBasis } from './types'
+import type { LoadPfUnused, LoadReactiveBasis } from './types'
 
 // S1 (plan 2026-10-13-s1-expert-asset-cards.md): one descriptor per field,
 // served by `GET /api/network/asset_schema/{component}`
@@ -141,8 +141,8 @@ export const assetSchemaApi = {
     client.get<{ component: string; name: string; units: Record<string, string>;
       /** Cost-field unit and scale on a tonne bus (EUR/t, scale 1); empty on an energy bus. */
       costs?: Record<string, { unit: string; scale: number }>
-      /** A Load only: what counts for it while its power factor is empty; null when it is not on an AC bus. */
-      reactive?: LoadReactiveBasis | null }>(
+      /** A Load only: what counts for it while its power factor is empty; or why it never counts. */
+      reactive?: LoadReactiveBasis | LoadPfUnused | null }>(
       `/network/asset_schema/${component}/units/${encodeURIComponent(name)}`).then(r => r.data),
   /** For a table: each asset on a tonne bus with its cost units (the card's unit and scale), the assets whose bus is
    *  unreadable (no per-unit claim) and the class's cost columns that follow the bus. */

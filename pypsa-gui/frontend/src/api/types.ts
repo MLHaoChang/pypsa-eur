@@ -1634,3 +1634,9 @@ export interface LoadReactiveBasis {
   /** Its 0 Mvar come from a grid file. */
   file_zero: boolean
 }
+
+/** A load whose power factor no study reads. */
+export interface LoadPfUnused {
+  load: string
+  unused: 'switched off' | 'not on an AC bus'
+}

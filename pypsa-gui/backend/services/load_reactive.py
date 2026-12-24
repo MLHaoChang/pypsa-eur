@@ -144,6 +144,17 @@ def without_card(ctx) -> list[dict]:
     return rows
 
 
+def card_basis(ctx, name: str) -> dict | None:
+    """What the field "Power factor of this load" says below it for load ``name``: its row of `without_card`, or with
+    ``unused`` why no study reads a number typed there ("switched off", "not on an AC bus"). None: not known."""
+    if gl is None or (n := getattr(ctx, "network", None)) is None:
+        return None
+    if row := next((r for r in without_card(ctx) if r["load"] == name), None):
+        return row
+    off = not n.loads.at[name, "active"]
+    return {"load": name, "unused": "switched off" if off else "not on an AC bus"}
+
+
 def _imported(folder: Path | None) -> list[str]:
     """The loads a PowerFactory import named in ``metadata.json``: their 0 Mvar came from the file."""
     try:
