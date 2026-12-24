@@ -962,7 +962,7 @@
    },
    {
     "category": "demand",
-    "colour": "--color-asset-load",
+    "colour": "--color-asset-data-hall",
     "components": [
      "Link",
      "Load"
@@ -984,8 +984,8 @@
      "replacement"
     ],
     "guide": "## What it means\n\nA data hall is an electrical demand, which can be modelled as a load or as a link when it needs more detail. It represents the computing equipment and its cooling. On a site it is usually the main reason for supply reliability needs.\n\n## Example\n\nA data hall drawing 5 MW.\n",
-    "icon": "load_elec",
-    "id": "load",
+    "icon": "server",
+    "id": "dataHall",
     "internal": false,
     "match": [
      {
@@ -994,8 +994,13 @@
       "port": "bus0"
      },
      {
+      "carrier": "data.?cent",
+      "component": "Load"
+     },
+     {
+      "carrier": "^(ac|dc|electricity|electric|el|power)?$",
       "component": "Load",
-      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+      "name": "(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)"
      }
     ],
     "only_for": [],
@@ -1016,6 +1021,52 @@
      {
       "carrier": "any",
       "component": "Load",
+      "id": "bus",
+      "model_name": "bus",
+      "plain_name": "Connected to",
+      "side": ""
+     }
+    ],
+    "symbols": {}
+   },
+   {
+    "category": "demand",
+    "colour": "--color-asset-load",
+    "components": [
+     "Load"
+    ],
+    "functions": [
+     "dispatch",
+     "load_flow",
+     "grid_compliance",
+     "adequacy"
+    ],
+    "groups": [
+     "general",
+     "size_limits",
+     "electrical",
+     "operation"
+    ],
+    "guide": "## What it means\n\nAn electrical load is any use of power on the site that has no type of its own, such as offices, workshops or a village. Its demand can be one constant value or a profile over time. A data centre has its own type, the data hall.\n\n## Example\n\nAn office building drawing 0.2 MW on average, with a peak of 0.4 MW.\n",
+    "icon": "load_elec",
+    "id": "load",
+    "internal": false,
+    "match": [
+     {
+      "component": "Load",
+      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+     }
+    ],
+    "only_for": [],
+    "palette": {
+     "category": "demand"
+    },
+    "plain_name": "Electrical load",
+    "plural": "Electrical loads",
+    "ports": [
+     {
+      "carrier": "any",
+      "component": null,
       "id": "bus",
       "model_name": "bus",
       "plain_name": "Connected to",
@@ -6719,7 +6770,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Load",
-    "short_help": "Reactive-power demand, used by the AC power flow only.",
+    "short_help": "Reactive-power demand.",
     "unit_display": "MVAr",
     "unit_storage": "MVAr"
    },
@@ -10236,7 +10287,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "73abea3a4262938e687480a9823178c87ff5e173dac89f1e2070f3931bca6dde"
+  "version": "469a2ef9acc8fb1e5a37cd841a40961f30c3ad9c776b6e652003480e6aa57399"
  },
  "schemas": {
   "Bus": {
@@ -13151,7 +13202,7 @@
        "blank": "keep",
        "derived": false,
        "group": "size",
-       "help": "Reactive-power demand, used by the AC power flow only.",
+       "help": "Reactive-power demand. Used by the AC power flow, to size converters, and by the campus study, which takes its value in the load's peak hour.",
        "key": "q_set",
        "key_param": false,
        "kind": "number",
@@ -15745,6 +15796,31 @@
      "overnight_cost": 211.8256,
      "standing_loss": 0.0
     }
+   },
+   {
+    "component": "Store",
+    "name": "nh3_tank_existing",
+    "values": {
+     "build_year": 2027,
+     "bus": "nh3",
+     "capital_cost": 0.0,
+     "carrier": "NH3",
+     "discount_rate": 0.07,
+     "e_cyclic": true,
+     "e_initial": 0.0,
+     "e_max_pu": 1.0,
+     "e_min_pu": 0.0,
+     "e_nom": 258.3,
+     "e_nom_extendable": false,
+     "e_nom_max": null,
+     "e_nom_min": 0.0,
+     "fom_cost": 0.0,
+     "lifetime": null,
+     "marginal_cost": 0.0,
+     "name": "nh3_tank_existing",
+     "overnight_cost": 0.0,
+     "standing_loss": 0.0
+    }
    }
   ],
   "eh_concentrator_staged": [
@@ -16282,7 +16358,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
@@ -16325,7 +16401,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
@@ -16368,7 +16444,7 @@
      "ride_through_curve": "15:1, 30:0.2, 50:0.05",
      "specific_energy_kwh_per_t": 16.0,
      "stand_by_cost": 0.0,
-     "start_method": "dol",
+     "start_method": "vfd",
      "start_up_cost": 0.0,
      "throughput_unit": "t/h"
     }
@@ -16977,9 +17053,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 72.0,
+     "mttr_hours": 1178.5,
      "name": "site_transformer",
-     "outage_rate_value": 0.005,
+     "outage_rate_value": 0.002065448,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -17556,9 +17632,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 72.0,
+     "mttr_hours": 1178.5,
      "name": "site_transformer",
-     "outage_rate_value": 0.005,
+     "outage_rate_value": 0.002065448,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -19264,7 +19340,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19300,7 +19376,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19336,7 +19412,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19372,7 +19448,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 11284.985715,
      "lifetime": 25.0,
      "marginal_cost": 260.0,
@@ -19522,9 +19598,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 8.0,
+     "mttr_hours": 93.4506,
      "name": "hospital_feeder",
-     "outage_rate_value": 0.01,
+     "outage_rate_value": 0.000222365,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -19727,7 +19803,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19763,7 +19839,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19799,7 +19875,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 260.0,
@@ -19835,7 +19911,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 11284.985715,
      "lifetime": 25.0,
      "marginal_cost": 260.0,
@@ -19871,7 +19947,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 11284.985715,
      "lifetime": 25.0,
      "marginal_cost": 260.0,
@@ -19907,7 +19983,7 @@
      "discount_rate": 0.07,
      "e_sum_max": null,
      "e_sum_min": null,
-     "efficiency": 1.0,
+     "efficiency": 0.35,
      "fom_cost": 11284.985715,
      "lifetime": 25.0,
      "marginal_cost": 260.0,
@@ -20273,9 +20349,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 8.0,
+     "mttr_hours": 93.4506,
      "name": "hospital_feeder",
-     "outage_rate_value": 0.01,
+     "outage_rate_value": 0.000222365,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
