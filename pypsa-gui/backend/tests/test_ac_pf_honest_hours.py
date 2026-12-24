@@ -272,9 +272,7 @@ def test_one_part_of_lines_and_one_of_transformers():
     n.add("Bus", ["c", "d"], v_nom=110.0)
     n.add("Generator", "g2", bus="c", p_nom=50, marginal_cost=1)
     n.add("Transformer", "t", bus0="c", bus1="d", x=0.1, r=0.01, s_nom=50)
-    n.add(
-        "Load", "d2", bus="d", p_set=20.0, q_set_source="user"
-    )  # stated: power factor 1
+    n.add("Load", "d2", bus="d", p_set=20.0, q_set_source="user")  # so pf 1
     out = _solve(n)
     assert out["ac_pf_converged_count"] == 1
     frames = out["ac_pf_results"]
