@@ -26,40 +26,6 @@ logger = logging.getLogger(__name__)
 META_KEY = "assistant_solve_rules"
 
 
-def _budget_single_period(n, cfg) -> bool:
-    """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
-    from services.solver.capex_budget import without_a_year
-
-    return bool(without_a_year(n, cfg))
-
-
-def _budget_counts_additions(n, cfg) -> bool:
-    """E1-10: a solve that may make an existing asset smaller could spend more than its budget on others."""
-    from services.solver.capex_budget import shrinkable
-
-    return bool(shrinkable(n, cfg))
-
-
-def _limits_per_period(n, cfg) -> bool:
-    from services.vintage_service import second_asset_of_a_kind, stages_beside_a_size
-
-    return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
-
-
-def _co2_hourly_efficiency(n, cfg) -> bool:
-    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
-    from services.co2_override import priced_by_hourly_efficiency
-
-    return bool(priced_by_hourly_efficiency(n, cfg))
-
-
-def _constant_load_growth(n, cfg) -> bool:
-    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
-    from services.adequacy.demand import scaled_constant_loads
-
-    return bool(scaled_constant_loads(n, cfg))
-
-
 def _schedule_on_sized_link(n, cfg) -> bool:
     """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
     and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
@@ -100,14 +66,50 @@ def _demand_charge_full_year(n, cfg) -> bool:
     return bool(demand_scaled_by_config(n, getattr(cfg, "commercial", None)))
 
 
+def _budget_single_period(n, cfg) -> bool:
+    """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
+    from services.solver.capex_budget import without_a_year
+
+    return bool(without_a_year(n, cfg))
+
+
+def _budget_counts_additions(n, cfg) -> bool:
+    """E1-10: a solve that may make an existing asset smaller could spend more than its budget on others."""
+    from services.solver.capex_budget import shrinkable
+
+    return bool(shrinkable(n, cfg))
+
+
+def _limits_per_period(n, cfg) -> bool:
+    from services.vintage_service import second_asset_of_a_kind, stages_beside_a_size
+
+    return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
+
+
+def _co2_hourly_efficiency(n, cfg) -> bool:
+    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
+    from services.co2_override import priced_by_hourly_efficiency
+
+    return bool(priced_by_hourly_efficiency(n, cfg))
+
+
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget, limits per period, connection schedule or whole-number decision, which no rule reaches today. The first rule that reaches such a
+#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
+    "demand_charge_full_year": (1, _demand_charge_full_year),
     "limits_per_period": (1, _limits_per_period),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
@@ -116,8 +118,6 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
-    "schedule_on_sized_link": (1, _schedule_on_sized_link),
-    "demand_charge_full_year": (1, _demand_charge_full_year),
 }
 
 
