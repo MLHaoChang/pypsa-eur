@@ -230,3 +230,59 @@ def test_the_simulation_s_own_goal_waits_for_the_size_of_an_assumed_tank(
     assert result["goal"]["verdict"] == verdict
     held = "Enter the size of your tank" in result["goal"].get("held", "")
     assert held == (verdict == "not_confident")
+
+
+@pytest.mark.parametrize("loop", ["coupling", "margin"])
+@pytest.mark.parametrize(
+    "said", [{}, {"fuel_tank_mwh": (100.0, True), "fuel_delivery_h": (72.0, False)}]
+)
+def test_the_loops_record_the_tank_they_followed(
+    client, install_network, monkeypatch, loop, said
+):
+    from importlib import import_module
+
+    where = {
+        "coupling": "test_adequacy_coupling_endpoint",
+        "margin": "test_adequacy_margin_loop",
+    }
+    L = import_module(f"tests.{where[loop]}")  # noqa: N806
+    met = (
+        {"lole_seq": [0.5]}
+        if loop == "coupling"
+        else {"firm_base": 130.0, "lole_fn": lambda m: 0.2}
+    )
+    n = L._network()
+    n.generators["carrier"], n.generators["efficiency"] = "diesel", 0.4
+    monkeypatch.setattr(site_fuel, "entered", lambda project_dir: said)
+    L._install_stubs(monkeypatch, L._Stubs(**met))
+    L._setup(
+        client,
+        install_network,
+        n,
+        **({"reserve_margin": 0.10} if loop == "margin" else {}),
+    )
+    r = client.post(
+        L.LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": L.DRAWS, "seed": L.SEED, "max_solves": 2},
+    )
+    assert r.status_code == 200, r.text
+    fuel = L._poll(client)["fuel"]
+    if said:
+        assert (fuel["tank_mwh"], fuel["tank_assumed"], fuel["delivery_h"]) == (
+            100.0,
+            True,
+            72.0,
+        )
+    else:
+        assert fuel == {"why_not": site_fuel.NO_SIZE}
+
+
+def test_the_study_says_that_fuel_may_run_out_only_where_it_is_endless(monkeypatch):
+    from tests.test_adequacy_hub_parts import _held, _night_shift
+
+    n = _night_shift(20.0)
+    n.generators["carrier"] = "diesel"
+    words = "or more if the fuel runs out during an outage"
+    assert words in _held(n)[2]
+    monkeypatch.setattr(fuel_tank, "endless", lambda inputs: [])
+    assert words not in _held(n)[2]
