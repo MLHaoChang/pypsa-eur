@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
 import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, scopeSentence } from './ReserveMarginPanel'
 
@@ -29,6 +29,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   return {
     ...actual,
     resultsApi: { ...actual.resultsApi, getReserveMargin: vi.fn() },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() },
   }
 })
 
@@ -106,6 +107,7 @@ afterEach(() => cleanup())
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
   // The 204 state is the DEFAULT: nothing has been solved with a margin.
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ running: false, status: 'completed' } as never)
   vi.mocked(resultsApi.getReserveMargin).mockReset().mockResolvedValue(null)
 })
 
@@ -454,5 +456,26 @@ describe('ReserveMarginPanel — the net-load window (Phase 12b)', () => {
     expect(netWindowSentence({ status: 'no_finite_demand', netted_assets: [], snapshots: [],
       n_hours: 0, net_peak_mw: null, gross_at_net_peak_mw: null, netted_mw: null,
       overlap_hours: null, firm_gross_mw: null, firm_net_mw: null })).toMatch(/No finite demand/)
+  })
+})
+
+describe('ReserveMarginPanel — dispatch without its solve settings', () => {
+  const statusWith = (solve_settings_kept: boolean) =>
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({
+      running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept,
+    } as never)
+
+  it('is left out, never saying that no margin was set: the tab above says why', async () => {
+    statusWith(false)
+    renderPanel()
+    await vi.waitFor(() => expect(screen.queryByTestId('reserve-margin-panel')).toBeNull())
+    expect(screen.queryByTestId('reserve-margin-empty')).toBeNull()
+  })
+
+  it('a solve whose settings were kept still states its empty case', async () => {
+    statusWith(true)
+    renderPanel()
+    await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
+    expect(await screen.findByTestId('reserve-margin-empty')).toBeTruthy()
   })
 })

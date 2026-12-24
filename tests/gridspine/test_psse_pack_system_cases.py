@@ -1194,12 +1194,14 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 # --- without the new arguments, and the read-back --------------------------------------------
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
-#: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
-#: this branch). Re-recorded for DC 47, issue 83: the manifest lists the genset's ZX and
-#: the README explains it; the RAW is unchanged, since this genset's X''d is 0.15 pu
+#: origin/master 7f170830 wrote it under ``_ieee_thevenin``, but for the DEGOV1
+#: droop and K, since then on the machine's MBASE (engine check E3-06), and
+#: the governor, since then a published one (E3-05). DC 47, issue 83: the manifest
+#: lists the genset's ZX and the README explains it; the RAW is unchanged, since
+#: this genset's X''d is 0.15 pu
 MASTER_MANIFEST = {
-    "gfm": "b40f3d450fb4cc65a25d9d48e8de51b6d7dfee694649479ab1ee95fa422806d6",
-    "gfl": "bdc6d280923396053c9626095658bc1025203368ffc8bd7000817d26c2acdd9a",
+    "gfm": "97a995846c9f9ac98250b3da7813adee25c7f70f0268be605e7fa08bf10cf06e",
+    "gfl": "5caf39c25e4e2e82be579c51e9eb6e0e4f18f732874ea63bf85d9f1d4edd76e8",
 }
 
 

@@ -362,7 +362,7 @@ export function SiteCard() {
       </div>
 
       {!running && (
-        <GridConnectionCard mode="guided"
+        <GridConnectionCard mode="guided" offGrid={archetype === 'off_grid'}
           limits={archetype !== 'off_grid' ? <ConnectionLimitRows /> : undefined} />
       )}
       {!running && <SiteGridReadiness template={template} />}

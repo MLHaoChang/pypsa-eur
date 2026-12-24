@@ -72,6 +72,7 @@ def test_copt_fleet_units_provenance_lists_library_and_override():
 def test_mc_result_exposes_units_provenance(client, reset_backend):
     """MC sibling payload carries the same rate-source ledger as COPT."""
     PyPSAService.set_network(_network_with_library_and_override())
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.post("/api/results/mc", json={"draws": 4, "seed": 7})
     assert r.status_code == 200, r.text
     deadline = time.time() + 60

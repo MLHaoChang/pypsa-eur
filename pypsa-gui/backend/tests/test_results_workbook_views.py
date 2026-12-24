@@ -146,6 +146,9 @@ def test_each_views_key_figures_equal_its_routes_payload(client, install_network
         flows = get("energy_flows", period=2040)
         assert _approx(_key(wb["Energy flow"], "Generation", P2),
                        flows["conservation"]["generation_mwh"])
+        # The horizon counts every year each period stands for (10 each here).
+        whole = sum(get("energy_flows", period=p)["conservation"]["generation_mwh"] * 10.0 for p in (2030, 2040))
+        assert _approx(_key(wb["Energy flow"], "Generation", HORIZON), whole)
 
         shape = get("load_shape")
         a2 = next(a for a in shape["annual"] if a["period"] == 2040)
@@ -157,6 +160,9 @@ def test_each_views_key_figures_equal_its_routes_payload(client, install_network
         tp = sum(abs(sd["data"][i][0]) * wi for i, wi in zip(_period_rows(sd, 2040), wy))
         assert tp > 0
         assert _approx(_key(wb["Storage cycling"], "Throughput — bat", P2), tp)
+        w1 = n.snapshot_weightings.generators.loc[2030].tolist()
+        first = sum(abs(sd["data"][i][0]) * wi for i, wi in zip(_period_rows(sd, 2030), w1))
+        assert _approx(_key(wb["Storage cycling"], "Throughput — bat", HORIZON), 10.0 * (first + tp))
         assert _approx(_key(wb["Storage cycling"], "Cycles — bat", P2), tp / (2 * 20.0 * 2.0))
 
         curt, cause = get("curtailment"), get("curtailment/by_cause")

@@ -239,7 +239,10 @@ export default function IssuesPanel() {
                 </div>
                 {lastFailure.detail && (
                   <div className="mt-2 text-[10px] font-mono text-muted break-all">
-                    solver: {lastFailure.detail}
+                    {/* The app's own check stopped this one, not the solver (E1-22). */}
+                    {lastFailure.category === 'limits_per_period_broken'
+                      ? lastFailure.detail.replace(/^limits_per_period_broken: /, '')
+                      : `solver: ${lastFailure.detail}`}
                   </div>
                 )}
               </div>

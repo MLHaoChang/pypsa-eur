@@ -301,7 +301,8 @@ def test_a_mip_gap_reaches_the_solver_and_bounds_the_objective(seam):
     assert any(f'MIP gap {gap:.3g}' in line for line in log_lines())
     optimum = uc_optimum(loads)
     assert optimum == 2 * 100 + 20 * 10 + 8 * 30  # two starts, A at 10 MW twice, the peaker at 4 MW twice
-    assert optimum <= state['objective'] <= optimum * (1 + gap)
+    # HiGHS measures the gap against the plan it found, |ub - lb| / |ub|, so that plan may cost optimum / (1 - gap).
+    assert optimum <= state['objective'] <= optimum / (1 - gap)
 
 
 UC_HOURS = 168

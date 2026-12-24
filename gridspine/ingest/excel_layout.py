@@ -69,7 +69,7 @@ NOT_CARRIED = (
     "Results, reports and studies",
     "The assumptions ledger and change history",
     "Custom line and transformer types (standard types are kept by name)",
-    "Other solver, tariff and finance settings (only the discount rate and investment periods are kept)",
+    "Other solver, tariff and finance settings (only the discount and inflation rates and the investment periods are kept)",
     "Library references and uploaded files",
     "Edits not yet saved: a project's workbook holds the project as last saved",
 )
@@ -90,6 +90,8 @@ SNAPSHOT_COLUMNS = (
 # Horizon and finance sheet: setting rows, then the period weighting table.
 HORIZON_SETTINGS = (
     ("discount_rate", "Discount rate", "%", 100.0),
+    ("inflation_rate", "Inflation rate", "%", 100.0),
+    ("annuity_rate_basis", "Investments are annualised at the rate", "", 1.0),
     ("multi_investment_periods", "Plan over several investment periods", "", 1.0),
     ("investment_periods", "Investment periods (comma separated)", "year", 1.0),
     ("snapshot_kind", "Time column holds", "", 1.0),
@@ -99,6 +101,8 @@ PERIOD_COLUMNS = (
     ("objective", "Objective weighting", ""),
     ("years", "Years", "years"),
 )
+#: "real" takes the inflation off the discount rate; "nominal" is the older calculation.
+RATE_BASES = ("real", "nominal")
 SNAPSHOT_KINDS = ("dates", "numbers", "text")
 
 #: Limits on an uploaded workbook (GK B E2). Each refusal names its limit.

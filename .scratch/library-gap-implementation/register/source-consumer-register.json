@@ -77,7 +77,7 @@
   "inputs": {
     ".scratch/gridspine-library-eu/source-register.json": "2f327dce431eee294ea1469750fdf826a6c0f48371c665b473e12a7a949c33aa",
     ".scratch/gridspine-library-research/terms/clearances.json": "614ce75102e5bcf0fee173a264519eeba9c7f89e1f1b2f2e13ff0ad63a539a3a",
-    "gridspine/templates/data/campus_assets.yaml": "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67",
+    "gridspine/templates/data/campus_assets.yaml": "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
   "ladder": [

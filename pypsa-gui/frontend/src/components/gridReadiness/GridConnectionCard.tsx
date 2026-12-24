@@ -29,9 +29,10 @@ function Fact({ label, value, testId }: { label: string; value: string; testId: 
 }
 
 /** `limits`: the connection-limit rows, one per import link and period (Guided adds Edit; Expert's editor
- *  sits below the card). `connectionType`: the site's words for how it connects. */
-export function GridConnectionCard({ mode, connectionType, limits }: {
-  mode: ScorecardMode; connectionType?: string | null; limits?: ReactNode
+ *  sits below the card). `connectionType`: the site's words for how it connects. `offGrid`: a site that runs without the
+ *  grid is not asked for its fault level. */
+export function GridConnectionCard({ mode, connectionType, limits, offGrid = false }: {
+  mode: ScorecardMode; connectionType?: string | null; limits?: ReactNode; offGrid?: boolean
 }) {
   const { data } = useGridReadiness()
   const faults = usePocFaultBuses().map(b => b.value).filter((v): v is number => v != null)
@@ -44,7 +45,8 @@ export function GridConnectionCard({ mode, connectionType, limits }: {
       <ul className="flex flex-col gap-1">
         {connectionType && <Fact label={CONNECTION_WORDS.connectionType} value={connectionType} testId="gc-card-type" />}
         {limits}
-        {fault ? <Fact label={CONNECTION_WORDS.faultLevel} value={fault} testId="gc-card-fault" /> : (
+        {fault ? <Fact label={CONNECTION_WORDS.faultLevel} value={fault} testId="gc-card-fault" />
+          : offGrid ? <Fact label={CONNECTION_WORDS.faultLevel} value="not needed, off-grid" testId="gc-card-fault" /> : (
           <li data-testid="gc-card-fault" className="text-[12px]">
             <button type="button" onClick={openFaultLevelEditor} className="text-link underline underline-offset-2">
               Missing: {CONNECTION_WORDS.faultLevel} {'\u203A'}

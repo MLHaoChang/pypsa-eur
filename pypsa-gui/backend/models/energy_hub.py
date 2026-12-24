@@ -299,6 +299,8 @@ class SectionState(BaseModel):
 
 class TeaBlock(BaseModel):
     lcoe_eur_per_mwh: float | None = None
+    #: Why there is no cost per MWh.
+    lcoe_note: str | None = None
     lcoh_eur_per_kg: float | None = None
     notes: str | None = None
     # LCOH completeness (ADR-0001: an unresolvable number is null + a flag,
@@ -313,6 +315,15 @@ class TeaBlock(BaseModel):
     lcoa_note: str | None = None
     #: The currency of the cost figures above, as the engine reports it.
     currency: str | None = None
+    #: The costs of hydrogen and ammonia count each plant for its years in service only (E1-27).
+    #: False on a report stored before that.
+    years_in_service: bool = False
+    #: Electrolysers built but never run: their fixed cost is in the cost of hydrogen.
+    #: None when that cost is not worked out, or on a report stored before it counted them.
+    idle_electrolysers: list[str] | None = None
+    #: The cost per MWh is over the electricity served, with the years and discounting of the cost
+    #: (E1-28). False on a report stored before that.
+    electricity_only: bool = False
 
 
 class GatesBlock(BaseModel):

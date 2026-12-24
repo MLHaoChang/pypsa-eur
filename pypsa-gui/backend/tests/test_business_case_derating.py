@@ -124,6 +124,16 @@ def test_capacity_in_service_names_the_asset_in_words():
     assert labels["capacity.StorageUnit.bess"] == "Capacity in service: BESS"
 
 
+def test_the_workbook_says_an_irrs_note_beside_it():
+    from services.results_workbook.business_case import _kpi_cells
+
+    assert _kpi_cells({"status": "ok", "value": 0.2}) == (0.2, "ok")
+    assert _kpi_cells({"status": "ok", "value": 0.2, "reason": "Why."}) == (
+        0.2,
+        "ok. Why.",
+    )
+
+
 def test_the_workbook_names_every_kpi_the_engine_serves_in_words():
     """Walk 06 (GK B2 B3): the "Business case" sheet's KPI column is the Investment tab's
     names; a KPI added to `kpis()` without words fails here, not on the sheet."""

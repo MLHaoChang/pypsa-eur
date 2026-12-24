@@ -32,6 +32,7 @@
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import JSZip from 'jszip'
+import { headerKeepsItsPlaces } from './header-places.mjs'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
 import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
@@ -95,7 +96,15 @@ async function runStudy(ctx, label) {
   })
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
-    await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    try {
+      await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    } catch (error) {
+      const seconds = Math.round((Date.now() - started) / 1000)
+      ctx.runSeconds ??= seconds
+      const running = await ctx.page.getByTestId('hub-run-running').innerText({ timeout: 2000 }).catch(() => 'no running line')
+      error.message = `no verdict ${seconds} s after the start (${running.replace(/\s+/g, ' ').slice(0, 160)}): ${error.message}`
+      throw error
+    }
   })
   return Math.round((Date.now() - started) / 1000)
 }
@@ -415,6 +424,9 @@ async function journey(t) {
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-disabled')
+      // The reason beside Run must not push the header's last controls out of the window.
+      const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
+      assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
       await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
       await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-link-expert-panel')
@@ -422,6 +434,8 @@ async function journey(t) {
       const jobs = Array.isArray(queue) ? queue : queue.jobs
       assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
     })
+    // Once per run: this template is the quickest, and its project still shows why Run is blocked.
+    if (t.id === 'eh_ipp_hybrid') await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
@@ -694,7 +708,12 @@ async function journey(t) {
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
-    ctx.failed = String(error.message || error).split('\n')[0]
+    ctx.failed = L.errorText(error)
+    if (!ctx.steps.some(s => !s.ok)) {
+      // It failed between two steps (a reset, a mode switch): no step names it, so say where and what was on the page.
+      ctx.failed = `after "${ctx.at}": ${ctx.failed} | ${await L.pageState(ctx)}`
+      await L.shot(ctx, 'FAIL-between-steps')
+    }
     return ctx
   } finally {
     await L.report(ctx)

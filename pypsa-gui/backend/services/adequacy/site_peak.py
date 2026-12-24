@@ -50,6 +50,8 @@ neither the 422 nor the scorecard reads the placeholder as a number.
 from __future__ import annotations
 
 import datetime
+import math
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -68,19 +70,136 @@ def _value(v):
     return v.get("value") if isinstance(v, dict) else v
 
 
-def firm_genset_mw(n, island: dict | None) -> tuple[float, str]:
+class GensetsOut(NamedTuple):
+    """The spare gensets of a backup test: MW and units out per genset, the
+    rule that gave them, and notes for the reader: what the two redundancy
+    settings disagree on, and what is assumed."""
+
+    mw: dict[str, float]
+    units: dict[str, int]
+    rule: str
+    notes: tuple[str, ...] = ()
+
+
+def _period_labels(n) -> list:
+    """The labels ``activity.active_mask`` takes: the investment periods, or
+    "ALL" on a flat axis (PyPSA reads no build year there)."""
+    if isinstance(n.snapshots, pd.MultiIndex):
+        return [int(p) for p in pd.unique(n.snapshots.get_level_values(0))]
+    return ["ALL"]
+
+
+def genset_names(n, island: dict | None, *, fixed: bool = False) -> list[str]:
+    """The sidecar's gensets that are Generators of ``n`` (``fixed``: not the extendable ones)."""
+    return [u for u, d in ((island or {}).get("units") or {}).items()
+            if d.get("kind") == "genset" and u in n.generators.index
+            and not (fixed and bool(n.generators.at[u, "p_nom_extendable"]))]
+
+
+def genset_unit_mw(n, island: dict, genset: str) -> float | None:
+    """One unit's MW of a genset the sidecar says has several (``unit_mw``), else None."""
+    unit = float(_value(((island or {}).get("units") or {}).get(genset, {}).get("unit_mw")) or 0.0)
+    return unit if unit > 0 else None
+
+
+def genset_mw(n, genset: str) -> float:
+    """A genset's MW in a re-dispatch: the solved size of an extendable one on
+    a solved network (``sweep.freeze_capacities``), else the nameplate."""
+    gen = n.generators
+    solved = n.is_solved and "p_nom_opt" in gen.columns and bool(gen.at[genset, "p_nom_extendable"])
+    return float(gen.at[genset, "p_nom_opt" if solved else "p_nom"])
+
+
+def genset_units_in_service(n, island: dict, names, period, *, new_unit_mw=None) -> list[tuple[float, str]]:
+    """``(MW, genset)`` of every unit of ``names`` that can run in ``period``
+    (build year, lifetime, ``active``), largest first. A genset of several
+    units (``genset_unit_mw``, else ``new_unit_mw`` for one still to be sized)
+    has its rest as the last unit. One without a size has no unit; an unknown
+    size (NaN) stays, so the sum is unknown too."""
+    from services.adequacy.activity import active_mask
+
+    on = active_mask(n, "Generator", period)
+    out = []
+    for u in names:
+        if not bool(on.get(u, False)):
+            continue
+        left = genset_mw(n, u)
+        if left != left:
+            out.append((left, u))
+            continue
+        unit = genset_unit_mw(n, island, u)
+        if unit is None and bool(n.generators.at[u, "p_nom_extendable"]):
+            unit = new_unit_mw
+        # Under 0.1 % of a unit (1 kW without a unit size) is the solver's rounding: no
+        # genset where it is all there is, and part of the last unit where it is the rest.
+        if left <= (1e-3 * unit if unit else 1e-3):
+            continue
+        unit = unit or left
+        while left > 1e-9:
+            size = left if left <= unit * 1.001 else unit
+            out.append((size, u))
+            left -= size
+    return sorted(out, key=lambda x: (-x[0] if x[0] == x[0] else -math.inf, x[1]))
+
+
+def gensets_out(n, island: dict | None, tier: str | None = None, *, period="ALL", names=None,
+                new_unit_mw=None) -> GensetsOut:
+    """The spare genset units, out of service when the backup is tested
+    (owner, PROOF-SPARE-1), largest first. ``tier`` is the load spec's: none
+    out for N, one for N+1, the redundant half for 2N (of an odd number the
+    larger half: the rest has to carry the load alone). The island settings'
+    ``genset_redundancy_n`` says it a second time: where the two differ the
+    larger number is out and a note says so. Only units that can run in
+    ``period`` count. ``names`` limits the fleet (default ``genset_names``)."""
+    island = island or {}
+    units = genset_units_in_service(n, island, genset_names(n, island) if names is None else names,
+                                    period, new_unit_mw=new_unit_mw)
+    stated = _value((island.get("requirements") or {}).get("genset_redundancy_n"))
+    k = int(stated or 0)
+    rule = (f"genset N+{k}: the fleet less its {k} largest unit(s)" if k
+            else "the whole genset fleet (no genset redundancy required)")
+    notes = []
+    if tier is not None:
+        by_tier = {"N": 0, "N+1": 1, "2N": math.ceil(len(units) / 2)}[tier]
+        if stated is not None and by_tier != k and units:
+            asks = {"N": "no spare genset", "N+1": "one spare genset", "2N": "a full second set of gensets"}[tier]
+            stated_words = f"{k or 'no'} spare genset{'' if k < 2 else 's'}"
+            notes.append(f"The load asks for {asks}, the island settings for {stated_words}: "
+                         f"tested with {max(by_tier, k)} out, the stricter of the two. To make them agree, "
+                         "change “Genset redundancy (N+k)” in the island settings.")
+        if by_tier >= k:
+            k = by_tier
+            rule = {"N": "the whole genset fleet (redundancy N)",
+                    "N+1": "genset N+1: the fleet less its largest unit",
+                    "2N": f"genset 2N: the fleet less its redundant half, {k} unit(s)"}[tier]
+            if tier == "2N" and units and units[0][0] > units[-1][0] * 1.001:
+                notes.append("The project does not say which gensets form a half: the largest ones are out.")
+    mw: dict[str, float] = {}
+    count: dict[str, int] = {}
+    for size, u in units[:k]:
+        mw[u] = mw.get(u, 0.0) + size
+        count[u] = count.get(u, 0) + 1
+    return GensetsOut(mw, count, rule, tuple(notes))
+
+
+def firm_genset_mw(n, island: dict | None, tier: str | None = None, *, period=None) -> tuple[float, str]:
     """The committed genset fleet's firm MW and the rule that gave it, from a
-    raw island sidecar (``{"units", "requirements"}``, values ``{value, source}``)."""
+    raw island sidecar (``{"units", "requirements"}``, values ``{value, source}``):
+    the units that can run in ``period`` less the spare ones (``gensets_out``).
+    ``period`` None is the period with the least."""
     if not island:
         return 0.0, "no island sidecar: no genset is counted as firm"
-    names = [u for u, d in (island.get("units") or {}).items()
-             if d.get("kind") == "genset" and u in n.generators.index
-             and not bool(n.generators.at[u, "p_nom_extendable"])]
-    sizes = sorted((float(n.generators.at[u, "p_nom"]) for u in names), reverse=True)
-    k = int(_value((island.get("requirements") or {}).get("genset_redundancy_n")) or 0)
-    if k:
-        return sum(sizes[k:]), f"genset N+{k}: the fleet less its {k} largest unit(s)"
-    return sum(sizes), "the whole genset fleet (no genset redundancy required)"
+    names = genset_names(n, island, fixed=True)
+    best = None
+    for label in _period_labels(n) if period is None else [period]:
+        fleet = sum(mw for mw, _u in genset_units_in_service(n, island, names, label))
+        out = gensets_out(n, island, tier, period=label, names=names)
+        mw = fleet - sum(out.mw.values())
+        if best is None or mw != mw or mw < best[0]:
+            best = (mw, out.rule)
+        if mw != mw:
+            break
+    return best if best else (0.0, "the network has no snapshots")
 
 
 def in_service(df, name: str, year: int | None) -> bool:
@@ -246,7 +365,7 @@ def outage_reserve_mwh(n, island: dict | None, mask=None, delivered=None,
     units = island.get("units") or {}
     mask = np.ones(len(n.snapshots), dtype=bool) if mask is None else mask
     critical = [u for u, d in units.items() if d.get("kind") == "load" and d.get("critical")]
-    g, _ = firm_genset_mw(n, island)
+    g, _ = firm_genset_mw(n, island, period=_label_of(n, year))
     short = np.clip(named_load(n, critical)[mask] - g, 0.0, None)
     d = rt["sustained_h"]
     r = float(short.max()) * d if short.size else 0.0
@@ -358,6 +477,13 @@ def _periods(n) -> list[tuple[str, np.ndarray]]:
     return [(label, np.ones(len(n.snapshots), dtype=bool))]
 
 
+def _label_of(n, year: int | None):
+    """The ``activity.active_mask`` label of an investment period named by its
+    year: None (every period) without one, "ALL" on a flat axis."""
+    labels = _period_labels(n)
+    return "ALL" if labels == ["ALL"] else year if year in labels else None
+
+
 def _snapshot_hours(n) -> float:
     """Δ, the hours per snapshot, from the snapshot index (never from the
     weightings), as the island rows read it; 1 when it cannot tell."""
@@ -462,14 +588,12 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     if not links:
         return []
     load = _fixed_load(n).to_numpy(dtype=float)
-    firm_mw, rule = firm_genset_mw(n, island)
     scheduled = sorted(set(links) & set(energized_links(n)))
     eff = {l: float(n.links.at[l, "efficiency"]) for l in links}
     energized = {l: _energized(n, l) for l in links}
     total_e = sum(energized.values())
     sched = {l: energization_mw(n, l) for l in links if l in scheduled}
     delivered = sum(energized[l] * eff[l] for l in links)
-    cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
     not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
     snaps = list(n.snapshots)
@@ -480,6 +604,8 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         idx = np.flatnonzero(mask)
         if not idx.size:
             continue
+        firm_mw, rule = firm_genset_mw(n, island, period=_label_of(n, period_year(label)))
+        cap0 = delivered + firm_mw
         shave = np.zeros(idx.size)
         rt = ride_through_batteries(n, shaving, period_year(label))
         if rt["names"]:
