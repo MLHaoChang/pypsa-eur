@@ -525,6 +525,17 @@ def test_a_stored_table_reads_whole_or_not_at_all(ctx):
             json.dumps(read, allow_nan=False).encode()
 
 
+def test_a_load_with_next_to_no_mw_keeps_the_table(ctx):
+    """Its power factor is written as 0.0, and reads as that of a load that never draws."""
+    n = _net()
+    n.add("Load", "coil", bus="b", p_set=1e-12, q_set=2.0)
+    n.optimize(solver_name="highs", log_to_console=False)
+    out, _ = _flow(n)
+    assert out["ac_pf_load_mvar"]["rows"][1]["pf"] == 0
+    rows = stored_flow.load_table(out["ac_pf_load_mvar"])["rows"]
+    assert [(r["load"], r["pf"]) for r in rows] == [("mill", 0.95), ("coil", None)]
+
+
 def test_the_loads_an_older_flow_left_open_are_worked_out_once_per_edit(monkeypatch):
     n = _net()
     ctx = SimpleNamespace(network=n, storage_dir=None, network_revision=1)

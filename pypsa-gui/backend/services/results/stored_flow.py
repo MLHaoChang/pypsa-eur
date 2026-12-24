@@ -148,10 +148,12 @@ def _pf(value) -> float | None:
 
 def _load_row(r) -> dict:
     source = _optional(r["source"], text, False)
+    # next to no MW beside its Mvar: the table is written with ten digits, so the number became 0
+    pf = None if number(r["pf"]) == 0 else r["pf"]
     out = {
         "load": _optional(r["load"], text, False),
         "source": source,
-        "pf": _optional(r["pf"], _pf, not _SOURCES[source]),
+        "pf": _optional(pf, _pf, not _SOURCES[source]),
         "pf_campus_file": _optional(r["pf_campus_file"], _pf),
         "kind": reason(_optional(r["kind"], text)),
     }
