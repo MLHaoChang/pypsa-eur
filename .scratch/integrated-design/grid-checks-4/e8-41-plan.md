@@ -3,9 +3,9 @@
 
 # E8-41: the control strategy and the loss that separates the site
 
-Status: needs-info
+Status: ready-for-agent
 
-Waits for: the plan's GO from GK GridSpine and UX's words. Decided: APPLY-LOSS-1, see below.
+GK GridSpine (12) gave a GO with conditions, UX (68) gave the words, APPLY-LOSS-1 is decided. All three are below.
 
 ## What is left of the finding
 
@@ -84,5 +84,23 @@ On the page, when the study after an apply fails:
 11. "The island screening fails with the settings applied on 24 December. Before, it passed." (or "failed too", "was not judged"), then "The values before were:" and the table. So the kept record also holds the verdict from before the apply.
 
 Guided: the verdict with reason and next step always; 9, 10 and the table of 11 too, where settings can be applied in Guided. Pictures for the PR: the card with a change of settings, and the page in case 11, one of them dark.
+
+## GK GridSpine (12): GO with conditions, 24 December 2026
+
+Both `seamless` and `ups_bridged` cover the sudden loss, and the sentence names which one. Seamless: the site keeps running. UPS-bridged: the site goes dark, the UPS carries only the loads behind it, and the gensets restart the rest. If the run checked both, the scenario the site is set up for counts, never the better one. Planned islanding alone is not judged.
+
+The loss counts as the opening of the grid connection for the frequency part. The island load flow, faults and relays still contain the lost element, so:
+
+1. Earthing: if the lost element, or something on its grid side, is the campus's earthing source, the verdict is "not judged" with that reason, also when the check passes.
+2. "Nothing stays on the grid side" includes compensation, filters and earthing equipment.
+3. A fail of the island check stays a fail in both cases.
+4. An out-of-date run gives no verdict, neither for `loss` nor for `current`. Use the study's own check for that.
+5. The connection was closed in at least one judged hour, else "not judged". While the island check does not judge every hour, "judged at the chosen hours only" stands beside "passes".
+6. The sentence of a pass says what it does not cover: the fault that trips the transformer (voltage dip, ride-through).
+7. The old values are recorded before the write, with the run they belong to. A second apply does not overwrite the first record with values that were proposed themselves.
+
+Tests on top: a transformer that is the only earthing source; a capacitor bank on the grid side; a stale run; a run with both scenarios and different results; two applies in a row.
+
+The old values can be entered by hand in the unit's Controls block (mode and every field, both modes). To check: a unit that had no control before.
 
 ## Comments
