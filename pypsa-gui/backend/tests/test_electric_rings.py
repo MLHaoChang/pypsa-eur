@@ -69,7 +69,9 @@ def test_every_name_but_direct_current_splits_by_reactance_as_in_the_load_flow(n
     )
 
 
-@pytest.mark.parametrize("name", ["DC", "dc", "HVDC", "LVDC", "dc bus"])
+@pytest.mark.parametrize(
+    "name", ["DC", "dc", "HVDC", "UHVDC", "EHVDC", "LVDC", "dc bus"]
+)
 def test_direct_current_still_splits_by_resistance(name):
     assert _solve(_ring(name)) == pytest.approx(BY_RESISTANCE)
 

@@ -124,7 +124,7 @@ def _ends(n, there: dict[str, pd.Index]) -> dict[Branch, tuple[str, str]]:
 
 
 #: Direct current by the bus carrier's name: "DC", "HVDC", "dc bus".
-DIRECT = re.compile(r"(?<![a-z])([elmh]?v)?dc(?![a-z])", re.IGNORECASE)
+DIRECT = re.compile(r"(?<![a-z])((uh|eh|[elmh])?v)?dc(?![a-z])", re.IGNORECASE)
 
 
 def by_reactance(n) -> pd.Series:
