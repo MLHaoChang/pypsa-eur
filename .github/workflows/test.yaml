@@ -7,14 +7,19 @@ on:
   pull_request:
     branches:
     - master
+    # The label events are for `lands-in-batch` only: putting it on ends the run a
+    # push has just started, taking it off starts the full test.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
   - cron: "0 5 * * 1-6"
   - cron: "0 5 * * 0"
   workflow_dispatch:
 
-# Cancel any in-progress runs when a new run is triggered
+# Cancel any in-progress runs when a new run is triggered. A label event that says
+# nothing about testing (another label, a closed PR, a batch PR) gets a group of
+# its own, so it cancels nothing; its jobs all skip.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'lands-in-batch' || github.event.pull_request.state != 'open' || startsWith(github.head_ref, 'claude/batch-')) && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -22,8 +27,19 @@ jobs:
   # is skipped by its job-level `if:` on one of these outputs, so it never takes
   # a runner slot: the bottleneck is concurrent job slots, not runner-minutes.
   # Scheduled and manual runs always run everything.
+  # OWN-RUNS-1: a pull request labelled `lands-in-batch` skips its own test; the
+  # batch's full test covers it. Every other job needs this one, so it skips too.
+  # A batch PR (branch claude/batch-*) always runs. A skipped run is not a pass:
+  # premerge.sh and ciwait.sh read it from this job's check run.
   changes:
     name: Changes
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'lands-in-batch' &&
+      github.event.pull_request.state == 'open' && !startsWith(github.head_ref, 'claude/batch-')) ||
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
+      (!contains(github.event.pull_request.labels.*.name, 'lands-in-batch') ||
+      startsWith(github.head_ref, 'claude/batch-')))
     runs-on: ubuntu-latest
     outputs:
       unit: ${{ steps.filter.outputs.unit_inputs == 'true' || steps.not_docs.outputs.unit == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -327,7 +343,7 @@ jobs:
       || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no file in its filter changed)'
       || 'GUI backend (not run: changes unknown)' }}
     needs: [changes, gui-backend-tests, gui-backend-qa]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
 
     steps:

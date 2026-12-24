@@ -495,6 +495,70 @@ def test_a_run_not_success_or_skipped_blocks_and_is_named(repos, row):
     assert "RESULT: blocked" in res.stdout
 
 
+UNTESTED = "own tests skipped, needs the batch's full test"
+# A run the label `lands-in-batch` skipped: the check API's rows have growing ids.
+SKIPPED_RUN = [
+    ("completed", "skipped", "Changes", "91"),
+    ("completed", "skipped", "GUI backend", "92"),
+    ("completed", "skipped", "GUI frontend", "93"),
+]
+
+
+def real_run(conclusion, first_id=11):
+    shard, qa = "GUI backend shard 1/1", "GUI backend pilot gate and QA drivers"
+    names = ("Changes", "Unit", "GUI backend", "GUI frontend", shard, qa)
+    results = ("success", "success", conclusion, "success", "success", "success")
+    return [
+        ("completed", c, n, str(first_id + i))
+        for i, (n, c) in enumerate(zip(names, results))
+    ]
+
+
+def judge(repos, rows):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=rows)
+    return res.returncode, res.stdout.split("== checks")[1].split("== workflows")[0]
+
+
+def test_only_skipped_is_not_a_pass(repos):
+    code, out = judge(repos, [("completed", "success", "lint", "1"), *SKIPPED_RUN])
+    assert code == 1 and UNTESTED in out and "all success" not in out
+
+
+def test_red_then_skipped_stays_red(repos):
+    code, out = judge(repos, [*real_run("failure"), *SKIPPED_RUN])
+    assert code == 1 and "failure" in out and UNTESTED not in out
+
+
+def test_green_then_skipped_stays_green(repos):
+    code, out = judge(repos, [*real_run("success"), *SKIPPED_RUN])
+    assert code == 0 and UNTESTED not in out, out
+
+
+def test_a_run_ended_by_the_label_reads_untested_not_failed(repos):
+    code, out = judge(repos, [*real_run("cancelled"), *SKIPPED_RUN])
+    assert code == 1 and UNTESTED in out and "cancelled" not in out, out
+
+
+def test_a_failure_in_the_ended_run_stays(repos):
+    rows = [*real_run("failure"), ("completed", "cancelled", "Integration", "20")]
+    code, out = judge(repos, [*rows, *SKIPPED_RUN])
+    assert code == 1 and "failure" in out and UNTESTED in out
+
+
+def test_taking_the_label_off_can_go_green(repos):
+    # First run ended by the label, then a full run after it came off.
+    rows = [*real_run("cancelled"), *SKIPPED_RUN, *real_run("success", 101)]
+    code, out = judge(repos, rows)
+    assert code == 0 and UNTESTED not in out, out
+
+
+def test_a_cancelled_run_without_a_label_skip_still_blocks(repos):
+    code, out = judge(repos, real_run("cancelled"))
+    assert code == 1 and "cancelled" in out and UNTESTED not in out
+
+
 def test_no_runs_yet_blocks(repos):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
