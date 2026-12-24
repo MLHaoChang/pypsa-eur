@@ -21,13 +21,22 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 - One tank for the site, in MWh of fuel, usable part. E4-42's next PR (an engine with a second fuel) uses the same size. Fuel both draw on must not count twice.
 - Efficiency: the genset's own. A Generator's 1.0 is PyPSA's "nothing entered" (the microgrid's diesels have it), so it counts as missing; then the load spec's default heat rate, marked assumed.
 
+## Agreed with GK A2 (go, 2026-12-24)
+
+- Carrier first, per unit, as above. Biogas is "not known" here: it is often made on the site. `bop.fuel_kind` itself stays as it is.
+- A tank size is never dropped in silence. All gensets on gas: "Not used: your gensets run on gas, which counts as a supply line". Mixed: the text names the gensets the tank serves; Links on their own fuel store keep that store.
+- An assumed size never gives a plain pass: "Reached, if the tank holds X MWh (assumed)". An assumed size that is too small is "not decided", never "missed".
+- An efficiency of 1.0 counts as not entered for units that burn a fuel. One reader for this check, E4-43 and E4-42; assumed, and named in the verdict's sentence when the answer rests on it.
+- m³ of diesel: the text states the heating value, that it is the lower one, and that the efficiency is on the same basis.
+- Limit, named and not built: a gas engine on a tank on site (LNG).
+
 ## Default sizes in the templates, marked "assumed"
 
 - Data centres: none; they burn gas, so they read "supplied by a pipeline" (working assumption, with the owner). If the owner wants a tank there, the unit needs a mark of its own that comes before rule 1: a small change in one place.
 - With a grid connection and diesel: what #3290's rule asks for the site's own 24 h (owner). No template is like that today.
 - Off grid (both microgrids): the energy the gensets must supply in the 72 hours of the template's year with the highest need, / efficiency. Source: BBK, Band 13, p. 17.
 - Written into the template as a number. It does not follow later edits, so a site that grows can run dry.
-- As long as the size is marked assumed, the result says: "The tank size is this template's assumption, chosen to last through the site's highest 72 hours of need. That it never runs empty follows from that choice and says nothing about your own tank. Enter your tank's size to check it."
+- As long as the size is marked assumed, the result says: "The tank size is this template's assumption: enough for the site's highest 72 hours of need while all its other supply works. That it passes this check follows from that choice and says nothing about your own tank. Enter your tank's size to check it." It can still run empty in the outage simulation: when other supply fails, when gensets charge batteries, or when a delivery takes longer than 72 h.
 
 ## Tests
 
