@@ -426,7 +426,7 @@ def test_a_very_short_repair_works():
     assert _event(_units_net({"hb": 0}, tank=0.0), mttr=0.02)[0] == pytest.approx(0.1, rel=1e-5)
 
 
-def _chain(h2_load=0.0, h2_tank=0.0, restart=0):
+def _chain_net(h2_load=0.0, h2_tank=0.0, restart=0):
     """The ammonia unit makes 10 t/h from 10 t/h of H2 that an electrolyser behind the same import makes, which also
     delivers `h2_load` t/h of H2."""
     n = _units_net({"hb": restart}, tank=0.0, deliver=10.0)
@@ -441,6 +441,11 @@ def _chain(h2_load=0.0, h2_tank=0.0, restart=0):
     n.loads_t.p["h2_sold"] = h2_load
     n.add("Store", "h2_tank", bus="h2", e_nom=1000.0)
     n.stores_t.e["h2_tank"] = h2_tank
+    return n
+
+
+def _chain(**kw):
+    n = _chain_net(**kw)
     out = expected_outage_loss(n, "imp", 24.0, 0.01)["by_period"]["_"]
     return {p["product"]: p["undelivered_t_per_event"] for p in out["products"]}
 
@@ -483,6 +488,28 @@ def test_a_unit_that_is_in_no_dispatch_table_draws_nothing():
     assert not _drawn(n, "hb", "nh3", n.snapshots).any()
     n.links_t["p2"] = pd.DataFrame(index=n.snapshots)
     assert not _drawn(n, "hb", "nh3", n.snapshots).any()
+
+
+def test_each_product_has_its_own_value_and_a_flag_is_given_once():
+    n = _chain_net(h2_load=2.0)
+    n.add("Generator", "short_h2", bus="h2", p_nom=100.0, marginal_cost=50.0)
+    n.generators.loc["short_h2", "process_role"] = "shortfall"
+    n.stores.loc[["tank", "h2_tank"], "standing_loss"] = 0.01
+    out = expected_outage_loss(n, "imp", 24.0, 0.01)["by_period"]["_"]
+    value = {p["product"]: p["lost_eur_per_year"] / p["lost_t_per_year"] for p in out["products"]}
+    assert value["h2"] == pytest.approx(50.0) and value["nh3"] == pytest.approx(
+        n.generators.at["short", "marginal_cost"]  # EUR per tonne: the bus counts tonnes
+    )
+    assert sorted(out["flags"]) == sorted(set(out["flags"])) and len(out["flags"]) == 2
+
+
+@pytest.mark.parametrize("step", [0.5, 1.0, 3.0])
+def test_a_tank_of_more_than_two_periods_at_any_step(step):
+    """5 t/h and a tank of 2.3 modelled periods, the repair time as long: 5 x that time x exp(-1)."""
+    long = 2.3 * H * step
+    n = _units_net({"hb": 0}, tank=5.0 * long)
+    n.snapshot_weightings["stores"] = step
+    assert _event(n, mttr=long)[0] == pytest.approx(5.0 * long * np.exp(-1.0), rel=1e-5)
 
 
 def test_a_snapshot_without_weight_adds_nothing():
