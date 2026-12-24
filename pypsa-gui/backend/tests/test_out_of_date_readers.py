@@ -124,6 +124,13 @@ def test_the_verdict_is_of_the_context_it_is_given(
     assert T.run_state(None) == "not_compared"
     assert seen == [(ctx,)]
 
+    kept = []
+    monkeypatch.setattr(runs, "kept_run_stale", lambda *a: kept.append(a) or False)
+    ctx.network.meta.pop("assistant_solve_input_fingerprint")
+    ctx.network.meta.pop("assistant_solve_exact_input_fingerprint")
+    assert T.run_state(ctx) == "not_compared"
+    assert kept == [(ctx,)]
+
 
 @pytest.mark.parametrize(
     "reader", ["dc_energization_timeline", "dc_cooling_plant"], ids=str
@@ -709,7 +716,13 @@ def test_the_investment_case_leaves_out_equipment_of_another_grid_code(
             table = ce.cs.INVESTMENT_CSV
             inputs = {table: ce._file_digest(run / table)}
             (milp / ce.MILP_BASIS_FILE).write_text(
-                json.dumps({"settings": settings, "inputs": inputs})
+                json.dumps(
+                    {
+                        "settings": settings,
+                        "inputs": inputs,
+                        "solve_rules": ce._milp_solve_rules(),
+                    }
+                )
             )
             (milp / ce.MILP_SUMMARY_FILE).write_text(json.dumps({"fallback": None}))
         assert ce._owner_source(row)[0] == method
