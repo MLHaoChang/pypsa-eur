@@ -667,9 +667,10 @@ def _sun_never_fails(n):
 
 def test_a_bound_under_the_goal_does_not_block_a_pass():
     # 1e-5 × 8,760 ≈ 0.09 h/yr even with the backup ignored: under 3 h/yr.
-    # A plain store keeps the feeder on its bound; solar without failure data would leave the goal undecided by itself.
-    n = _hub_with_one_critical_feeder(feeder_rate=1e-5)
-    n.add("Store", "crit_store", bus="crit", e_nom=10.0)
+    # Must-take solar keeps the feeder on its bound. Its profile includes its outages: solar without failure data
+    # would leave the goal undecided by itself, as would a Store, which can give the hub any power (#3270).
+    n = _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5))
+    n.generators["p_max_pu_includes_outages"] = n.generators.index == "crit_pv"
     report = _run(n, _pack())
     pay = report.sections["certification"].payload
     assert pay["verdict"] == "pass", report.sections["certification"].note
