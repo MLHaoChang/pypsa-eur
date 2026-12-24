@@ -844,7 +844,7 @@ PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is
 
 
 #: The same for Generators on gas: the pipeline is assumed from their carrier (owner, DC-GAS-SOURCE-1).
-PIPELINE_GENSETS_WORDS = ("the gensets run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
+PIPELINE_GENSETS_WORDS = ("the generators run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
                           "grid outage, tick “The fuel pipeline holds during a grid outage” in the backup requirements.")
 
 
@@ -859,9 +859,9 @@ def fuel_if_assumed(facts) -> str | None:
     more = f" {capital(fuel['why'])}" if fuel.get("why") else ""
     size = _mwh(tank["mwh"])[0]
     if tank["holds"]:
-        return (f"Reached, if the tank holds {size} MWh (assumed). The tank size is this template's assumption: enough for "
-                "the site's highest 72 hours of need while all its other supply works. That it passes this check follows "
-                "from that choice and says nothing about your own tank. Enter your tank's size to check it." + also + more)
+        return (f"Reached, if the tank holds {size} MWh (assumed). A template chooses its size to last the site's hardest "
+                "72 hours while all its other supply works, so this says nothing about your own tank. Enter your tank's "
+                "size to check it." + also + more)
     need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
     lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
              if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
@@ -2691,7 +2691,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         note(f"No efficiency is entered for {_named(guessed)}: {100 * FS.default_efficiency():.0f} % is assumed "
              "(a usual diesel engine, on the lower heating value).")
     if tank_words:
-        note(f"The tank size entered: {tank_words[0].lower()}{tank_words[1:]}")
+        note(f"Fuel tank on site: {tank_words}")
     if "fail" in states:
         out["status"] = "fail"
     elif "pipeline" in states and any(b["status"] == "pipeline" for name, b in out["buses"].items()

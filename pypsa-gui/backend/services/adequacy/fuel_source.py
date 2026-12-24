@@ -65,7 +65,7 @@ def tank_words(n, gensets) -> str | None:
     if not (links or kinds[PIPELINE] or kinds[None]):
         return None
     if not (links or kinds[TANK] or kinds[None]):
-        return "Not used: your gensets run on gas, which counts as a supply line."
+        return "Not used. Your generators run on gas, which counts as a supply line."
 
     def verb(names, one, many):
         return f"{_named(names)} {one if len(names) == 1 else many}"

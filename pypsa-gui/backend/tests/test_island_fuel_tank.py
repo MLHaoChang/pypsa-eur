@@ -192,12 +192,12 @@ def test_gas_comes_by_pipeline_and_passes_only_when_that_is_said_to_hold():
         assert out["state"] == S.SURVIVES  # as before: the fuel is its own line
         assert out["fuel"]["status"] == "not checked"
         why = I.fuel_not_held(facts)
-        assert why.startswith("the gensets run on gas, which is assumed to come by")
-        assert ("Not used: your gensets run on gas" in why) is bool(values)
+        assert why.startswith("the generators run on gas, which is assumed to come by")
+        assert ("Not used. Your generators run on gas" in why) is bool(values)
         out, facts = _facts(_net(gas), holds=True, **values)
         assert out["fuel"]["status"] == "row"
         assert "The pipeline is taken to hold" in I.fuel_notes(facts)
-        assert ("not used" in I.fuel_notes(facts)) is bool(values)
+        assert ("Fuel tank on site: Not used. " in I.fuel_notes(facts)) is bool(values)
 
 
 @pytest.mark.live_solve
@@ -206,7 +206,7 @@ def test_beside_gas_engines_the_tank_counts_for_the_diesels_only():
     out, facts = _facts(n, fuel_tank_mwh=6000.0)
     assert out["fuel"]["status"] == "not checked"  # the diesels carry 6 of 10 MW
     assert "run on gas" in I.fuel_not_held(facts)
-    assert "serves “G oil” only. “G gas” runs on gas" in I.fuel_notes(facts)
+    assert "Serves “G oil” only. “G gas” runs on gas" in I.fuel_notes(facts)
     # Diesels that carry the load alone need no pipeline.
     n = _net(("g_gas", "gas", 12.0, 0.4), ("g_oil", "diesel", 12.0, 0.4))
     out, _ = _facts(n, fuel_tank_mwh=600.0)
@@ -336,7 +336,7 @@ def test_the_words_of_the_field():
     assert words(oil) is None
     assert (
         words(gas)
-        == "Not used: your gensets run on gas, which counts as a supply line."
+        == "Not used. Your generators run on gas, which counts as a supply line."
     )
     assert words(gas, oil) == (
         "Serves “G oil” only. “G gas” runs on gas, which counts as a supply line."
@@ -426,7 +426,9 @@ def test_the_checklist_and_the_report_never_read_an_assumed_tank_as_a_pass():
     assert found["verdict"] == "unknown" and found["assumed"]
     assert found["note"].startswith("Reached, if the tank holds 600 MWh (assumed)")
     assert reason.startswith("Reached, if the tank holds 600 MWh (assumed)")
-    found, _ = row(fuel_tank_mwh=60.0, tank_source="assumed")
+    assert status == "ok"
+    found, (status, reason) = row(fuel_tank_mwh=60.0, tank_source="assumed")
+    assert status == "Fuel not decided" and reason.startswith("Not decided: a tank")
     assert found["verdict"] == "unknown"
     assert found["note"].startswith("Not decided: a tank of 60 MWh (assumed)")
     found, (status, reason) = row(fuel_tank_mwh=600.0)

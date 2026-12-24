@@ -140,7 +140,10 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         reason = reason or PIPELINE_WORDS
     elif status == "ok" and not reason:
         why = ((v.get("facts") or {}).get("fuel") or {}).get("why")
-        reason = fuel_if_assumed(v.get("facts")) or (f"The fuel is not checked: {why}" if why else None)
+        reason = fuel_if_assumed(v.get("facts"))
+        if reason and not v["facts"]["fuel"]["tank"]["holds"]:
+            status = "Fuel not decided"
+        reason = reason or (f"The fuel is not checked: {why}" if why else None)
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."
