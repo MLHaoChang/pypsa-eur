@@ -46,6 +46,12 @@ A slope above 0 and below 1 MWh of fuel per MWh means more than 100 % efficiency
 
 A generator with none of the three set keeps its own costs: no curve, no change.
 
+``om_cost_per_mwh`` (EUR per MWh generated) is the variable O&M beside a curve, which owns the marginal cost:
+
+* ``marginal_cost = slope × fuel_price + om_cost_per_mwh``.
+
+Without a curve the marginal cost is the user's and holds the O&M already, so a value above 0 is refused there.
+
 Run hours (homer-parity 02b). ``om_cost_per_run_hour`` (EUR per hour while the unit is on, HOMER's O&M per
 operating hour) reaches the solve through the same ``stand_by_cost``, added to the no-load term:
 
@@ -70,13 +76,14 @@ SLOPE = "fuel_curve_slope"
 NO_LOAD = "fuel_curve_no_load"
 PRICE = "fuel_price"
 COLUMNS = (SLOPE, NO_LOAD, PRICE)
+OM_MWH = "om_cost_per_mwh"
 OM_HOUR = "om_cost_per_run_hour"
 LIFE_HOURS = "lifetime_run_hours"
-#: Every input this module reads (the fingerprint, the pre-run check): the curve and the run-hour pair.
-INPUT_COLUMNS = (*COLUMNS, OM_HOUR, LIFE_HOURS)
+#: Every input this module reads (the fingerprint, the pre-run check): the curve, its O&M and the run-hour pair.
+INPUT_COLUMNS = (*COLUMNS, OM_MWH, OM_HOUR, LIFE_HOURS)
 #: The inputs the LP reads (the solve fingerprint). A lifetime in running hours is read by the investment case only
 #: (`finance_case.owner_assets_digest`).
-LP_COLUMNS = (*COLUMNS, OM_HOUR)
+LP_COLUMNS = (*COLUMNS, OM_MWH, OM_HOUR)
 #: The PyPSA columns the curve writes.
 DERIVED = ("marginal_cost", "stand_by_cost")
 #: Each column as the Generator form labels it (`services/asset_schema/fields.py`): a refusal opens with it.
@@ -84,6 +91,7 @@ LABELS = {
     SLOPE: "Fuel curve slope",
     NO_LOAD: "No-load fuel",
     PRICE: "Fuel price",
+    OM_MWH: "O&M per MWh",
     OM_HOUR: "O&M per running hour",
     LIFE_HOURS: "Lifetime in running hours",
     "marginal_cost": "Marginal cost",
@@ -142,7 +150,15 @@ def _check_run_hours(row: Mapping[str, Any]) -> str | None:
 
 def _check_curve(row: Mapping[str, Any]) -> str | None:
     curve = curve_of(row)
+    om = _num(row.get(OM_MWH)) or 0.0
+    if om < 0:
+        return f"{LABELS[OM_MWH]}: enter zero or more (got {om:g})"
     if curve is None:
+        if om:
+            return (
+                f"{LABELS[OM_MWH]}: add it to the marginal cost instead, and leave this empty. It counts only "
+                "beside a fuel curve, which sets the marginal cost"
+            )
         return None
     slope, no_load, _price = curve
     for k, v in zip(COLUMNS, curve):
@@ -282,8 +298,8 @@ def guard(
                 continue
             if curve_of(before) is not None:
                 return (
-                    f"{LABELS[col]}: set by the fuel curve. Change the fuel price, slope or no-load fuel, "
-                    "or clear the curve to enter it directly"
+                    f"{LABELS[col]}: set by the fuel curve. Change the fuel price, slope, no-load fuel "
+                    "or O&M per MWh, or clear the curve to enter it directly"
                 )
             return (
                 f"{LABELS[col]}: set by the {LABELS[OM_HOUR]}. Change it, or clear it to enter the stand-by "
@@ -379,7 +395,7 @@ def derived_costs(row: Mapping[str, Any]) -> dict[str, float]:
     if curve is not None:
         slope, no_load, price = curve
         out = {
-            "marginal_cost": slope * price,
+            "marginal_cost": slope * price + (_num(row.get(OM_MWH)) or 0.0),
             "stand_by_cost": no_load * committed_size(row) * price,
         }
     om = _num(row.get(OM_HOUR))

@@ -1860,3 +1860,57 @@ def test_the_logged_cost_decomposition_co2_matches_compute_emissions():
     assert em["by_generator"][0]["no_load_tCO2"] > 0
     (kt,) = re.findall(r"\[COST-DECOMP\] ALL:.*?\(([\d.]+) kt\)", log)
     assert float(kt) * 1e3 == pytest.approx(em["total_tCO2"], abs=60.0)
+
+
+# ── The O&M per MWh beside a curve (E5-31's follow-up) ──
+
+
+def test_the_om_per_mwh_adds_to_the_curves_marginal_cost_in_the_solve():
+    plain, with_om = _network(curve=True), _network(curve=True)
+    with_om.generators[fuel_curve.OM_MWH] = 5.0
+    fuel_curve.apply(with_om)
+    assert with_om.generators.at["genset", "marginal_cost"] == pytest.approx(
+        SLOPE * PRICE + 5.0
+    )
+    assert with_om.generators.at["genset", "stand_by_cost"] == pytest.approx(
+        plain.generators.at["genset", "stand_by_cost"]
+    )
+    a, b = (compute_cost_breakdown(_solve(n), CFG) for n in (plain, with_om))
+    assert b["opex"] - a["opex"] == pytest.approx(HOURS * LOAD_MW * 5.0)
+    # The fuel line stays fuel only.
+    assert _row(b)["fuel_cost_eur"] == pytest.approx(_row(a)["fuel_cost_eur"])
+
+
+@pytest.mark.parametrize(
+    ("row", "why"),
+    [
+        ({fuel_curve.OM_MWH: 5.0}, "O&M per MWh: add it to the marginal cost instead"),
+        (
+            {fuel_curve.OM_MWH: -1.0, fuel_curve.SLOPE: 2.0, fuel_curve.PRICE: 30.0},
+            "O&M per MWh: enter zero or more",
+        ),
+        ({fuel_curve.OM_MWH: float("inf")}, "O&M per MWh: enter a finite number"),
+    ],
+)
+def test_an_om_per_mwh_that_cannot_be_priced_is_refused(row, why):
+    assert fuel_curve.check(row).startswith(why)
+
+
+@pytest.mark.parametrize("om", [None, 0.0, float("nan")])
+def test_no_om_per_mwh_leaves_a_generator_without_a_curve_alone(om):
+    row = {fuel_curve.OM_MWH: om, "marginal_cost": 7.0}
+    assert fuel_curve.check(row) is None
+    assert fuel_curve.derived_costs(row) == {}
+
+
+def test_the_om_per_mwh_makes_an_older_solve_out_of_date():
+    from types import SimpleNamespace
+
+    from services.workflow_tools import _network_input_fingerprint
+
+    n = _network(curve=True)
+    n.generators[fuel_curve.OM_MWH] = 5.0
+    ctx = SimpleNamespace(network=n)
+    before = _network_input_fingerprint(ctx, exact=True)
+    n.generators[fuel_curve.OM_MWH] = 6.0
+    assert _network_input_fingerprint(ctx, exact=True) != before

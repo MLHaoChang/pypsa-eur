@@ -158,6 +158,7 @@ NAN_IS_UNSET = {
     ("Generator", "fuel_price"),
     ("Generator", "lifetime_run_hours"),
     ("Generator", "mttr_hours"),
+    ("Generator", "om_cost_per_mwh"),
     ("Generator", "om_cost_per_run_hour"),
     ("Generator", "outage_rate_value"),
     ("Generator", "overnight_cost"),

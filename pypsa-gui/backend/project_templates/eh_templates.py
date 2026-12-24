@@ -389,10 +389,9 @@ def _genset_vom() -> float:
     return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value("gas-genset.investment.vom").value)
 
 
-def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: bool = True) -> dict:
+def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
     """The ledger row that says where the gas price comes from and what the gensets run at. ``standing``: the site
-    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate.
-    ``other_gas_units``: the template offers a gas turbine or a combined cycle too."""
+    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate."""
     typed = bool(getattr(load_spec, "gensets", None))
     of = ("the heat rate you entered" if typed else
           f"the {100 * _genset_efficiency(load_spec):.0f} % efficiency of a new gas engine (defaults pack "
@@ -410,9 +409,7 @@ def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: boo
                 "heating value, multiply the price by 1.11 first. The running cost here is this price at "
                 f"{of}"
                 + (", assumed for the existing gensets too" if standing and not typed else "")
-                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."
-                + (" An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look "
-                   "5 to 6 EUR/MWh too expensive beside it." if other_gas_units else "")}
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."}
 
 
 #: Methane that a gas engine leaves unburnt, g per GJ of fuel (Danish Energy Agency, sheet 51, "CH4"; a gas turbine
@@ -484,7 +481,7 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_ccgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price())):
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _ccgt_row("vom"))):
         if col not in gens.columns:
             gens[col] = np.nan
         gens.at[name, col] = val
@@ -542,10 +539,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "component, drops a committable unit's status terms and takes another generator's p_nom (here the "
             "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
-        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
-            "(about 5 % of it) is left out of the dispatch cost. Only the gas gensets' cost includes theirs, so "
-            "they look 5 to 6 EUR/MWh too expensive beside this unit"),
+        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value; the marginal cost is the fuel curve's slope x gas price plus this"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -614,7 +609,7 @@ def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_scgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price()),
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _scgt_row("vom")),
                      (committable_ramp.RATE, _scgt_row("ramp")),
                      (committable_ramp.START_H, _scgt_row("start_time_warm"))):
         if col not in gens.columns:
@@ -672,9 +667,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             f"1 − the {pack} warm start-up time ({_scgt_row('start_time_warm') * 60:g} min) over the 1 h snapshot: "
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
-        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT. Only "
-            "the gas gensets' cost includes theirs, so they look 5 to 6 EUR/MWh too expensive beside this unit"),
+        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value; the marginal cost is the fuel curve's slope x gas price plus this"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),

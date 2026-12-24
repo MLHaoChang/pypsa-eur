@@ -845,6 +845,7 @@ FORM_COLUMNS = {
     "Generator": [
         "lifetime_run_hours",
         "fuel_price",
+        "om_cost_per_mwh",
         "om_cost_per_run_hour",
         "curtailment_cost",
         "fuel_curve_slope",

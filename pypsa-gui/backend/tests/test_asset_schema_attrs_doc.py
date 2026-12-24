@@ -83,7 +83,7 @@ def test_the_composite_parts_say_how_they_scale():
     assert "inv_energy_* is the energy part (EUR/MWh, × max_hours)" in su
     line = class_line("Line")
     assert "inv_per_km_overnight (EUR/MVA/km)" in line
-    assert "× length; uses the Line's lifetime, which must then be finite" in line
+    assert "× length; needs a finite Line lifetime" in line
 
 
 @pytest.mark.parametrize("component", CLASSES)
