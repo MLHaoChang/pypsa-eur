@@ -68,6 +68,11 @@ RELAXED = "relaxed"
 #: The app's own as well: real starts, and no plan at all where none is found. For a solve that is compared with a
 #: plan with real starts.
 REAL_ONLY = "real_only"
+#: `REAL_ONLY` for one of several options ranked against each other: a coarser gap and a shorter limit, since a study
+#: solves many. A difference within the gaps then decides nothing (`real_starts.too_close`).
+RANKED = "ranked"
+#: The values under which the app, not the user, asks for real starts.
+_APPS_CHOICE = ("auto", REAL_ONLY, RANKED)
 _PLAN_AS: ContextVar[str | None] = ContextVar("process_uc_plan_as", default=None)
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -216,41 +221,48 @@ def planning_uc_mode(n, cfg) -> str | None:
     if (forced := _PLAN_AS.get()) is not None:
         return forced
     mode = _setting(cfg)
-    if mode in ("auto", REAL_ONLY) and _one_solve(cfg) and not is_year_base(n):
+    if mode in _APPS_CHOICE and _one_solve(cfg) and not is_year_base(n):
         return "binary"
-    return relaxed_uc_mode(n) if mode in ("auto", RELAXED, REAL_ONLY) else mode
+    return relaxed_uc_mode(n) if mode in (RELAXED, *_APPS_CHOICE) else mode
 
 
-#: The relative gap of a plan with process units while the project's own gap is untouched (ruling: 0.1 % or better).
-REAL_STARTS_GAP = 1e-3
+#: The relative gap of a plan with process units while the project's own gap is untouched, and of the site it is
+#: compared with in an investment case (finance ruling: 0.01 %); and of the options of a study that are ranked against
+#: each other (0.1 % or better).
+REAL_STARTS_GAP = 1e-4
+RANKED_GAP = 1e-3
 #: The setting's default, which a project stores whether or not somebody chose it.
 DEFAULT_GAP = 0.01
 
 
 def plan_gap(n, cfg) -> float:
     """The relative MIP gap a plan of ``n`` is solved to: the project's, except that an untouched one (the default)
-    becomes `REAL_STARTS_GAP` for a plan with real starts of process units."""
+    becomes `REAL_STARTS_GAP`, or `RANKED_GAP`, for a plan with real starts of process units."""
     gap = getattr(cfg, "mip_gap", DEFAULT_GAP)
     if gap == DEFAULT_GAP and not getattr(cfg, "mip_gap_chosen", False) and planning_uc_mode(n, cfg) == "binary":
-        return REAL_STARTS_GAP
+        return RANKED_GAP if _setting(cfg) == RANKED else REAL_STARTS_GAP
     return gap
 
 
 #: Seconds one on/off solve of a plan with process units may take while the project sets no limit of its own.
-REAL_STARTS_LIMIT_S = 1800.0
+#: A plan stopped there keeps its best result and shows the gap it reached.
+REAL_STARTS_LIMIT_S = 3600.0
+RANKED_LIMIT_S = 1800.0
 
 
 def plan_time_limit(n, cfg) -> float:
     """Seconds the MIP of a plan may take, 0 for no limit: the project's own, else `REAL_STARTS_LIMIT_S` where a
     plan that finds nothing in time can fall back."""
     limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-    return limit if limit > 0 or not may_fall_back(n, cfg) else REAL_STARTS_LIMIT_S
+    if limit > 0 or not may_fall_back(n, cfg):
+        return limit
+    return RANKED_LIMIT_S if _setting(cfg) == RANKED else REAL_STARTS_LIMIT_S
 
 
 def may_fall_back(n, cfg) -> bool:
     """Whether a plan that finds no real starts may solve the relaxed method: for its sizes, and under ``auto``
     also as the plan. Never where that would relax a unit that is no process unit."""
-    return _setting(cfg) in ("auto", REAL_ONLY) and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
+    return _setting(cfg) in _APPS_CHOICE and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
 
 
 def planning_uc_kwargs(n, cfg) -> dict:

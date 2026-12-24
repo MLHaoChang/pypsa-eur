@@ -502,7 +502,7 @@ class SolverConfig:
     # See services/solver/process_uc.py and real_starts.py.
     # "relaxed" and "real_only" are the app's own: for a solve that must match
     # the method of the plan it is compared with (`real_starts.with_the_plans_method`).
-    process_uc: Literal["auto", "linearised", "binary", "relaxed", "real_only"] = "auto"
+    process_uc: Literal["auto", "linearised", "binary", "relaxed", "real_only", "ranked"] = "auto"
     # Capacity › sizing off (F1, `services/solver/fixed_sizes.py`): "off" sizes
     # as usual; "capacity_run" / "nameplate" dispatch on that source's sizes.
     fixed_sizes: Literal["off", "capacity_run", "nameplate"] = "off"

@@ -253,7 +253,7 @@ def test_a_binary_violation_in_the_second_week_alone_is_flagged(window):
     n.links_t.p0 = pd.DataFrame(
         0.0, index=n.snapshots, columns=n.links.index
     )  # a plan: every unit off
-    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    out = PU.binary_check(n, SolverConfig(process_uc="relaxed"), solve=solve)
     rows = [r for r in out["periods"] if r["status"] == "ok"]
     assert len(rows) == 6 and out["flagged"]
     assert [r["flagged"] for r in rows] == [False, True] * 3
@@ -285,7 +285,7 @@ def test_the_windows_check_text_says_two_sampled_weeks(window):
     from services.solver_service import SolverConfig
 
     n, solve = _second_week_solve(window, ("ok", "optimal", 100.0))
-    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    out = PU.binary_check(n, SolverConfig(process_uc="relaxed"), solve=solve)
     assert out["status"] == "ok" and not out["flagged"]
     assert "2 sampled weeks per period" in out["message"]
     method = next(r["value"] for r in out["ledger"] if r["item"] == "method")
@@ -298,7 +298,7 @@ def test_an_unverified_window_week_is_named_by_its_week(window):
     from services.solver_service import SolverConfig
 
     n, solve = _second_week_solve(window, ("warning", "infeasible", None))
-    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    out = PU.binary_check(n, SolverConfig(process_uc="relaxed"), solve=solve)
     assert out["status"] == "unverified"
     bad = [r for r in out["periods"] if r["status"] != "ok"]
     assert len(bad) == 3 and all(r["window"] for r in bad)
@@ -311,7 +311,7 @@ def test_the_windows_phase_line_says_two_sampled_weeks(window):
     """GK A (41) N1(b): the plan's phase line on the window, pinned in a fast test."""
     from services.solver_service import SolverConfig
 
-    note = PU.planning_uc_note(window, SolverConfig())
+    note = PU.planning_uc_note(window, SolverConfig(process_uc="relaxed"))
     assert note.startswith(
         "Process units: plan solved as LP; unit commitment checked in 2 sampled weeks"
     )

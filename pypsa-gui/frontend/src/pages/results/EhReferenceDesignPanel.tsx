@@ -1344,8 +1344,8 @@ export function EhReferenceDesignPanel() {
   // — a report stored before the rule may still carry one from two.
   const kneeTarget = okFr.length >= MIN_KNEE_POINTS && frPayload?.knee_index != null
     ? okFr[frPayload.knee_index]?.target_permyriad : undefined
-  const kneeNote = okFr.length > 0 && okFr.length < MIN_KNEE_POINTS
-    ? (frPayload?.knee_note
+  const kneeNote = frPayload?.knee_note?.startsWith('no knee is read') ? frPayload.knee_note
+    : okFr.length > 0 && okFr.length < MIN_KNEE_POINTS ? (frPayload?.knee_note
       ?? `Knee not established: needs at least ${MIN_KNEE_POINTS} solved points (${okFr.length} solved).`)
     : null
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
@@ -2305,6 +2305,11 @@ export function EhReferenceDesignPanel() {
                 {selectedId && (
                   <span className="text-[10px] text-accent" data-testid="eh-redundancy-selected">
                     selected: {selectedId}
+                  </span>
+                )}
+                {(redTable.selection?.undecided_with?.length ?? 0) > 0 && (
+                  <span className="text-[10px] text-warn" data-testid="eh-redundancy-undecided">
+                    not decided against {redTable.selection!.undecided_with!.join(', ')}: the costs differ by less than the precision of the plans
                   </span>
                 )}
                 {!selectedId && redTable.selection_error && (

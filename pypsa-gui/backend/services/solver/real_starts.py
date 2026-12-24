@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from services.solver import inactive_parts, process_uc
 from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
+from services.solver.link_ports import ensure_link_port_frames
 
 inactive_parts.install()
 
@@ -174,6 +175,7 @@ class Plan:
 
 
 def _assign(n) -> None:
+    ensure_link_port_frames(n)  # the caller did so already; it adds only what is missing
     n.optimize.assign_solution()
     n.optimize.assign_duals(True)
     n.optimize.post_processing()
@@ -248,17 +250,19 @@ class MethodUnknown(ValueError):
                          "nothing can be compared with it: run the simulation again")
 
 
-def with_the_plans_method(n, cfg):
+def with_the_plans_method(n, cfg, *, ranked: bool = False):
     """The settings for a solve that is compared with the plan on ``n``: a difference is only taken between two
     solves of one method. A plan with real starts asks for real starts, with no way back to the relaxed method; a
     relaxed one for the relaxed method. Any other setting keeps ``cfg``. Raises `MethodUnknown` where the method is
-    the app's own choice and the plan has no readable record of it."""
+    the app's own choice and the plan has no readable record of it. ``ranked``: for options ranked against each
+    other, to the coarser gap of `process_uc.RANKED`."""
     if not process_uc.may_fall_back(n, cfg):
         return cfg
     if plan_record(n).get("process_uc_mode") is None:
         raise MethodUnknown
     out = copy.copy(cfg)
-    out.process_uc = process_uc.RELAXED if is_relaxed(n) else process_uc.REAL_ONLY
+    real = process_uc.RANKED if ranked else process_uc.REAL_ONLY
+    out.process_uc = process_uc.RELAXED if is_relaxed(n) else real
     return out
 
 
@@ -277,8 +281,24 @@ def one_method(cfg):
     if getattr(cfg, "process_uc", "auto") != "auto":
         return cfg
     out = copy.copy(cfg)
-    out.process_uc = process_uc.REAL_ONLY
+    out.process_uc = process_uc.RANKED
     return out
+
+
+def reached_gap(n) -> float | None:
+    """The gap a plan with real starts on ``n`` was stopped at (the one asked of ranked options where the solver
+    reports none), or None for any other plan, whose cost is exact."""
+    rec = plan_record(n)
+    if rec.get("process_uc_mode") != "binary" or rec.get("plan_method") is None:
+        return None
+    return float(rec.get("reached_gap", process_uc.RANKED_GAP))
+
+
+def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
+    """The costs of two compared options differ by no more than their plans' own gaps (``reached_gap`` on the row), so
+    which is cheaper is open."""
+    reach = sum(float(r.get("reached_gap") or 0.0) * abs(float(r[cost])) for r in (a, b))
+    return reach > 0 and abs(float(a[cost]) - float(b[cost])) <= reach
 
 
 def fell_back(n) -> str | None:
@@ -304,7 +324,7 @@ def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> P
                 undo()
 
     return solve_plan(n, attempt, relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
-                      relaxed_is_a_plan=getattr(cfg, "process_uc", "auto") != process_uc.REAL_ONLY,
+                      relaxed_is_a_plan=getattr(cfg, "process_uc", "auto") not in (process_uc.REAL_ONLY, process_uc.RANKED),
                       solver_name=solver_name, options=options, lp_options=lp, phase=phase)
 
 

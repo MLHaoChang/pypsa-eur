@@ -1032,6 +1032,17 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     }],
   }
 
+  it('names the options that the chosen one is not decided against', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
+      ...RED, selection: { ...RED.selection, undecided_with: ['n1'] },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-undecided')).textContent).toMatch(/not decided against n1/)
+  })
+
   it('says why no redundancy option is chosen', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,

@@ -155,14 +155,15 @@ def test_a_plan_far_from_the_best_one_is_compared_with_todays_sizes(
 @pytest.mark.parametrize(
     "cfg, gap",
     [
-        ({}, 1e-3),
+        ({}, 1e-4),
+        ({"process_uc": "ranked"}, 1e-3),
         ({"mip_gap": 0.01, "mip_gap_chosen": True}, 0.01),
         ({"mip_gap": 0.02}, 0.02),
         ({"mip_gap": 1e-5}, 1e-5),
         ({"process_uc": "linearised"}, 0.01),
     ],
 )
-def test_the_precision_is_a_tenth_of_a_percent_unless_somebody_chose_one(cfg, gap):
+def test_the_precision_is_the_apps_own_unless_somebody_chose_one(cfg, gap):
     from services.solver_service import SolverConfig, plan_uc
 
     n = _process_net()

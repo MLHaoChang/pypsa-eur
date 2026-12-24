@@ -48,6 +48,8 @@ export interface FrontierPayload {
   error?: string | null
   warning?: string | null
   knee?: number | null
+  /** Why no knee is read off plans whose costs are closer than their precision. */
+  knee_note?: string | null
   /** IEEE 39-bus review, F3: the reserve margin IN FORCE while the sweep
    *  ran. The frontier does not strip it — a margin is a standing standard,
    *  not a swept one — so the curve is cost-vs-ε AT THAT MARGIN and the
@@ -306,7 +308,7 @@ export function FrontierPanel({ goalMwh }: {
 
           {okRows.length > 0 && (
             <p className="text-[10px] text-muted">
-              {kneeMessage(knee, rows, payload?.voll_eur_per_mwh, payload?.reserve_margin)}
+              {payload?.knee_note ?? kneeMessage(knee, rows, payload?.voll_eur_per_mwh, payload?.reserve_margin)}
             </p>
           )}
 

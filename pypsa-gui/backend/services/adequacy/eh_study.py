@@ -301,7 +301,7 @@ def _stage_ens_solve(st: _Study) -> None:
     study_solve.keep(st.store, st.network, st.cfg, sink)  # the workbook and run state read this solve (template-e2e 30)
     st.process_plan = process_plan.summary(st.network, sink.get("last_process_uc_check"))
     # Every later solve of the study is compared with this one, so it is made by the same method (E1-30).
-    st.cfg = real_starts.with_the_plans_method(st.network, st.cfg)
+    st.cfg = real_starts.with_the_plans_method(st.network, st.cfg, ranked=True)
     adequacy_report = sink.get("adequacy_report")
     st.adequacy_report = adequacy_report
     if not isinstance(adequacy_report, dict):
@@ -958,9 +958,12 @@ def _stage_frontier(st: _Study) -> None:
     n_ok = len([pt for pt in ok_points if pt.get("point")])
     if n_ok >= stages_mod.MIN_EH_FRONTIER_KNEE_POINTS:
         knee = fr.knee_index(points, voll)
+        open_step = fr.open_knee_step(points, voll)
         knee_status, knee_note = (("ok", None) if knee is not None else (
             "not_established",
             "no VOLL crossing inside the swept range — the knee lies outside it"))
+        if open_step is not None:
+            knee_note = open_step
         if open_ := fr.left_open_targets(points):
             knee_note = (f"no knee is read, because no plan was found in time for "
                          f"{', '.join(f'{t:g} ‱' for t in open_)}; {MORE_TIME}")

@@ -1335,7 +1335,8 @@ export interface EhRedundancyTable {
   options?: EhRedundancyOption[]
   comparable_solved?: number
   aborted?: boolean
-  selection?: { selected_id?: string | null } | null
+  /** `undecided_with`: options whose cost differs by less than the precision of the plans. */
+  selection?: { selected_id?: string | null; undecided_with?: string[] } | null
   selection_error?: string | null
 }
 

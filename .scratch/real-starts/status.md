@@ -42,7 +42,7 @@ Concentrator: first plan (0.63 %) after 207 s, 0.15 % at 1,069 s, first bound af
 ## Next
 
 1. The concentrator stays out of the short browser journey (one plan takes 9 minutes on a quiet machine); proven by a backend run and said in the PR. No reason to change the method (coordinator, 24 December).
-2. Time limit and 0.01 % for the plan and the comparison site of an investment case: being measured.
+2. Built: plans and comparison sites aim for 0.01 % (limit 1 h), ranked options for 0.1 % (limit 30 min, `process_uc.RANKED`); costs closer than the gaps decide nothing. Measured at 0.01 %: ammonia plan 131 s, site 29 s; concentrator site 228 s, plan stopped by the 2 h limit of the background job after about 57 min without reaching it. Still to do: one concentrator plan with the 1 h limit, to see its gap.
 3. Done: possible error beside the NPV, "does not decide", idle plants with period and reason (`results/starts_flags.py`).
 4. Done: the report line (`adequacy/process_plan.py`), precision beside the cost, the price sentence.
 5. Done: the ramp-limit line is out of the tank test (the test still has to run).

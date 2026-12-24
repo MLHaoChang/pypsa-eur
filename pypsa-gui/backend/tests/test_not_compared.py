@@ -8,7 +8,7 @@ import pytest
 
 from harness import solve_validity as V
 from services import ic_sensitivity as ics
-from services.adequacy import eh_review, front, frontier, redundancy
+from services.adequacy import eh_review, front, frontier, levers, redundancy
 from services.finance import sensitivity as S
 from services.results import baseline as B
 from services.solver import process_uc as U
@@ -88,8 +88,8 @@ def test_supply_systems_put_a_failed_one_after_the_solved_ones():
 
 def test_solves_ranked_against_each_other_never_mix_methods():
     cfg = SolverConfig()
-    assert RS.one_method(cfg).process_uc == U.REAL_ONLY and cfg.process_uc == "auto"
-    assert front._cfg_for(cfg, "ens_cap", 3.0).process_uc == U.REAL_ONLY
+    assert RS.one_method(cfg).process_uc == U.RANKED and cfg.process_uc == "auto"
+    assert front._cfg_for(cfg, "ens_cap", 3.0).process_uc == U.RANKED
     chosen = SolverConfig(process_uc="linearised")
     assert RS.one_method(chosen) is chosen
 
@@ -201,3 +201,66 @@ def test_a_variant_that_fell_back_fails_and_its_fork_goes(monkeypatch, solved, f
     else:
         assert run(None, SolverConfig(), "v") is solved
     assert gone == ["fork"]
+
+
+def test_ranked_options_are_solved_to_a_coarser_gap_than_a_plan():
+    n = _process_net()
+    plan, site, ranked = (SolverConfig(process_uc=m) for m in ("auto", U.REAL_ONLY, U.RANKED))
+    assert U.plan_gap(n, plan) == U.plan_gap(n, site) == 1e-4 and U.plan_gap(n, ranked) == 1e-3
+    assert U.plan_time_limit(n, plan) == U.plan_time_limit(n, site) == 3600 > U.plan_time_limit(n, ranked)
+    assert all(U.planning_uc_mode(n, c) == "binary" for c in (plan, site, ranked))
+    own = SolverConfig(process_uc=U.RANKED, mip_gap=0.02, mip_time_limit_s=60)
+    assert (U.plan_gap(n, own), U.plan_time_limit(n, own)) == (0.02, 60)
+    asked = RS.with_the_plans_method(_sealed(RS.REAL), SolverConfig(), ranked=True)
+    assert asked.process_uc == U.RANKED
+
+
+def _gap(option, gap=1e-3):
+    return {**option, "reached_gap": gap}
+
+
+def test_a_difference_within_the_gaps_decides_nothing():
+    a, b = _gap(_option("base", 100.0)), _gap(_option("n1", 100.15))
+    assert RS.too_close(a, b) and not RS.too_close(a, _gap(_option("n1", 100.3)))
+    assert not RS.too_close(_option("base", 100.0), _option("n1", 100.0))  # exact costs: a tie is a tie
+    assert redundancy.select_redundancy_option({"options": [a, b]})["undecided_with"] == ["n1"]
+    assert "undecided_with" not in redundancy.select_redundancy_option(
+        {"options": [a, _gap(_option("n1", 100.3))]})
+    assert levers._distinct_costs([a, b]) == [100.0]
+    assert levers._distinct_costs([_option("base", 100.0), _option("n1", 100.15)]) == [100.0, 100.15]
+
+
+def test_the_review_calls_close_levers_undecided():
+    options = [_gap({"kind": "import_cap", "value": v, "status": "ok", "cost_at_target_eur": c})
+               for v, c in ((1, 100.1), (2, 100.0))]
+    report = {"sections": {"levers": {"status": "ok", "payload": {"options": options}}}}
+    ids = [f["id"] for f in eh_review.review_report(report)["findings"]]
+    assert "levers_undecided" in ids and "levers_best_option" not in ids
+
+
+def test_close_supply_systems_are_named():
+    rows = [_gap({"architecture_id": k, "status": "ok", "total_cost_eur_per_year": c})
+            for k, c in (("a", 100.0), ("b", 100.1), ("c", 150.0))]
+    assert SA.best_of(rows) == "a" and SA.undecided_with(rows) == ["b"]
+    assert SA.undecided_with([]) == []
+
+
+def test_no_knee_where_the_step_is_within_the_gaps():
+    def point(target, ens, cost, gap):
+        row = {"target_permyriad": target, "status": "ok",
+               "point": {"achieved_ens_mwh": ens, "total_system_cost_eur": cost}}
+        return _gap(row, gap) if gap else row
+
+    def points(gap):
+        return [point(10, 30.0, 10000.0, gap), point(5, 20.0, 10995.0, gap), point(1, 19.0, 20000.0, gap)]
+
+    assert frontier.knee_index(points(None), 100.0) == 1
+    assert frontier.knee_index(points(1e-3), 100.0) is None  # 995 for 1,000 saved, known to about 21
+    assert "between 10 ‱ and 5 ‱" in frontier.open_knee_step(points(1e-3), 100.0)
+    assert frontier.knee_index(points(1e-4), 100.0) == 1
+    assert frontier.open_knee_step(points(1e-4), 100.0) is None
+
+
+@pytest.mark.parametrize("mode, method, gap", [("binary", RS.REAL, 1e-3), ("linearised", RS.RELAXED, None)])
+def test_a_plan_without_a_reported_gap_counts_as_the_one_asked_for(mode, method, gap):
+    assert RS.reached_gap(_sealed(method, "x", mode)) == gap

@@ -387,11 +387,14 @@ SIZED = {"p_nom_extendable": True, "p_nom": 0.0, "p_nom_max": P}
     ],
 )
 def test_which_relaxed_plans_read_out_of_date(unit, reached):
+    from services.solver.solve_rules import RULES
     from services.solver_service import SolverConfig
 
     n = _process(**unit)
-    assert R.touches(n, SolverConfig()) is reached
+    assert R.touches(n, SolverConfig(process_uc="linearised")) is reached
     assert R.touches(n, SolverConfig(process_uc="binary")) is False
+    # The default plans with real starts, and every plan from before that reads out of date by its own rule.
+    assert RULES["real_starts"][1](n, SolverConfig()) is True
 
 
 @pytest.mark.parametrize("extendable, reached", [(False, True), (True, False)])
