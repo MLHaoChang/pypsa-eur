@@ -414,3 +414,100 @@ def test_a_pool_beside_two_supplies_is_never_too_good():
     all_of_it = bop._pool(fuel, units, 30.0, "Fuel")
     strict = rbd.availability(KofN("supply", (a, b, all_of_it), threshold_mw=demand))
     assert strict <= got <= true
+
+
+def test_the_whole_demand_stays_one_of_the_pools_levels():
+    """Ten units of 10 MW beside a 20 MW grid out 2 %, 40 MW: the units carry the site
+    alone. Held at what the grid leaves over, they would be out with the grid."""
+    units = [_unit(f"u{i}", 0.03, 10.0) for i in range(10)]
+    fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.02, 20.0)
+    pool = bop.fuel_pool(fuel, units, 40.0, "Fuel", [grid])
+    got = rbd.availability(KofN("supply", (grid, pool), threshold_mw=40.0))
+    assert (1 - got) * 8760 == pytest.approx(8.8, abs=0.2)
+
+
+def test_units_with_two_fuels_count_beside_the_grid_too():
+    """One gas and one oil unit behind one step-up: the pool behind both fuel paths
+    counts at what the grid leaves over, and the diagram says that it shares."""
+    n = _site()
+    n.loads.loc["servers", "p_set"] = 0.98 * 27.0  # 35 MW with the cooling, the grid 30
+    n.links.loc["import", "p_nom"] = 30.0
+    n.add("Bus", "lv", v_nom=0.4, carrier="AC")
+    n.generators.loc[["g0", "g1"], "bus"] = "lv"
+    n.generators.loc["g1", "carrier"] = "diesel"
+    n.add("Link", "step_up", bus0="lv", bus1="mv", p_nom=25.0)
+    n.links.loc["step_up", ["outage_rate_value", "outage_rate_basis", "mttr_hours"]] = [
+        0.01,
+        "FOR",
+        24.0,
+    ]
+    n.links["eh_role"] = n.links["eh_role"].fillna("")
+    model = rbd.template_rbd(n)
+    supply = model.root.children[0]
+    pool = supply.children[-1]
+    assert pool.children[0].name == "Fuel paths in series"
+    assert supply.threshold_mw == pytest.approx(35.0)
+    assert rbd.capacity_mw(pool) == pytest.approx(5.0)
+    assert bop.SHARES_THE_LOAD in rbd.rbd_table(model)[0]["note"]
+
+
+def test_a_marked_load_on_the_critical_bus_is_counted_once():
+    n = _site()
+    n.loads.loc["servers", "eh_critical"] = True
+    assert cl.loads_beside(n) == {"cooling"}
+    got = rbd.template_rbd(n, balance_of_plant=False)
+    assert got.assumptions["critical_peak_mw"] == 28.0
+
+
+def test_the_diagram_names_a_marked_load_that_is_switched_off():
+    n = _site()
+    n.loads.loc["cooling", "active"] = False
+    got = rbd.template_rbd(n, balance_of_plant=False)
+    assert got.assumptions["loads_off"] == ["cooling"]
+    assert got.assumptions["critical_peak_mw"] == 20.0
+
+
+def test_the_grid_outage_test_and_its_planning_use_the_marks_over_their_settings():
+    """Settings that name only the critical bus: both still count per load."""
+    import threading
+
+    from services.solver_service import SolverConfig
+
+    own = DtcConfig(critical_bus_ids=["it"], islanding_contingencies=["import"])
+    assert own.attribution != "per_load"
+    n = _site()
+    for col in ("marginal_cost", "capital_cost"):
+        n.generators[col] = 1.0
+    run = {"lock": threading.Lock(), "stop_event": threading.Event(), "dtc": own}
+    out = dtc.run_dtc_stress(n, SolverConfig(voll=5000.0), **run)
+    assert out["attribution"] == "per_load"
+    row = out["contingencies"][0]
+    assert row["critical_loads"] == ["cooling", "servers"]
+    # Three units of 10 MW against 30.4 MW: the cooling comes first at the switchboard.
+    assert set(row["critical_unserved_by_load"]) == {"cooling", "servers"}
+
+    keep = _site()
+    dtc.apply_retained_critical_demand(keep, own)
+    assert keep.loads.at["cooling", "p_set"] == 8.0
+    assert keep.loads.at["offices", "p_set"] == 0.0
+
+    n.generators.loc["g0", "p_nom_extendable"] = True
+    plan = dtc.run_dtc_planning(
+        n, SolverConfig(voll=5000.0, ens_cap_permyriad=100.0), **run
+    )
+    assert plan["attribution"] == "per_load"
+
+
+def test_the_break_even_says_when_the_electrical_model_marks_other_loads(tmp_path):
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.results import baseline
+
+    n = T.BUILDERS["eh_datacenter"]()
+    (tmp_path / SIDECAR_NAME).write_text(
+        json.dumps(T.island_config("eh_datacenter", None))
+    )
+    assert baseline._other_critical_loads(n, tmp_path) == ()
+    n.loads["eh_critical"] = False
+    assert baseline._other_critical_loads(n, tmp_path) == (
+        "critical_loads_differ:“cooling”",
+    )

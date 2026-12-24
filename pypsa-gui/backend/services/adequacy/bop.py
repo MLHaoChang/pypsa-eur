@@ -389,7 +389,7 @@ def fuel_kind(carrier) -> str | None:
 
 #: Of more other supplies than this the first are combined; fewer combinations only
 #: leave a stricter figure.
-MAX_BESIDE = 12
+MAX_BESIDE = 8
 
 
 #: Said on the diagram where one fixed level for the pool can miss a way of getting by.
@@ -543,6 +543,8 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             tuple(bop_component(k, f"{_row(k).label} ({src})") for k in kinds),
         )
         kept.append(fuel_pool(fuels, units, demand, " + ".join(labels), kept))
+        if any(MW_TOL < capacity_mw(b) < demand - MW_TOL for b in kept[:-1]):
+            sharing.append({"name": kept[-1].name, "reason": SHARES_THE_LOAD})
         pools = {k: [] for k in kinds}
     else:
         for kind, units in pools.items():
