@@ -1354,6 +1354,20 @@ def passed(ok) -> bool:
     return str(ok).strip().lower() in ("true", "1", "1.0")
 
 
+def hold_back(table, periods, why, column="ok"):
+    """``table`` with every pass of ``column`` in ``periods`` left open (None), and ``why`` in its ``binding`` when it
+    has one: the network of these periods is not known (``branch_years.no_year``). A failure stays."""
+    hit = table["period"].isin(periods) & table[column].map(passed)
+    if not hit.any():
+        return table
+    out = table.astype({column: object})
+    out.loc[hit, column] = None
+    if "binding" in out:
+        out = out.astype({"binding": object})
+        out.loc[hit, "binding"] = f"{NOT_JUDGED}: {why}"
+    return out
+
+
 def _not_applicable(key, event, columns, **extra):
     """An event row not run because the tie is open: every metric empty,
     ``ok`` None, ``binding`` ``TIE_OPEN_NA``."""

@@ -688,6 +688,29 @@ def test_the_stored_energy_of_a_pickup_with_two_values_gives_the_reason(saved):
     assert f"Stored energy of “UPS1” not judged at hour 0 of 2030 because {DIFFER}" in verdict
 
 
+NO_YEAR = "the campus file gives no build year for “NEW”, which the project has in some periods only"
+
+
+def test_a_period_whose_network_is_not_known_is_said_once_whatever_the_check(saved):
+    text = f"{F.NOT_JUDGED}: {NO_YEAR}"
+    events = [{**_event(e, ok=None), "binding": text} for e in ("E1", "E2", "E3")]
+    events += [{**b, "ok": None, "binding": text} for b in _blocks([True, True], hour=0)]
+    later = [_event("E2", period=2040, ok=True), *({**b, "period": 2040} for b in _blocks([True, True], hour=0))]
+    kw = dict(events=[*events, *later], blocks=(5.0, 5.0),
+              ups=[_ups(hour=0, autonomy_ok=None)], bridge=[{"hour": 0, "ok": None}], planned=[{"hour": 0, "feasible": None}])
+    verdict = _differing(saved, [NO_YEAR], **kw)
+    assert verdict == f"everything judged passes. The results that do not fail are not judged at hour 0 of 2030 because {NO_YEAR}"
+
+
+def test_a_failure_in_a_period_whose_network_is_not_known_stays_one(saved):
+    held = {"ok": None, "binding": f"{F.NOT_JUDGED}: {NO_YEAR}"}
+    # the pickup stopped at the second of three blocks, and the load step fails
+    verdict = _differing(saved, [NO_YEAR], events=[*({**b, **held} for b in _blocks([True, True], hour=0)), _event("E2")],
+                         blocks=(5.0, 5.0, 5.0))
+    assert verdict.startswith("fails in 1 hour. No new cut is proposed for: start from a dead bus (E4) stopped after block 2 of 3")
+    assert "load step (E2)" in verdict.split("not judged")[0]
+
+
 def test_a_requirement_no_check_of_the_run_uses_leaves_the_verdict_alone(saved):
     unused = "the island settings and the campus file hold different values for the genset redundancy: 1 and 2"
     assert _differing(saved, [unused], events=[_event("E2", ok=True)]) == "pass"

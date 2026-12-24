@@ -796,8 +796,18 @@ def branch_year_differences(n, campus) -> dict:
     """Where the campus file ``campus`` and the project ``n`` have a transformer or cable in different periods:
     ``{"later": {branch: [periods]}, "notes": [text]}``, {} where there is none. ``later``: the file gives no
     build year, so the study has the branch in every period, the project not in these. A file that states
-    years counts, and a note says what the project has. One note for each of the two cases."""
+    years counts, and a note says what the project has. One note for each of the two cases. ``unused``: the
+    branches with years in the file of a project without investment periods, where PyPSA reads none either.
+
+    A campus file with the expanded unit tree names no branch of the project, so nothing is compared there. That
+    tree has one feeder only, so no unit can draw or give power behind it before it is built."""
     c, periods = campus["campus"], _periods(n)
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        unused = [str(name) for block in ("transformers", "cables") for name, spec in (c.get(block) or {}).items()
+                  if BUILD_YEAR in spec or LIFETIME in spec]
+        return {"later": {}, "unused": unused, "notes": [
+            f"The campus file gives a build year or a lifetime for {named(unused)}. This project has no investment "
+            "periods, so the study does not use them and counts every transformer and cable."]} if unused else {}
     later, missing, other = {}, [], []
     for block in ("transformers", "cables"):
         for name, spec in (c.get(block) or {}).items():
@@ -820,12 +830,18 @@ def branch_year_differences(n, campus) -> dict:
         it = "it" if one else "them"
         notes.append(f"In service in some periods only in the project: {_first(missing)}. The campus file gives {it} no "
                      f"build year, so the study counts {it} in every period. Until "
-                     f"{'its build year is' if one else 'their build years are'} in the campus file, no check of this "
-                     f"study reads as passed. Enter {'the year' if one else 'the years'} there and run the study again.")
+                     f"{'its build year is' if one else 'their build years are'} in the campus file, no check that "
+                     f"covers {_years_list(later)} reads as passed. Enter {'the year' if one else 'the years'} there and run the study again.")
     if other:
         notes.append(f"In service in other periods in the campus file than in the project: {_first(other)}. The study "
                      "follows the campus file.")
     return {"later": later, "notes": notes} if notes else {}
+
+
+def _years_list(later) -> str:
+    """The periods of ``later`` as ``2030 and 2035``."""
+    years = [str(p) for p in sorted({p for ps in later.values() for p in ps})]
+    return " and ".join(filter(None, (", ".join(years[:-1]), years[-1])))
 
 
 def _first(pairs, most=5) -> str:

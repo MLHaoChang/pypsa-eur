@@ -298,6 +298,16 @@ def _two_values(rows, unclear, current, pickup, sees) -> list:
     return out
 
 
+def hold_back(study: IslandStatic, periods, why) -> IslandStatic:
+    """``study`` with every relay that sees its fault in ``periods`` not judged, because of ``why``: the network of
+    these periods is not known (``branch_years.no_year``). One that is blind stays blind."""
+    def held(df, sees):
+        hit = df["period"].isin(periods) & (df["verdict"] == sees)
+        return df.assign(verdict=df["verdict"].mask(hit, NOT_JUDGED), detail=df["detail"].mask(hit, why))
+
+    return dataclasses.replace(study, relays=held(study.relays, SC.SEES), earth_relays=held(study.earth_relays, SEQ.SEES_E))
+
+
 def not_judged_relay_hours(study: IslandStatic) -> list:
     """The relays not judged, by hour and case."""
     return sorted([list(x) for df in (study.relays, study.earth_relays)

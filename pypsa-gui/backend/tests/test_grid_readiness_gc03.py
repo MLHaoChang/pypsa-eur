@@ -421,6 +421,22 @@ def test_each_ratio_is_judged_on_its_own_minimum_only(tmp_path):
         assert row["note"].count(BASIS) == 1
 
 
+def test_no_ratio_passes_on_a_branch_that_is_not_built_yet(tmp_path):
+    """A cable without a build year in the campus file counts in every period and only makes the grid look stronger."""
+    _strength(tmp_path)
+    (_run_dir(tmp_path) / "campus_branch_years.json").write_text(
+        json.dumps({"later": {"NEW": [2030]}})
+    )
+    profile, dirs = _profile_with(tmp_path, scr_min=3.0, escr_min=3.6)
+    card = _card(tmp_path, profile, dirs)
+    assert card["campus_scr"]["verdict"] == "unknown"
+    assert (
+        "Not judged as passed: the campus file gives no build year for “NEW”"
+        in card["campus_scr"]["note"]
+    )
+    assert card["campus_escr"]["verdict"] == "warn"
+
+
 def test_a_value_just_below_the_minimum_never_prints_equal_to_it(tmp_path):
     _strength(tmp_path, pocs=[_poc(scr=2.99996)])
     profile, dirs = _profile_with(tmp_path, scr_min=3.0)

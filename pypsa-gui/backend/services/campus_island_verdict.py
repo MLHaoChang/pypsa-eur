@@ -30,8 +30,9 @@ try:
     from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
+    from gridspine.static.branch_years import NO_YEAR
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = ISLAND_HOURLY_CSV = load_yaml = None
+    cs = F = ISLAND_HOURLY_CSV = load_yaml = NO_YEAR = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -222,6 +223,12 @@ def _two_values(row) -> str:
     )
 
 
+def _no_year(row) -> str:
+    """Why gridspine left the row open: a transformer or cable has no build year in the campus file."""
+    why = _two_values(row)
+    return why if why.startswith(NO_YEAR) else ""
+
+
 def _pickup_blocks(run, gaps) -> int | None:
     """How many blocks E4 picks up, from the campus file the run used; None,
     a gap, when it does not say."""
@@ -243,7 +250,8 @@ def _stopped_early(events, blocks) -> dict:
     reached: dict = {}
     unsettled = set()
     for row in events:
-        if row["event"] == "E4" and not _two_values(row):
+        # a step without a known network ran all the same, so it counts as reached
+        if row["event"] == "E4" and (not _two_values(row) or _no_year(row)):
             reached.setdefault(_hour(row), set()).add(row["block"])
             if F.failed(row["pickup_complete"]):
                 unsettled.add(_hour(row))
@@ -421,6 +429,15 @@ def judge(run, proposed=(), new=()) -> Judgement:
     no_result: dict = {}
     as_island: dict = {}
 
+    # the periods whose network is not known: one line says it for every check
+    held = {r["period"]: _no_year(r) for r in [*events, *sweep] if _no_year(r)}
+
+    def leave_open(hour, words, why):
+        no_year = held.get(hour[0])
+        if no_year and why in ("", no_year):
+            words, why = "the results that do not fail are", no_year
+        _add(unjudged, (words, why), hour)
+
     def read(hour, ok, words, cut=False, under=no_cut, why=""):
         """One result: a failure (kept in ``under`` unless a cut can fix it), a pass or not judged."""
         nonlocal results
@@ -429,7 +446,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
             if not cut:
                 _add(under, words, hour)
         elif not F.passed(ok):
-            _add(unjudged, (words, why), hour)
+            leave_open(hour, words, why)
             return
         results += 1
 
@@ -451,13 +468,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
             if F.failed(row["ok"]):
                 _add(limited, (limit, words), hour)
             elif not F.passed(row["ok"]):
-                _add(
-                    unjudged,
-                    (
-                        f"{words} with a converter current limit of {limit:g} p.u.",
-                        _two_values(row),
-                    ),
+                leave_open(
                     hour,
+                    f"{words} with a converter current limit of {limit:g} p.u.",
+                    _two_values(row),
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
@@ -505,7 +519,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         why = open_events.get((*hour, row["scenario"], event))
         left_open = not (F.passed(row["autonomy_ok"]) or F.failed(row["autonomy_ok"]))
         if left_open and why:
-            _add(unjudged, (f"{name} {during}", why), hour)
+            leave_open(hour, f"{name} {during}", why)
         elif F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:

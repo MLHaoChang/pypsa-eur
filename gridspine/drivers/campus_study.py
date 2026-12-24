@@ -190,7 +190,7 @@ from typing import NamedTuple
 import pandas as pd
 import yaml
 
-from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, Campus, build_campus
 from gridspine.ingest.load_pf import stated_demands
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
@@ -207,7 +207,17 @@ from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
-from gridspine.static.branch_years import at_period, one_state, per_period, states, withhold
+from gridspine.static.branch_years import (
+    at_period,
+    named,
+    no_year,
+    no_year_periods,
+    one_state,
+    outside,
+    per_period,
+    states,
+    withhold,
+)
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
     SizingCriteria,
@@ -452,9 +462,16 @@ def campus_tables(run_dir):
 
 def _run_campus_spec(run_dir):
     """The campus description a prepared run stores (``campus.yaml``), as read;
-    refused when it has switches (``schema/switches.refuse_switches``)."""
+    refused when it has switches (``schema/switches.refuse_switches``). Without the years of its transformers and
+    cables where the project has no investment periods (``branch_year_differences``' ``unused``)."""
     spec = load_yaml(_require(Path(run_dir), CAMPUS_YAML).read_bytes())
     refuse_switches(spec, __name__)
+    unused = set(branch_differences(run_dir).get("unused", []))
+    for block in ("transformers", "cables") if unused else ():
+        for name, branch in (spec["campus"].get(block) or {}).items():
+            if str(name) in unused:
+                branch.pop(BUILD_YEAR, None)
+                branch.pop(LIFETIME, None)
     return spec
 
 
@@ -612,6 +629,15 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                      should_stop=should_stop, tie_open=tie_open, unclear=unclear)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
+    infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
+                  if not study.planned.empty else [])
+    later = branch_differences(run_dir)
+    if held := no_year(later):
+        at = no_year_periods(later)
+        sweep = F.hold_back(sweep, at, held)
+        study = dataclasses.replace(
+            study, events=F.hold_back(study.events, at, held), bridge=F.hold_back(study.bridge, at, held),
+            planned=F.hold_back(study.planned, at, held, "feasible"), ups=F.hold_back(study.ups, at, held, "autonomy_ok"))
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
                      (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
@@ -626,8 +652,6 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     e4 = study.events[study.events["event"] == "E4"]
     incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
     open_hours = [h for h in hours if h in tie_open]
-    infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
-                  if not study.planned.empty else [])
     summary = {
         "label": F.LABEL,
         "ledger": list(F.LEDGER),
@@ -658,10 +682,11 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
                          for k in study.keep_running.astype(object).to_dict("records")],
     }
     one_sided = F.scenarios_on_one_side(differences or {})
-    if unclear or one_sided:
+    if unclear or one_sided or held:
         rows = pd.concat([study.events, sweep])
         rows = rows[rows["binding"].map(lambda b: str(b).startswith(F.NOT_JUDGED))]
-        summary["not_judged"] = [*(str(t) for t in unclear.values()), *one_sided]
+        summary["not_judged"] = [*(str(t) for t in unclear.values()), *one_sided,
+                                 *([f"{F.NOT_JUDGED}: {held}"] if held else [])]
         summary["not_judged_hours"] = [list(h) for h in sorted({(int(r["period"]), int(r["hour"]))
                                                                 for _, r in rows.iterrows()})]
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
@@ -688,14 +713,17 @@ def island_static_campus(run_dir, differences=None) -> dict:
     hours = island_hours(run_dir)
     unclear = F.two_values(differences or {}, F.RELAY_REQUIREMENT_WORDS)
     study = IH.island_static_study(campus, hourly, hours, tables[0] if tables is not None else None, unclear)
+    later = branch_differences(run_dir)
+    if held := no_year(later):
+        study = IH.hold_back(study, no_year_periods(later), held)
     for name, fname in ISLAND_STATIC_CSV.items():
         table = getattr(study, name)
         if name.startswith("flow"):  # LG-05 (GK A R3): the island load flow names its cable R basis
             table = with_basis(table, campus.net)
         _write_text_atomic(run_dir / fname, table.to_csv(index=False))
     summary = IH.summary(study, hours)
-    if unclear:
-        summary["not_judged"] = [str(t) for t in unclear.values()]
+    if unclear or held:
+        summary["not_judged"] = [*(str(t) for t in unclear.values()), *([f"{F.NOT_JUDGED}: {held}"] if held else [])]
         summary["not_judged_relay_hours"] = IH.not_judged_relay_hours(study)
     summary["models"] = {ISLAND_STATIC_CSV[name]: text for name, text in summary["models"].items()}
     _write_text_atomic(run_dir / ISLAND_STATIC_SUMMARY_JSON, json.dumps(summary, indent=2))
@@ -756,6 +784,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
     _check_running_rule(run_dir)
+    if held := no_year(branch_differences(run_dir)):
+        raise ContractError(f"settings cannot be recommended: {held}. Enter the years there and run the study again")
     not_judged = (json.loads((run_dir / FREQ_SUMMARY_JSON).read_text()).get("not_judged")
                   if (run_dir / FREQ_SUMMARY_JSON).is_file() else None)
     if not_judged:
@@ -1760,8 +1790,9 @@ def _filter_site(run_dir, profile, profile_dirs):
     run_dir = Path(run_dir)
     spec, n, code = _screen_inputs(run_dir, profile, profile_dirs)
     campus = load_run_campus(run_dir)
-    if campus.branch_years:
-        campus = one_state(campus, _run_periods(run_dir), "The harmonic filter design")
+    later = branch_differences(run_dir)
+    if campus.branch_years or later:
+        campus = one_state(campus, _run_periods(run_dir), "The harmonic filter design", later)
     net = campus.net
     bus, cases, notes = hs.campus_cases(campus)
     poc = str(net.bus.at[bus, "name"])
@@ -2003,8 +2034,9 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
-    if campus.branch_years:
-        campus = one_state(campus, _run_periods(run_dir), "The screen for sub-synchronous resonance")
+    later = branch_differences(run_dir)
+    if campus.branch_years or later:
+        campus = one_state(campus, _run_periods(run_dir), "The screen for sub-synchronous resonance", later)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     threshold, t_cited = su.threshold_from_profile(code)
     uif = su.campus_uif(campus, threshold, assumed=bool(t_cited) and t_cited[0]["source"] != "code")
@@ -2317,6 +2349,8 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
     card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
+    later = branch_differences(run_dir)
+    card, chart = withhold(card, later), withhold(chart, later, ("status",), "reported")
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
@@ -2440,7 +2474,9 @@ def _planning_hour(context, at) -> _PlanningHour:
         net, dispatch, loads, registry = _gc03_hour_net(at_period(campus, period), slices[at], hour)
         emergency = any(c in t.columns and t[c].notna().any()
                         for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
-        if cset is None:
+        if cset is not None:
+            cset = _with_what_stands(cset, campus, period)[0]
+        else:
             parts = [p for p in (branch_contingencies(net), unit_contingencies(registry)) if len(p)]
             cset = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
         intact = "the sizing found no load flow solution" if at in unsolved else ""
@@ -2466,6 +2502,37 @@ def _planning_hour(context, at) -> _PlanningHour:
         raise ContractError(f"planning screen, period {period} hour {hour}: {exc}") from exc
     except Exception as exc:
         raise RuntimeError(f"planning screen, period {period} hour {hour}: {type(exc).__name__}: {exc}") from exc
+
+
+def _with_what_stands(cset, campus, period) -> tuple:
+    """``(outages, notes)`` of an imported list in ``period``: an outage of branches that are not in service then is
+    left out, and one that names another branch too is the loss of that one alone."""
+    from gridspine.static.contingency_set import branch_contingencies
+
+    if not len(cset) or not outside(campus, period):
+        return cset, []
+
+    def ids(net):
+        return set(branch_contingencies(net)["contingency_id"])
+
+    gone = ids(campus.net) - ids(at_period(campus, period).net)
+    rows, left, alone = [], [], []
+    for r in cset.to_dict("records"):
+        stands = [e for e in r["element_ids"] if e not in gone]
+        if not stands:
+            left.append(r["contingency_id"])
+            continue
+        if len(stands) < len(r["element_ids"]):
+            alone.append(r["contingency_id"])
+            r = {**r, "kind": "branch", "element_ids": stands, "order": 1}
+        rows.append(r)
+    notes = []
+    if left:
+        notes.append(f"{period}: {named(left)} not run, because the project has {'it' if len(left) == 1 else 'them'} "
+                     "in other periods only")
+    if alone:
+        notes.append(f"{period}: {named(alone)} run with the branch alone that is in service then")
+    return pd.DataFrame(rows, columns=cset.columns), notes
 
 
 def _gc03_case_verdict(r) -> str:
@@ -2548,6 +2615,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "incomplete"
     else:
         verdict = "pass"
+    if cset is not None:
+        whole = load_run_campus(run_dir)
+        notes += [note for period in due for note in _with_what_stands(cset, whole, period)[1]]
     later = branch_differences(run_dir)
     if later.get("later") and verdict == "pass":
         verdict = "incomplete"

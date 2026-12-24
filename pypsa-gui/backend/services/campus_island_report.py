@@ -408,6 +408,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.branch_years import NO_YEAR
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
@@ -446,7 +447,8 @@ def _freq_tables(run_dir, missing) -> list:
             na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
             n_na = int(_tie_open_rows(df, F).sum())
             two = df[_two_value_rows(df, F)]
-            n_two = len(two)
+            no_year = two["binding"].astype(str).str.contains(NO_YEAR, regex=False) if len(two) else pd.Series(dtype=bool)
+            n_year, n_two = int(no_year.sum()), int((~no_year.astype(bool)).sum())
             df = df[df["ok"].map(F.failed)]
             failing = len(df)
             title = f"{title} ({failing} of {total} rows"
@@ -460,6 +462,8 @@ def _freq_tables(run_dir, missing) -> list:
                 title += f"; {n_na} {F.TIE_OPEN_NA}, not judged"
             if n_two:
                 title += f"; {n_two} not judged, a limit has two values"
+            if n_year:
+                title += f"; {n_year} not judged, the campus file lacks a build year"
             title += ")"
             df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:
@@ -485,7 +489,7 @@ def _tie_open_rows(df, F):
 
 
 def _two_value_rows(df, F):
-    """The rows not judged because the limit has two values (``binding`` says which)."""
+    """The rows not judged because the limit has two values, or a branch no build year (``binding`` says which)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)

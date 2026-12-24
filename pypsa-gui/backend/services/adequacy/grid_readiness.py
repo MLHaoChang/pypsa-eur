@@ -3130,12 +3130,15 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
     target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
     try:
         ce, run = _gc03_run(inp)
-        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV
+        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV, branch_differences
+        from gridspine.static.branch_years import no_year
     except ImportError as exc:  # pragma: no cover - build-shape branch
         ce = run = None
         reason = f"The strength screen needs gridspine ({exc})"
     else:
         reason = None
+        # a branch counted before it is built only makes the grid look stronger
+        lacking = no_year(branch_differences(run))
         error = _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
@@ -3184,7 +3187,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             rows.append(unknown(f"No converter is connected at any stage, so there is no {spec['what']} to judge"))
             continue
         kind = "PoC" if spec["where"] == "poc" else "group"
-        extra = []
+        extra = [f"Not judged as passed: {lacking}."] if lacking else []
         if hit["gap"] is not None:
             r, outage = hit["gap"]
             gap_at = _strength_at(spec, r) + (f" (worst outage {outage})" if outage is not None else "")

@@ -87,22 +87,43 @@ def differs(campus, periods) -> bool:
     return any(outside(campus, p) for p in periods)
 
 
-def withhold(table, differences, columns=("status_as_is", "status_with_measures")):
+#: How the reason starts for a result that rests on a branch without a build year in the campus file.
+NO_YEAR = "the campus file gives no build year for"
+
+
+def no_year(differences) -> str:
+    """Why nothing that counts such a branch reads as passed, "" where the campus file lacks no year."""
+    names = list(differences.get("later") or {})
+    if not names:
+        return ""
+    return f"{NO_YEAR} {named(names)}, which the project has in some periods only"
+
+
+def no_year_periods(differences) -> set:
+    """The periods in which the study has a branch and the project does not."""
+    return {
+        int(p) for periods in (differences.get("later") or {}).values() for p in periods
+    }
+
+
+def withhold(
+    table,
+    differences,
+    columns=("status_as_is", "status_with_measures"),
+    word="unknown",
+):
     """
-    ``table`` with every pass in ``columns`` turned into ``unknown`` while the
+    ``table`` with every pass in ``columns`` turned into ``word`` while the
     study has a branch in a period in which the project does not
     (``producers.campus.branch_year_differences``). A fail stays a fail.
     """
     if not differences.get("later"):
         return table
     out = table.copy()
-    note = (
-        f"Not judged: the campus file gives no build year for {named(list(differences['later']))}, "
-        "which the project has in some periods only."
-    )
+    note = f"Not judged: {no_year(differences)}."
     for col in columns:
         hit = out[col] == "pass"
-        out.loc[hit, col] = "unknown"
+        out.loc[hit, col] = word
         withheld = f"detail_{col.removeprefix('status_')}"
         detail = withheld if withheld in out else "detail"
         out.loc[hit, detail] = [
@@ -142,15 +163,26 @@ def states(campus, periods) -> list:
     ]
 
 
-def one_state(campus, periods, what):
+#: What helps where a study needs one network.
+ONE_PERIOD = (
+    "To get it for one period, make a copy of the project with that period alone and "
+    "run its campus study."
+)
+
+
+def one_state(campus, periods, what, differences=()):
     """The campus of ``periods`` for ``what`` (a sentence's start), which needs one network; refused where the
-    periods differ."""
+    periods differ, also when only the project says so (``differences``)."""
+    if why := no_year(dict(differences)):
+        raise ContractError(
+            f"{what} needs the same transformers and cables in every period, and {why}. "
+            f"It isn't possible yet for all periods together. {ONE_PERIOD}"
+        )
     found = states(campus, periods)
     if len(found) > 1:
         raise ContractError(
             f"{what} needs the same transformers and cables in every period, and here they change "
-            f"({'; '.join(t for t, _ in found)}). It isn't possible yet for all periods together. To get it for one "
-            "period, make a copy of the project with that period alone and run its campus study."
+            f"({'; '.join(t for t, _ in found)}). It isn't possible yet for all periods together. {ONE_PERIOD}"
         )
     return found[0][1]
 

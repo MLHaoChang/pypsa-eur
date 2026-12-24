@@ -234,7 +234,7 @@ def test_the_chart_of_the_connection_point_is_the_worst_of_the_periods():
 
 
 NOT_BUILT = (
-    "Until its build year is in the campus file, no check of this study reads as passed. "
+    "Until its build year is in the campus file, no check that covers 2030 reads as passed. "
     "Enter the year there and run the study again."
 )
 
