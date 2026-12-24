@@ -389,8 +389,7 @@ def job_projects(db: DBSession, user: User, job_id: str | None) -> list:
     if job_id is None:
         jobs = [
             job for job in solve_queue.list_jobs()
-            if job.get("status") == "queued"
-            and _may_abort(db, user, job) and not _job_view_only(db, user, job)
+            if job.get("status") == "queued" and not _job_view_only(db, user, job)
         ]
     else:
         parsed = _parse_job_id(job_id)

@@ -619,7 +619,9 @@ JOB_TOOLS = sorted(named_projects.JOBS)
 
 @pytest.mark.parametrize("open_project", ["own", "draft"])
 @pytest.mark.parametrize("tool", JOB_TOOLS)
-def test_a_jobs_project_counts_like_a_named_one(named, job, open_project, tool):
+def test_a_jobs_project_counts_like_a_named_one(
+    named, job, open_project, tool, monkeypatch
+):
     ctx, args = named[open_project], {"job_id": job.id}
     assert _dispatch(ctx, tool, args)[-1][1].get("error_kind") == KIND
     gate._set_role(named["session_local"], named["project"], named["viewer"], "editor")
@@ -628,6 +630,19 @@ def test_a_jobs_project_counts_like_a_named_one(named, job, open_project, tool):
     _rule(named, named["project"], "confirm_changes")
     assert _capture(ctx, tool, args)["mode"] == "confirm_changes"
     assert job.done == []
+    # A job that is only in the store.
+    from services import solve_job_store, solve_queue
+
+    with monkeypatch.context() as stored:
+        stored.setattr(solve_queue.solve_queue, "get_job", lambda jid: None)
+        row = {
+            "id": job.id,
+            "status": "failed",
+            "project_id": job.public["project_id"],
+            "project_key": job.public["project_key"],
+        }
+        stored.setattr(solve_job_store, "load_job", lambda jid: row)
+        assert _capture(ctx, tool, args)["mode"] == "confirm_changes"
     # An id without a job is the tool's own not-found.
     for unknown in (str(uuid.uuid4()), "x"):
         snapshot = _capture(ctx, tool, {"job_id": unknown})
