@@ -92,6 +92,20 @@ def test_the_rows_count_is_the_highest_of_any_period(monkeypatch):
     assert (row["value"], row["k"]) == (50.0, 3)
 
 
+def test_the_floor_handed_on_is_the_highest_of_any_period():
+    """Three units of 5 MW in one period, three of 10 MW in the other: the higher
+    cover is the one handed on, first or last."""
+    big = [_unit(f"b{i}", 10.0, 0.05) for i in range(3)]
+    small = [_unit(f"s{i}", 5.0, 0.05) for i in range(3)]
+    names = [u.name for u in (*big, *small)]
+    periods = [(2030, _model(small, 5.0)), (2035, _model(big, 5.0))]
+    for order in (periods, periods[::-1]):
+        floor = X._floor_by_period(order, names, 0.99)
+        covers = {r["period"]: r["cover_mw"] for r in floor["by_period"]}
+        assert covers[2035] > covers[2030] > 0.0
+        assert (floor["period"], floor["cover_mw"]) == (2035, covers[2035])
+
+
 def test_the_margin_holds_each_periods_cover_against_its_own_peak(monkeypatch):
     """By hand: 2030 40 MW on a peak of 80, 2035 30 MW on 20: 1.5. The highest cover on
     the lowest peak would ask for 2.0."""
@@ -124,6 +138,9 @@ def test_the_solve_trips_each_periods_own_count():
     # Never below the setting.
     assert applied["k_by_period"] == {"2030": 3, "2035": 2}
     assert firm_power.settings(cfg)["k_by_period"] == {"2030": 3, "2035": 2}
+    # Where one count is read, it is the highest, whichever period has it.
+    for by in ({"2030": 3, "2035": 2}, {"2030": 2, "2035": 3}):
+        assert firm_power.settings(SolverConfig(firm_power_k=by))["k"] == 3
     kept, applied = coupling.with_ram_k(SolverConfig(firm_power_k=3), rows)
     assert kept.firm_power_k == 3 and applied["kept_existing"]
 
@@ -231,6 +248,30 @@ def test_the_loop_tightens_the_period_that_asks_for_more():
     broken = {**held, "by_period": [{"period": 2035, "value": float("nan"), "k": 1}]}
     with pytest.raises(F.FeedbackRefusal, match="2035"):
         F._merge_firm(None, None, broken, "x")
+
+
+def test_a_round_says_which_periods_floor_it_raised():
+    floors = [
+        _firm(p2030=(40.0, 2), p2035=(20.0, 1)),
+        _firm(p2030=(40.0, 2), p2035=(30.0, 1)),
+    ]
+    plan = {"status": "converged", "verdict": "converged", "cost_eur": 1.0}
+    out = F.run_feedback(
+        lambda state: {**plan, "sizes": {}, "cuts": {}, "run_id": "r"},
+        [
+            (
+                "ram",
+                lambda p, state: {
+                    "ok": True,
+                    "evaluated": 1,
+                    "source": "fake",
+                    "firm": floors[min(state["round"], 2) - 1],
+                },
+            )
+        ],
+    )
+    added = [r["added"].get("firm_cover_mw") for r in out["rounds"]]
+    assert [a and a["periods"] for a in added] == [[2030, 2035], [2035], None]
 
 
 def test_the_loops_ram_check_hands_on_every_periods_floor(monkeypatch):
