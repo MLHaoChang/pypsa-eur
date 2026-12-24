@@ -14,3 +14,5 @@ Plan: `services/integrated_design/take.py`, GET (what would change) and POST (do
 10. A sizeable row with p_nom 100 and minimum 0: the list says "from 100 MW to 0".
 
 Tests also on a staged and a hydrogen template. May be split: backend first, button second. Finance (GK finance) not answered yet: how the investment case knows the new rows as purchases.
+
+From #3351's builder: the offer also depends on the app's asset library and default failure data (a newer build can differ: the comparison with result.candidates catches it). `baseline.dimensioned` (BASELINE-1) can later hold sizes that are not in `candidates`: empty today; take must refuse while it is not empty, until it writes them too.
