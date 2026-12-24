@@ -71,6 +71,7 @@ RULE_MODULES = (
             "hub_parts",
             "run_up",
             "joint_outages",
+            "fuel_tank",
             "common_cause",
             "maintenance",
             "eh_stages",
