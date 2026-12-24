@@ -18,10 +18,11 @@ from gridspine.static.campus_board_notes import BoardNotes
 from gridspine.static.campus_invest import (
     COST_COLUMNS,
     Need,
+    _standing_candidates,
     open_candidates,
     select_assets,
 )
-from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static.campus_milp import _Problem, select_assets_milp
 from gridspine.static.campus_standing import (
     added_bays,
     added_note,
@@ -689,3 +690,46 @@ def test_a_library_without_any_board_at_the_voltage_still_names_the_added_bays(
     assert board["status"] == ("kept" if marked else "not_costed")
     assert (add["status"], add["library_id"]) == ("not_costed", None)
     assert add["units"] >= 1 and no_cost(add)
+
+
+@pytest.mark.parametrize(
+    "price, bought",
+    [(20e3, ("B", 1)), (40e3, ("A", 2))],
+)
+def test_added_bays_are_compared_by_what_they_cost_together(price, bought):
+    """Two bays at 15,000 EUR against one at 20,000 or 40,000 EUR."""
+    kit = {
+        "discount_rate": t(0.05),
+        "switchgear": [sg("A", 20.0, 25.0, 15e3), sg("B", 20.0, 25.0, price)],
+    }
+    count = {"A": 2, "B": 1}
+    first = _standing_candidates(
+        kit, 20.0, 25.0, 0.0, 0.0, 50, lambda e: count[e["id"]]
+    )[0]
+    assert (first.items[0][1], count[first.items[0][1]]) == bought
+
+
+@pytest.mark.parametrize("rated, judged", [(25.0, 25.0), (None, 31.5)])
+def test_the_joint_optimisation_judges_the_board_and_not_its_new_bay(rated, judged):
+    """Without a rating of the board, the bay's own is all there is to judge."""
+    kit = {"discount_rate": t(0.05), "switchgear": [sg("SG31", 20.0, 31.5, BAY)]}
+    need = Need("switchgear B", "switchgear", {"bus": "B", "rated": rated}, [], 2030)
+    (cand,) = _standing_candidates(kit, 20.0, rated, 0.0, 0.0, 50)
+    problem = SimpleNamespace(
+        needs=[need], lib_by_id={e["id"]: e for e in kit["switchgear"]}
+    )
+    assert _Problem._option(problem, 0, 0, cand).rating == judged
+
+
+@pytest.mark.parametrize("rated", [20.0, None])
+def test_the_ups_sentence_is_said_once_for_a_board_that_gets_bays(tmp_path, rated):
+    """With the board's own rating, or with the new bays when the file gives none."""
+    spec = with_ups(site(rated=rated, marked=True, units_stand=False))
+    boards = [sg("SG20", 20.0, 20.0, 1e3), sg("SG25", 20.0, 25.0, 2e3)]
+    out = run(tmp_path, spec, hours=(UPS_IDLE,), kinds={"switchgear": boards})
+    board, add = rows(out, spec).to_dict("records")
+    said = "Assumes that the UPS feeds no fault current"
+    assert (said in board["reason"], said in add["reason"]) == (
+        rated is not None,
+        rated is None,
+    )
