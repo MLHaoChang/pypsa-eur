@@ -229,11 +229,64 @@ def test_only_the_machines_of_the_site_and_of_that_contract_are_left_out():
         "firm",
         "grid_side",
     )
+    n.buses["eh_poc"] = n.buses.index == "hub"  # a site of several buses
     dry = G.without_gas(n, ["hub", "firm"])
     assert list(dry.generators_t.p_max_pu.columns) == ["engine_1"]
     assert G.in_doubt(n, fleet(n), ["hub", "firm"]) == {"engine_1": ""}
     assert G.in_doubt(n, fleet(n)) == {"engine_1": "", "engine_3": "yes"}
     assert G.without_gas(n, ["firm"]) is n
+
+
+# ── One line per site ──────────────────────────────────────────────────────
+
+
+def test_a_plant_on_the_grid_side_is_not_on_the_line():
+    """Two engines on the site, one plant in the grid beyond the connection: the line stops only the two."""
+    n = site(3)
+    n.add("Bus", "grid", carrier="AC")
+    n.generators.loc["engine_3", "bus"] = "grid"
+    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=1.0, carrier="AC")
+    n.links["eh_role"] = "grid_import"
+    inputs = fleet(n)
+    (line,) = inputs.common_cause
+    assert [inputs.units[i].name for i in line.members] == ["engine_1", "engine_2"]
+    assert G.state(n)["machines"] == ["engine_1", "engine_2"]
+
+
+@pytest.mark.parametrize(
+    ("builder", "why"),
+    [
+        ("build_3bus", "is part of a power grid, not of a site."),
+        ("build_ieee14", "“Gas 2” and “Gas 3” don't stand on one site."),
+    ],
+)
+def test_the_gas_plants_of_a_power_grid_share_no_line(builder, why):
+    from project_templates import _build
+    from services.adequacy.loop_feeders import snapshot
+
+    n = getattr(_build, builder)()
+    inputs = fleet(n)
+    assert inputs.common_cause == () and G.in_doubt(n, inputs) == {}
+    (text,) = G.notes(n, inputs)
+    assert text.startswith("A failure of the gas supply is not counted, because “")
+    assert text.endswith(why)
+    assert G.capacity_table_note(n, inputs.units) == text[:-1]
+    assert G.state(n)["machines"] == []
+    assert snapshot(n).inputs.fleet_notes[-1] == text
+
+
+@pytest.mark.parametrize("mark", ["none", "eh_poc", "eh_critical", "line"])
+def test_what_makes_a_network_one_site(mark):
+    """Without a mark: all machines on gas at one electrical bus, and no Line between two electrical buses."""
+    n = site(2)
+    n.add("Bus", "hall", carrier="AC", v_nom=20.0)
+    if mark in ("eh_poc", "eh_critical"):
+        n.generators.loc["engine_2", "bus"] = "hall"
+        assert not G.one_site(n)
+        n.buses[mark] = n.buses.index == "hub"
+    elif mark == "line":
+        n.add("Line", "cable", bus0="hub", bus1="hall", s_nom=1.0, x=0.1)
+    assert G.one_site(n) is (mark != "line")
 
 
 # ── What the result says ───────────────────────────────────────────────────

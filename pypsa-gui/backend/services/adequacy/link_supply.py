@@ -108,7 +108,11 @@ def fleet_side(n, scope):
         return n
     from services.adequacy.eh_stages import _hub_side_copy
 
-    return _hub_side_copy(n, scope.excluded_buses)
+    from services.adequacy.gas_line import SITE_SIDE
+
+    side = _hub_side_copy(n, scope.excluded_buses)
+    side.meta = {**side.meta, SITE_SIDE: True}  # the links that mark the site are gone
+    return side
 
 
 _KIND_FRAMES = {

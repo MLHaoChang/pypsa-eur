@@ -31,6 +31,9 @@ COUNTRY_COL = "country"
 CONTRACT_COL = "gas_supply_can_be_cut"
 RATE_COL, HOURS_COL = "gas_outages_per_year", "gas_outage_hours"
 
+#: Set in the ``meta`` of the copy that holds the site's side of a grid connection only.
+SITE_SIDE = "site_side"
+
 UNSTATED = (
     "It is not stated whether the supplier may cut the gas. This result assumes not, so the real shortfall can be higher. "
     "State it under Gas supply."
@@ -71,7 +74,56 @@ def _number(row, col) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def one_site(n, buses=None) -> bool:
+    """Whether the network is one site, so that its machines share one gas line: it carries a mark of a site, it is the
+    site's side of a grid connection (``buses``, or ``link_supply.fleet_side``), or all its machines on gas stand at one
+    electrical bus and no Line joins two of them. The plants of a power grid share no line (GK A2)."""
+    from services.adequacy.eh_stages import _truthy
+    from services.adequacy.metrics import electrical_columns
+
+    if n.meta.get(SITE_SIDE):
+        return True
+    for col in ("eh_poc", "eh_critical"):
+        if col in n.buses.columns and any(_truthy(v) for v in n.buses[col]):
+            return True
+    if "eh_role" in n.links.columns and any(
+        _text(r, "eh_role") for _x, r in n.links.iterrows()
+    ):
+        return True
+    electric = set(electrical_columns(n, list(n.buses.index)))
+    if buses is not None and electric - {str(b) for b in buses}:
+        return True
+    if any(
+        str(r["bus0"]) in electric and str(r["bus1"]) in electric
+        for _x, r in n.lines.iterrows()
+    ):
+        return False
+    return len({bus for _c, bus in _gas_machines(n).values()}) <= 1
+
+
 def on_gas(n, buses=None) -> dict[str, tuple[str, str]]:
+    """The machines on the site's gas line (``_gas_machines``); none where the network is no site."""
+    units = _gas_machines(n, buses)
+    return units if units and one_site(n, buses) else {}
+
+
+def off_site(n, fleet, buses=None) -> str | None:
+    """What a result of the units ``fleet`` says where its machines on gas share no line, because the network is no site."""
+    from services.adequacy.rare_outages import quoted
+
+    there = {str(u.name) for u in fleet if _gives(u)}
+    names = [u.removeprefix("link:") for u in _gas_machines(n, buses) if u in there]
+    if not names or one_site(n, buses):
+        return None
+    why = (
+        f"{quoted(names)} don't stand on one site"
+        if len(names) > 1
+        else f"{quoted(names)} is part of a power grid, not of a site"
+    )
+    return f"A failure of the gas supply is not counted, because {why}."
+
+
+def _gas_machines(n, buses=None) -> dict[str, tuple[str, str]]:
     """``{unit name: (component, bus)}`` of the machines that make electricity from piped gas: generators of a gas carrier and
     Links from a gas bus to an electrical one. ``buses`` limits them to one side."""
     from services.adequacy.metrics import electrical_columns
@@ -324,7 +376,8 @@ def notes(n, inputs, grouped=(), *, buses=None) -> list[str]:
     netted = {str(g) for g in must_take_generators(n)}
     units = {u: at for u, at in units.items() if u in fleet or u in netted}
     if not units:
-        return []
+        said = off_site(n, inputs.units, buses)
+        return [said] if said else []
     out = []
     stated = {contract(n, bus) for _c, bus in units.values()}
     if "yes" in stated:
@@ -359,7 +412,7 @@ def capacity_table_note(n, fleet, buses=None) -> str | None:
     there = {str(u.name) for u in fleet if _gives(u)}
     names = [u.removeprefix("link:") for u in on_gas(n, buses) if u in there]
     if not names:
-        return None
+        return (off_site(n, fleet, buses) or "").removesuffix(".") or None
     at_once = " at once" if len(names) > 1 else ""
     return f"This table does not hold a failure of the gas supply line, which would stop {quoted(names)}{at_once}"
 

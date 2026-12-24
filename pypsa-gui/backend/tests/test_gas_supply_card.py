@@ -12,6 +12,9 @@ def _site(client):
         client.post(
             "/api/network/buses", json={"name": bus, "carrier": "AC", "v_nom": 20.0}
         )
+    # The mark of a site: without it, machines at two buses share no gas line.
+    r = client.put("/api/network/buses/hub", json={"eh_poc": True})
+    assert r.status_code == 200, r.text
     for name, bus in (("engine_1", "hub"), ("engine_2", "second")):
         r = client.post(
             "/api/network/generators",

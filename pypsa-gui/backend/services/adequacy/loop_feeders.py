@@ -69,12 +69,17 @@ class Plan:
 def snapshot(n, *, cfg=None) -> Plan:
     """The plan ``n`` holds now. Machines whose gas the supplier may cut give nothing, so that a loop never buys them to
     reach the goal (GAS-CONTRACT-1). Call under the PyPSAService lock."""
-    from services.adequacy.gas_line import in_doubt, without_gas
+    from services.adequacy.gas_line import in_doubt, off_site, without_gas
     from services.adequacy.link_supply import loop_scope
 
     away = loop_scope(n, keep_zero_capacity=True).excluded_buses
     side = [str(b) for b in n.buses.index if str(b) not in away]
     plan = _snapshot(without_gas(n, side, ("yes",)), cfg)
+    if said := off_site(n, plan.inputs.units, side):
+        inputs = dataclasses.replace(
+            plan.inputs, fleet_notes=(*plan.inputs.fleet_notes, said)
+        )
+        return dataclasses.replace(plan, inputs=inputs)
     if "" in in_doubt(n, plan.inputs, side).values():
         return dataclasses.replace(
             plan, without_gas=_snapshot(without_gas(n, side), cfg)
