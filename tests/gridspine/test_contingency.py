@@ -257,3 +257,15 @@ def test_module_imports_no_pypsa():
 
     src = open(mod.__file__, encoding="utf-8").read()
     assert "import pypsa" not in src and "gridspine.producers" not in src
+
+
+def test_an_outage_is_solved_although_the_grid_without_it_has_no_solution(snapshot, screened):
+    """Without this line the grid runs with the slack held at its 300 Mvar and four machines at their maximum; with it,
+    and the same ones held, it has no solution. The batch solves that one first and gave the outage up."""
+    from gridspine.static import q_limits as QL
+    cid = "BUS_15-BUS_16-1"
+    work = _branch_out(snapshot["net"], cid)
+    solved = QL.solve(work)
+    assert len(solved.fixed) == 4 and work.res_ext_grid["q_mvar"].sum() == pytest.approx(300.0, abs=0.02)
+    row = screened.set_index("contingency_id").loc[cid]
+    assert row["converged"] and row["min_vm_pu"] == pytest.approx(work.res_bus["vm_pu"].min(), abs=1e-5)

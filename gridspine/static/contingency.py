@@ -477,10 +477,9 @@ class _LimitedModel:
                     if self.gm.get_generators()[i].bus_id in {work.bus.index.get_loc(b) for b in n.buses}]
             self.slacks.update(dict.fromkeys(ids, n.v_set))
 
-    def at(self, fixed: dict, slack_v: float | None = None):
-        """``(net, GridModel)`` with the machines of ``fixed`` at their limit and the others free, and the slack at
-        ``slack_v`` (its set voltage)."""
-        self._switch(fixed, slack_v)
+    def at(self, fixed: dict):
+        """``(net, GridModel)`` with the machines of ``fixed`` at their limit and the others free."""
+        self._switch(fixed, None)
         net = copy.copy(self.net)
         net.gen = net.gen.copy()               # a unit outage reads here which machines hold a voltage
         net.gen.loc[self.gens, "in_service"] = [self.side[g] is None for g in self.gens]
@@ -517,9 +516,10 @@ class _LimitedModel:
                 if q is not None:
                     q(i, float((t["q_mvar"] * by).at[idx]))
 
-    def voltages(self, fixed, slack_v, v0, out):
+    def voltages(self, fixed, slack_v, v0, out, amps=None):
         """The complex bus voltages of one outage as in ``at``, None without a solution: a load flow and nothing
-        else, for the search of ``_slack_held``. ``out``: ``(table, index)`` of each branch and unit taken out."""
+        else, for the search of ``_slack_held``. The slack is at ``slack_v`` (None: its set voltage). ``out``: ``(table, index)`` of each branch and unit taken out.
+        ``amps``: a list that takes the current at the first end of each branch, in the order of ``branch_keys``."""
         self._switch(fixed, slack_v)
         does = {"line": (self.gm.deactivate_powerline, self.gm.reactivate_powerline),
                 "trafo": (self.gm.deactivate_trafo, self.gm.reactivate_trafo),
@@ -530,10 +530,26 @@ class _LimitedModel:
             does[t][0](self.work[t].index.get_loc(i))
         try:
             v = np.asarray(self.gm.ac_pf(v0, _LS2G_MAX_ITER, _LS2G_TOL))
+            if amps is not None and v.size:
+                amps += [*np.asarray(self.gm.get_lineor_res()[3])[:len(self.work.line)],  # capacitor lines follow
+                         *np.asarray(self.gm.get_trafohv_res()[3])]
         finally:
             for t, i in out:
                 does[t][1](self.work[t].index.get_loc(i))
         return v if v.size else None
+
+    def outcome(self, fixed, slack_v, v0, job):
+        """``(outcome, complex bus voltages)`` of the outage ``job`` as in ``at``, solved by itself; None without a
+        solution. The batch solves the grid without an outage first, and when that has no solution with these
+        machines at a limit and this slack voltage it finds none for any outage."""
+        gone, lost = job
+        amps = []
+        v = self.voltages(fixed, slack_v, v0, [*gone, lost] if lost is not None else gone, amps)
+        if v is None:
+            return None
+        rows = [(k.element_type, k.element_index) for k in branch_keys(self.work).itertuples(index=False)]
+        out = [rows.index(b) for b in gone]
+        return (True, False, _keyed_loading(self.net, amps, v, out), np.abs(v)), v
 
 
 def _within_limits(work, solved, jobs, batch) -> dict:
@@ -584,6 +600,10 @@ def _within_limits(work, solved, jobs, batch) -> dict:
                 if got[key][1]:
                     out[key] = got[key]
                     continue
+                if key not in volts and jobs[key][1] is None:      # a unit's outage was solved by itself already
+                    alone = models.outcome(dict(fixed), None, check.start(dict(fixed)), jobs[key])
+                    if alone is not None:
+                        got[key], volts[key] = alone
                 if key not in volts:
                     # no solution from there: again with every machine free, then one change a round
                     if starts.get(key, 0) < 2:
@@ -612,7 +632,7 @@ def _within_limits(work, solved, jobs, batch) -> dict:
         todo = again
     left += [key for keys in todo.values() for key in keys]
     for key, *settled in slack:
-        out[key] = _slack_held(check, models, batch, key, *settled, jobs[key], without[key], gave.get(key))
+        out[key] = _slack_held(check, models, *settled, jobs[key], without[key], gave.get(key))
     for key in left:
         gone, lost = jobs[key]
         net = copy.deepcopy(work)
@@ -660,8 +680,8 @@ class _OneOutage:
         return (None, near) if limit is None else QL.hold_slack(self.at, self.node.v_set, near, limit)
 
 
-def _slack_held(check, models, batch, key, fixed, v, q, job, without, gave):
-    """The outcome of the outage ``key`` of ``_within_limits`` with the slack at its limit. ``fixed``, ``v`` and
+def _slack_held(check, models, fixed, v, q, job, without, gave):
+    """The outcome of the outage ``job`` of ``_within_limits`` with the slack at its limit. ``fixed``, ``v`` and
     ``q`` are its solution at the slack's set voltage, where it gives more, or takes more, than it can."""
     held = None
     if len(check.slacks) == 1:
@@ -670,8 +690,7 @@ def _slack_held(check, models, batch, key, fixed, v, q, job, without, gave):
     if held is None:
         return False, False, None, None
     slack_v, (_q, fixed, v) = held
-    got, _volts = batch(*models.at(dict(fixed), slack_v), check.start(dict(fixed), v, slack_v), [key])
-    return got[key]
+    return models.outcome(dict(fixed), slack_v, check.start(dict(fixed), v, slack_v), job)[0]
 
 
 def outage_at_shares(work, solved, outage):

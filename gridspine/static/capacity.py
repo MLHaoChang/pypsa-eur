@@ -282,7 +282,7 @@ def grid_holds(net, outage, solved=None):
 
     # from the top: with little load a machine's lowest reactive power can be too much again
     best, tried = None, 101
-    for percent in (100, 95, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 1):
+    for percent in (100, 95, *range(90, 0, -10), 5, 1):
         best = lowest(percent)
         if best:
             break

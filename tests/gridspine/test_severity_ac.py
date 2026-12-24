@@ -56,6 +56,8 @@ def _year_tables(net, reg, cases=CASES, scale_extra=None):
 @pytest.fixture(scope="module")
 def fixture():
     net = load_case39_res()
+    # in the light hour the slack would have to give 564 Mvar and can give 300; these tests are about which units are on
+    net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 1000.0, -1000.0
     reg = registry_from_net(net)
     dispatch, loads = _year_tables(net, reg)
     cset = pd.concat([branch_contingencies(net), unit_contingencies(reg)], ignore_index=True)

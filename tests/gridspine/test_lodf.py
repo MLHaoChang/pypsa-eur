@@ -223,11 +223,11 @@ def test_screen_n2_at_zero_threshold_verifies_every_connected_pair(screened, sna
     assert results["islanded"].sum() == 473
     verified = results[~results["islanded"]]
     assert len(verified) == 562
-    # 203 double outages have no solution with every machine within its reactive
+    # 226 double outages have no solution with every machine within its reactive
     # limits: a result, recorded as converged=False, islanded=False, sentinel
     # severity. Pinned so a change in that count is seen. Without limits one is left.
     diverged = verified.loc[~verified["converged"], "contingency_id"].tolist()
-    assert len(diverged) == 203
+    assert len(diverged) == 226
     assert "BUS_05-BUS_08-1--BUS_06-BUS_07-1" in diverged
     assert (verified.loc[~verified["converged"], "severity"] == NON_CONVERGED_SEVERITY).all()
 
@@ -311,8 +311,8 @@ def test_measured_threshold_loses_no_pair_with_a_new_ac_violation(snapshot):
     """The plan's Step 5 as code, and its result on case39 at hour 0 (measured
     2026-09-05): threshold 92.22 %, which prunes NOTHING.
 
-    With the machines within their reactive limits 203 of the 562 connected pairs
-    have no solution, and 318 of the other 359 create a violation the base case
+    With the machines and the slack within their reactive limits 226 of the 562 connected pairs
+    have no solution, and 295 of the other 336 create a violation the base case
     did not have, none by voltage alone. The lowest DC estimate among them is also the lowest
     over ALL connected pairs, so any threshold that keeps every flagged pair
     keeps every pair. The pairs at the bottom sit at 92 % in DC with zero
@@ -322,9 +322,9 @@ def test_measured_threshold_loses_no_pair_with_a_new_ac_violation(snapshot):
     the code produces."""
     s = snapshot
     threshold, report = measure_prune_threshold(s["net"], s["n2"], s["dispatch"], s["loads"], HOUR, s["reg"])
-    assert report["ac_pairs_connected"] == 359
-    assert report["ac_pairs_with_new_violation"] == 318
-    assert len(report["pairs_without_solution"]) == 203
+    assert report["ac_pairs_connected"] == 336
+    assert report["ac_pairs_with_new_violation"] == 295
+    assert len(report["pairs_without_solution"]) == 226
     assert report["flagged_by_voltage_only"] == []
     assert report["base_case_overloaded_branches"] == 3
     assert threshold == pytest.approx(92.22, abs=0.01)
