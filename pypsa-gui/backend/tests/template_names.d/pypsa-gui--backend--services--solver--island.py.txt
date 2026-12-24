@@ -1,5 +1,8 @@
+"ups": "UPS", "ride_through_storage": "ride-through battery",
+(re.compile(r"^Island-ups-bridge-(.+)$"), lambda m: f"Island: UPS bridging, {_display(m[1])}"),
+seamless = study.get("cost_of_seamless") if checked("seamless") and checked("ups_bridged") else None
 if sc == "ups_bridged" and "pickup_blocks" not in one["requirements"]["values"]:
-"reason": "ups_bridged needs pickup_blocks in the sidecar"}
+"reason": "the UPS-bridged scenario needs the pickup blocks, and the island "
 seamless = (obj("seamless") - obj("ups_bridged")
 if obj("seamless") is not None and obj("ups_bridged") is not None else None)
 ups_p = active(upss, lambda _: "StorageUnit", period)
