@@ -39,6 +39,8 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
+from gridspine.static.branch_years import at_period
+from gridspine.static.switches import standing
 from gridspine.static.frequency import NOT_JUDGED, RUNNING_RULE, _running_campus, _running_shares, built, cold_gensets
 
 CASES = ("islanding", "steady")
@@ -314,10 +316,11 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
     kept: dict = {}
     for period, hour in hours:
         sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        rows = sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+        here = at_period(campus, int(period))
+        rows = standing(here, sel[["unit_id", "p_mw", "status"]].reset_index(drop=True))
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
         key = {"period": int(period), "hour": int(hour)}
-        for name, part in island_static_hour(campus, rows, urows, key, kept).items():
+        for name, part in island_static_hour(here, rows, urows, key, kept).items():
             acc[name] += part
     if unclear:
         acc["relays"] = _two_values(acc["relays"], unclear, "relay_ka", "pickup_ka", SC.SEES)

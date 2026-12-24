@@ -6,6 +6,7 @@ import copy
 
 import pandapower.topology as top
 
+from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import OPEN, contacts, interlocks_hold
 from gridspine.static import series_caps as SC
@@ -129,6 +130,22 @@ def no_supply(net, tol_mw, absent=None) -> str:
         text = f"{text} Open: {_named(opened)}."
     missing = _absent_beside(net, dead, absent or {})
     return f"{text} Not in service in this period: {_named(missing)}." if missing else text
+
+
+def standing(campus, rows):
+    """
+    ``rows`` (``unit_id``, ``p_mw``, ``status``) with the idle units on a bus
+    that the campus's period leaves without supply out of service: they are
+    not joined to the others. One with power stays, so that the calculation
+    says it has no supply.
+    """
+    if campus.period is None:
+        return rows
+    bus = campus.net.bus["name"].astype(str)
+    dead = set(bus[bus.index.isin(dead_buses(campus.net))])
+    apart = set(campus.units.index[campus.units["bus"].isin(dead)])
+    idle = rows["unit_id"].isin(apart) & (rows["p_mw"].abs() <= P_TOL_MW)
+    return rows.assign(status=rows["status"].where(~idle, 0)) if idle.any() else rows
 
 
 def with_position(campus, position, out=()):

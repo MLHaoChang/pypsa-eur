@@ -206,6 +206,7 @@ from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
+from gridspine.static.branch_years import at_period, per_period
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
     SizingCriteria,
@@ -215,7 +216,7 @@ from gridspine.static.campus_flow import (
 )
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
-from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
+from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved, supply_of
 from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
 from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
@@ -544,7 +545,8 @@ def responding_mw(run_dir, hours) -> dict:
     kinds, rating = campus.units["kind"], campus.units["p_mw"].astype(float)
     out = {}
     for period, hour in _tie_open_hours(pcc) & {(int(p), int(h)) for p, h in hours}:
-        rows, urows, *_ = F._hour_units(campus, hourly, iu, period, hour)
+        here = at_period(campus, period)
+        rows, urows, *_ = F._hour_units(here, hourly, iu, period, hour)
         running = F._running_shares(campus, rows, F.cold_gensets(campus, rows, urows))
         there = F.built(rows)
         out[(period, hour)] = {
@@ -979,12 +981,13 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     selection = selected_hours(run_dir)
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
+    at = per_period(campus, {int(p) for p in hourly["period"]})
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
     cap_rows = []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         period, hour = int(period), int(hour)
         rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        cases = solve_cases(campus, rows)
+        cases = solve_cases(at[period], rows)
         flows[(period, hour)] = cases
         for case, f in cases.items():
             key = {"period": period, "hour": hour, "case": case}
@@ -994,18 +997,20 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
             line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
             cap_rows += [{**key, **r} for r in f.series_cap.to_dict("records")]
-        r = reactive_need(campus, rows, req)
+        r = reactive_need(at[period], rows, req)
         reactive[(period, hour)] = r
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
                        "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
-    require_solved(pd.DataFrame(pcc_rows))  # before anything is written
+    supply = supply_of(campus, flows)
+    # before anything is written
+    require_solved(pd.DataFrame(pcc_rows), tuple(c[:3] for c in supply.cut()) if supply else ())
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []
     for period, block in hourly.groupby("period"):
         installed = set(block.loc[block["status"] == 1, "unit_id"])
-        sc_frames.append(campus_fault_levels(campus, installed).assign(period=int(period)))
+        sc_frames.append(campus_fault_levels(at[int(period)], installed).assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
@@ -1034,6 +1039,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         profile=code, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), rating=supplier_rating(campus),
+        supply=supply,
     )
     compliance = withhold_leading(compliance, _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
@@ -1692,7 +1698,7 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
     need, failed = {False: [], True: []}, 0
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         rows = hourly[(hourly["period"] == int(period)) & (hourly["hour"] == int(hour))]
-        pair = [reactive_need(campus, rows, req, fixed_shunts=((bus, q_mvar),) if w else ()) for w in need]
+        pair = [reactive_need(at_period(campus, int(period)), rows, req, fixed_shunts=((bus, q_mvar),) if w else ()) for w in need]
         if not all(r.converged for r in pair):
             failed += 1                       # both sides cover the same hours
             continue
@@ -2264,7 +2270,7 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
             period, hour = int(period), int(hour)
             rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
             for grid in ("min", "max"):
-                flows = solve_cases(campus, rows, control=dataclasses.replace(control, grid=grid))
+                flows = solve_cases(at_period(campus, period), rows, control=dataclasses.replace(control, grid=grid))
                 lf_rows += outcome_rows({"period": period, "hour": hour}, grid, flows)
     outcomes = pd.DataFrame(lf_rows, columns=list(OUTCOME_COLUMNS))
     eg = campus.net.ext_grid.iloc[0]
@@ -2394,7 +2400,7 @@ def _planning_hour(context, at) -> _PlanningHour:
     refuse_built(campus)
     period, hour = at
     try:
-        net, dispatch, loads, registry = _gc03_hour_net(campus, slices[at], hour)
+        net, dispatch, loads, registry = _gc03_hour_net(at_period(campus, period), slices[at], hour)
         emergency = any(c in t.columns and t[c].notna().any()
                         for t, c in ((net.line, "max_i_ka_emergency"), (net.trafo, "sn_mva_emergency")))
         if cset is None:
@@ -2603,6 +2609,7 @@ def _gc03_fault_net(campus, block, *, keep_sgens: bool):
     from gridspine.schema.campus import P_TOL_MW
     from gridspine.static.island_sc import genset_machine
 
+    campus = at_period(campus, int(block["period"].iloc[0]))
     units = campus.units
     gensets = set(units.index[units["kind"] == "genset"].astype(str))
     built = set(block.loc[block["status"] == 1, "unit_id"].astype(str))
@@ -2907,7 +2914,8 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
         case = f"{campus.name}_p{period}_h{hour}"
         out = run_dir / POWERFACTORY_DIR / case
         out.mkdir(parents=True, exist_ok=True)
-        hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
+        hour_campus = at_period(campus, int(period))
+        hour_campus = dataclasses.replace(hour_campus, net=copy.deepcopy(hour_campus.net))
         apply_hour(hour_campus, rows.reset_index(drop=True))
         net = hour_campus.net
         exp = write_dgs(net, out / f"{case}.dgs", title=f"{campus.name} p{period} h{hour}",

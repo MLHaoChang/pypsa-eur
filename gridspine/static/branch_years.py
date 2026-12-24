@@ -47,7 +47,14 @@ def years_text(years) -> str:
 
 
 def at_period(campus, period):
-    """A copy of ``campus`` in ``period`` (module docstring). ``campus`` is not changed."""
+    """
+    A copy of ``campus`` in ``period`` (module docstring); ``campus`` itself,
+    which is not changed, where no branch has years or it is there already.
+    """
+    if not campus.branch_years or campus.period == period:
+        return campus
+    if campus.period is not None:
+        raise ContractError(f"{campus.name} is in period {campus.period}, not {period}")
     out = outside(campus, period)
     new = dataclasses.replace(
         campus,
@@ -63,9 +70,7 @@ def at_period(campus, period):
 
 
 def per_period(campus, periods) -> dict:
-    """``{period: the campus in it}``; the campus itself where no branch has years."""
-    if not campus.branch_years:
-        return dict.fromkeys(periods, campus)
+    """``{period: the campus in it}``."""
     return {p: at_period(campus, p) for p in periods}
 
 
