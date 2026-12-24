@@ -498,12 +498,20 @@ def test_a_study_without_front_is_masters():
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
-    new = {"lcoa_eur_per_t", "lcoa_status", "lcoa_note", "currency"}
+    # So is the mark that the unit costs count years in service only (E1-27).
+    new = {
+        "lcoa_eur_per_t",
+        "lcoa_status",
+        "lcoa_note",
+        "currency",
+        "years_in_service",
+    }
     skipped = {
         "lcoa_eur_per_t": None,
         "lcoa_status": "skipped",
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
+        "years_in_service": True,
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped
@@ -513,6 +521,15 @@ def test_a_study_without_front_is_masters():
     )
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
+    # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
+    assert report.sections["certification"].payload["clock"] == {
+        "step_hours": [1.0],
+        "stores_weight_hours": [1095.0],
+        "notes": [
+            "Batteries and repairs run in steps of 1 h here. The solve counted each "
+            "step as 1095 h for the batteries, so the two can differ."
+        ],
+    }
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
@@ -537,6 +554,17 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # The LCOE note is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # master's wording.
+    notes = (
+        "LCOE: the cost at the reliability target, without the cost of shed load, "
+        "divided by the energy served"
+    )
+    tea = report.sections["tea"].payload
+    assert (report.tea.notes, tea["notes"]) == (notes, notes)
+    masters = "LCOE = cost_at_target_eur / served_energy_mwh (ex-shed cost)"
+    report.tea.notes = masters
+    report.sections["tea"].payload = {**tea, "notes": masters}
     assert (
         _digest(
             report.model_dump_json(
@@ -547,6 +575,7 @@ def test_a_study_without_front_is_masters():
                         "tea": {"payload": new},
                         "levers": {"payload": {"base_cost_eur"}},
                         "sizing": {"payload": {"horizon"}},
+                        "certification": {"payload": {"clock"}},
                     },
                 }
             )

@@ -330,6 +330,8 @@ export interface HubCost {
 export interface CostBasis {
   discount_rate: number
   discount_rate_from: 'project solver config' | 'asset library'
+  /** The inflation taken out of the project's rate to give `discount_rate`; absent when none was. */
+  inflation_rate?: number
   price_year: number
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
@@ -1100,7 +1102,7 @@ export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
   reason: string
   /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
-  cause: 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
+  cause: 'no_connection' | 'unmarked_connection' | 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null
