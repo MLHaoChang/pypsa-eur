@@ -107,6 +107,12 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
         return "None stored. Run the business case on the Results page, Investment tab."
     st = state or {}
     if st.get("stale") is not False:
+        if st.get("changed") == ["app_update"]:
+            return (
+                "Out of date: an app update now counts links built in stages from their own build "
+                "year, and a line of this case uses the size of such a link. The figures describe "
+                "an earlier run and are not shown. Run the business case again."
+            )
         changed = (
             ", ".join(map(changed_words, st.get("changed") or []))
             or st.get("reason")
@@ -121,7 +127,7 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
 
 def _kpi_cells(k: dict) -> tuple[Any, str]:
     if k.get("status") == "ok":
-        return k.get("value"), "ok"
+        return k.get("value"), f"ok. {k['reason']}" if k.get("reason") else "ok"
     why = reason_words(k.get("reason"))
     if k.get("status") == "n/a":
         return "n/a", why

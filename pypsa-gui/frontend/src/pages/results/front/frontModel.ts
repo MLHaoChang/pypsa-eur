@@ -253,6 +253,7 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
   if (res.range_note) out.push(res.range_note)
   if (res.warning) out.push(res.warning)
+  if (res.efficiency_note) out.push(res.efficiency_note)
   const mw = maintenanceNoteWords(res.maintenance_note)
   if (mw) out.push(mw)
   // E4-03: every design ran on the same time steps, so each sentence shows once.
@@ -288,6 +289,9 @@ export function applyRefusal(e: unknown): Refusal {
   }
   if (status === 409 && detail.includes('changed since the front study')) {
     return { text: 'The network was edited after this study, so nothing was applied. Run the study again to use one of its designs.', retry: false }
+  }
+  if (status === 409 && detail.endsWith('Run the study again.')) {
+    return { text: `${detail} Nothing was applied.`, retry: false }
   }
   if (status === 409) {
     return { text: 'Another study or solve is running, so nothing was applied.', retry: true }

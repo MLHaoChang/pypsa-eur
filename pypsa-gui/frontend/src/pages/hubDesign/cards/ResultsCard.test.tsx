@@ -136,6 +136,18 @@ describe('ResultsCard product cost (issue 28)', () => {
     expect(tile.textContent).toContain('Cost of hydrogen')
     expect(tile.querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€\u00a02.35/kg')
   })
+  it('names the electrolysers that never run, whose cost the figure includes', async () => {
+    const tea = { lcoh_eur_per_kg: 2.345, lcoh_status: 'ok' as const, idle_electrolysers: [] as string[] }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: { ...tea, idle_electrolysers: ['spare'] } }))
+    mount()
+    expect((await screen.findByTestId('hub-results-lcoh-idle')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
+    cleanup()
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea }))
+    mount()
+    await screen.findByTestId('hub-results-lcoh')
+    expect(screen.queryByTestId('hub-results-lcoh-idle')).toBeNull()
+  })
   it('shows no hydrogen tile for a design with none', async () => {
     mount()
     await screen.findByTestId('hub-results-cost')
@@ -187,6 +199,14 @@ describe('ResultsCard product cost (issue 28)', () => {
     for (const id of ['hub-results-lcoh', 'hub-results-lcoa']) {
       expect((await screen.findByTestId(id)).textContent).toContain(note)
     }
+  })
+  it('says why the cost of an older study is missing, in its place', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      study({ ...REPORT, cost_at_target_eur: null, cost_note: 'The reason.' }))
+    mount()
+    const tile = await screen.findByTestId('hub-results-cost')
+    expect(tile.textContent).toContain('Out of date')
+    expect(tile.textContent).toContain('The reason.')
   })
   it('shows no ammonia tile for a design with no ammonia synthesis', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: {
@@ -421,6 +441,13 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
+  it('a corrected rule → "Out of date" and the server\'s own reason, no edit (E4-26)', async () => {
+    const note = 'An app update now counts something else. Run the study again.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, out_of_date_note: note })
+    mount()
+    expect((await screen.findByTestId('hub-results-edited')).textContent).toBe(`Out of date: ${note}`)
+  })
+
   it('edited and review stale → only the edited banner', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true })
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true, edited_since_study: true }))
@@ -447,6 +474,15 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
     expect(screen.queryByTestId('hub-results-earlier-solve')).toBeNull()
     expect(screen.getByTestId('hub-results-reliability-chart').textContent).toContain('Out of date')
+  })
+
+  it('corrected, and a rule for staged links applies too → one banner that claims no edit', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { ...study(), edited_since_study: true, corrected_since_study: true, out_of_date_note: 'An app update now counts …' })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    mount()
+    expect((await screen.findByTestId('hub-results-edited')).textContent).toBe(
+      'An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh. The app can\'t tell whether the network changed since.')
   })
 
   it.each([false, null, undefined])('edited_since_study: %s → no edited banner', async (v) => {

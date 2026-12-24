@@ -47,6 +47,8 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+
 logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
@@ -219,7 +221,7 @@ def _judge(value: float, limit: float, rule: dict) -> str:
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -519,6 +521,13 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note, off_words
+    if any(r["all_off"] for r in checked):
+        return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
+                     project_value=None, verdict="unknown", assumed=True,
+                     note=(f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])}). "
+                           "Switch one on to check the peak."),
+                     section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -562,6 +571,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
@@ -1149,6 +1160,67 @@ _FLICKER_SCREENING = ("a screening estimate (IEC 61000-3-7 analytic method, d = 
                       "by up to 1.1; above the limit a flicker-meter study is needed")
 
 
+def _quoted(names) -> str:
+    """Asset ids as the app reads them, each in quotes: “a”, “b” and “c”."""
+    *most, last = (f"“{_display(n)}”" for n in names)
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _smoothing_words(phase: dict, env_unit: dict) -> str | None:
+    """What the battery or UPS takes off the swing in the phase that decides the flicker row; None without one."""
+    units = phase.get("units")
+    if not units:
+        return None
+    many = len(units) > 1
+    takes, its = f"{_quoted(units)} {'take' if many else 'takes'}", "their" if many else "its"
+    off = env_unit["p_sm_mw"]
+    if off > 0:
+        return f"{takes} {off:.3g} MW off the swing of {off + env_unit['p_res_mw']:.3g} MW"
+    left = "no energy is" if phase.get("reserve_mwh", 0.0) <= 0 else "too little power or energy is"
+    return f"{takes} nothing off the swing: {left} left after {its} backup duty"
+
+
+def _taken_off(phase: dict, after: dict | None) -> float:
+    """What the battery or UPS takes off the swing of one screened phase, MW. The screen gives the oscillation it
+    covers for all units together, so it is left out when one of them is a UPS that isn't counted."""
+    if after is None:
+        return 0.0
+    smoothed = after["amplitude_mw"] - after["residual_amplitude_mw"]
+    return after["covered_step_mw"] + (0.0 if _not_counted(phase, after) else smoothed)
+
+
+def _not_counted(phase: dict, after: dict | None) -> tuple[list[str], bool] | None:
+    """``(units, for want of a walk-in time)`` that the flicker row leaves out of one screened phase, else None.
+    A phase that is short of power or energy still counts its batteries, but not a UPS without its walk-in."""
+    units, missing = phase.get("units") or [], bool(phase.get("missing"))
+    if after is not None:
+        units = [x["unit"] for x in phase["latency"] if x["kind"] == "ups" and x["unit"] in units] if missing else []
+    return (units, missing) if units else None
+
+
+def _not_counted_words(units: list[str], no_walk_in: bool, above: bool | None, complete: bool) -> str:
+    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do.
+    ``above``: the figure without it is over the limit, None with no figure; ``complete``: the figure holds every
+    unit."""
+    many = len(units) > 1
+    if no_walk_in:
+        why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
+        fix = "Set the walk-in time in the island settings"
+    else:
+        why = "the ramp limit of the connection can't be read"
+        fix = "Correct the ramp limit in the study basis"
+    without = "them" if many else "it"
+    said = f"{_quoted(units)} {'are' if many else 'is'} not counted, because {why}"
+    if above is None:
+        return f"{said}. {fix}, then check again"
+    if above:
+        return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
+                f"{fix}, then check again")
+    if complete:
+        return f"{said}; the flicker is below the limit without {without}"
+    return f"{said}. Without {without} the flicker of the units that could be calculated is below the limit"
+
+
 def _flicker_row(inp: _Inputs) -> dict:
     """The flicker severity the process units cause at the PoC (grid-to-process issue 17,
     ``gridspine.static.flicker``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
@@ -1175,17 +1247,19 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
-    env_unit = None
+    env_unit = not_counted = smoothing = None
     if units is not None and inp.envelope is not None:
         import pandas as pd
         from services.adequacy import flicker_inputs as fi
-        from services.adequacy.smoothing import _reserve, _year
 
-        p_sm = 0.0
-        if inp.island_raw is not None:
-            p_sm = float(_reserve(inp.n, inp.island_raw, _year((inp.envelope["phases"][-1] or {}).get("cod")))["mw"])
+        # What the smoothing screen covers with the power AND the energy left after the backup duty.
+        screened = _screened_phases(inp, _ramp_limit(inp)[0], None)
+        p_sm = [_taken_off(ph, after) for ph, after in screened] or [0.0] * len(inp.envelope["phases"])
+        not_counted = next((words for words in (_not_counted(ph, after) for ph, after in screened) if words), None)
         env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
-        cycles = env_unit.pop("cycles_per_min")
+        cycles, deciding = env_unit.pop("cycles_per_min"), env_unit.pop("phase")
+        if screened and not_counted is None:
+            smoothing = _smoothing_words(screened[deciding][0], env_unit)
         env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
         units = pd.concat([units, pd.DataFrame([{"unit": env_unit["unit"], "poc": "PoC",
                                                  "step_mva": env_unit["step_mva"],
@@ -1248,6 +1322,14 @@ def _flicker_row(inp: _Inputs) -> dict:
         notes.append("a unit without its inputs or outside the method blocks a pass")
     notes.append(f"S_k {sk:g} MVA; {_FLICKER_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_FLICKER["otherwise"]}.get(poc["verdict"], "unknown")
+    if not_counted is not None:
+        # Without it the row can still pass; above the limit it is not known whether the battery would help.
+        verdict = "pass" if verdict == "pass" else "unknown"
+        shown = p if by_pst else plt
+        above = None if shown is None else _judge(shown, limit, RULE_FLICKER) != "pass"
+        smoothing = _not_counted_words(*not_counted, above, verdict == "pass")
+    if smoothing is not None:
+        notes.insert(0 if p is None else 1, smoothing)          # it is what moves the result: right after the figures
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
                project_value=p if by_pst else plt, verdict=verdict, assumed=lim_assumed or fault_assumed,
                note="; ".join(notes), section="assets", target=target)
@@ -1278,10 +1360,11 @@ def _poc_sk_min(inp: _Inputs):
     try:
         import yaml
         from gridspine.drivers.campus_study import SK_CAMPUS, _pcc_sk_min, _sk_source
+        from gridspine.schema.refusal import load_yaml
     except ImportError:  # pragma: no cover - build-shape branch
         return None, None
     try:
-        campus = yaml.safe_load((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_bytes())
         pcc = campus["campus"]["pcc"]
         bus = pcc.get("pypsa_name")
         if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):
@@ -2484,6 +2567,15 @@ def _certification(inp: _Inputs) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _lole_rank(stage: dict, limit: float) -> tuple:
+    """How bad one stage of the certification is against ``limit``: fail over
+    undecided over pass (``_lole_row``'s rule), then the most hours per year."""
+    lo, hi = map(_num, stage["lole_ci_h_per_year"])
+    bound = _num(stage.get("critical_pocket_bound_h_per_year")) or 0.0
+    word = 2 if lo > limit else (0 if hi + bound <= limit else 1)
+    return word, _num(stage.get("lole_h_per_year"))
+
+
 def _lole_row(inp: _Inputs) -> dict:
     """LOLE against the goal. The goal is the one the study certified against
     (its ``target_lole_h``, set in Scenarios) when a study has one, else the
@@ -2516,24 +2608,38 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
     if inp.study_corrected:
-        from services.adequacy.front_words import CORRECTED_FRONT_TEXT
-        return unknown(CORRECTED_FRONT_TEXT)
+        from services.adequacy.engine_revision import cause_text
+        from services.adequacy.front_words import corrected_text
+        from services.study_state import corrected_since_field
+        cause = corrected_since_field(inp.eh_study).get("corrected_since_text") or cause_text(inp.eh_study)
+        return unknown(corrected_text(cause))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
     ci = payload.get("lole_ci") or []
-    lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
+    lo, hi = (_num(ci[0]) / years, _num(ci[1]) / years) if len(ci) == 2 and None not in map(_num, ci) else (None, None)
     # GK R1 (shared gate): the certification's own feeder bound counts toward
     # "within the goal", a chained feeder has none, and a verdict the
     # certification withheld is never read as a pass here.
     bound = _num(payload.get("critical_pocket_bound_h_per_year"))
+    # E4-11: a staged plan meets the limit in every stage, so the row judges and
+    # shows the stage that comes out worst on this row's own rule.
+    read = read_stages(payload)
+    if read is None:
+        return unknown(STAGES_UNREADABLE)
+    stages = read[0]
+    stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
+    if stage is not None:
+        mean = _num(stage.get("lole_h_per_year"))
+        lo, hi = map(_num, stage["lole_ci_h_per_year"])
+        bound = _num(stage.get("critical_pocket_bound_h_per_year"))
+        years = _num(stage.get("years"))
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
                      if isinstance(f, dict) and f.get("chained"))
     held = payload.get("verdict") == "inconclusive" and isinstance(payload.get("feeder_bound"), dict)
     if lo is None or hi is None:
         verdict, why = "warn", "the study gives no confidence interval"
     else:
-        lo, hi = lo / years, hi / years
         verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
         pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
@@ -2576,9 +2682,12 @@ def _lole_row(inp: _Inputs) -> dict:
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
-                               "horizon_years": years},
+                               "horizon_years": years,
+                               **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
+                note=("" if stage is None else f"This is the {stage['period']} period, the worst of {len(stages)}. "
+                      "The goal has to be met in every period. ")
+                     + f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 
@@ -2586,6 +2695,16 @@ def _lole_row(inp: _Inputs) -> dict:
 
 
 _AFTER_IDS = ("ramp_rate", "oscillation", "rapid_voltage_change")
+
+
+def _screened_phases(inp: _Inputs, ramp_limit: float | None, oscillation_limit: float | None) -> list[tuple]:
+    """``[(phase, after_mitigation(phase))]`` of the smoothing screen; [] without an envelope or an island sidecar."""
+    from services.adequacy.smoothing import after_mitigation, smoothing_screen
+
+    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope, ramp_limit_mw_per_min=ramp_limit,
+                              oscillation_limit_pct=oscillation_limit, connection_mw=inp.connection_mw,
+                              band_hz=OSCILLATION_BAND_HZ)
+    return [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
 
 
 def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
@@ -2596,18 +2715,12 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     declared rule. The row's own verdict stays before mitigation. Nothing is
     added without an AI-training envelope, an island sidecar or a committed
     battery/UPS; "not known yet" where the row itself has no value."""
-    from services.adequacy.smoothing import after_mitigation, smoothing_screen
-
     by_id = {r["id"]: r for r in rows if r["id"] in _AFTER_IDS}
     ramp, osc = by_id.get("ramp_rate"), by_id.get("oscillation")
     if inp.envelope is None or inp.n is None or inp.island_raw is None or ramp is None:
         return
-    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope,
-                              ramp_limit_mw_per_min=ramp["limit"],
-                              oscillation_limit_pct=(osc or {}).get("limit"),
-                              connection_mw=inp.connection_mw, band_hz=OSCILLATION_BAND_HZ)
-    screened = [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
-    screened = [(ph, after) for ph, after in screened if after is not None]
+    screened = [(ph, after) for ph, after in _screened_phases(inp, ramp["limit"], (osc or {}).get("limit"))
+                if after is not None]
     if not screened:
         return
     units = sorted({u for ph, _ in screened for u in ph["units"]})
@@ -3324,8 +3437,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                                               project_registry.project_dir(project) / ce.NETWORK_FILE)):
                 return None, False, True
             try:
+                ce.load_yaml((d / ce.CAMPUS_FILE).read_bytes())    # ``ce._stale`` calls an unreadable one stale
                 return rows, ce._stale(project, d), False
-            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+            except Exception:  # noqa: BLE001 - a corrupt manifest or campus file is a named unreadable state, not a crash
                 return None, False, True
     return None, False, False
 

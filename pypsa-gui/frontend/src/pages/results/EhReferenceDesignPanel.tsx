@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AssumedDataLines } from './AssumedDataLines'
+import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
@@ -30,6 +32,8 @@ import {
   type EhStudyPayload,
   type EhStudyRequestBody,
 } from '../../api/simulation'
+import { StageGoalList } from '../../components/StageGoalList'
+import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -38,6 +42,8 @@ import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
 import { useChatStore } from '../../store/chatStore'
+import { figureBasis, figureName } from '../../utils/figureWords'
+import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
@@ -51,7 +57,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
-import { CORRECTED_EXPORT_TEXT, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
@@ -305,10 +311,13 @@ export const CERTIFICATION_NEXT = {
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  // E4-06: the bus has several feeders already; the note says what each needs.
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -327,6 +336,8 @@ export function belowFloorNext(minDraws: unknown, partSteps = false): string {
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
+  /** The period of a staged plan the figures are for (E4-11); null with one period. */
+  period: string | null
   ci: [number, number] | null
   verdict: string | null
   target: number | null
@@ -337,20 +348,25 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   if (!payload) return null
   // A report stored by a build without `lole_h_per_year` carried the LOLE as
   // `mc_lole_h` on a one-year basis (merge 2026-09-28).
-  const perYear = typeof payload.lole_h_per_year === 'number'
+  const periods = readStages(payload.stages, payload.worst_stage)
+  if (!periods) return null
+  const worst = periods.worst
+  const perYear = worst ? worst.lole_h_per_year : typeof payload.lole_h_per_year === 'number'
     ? payload.lole_h_per_year
     : typeof payload.mc_lole_h === 'number' ? payload.mc_lole_h : null
   if (perYear == null) return null
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
-  const ci = raw && years > 0
+  const ci = worst ? worst.lole_ci_h_per_year : raw && years > 0
     && typeof raw[0] === 'number' && typeof raw[1] === 'number'
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
+  const { said: assumed, holds } = readAssumedData(payload)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
+  const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
+    : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
@@ -359,9 +375,10 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
-          ? CERTIFICATION_NEXT.noTarget : null
+          ? CERTIFICATION_NEXT.noTarget : null)
   return {
     perYear,
+    period: worst?.period ?? null,
     ci,
     verdict,
     target: typeof payload.target_lole_h === 'number' ? payload.target_lole_h : null,
@@ -409,6 +426,10 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
   }
   switch (model) {
     case 'zonal':
+      if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
+        return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
+          + `the grid gives no more than its generators have left, and has no outage data${capText}`
+      }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
         : `Link outages + grid-side surplus sampled (two-area MC)${capText}`
@@ -442,9 +463,13 @@ export function gridAreasSummary(scope: EhFleetScope | null | undefined): string
   if (areas.length === 0) return null
   const sampled = areas.filter(a => a.sampled)
   const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
-  const stores = sampled.flatMap(a => (a.storage_dispatched ? a.storage : []))
+  const limited = areas.filter(a => a.limited)
+  for (const a of limited) {
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left (no outage data, so none fails)`)
+  }
+  const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
-  for (const a of areas.filter(x => !x.sampled)) {
+  for (const a of areas.filter(x => !x.sampled && !x.limited)) {
     parts.push(`${a.links.join(', ')}: unbounded (v1)${a.reason ? ` — ${a.reason}` : ''}`)
   }
   return parts.join('; ')
@@ -840,6 +865,16 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
 /** Header for the flat report summary CSV (P18). */
 export const REPORT_SUMMARY_CSV_HEADER = ['group', 'key', 'value']
 
+/** The verdict, after the worst period it comes from on a staged plan (E4-11). */
+function verdictCells(r: EhReferenceDesignReport): [string, unknown][] {
+  const p = r.sections?.certification?.payload
+  const read = readStages(p?.stages, p?.worst_stage)
+  if (!read) return [['periods', STAGES_UNREADABLE], ['certified', '']]
+  const worst: [string, unknown][] = read.worst
+    ? [['worst_period', read.worst.period], ['worst_period_lole_h', read.worst.lole_h_per_year]] : []
+  return [...worst, ['certified', r.certified]]
+}
+
 /** Flat CSV of the report headline, completeness and notes (P18). */
 export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
   const head: [string, unknown][] = [
@@ -848,7 +883,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['ens_cap_permyriad', r.ens_cap_permyriad],
     ['achieved_ens_permyriad', r.achieved_ens_permyriad],
     ['achieved_shed_hours', r.achieved_shed_hours],
-    ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
+    ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
@@ -1325,6 +1360,7 @@ export function EhReferenceDesignPanel() {
   )
   const noVerdict = hasNoVerdict(template?.id)
   const cert = report && !noVerdict ? certificationHeadline(report) : null
+  const onAssumed = readAssumedData(report?.sections?.certification?.payload as Record<string, unknown> | undefined)
   const frPoints = report ? frontierPoints(report) : []
   const frPayload = report?.sections?.frontier?.payload as
     | EhFrontierPayload | null | undefined
@@ -1344,6 +1380,7 @@ export function EhReferenceDesignPanel() {
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
   const meLoads = report ? multiEnergyLoadEntries(report) : []
   const certification = report ? certificationPayload(report) : null
+  const certificationReadable = readStages(certification?.stages, certification?.worst_stage) !== null
   const fmeaTop = report ? fmeaTopModes(report) : []
   const fmeaClassABlock = report ? fmeaClassA(report) : null
   const fmeaClassAReason = fmeaClassABlock?.status === 'not_established'
@@ -1683,11 +1720,16 @@ export function EhReferenceDesignPanel() {
                     )}
                   </span>
                 )}
+                {report.cost_note && (
+                  <span data-testid="eh-report-cost-flag" className="text-muted">
+                    Cost@target out of date: run the study again
+                  </span>
+                )}
                 {cert && (
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
                     <span className="text-text font-mono">
-                      {cert.perYear.toFixed(2)} h/yr
+                      {cert.perYear.toFixed(2)} h/yr{cert.period ? ` (${cert.period})` : ''}
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
@@ -1719,11 +1761,17 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
-                    <span className="text-muted">LCOE </span>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
+                    <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
-                      {eur(report.tea.lcoe_eur_per_mwh)}/MWh
+                      €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
+                  </span>
+                )}
+                {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
+                  <span data-testid="eh-report-lcoe-flag" className="text-muted">
+                    {figureName('study_cost_per_mwh')}{' '}
+                    {report.tea.lcoe_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
                 {lcoh && lcoh.value != null && (
@@ -1748,9 +1796,19 @@ export function EhReferenceDesignPanel() {
                 )}
               </div>
 
+              {/* Why a cost above is missing, and what the cost of hydrogen includes beside the plants that run. */}
+              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note,
+                lcoh?.status === 'not_established' && lcoh.note,
+                lcoh?.value != null && !!report.tea?.idle_electrolysers?.length
+                  && idleElectrolysersNote(report.tea.idle_electrolysers),
+              ].map(note => note && (
+                <p key={note} className="text-[10px] text-muted" data-testid="eh-report-cost-reason">{note}</p>
+              ))}
+
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}
@@ -1783,7 +1841,8 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-stale"
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
-                      ? CORRECTED_EXPORT_TEXT
+                      ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
+                      : exportMeta.out_of_date_note ? `Out of date. ${exportMeta.out_of_date_note}`
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
@@ -1836,18 +1895,24 @@ export function EhReferenceDesignPanel() {
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     MC LOLE certification
                   </h4>
-                  {certification && certification.mc_lole_h != null && (
+                  {certification && !certificationReadable && (
+                    <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
+                  )}
+                  {certification && certificationReadable && certification.mc_lole_h != null && (
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                       <span data-testid="eh-certification-lole">
                         <span className="text-muted">LOLE </span>
                         <span className="text-text font-mono">
-                          {Number(certification.mc_lole_h).toFixed(2)} h
+                          {(cert?.perYear ?? Number(certification.mc_lole_h)).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {cert?.period ? ` (${cert.period})` : ''}
+                          {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>
+                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} note={stagesNote(certification)} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>
@@ -1874,6 +1939,11 @@ export function EhReferenceDesignPanel() {
                       {certification.critical_feeder_note && (
                         <span data-testid="eh-certification-feeders" className="text-muted">
                           {plainIds(certification.critical_feeder_note)}
+                        </span>
+                      )}
+                      {certification.repair_note && (
+                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                          {certification.repair_note}
                         </span>
                       )}
                       {importModelLabel(certification) && (

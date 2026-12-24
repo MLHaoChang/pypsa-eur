@@ -1,0 +1,1 @@
+* Test(pypsa-gui): `smoke/template_numbers.py` compares every figure of the nine energy-hub templates between two commits: the solve, the reliability simulation, the campus study and its files, the investment case, the searches and every result route. It is a tool for changes that claim the same results, not part of CI.

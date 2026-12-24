@@ -30,6 +30,8 @@ import queue
 import threading
 from typing import Any, Iterable
 
+import numpy as np
+
 from models.energy_hub import (
     DEFAULT_EH_BUDGET_SOLVES,
     DEFAULT_EH_FMEA_TOP_N,
@@ -283,7 +285,7 @@ def _stage_ens_solve(st: _Study) -> None:
                        "network under the pack overlay")
             # The island rows' own hint: which event the site cannot hold, and by how much.
             from services.solver.island import island_shortfalls, shortfall_line
-            for sh in island_shortfalls(getattr(st.network, "_island_facts", None)):
+            for sh in island_shortfalls(getattr(st.network, "_island_facts", None), idle=True):
                 reason += f" — {shortfall_line(sh)}"
         st.failed_reason = reason
         st.mark("ens_solve", "failed", note=reason, solves_charged=1)
@@ -339,25 +341,16 @@ def _stage_ens_solve(st: _Study) -> None:
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
-    # P5: TEA/LCOE from cost ÷ (demand − ENS).
-    ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
-    served = report_mod.served_energy_mwh_from_network(
-        network, ens_mwh=ens_for_tea)
-    if served is None and isinstance(metrics, dict):
-        dem = metrics.get("demand_mwh")
-        ens = metrics.get("ens_mwh")
-        if dem is not None and ens is not None:
-            served = max(0.0, float(dem) - float(ens))
-    if served is None and ens_cap is not None \
-            and cap_mwh and float(cap_mwh) > 0 and ens_mwh is not None:
-        demand = float(cap_mwh) / (float(ens_cap) / 1e4)
-        served = max(0.0, demand - float(ens_mwh))
+    # P5: the cost per MWh from cost ÷ (demand − ENS).
+    served, no_energy = report_mod.served_electricity_mwh(
+        network, cfg, captured=sink.get("last_lost_load"))
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
-        cost_eur=st.cost_at_target, served_energy_mwh=served,
+        cost_eur=st.cost_at_target, served_energy_mwh=served, no_energy=no_energy,
         network=network, cfg=cfg)
-    if tea_block.lcoe_eur_per_mwh is not None:
+    if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
+                                   tea_block.lcoa_eur_per_t)):
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
     else:
         st.sections["tea"] = ("not_established",
@@ -415,6 +408,30 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
+def _holds_stores(inputs, zonal) -> bool:
+    """Whether the draws hold a battery or a tank, in the hub or in a grid area."""
+    grids = [area.grid for area in (getattr(zonal, "areas", None) or ())]
+    return bool(inputs.storage) or any(g is not None and g.storage for g in grids)
+
+
+def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
+    """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
+    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
+    ``stores``: ``_holds_stores``."""
+    n = np.asarray(inputs.residual).size
+    step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    blocks = inputs.periods or (("ALL", 0, n),)
+    modelled = min(float(step[a:b].sum()) for _label, a, b in blocks)
+    if max_mttr <= modelled:
+        return None
+    note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
+            "It is cut off at the end")
+    if stores:
+        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
+                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
+    return note + ". The yearly hours stay right on average."
+
+
 def min_draws_to_resolve(resolution_floor_h, n_samples,
                          target_h) -> int | None:
     """The fewest MC draws whose resolution floor is at or under ``target_h``
@@ -453,19 +470,19 @@ def below_floor(target_h, resolution_floor_h) -> bool:
 
 
 def resolution_weight(n) -> tuple[float, float] | None:
-    """``(w_min, horizon_years)`` of network ``n`` as the MC samples it: the
-    smallest positive weight of ``copt.fleet_weights`` (the MC's own) and
-    ``metrics.horizon_years``. None without a positive weight or horizon.
+    """``(w_min, years)`` of network ``n`` as the MC samples it: the smallest
+    positive weight of ``copt.fleet_weights`` (the MC's own) and the years it
+    is part of, for the stage whose hours are hardest to resolve per year
+    (E4-11; the goal holds in every stage). None without a positive weight.
     Read under the network lock."""
+    from services.adequacy.activity import period_blocks
     from services.adequacy.copt import fleet_weights
-    from services.adequacy.metrics import horizon_years
+    from services.adequacy.metrics import HOURS_PER_YEAR
 
-    years = float(horizon_years(n))
     w = fleet_weights(n)
-    w_pos = w[w > 0]
-    if not (years > 0 and w_pos.size):
-        return None
-    return float(w_pos.min()), years
+    stages = [x[x > 0] for x in (w[a:b] for _lab, a, b in period_blocks(n.snapshots))]
+    found = [(float(x.min()), float(x.sum()) / HOURS_PER_YEAR) for x in stages if x.size]
+    return max(found, key=lambda s: s[0] / s[1], default=None)
 
 
 def draws_short_of_target(n, pack, draws: int | None) -> str | None:
@@ -553,6 +570,97 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     return "inconclusive", "the LOLE 95% CI straddles the target"
 
 
+def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
+                   weights, frozen, feeders) -> dict:
+    """The certification's rule on one block of modelled hours, the whole
+    horizon or one stage (E4-11): ``{verdict, note, feeder_bound, below_floor,
+    min_draws, rare_held}``. All hours are over the block, whose snapshots carry
+    ``weights`` (horizon-long, zero outside the block)."""
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.rare_outages import rare_text
+
+    n_samples = res.get("n_samples")
+
+    def rule(lole_ci):
+        return certification_verdict(
+            lole_ci=lole_ci, target_h=target_h, resolution_floor_h=floor,
+            n_samples=n_samples, ens_met=st.ens_met, horizon_years=years)
+
+    verdict, note = rule(res["lole_ci"])
+    rare_held = None
+    if (verdict == "inconclusive" and res.get("rare_outages")
+            and rule(res["drawn_lole_ci"])[0] == "pass"):
+        held = deciding_outages(
+            res["rare_outages"], float(res["lole_ci"][1]) - target_h)
+        note = rare_text(held, int(n_samples), MAX_DRAWS)
+        rare_held = {"text": note,
+                     "names": [x["name"] for x in held],
+                     "draws_needed": max(x["draws_needed"] for x in held)}
+    # template-e2e 21: a target under the floor is not a straddle; the
+    # verdict text and Improve state the floor and the fewest draws.
+    is_below = below_floor(target_h, floor)
+    # GK A F6': pockets with units of their own (or chained) can still break
+    # a pass this run cannot see; their upper bound decides.
+    verdict, note, feeder_bound = cf.bounded_verdict(
+        verdict, note, hi=float(res["lole_ci"][1]),
+        pockets=list(frozen.critical_pockets or []),
+        rows=feeders, weights=weights, target_h=target_h, years=years)
+    return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
+            "below_floor": is_below, "rare_held": rare_held,
+            "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
+                          if is_below else None)}
+
+
+def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> dict | None:
+    """``lole_verdict.stage_verdicts`` of the certification's rule (E4-11);
+    None with one stage, where the horizon is the stage. Without a goal the stages
+    are listed and none has a verdict."""
+    from services.adequacy import critical_feeders as cf
+    import numpy as np
+
+    from services.adequacy.lole_verdict import stage_verdicts
+
+    by_period = res.get("by_period") or {}
+    blocks = cf.paired_blocks(by_period, inputs.periods) if len(by_period) > 1 else None
+    if blocks is None:
+        return None
+    # Horizon-long, zero outside the stage: the pockets' load is horizon-long.
+    weights = {}
+    for lab, sl in blocks:
+        weights[lab] = np.zeros_like(inputs.weights)
+        weights[lab][sl] = inputs.weights[sl]
+    label = {id(row): lab for lab, row in by_period.items()}
+
+    def judge(row: dict, target_h: float) -> dict:
+        lab = label[id(row)]
+        judged = _certify_block(
+            st, {**row, "n_samples": res.get("n_samples")}, target_h,
+            row.get("resolution_floor_h"), float(row["years"]), weights[lab],
+            frozen, feeders)
+        years, floor = float(row["years"]), row.get("resolution_floor_h")
+        bound = cf.bound_hours(list(frozen.critical_pockets or []), weights[lab])
+        return {"verdict": judged["verdict"], "judged": judged,
+                # What a reader with a goal of its own needs (the readiness
+                # row), as the plan's fields of these names give it.
+                "critical_pocket_bound_h_per_year": None if bound is None else bound / years,
+                "resolution_floor_h_per_year": None if floor is None else floor / years}
+
+    out = stage_verdicts(by_period, target, judge)
+    if out is None:
+        return None
+    for stage in out["stages"]:
+        if stage is not out["worst"]:
+            stage.pop("judged")
+    judged = out["worst"]["judged"]
+    if judged["verdict"] not in (None, "pass"):
+        why = judged["note"] or (
+            f"{out['worst']['lole_h_per_year']:.3g} h/yr against a goal of {float(target):g} h/yr")
+        judged["note"] = f"In the {out['worst']['period']} period: {why}"
+    return out
+
+
 def _stage_mc_certify(st: _Study) -> None:
     """MC LOLE certification of the ENS plan (spec decisions 1–2, §4 P11).
 
@@ -619,6 +727,7 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
+    stores = _holds_stores(inputs, zonal)
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -675,16 +784,19 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.lole_verdict import stage_verdicts
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
-        rare_text,
+        expected_state_outages,
         with_rare_outages,
     )
 
     sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
                    if mc_pockets else inputs)
     pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
+    # E4-06: the same per combination of feeders out, where their MW are known.
+    state_draws = expected_state_outages(
+        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -692,7 +804,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws)
+                               years=horizon_years, expected=pocket_draws,
+                               expected_states=state_draws)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -712,13 +825,20 @@ def _stage_mc_certify(st: _Study) -> None:
                 draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
-                                years=horizon_years, expected=pocket_draws)
+                                years=horizon_years, expected=pocket_draws,
+                                expected_states=state_draws)
 
     def _passes(r):
-        return certification_verdict(
-            lole_ci=r["lole_ci"], target_h=goal_h,
-            resolution_floor_h=r.get("resolution_floor_h"),
-            n_samples=r.get("n_samples"))[0] == "pass"
+        def judge(row, target_h):
+            return {"verdict": certification_verdict(
+                lole_ci=row["lole_ci"], target_h=target_h,
+                resolution_floor_h=row.get("resolution_floor_h"),
+                n_samples=r.get("n_samples"))[0]}
+        # Every stage must pass (E4-11), or its lines are not sharpened yet.
+        by_period = r.get("by_period") or {}
+        staged = (stage_verdicts(by_period, target, judge)
+                  if goal_h is not None and len(by_period) > 1 else None)
+        return (staged or judge(r, goal_h))["verdict"] == "pass"
 
     drawn_ci = res["lole_ci"]
     try:
@@ -740,33 +860,35 @@ def _stage_mc_certify(st: _Study) -> None:
         target_h = float(target) * horizon_years
         met = lole <= target_h
         confident = hi <= target_h
-    verdict, note = certification_verdict(
-        lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
-        n_samples=res.get("n_samples"), ens_met=st.ens_met,
-        horizon_years=horizon_years)
-    rare_held = None
-    if verdict == "inconclusive" and res.get("rare_outages") and _passes(
-            {**res, "lole_ci": drawn_ci}):
-        held = deciding_outages(res["rare_outages"], hi - target_h)
-        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
-        rare_held = {"text": note,
-                     "names": [x["name"] for x in held],
-                     "draws_needed": max(x["draws_needed"] for x in held)}
-    # template-e2e 21: a target under the floor is not a straddle; the
-    # verdict text and Improve state the floor and the fewest draws.
-    is_below = below_floor(target_h, floor)
-    # GK A F6': pockets with units of their own (or chained) can still break
-    # a pass this run cannot see; their upper bound decides.
-    verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years)
+    judged = _certify_block(
+        st, {**res, "drawn_lole_ci": drawn_ci}, target_h, floor, horizon_years,
+        inputs.weights, frozen, feeders)
+    # E4-11: a staged plan reaches the goal in every stage, or it does not.
+    staged = _certify_stages(st, res, target, inputs, frozen, feeders)
+    worst = staged["worst"] if staged else None
+    if worst is None and len(inputs.periods) > 1 and judged["verdict"] == "pass":
+        # The stages could not be told apart: the sum alone is not a pass.
+        judged.update(verdict="inconclusive", note=(
+            "the simulation did not report every period, so the goal could not "
+            "be checked in each of them"))
+    if worst is not None:
+        judged = worst.pop("judged")
+    if worst is not None and target is not None:
+        met = all(s["lole_h_per_year"] <= float(target) for s in staged["stages"])
+        confident = all(s["lole_ci_h_per_year"][1] <= float(target)
+                        for s in staged["stages"])
+    verdict, note, feeder_bound = judged["verdict"], judged["note"], judged["feeder_bound"]
+    is_below = judged["below_floor"]
+    rare_held = judged["rare_held"]
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.range_text import without_data
+    no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
+                           storage=inputs.storage)
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -784,6 +906,12 @@ def _stage_mc_certify(st: _Study) -> None:
         "eue_mwh": res.get("eue_mwh"),
         "eue_ci": list(res.get("eue_ci") or []),
         "by_period": res.get("by_period"),
+        # E4-11: every stage against the goal, and the one the verdict comes
+        # from (without a goal, the one with the most hours per year); None
+        # for a plan with one stage. A reader that sets hours against a goal
+        # reads these, never the average above.
+        "stages": staged["stages"] if staged else None,
+        "worst_stage": worst,
         "n_samples": res.get("n_samples"),
         "converged": res.get("converged"),
         "draws": st.mc_draws,
@@ -792,8 +920,7 @@ def _stage_mc_certify(st: _Study) -> None:
         "cov_target": st.mc_cov_target,
         "resolution_floor_h": floor,
         "below_floor": is_below,
-        "min_draws": (min_draws_to_resolve(floor, res.get("n_samples"), target_h)
-                      if is_below else None),
+        "min_draws": judged["min_draws"],
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
@@ -802,6 +929,10 @@ def _stage_mc_certify(st: _Study) -> None:
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
+        # Only when there is one: a study without it keeps the keys it had.
+        # ``repair_low``: the figure can come out too low, so the note is a warning.
+        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
+           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,
@@ -810,6 +941,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
         "critical_feeders": feeders,
         "critical_feeder_note": cf.certification_note(feeders),
         # Why a pass was withheld (F6'), or None: read by the review and the
@@ -835,6 +967,13 @@ def _stage_mc_certify(st: _Study) -> None:
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0,
             note=f"verdict {verdict}" if verdict else note)
+
+
+def _stage_mc_certify_ranges(st: _Study) -> None:
+    """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy.range_certificate import certify
+
+    certify(st, _stage_mc_certify, _fixed_plan)
 
 
 def _private_copy(network):
@@ -1492,7 +1631,7 @@ _STAGE_HANDLERS = {
     "ens_solve": _stage_ens_solve,
     "frontier": _stage_frontier,
     "front": _stage_front,
-    "mc_certify": _stage_mc_certify,
+    "mc_certify": _stage_mc_certify_ranges,
     "fmea_top": _stage_fmea_top,
     "redundancy": _stage_redundancy,
     "levers": _stage_levers,
@@ -1801,7 +1940,8 @@ def _run_eh_study(
 
     tea_obj = None
     tea_sec = sections.get("tea")
-    if tea_sec and tea_sec[0] == "ok" and isinstance(tea_sec[1], dict):
+    # A block without a figure still says why it has none.
+    if tea_sec and tea_sec[0] in ("ok", "not_established") and isinstance(tea_sec[1], dict):
         from models.energy_hub import TeaBlock
         tea_obj = TeaBlock.model_validate(tea_sec[1])
 

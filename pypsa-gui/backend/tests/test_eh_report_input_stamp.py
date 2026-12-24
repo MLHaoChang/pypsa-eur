@@ -41,6 +41,24 @@ def test_a_finished_study_with_no_edits_reads_current(project):  # noqa: F811
     }
 
 
+def test_a_study_from_before_a_solve_rule_reads_stale(project, monkeypatch):  # noqa: F811
+    """The study solves the network too, so a corrected rule makes its figures old without an edit."""
+    from services.solver import solve_rules
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    n, live, d = project
+    before = _run(n, live)
+    record = _record(d, front_runner.study_basis(d))
+    assert "solve_rules" not in before.input_stamp
+    monkeypatch.setattr(solve_rules, "RULES", {"r": (1, lambda net, cfg: True)})
+    assert _fresh(before, record, live) == {"state": "stale", "reason": "solve_rules"}
+    after = _run(n, live)
+    assert after.input_stamp["solve_rules"] == {"r": 1}
+    assert _fresh(after, record, live) == {"state": "current", "reason": None}
+    monkeypatch.setattr(solve_rules, "RULES", {"r": (2, lambda net, cfg: True)})
+    assert _fresh(after, record, live)["reason"] == "solve_rules"
+
+
 def test_a_sidecar_edit_reads_stale(project):  # noqa: F811
     n, live, d = project
     report = _run(n, live)
