@@ -149,7 +149,11 @@ def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fa
     monkeypatch.setattr(
         capacity,
         "grid_holds",
-        lambda net, o, _s: (100 if both or o.contingency_id == "A-B-1" else 94, 0.81, "B"),
+        lambda net, o, _s: (
+            100 if both or o.contingency_id == "A-B-1" else 94,
+            0.81,
+            "B",
+        ),
     )
     text = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
     start = "At full load and generation a solution was found only from another starting point: with A-B-1 out "
