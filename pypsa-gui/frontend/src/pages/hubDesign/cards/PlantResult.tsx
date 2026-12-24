@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import SourceRunLine, { runStamp } from '../../../components/SourceRunLine'
-import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { useOutOfDateReasons } from '../../../components/ResultsOutOfDate'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { simulationApi } from '../../../api/simulation'
 import { networkApi } from '../../../api/network'
@@ -76,6 +76,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   const tile = tiles.find(t => t.id === 'investment')
   const icRun = useInvestmentCaseRun()
   const outOfDate = solved && !run!.current
+  const why = useOutOfDateReasons()
   // The case values the solved dispatch: out of date with it, or on its own (the tile's stale state).
   const icOutOfDate = (outOfDate || tile?.state === 'stale') && !!icReport
   const npv = icReport ? npvFigure(icReport) : null
@@ -96,8 +97,8 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     }
     if (icOutOfDate) {
       return (<>
-        <Kpi testId="hub-plant-npv" label={figureName(npv?.id ?? 'project_npv')} value="" state="stale" reason={OUT_OF_DATE_REASON} />
-        <Kpi testId="hub-plant-irr" label={irr?.label ?? IRR_POST} value="" state="stale" reason={OUT_OF_DATE_REASON} />
+        <Kpi testId="hub-plant-npv" label={figureName(npv?.id ?? 'project_npv')} value="" state="stale" reason={why.reason} />
+        <Kpi testId="hub-plant-irr" label={irr?.label ?? IRR_POST} value="" state="stale" reason={why.reason} />
       </>)
     }
     if (!icReport || !npv || !irr) {
@@ -133,7 +134,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         <div className="flex flex-col gap-1.5">
           <Kpi testId="hub-plant-net-revenue" headline label={words.label}
             value={signedMoney(-run!.objective!, 'EUR')} state={outOfDate ? 'stale' : 'ready'} basis={basis}
-            reason={outOfDate ? OUT_OF_DATE_FIGURES_REASON : undefined} />
+            reason={outOfDate ? why.figures : undefined} />
           <SourceRunLine testId="hub-plant-source" mode="guided" source="dispatch" at={run!.at} />
         </div>
       ) : (

@@ -3400,11 +3400,20 @@ def _milp_results(milp_dir: Path):
     }
 
 
-def _milp_stale(project, d: Path) -> bool:
+def _milp_solve_rules() -> dict[str, int]:
+    """The corrected solve rules a joint optimisation runs under (``solve_rules``' idea; the campus has no
+    network to record them in)."""
+    from services.solver import whole_numbers
+
+    return {whole_numbers.RULE: whole_numbers.VERSION}
+
+
+def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     """Stale when the least-cost run is (campus, network, library, cost
     basis), or when the least-cost run it was made from has been made again
     with other settings or other results: the files it copied are compared
-    by hash with ``run/`` now. A basis that cannot be read: stale."""
+    by hash with ``run/`` now. A basis that cannot be read: stale.
+    So is one from before a corrected solve rule, unless ``rules`` is False."""
     if _stale(project, d):
         return True
     try:
@@ -3417,6 +3426,8 @@ def _milp_stale(project, d: Path) -> bool:
         pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
                 *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
                   for name, recorded in basis["inputs"].items())]
+        if rules:
+            pins.append(Pin("solve_rules", basis.get("solve_rules") or {}, _milp_solve_rules))
     except Exception:                                          # noqa: BLE001 - see the docstring
         return True
     return pin_stale(f"campus_milp:{d}", pins)
@@ -3424,8 +3435,11 @@ def _milp_stale(project, d: Path) -> bool:
 
 def _milp_state(project, d: Path) -> dict:
     results = _milp_results(d / MILP_SUBDIR)
-    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
-            "stale": bool(results) and _milp_stale(project, d)}
+    stale = bool(results) and _milp_stale(project, d)
+    rules_only = stale and not _milp_stale(project, d, rules=False)
+    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results, "stale": stale,
+            # Out of date although nothing it was made from changed: the app now solves it more accurately.
+            **({"only_rules_changed": True} if rules_only else {})}
 
 
 MILP_NOTES = (
@@ -3491,7 +3505,8 @@ def _prepare_milp_dir(d: Path, s: dict) -> Path:
                 continue
             shutil.copyfile(run_dir / name, milp_dir / name)
             inputs[name] = _sha256_file(milp_dir / name)
-    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps({"settings": s, "inputs": inputs}))
+    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps(
+        {"settings": s, "inputs": inputs, "solve_rules": _milp_solve_rules()}))
     return milp_dir
 
 
