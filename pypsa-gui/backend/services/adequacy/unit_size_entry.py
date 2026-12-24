@@ -55,7 +55,11 @@ def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
         "assumed": None,
         "elsewhere": [],
         # The settings hold a size by name alone, so one entry counts for a Generator and a Link of one name.
-        "also": [c for c, attr in CLASSES.items() if c != component and name in getattr(n, attr).index],
+        "also": [
+            c
+            for c, attr in CLASSES.items()
+            if c != component and name in getattr(n, attr).index
+        ],
         "problem": None,
     }
     try:

@@ -383,7 +383,9 @@ def start_coupling_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg, island=island)
+            return sampled_fleet(
+                n, keep_zero_capacity=True, cfg=base_cfg, island=island
+            )
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted

@@ -97,7 +97,10 @@ def test_a_size_the_app_assumed_is_marked_and_gives_way_to_one_that_was_entered(
             ("Unit size field", "island settings"),
         ),
         ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("Unit size field", "build step")),
-        ({"n": network(g=20.0), "isl": island(10.0)}, ("build step", "island settings")),
+        (
+            {"n": network(g=20.0), "isl": island(10.0)},
+            ("build step", "island settings"),
+        ),
     ],
 )
 def test_two_different_sizes_that_were_entered_are_refused_by_name(kw, places):

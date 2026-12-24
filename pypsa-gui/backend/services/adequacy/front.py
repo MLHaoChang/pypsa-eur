@@ -613,7 +613,14 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
 
 
 def _mc_point(
-    work, cfg, lock, pack, draws: int, seed, cov_target: float = FRONT_COV_TARGET, island=None
+    work,
+    cfg,
+    lock,
+    pack,
+    draws: int,
+    seed,
+    cov_target: float = FRONT_COV_TARGET,
+    island=None,
 ) -> tuple[dict | None, str | None]:
     """Sampled-outage LOLE/EUE of the fleet ``work`` built, pinned draws."""
     from services.adequacy import eh_stages
@@ -627,7 +634,12 @@ def _mc_point(
 
             _mc_net, boundary = arch.hub_boundary_copy(work, pack)
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=pack.import_overlay, boundary=boundary, island=island
+                work,
+                cfg,
+                lock,
+                overlay=pack.import_overlay,
+                boundary=boundary,
+                island=island,
             )
             hub_buses = set(boundary["hub_buses"])
         else:
@@ -636,7 +648,11 @@ def _mc_point(
             from models.energy_hub import ImportOverlaySpec
 
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[]), island=island
+                work,
+                cfg,
+                lock,
+                overlay=ImportOverlaySpec(import_carriers=[]),
+                island=island,
             )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")

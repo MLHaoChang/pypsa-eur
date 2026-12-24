@@ -520,7 +520,9 @@ def test_only_a_plant_that_splits_marks_a_study(tmp_path):
     assert R.outdated(old, _net(), project(g=25.0))
     assert not R.outdated(old, _net(), project(g=100.0))
     (tmp_path / "island_config.json").write_text("{")
-    assert R.outdated(old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path))
+    assert R.outdated(
+        old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path)
+    )
 
 
 def test_a_staged_pass_names_the_rule_as_the_cause():

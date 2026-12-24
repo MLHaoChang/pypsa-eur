@@ -112,9 +112,11 @@ def _law_of(q, mttr_hours, joint: str, m: int, step_h: float | None) -> PlantLaw
 def plant_key(u) -> bytes:
     """What tells ``u``'s units apart for a key over what a simulation reads; empty for one unit."""
     shares = getattr(u, "shares", ())
+    if not shares:
+        return b""
     return (
-        f"\x1f{shares!r}\x1f{u.joint}\x1f{u.builds_up}".encode() if shares else b""
-    )  # repr-ok: key
+        f"\x1f{shares!r}\x1f{u.joint}\x1f{u.builds_up}".encode()
+    )  # repr-ok: hash key material
 
 
 def units_built(u, step: int) -> int:

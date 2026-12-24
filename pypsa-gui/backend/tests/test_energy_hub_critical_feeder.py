@@ -990,8 +990,7 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     }
     # So is the line that names what was counted as one unit (E4-56).
     assert [
-        (r["name"], r["mw"], r["units"])
-        for r in got["payload"].pop("one_unit")["rows"]
+        (r["name"], r["mw"], r["units"]) for r in got["payload"].pop("one_unit")["rows"]
     ] == [("gen_a", 500.0, 1), ("gen_b", 500.0, 1)]
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
