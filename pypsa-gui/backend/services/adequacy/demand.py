@@ -198,13 +198,16 @@ def demand_frame_for(n, cfg, *, demand_scaled_in_place: bool):
     return lp_demand_frame(n, cfg)
 
 
-def load_by_bus(n, cfg, *, demand_scaled_in_place: bool = False) -> dict:
+def load_by_bus(n, cfg, *, demand_scaled_in_place: bool = False, only=None) -> dict:
     """``{bus: MW per snapshot}`` of the loads in service, on the demand basis
-    of ``demand_frame_for``; a bus without one is left out."""
+    of ``demand_frame_for``; a bus without one is left out. ``only``: of these
+    loads."""
     frame = demand_frame_for(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     columns = getattr(frame, "columns", [])
     out: dict[str, np.ndarray] = {}
     for x in loads_in_service(n):
+        if only is not None and x not in only:
+            continue
         if x in columns:
             mw = frame[x].reindex(n.snapshots).fillna(0.0).to_numpy(float)
         else:

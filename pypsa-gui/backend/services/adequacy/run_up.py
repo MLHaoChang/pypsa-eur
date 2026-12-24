@@ -56,6 +56,8 @@ LEVEL_TOL = 1e-6
 TRIAL_DRAWS = 200
 TRIAL_SHARE = 0.01
 TRIAL_TOL = 1e-3
+#: ``extend``'s ``alone`` for the last step before a period, however short.
+SPAN = 1e-6
 
 
 NOT_REFILLED = (
@@ -185,18 +187,28 @@ def _quiet_areas(areas) -> tuple:
     )
 
 
-def copies(inputs, repeats: int) -> list:
+def before_alone(inputs, *, stores: bool) -> tuple[float, bool]:
+    """``alone`` of ``extend`` for a count of interruptions (issue 04), and
+    whether the hours need a run without it: with a store the year before,
+    which the hours do not have, else the last step."""
+    if all(repeated(inputs)):
+        return 0.0, False
+    return (HOURS_PER_YEAR if stores else SPAN), stores
+
+
+def copies(inputs, repeats: int, alone: float = 0.0) -> list:
     """``[(share, inputs)]``: each copy of the hours in the year with
     ``repeats`` repeats before it, those before it in the year where the
-    maintenance windows make them differ (E4-10)."""
+    maintenance windows make them differ (E4-10). ``alone``: as ``extend``'s."""
+    longer = bool(repeats or alone)
     if not inputs.planned_states:
-        return [(1.0, extend(inputs, repeats) if repeats else inputs)]
+        return [(1.0, extend(inputs, repeats, alone=alone) if longer else inputs)]
     if not repeats or not inputs.planned_year:
         runs = [(s, out, None) for s, out in inputs.planned_states]
     else:
         runs = histories(inputs.planned_states, inputs.planned_year, repeats)
     return [
-        (s, extend(x, repeats, earlier=past) if repeats else x)
+        (s, extend(x, repeats, earlier=past, alone=alone) if longer else x)
         for s, out, past in runs
         for x in (replace(inputs, planned_states=(), planned_out=out),)
     ]
@@ -332,13 +344,33 @@ def plan_of(inputs, areas=(), *, stop_event=None) -> Plan | None:
     return mc.run_up_plan(inputs, stop_event=stop_event)
 
 
-def _steps(inputs, repeats: int) -> tuple:
+def _last_steps(inputs, start: int, end: int, hours: float) -> np.ndarray:
+    """The steps of the period that make up its last ``hours``, the period
+    repeated as often as that takes."""
+    step = np.ones(end - start) if inputs.step_h is None else inputs.step_h[start:end]
+    times, rest = divmod(float(hours), float(step.sum()))
+    # From the end: how many steps reach ``rest``.
+    n = 0 if rest <= 0.0 else 1 + int(np.searchsorted(np.cumsum(step[::-1]), rest - 1e-9))
+    whole = [np.arange(start, end)] * int(times)
+    return np.concatenate([np.arange(end - min(n, end - start), end), *whole])
+
+
+def behind(inputs, repeats: int, alone: float = 0.0) -> np.ndarray:
+    """The step of ``inputs`` behind each step of ``extend``."""
+    return _steps(inputs, repeats, alone)[0]
+
+
+def _steps(inputs, repeats: int, alone: float = 0.0) -> tuple:
     """``(the step of ``inputs`` behind each step with the run-ups, the new
     periods, ``MCInputs.run_up``)``."""
     index, periods, before, at = [], [], [], 0
     ends = {a: b for _, _, a, b in _repeated_stretches(inputs)}
     for label, a, b in inputs.periods:
         begin = at
+        if alone and a not in ends:
+            index.append(_last_steps(inputs, a, b, alone))
+            at += index[-1].size
+            before.append((begin, at))
         while a < b:
             end = ends.get(a, b)
             n = (end - a) * repeats if a in ends else 0
@@ -355,11 +387,13 @@ def _series(x, index):
     return None if x is None else np.ascontiguousarray(np.asarray(x)[index])
 
 
-def extend(inputs, repeats: int, *, earlier=None):
+def extend(inputs, repeats: int, *, earlier=None, alone: float = 0.0):
     """``inputs`` with ``repeats`` repeats before each stretch that is repeated;
     their weight is 0. ``earlier``: ``planned_out`` of each repeat, the first
-    first; without it nothing is out for maintenance there."""
-    index, periods, before = _steps(inputs, repeats)
+    first; without it nothing is out for maintenance there. ``alone``: a period
+    that stands for itself has its own last ``alone`` hours before it, with
+    their maintenance, for a count of interruptions (issue 04)."""
+    index, periods, before = _steps(inputs, repeats, alone)
     counted = _counted(periods, before)
 
     def units(us):
@@ -387,8 +421,13 @@ def extend(inputs, repeats: int, *, earlier=None):
             mine[where] |= np.asarray(m, dtype=bool)[index[where]]
 
     out(inputs.planned_out, counted)
+    # A period on its own is the one whose run-up is not repeats of a stretch.
+    firsts = dict(zip((a for _, a, _ in periods), repeated(inputs)))
+    own = {x for x in before if not firsts.get(x[0], True)}
+    for start, end in own:
+        out(inputs.planned_out, slice(start, end))
     if earlier:
-        for start, end in before:
+        for start, end in (x for x in before if x not in own):
             size = (end - start) // repeats
             for k, planned in enumerate(earlier):
                 out(planned, slice(start + k * size, start + (k + 1) * size))

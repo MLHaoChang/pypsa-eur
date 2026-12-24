@@ -1679,6 +1679,8 @@ class _PocketRun:
         self.room: list = []
         self.give: list = []
         self.own_def: list = []
+        #: MW each pocket lacks after its stores, in the present step or span.
+        self.lacks: list = []
         self.in_pocket = None
 
     @classmethod
@@ -1743,6 +1745,7 @@ class _PocketRun:
 
     def split(self, h: int, deficit):
         self.own_def, self.alone, self.room, self.give = [], [], [], []
+        self.lacks = self.own_def
         self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
@@ -1821,10 +1824,12 @@ class _PocketRun:
         own_slope = np.zeros(soc.shape)
         unserved = np.zeros(deficit.shape)
         short = np.zeros(deficit.shape, dtype=bool)
+        self.lacks = []
         for own, m in zip(self.own_def, self._mine()):
             own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
                                        e_nom, eff_s, eff_d, busy)
             own_slope += used
+            self.lacks.append(own)
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
         power = np.maximum(
@@ -1934,7 +1939,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude_storage=frozenset(),
                      initial_soc_frac: float | None = None,
                      pocket_drawn: dict | None = None,
-                     stop_event=None) -> dict:
+                     stop_event=None, count=None) -> dict:
     """Per-period per-draw (lole_h, eue_mwh). ``simulate`` sums the blocks;
     ``mc_adequacy`` also needs them split, and computing them twice is the one
     place the total and the split could drift. ``pocket_drawn`` (DC COH
@@ -1942,7 +1947,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     (``_PocketRun.count_drawn``); None leaves it out. ``stop_event`` is read
     in every step (``BatchStopped``). Where the hours stand for the year,
     each draw has a run-up (``run_up``); ``initial_soc_frac``: the share of
-    their size the stores start with, None the level that repeats itself."""
+    their size the stores start with, None the level that repeats itself.
+    ``count``: an ``outage_frequency.Count``, which changes no figure here."""
     from services.adequacy import run_up
 
     kw = {"exclude": exclude, "extra_firm_mw": extra_firm_mw,
@@ -1952,10 +1958,37 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     kw |= {"start": None if plan is None else plan.start,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac,
            "stop_event": stop_event, "draws": draws}
-    runs = run_up.copies(inputs, 0 if plan is None else plan.repeats)
-    if not inputs.planned_states:
-        return _run_blocks(runs[0][1], seed=seed, pocket_drawn=pocket_drawn, **kw)
-    return _mixed_blocks(runs, seed=seed, pocket_drawn=pocket_drawn, **kw)
+
+    def run(repeats, alone=0.0, **more):
+        runs = run_up.copies(inputs, repeats, alone)
+        if not inputs.planned_states:
+            return _run_blocks(runs[0][1], **kw, **more)
+        return _mixed_blocks(runs, **kw, **more)
+
+    repeats = 0 if plan is None else plan.repeats
+    if count is None:
+        return run(repeats, seed=seed, pocket_drawn=pocket_drawn)
+    # Issue 04: whether the first counted step begins an interruption takes the
+    # step before it, also without a store and before a period on its own.
+    again = _same_streams(seed)
+    alone, apart = run_up.before_alone(
+        inputs, stores=bool(_active_storage(inputs, storage_enabled, exclude_storage)))
+    # Without a store the copies of a week are told apart for the count alone.
+    apart = apart or bool(inputs.planned_states and plan is None)
+    before = max(repeats, 1)
+    count.new_batch(inputs.periods, draws, run_up.behind(inputs, before, alone),
+                    hours=not apart)
+    try:
+        out = run(before, alone, seed=seed, pocket_drawn=pocket_drawn, count=count)
+        if not apart:
+            return out
+        # A period on its own starts with full stores, its count does not: the
+        # hours come from a run of their own on the same outages.
+        count.hours_only(run_up.behind(inputs, repeats))
+        return run(repeats, seed=again, count=count)
+    except BatchStopped:
+        count.drop_batch()
+        raise
 
 
 def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = True,
@@ -1982,7 +2015,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 exclude_storage=frozenset(), initial_soc_frac: float = 1.0,
                 pocket_drawn: dict | None = None, stop_event=None,
                 start: dict | None = None, end: dict | None = None,
-                sizes: dict | None = None) -> dict:
+                sizes: dict | None = None, count=None) -> dict:
     """``_simulate_blocks`` on the steps as they are, a run-up among them
     included. ``start``: per stretch the MWh in the stores to begin with, else
     ``initial_soc_frac`` of their size; ``end`` and ``sizes``: sinks for what
@@ -2059,24 +2092,33 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                          else start[place][0])
                 soc = np.repeat(level[:, None], draws,
                                 axis=1) if n_store else np.zeros((0, draws))
+                if count is not None:
+                    count.begin(draws)
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]
             if by_time:
+                now = None
+
                 def flows(busy):
+                    nonlocal now
                     if run is None:
                         rest, slope = _fullest_first(
                             deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
-                        return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
-                                (slope,))
-                    rest, slope, own, short = run.flow(
-                        h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
-                    return (own + np.maximum(rest, 0.0),
-                            short | (rest > SHORTFALL_TOL), (slope,))
+                        own, short = 0.0, rest > SHORTFALL_TOL
+                    else:
+                        rest, slope, own, short = run.flow(
+                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                        short = short | (rest > SHORTFALL_TOL)
+                    if count is not None:
+                        now = count.short(h, short, rest, run)
+                    return own + np.maximum(rest, 0.0), short, (slope,)
 
                 dt = float(inputs.step_h[h])
-                hours, mwh = _follow_step(dt, draws, ((soc, e_nom),), flows)
+                tally = None if count is None else (
+                    lambda span: count.see(label, now, w_h, dt, span))
+                hours, mwh = _follow_step(dt, draws, ((soc, e_nom),), flows, tally)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -2098,6 +2140,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             short = deficit > SHORTFALL_TOL
             if run is not None:
                 short = run.account(short, eue, w_h)
+            if count is not None:
+                count.see(label, count.short(h, short, deficit, run), w_h)
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
@@ -2108,7 +2152,15 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     return out
 
 
-def _mixed_blocks(runs, *, seed, pocket_drawn=None, **kw) -> dict:
+def _same_streams(seed):
+    """``seed`` as it is now: a SeedSequence counts the streams it gave out, so
+    a second run on the same draws starts from a fresh copy."""
+    return (np.random.SeedSequence(
+        seed.entropy, spawn_key=seed.spawn_key, pool_size=seed.pool_size)
+        if isinstance(seed, np.random.SeedSequence) else seed)
+
+
+def _mixed_blocks(runs, *, seed, pocket_drawn=None, count=None, **kw) -> dict:
     """``_run_blocks`` for ``planned_states`` (E4-10): one of ``runs``, ``(share
     of the year, inputs)``, per copy of the modelled hours the maintenance
     windows make, on the same outages, mixed draw by draw by share. The
@@ -2116,12 +2168,9 @@ def _mixed_blocks(runs, *, seed, pocket_drawn=None, **kw) -> dict:
     once."""
     out: dict = {}
     for k, (share, inputs) in enumerate(runs):
-        # A SeedSequence counts the streams it gave out: each run starts from
-        # a fresh copy, or its draws would be others.
-        again = (np.random.SeedSequence(
-            seed.entropy, spawn_key=seed.spawn_key, pool_size=seed.pool_size)
-            if isinstance(seed, np.random.SeedSequence) else seed)
-        run = _run_blocks(inputs, seed=again,
+        if count is not None:
+            count.share = share
+        run = _run_blocks(inputs, seed=_same_streams(seed), count=count,
                           pocket_drawn=pocket_drawn if k == 0 else None, **kw)
         for label, (lole, eue) in run.items():
             a, b = out.get(label, (0.0, 0.0))
