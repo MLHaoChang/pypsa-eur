@@ -308,7 +308,7 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
     hourly table and, when given, I3a's per-unit table (validated).
     ``unclear``: the relay requirements with two values (``_two_values``)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None

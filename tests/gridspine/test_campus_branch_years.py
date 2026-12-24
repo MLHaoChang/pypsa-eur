@@ -20,8 +20,9 @@ from pandas.testing import assert_frame_equal
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import branch_years as BY
+from gridspine.static import frequency as F
+from gridspine.static import island_hours as IH
 from gridspine.static.campus_flow import (
-    SizingCriteria,
     apply_hour,
     size_transformers,
     solve_cases,
@@ -42,6 +43,8 @@ from tests.gridspine.test_campus_invest import (
     rewound_spec,
     tr,
 )
+from tests.gridspine.test_island_hours import campus_spec as island_spec
+from tests.gridspine.test_island_hours import hourly as island_hourly
 
 PROFILE = load_grid_code("eu_rfg_dcc_ce")
 REQ = ReactiveRequirement(5.0, "test clause", "assumed", 20.0)
@@ -68,8 +71,8 @@ def with_second_cable():
     spec = campus_spec()
     c = spec["campus"]
     c["cables"]["CB2"] = copy.deepcopy(c["cables"]["CB1"])
-    for tr in c["transformers"].values():
-        tr["tap"] = {
+    for unit in c["transformers"].values():
+        unit["tap"] = {
             "changer": "on_load",
             "side": "hv",
             "neutral": 0,
@@ -363,3 +366,44 @@ def test_nothing_is_bought_again_after_the_last_year_of_the_file(tmp_path, life,
         (a, int(b), int(e))
         for a, b, e in zip(rows_["action"], rows_["build_year"], rows_["service_to"])
     ] == want
+
+
+# -- the island -------------------------------------------------------------------
+
+
+def both_periods(gen=8.0):
+    table = island_hourly(gen=gen)
+    return pd.concat([table, table.assign(period=2040)], ignore_index=True)
+
+
+@pytest.mark.parametrize("study", ["static", "frequency"])
+def test_the_island_of_each_hour_has_the_branches_of_its_period(study):
+    def run(spec, period):
+        camp, hours = build_campus(spec), [(period, 0)]
+        if study == "static":
+            st = IH.island_static_study(camp, both_periods(), hours)
+            return {name: getattr(st, name) for name, _ in IH.TABLES}
+        st = F.campus_frequency_study(camp, both_periods(), hours, t_end=3.0)
+        return {"events": st.events, "losses": st.losses}
+
+    whole = island_spec()
+    staged = years(copy.deepcopy(whole), "TR2", 2040)
+    before = without(whole, "TR2")
+    for period, same in ((2030, before), (2040, whole)):
+        got, want = run(staged, period), run(same, period)
+        for name, table in want.items():
+            columns = [c for c in table.columns if c != "assumed"]
+            mine = got[name]
+            if name == "flow_branch" and period == 2030:
+                mine = mine[mine["branch"] != "TR2"].reset_index(drop=True)
+            assert_frame_equal(mine[columns], table[columns], check_dtype=False)
+
+
+def test_a_load_without_a_way_to_the_sources_has_no_island():
+    spec = years(island_spec(), "CB1", 2040)
+    st = IH.island_static_study(
+        build_campus(spec), both_periods(), [(2030, 0), (2040, 0)]
+    )
+    flow = st.flow.set_index("period")
+    assert not flow.at[2030, "viable"] and flow.at[2040, "viable"]
+    assert "CB1" in flow.at[2030, "reason"] and "from 2040" in flow.at[2030, "reason"]

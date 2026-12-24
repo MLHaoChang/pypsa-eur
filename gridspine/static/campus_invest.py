@@ -435,7 +435,7 @@ def _study_hour(context, key):
     """One hour of ``_study``: ``(ReactiveResult, flows, tap log, hunted)``. An error names the hour."""
     campuses, rows_of, req, recheck, tapper = context
     campus = campuses[key[0]]
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     try:
         if recheck:
             return taps_dispatch(campus, rows_of[key], req, tapper and tapper.of(key[0]))
@@ -473,7 +473,7 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
     ``{(period, hour): ReactiveResult}`` and ``{(period, hour): solve_cases(...)}``.
     Shared with the MILP (``campus_milp``), which brings its own dispatch.
     ``taps`` is the tap table and ``tapper`` the rule that set it (plan C15)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     bus, trafo, line, q = [], [], [], []
     converged = True
     for key in flows:

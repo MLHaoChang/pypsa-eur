@@ -2431,7 +2431,7 @@ def _planning_hour(context, at) -> _PlanningHour:
     from gridspine.static.planning_criteria import screen_planning
 
     campus, slices, grid_code, cset, unsolved = context
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     period, hour = at
     try:
         net, dispatch, loads, registry = _gc03_hour_net(at_period(campus, period), slices[at], hour)
@@ -2758,7 +2758,7 @@ def strength_rerun_campus(run_dir, units, buses):
 
 def campus_rerun(campus, hourly, units, buses):
     """``strength_rerun_campus`` on a built campus and its hourly table."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     from gridspine.static.control_strategy import strength_rerun
 
     if campus.tie_normally_open:

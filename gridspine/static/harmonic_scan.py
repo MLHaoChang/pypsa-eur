@@ -469,7 +469,7 @@ def merge_states(studies: list, f0: float, h_max: float = H_MAX) -> ScanStudy:
 def campus_cases(campus) -> tuple[int, dict, list]:
     """``(PoC bus index, {case: (s_sc_mva, rx)}, notes)`` of a built campus: max and min from its
     grid, normal from the optional ``pcc.sk_normal_mva`` / ``rx_normal`` (not scanned without it)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     net = campus.net
     eg = _in_service(net.ext_grid)
     if eg.empty:

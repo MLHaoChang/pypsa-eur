@@ -133,7 +133,7 @@ def one_state(campus, periods, what):
 
 def needs_period(campus) -> None:
     """Refuse a campus whose branches have years and that is in no period."""
-    if campus.branch_years and campus.period is None:
+    if getattr(campus, "branch_years", None) and campus.period is None:
         raise ContractError(
             f"{campus.name}: transformers and cables have build years, so this "
             "calculation needs the period it is for"

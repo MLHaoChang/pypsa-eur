@@ -9,6 +9,9 @@ Who may be handed a built campus with switches (``schema/switches.refuse_built``
 * a function that takes a net cannot refuse for itself, because a grid's net
   may hold switches: each one a campus path reaches is listed with the
   function that refuses.
+
+The same gate refuses a campus whose transformers and cables have build years
+and that is in no period. The functions that take every period are listed.
 """
 
 import ast
@@ -28,7 +31,19 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
     "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
-    "static/switches.py": {"at_connection_point", "with_position"},
+    "static/branch_years.py": {
+        "at_period",
+        "differs",
+        "needs_period",
+        "not_there",
+        "one_state",
+        "outside",
+        "per_period",
+        "states",
+    },
+    "static/island_flow.py": {"cut_off"},
+    "static/switches.py": {"at_connection_point", "standing", "with_position"},
+    "static/campus_compliance.py": {"supply_of"},
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -59,7 +74,21 @@ UNITS_ONLY = {
     "static/voltage_control.py": {"droop_from"},
 }
 #: They take a campus file, which ``refuse_switches`` checks.
-FILE = {"drivers/campus_study.py": {"prepare_campus"}}
+FILE = {
+    "drivers/campus_study.py": {"prepare_campus"},
+    "producers/campus.py": {"branch_year_differences"},
+}
+#: They take a campus with build years in no period: they put it into the
+#: period of each hour, or read nothing that the years change (``islands`` the
+#: tie, ``campus_cases`` the grid's fault level).
+ALL_PERIODS = {
+    "drivers/campus_study.py": {"campus_rerun", "_planning_hour"},
+    "static/campus_invest.py": {"_study_hour", "study_from"},
+    "static/frequency.py": {"campus_frequency_study", "e1_every_hour", "propose_cuts"},
+    "static/harmonic_scan.py": {"campus_cases"},
+    "static/island_hours.py": {"island_static_study"},
+    "static/ssti_uif.py": {"islands"},
+}
 #: The methods with a built campus. The solver builds its campus itself, through the gate.
 METHODS = {
     "static/campus_milp.py": {
@@ -238,10 +267,30 @@ def _functions():
 FUNCTIONS = list(_functions())
 
 
+EVERY = "refuse_built(campus, all_periods=True)"
+
+
+def test_the_functions_that_take_every_period_are_listed():
+    found = {}
+    for module, f in FUNCTIONS:
+        if EVERY in ast.unparse(f):
+            found.setdefault(module, set()).add(f.name)
+    assert found == ALL_PERIODS
+
+
+def test_the_gate_refuses_a_campus_with_build_years_and_no_period():
+    timeless = SimpleNamespace(name="C", branch_years={"T1": (2040, 25)}, period=None)
+    with pytest.raises(ContractError, match="needs the period"):
+        S.refuse_built(timeless)
+    S.refuse_built(timeless, all_periods=True)
+    timeless.period = 2030
+    S.refuse_built(timeless)
+
+
 def _refuses_first(f):
     """``f``'s first statement after its text is ``refuse_built(campus)``."""
     body = f.body[1:] if ast.get_docstring(f) is not None else f.body
-    return ast.unparse(body[0]) == "refuse_built(campus)"
+    return ast.unparse(body[0]) in ("refuse_built(campus)", EVERY)
 
 
 def _listed(module, name):

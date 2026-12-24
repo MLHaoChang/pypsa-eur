@@ -59,6 +59,7 @@ from itertools import combinations, product
 from typing import NamedTuple
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static.branch_years import needs_period
 from gridspine.schema.island import GFM_CONTROLS, SOURCES
 from gridspine.schema.network import MAX_NAME_LEN, NAME_CHARSET
 
@@ -201,15 +202,21 @@ def _not_supported(found) -> ContractError:
     )
 
 
-def refuse_built(campus) -> None:
+def refuse_built(campus, all_periods=False) -> None:
     """
     The gate for a built campus: every function that takes one and does not
     know switches calls this first. It refuses switches, and interlocks
     without switches too, in the words of :func:`refuse_switches`.
+
+    It also refuses a campus whose branches have build years and that is in no
+    period. ``all_periods``: the function takes the campus of every period and
+    puts it into the period of each hour, or reads nothing that the years change.
     """
     found = [key for key in BLOCKS if getattr(campus, key, None)]
     if found:
         raise _not_supported(found)
+    if not all_periods:
+        needs_period(campus)
 
 
 def refuse_switches(spec, reader) -> None:
