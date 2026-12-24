@@ -11,6 +11,8 @@ Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), four re
 
 Since 2026-12-23 `eh_microgrid_staged` has no failing result at the hours checked: the sizing uses the real rate (#3116), which gives other battery sizes. The cause below remains, and a check of every hour can still find failing ones.
 
+Since 2026-12-24 a battery gives only what it has stored (E3-02) and the sizing pays for battery wear (#3213): 21 results in all 10 hours fail in `eh_microgrid`, 64 results in 28 of 34 hours in `eh_microgrid_staged` (18 and 59 before the wear). `DIESEL_1` at 0.9 MW is enough at hours 45 and 69 of the first, and at hour 89 of 2027 and hour 78 of 2030 of the second; elsewhere no single genset is. In most of these hours at least one battery is empty.
+
 Causes, read and measured:
 
 - `eh_microgrid` ships with `island_constraints` false, so its solve holds none of the island's events. All diesels stand still in the three hours.
