@@ -158,8 +158,12 @@ def _outage_rows(n) -> list[dict]:
             if src == "carrier_default":
                 # The rate alone where the repair time is the asset's own.
                 own = params.at[name, "mttr_source"] == "asset"
-                groups.setdefault(("rate_only" if own else "rate", carriers[name]), []).append(str(name))
-                if "outage_rate_basis" in df.columns and _is_set(df.at[name, "outage_rate_basis"]):
+                groups.setdefault(
+                    ("rate_only" if own else "rate", carriers[name]), []
+                ).append(str(name))
+                if "outage_rate_basis" in df.columns and _is_set(
+                    df.at[name, "outage_rate_basis"]
+                ):
                     unused_basis.add(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
@@ -187,10 +191,15 @@ def _outage_rows(n) -> list[dict]:
                 own = kind == "rate_only"
                 repair = "" if own else f", repair {_number(d.mttr_hours)} h"
                 if own:
-                    reason += (". The studies do not use the repair time of a storage" if attr in STORAGES
-                               else ". The repair time is the asset's own")
+                    reason += (
+                        ". The studies do not use the repair time of a storage"
+                        if attr in STORAGES
+                        else ". The repair time is the asset's own"
+                    )
                 if ignored := [x for x in names if x in unused_basis]:
-                    reason += f". The rate basis entered on {', '.join(ignored)} is not used"
+                    reason += (
+                        f". The rate basis entered on {', '.join(ignored)} is not used"
+                    )
                 out.append(
                     _row(
                         f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",

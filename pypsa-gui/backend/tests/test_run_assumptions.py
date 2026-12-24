@@ -136,10 +136,13 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     # compared by (``provenance_graph.eh_study``).
     n.generators.loc["gt", "outage_rate_basis"] = "FOR"
     with_basis = run_assumptions(n, {}, None)
-    assert [(r["key"], r["value"]) for r in with_basis] == [(r["key"], r["value"]) for r in rows]
+    assert [(r["key"], r["value"]) for r in with_basis] == [
+        (r["key"], r["value"]) for r in rows
+    ]
     row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
     assert row["reason"].endswith(
-        ". The repair time is the asset's own. The rate basis entered on gt is not used")
+        ". The repair time is the asset's own. The rate basis entered on gt is not used"
+    )
 
 
 def test_an_asset_rate_without_a_basis_is_assumed_forced_outage():

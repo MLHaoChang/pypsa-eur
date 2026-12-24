@@ -519,7 +519,9 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
         )
     own = source == "carrier_default" and row["mttr_source"] == "asset"
     note = "the repair time is the asset's own" if own else ""
-    return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source, note)
+    return Component(
+        name, float(row["rate"]), float(row["mttr_hours"]), cap, source, note
+    )
 
 
 def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
