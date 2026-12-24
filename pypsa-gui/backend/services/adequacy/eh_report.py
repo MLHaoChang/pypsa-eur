@@ -819,9 +819,15 @@ OLD_UNIT_COST_NOTE = (
 def _withhold_old_unit_costs(tea, periods: bool):
     """A ``tea`` block without the figures an older rule worked out: the cost per MWh from before
     E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27;
-    the cost of hydrogen also from before it counted idle electrolysers."""
+    the cost of hydrogen also from before it counted idle electrolysers. An odd value counts as absent."""
     if not isinstance(tea, dict):
-        return tea
+        return None
+    tea = dict(tea)
+    if not isinstance(tea.get("lcoe_note", ""), str):
+        tea["lcoe_note"] = None
+    idle = tea.get("idle_electrolysers")
+    if idle is not None and not (isinstance(idle, list) and all(isinstance(x, str) for x in idle)):
+        tea["idle_electrolysers"] = None
     out = dict(tea)
     if not tea.get("electricity_only") and tea.get("lcoe_eur_per_mwh") is not None:
         out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
@@ -844,9 +850,10 @@ def old_shortfall_cost(body: dict) -> bool:
     """Whether a stored study took too much off its cost at target for unserved energy (before
     E1-28): it left some unserved over several investment periods, which a solve can discount. An
     unknown amount reads as some."""
+    tea = body.get("tea")
     return (body.get("period_basis") == "npv_multi_period"
             and body.get("achieved_ens_permyriad") != 0
-            and not (body.get("tea") or {}).get("electricity_only"))
+            and not (isinstance(tea, dict) and tea.get("electricity_only")))
 
 
 def mark_legacy_report(body: dict) -> dict:
@@ -863,6 +870,8 @@ def mark_legacy_report(body: dict) -> dict:
     if isinstance(tea, dict):
         marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"), periods)}
     out = dict(body)
+    if not isinstance(body.get("cost_note", ""), str):
+        out["cost_note"] = None
     if old_shortfall_cost(body):
         out.update({"cost_at_target_eur": None, "cost_note": OLD_COST_AT_TARGET_NOTE})
         if isinstance(sections.get("cost"), dict):

@@ -362,11 +362,13 @@ def _headline(eh_report: dict | None) -> dict[str, Any]:
     if not isinstance(eh_report, dict):
         return {}
     headline = {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
-    if eh_report.get("cost_note"):  # why the cost at target is withheld
-        headline["cost_note"] = eh_report["cost_note"]
+    if not isinstance(headline["tea"], dict):  # an odd value in a stored report counts as absent
+        headline["tea"] = None
+    if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
+        headline["cost_note"] = note
     # Only where there is some, so a report without battery wear keeps its content and hash.
-    if eh_report.get("battery_wear_eur"):
-        headline["battery_wear_eur"] = eh_report["battery_wear_eur"]
+    if isinstance(wear := eh_report.get("battery_wear_eur"), (int, float)) and wear:
+        headline["battery_wear_eur"] = wear
     return headline
 
 
@@ -934,7 +936,9 @@ def _study_cost_per_mwh(tea: dict) -> str:
     """The study's cost per MWh, or why it has none."""
     value = F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)
     note = tea.get("lcoe_note")
-    return note.removeprefix("The cost per MWh is ") if value == F.NOT_ESTABLISHED and note else value
+    if value != F.NOT_ESTABLISHED or not (isinstance(note, str) and note):
+        return value
+    return note.removeprefix("The cost per MWh is ")
 
 
 def _t_tea(tea: dict) -> EvidenceTable:
@@ -1012,7 +1016,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
     tea = headline.get("tea")
     if isinstance(tea, dict) and (tea or ok("tea") is not None):
         out["tea"] = _t_tea(tea)
-    elif (p := ok("tea")) is not None:
+    elif isinstance(p := ok("tea"), dict):
         out["tea"] = _t_tea(p)
     gates = headline.get("gates")
     if isinstance(gates, dict) and (gates or ok("gates") is not None):

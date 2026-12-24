@@ -1869,8 +1869,9 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
+                from services.solver import pf_parts
                 from services.solver.pf_seed import run_pf as _run_pf
-                _run_pf(network, phase)
+                pf_parts.solve(network, lambda m: _run_pf(m, phase))
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
@@ -2022,7 +2023,8 @@ def run_simulation(
                     log_queue.put(f"ERROR: Stage 2 AC PF: {exc}")
                     for line in tb_str.rstrip().split("\n"):
                         log_queue.put(f"TRACEBACK: {line}")
-                    condition = f"{condition}; ac_pf_failed: {exc}"
+                    from services.run_grid_pf import flow_error
+                    condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
