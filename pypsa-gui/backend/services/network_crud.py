@@ -983,10 +983,25 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         if changed:
             asset_provenance.mark_customised(n, component_class, new_name, {k: before[k] for k in changed})
         _normalise_flag_column(n, attr)
+    if new_name != name:
+        _rename_unit_size(n, name, new_name)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")
     change_log_service.log("update", component_class, new_name, desc + (f". {notice}" if notice else ""))
     return {"name": new_name, "notice": notice} if notice else {"name": new_name}
+
+
+def _rename_unit_size(n, old: str, new: str) -> None:
+    """Keep the unit size entered for a renamed asset: the solver settings hold it by the asset's name."""
+    from dataclasses import replace
+
+    from services.adequacy import unit_size_entry
+
+    state = PyPSAService.get_solver_state()
+    with PyPSAService.get_solver_state_lock():
+        cfg = state.get("solver_config")
+        if (sizes := unit_size_entry.renamed(n, cfg, old, new)) is not None:
+            state["solver_config"] = replace(cfg, **{unit_size_entry.FIELD: sizes})
 
 
 def _rename_map_route(component_class: str, old: str, new: str) -> None:

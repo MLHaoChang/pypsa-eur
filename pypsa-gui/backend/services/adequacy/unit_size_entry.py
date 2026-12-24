@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The unit size a user enters for one plant: what its form shows, and the settings entry behind it (E4-56).
+
+The size is kept in the solver settings (``firm_power_unit_mw``), not as the asset's build step, which would also
+make the solve build in whole steps. The other places that can name a size are shown beside it (``unit_sizes``)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+FIELD = "firm_power_unit_mw"
+#: The classes the reliability studies draw outages for unit by unit.
+CLASSES = {"Generator": "generators", "Link": "links"}
+
+
+def _stored(cfg) -> dict:
+    return dict(getattr(cfg, FIELD, None) or {})
+
+
+def counted(n, component: str, name: str) -> bool:
+    """Whether the reliability studies count this asset's own units."""
+    from services.adequacy.link_supply import firm_link_candidates
+    from services.adequacy.slack import is_slack_carrier, is_slack_name
+    from services.carrier_kind import electric_buses
+
+    if component == "Link":
+        return name in firm_link_candidates(n)
+    row = n.generators.loc[name]
+    return (
+        str(row["bus"]) in electric_buses(n)
+        and not is_slack_name(name)
+        and not is_slack_carrier(row["carrier"])
+    )
+
+
+def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
+    """What the form shows: the size entered here, the units it gives, every other place that names a size, and what
+    is wrong when they cannot be used together."""
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.unit_sizes import (
+        SETTINGS,
+        UnitSizeError,
+        named_sizes,
+        unit_sizes,
+    )
+
+    mw = solved_capacity(getattr(n, CLASSES[component]).loc[name])
+    out = {
+        "counted": counted(n, component, name),
+        "unit_mw": _stored(cfg).get(name),
+        "capacity_mw": mw,
+        "units": None,
+        "source": None,
+        "assumed": None,
+        "elsewhere": [],
+        "problem": None,
+    }
+    try:
+        out["elsewhere"] = [
+            {"place": place, "mw": size, "assumed": assumed}
+            for place, size, assumed in named_sizes(n, component, name, cfg, island)
+            if place != SETTINGS
+        ]
+        split = unit_sizes(n, component, [name], {name: mw}, cfg, island)[name]
+    except UnitSizeError as exc:
+        return out | {"problem": str(exc)}
+    return out | {
+        "units": len(split.sizes_mw),
+        "source": split.source,
+        "assumed": split.assumed,
+    }
+
+
+def with_size(cfg, name: str, unit_mw: float | None) -> dict:
+    """The settings' sizes with this asset's set, or taken out with None."""
+    sizes = _stored(cfg)
+    sizes.pop(name, None)
+    return sizes if unit_mw is None else sizes | {name: unit_mw}
+
+
+def renamed(n, cfg, old: str, new: str) -> dict | None:
+    """The settings' sizes after ``old`` became ``new``; None when nothing moves. The settings know an asset by its
+    name alone, so a size stays when another class still has an asset called ``old``."""
+    sizes = _stored(cfg)
+    if old not in sizes or any(
+        old in getattr(n, attr).index for attr in (*CLASSES.values(), "storage_units")
+    ):
+        return None
+    size = sizes.pop(old)
+    return {**sizes, new: size}

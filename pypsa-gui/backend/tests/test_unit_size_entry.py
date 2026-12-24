@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The unit size a user enters on a plant's form: kept in the settings, counted by the studies (E4-56)."""
+
+import json
+
+import pypsa
+import pytest
+
+from project_templates.eh_templates import ISLAND_CONFIG
+from services.adequacy.island_config import SIDECAR_NAME
+from services.adequacy.link_supply import sampled_fleet
+
+URL = "/api/simulation/unit_size/Generator/"
+
+
+def _net():
+    n = pypsa.Network()
+    n.set_snapshots(range(24))
+    n.add("Bus", ["site", "gas"], carrier=["AC", "gas"])
+    n.add("Load", "load", bus="site", p_set=30.0)
+    rate = {"outage_rate_value": 0.1, "outage_rate_basis": "FOR", "mttr_hours": 50.0}
+    n.add("Generator", "plant", bus="site", carrier="gas", p_nom=40.0, **rate)
+    n.add("Generator", "well", bus="gas", carrier="gas", p_nom=500.0)
+    n.add("Link", "turbine", bus0="gas", bus1="site", p_nom=50.0, efficiency=0.4, **rate)  # fmt: skip
+    return n
+
+
+@pytest.fixture
+def site(client, install_network):
+    install_network(_net())
+    return client
+
+
+def _put(client, value, was=None, url=URL + "plant"):
+    return client.put(url, json={"unit_mw": value, "was": was})
+
+
+@pytest.fixture
+def ctx(site, session_ctx):
+    return session_ctx(site)
+
+
+def _config(ctx):
+    return ctx.solver_state["solver_config"]
+
+
+def test_without_a_size_the_plant_is_one_unit_and_the_answer_says_it_is_assumed(site):
+    got = site.get(URL + "plant").json()
+    assert (got["unit_mw"], got["units"], got["assumed"], got["counted"]) == (
+        None,
+        1,
+        True,
+        True,
+    )
+    assert got["elsewhere"] == [] and got["problem"] is None
+
+
+def test_an_entered_size_splits_the_plant_in_the_studies(site, ctx):
+    got = _put(site, 10.0).json()
+    assert (got["unit_mw"], got["units"], got["assumed"]) == (10.0, 4, False)
+    units = {u.name: u for u in sampled_fleet(ctx.network, cfg=_config(ctx)).units}
+    assert units["plant"].shares == (0.25,) * 4
+    assert units["link:turbine"].shares == ()
+
+
+def test_a_link_is_split_by_the_mw_it_takes_in(site):
+    got = _put(site, 25.0, url="/api/simulation/unit_size/Link/turbine").json()
+    assert (got["capacity_mw"], got["units"]) == (50.0, 2)
+
+
+def test_no_size_takes_it_out_again_and_leaves_the_others(site, ctx):
+    _put(site, 10.0)
+    _put(site, 25.0, url="/api/simulation/unit_size/Link/turbine")
+    assert _put(site, None, was=10.0).json()["unit_mw"] is None
+    assert _config(ctx).firm_power_unit_mw == {"turbine": 25.0}
+
+
+@pytest.mark.parametrize("bad", [0, -1, "a"])
+def test_a_size_that_is_no_number_above_zero_is_refused(site, ctx, bad):
+    assert _put(site, bad).status_code == 422
+    assert _config(ctx).firm_power_unit_mw == {}
+
+
+def test_a_size_changed_elsewhere_is_not_written_over(site, ctx):
+    _put(site, 10.0)
+    answer = _put(site, 20.0, was=None)
+    assert answer.status_code == 409
+    assert answer.json()["detail"]["code"] == "unit_size_changed"
+    assert _config(ctx).firm_power_unit_mw == {"plant": 10.0}
+
+
+def test_another_entered_size_is_shown_with_its_place_and_what_is_wrong(site, ctx):
+    ctx.network.generators.loc["plant", "p_nom_mod"] = 20.0
+    got = _put(site, 10.0).json()
+    assert got["elsewhere"] == [
+        {
+            "place": "the asset's build step (p_nom_mod)",
+            "mw": 20.0,
+            "assumed": False,
+        }
+    ]
+    assert "10 MW in the Unit size field and 20 MW in the asset's build step" in got["problem"]  # fmt: skip
+    assert got["units"] is None
+
+
+def test_the_size_of_the_island_settings_is_shown(site, ctx, tmp_path):
+    ctx.storage_dir = str(tmp_path)
+    island = ISLAND_CONFIG["eh_datacenter"]
+    genset = island["units"]["genset_new"]
+    assert genset["unit_mw"] == {"value": 10.0, "source": "assumed"}
+    island = {**island, "units": {**island["units"], "plant": genset}}
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(island))
+    answer = site.get(URL + "plant")
+    assert answer.status_code == 200, answer.text
+    got = answer.json()
+    assert (got["units"], got["assumed"]) == (4, True)
+    assert got["elsewhere"] == [
+        {"place": "the island settings", "mw": 10.0, "assumed": True}
+    ]
+
+
+def test_an_asset_the_studies_do_not_draw_outages_for_says_so(site):
+    assert site.get(URL + "well").json()["counted"] is False
+
+
+def test_unknown_assets_and_classes_are_refused(site):
+    assert site.get(URL + "nothing").status_code == 404
+    assert _put(site, 10.0, url=URL + "nothing").status_code == 404
+    assert site.get("/api/simulation/unit_size/Load/load").status_code == 400
+
+
+def test_a_renamed_plant_keeps_its_size(site, ctx):
+    _put(site, 10.0)
+    row = {"name": "plant 2", "bus": "site"}
+    assert site.put("/api/network/generators/plant", json=row).status_code == 200
+    assert _config(ctx).firm_power_unit_mw == {"plant 2": 10.0}
+
+
+def test_a_name_another_class_still_has_keeps_the_size(site, ctx):
+    n = ctx.network
+    n.add("StorageUnit", "plant", bus="site", p_nom=1.0)
+    _put(site, 10.0)
+    row = {"name": "plant 2", "bus": "site"}
+    assert site.put("/api/network/generators/plant", json=row).status_code == 200
+    assert _config(ctx).firm_power_unit_mw == {"plant": 10.0}

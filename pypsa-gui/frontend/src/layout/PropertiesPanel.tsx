@@ -31,6 +31,7 @@ import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
 import { networkApi } from '../api/network'
 import ControlsBlock from './properties/ControlsBlock'
+import UnitSizeBlock from './properties/UnitSizeBlock'
 import { simulationApi } from '../api/simulation'
 import type { Bus, Carrier, Generator, Line, Link, LinkProfileMeta, Load, StorageUnit, Store, Transformer, LoadProfileMeta, GeneratorProfileMeta } from '../api/types'
 import { safeMax } from '../utils/numeric'
@@ -1972,6 +1973,7 @@ export function LinkPanel({ name }: { name: string }) {
       {/* From and To bus lead LinkCard's own read-out: not repeated here. */}
       <LinkCard key={link.name} link={link} mode="detail" onRename={n => setSelectedComponent({ type: 'Link', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${link.name}`} component="Link" name={link.name} />
       <ControlsBlock key={`controls:${link.name}`} name={link.name} />
       {currentProject && (
         <Section title="Availability">
@@ -2015,6 +2017,7 @@ function GeneratorPanel({ name }: { name: string }) {
       </Section>
       <GeneratorCard key={gen.name} gen={gen} mode="detail" onRename={n => setSelectedComponent({ type: 'Generator', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${gen.name}`} component="Generator" name={gen.name} />
       <ControlsBlock key={`controls:${gen.name}`} name={gen.name} />
       {currentProject && editors && !editors.availability && (
         <Section title="Profile">

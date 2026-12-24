@@ -65,7 +65,7 @@ def test_whole_units_and_the_rest_as_the_last_one(mw, sizes):
 
 def test_the_order_of_the_sources():
     same = network(g=10.0)
-    assert "settings" in split(n=same, c=cfg(g=10.0), isl=island(10.0)).source
+    assert "Unit size field" in split(n=same, c=cfg(g=10.0), isl=island(10.0)).source
     assert "p_nom_mod" in split(n=same, isl=island(10.0)).source
     got = split(isl=island(20.0))
     assert got.sizes_mw == (20.0, 20.0) and "island" in got.source and not got.assumed
@@ -94,9 +94,9 @@ def test_a_size_the_app_assumed_is_marked_and_gives_way_to_one_that_was_entered(
     [
         (
             {"c": cfg(g=20.0), "isl": island(10.0)},
-            ("solver settings", "island settings"),
+            ("Unit size field", "island settings"),
         ),
-        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("solver settings", "p_nom_mod")),
+        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("Unit size field", "p_nom_mod")),
         ({"n": network(g=20.0), "isl": island(10.0)}, ("p_nom_mod", "island settings")),
     ],
 )

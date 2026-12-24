@@ -399,26 +399,16 @@ def _fuel_exclusions(
     return why, fuel
 
 
-def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=None):
-    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3)."""
-    from services.adequacy.activity import ActivityContext, period_blocks
-    from services.adequacy.copt import CoptUnit, split_plants
+def firm_link_candidates(n) -> list[str]:
+    """The Links that can supply an electrical bus in the firm-backup role, sorted; not yet whether each is credited."""
     from services.adequacy.eh_stages import _series
-    from services.adequacy.energization import capped_mw
-    from services.carrier_kind import electric_buses
-    from services.adequacy.occurrence import (
-        OutageRateError,
-        basis_refusal,
-        rate_is_usable,
-        refuse_bases,
-        resolve_outage_params,
-    )
     from services.adequacy.slack import is_slack_carrier, is_slack_name
+    from services.carrier_kind import electric_buses
     from services.solver.storage_inventory import list_storages
 
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
-        return [], [], []
+        return []
     elec = electric_buses(n)
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
@@ -435,9 +425,29 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=N
         # consumer on bus1, not supply.
         if np.any(_series(n, lk, "efficiency", 1.0) > 0.0):
             cands.append(str(lk))
+    return sorted(cands)
+
+
+def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=None):
+    """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3)."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.copt import CoptUnit, split_plants
+    from services.adequacy.eh_stages import _series
+    from services.adequacy.energization import capped_mw
+    from services.carrier_kind import electric_buses
+    from services.adequacy.occurrence import (
+        OutageRateError,
+        basis_refusal,
+        rate_is_usable,
+        refuse_bases,
+        resolve_outage_params,
+    )
+
+    cands = firm_link_candidates(n)
     if not cands:
         return [], [], []
-    cands.sort()
+    ldf = n.links
+    elec = electric_buses(n)
     params = resolve_outage_params(n, "links")
     fuel_outage = resolve_outage_params(n, "generators")
     blocks = period_blocks(n.snapshots)

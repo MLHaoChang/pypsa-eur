@@ -89,7 +89,7 @@ def _rows(n, cfg=None, island=None):
     return [
         r
         for r in run_assumptions(n, cfg, None, island)
-        if r["key"].startswith("one_unit")
+        if r["key"].startswith("unit_size")
     ]
 
 
@@ -99,17 +99,22 @@ def test_the_open_item_goes_when_a_size_is_entered():
         unsolved={"p_nom": 0.0, "p_nom_extendable": True},
         split={"p_nom_mod": 10.0},
     )
-    (row,) = _rows(n)
-    assert (row["component"], row["entity"], row["field"]) == (
-        "Generator",
-        "big, unsolved",
-        "p_nom_mod",
-    )
-    assert row["shown"] == "one unit each"
+    rows = _rows(n)
+    assert [(r["component"], r["entity"], r["field"], r["shown"]) for r in rows] == [
+        ("Generator", "big", "unit_size_mw", "one unit"),
+        ("Generator", "unsolved", "unit_size_mw", "one unit"),
+    ]
     (row,) = _rows(n, {"firm_power_unit_mw": {"big": 10.0}})
-    assert (row["entity"], row["shown"]) == ("unsolved", "one unit")
+    assert row["entity"] == "unsolved"
     island = {"units": {"unsolved": {"unit_mw": {"value": 10.0, "source": "user"}}}}
     assert _rows(n, {"firm_power_unit_mw": {"big": 10.0}}, island) == []
+
+
+def test_many_plants_end_in_one_row():
+    rows = _rows(_net(**{f"g{i:02}": {} for i in range(15)}))
+    assert len(rows) == 13
+    assert rows[-1]["label"] == "Unit size (3 more plants)"
+    assert rows[-1]["entity"] == ""
 
 
 def test_a_supplying_link_is_an_open_item_too():

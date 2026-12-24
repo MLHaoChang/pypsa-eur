@@ -25,7 +25,7 @@ ROUNDING = 1e-3
 MAX_UNITS = 1000
 
 SETTINGS, BUILD_STEP, ISLAND = (
-    "the solver settings",
+    "the Unit size field",
     "the asset's build step (p_nom_mod)",
     "the island settings",
 )
@@ -74,12 +74,17 @@ def _known(
     if math.isfinite(step) and step > 0:
         out.append((BUILD_STEP, step, False))
     if component != "StorageUnit":
-        cell = (((island or {}).get("units") or {}).get(name) or {}).get("unit_mw")
-        value, source = (
-            (cell.get("value"), cell.get("source"))
-            if isinstance(cell, Mapping)
-            else (cell, None)
-        )
+        unit = ((island or {}).get("units") or {}).get(name) or {}
+        if "values" in unit:  # as ``island_config`` reads them from the project
+            value = unit["values"].get("unit_mw")
+            source = (unit.get("sources") or {}).get("unit_mw")
+        else:  # as they are written
+            cell = unit.get("unit_mw")
+            value, source = (
+                (cell.get("value"), cell.get("source"))
+                if isinstance(cell, Mapping)
+                else (cell, None)
+            )
         size = float(value or 0.0)
         if math.isfinite(size) and size > 0:
             out.append((ISLAND, size, source == "assumed"))
@@ -90,10 +95,17 @@ def known_sizes(
     n, component: str, name: str, cfg, island: Mapping | None
 ) -> list[float]:
     """The MW of every place that names a unit size for the asset; empty without one."""
-    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
     return [
-        size for _place, size, _assumed in _known(n, component, name, overrides, island)
+        size for _place, size, _assumed in named_sizes(n, component, name, cfg, island)
     ]
+
+
+def named_sizes(
+    n, component: str, name: str, cfg, island: Mapping | None
+) -> list[tuple[str, float, bool]]:
+    """``(place, MW, assumed)`` of every place that names a unit size for the asset, the one that counts first."""
+    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
+    return _known(n, component, name, overrides, island)
 
 
 def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:

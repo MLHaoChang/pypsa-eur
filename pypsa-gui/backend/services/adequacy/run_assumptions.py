@@ -28,6 +28,9 @@ from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
+
+#: Plants without a unit size that get a row of their own; the rest are one row.
+MOST_PLANTS = 12
 CARD = "reliability"
 
 _COMPONENTS = (
@@ -437,11 +440,11 @@ def fuel_supply_rows(n) -> list[dict]:
     return out
 
 
-def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
-    """One row per component for the plants that can fail and whose unit size is
-    not entered, so all of a plant's power is lost at once (E4-56), and one for
-    each plant whose size the app assumed itself. A size that
-    cannot be used gives no row: the run refuses it by name."""
+def unit_size_rows(n, cfg: Any, island: dict | None) -> list[dict]:
+    """One row for each plant that can fail and whose unit size nobody entered,
+    so each opens its own form (E4-56): it counts as one unit, or by the size
+    the island settings assume. A size that cannot be used gives no row: the
+    run refuses it by name."""
     from types import SimpleNamespace
 
     from services.adequacy.copt import _membership_walk
@@ -473,39 +476,37 @@ def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
             if u.size_assumed and u.q > 0.0
         },
     }
-    # A size the app assumed itself has a figure of its own; the others count as one unit.
-    given = [(c, g, s) for c, x in found.items() for g, s in x.items() if s != ONE_UNIT]
-    found = {c: [g for g, s in x.items() if s == ONE_UNIT] for c, x in found.items()}
-    return [
-        _row(
-            f"one_unit:{component}",
-            f"Unit size ({', '.join(names)})",
-            None,
-            "one unit" if len(names) == 1 else "one unit each",
-            "default",
-            "no unit size was entered, so a failure takes out the whole plant",
-            ASSET_SECTION,
-            component=component,
-            entity=", ".join(names),
-            field="p_nom_mod",
-        )
-        for component, names in found.items()
-        if names
-    ] + [
+    rows = [(c, g, s) for c, x in found.items() for g, s in x.items()]
+    out = [
         _row(
             f"unit_size:{component}:{name}",
             f"Unit size ({name})",
             None,
-            source.removesuffix(", assumed"),
+            "one unit" if source == ONE_UNIT else source.removesuffix(", assumed"),
             "default",
-            "no unit size was entered, so this one decides how much fails at once",
+            "no unit size was entered, so a failure takes out the whole plant"
+            if source == ONE_UNIT
+            else "no unit size was entered, so this one decides how much fails at once",
             ASSET_SECTION,
             component=component,
             entity=name,
-            field="p_nom_mod",
+            field="unit_size_mw",
         )
-        for component, name, source in given
+        for component, name, source in rows[:MOST_PLANTS]
     ]
+    if more := rows[MOST_PLANTS:]:
+        out.append(
+            _row(
+                "unit_size:more",
+                f"Unit size ({len(more)} more plants)",
+                None,
+                "one unit each, or the size of the island settings",
+                "default",
+                "no unit size was entered, and it decides how much fails at once",
+                ASSET_SECTION,
+            )
+        )
+    return out
 
 
 def run_assumptions(
@@ -517,7 +518,7 @@ def run_assumptions(
     rows = _goal_rows(cfg, template)
     if n is not None:
         rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
-        rows += one_unit_rows(n, cfg, island)
+        rows += unit_size_rows(n, cfg, island)
     return rows
 
 

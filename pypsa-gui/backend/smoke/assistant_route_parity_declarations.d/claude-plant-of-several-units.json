@@ -1,0 +1,6 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/simulation/unit_size/{component}/{name}", "reason": "held-by-spec",
+  "issue": ".scratch/engine-check-2026-12-22/issues/e4-56b-set-the-unit-size-in-chat.md"},
+ {"method": "PUT", "path": "/api/simulation/unit_size/{component}/{name}", "reason": "held-by-spec",
+  "issue": ".scratch/engine-check-2026-12-22/issues/e4-56b-set-the-unit-size-in-chat.md"}
+]}

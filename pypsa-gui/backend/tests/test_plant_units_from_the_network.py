@@ -92,6 +92,24 @@ FLEETS = {
 }  # fmt: skip
 
 
+def test_the_island_settings_of_a_project_give_the_size(tmp_path):
+    """The settings as the app reads them from the project's folder, which is not how they are written."""
+    import json
+
+    from project_templates.eh_templates import ISLAND_CONFIG
+    from services.adequacy.island_config import SIDECAR_NAME, project_island
+    from services.adequacy.unit_sizes import unit_sizes
+
+    n = pypsa.Network()
+    n.add("Bus", "site")
+    n.add("Generator", "genset_new", bus="site", p_nom=36.67)
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(ISLAND_CONFIG["eh_datacenter"]))
+    island = project_island(tmp_path)
+    split = unit_sizes(n, "Generator", ["genset_new"], {"genset_new": 36.67}, None, island)  # fmt: skip
+    assert len(split["genset_new"].sizes_mw) == 4
+    assert split["genset_new"].source == "10 MW from the island settings, assumed"
+
+
 def test_every_run_passes_the_island_settings_on():
     """A caller that forgets them would count a plant as one unit where another run counts several."""
     missing = []
