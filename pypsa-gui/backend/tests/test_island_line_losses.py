@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import project_registry, run_actions
@@ -58,6 +59,20 @@ def test_the_study_stays_without_losses_where_the_projects_solve_has_none(projec
     without = _baseline(project)
     _settings(project, transmission_losses=True, sclopf=True)
     assert _baseline(project) == without
+
+
+def test_a_line_without_a_largest_size_is_named_before_any_solve(project, monkeypatch):
+    n = _site()
+    n.lines["s_nom"], n.lines["s_nom_extendable"] = 0.0, True
+    d = project_registry.project_dir(project)
+    n.export_to_netcdf(str(d / "network.nc"))
+    assert ce.run_island_study(project)["variants"]["baseline"]["status"] == "ok"
+    _settings(project, transmission_losses=True)
+    monkeypatch.setattr("services.solver.island.island_study", lambda *a, **k: 1 / 0)
+    with pytest.raises(HTTPException) as refused:
+        ce.run_island_study(project)
+    assert refused.value.status_code == 422
+    assert "“long” needs a “Maximum capacity”" in refused.value.detail
 
 
 def test_a_study_from_before_the_losses_reads_as_not_checked(project):
