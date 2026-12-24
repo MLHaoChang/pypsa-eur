@@ -184,6 +184,18 @@ def test_the_verdict_reads_fresh_and_carries_its_value(study):
     assert _step(out, S.LOLE_CI)
 
 
+def test_an_older_cost_the_page_withholds_is_not_explained_either(study):
+    """E1-28: it took too much off for unserved energy over several periods."""
+    from services.provenance_graph.eh_study import Unrecorded, normalise
+
+    report = {"cost_at_target_eur": 5.0, "achieved_ens_permyriad": 3.0}
+    report["period_basis"] = "npv_multi_period"
+    old = {"status": "done", "report": report}
+    assert isinstance(normalise(old).figures["design_cost"], Unrecorded)
+    new = {"status": "done", "report": report | {"tea": {"electricity_only": True}}}
+    assert normalise(new).figures["design_cost"] == 5.0
+
+
 def test_design_cost_never_reads_fresh_on_the_revision_alone(study):
     """W1: finance/currency and the pack's prices sit outside the revision counter; neither is recorded."""
     out = explain_study_figure("design_cost")

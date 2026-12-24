@@ -162,3 +162,129 @@ def test_atlite_import_is_caged():
         cwd=str(pathlib.Path(__file__).resolve().parent.parent),
     )
     assert proc.returncode == 0, proc.stderr
+
+
+# --- the process netCDF lock ---------------------------------------------------
+
+POINTS = [("a", 13.25, 52.25), ("b", 13.0, 52.5), ("c", 13.12, 52.37)]
+
+
+def _open_files(path):
+    """Handles xarray still holds on `path`."""
+    from xarray.backends.file_manager import FILE_CACHE
+
+    return [key for key in FILE_CACHE if str(path) in repr(key)]
+
+
+@pytest.fixture
+def stored_angles_cutout(fixture_cutout, tmp_path):
+    """The fixture plus what an ERA5 cutout stores beside the weather: the
+    height and the solar angles."""
+    import xarray as xr
+    from atlite.pv.solar_position import SolarPosition
+
+    ds = xr.load_dataset(fixture_cutout)
+    angles = SolarPosition(ds).load()
+    for name in ("altitude", "azimuth"):
+        ds[f"solar_{name}"] = angles[name].transpose("time", "y", "x")
+        ds[f"solar_{name}"].attrs.update(module="era5", feature="influx")
+    ds["height"] = (("y", "x"), np.arange(ds.y.size * ds.x.size, dtype="f4").reshape(ds.y.size, ds.x.size))
+    path = tmp_path / "stored.nc"
+    ds.to_netcdf(path)
+    return path
+
+
+@pytest.mark.parametrize("technology", ["wind", "solar"])
+@pytest.mark.parametrize("which", ["fixture_cutout", "stored_angles_cutout"])
+def test_the_cutout_is_read_and_closed_under_the_lock_with_the_same_result(
+        request, monkeypatch, technology, which):
+    """Nothing is read lazily during the conversion, and the series equal
+    atlite's own on the whole, lazily opened cutout exactly."""
+    import atlite
+    import xarray as xr
+
+    from services.pypsa_service import PyPSAService
+
+    path = request.getfixturevalue(which)
+    lock = PyPSAService.get_netcdf_io_lock()
+    seen, method = [], "wind" if technology == "wind" else "pv"
+    real_open, real_convert = xr.open_dataset, getattr(atlite.Cutout, method)
+
+    def opened(*args, **kwargs):
+        seen.append(("open", lock._is_owned()))
+        return real_open(*args, **kwargs)
+
+    def convert(*args, **kwargs):
+        out = real_convert(*args, **kwargs)
+        # xarray opens a closed file again for a lazy read: look afterwards.
+        seen.append(("converted", lock._is_owned(), _open_files(path)))
+        return out
+
+    params = _wind_params(path) if technology == "wind" else _pv_params(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(xr, "open_dataset", opened)
+        patch.setattr(atlite.Cutout, method, convert)
+        res = _gen(POINTS, technology, params)
+    assert seen == [("open", True), ("converted", False, [])]
+
+    whole = atlite.Cutout(path=str(path))
+    if technology == "wind":
+        da = whole.wind(turbine=TURBINE, aggregate_time=None,
+                        interpolation_method="logarithmic")
+    else:
+        da = whole.pv(panel=PANEL, orientation=ORIENTATION, tracking=None,
+                      clearsky_model="simple", aggregate_time=None)
+    for name, lon, lat in POINTS:
+        expected = da.sel(y=lat, x=lon, method="nearest").values
+        assert np.array_equal(res.series[name].values, expected)
+
+
+def test_a_cutout_that_fails_to_load_is_closed_and_the_lock_is_free(
+        fixture_cutout, monkeypatch):
+    import xarray as xr
+
+    from services.profile_gen import atlite_source
+    from services.profile_gen.engine import ProfilePoint
+    from services.pypsa_service import PyPSAService
+
+    def broken(self, *args, **kwargs):
+        raise OSError("NetCDF: HDF error")
+
+    monkeypatch.setattr(xr.Dataset, "load", broken)
+    with pytest.raises(OSError, match="HDF error"):
+        atlite_source._read_cells(fixture_cutout, [ProfilePoint("a", 13.25, 52.25)], 2020)
+    assert _open_files(fixture_cutout) == []
+    assert not PyPSAService.get_netcdf_io_lock()._is_owned()
+
+
+def test_only_the_rows_and_columns_with_a_point_are_read(fixture_cutout):
+    from services.profile_gen import atlite_source
+    from services.profile_gen.engine import ProfilePoint
+
+    points = [ProfilePoint("a", 13.25, 52.25), ProfilePoint("b", 13.26, 52.25)]
+    _, cells = atlite_source._read_cells(fixture_cutout, points, 2020)
+    assert dict(cells.sizes) == {"time": 48, "y": 1, "x": 1}
+
+
+@pytest.mark.parametrize("side", ["west", "east", "south", "north"])
+def test_a_point_is_covered_up_to_half_a_cell_past_each_edge(fixture_cutout, side):
+    import xarray as xr
+
+    from services.profile_gen import atlite_source
+    from services.profile_gen.engine import ProfilePoint
+
+    with xr.open_dataset(fixture_cutout) as ds:
+        xs, ys = ds.x.values, ds.y.values
+    half = {"x": (xs[1] - xs[0]) / 2, "y": (ys[1] - ys[0]) / 2}
+    axis, edge, out = {"west": ("x", xs[0], -1), "east": ("x", xs[-1], 1),
+                       "south": ("y", ys[0], -1), "north": ("y", ys[-1], 1)}[side]
+
+    def read(past):
+        at = {"x": float(xs[1]), "y": float(ys[1])}
+        at[axis] = float(edge + out * past)
+        point = ProfilePoint("a", at["x"], at["y"])
+        return atlite_source._read_cells(fixture_cutout, [point], 2020)[1]
+
+    assert float(read(half[axis] * 0.99)[axis][0]) == float(edge)
+    with pytest.raises(InvalidCoordinatesError):
+        read(half[axis] * 1.01)

@@ -296,3 +296,25 @@ def test_an_electrolyser_is_named_also_where_no_load_is_assumed(ctx):
     assert load_reactive.assumed_line(both) == (
         "Assumes a power factor for 1 of 1 load. Counts 2 links that draw power at power factor 1."
     )
+
+
+def test_the_report_reads_the_solve_where_the_flow_is_out_of_date(ctx):
+    from services.reports import network_chapters
+
+    out, _ = _flow(_net())
+    ctx.network, ctx.solver_state = (
+        _net(),
+        {**out, "ac_pf_results": {}, "ac_pf_network_revision": 1},
+    )
+    assert network_chapters._flow_token(ctx) == {"solver_kind": "ac_pf"}
+    _campus(ctx, 0.8, "user")
+    assert network_chapters._flow_token(ctx) == {}
+
+
+def test_a_switched_off_load_is_not_counted(ctx):
+    n = _net()
+    n.add("Load", "spare", bus="b", p_set=5.0, active=False)
+    n.optimize(solver_name="highs", log_to_console=False)
+    out, said = _flow(n)
+    assert [r["load"] for r in out["ac_pf_load_mvar"]["rows"]] == ["mill"]
+    assert "1 of 1 loads" in said
