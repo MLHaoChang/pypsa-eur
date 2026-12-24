@@ -447,7 +447,8 @@ def test_require_writable_runs_on_the_project_named(dc, monkeypatch):
     real = project_write_gate.require_writable
 
     def spy(db, user, project, *a, **k):
-        seen.append(getattr(project, "uuid", None))
+        # An authorized project has `uuid`, a database row `id`.
+        seen.append(str(getattr(project, "uuid", None) or project.id))
         return real(db, user, project, *a, **k)
 
     monkeypatch.setattr(project_write_gate, "require_writable", spy)
