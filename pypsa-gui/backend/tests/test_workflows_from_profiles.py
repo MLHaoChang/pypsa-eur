@@ -75,7 +75,7 @@ def test_each_study_chain_step_names_its_stage_gate_and_carries_its_gate_file():
     source = next(s for s in SOURCES if s.stem == "dc-study-chain")
     meta = yaml.safe_load(source.read_text().split("---\n")[1])
     wf = get_workflow("dc-study-chain")
-    assert wf.templates == frozenset(run_profiles.DC_CHAIN_TEMPLATES)
+    assert wf.needs_project
     chain = {s["id"]: s["chain_stage"] for s in meta["steps"]}
     assert list(chain.values()) == list(run_profiles.DC_CHAIN_GATES)
     for step in wf.steps:
@@ -95,3 +95,19 @@ def test_a_step_with_both_a_stage_and_a_chain_stage_is_refused(tmp_path):
     )
     with pytest.raises(ValueError, match="both a stage and a chain_stage"):
         gen.generate(bad)
+
+
+@pytest.mark.parametrize("mode", ["guided", "expert"])
+def test_the_first_step_says_what_the_app_cannot_finish_in_both_modes(mode):
+    """A Guided turn carries the step and not the workflow's preamble, so the step holds the rule. The thread was
+    stored under the workflow's old title and gate rules: its id and step still open it."""
+    from types import SimpleNamespace
+
+    from harness import compose
+
+    session = SimpleNamespace(workflow={"id": "dc-study-chain", "step": "inputs"})
+    text = compose._workflow_addendum(session, {"ui_mode": mode})
+    assert "cannot_be_finished_here" in text and "data_centre_load" in text
+    assert "dc.chain.template" not in text
+    shown = compose._workflow_state_payload(session)["workflow"]
+    assert (shown["step"], shown["step_index"], shown["step_count"]) == ("inputs", 1, 8)

@@ -35,6 +35,7 @@ import {
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
+import { BatteryLine } from './BatteryNote'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
@@ -272,14 +273,16 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.out_of_date_note || why.reason} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.sweep_out_of_date_note || why.reason} />
         </div>
       )}
+
+      <BatteryLine text={modesPayload?.battery_note} />
 
       {unpricedCount > 0 ? (
         <p data-testid="fmea-unpriced-line" className="text-[11px] text-muted">

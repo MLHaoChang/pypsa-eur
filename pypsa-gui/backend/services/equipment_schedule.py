@@ -12,7 +12,8 @@ its capex:
   connection at the bus);
 * ``not sized``: an asset the study did not size (a harmonic filter design
   that is not evaluated, finds no passing set or did not run, DC review 08).
-  Only a chosen filter set builds: an indicative set has no row.
+  Only a chosen filter set builds: an indicative set is one ``not sized`` row
+  that says what is missing.
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
@@ -725,6 +726,8 @@ def _filter_governing(row: dict, b: dict) -> str:
         )
     if row.get("spectrum") == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
+    if hf.NO_BACKGROUND in str(row.get("note") or ""):
+        text += f". {hf.NO_BACKGROUND}"
     return text
 
 
@@ -745,8 +748,8 @@ def _filters(run: Path) -> tuple[list, list]:
     it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
     fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
     that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
-    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one sized
-    while harmonic sources had no inputs is a row that names them (E6-03)."""
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one with
+    harmonic sources without inputs (E6-03) or a limit not judged (E6-02) is a row that names them."""
     from services import campus_electrical_service as ce
 
     design = ce._harmonic_filter_results(run)
@@ -763,9 +766,14 @@ def _filters(run: Path) -> tuple[list, list]:
             f"not sized: the filter design could not run ({design['error']})",
         ), []
     if state == "indicative":
-        known_only = ce.filter_known_only(design)
+        open_reason = ce.filter_open_reason(design)
         return (
-            _no_filter("not sized", f"not sized: {known_only}") if known_only else []
+            _no_filter(
+                "not sized",
+                f"not sized{'. ' if open_reason[0].isupper() else ': '}{open_reason}",
+            )
+            if open_reason
+            else []
         ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""
@@ -774,7 +782,7 @@ def _filters(run: Path) -> tuple[list, list]:
         governing = (
             note
             if state == "not evaluated"
-            else "not sized: no candidate passes at every corner"
+            else "not sized: no candidate passes at every fault level"
         )
         return _no_filter("not sized", governing), []
     row = next(r for r in design["rows"] if r["verdict"] == "chosen")

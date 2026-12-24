@@ -106,7 +106,7 @@ def _drawn(n, unit: str, bus: str, sns) -> np.ndarray:
     """What the unit takes from ``bus`` per snapshot (bus units per hour)."""
     total = np.zeros(len(sns))
     for col in n.links.columns:
-        if col.startswith("bus") and col[3:].isdigit() and col != "bus1" and str(n.links.at[unit, col]) == bus:
+        if col.startswith("bus") and col[3:].isdigit() and str(n.links.at[unit, col]) == bus:
             p = getattr(n.links_t, f"p{col[3:]}", None)
             if p is not None and unit in p.columns:
                 total += np.clip(p[unit].reindex(sns).fillna(0.0).to_numpy(dtype=float), 0.0, None)

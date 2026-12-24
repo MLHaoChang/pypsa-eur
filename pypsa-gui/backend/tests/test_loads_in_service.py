@@ -121,7 +121,7 @@ def _link_load(n):
 
 
 def _delivered(n):
-    from services.adequacy.process_loss import _delivered as read
+    from services.adequacy.process_loss import _demand as read
 
     n.loads_t.p = n.get_switchable_as_dense(
         "Load", "p_set"
@@ -402,6 +402,33 @@ def test_a_bus_with_one_load_off_stays_critical_and_only_that_load_is_named():
         ValueError, match="every load on the critical bus site is switched off"
     ):
         template_rbd(n)
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_the_diagram_of_each_period_names_the_loads_that_are_off(staged):
+    """The diagram a figure is read from sees one period's own network."""
+    from services.adequacy.demand import NoLoadInService
+    from services.adequacy.rbd import PeriodDiagramError, period_rbds
+
+    def fed(n):
+        n.add("Generator", "grid", bus="grid", carrier="gas", p_nom=99.0)
+        n.generators["outage_rate"], n.generators["mttr_hours"] = 0.05, 50.0
+        if staged:
+            n.set_investment_periods([2030, 2040])
+        return n
+
+    models = period_rbds(fed(off("hourly")), balance_of_plant=False)
+    assert set(models) == ({2030, 2040} if staged else {"ALL"})
+    for model in models.values():
+        assert model.assumptions["loads_off"] == ["hourly"]
+        assert model.assumptions["critical_peak_mw"] == 10.0
+    n = off("hourly")
+    n.loads.loc["static", "active"] = False
+    with pytest.raises(
+        PeriodDiagramError if staged else NoLoadInService,
+        match="every load on the critical bus site is switched off",
+    ):
+        period_rbds(fed(n), balance_of_plant=False)
 
 
 def test_a_pocket_with_every_load_off_has_no_figure_and_says_why():

@@ -473,6 +473,18 @@ def test_the_loads_demand_caps_a_loss_that_only_a_long_outage_reaches():
     )
 
 
+def test_a_unit_that_is_in_no_dispatch_table_draws_nothing():
+    """`p2` can lack a Link, or be missing, on a network that was read from a file."""
+    from services.adequacy.process_loss import _drawn
+
+    n = _units_net({"hb": 0}, tank=0.0)
+    n.links.loc["hb", ["bus2", "efficiency2"]] = ["nh3", -1.0]
+    n.links["busbar"] = "nh3"
+    assert not _drawn(n, "hb", "nh3", n.snapshots).any()
+    n.links_t["p2"] = pd.DataFrame(index=n.snapshots)
+    assert not _drawn(n, "hb", "nh3", n.snapshots).any()
+
+
 def test_a_snapshot_without_weight_adds_nothing():
     n = _units_net({"hb": 0}, tank=120.0)
     n.snapshot_weightings.loc[n.snapshots[7], "stores"] = 0.0
@@ -490,6 +502,9 @@ def test_a_tank_that_does_not_end_where_it_starts_is_named():
     # Filled from 0 to 120 t in the first hour, and 120 t at the end.
     n.stores_t.p["tank"] = [-120.0] + [0.0] * (H - 1)
     assert flags() == [TANK_NOT_REPEATING]
+    # 0.1 t of 120 t, below a thousandth of the level: the solver's own rounding.
+    n.stores_t.p["tank"] = [-0.1] + [0.0] * (H - 1)
+    assert flags() == []
     # 1 % an hour is lost and made up for: it starts from 120 t as well.
     n.stores.loc["tank", "standing_loss"] = 0.01
     n.stores_t.p["tank"] = -1.2
