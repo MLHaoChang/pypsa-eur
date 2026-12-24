@@ -3,6 +3,8 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import { useUIStore } from '../../store/uiStore'
+import { displayName } from '../../utils/displayName'
 
 // Payload of GET /results/adequacy (models/adequacy.py, serialized). Only
 // the fields the UI renders — the backend owns the full contract.
@@ -157,6 +159,8 @@ export interface CoptPayload {
     // that horizon is, so the chip can name it.
     time_basis: string
     horizon_years?: number | null
+    /** Each period's totals, with the years the period stands for. */
+    by_period?: Record<string, { lole_hours: number; eue_mwh: number; years?: number }>
   }
   per_mode: Array<Record<string, unknown>>
   fleet: {
@@ -178,6 +182,11 @@ export interface CoptPayload {
     /** P7: per-unit outage-rate provenance (library vs asset override). */
     units_provenance?: RateProvenanceEntry[]
   }
+  /** E7-02: which part of the network was screened, and what of its supply counts. */
+  scope?: {
+    mode: 'hub_side' | 'whole_network'
+    statements: ScopeStatement[]
+  }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
   /** Phase 12d: the activity disclosure (see `ActivitySummary`). */
@@ -188,7 +197,7 @@ export interface CoptPayload {
 }
 
 /** P7 rate-source ledger entry (COPT fleet / MC result). */
-export type RateSource = 'asset' | 'carrier_default' | 'missing'
+export type RateSource = 'asset' | 'carrier_default' | 'assumed_range' | 'missing'
 
 export interface RateProvenanceEntry {
   name: string
@@ -270,16 +279,20 @@ export function ramChipText(p: {
   const parts: string[] = []
   const lib = count(units, 'carrier_default')
   const asset = count(units, 'asset')
+  const assumed = count(units, 'assumed_range')
   const missing = count(units, 'missing')
   if (lib) parts.push(`${lib} library`)
   if (asset) parts.push(`${asset} asset`)
+  if (assumed) parts.push(`${assumed} assumed`)
   if (missing) parts.push(`${missing} missing`)
   const sLib = count(storage, 'carrier_default')
   const sAsset = count(storage, 'asset')
-  if (sLib || sAsset) {
+  const sAssumed = count(storage, 'assumed_range')
+  if (sLib || sAsset || sAssumed) {
     const sParts: string[] = []
     if (sLib) sParts.push(`${sLib} library`)
     if (sAsset) sParts.push(`${sAsset} asset`)
+    if (sAssumed) sParts.push(`${sAssumed} assumed`)
     parts.push(`storage ${sParts.join(' · ')}`)
   }
   return parts.join(' · ')
@@ -335,15 +348,92 @@ export function basisSuffix(
   return hours && hours > 0 ? `h / ${hours} h horizon` : 'h / horizon'
 }
 
+/** The modelled years when a figure sums over more than one, else null. */
+export function severalYears(m: { time_basis?: string; horizon_years?: number | null }): number | null {
+  if (m.time_basis === 'hours_per_year' || m.horizon_years == null || !isFinite(m.horizon_years)) return null
+  const years = Math.round(m.horizon_years * 10) / 10
+  return years > 1 ? years : null
+}
+
+const figure = (v: number) => v >= 10
+  ? v.toLocaleString('en-GB', { maximumFractionDigits: 1 })
+  : String(Number(v.toPrecision(3)))
+
+/** A total over several years as "1,469.3 h/yr on average (7,346.3 h over 5 years)"; null for a
+ *  plan of one year or less, or of unknown length, which keeps its own form. `below` marks a resolution floor. */
+export function yearlyAverage(
+  total: number, unit: 'h' | 'MWh', m: { time_basis?: string; horizon_years?: number | null }, below = '',
+): string | null {
+  const years = severalYears(m)
+  if (years == null || !isFinite(total)) return null
+  return `${below}${figure(total / m.horizon_years!)} ${unit}/yr on average (${below}${figure(total)} ${unit} over ${years} years)`
+}
+
+/** The period with the most hours short per year, as "2035: 4.38 h/yr"; null for a plan of one period, one
+ *  without a shortfall or with every period alike, or a payload that does not say how many years a period stands for (E4-11). */
+export function worstPeriod(m: CoptPayload['metrics']): string | null {
+  const periods = Object.entries(m.by_period ?? {}).flatMap(([label, v]) =>
+    v.years != null && v.years > 0 ? [{ label, rate: v.lole_hours / v.years }] : [])
+  if (periods.length < 2) return null
+  const worst = periods.reduce((a, b) => (b.rate > a.rate ? b : a))
+  // Periods that are all alike have no worst one: the average says it.
+  const average = m.horizon_years ? figure(m.lole_hours / m.horizon_years) : null
+  return figure(worst.rate) !== average && worst.rate > 0 ? `${worst.label}: ${figure(worst.rate)} h/yr` : null
+}
+
+export interface ScopeStatement {
+  id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
+    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'grid_limited' | 'site_assumed' | 'ranking' | 'ranking_events'
+  text: string
+  /** The links the sentence quotes, each as “name”. */
+  names: string[]
+}
+
+/** The sentences the user has to act on. */
+const WARNINGS = new Set<ScopeStatement['id']>(['feeder_not_counted', 'link_unmarked', 'link_bypassed', 'site_assumed'])
+
+/** COPT screening's limits, for the hover texts. */
+export const coptLimits = (mode?: string) =>
+  `no storage, and no line or link limits${mode === 'hub_side' ? ' inside the site' : ''}`
+
+/** What the screening counts of the site and its grid link, in the backend's own sentences
+ *  (`scope_statements.py`), so the tabs, the report and the workbook say the same.
+ *  Guided reads each link by its display name. */
+export function ScopeStatements({ lines, testId, ranking = false }: {
+  lines?: ScopeStatement[] | null; testId: string
+  /** The failure modes' own tab: how they are ranked, instead of the Monte Carlo row beside the chips. */
+  ranking?: boolean
+}) {
+  const guided = useUIStore(s => s.uiMode !== 'expert')
+  const shown = lines?.filter(s => ranking ? s.id !== 'mc_differs' : !s.id.startsWith('ranking'))
+  if (!shown?.length) return null
+  const words = (s: ScopeStatement) => guided
+    ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
+    : s.text
+  // The warnings lead, with how many more there are: the user acts on them, the rest only explains.
+  const rest = shown.findIndex((s, i) => !WARNINGS.has(s.id) && !(i && s.id === 'link_more'))
+  const warnings = rest < 0 ? shown : shown.slice(0, rest)
+  const explained = shown.slice(warnings.length)
+  return (
+    <div className="basis-full flex flex-col gap-1 text-[11px]" data-testid={testId}>
+      {warnings.length > 0 && (
+        <p className="text-warn">{warnings.map((s, i) => <span key={i} className="block">{words(s)}</span>)}</p>
+      )}
+      {explained.length > 0 && <p className="text-muted">{explained.map(words).join(' ')}</p>}
+    </div>
+  )
+}
+
 export function CoptChips({ copt, proxyEnsMwh }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
 }) {
   if (!copt) return null
   const tip =
-    'COPT screening (analytic convolution): thermal-only, storage-excluded, ' +
-    'network-free. NOT comparable to a statutory standard. Its divergence ' +
+    `COPT screening (analytic convolution): ${coptLimits(copt.scope?.mode)}. ` +
+    'NOT comparable to a statutory standard. Its divergence ' +
     'from the LP proxy is the diagnostic.'
+  const worst = worstPeriod(copt.metrics)
   const diverges =
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
     copt.metrics.eue_mwh > DIVERGENCE_RATIO * Math.max(proxyEnsMwh, 1e-9)
@@ -353,13 +443,20 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         COPT screening
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
-        screening, thermal only
+        screening, no storage
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
-        LOLE {copt.metrics.lole_hours.toFixed(1)} {basisSuffix(copt.metrics)}
+        LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
+          ?? `${figure(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}
       </span>
+      {worst && (
+        <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip} data-testid="copt-worst-period">
+          Worst period {worst}
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
-        EUE {copt.metrics.eue_mwh.toFixed(1)} MWh
+        EUE {yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics)
+          ?? `${figure(copt.metrics.eue_mwh)} MWh`}
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         {copt.fleet.units} unit(s), {copt.fleet.must_take} must-take
@@ -414,6 +511,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           screening ≫ proxy — storage/network carry the adequacy
         </span>
       )}
+      <ScopeStatements lines={copt.scope?.statements} testId="copt-scope" />
     </div>
   )
 }

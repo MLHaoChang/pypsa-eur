@@ -20,11 +20,12 @@ import eh_templates as T  # noqa: E402
 from tests._year_base import YEAR_BASE  # noqa: E402
 
 #: EUR, master 610f1c78; each a 3-period plan of one 168 h week per period.
+#: The ammonia hub was 171928188.451 before its existing NH3 tank (checked below).
 PINS = {
     "eh_datacenter_staged": 455703702.708,
     "eh_h2_hub_staged": 160095471.207,
     "eh_microgrid_staged": 50409867.987,
-    "eh_ammonia_staged": 171928188.451,
+    "eh_ammonia_staged": 171815527.226,
     "eh_site": 87313774.84,
 }
 
@@ -41,16 +42,28 @@ def test_every_staged_template_is_pinned():
 @pytest.mark.live_solve
 @pytest.mark.parametrize("tid", sorted(PINS))
 def test_week_template_objective_is_unchanged(tid):
-    from services.adequacy.energization import apply_energization
-
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     # REAL-RATE-1 changed only the batteries' yearly cost: at 7 % the pins stand.
     n = at_the_nominal_rate(_build(tid))
+    _assert_objective(n, PINS[tid])
+
+
+def test_the_ammonia_hub_without_its_existing_tank_keeps_the_earlier_objective():
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+
+    n = at_the_nominal_rate(_build("eh_ammonia_staged"))
+    n.remove("Store", "nh3_tank_existing")
+    _assert_objective(n, 171928188.451)
+
+
+def _assert_objective(n, pin):
+    from services.adequacy.energization import apply_energization
+
     assert len(n.snapshots) == 3 * T.HOURS
     n.snapshots.name = "snapshot"
     apply_energization(n)
     status, cond = n.optimize(solver_name="highs", multi_investment_periods=True,
                               linearized_unit_commitment=True)
     assert (status, cond) == ("ok", "optimal")
-    assert n.objective == pytest.approx(PINS[tid], abs=1.0)
+    assert n.objective == pytest.approx(pin, abs=1.0)

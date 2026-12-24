@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import pypsa
 import pytest
 
 from services.adequacy import critical_feeders as cf
@@ -138,7 +139,7 @@ def test_a_point_of_the_front_goes_by_the_combinations_it_drew(monkeypatch):
             "pocket_states_drawn": {"crit": states},
         }
         monkeypatch.setattr(mc, "mc_adequacy", lambda *a, res=res, **k: res)
-        rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+        rec, err = front._mc_point(pypsa.Network(), _cfg(), None, None, 7, 3)
         assert err is None
         marks.append(rec.get("rare_outages_left_out", False))
     assert marks == [False, True]
