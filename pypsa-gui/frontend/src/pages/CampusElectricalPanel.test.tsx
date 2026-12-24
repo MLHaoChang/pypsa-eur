@@ -536,6 +536,20 @@ describe('CampusElectricalPanel', () => {
     expect(bought).toContain('drafted rating not confirmed')
   })
 
+  it('says when the compensation is sized without some of the hours', async () => {
+    const s = sized()
+    const why = 'The load flow found no solution in 1 of 4 hours, so the size is for the other hours only. First one: period 2030, hour 1.'
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!,
+      compensation: s.results!.compensation.map(c => ({ ...c, not_judged: why })) } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('comp-not-judged')).textContent).toBe(why)
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    expect(screen.queryByTestId('comp-not-judged')).toBeNull()
+  })
+
   it('names the units of a group that differ in size', async () => {
     const s = sized()
     const t = { ...s.results!.transformers[0], units: 2, unit_rating_mva: 5 }
