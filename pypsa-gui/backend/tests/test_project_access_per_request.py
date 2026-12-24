@@ -551,3 +551,51 @@ def test_a_project_deleted_during_the_read_is_not_found(as_user, shared, monkeyp
     # The request ends on an empty context that belongs to no project.
     assert contexts[-1].project_uuid is None
     assert contexts[-1].loaded_project is None
+
+
+def test_the_unit_size_routes_hold_the_projects_own_access(
+    client, as_user, shared, seeded_identity
+):
+    """`{name}` in `/api/simulation/unit_size/{component}/{name}` is a plant of the session's open project (E4-56):
+    who may not see the project gets neither route, who may only read it sets nothing."""
+    from fastapi.testclient import TestClient
+
+    import main
+
+    _open(client, shared["P1"], "activate")
+    plant = {"name": "plant", "bus": "P1_bus", "p_nom": 40.0}
+    assert client.post("/api/network/generators", json=plant).status_code == 201
+    url = "/api/simulation/unit_size/Generator/plant"
+
+    def put(http, value, was):
+        return http.put(url, json={"unit_mw": value, "was": was}).status_code
+
+    def size():
+        r = client.get(url)
+        assert r.status_code == 200, r.text
+        return r.json()["unit_mw"]
+
+    # In the organisation, but not in the project.
+    session_local, org = shared["session_local"], seeded_identity["org_id"]
+    outsider = as_user(_member(session_local, org))
+    assert outsider.post(f"/api/projects/{shared['P1']}/activate").status_code == 404
+    assert outsider.get(url).status_code == 404
+    assert put(outsider, 10.0, None) == 404 and size() is None
+
+    editor = as_user(shared["editor"])
+    _open(editor, shared["P1"], "activate")
+    assert put(editor, 10.0, None) == 200 and size() == 10.0
+
+    # Made a viewer in the same open session: reads it, sets nothing.
+    _set_role(session_local, shared["P1"], shared["editor"], "viewer")
+    assert editor.get(url).json()["unit_mw"] == 10.0
+    assert put(editor, 20.0, 10.0) == 403 and size() == 10.0
+
+    # Taken off the project in the same open session: neither.
+    _revoke(shared)
+    assert editor.get(url).status_code == 404
+    assert put(editor, 20.0, 10.0) == 404 and size() == 10.0
+
+    with TestClient(main.app) as nobody:
+        assert nobody.get(url).status_code == 401
+        assert put(nobody, 20.0, 10.0) in (401, 403) and size() == 10.0
