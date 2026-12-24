@@ -2,4 +2,8 @@ cs.FREQ_UPS_CSV,
 seamless or "ups_bridged" in scenarios,
 cs.FREQ_UPS_CSV, "the table of what each UPS did", F.UPS_COLUMNS, seamless
 blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
+return f"is rated {row['rating_mw']:.4g} MW, below its IT load of {row['it_mw']:.4g} MW"
+read(hour, False, f"UPS “{row['unit']}” {small}")
 name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
+if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(
+key, f"UPS {row['ups']}:"

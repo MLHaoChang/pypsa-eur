@@ -1,1 +1,2 @@
 "ups": "UPS",
+"energy of a UPS or a battery is not known, or how long a battery has to last is not known or is more than "
