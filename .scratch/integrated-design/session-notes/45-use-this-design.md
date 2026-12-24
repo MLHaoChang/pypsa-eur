@@ -38,3 +38,9 @@ Tests: case after the click = the design's list by unit and year, to the euro; t
 - The button PR must save the project right after the click (autosave, `clear_undo=false`): the island file is written at once, the network only with a save. Closed without a save, the two would not fit.
 - Body of the POST is `{project, seen}`; `seen` also covers the project's folder.
 - Notes the page must show: UNDO, CAMPUS, NO_BRIDGE, lost places in the 3D view.
+
+## 24 Dec, evening
+- #3384 @84b4593a: FINANCE OK, GK app's two asks done and waiting for the new look, Security open. #3351 @925b8765 is in it. #3365 stays at 12da9c12.
+- #3397 @62b428d3 (branch claude/integrated-design-use): the button; reviews asked of UX, GK app, Security, second pass.
+- With the next push: `_budget` in take.py names a unit without a price twice (`names = [*unpriced, *no_price]`: drop doubles).
+- #3313 is merged (batch 28, master d9a21851).
