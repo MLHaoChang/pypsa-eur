@@ -43,7 +43,7 @@ KNOWS = {
 }
 #: They read a unit's own data or the file's tagged values, never what is connected to what.
 UNITS_ONLY = {
-    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment", "steam_partner"},
+    "handoff/campus_bundle.py": {"kinds_of_loads", "model_assignment", "steam_partner"},
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},

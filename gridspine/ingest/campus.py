@@ -208,6 +208,13 @@ the shares must sum to 1 within ``SHARE_TOL``, so a share set never loses
 or doubles load. Units sharing a name with no share at all are read as
 before.
 
+A load may carry ``load_kind``: ``{value, source}``, what the load is and
+who said so. ``value`` is one of ``LOAD_KINDS`` or ``not_stated``; ``source``
+is ``template`` (drafted from what the project's template states) or ``user``.
+Plain text is read as the user's. It decides which load model a hand-off gives
+the load; without the key nobody was asked, and nothing guesses it. A user's
+``not_stated`` is an answer: a caller's own knowledge does not replace it.
+
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
 """
@@ -215,6 +222,7 @@ import dataclasses
 import math
 from collections import deque
 from pathlib import Path
+from typing import NamedTuple
 
 import pandapower as pp
 import pandas as pd
@@ -246,6 +254,11 @@ from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
+#: What a load can be (``load_kind``). The app's site facts use the same list.
+LOAD_KIND = "load_kind"
+LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
+NOT_STATED = "not_stated"
+LOAD_KIND_SOURCES = ("template", "user")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")
 #: The unit kinds a vendor model may be given for (GC-01): every kind that
 #: is plant, not a load.
@@ -408,6 +421,8 @@ class Campus:
     #: The declared plant (``pcc.plant``, GC-04e): a ``psse_pack.Plant`` on
     #: its PoC transformer, or None when the campus does not declare one.
     plant: object = None
+    #: What each load is, ``{load unit: LoadKind}``; only loads that state ``load_kind`` appear.
+    load_kinds: dict = dataclasses.field(default_factory=dict)
     #: The switches, ``{name: row}``, and their interlocks, as
     #: ``schema/switches.check_switching`` gives them; empty when there are none.
     switches: dict = dataclasses.field(default_factory=dict)
@@ -634,6 +649,38 @@ def _shares_sum(units):
         total = math.fsum(float(us[PYPSA_SHARE]) for _, us in members)
         if abs(total - 1.0) > SHARE_TOL:
             raise ContractError(f"units sharing pypsa_name {pname!r}: their {PYPSA_SHARE} sum to {total!r}, not 1")
+
+
+class LoadKind(NamedTuple):
+    """What a load is (one of ``LOAD_KINDS``, None: not stated) and who said so (None: nobody was asked).
+    ``contradicts``, only set by a hand-off: the template's kind in the file and the site's kind that differs from it;
+    ``kind`` is then None."""
+
+    kind: str | None
+    source: str | None
+    contradicts: tuple | None = None
+
+
+def check_load_kind(where, kind, allowed=LOAD_KINDS) -> str:
+    """``kind``, refused unless it is one of ``allowed``."""
+    if kind not in allowed:
+        raise ContractError(f"{where}: unknown load kind {short(kind)}; allowed {list(allowed)}")
+    return kind
+
+
+def _load_kind(where, stated) -> LoadKind:
+    """A load's ``load_kind``: ``{value, source}``, or plain text, which is the user's."""
+    if not isinstance(stated, dict):
+        stated = {"value": stated, "source": "user"}
+    if set(stated) != {"value", "source"}:
+        got = [short(k) for k in list(stated)[:4]] + ([f"{len(stated) - 4} more"] if len(stated) > 4 else [])
+        raise ContractError(f"{where}: needs a value and a source and nothing else, got {', '.join(got) or 'neither'}")
+    kind, source = check_load_kind(where, stated["value"], (*LOAD_KINDS, NOT_STATED)), stated["source"]
+    if source not in LOAD_KIND_SOURCES:
+        raise ContractError(f"{where}: unknown source {short(source)}; allowed {list(LOAD_KIND_SOURCES)}")
+    if kind == NOT_STATED and source != "user":
+        raise ContractError(f"{where}: only the user can state {NOT_STATED!r}; a template leaves the key out")
+    return LoadKind(None if kind == NOT_STATED else kind, source)
 
 
 def _flags(where, spec):
@@ -892,7 +939,7 @@ def build_campus(spec, reader=None) -> Campus:
                             "the switches and interlocks allow")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
-    torsional_modes, torsional_mode_sources, load_interruption = {}, {}, {}
+    torsional_modes, torsional_mode_sources, load_interruption, load_kinds = {}, {}, {}, {}
     for uname, us in units.items():
         where = f"units.{uname}"
         if not isinstance(us, dict):
@@ -901,10 +948,14 @@ def build_campus(spec, reader=None) -> Campus:
         if kind not in UNIT_KINDS:
             raise ContractError(f"{where}: unknown kind {short(kind)}; allowed {list(UNIT_KINDS)}")
         required = _UNIT_FIELDS[kind]
+        if LOAD_KIND in us and kind != "load":
+            raise ContractError(f"{where}.{LOAD_KIND}: only a load has a load kind; this is a {kind}")
         _fields(where, us, required,
                 ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island", *INTERRUPTION_FIELDS.get(kind, ()),
-                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *((LOAD_KIND,) if kind == "load" else ())))
         _share(where, us)
+        if LOAD_KIND in us:
+            load_kinds[str(uname)] = _load_kind(f"{where}.{LOAD_KIND}", us[LOAD_KIND])
         bus = text_name(where, "bus", us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
@@ -982,7 +1033,7 @@ def build_campus(spec, reader=None) -> Campus:
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
-                  torsional_mode_sources=torsional_mode_sources, switches=switching.switches,
+                  torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds, switches=switching.switches,
                   interlocks=switching.interlocks, branches=switching.branches, load_interruption=load_interruption)
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)
