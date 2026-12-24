@@ -573,21 +573,39 @@ jobs:
     - name: Setup cache keys
       run: |
         echo "WEEK=$(date +'%Y%U')" >> $GITHUB_ENV # data
+        for n in 1 2; do # the first form is GNU's, the second macOS's
+          echo "WEEK_$n=$(date -d "$((7 * n)) days ago" +'%Y%U' 2>/dev/null || date -v-$((7 * n))d +'%Y%U')" >> $GITHUB_ENV
+        done
         echo "MONTH=$(date +'%Y%m')" >> $GITHUB_ENV # cutouts
         echo "VERSIONS_HASH=${{ hashFiles('data/versions.csv') }}" >> $GITHUB_ENV
 
-    - uses: actions/cache@v6
+    # A run starts from this week's data, complete or partial. A pull request may
+    # also start from an older week's: its files are in folders named by version, so
+    # only what is missing is downloaded. Master and the scheduled runs never do, so
+    # they still show when a download no longer works.
+    - uses: actions/cache/restore@v6
+      id: data
       with:
         path: data
         key: data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}
+        restore-keys: |
+          data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}-partial-
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_1, env.VERSIONS_HASH) || '' }}
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_2, env.VERSIONS_HASH) || '' }}
 
-    - uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
+      id: cutouts
       with:
         path: cutouts
         key: cutouts-${{ env.MONTH }}
+        restore-keys: |
+          cutouts-${{ env.MONTH }}-partial-
+          ${{ github.event_name == 'pull_request' && 'cutouts-' || '' }}
 
     - name: Restore git-tracked files in data/
-      run: git checkout HEAD -- data/
+      run: |
+        git checkout HEAD -- data/
+        touch "$RUNNER_TEMP/restored"
 
     - name: Run pylint check on scripts
       # check for undefined variables to reuse functions across scripts
@@ -600,6 +618,34 @@ jobs:
         SNAKEMAKE_STORAGE_CACHED_HTTP_SKIP_REMOTE_CHECKS: "1"
       run: |
         pixi run integration-tests
+
+    # Not after a cancelled job: it may have stopped in the middle of a file.
+    - name: Choose the keys to save the data under
+      if: success() || failure()
+      id: save
+      env:
+        DATA_KEY: ${{ steps.data.outputs.cache-primary-key }}
+        DATA_RESTORED: ${{ steps.data.outputs.cache-matched-key }}
+        CUTOUTS_KEY: ${{ steps.cutouts.outputs.cache-primary-key }}
+        CUTOUTS_RESTORED: ${{ steps.cutouts.outputs.cache-matched-key }}
+        STATUS: ${{ job.status }}
+        SUFFIX: ${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        data=$(.github/scripts/data_cache_key.sh data "$DATA_KEY" "$DATA_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        cutouts=$(.github/scripts/data_cache_key.sh cutouts "$CUTOUTS_KEY" "$CUTOUTS_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        printf 'data=%s\ncutouts=%s\n' "$data" "$cutouts" | tee -a "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.data != ''
+      with:
+        path: data
+        key: ${{ steps.save.outputs.data }}
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.cutouts != ''
+      with:
+        path: cutouts
+        key: ${{ steps.save.outputs.cutouts }}
 
     - name: Upload artifacts
       if: always()
