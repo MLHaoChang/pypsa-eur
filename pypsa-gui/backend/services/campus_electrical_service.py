@@ -2538,7 +2538,7 @@ def _loses_power(key: tuple) -> bool:
 
 
 ISLAND_LOSSES_CHANGED = (
-    "this study was run {then} line losses, and the project now solves {now} them; run it again"
+    "this study was run {then} line losses, and the project now solves {now}; run it again"
 )
 
 
@@ -2560,7 +2560,10 @@ def island_study_outdated(d: Path, study) -> str | None:
     then = study.get("line_losses") is True
     if then == now:
         return None
-    return ISLAND_LOSSES_CHANGED.format(then="with" if then else "without", now="with" if now else "without")
+    today = "with them" if now else "without them"
+    if not now and cfg.transmission_losses and cfg.sclopf:
+        today += " (N-1 security leaves them out)"
+    return ISLAND_LOSSES_CHANGED.format(then="with" if then else "without", now=today)
 
 
 def _study_refusal(exc) -> dict:
