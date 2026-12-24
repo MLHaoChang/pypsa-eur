@@ -49,13 +49,25 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
         pass  # the state below names what cannot be read
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     out = study_chain.chain_state(proj.directory, probe)
+    stages = [
+        {
+            **s,
+            "marking": None
+            if s["status"] == study_chain.R.DONE
+            else marking.of(proj.directory, s["stage"]),
+        }
+        for s in out["stages"]
+    ]
+    # These two first: a long answer reaches the assistant as its beginning only.
     return {
-        **out,
         "data_centre_load": _data_centre_load(proj),
-        "stages": [
-            {**s, "marking": marking.of(proj.directory, s["stage"])}
-            for s in out["stages"]
+        "cannot_be_finished_here": [
+            {"stage": s["label"], "reason": s["marking"]["reason"]}
+            for s in stages
+            if s["marking"] and s["marking"]["reason"]
         ],
+        **out,
+        "stages": stages,
     }
 
 

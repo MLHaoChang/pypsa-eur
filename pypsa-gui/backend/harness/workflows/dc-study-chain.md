@@ -50,10 +50,11 @@ point the user to the stage's card. A finished step names the next one.
 
 At the start read `get_study_chain` and tell the user, once, which stages
 the app can't mark as done on this project, from its
-`cannot_be_finished_here`: "N of the eight stages can't be finished on
-this project yet:" and a list of name and reason, or for one stage "The
-stage “<name>” can't be finished on this project yet: <reason>." The
-report then lists them as not done. That is a limit of the app, never a
+`cannot_be_finished_here`: "Three of the eight stages can't be finished on
+this project yet:" and a list of name and reason; for all eight "None of
+the eight stages can be finished on this project yet:" and the reasons,
+each with its stages; for one "The stage “<name>” can't be finished on
+this project yet: <reason>." The report then lists them as not done. That is a limit of the app, never a
 mistake in the user's inputs. Still do each stage's work and go on to the next;
 never call such a stage done, and offer a skip for dynamics only.
 

@@ -37,16 +37,7 @@ def get_study_chain(stage: str | None = None) -> dict:
         )
     out = _route(_h, proj=chain_project())
     if stage is None:
-        # First, since a long result reaches the model as its beginning only.
-        first = {
-            "data_centre_load": out["data_centre_load"],
-            "cannot_be_finished_here": [
-                {"stage": s["label"], "reason": s["marking"]["reason"]}
-                for s in out["stages"]
-                if s["marking"]["reason"] and s["status"] != R.DONE
-            ],
-        }
-        return {**first, **out}
+        return out
     return {**out, "stages": [s for s in out["stages"] if s["stage"] == stage]}
 
 
