@@ -18,7 +18,6 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -285,9 +284,9 @@ def read_system(
     from services.adequacy.activity import ActivityContext, period_blocks
     from services.adequacy.demand import demand_frame_for
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.slack import slack_generator_mask
+    from services.carrier_kind import demand_buses
     from services.process_products import generator_role
 
     blocks = period_blocks(n.snapshots)
@@ -304,9 +303,7 @@ def read_system(
     place = _joined(n, label, notes)
     buses = tuple(dict.fromkeys(place.values()))
     index = {b: buses.index(p) for b, p in place.items()}
-    # By the buses alone: a load may have the name of a bus of another kind.
-    only_buses = SimpleNamespace(buses=n.buses, loads=None)
-    electric = {index[b] for b in electrical_columns(only_buses, list(n.buses.index))}
+    electric = {index[b] for b in demand_buses(n) if b in index}
     params = {
         c: resolve_outage_params(n, c)
         for c in ("generators", "links", "stores", "storage_units")
