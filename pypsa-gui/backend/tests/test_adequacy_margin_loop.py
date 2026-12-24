@@ -1713,3 +1713,23 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     assert body["no_failure_data"]["names"] == ["new"]
     assert "This holds only if “new” never fails" in body["verdict"]
     assert "“new” has no failure data" in body["warning"]
+
+
+def test_a_margin_search_stops_with_the_reason_the_hours_cannot_be_told(
+        client, install_network, monkeypatch):
+    import services.adequacy.mc as mc_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
+    _install_stubs(monkeypatch, stubs)
+
+    def refuses(*_a, **_k):
+        raise BatteryOrderUnknown
+
+    monkeypatch.setattr(mc_mod, "mc_adequacy", refuses)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=6)
+    body = _poll(client)
+    assert body["status"] == "not_confident" and body["solves_used"] == 1, body
+    assert body["verdict"] == body["not_decided"] == str(BatteryOrderUnknown())
+    assert body["nearest"] is None and body["lever_star"] is None and body["error"] is None

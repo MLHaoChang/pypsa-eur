@@ -57,14 +57,15 @@ class Split:
 
 
 class BatteryOrderUnknown(ValueError):
-    """E4-60: the hours short would depend on which battery happens to be the fullest."""
+    """E4-60: the hours short would depend on which battery happens to be the fullest. Every reader shows this as
+    "not decided" with the text, never as an error, 0 h or a missed goal."""
 
     def __init__(self):
         super().__init__(
-            "This site has several batteries, and at least one of them counts through its automatic control. The app "
-            "can't yet tell which battery carries the planned use after a failure, and the result would depend on it. "
-            "So it states no hours without supply. Without the entries of the control, all batteries count for "
-            "planned use only, which is on the safe side."
+            "Not decided: this site has several batteries, and at least one of them counts through its automatic "
+            "control. The app can't yet tell which battery carries the planned use after a failure, and the result "
+            "would depend on it. So it states no hours without supply. Without the entries of the control, all "
+            "batteries count for planned use only, which is on the safe side."
         )
 
 

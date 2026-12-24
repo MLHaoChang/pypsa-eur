@@ -31,6 +31,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.coupling import (
     ENERGY_FLOOR_MWH,
     LOOP_STATUSES,
@@ -987,3 +988,34 @@ def test_a_met_iterate_whose_cost_was_not_established_never_beats_a_priced_one()
     assert rows[1]["cost_eur"] is None
     assert res["status"] == "met"
     assert res["final"] is rows[2] and res["final"]["cost_eur"] == 2000.0
+
+
+# ── E4-60: a plan whose hours can't be told ───────────────────────────────
+
+
+def _undecided_at(fake, solve: int):
+    """``fake.evaluate``, refusing after that many solves."""
+
+    def evaluate():
+        if len(fake.eps_calls) == solve:
+            raise BatteryOrderUnknown
+        return fake.evaluate()
+
+    return evaluate
+
+
+def test_the_search_stops_undecided_at_a_plan_the_app_cannot_judge():
+    fake = Fake([], tail={"hash": "p", "lole": 9.0})
+    out = run_coupling_loop(fake.solve_at, _undecided_at(fake, 2), target_lole_h=1.0,
+                            eps0=100.0, max_solves=6)  # fmt: skip
+    assert out["status"] == "not_confident" and out["not_decided"] == str(BatteryOrderUnknown())
+    assert out["solves_used"] == 2 and out["final"] is None and out["nearest"] is None
+    assert out["iterations"][-1]["mc"] is None
+
+
+def test_a_met_plan_stays_met_when_a_looser_one_cannot_be_judged():
+    fake = Fake([{"hash": "a", "lole": 9.0}, {"hash": "b", "lole": 0.2}], tail={"hash": "c", "lole": 0.2})
+    out = run_coupling_loop(fake.solve_at, _undecided_at(fake, 3), target_lole_h=1.0,
+                            eps0=100.0, max_solves=6)  # fmt: skip
+    assert out["status"] == "met" and out["not_decided"] is None
+    assert out["solves_used"] == 3 and out["final"] is out["iterations"][1]
