@@ -256,6 +256,30 @@ def test_an_edited_base_reads_stale(
     assert client.get(_url("sa-stale", sid)).json()["stale"] is True
 
 
+def test_a_comparison_from_before_a_solve_rule_reads_stale_until_it_runs_again(
+    client, studies_on, install_network, arch_solver, monkeypatch
+):
+    """The inputs did not change, but the app now solves this project by a corrected rule (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    sid = _project(client, install_network, "sa-rule")
+
+    def run():
+        client.post(_url("sa-rule", sid), json={"architectures": ["grid"]})
+        return _wait(client, "sa-rule", sid)["stale"]
+
+    def stale():
+        return client.get(_url("sa-rule", sid)).json()["stale"]
+
+    assert run() is False
+    monkeypatch.setattr(solve_rules, "RULES", {"other": (1, lambda n, cfg: False)})
+    assert stale() is False
+    monkeypatch.setattr(solve_rules, "RULES", {"fix": (1, lambda n, cfg: True)})
+    assert stale() is True
+    assert run() is False and stale() is False
+
+
 def test_unknown_schema_version_reads_not_evaluated(
     client, studies_on, install_network, arch_solver, project_storage_dir
 ):

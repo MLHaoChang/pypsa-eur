@@ -16,7 +16,10 @@ def origin(client, seeded_identity, session_ctx, tmp_path, monkeypatch):
     monkeypatch.setenv('PYPSAGUI_APP_DATA_DIR', str(tmp_path / 'app'))
     assert client.post('/api/projects/History', params={'force': True, 'rebind': True}).status_code == 200
     ja._reset_for_tests()
-    yield session_ctx(client), str(seeded_identity['user_id']), tmp_path / 'app'
+    ctx = session_ctx(client)
+    yield ctx, str(seeded_identity['user_id']), tmp_path / 'app'
+    for key in ('started_at', 'error', 'section'):  # planted in the foreground solve; no solve writes them
+        ctx.solver_state.pop(key, None)
     ja._reset_for_tests()
 
 

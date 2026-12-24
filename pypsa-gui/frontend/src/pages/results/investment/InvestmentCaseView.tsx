@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi } from '../../../api/finance'
-import type { InvestmentCaseReportPayload } from '../../../api/types'
+import type { InvestmentCaseReportPayload, ShortLivedCells } from '../../../api/types'
 import { CompletenessChips, type CompletenessRow } from '../../../components/CompletenessChips'
 import SensitivitiesSection, { NOT_MODELLED, type Blocked } from './SensitivitiesSection'
 import { useUIStore } from '../../../store/uiStore'
@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
+  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -31,6 +31,8 @@ import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
+import { CellLifeNote } from './cellLife'
+import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
@@ -388,7 +390,25 @@ export function withUncertaintyWords(rows: CompletenessRow[]): CompletenessRow[]
     ? { ...r, statusText: 'sensitivities only', note: NOT_MODELLED } : r))
 }
 
-function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload; sensitivities: Blocked }) {
+function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
+  const notes = inflationNotes(report)
+  if (notes.length === 0) return null
+  return (
+    <div className="space-y-1 text-[11px] text-warn" data-testid="ic-inflation-notes">
+      {notes.map(note => (
+        <p key={note.fix}>{note.text}{' '}
+          {note.fix === 'inflation_rate'
+            ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate ›</button>
+            : <button type="button" className="underline"
+                onClick={openFinanceInputs}>Finance inputs ›</button>}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function Report({ report, sensitivities, cells }:
+  { report: InvestmentCaseReportPayload; sensitivities: Blocked; cells?: ShortLivedCells[] }) {
   const rows = withUncertaintyWords(completenessRows(report))
   return (
     <div className="space-y-4" data-testid="ic-report">
@@ -399,11 +419,13 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <a href={financeApi.exportXlsxUrl()} download data-testid="ic-export-xlsx"
            className="text-[11px] underline">Export (xlsx)</a>
       </div>
+      <InflationNotes report={report} />
       <section className="space-y-1">
         <h3 className="text-[11px] font-semibold">Headline returns</h3>
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
+        <CellLifeNote cells={cells} />
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
@@ -502,16 +524,21 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
         <p role="alert" className="text-warn" data-testid="ic-stale">
           {uncheckableReason(staleness.reason)
             ? <>Unconfirmed: {uncheckableReason(staleness.reason)}.</>
+            : staleness.changed.length === 1 && staleness.changed[0] === 'solve_rules'
+              // The case alone would read the same old plan again.
+              ? 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
                 : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
                   + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
-              {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
+              {' '}since this report was computed. {staleness.changed.includes('solve_rules')
+                ? 'Run the solve again, then the investment case.'
+                : 'Run the investment case again for current figures.'}</>}</p>
       )}
       {report.isError && !running && (
         <p className="text-warn" data-testid="ic-report-error">The report could not be loaded.</p>
       )}
-      {r && <Report report={r} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
+      {r && <Report report={r} cells={stale ? undefined : s?.short_lived_cells} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
       {!r && !report.isLoading && <SensitivitiesSection blocked={running ? 'running' : 'not_run'} />}
     </div>
   )

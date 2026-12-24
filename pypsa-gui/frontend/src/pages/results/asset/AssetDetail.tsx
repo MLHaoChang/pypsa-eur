@@ -20,6 +20,7 @@ import {
   pickDefault, sameSettings, savableSeries, useChartDefaults, useProjectKind, useSaveAssetDefault,
 } from './assetDefault'
 import { useMemoryStore } from '../../../store/memoryStore'
+import LoadPfShort from '../LoadPfShort'
 import { CATEGORY_ORDER, type AssetRef, type Remedy, type ViewMode } from './types'
 
 export default function AssetDetail() {
@@ -281,6 +282,7 @@ export default function AssetDetail() {
             are horizon-scoped sums, so a narrowed horizon that the user
             cannot see would silently change every number on that tab. */}
         {filter.controls && <HorizonFilter controls={filter.controls} />}
+        <LoadPfShort className="px-3 py-1" />
 
         <div className="flex-1 min-h-0 flex">
           {/* Summary renders a fixed set of tables and ignores the tick-set

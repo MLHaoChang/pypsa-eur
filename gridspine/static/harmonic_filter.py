@@ -63,13 +63,23 @@ verified C2 (``C2_SPEC`` in the row note). With IEEE 519 unknown, C1's and C2's 
 at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,
 +1 %): a corner scales C, and its harmonics sit at h f / f0. A set of several branches is judged
 with all branches at each corner together and with each branch alone at each corner, the others
-nominal, so the corner that binds names its branch. A candidate passes only when the TDD, every
-resonance row and the duty pass at every corner. Each corner value is ``assumed``.
+nominal, so the corner that binds names its branch. A candidate passes only when the TDD, the
+harmonic voltage, every resonance row and the duty pass at every corner. Each corner value is ``assumed``.
 
 **Branch sets.** A candidate is one branch on each of the n lowest triggered orders (``candidates``).
 The re-scan stamps every branch together, so an anti-resonance between two branches is judged like
 any parallel resonance; each branch's duty takes its own share of every order, the plant's and
-the background's (``branch_currents``; ``branch_shares`` is the plant's share alone).
+the background's (``filter_range.branch_current_parts``; ``branch_shares`` is the plant's share alone).
+
+**Every fault level** (engine checks E6-02, E6-06; ``filter_range``, ``fault_range``). With a filter
+the lowest fault level is not the worst: a stronger grid takes more of the current away from the
+filter, and one in between can be worst of all. Each corner is held to the current limits, the grid
+code's harmonic voltage limits, the duty and the resonance clearance over the whole range from
+``Site.sk_mva`` to ``Site.sk_max_mva``, proven by bounds, not by sampling. What cannot be judged
+(a fault level nobody stated, no voltage limits, a background measured at some of the orders only) turns a
+pass into ``unknown`` and is named in ``not_judged``. An end that is only assumed is left out
+(``_at_known_levels``): a fail at a level somebody stated stays a fail; with neither end stated, a fail
+at the assumed level is ``unknown`` too, its figures in ``blocking``.
 
 **IEEE 519 unknown.** With no harmonic spectrum, a set that clears every resonance is ``unknown``,
 never ``chosen``: its duty covers the fundamental only (``FUNDAMENTAL_ONLY``) and its note says so
@@ -393,6 +403,12 @@ COLUMNS = (
     "tdd_limit_pct",
     "worst_order",
     "tdd_verdict",
+    "u_h_pct",
+    "u_limit_pct",
+    "u_order",
+    "voltage_verdict",
+    "sk_min_mva",
+    "sk_max_mva",
     "h_p",
     "resonance_verdict",
     "v_rms_ratio",
@@ -406,6 +422,7 @@ COLUMNS = (
     "binding_corner",
     "verdict",
     "blocking",
+    "not_judged",
     "assumed",
     "spectrum",
     "note",
@@ -461,6 +478,21 @@ INDICATIVE = (
     "indicative: the resonance is cleared; IEEE 519 and the harmonic duty are not evaluated "
     "(no harmonic spectrum); the duty covers the fundamental only"
 )
+#: Sources without inputs: the set is sized on the known ones, so its size and price are not final.
+KNOWN_ONLY = "covers the known harmonic sources only, so its size and price are not final: no input for "
+NONE_KNOWN = (
+    "no harmonic source has inputs, so its size and price are not final: no input for "
+)
+SMALLEST_KNOWN = (
+    "the smallest set that passes for the known sources, not a passing design"
+)
+#: A set over a limit at a fault level nobody stated: neither a pass nor a fail.
+LEVEL_OPEN = "over a limit at the fault level in the Campus file, which is only assumed, so the set is not judged"
+#: A set blocked by a resonance alone while a source has no inputs: neither a pass nor a fail.
+RESONANCE_OPEN = "a resonance is too close, but a source without inputs can still move it, so the set is not judged"
+SMALLEST_JUDGED = (
+    "the smallest set that passes what could be judged, not a passing design"
+)
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
 C2_SPEC = (
@@ -475,7 +507,7 @@ DEMO_SPECTRUM = "demo spectrum"
 VENDOR_SPECTRUM = "vendor"
 #: IEEE 519 is unknown (no unit spectrum): the TDD and the harmonic duty are not evaluated.
 NO_SPECTRUM = "none"
-#: The campus declares no harmonic source (no process unit, no ``harmonic_source``): IEEE 519 is unknown.
+#: The campus declares no harmonic source (no load, generator, battery or converting Link): IEEE 519 is unknown.
 NO_SOURCE = "no harmonic source is declared in the campus"
 
 
@@ -488,7 +520,12 @@ class Site:
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty.
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
+    the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
+
+    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``sk_min_stated``: whether
+    somebody stated ``sk_mva``, else it is only assumed. ``limits``: the grid code's harmonic
+    voltage limits (``harmonics.Limits``). With any of them open, a set can fail but never pass.
     """
 
     units: object
@@ -506,6 +543,10 @@ class Site:
     limit_h: float | None = None
     limit_assumed: bool = False
     scan_notes: tuple = ()
+    generation: tuple = ()
+    sk_max_mva: float | None = None
+    sk_min_stated: bool = True
+    limits: object = None
     background_pct: dict = dataclasses.field(default_factory=dict)
 
 
@@ -514,7 +555,9 @@ class Design:
     #: COLUMNS: one per candidate set, or one status row. The duty ratios and ``r_loss_kw`` are the
     #: worst corner's; ``r_loss_fundamental_kw`` is the nominal corner's (zero for a C-type branch);
     #: both losses sum the branches. ``binding_corner``: a reject's first failing corner, else the
-    #: corner nearest a limit over the TDD, the resonance clearance and the duty.
+    #: corner nearest a limit over the TDD, the harmonic voltage, the resonance clearance and the duty.
+    #: ``tdd_*`` and ``u_*`` are the nominal corner's, at the fault level nearest the limit; ``u_order`` is an
+    #: order or "THD". ``not_judged``: why a set that fails nothing is not a pass.
     rows: object
     branches: object  # BRANCH_COLUMNS: each candidate's branches, nominal C, worst corner duty
     scan: object  # SCAN_COLUMNS: the re-scan's resonance rows per candidate and corner
@@ -595,15 +638,183 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
     }
 
 
+#: What the user does about a fault level nobody stated, where the filter is chosen.
+NO_SK = (
+    "The {end} fault level is not known: the number in the Campus file is only assumed. Enter your grid operator's "
+    "figure there, under “{field} short-circuit power (MVA)”."
+)
+NO_SK_MAX = NO_SK.format(end="highest", field="Maximum")
+NO_SK_MIN = NO_SK.format(end="lowest", field="Minimum")
+NO_SK_BOTH = (
+    "The lowest and the highest fault level are not known: the numbers in the Campus file are only assumed. Enter "
+    "your grid operator's figures there, under “Minimum short-circuit power (MVA)” and “Maximum short-circuit power "
+    "(MVA)”."
+)
+NO_ORDER_LIMIT = (
+    "The grid code states no harmonic voltage limit for orders that the site emits ({orders}). Enter these limits in "
+    "the grid code, or choose a grid code that has them."
+)
+NO_U_LIMITS = (
+    "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged. Enter them in the grid "
+    "code, or choose a grid code that has them."
+)
+NOT_MEASURED = (
+    "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged. "
+    "Measure these orders and add them to the background harmonics."
+)
+#: A pass without a background record: the limits hold for everything at the PoC, not for the site alone.
+NO_BACKGROUND = (
+    "No background harmonics are entered, so only the site's own emission was judged against the harmonic voltage "
+    "limits. Confirm it with a measurement at the connection point."
+)
+#: What an undecided limit reads, by the limit.
+TOO_CLOSE = "The {limit} is too close to call over the range of fault levels."
+
+
+def _has_limits(limits) -> bool:
+    return limits is not None and bool(limits.thd_pct is not None or limits.orders_pct)
+
+
+def _at_known_levels(site) -> Site:
+    """
+    The site with the fault levels somebody stated: an assumed end is no level to fail or pass at, so the
+    other end stands for both. With neither stated, the assumed ``sk_mva`` stays, and nothing is decided at it.
+    """
+    cases = dict(site.cases)
+    if not _positive(site.sk_max_mva):
+        cases.pop("max", None)
+        return dataclasses.replace(site, cases=cases or site.cases)
+    if site.sk_min_stated:
+        return site
+    if "max" in cases:
+        cases["min"] = cases["max"]
+    return dataclasses.replace(site, cases=cases, sk_mva=float(site.sk_max_mva))
+
+
+def _open_points(site, i_h) -> list:
+    """Why a set of this site can fail but never pass, sources aside."""
+    out = []
+    no_max = not _positive(site.sk_max_mva)
+    if no_max or not site.sk_min_stated:
+        out.append(
+            NO_SK_MIN if not no_max else NO_SK_MAX if site.sk_min_stated else NO_SK_BOTH
+        )
+    if not _has_limits(site.limits):
+        out.append(NO_U_LIMITS)
+    elif site.limits.orders_pct:
+        bare = sorted(h for h in i_h if h not in site.limits.orders_pct)
+        if bare:
+            out.append(NO_ORDER_LIMIT.format(orders=", ".join(map(str, bare))))
+    unmeasured = sorted(h for h in i_h if h not in site.background_pct)
+    if site.background_pct and unmeasured:
+        out.append(NOT_MEASURED.format(orders=", ".join(map(str, unmeasured))))
+    return out
+
+
+#: ``_voltage_before`` with nothing to judge.
+NO_VOLTAGE = {
+    "verdict": "unknown",
+    "orders": [],
+    "text": "",
+    "background": [],
+    "amplified": [],
+}
+
+
+def _voltage_before(site, site_z, i_h, sk_hi) -> dict:
+    """
+    The harmonic voltage without a filter over the fault levels: ``{verdict, orders to trigger on, text,
+    background, amplified}``. ``background``: what the measured background alone puts over its limit;
+    ``amplified``: the orders the plant does not emit that the site's own capacitors lift over it. Neither is a
+    reason to buy a filter, so they trigger nothing and are named as the cause.
+    """
+    from gridspine.static import filter_range as rg
+
+    lim, bg = site.limits, {int(h): v for h, v in site.background_pct.items()}
+    orders = sorted({*i_h, *bg})
+    if not _has_limits(lim) or not orders:
+        return NO_VOLTAGE
+    u, over = rg.voltage(
+        site_z.terms(orders), orders, i_h, bg, lim, site.law, site.sk_mva, sk_hi
+    )
+    alone = [h for h, v in bg.items() if v > (lim.orders_pct or {}).get(h, math.inf)]
+    thd_alone = lim.thd_pct is not None and (
+        math.sqrt(sum(v * v for v in bg.values())) > lim.thd_pct
+    )
+    plant, plant_over = rg.voltage(
+        site_z.terms(orders), orders, i_h, {}, lim, site.law, site.sk_mva, sk_hi
+    )
+    trigger = [h for h in over if h in i_h and (h not in alone or h in plant_over)]
+    total_only = u.verdict == "fail" and not over and not thd_alone
+    if not trigger and i_h and (total_only or plant.verdict == "fail"):
+        # only the total is over: the plant's largest voltage first
+        trigger = [max(i_h, key=lambda h: (h * i_h[h], -h))]
+    return {
+        "verdict": u.verdict,
+        "orders": trigger,
+        "text": f"harmonic {u.text}",
+        "background": [
+            *(f"order {h}" for h in sorted(alone)),
+            *(["THD"] if thd_alone else []),
+        ],
+        "amplified": [f"order {h}" for h in over if h not in alone and h not in i_h],
+    }
+
+
+def _sweep(site, orders, limit, f_factor, filters=None, known=None) -> tuple:
+    """The parallel resonances over the whole range of fault levels (``filter_range.swept_resonances``)."""
+    from gridspine.static import filter_range as rg
+    from gridspine.static import harmonic_scan as hs
+
+    if not _positive(site.sk_max_mva):
+        return "unknown", "", None
+    vn = float(site.net.bus.at[site.poc_bus, "vn_kv"])
+    (s1, rx1), (s0, rx0) = site.cases["max"], site.cases["min"]
+    c1, c0 = hs.grid_c(vn, "max"), hs.grid_c(vn, "min")
+
+    def peaks(study, case):
+        r = study.resonance
+        r = r[(r["kind"] == "parallel") & (r["case"] == case)]
+        states = {str(s): [] for s in study.scan["cap_state"].unique()}
+        for state, h in zip(r["cap_state"], r["h_r"]):
+            states[str(state)].append(float(h))
+        return {s: sorted(v) for s, v in states.items()}
+
+    def scan(z):
+        if known is not None and z in (0.0, 1.0):
+            return peaks(known, "min" if z == 0.0 else "max")
+        z_g = c0 / s0 + z * (c1 / s1 - c0 / s0)
+        case = {"max": (c1 / z_g, rx0 + z * (rx1 - rx0))}
+        return peaks(
+            hs.impedance_scan(
+                site.net, site.poc_bus, case, spectrum_orders=orders, filters=filters
+            ),
+            "max",
+        )
+
+    return rg.swept_resonances(scan, orders, f_factor, limit, hs.DH, hs.H_MAX)
+
+
 def _triggers(tdd: dict, resonance) -> list:
     """
     ``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
-    flagged resonance's nearest order.
+    flagged resonance's nearest order. An order that fails only through the strict reading for
+    sites with generation says so, and with it the branch that is bought for it.
     """
+    from gridspine.static.current_tdd import READING_ONLY
+
     out = []
     if tdd["verdict"] == "fail":
         failing = tdd["failing_orders"] or [tdd["worst_order"]]
-        out += [(int(h), f"IEEE 519 fails at order {h}") for h in failing]
+        only = tdd.get("reading_only_orders") or ()
+        out += [
+            (
+                int(h),
+                f"IEEE 519 fails at order {h}"
+                + (f" {READING_ONLY}" if h in only else ""),
+            )
+            for h in failing
+        ]
     for r in resonance[resonance["verdict"] == "flag"].itertuples(index=False):
         out.append(
             (
@@ -622,23 +833,28 @@ def design(site: Site) -> Design:
     import pandas as pd
 
     from gridspine.static import current_tdd as td
+    from gridspine.static import filter_range as rg
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
 
-    def tdd(transfer=None):
+    def tdd(transfer=None, sk=None):
         table = td.tdd_table(
             site.units,
-            {site.poc: site.sk_mva},
+            {site.poc: site.sk_mva if sk is None else sk},
             {site.poc: site.i_l_mva},
             {site.poc: site.vn_kv},
             site.standard,
             law=site.law,
             basis=site.basis,
             transfer_by_poc=None if transfer is None else {site.poc: transfer},
+            generation_by_poc={site.poc: site.generation},
         )
         if table.empty:  # no unit at all: IEEE 519 is unknown, never a pass
             return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
         return table.iloc[0].to_dict()
 
+    site = _at_known_levels(site)
+    known_level = site.sk_min_stated or _positive(site.sk_max_mva)
     i_h, demo = _sources(site)
     orders = _orders(site, i_h)
     scan_kw = dict(
@@ -651,6 +867,43 @@ def design(site: Site) -> Design:
     before = tdd()
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
+    open_points = _open_points(site, i_h)
+    close_before = []  # undecided without a filter: a set is judged on its own
+    limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
+    site_z = rg.SiteImpedance(
+        site.net, site.poc_bus, [idx for _, idx, _, _ in site.buses]
+    )
+    if _positive(site.sk_mva):
+        sk_hi = float(site.sk_max_mva) if _positive(site.sk_max_mva) else site.sk_mva
+        if sk_hi < site.sk_mva:
+            raise ContractError(
+                f"harmonic filter: the highest fault level ({sk_hi:g} MVA) is below the lowest ({site.sk_mva:g} MVA)"
+            )
+        u_before = _voltage_before(site, site_z, i_h, sk_hi)
+        if u_before["verdict"] == "unknown" and u_before["text"]:
+            close_before.append(TOO_CLOSE.format(limit="harmonic voltage limit"))
+        triggers += [
+            (h, f"harmonic voltage over the limit at order {h}")
+            for h in u_before["orders"]
+        ]
+        swept, path, near = _sweep(site, orders, limit, 1.0, known=base)
+        if swept == "flag" and not (base.resonance["verdict"] == "flag").any():
+            triggers.append((near, path))
+        elif swept == "unknown" and path:
+            close_before.append(TOO_CLOSE.format(limit="resonance clearance"))
+    else:
+        u_before = NO_VOLTAGE
+    causes = [
+        f"{what} is over the harmonic voltage limit ({', '.join(u_before[key])}): no filter is bought for that"
+        for key, what in (
+            ("background", "the background alone"),
+            (
+                "amplified",
+                "the background, amplified by the site's own capacitor banks and cables,",
+            ),
+        )
+        if u_before[key]
+    ]
     empty = Design(
         pd.DataFrame(columns=list(COLUMNS)),
         pd.DataFrame(columns=list(BRANCH_COLUMNS)),
@@ -667,17 +920,41 @@ def design(site: Site) -> Design:
             ),
         )
 
-    tdd_unknown = before["verdict"] == "unknown"
+    partial = list(before.get("no_input_units") or [])
+    # With some sources known and a limit to hold them to, a set is judged on those: it can fail, never pass.
+    tdd_unknown = before["verdict"] == "unknown" and not (
+        partial and i_h and before.get("tdd_limit_pct") is not None
+    )
     if not triggers:
-        if tdd_unknown:
+        if before["verdict"] == "unknown":
             return status(
                 NOT_EVALUATED,
                 f"not evaluated: IEEE 519 is unknown ({before['note']}) "
                 "and no resonance flags",
             )
+        if u_before["verdict"] == "fail":
+            return status(
+                NOT_EVALUATED,
+                "; ".join(
+                    [
+                        f"not evaluated: {u_before['text']}",
+                        *causes,
+                        *([] if known_level else open_points),
+                    ]
+                ),
+                before["tdd_pct"],
+            )
+        if open_points or close_before:
+            return status(
+                NOT_EVALUATED,
+                "not evaluated: IEEE 519 passes and no resonance flags as far as known. "
+                + " ".join([*open_points, *close_before]),
+                before["tdd_pct"],
+            )
         return status(
             NO_FILTER_NEEDED,
-            "IEEE 519 passes and no resonance flags",
+            "IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level"
+            + ("" if site.background_pct else f". {NO_BACKGROUND}"),
             before["tdd_pct"],
         )
     if not _positive(site.i_l_mva):
@@ -697,10 +974,19 @@ def design(site: Site) -> Design:
         [ASSUMED_NOTE]
         + ([DEMO_SPECTRUM] if demo else [])
         + (
-            ["IEEE 519 unknown before the filter, so its TDD is not judged"]
+            [
+                f"IEEE 519 unknown before the filter ({before['note']}), so its TDD is not judged"
+            ]
             if tdd_unknown
             else []
         )
+        + (
+            [(KNOWN_ONLY if i_h else NONE_KNOWN) + hm.name_list(partial)]
+            if partial
+            else []
+        )
+        + causes
+        + open_points
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
@@ -708,7 +994,20 @@ def design(site: Site) -> Design:
     for k, branches in enumerate(sets):
         idx, vn, z_tr = where[branches[0].bus]
         row, b_rows, scan_rows, env = _judge(
-            k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw
+            k,
+            branches,
+            idx,
+            vn,
+            z_tr,
+            site,
+            i_h,
+            orders,
+            tdd,
+            tdd_unknown,
+            partial,
+            scan_kw,
+            open_points,
+            site_z,
         )
         row.update(
             orders=";".join(map(str, targets)),
@@ -717,15 +1016,26 @@ def design(site: Site) -> Design:
             q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
             spectrum=DEMO_SPECTRUM
             if demo
-            else (NO_SPECTRUM if tdd_unknown else VENDOR_SPECTRUM),
+            else (NO_SPECTRUM if tdd_unknown and not i_h else VENDOR_SPECTRUM),
             note="; ".join(notes),
         )
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
+            if not site.background_pct:
+                row["note"] += "; " + NO_BACKGROUND
         elif row["verdict"] == "unknown":
-            row["note"] += "; " + INDICATIVE
-            if not any(r["verdict"] == "unknown" for r in rows):
-                row["note"] += "; " + SMALLEST_CLEARING
+            if tdd_unknown and not row["blocking"]:
+                row["note"] += "; " + INDICATIVE
+            if row["blocking"]:
+                row["note"] += "; " + (RESONANCE_OPEN if known_level else LEVEL_OPEN)
+            elif not any(r["verdict"] == "unknown" and not r["blocking"] for r in rows):
+                row["note"] += "; " + (
+                    SMALLEST_CLEARING
+                    if tdd_unknown
+                    else SMALLEST_KNOWN
+                    if partial
+                    else SMALLEST_JUDGED
+                )
         if any(b.x_c2 is not None for b in branches):
             row["note"] += "; " + C2_SPEC
         rows.append(row)
@@ -733,7 +1043,7 @@ def design(site: Site) -> Design:
         scans += scan_rows
     if chosen is None:
         for row in rows:
-            row["note"] += "; no candidate passes at every corner"
+            row["note"] += "; no candidate passes at every fault level"
     return Design(
         pd.DataFrame(rows, columns=list(COLUMNS)),
         pd.DataFrame(branch_rows, columns=list(BRANCH_COLUMNS)),
@@ -767,19 +1077,6 @@ def branch_shares(branches, z_s, hs) -> list:
     return [to_set * np.abs(z_set / b.z(hs)) for b in branches]
 
 
-def branch_currents(branches, z_s, h, vn_kv, i_mva, bg_pct) -> list:
-    """
-    Each branch's current (kA) at order ``h`` (its actual order, h f / f0): the plant's ``i_mva``
-    times the set's divider share, plus the background's ``bg_pct`` % of U over |Z_set + Z_s|,
-    split by ``|Z_set / Z_branch|``.
-    """
-    z_set = set_z(branches, [h])[0]
-    total = z_set + z_s
-    i_set = i_mva * abs(z_s / total) / (math.sqrt(3) * vn_kv)
-    i_set += bg_pct / 100.0 * vn_kv / (math.sqrt(3) * abs(total))
-    return [i_set * abs(z_set / b.z([h])[0]) for b in branches]
-
-
 def _divide_set(branches, z_s, hs):
     """``divide`` for a set of branches in parallel."""
     z_f = set_z(branches, hs)
@@ -787,30 +1084,86 @@ def _divide_set(branches, z_s, hs):
     return np.abs(z_f / total), np.abs(np.asarray(z_s) / total)
 
 
-def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
+#: The basis of the IEEE 519 rows with a set in place: with a filter the lowest fault level is not the worst.
+EACH_LEVEL = (
+    "every fault level from the lowest to the highest is held to its own Isc/IL row"
+)
+#: A fail below the maximum fault level on that level's own row alone.
+LEVEL_READING = (
+    "only because each fault level is held to its own Isc/IL row; IEEE 519 takes the row from the maximum "
+    "short-circuit current"
+)
+
+
+def _duty_over_range(
+    b, parts, hs_f, f, nominal, c2_rating, sk_lo, sk_hi, bound
+) -> tuple[dict, bool]:
     """
-    ``{order: |I_grid / I_h|}`` with the set in: each order's content sits at h f / f0, so the
-    divider is taken there (the TDD's ``transfer_by_poc``).
+    The duty at the worst single fault level, when every order's own worst together (``bound``) is over a limit.
+    The flag is False when the range cannot be decided: then nothing is over, and the caller says it is not judged.
     """
-    h_eff = np.asarray(orders, dtype=float) * f_factor
-    to_grid, _ = _divide_set(
-        branches, grid_impedance(h_eff, vn_kv, sk_mva, z_tr), h_eff
-    )
-    return dict(zip((int(h) for h in orders), to_grid))
+    from gridspine.static import filter_range as rg
+
+    limits = {**DUTY_LIMITS, **{f"c2_{k}": v for k, v in DUTY_LIMITS.items()}}
+
+    def at(currents):
+        return duty(
+            b, dict(zip(hs_f, currents)), f, nominal=nominal, c2_rating=c2_rating
+        )
+
+    def use(currents):
+        d = at(currents)
+        return max(d[k] / lim for k, lim in limits.items() if k in d)
+
+    w = rg.duty_use(use, parts, sk_lo, sk_hi)
+    if w.verdict(1.0, 1e-9) == "unknown":
+        return {**bound, "over": []}, False
+    x = 1.0 / w.sk_mva
+    i = sum(np.asarray(s) * getattr(t, name)(x)[:, 0] for t, name, s in parts)
+    return at(i), True
 
 
-def _tdd_block(t: dict) -> str:
-    """The blocking text of a failing IEEE 519 row: its failing orders, or its TDD alone."""
-    what = (
-        ", ".join(f"order {h}" for h in t["failing_orders"])
-        or f"TDD {t['tdd_pct']:.3g} %"
-    )
-    return f"IEEE 519 fails at {what}"
-
-
-def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw):
+def _judge(
+    k,
+    branches,
+    idx,
+    vn,
+    z_tr,
+    site,
+    i_h,
+    orders,
+    tdd,
+    tdd_unknown,
+    partial,
+    scan_kw,
+    open_points,
+    site_z,
+):
     """One candidate set's row, its branch rows, its re-scan rows and its nominal envelope."""
+    from gridspine.static import fault_range as fr
+    from gridspine.static import filter_range as rg
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static.current_tdd import READING_ONLY
+
+    sk_lo, sk_hi = site.sk_mva, site.sk_mva
+    if _positive(site.sk_max_mva):
+        sk_hi = float(site.sk_max_mva)
+    strictest = bool(site.generation) or bool(
+        "generation" in site.units.columns and site.units["generation"].eq(True).any()
+    )
+    limits = site.limits
+    judge_u = _has_limits(limits)
+    u_orders = sorted({*i_h, *(int(h) for h in site.background_pct)})
+    background = {int(h): v for h, v in site.background_pct.items()}
+    nominal_u, u_verdict, unjudged = None, "pass", list(open_points)
+    known_level = _positive(site.sk_max_mva) or site.sk_min_stated
+
+    def terms(bc, orders_, f):
+        h_eff = np.asarray(orders_, dtype=float) * f
+        r, x = z_tr or (0.0, 0.0)
+        return fr.Terms(
+            set_z(bc, h_eff), r * np.sqrt(h_eff) + 1j * h_eff * x, h_eff, vn
+        )
 
     limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
     hs_ = np.array(sorted(i_h), dtype=float)
@@ -827,38 +1180,94 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         bc = tuple(b.at_corner(c) for b, c in zip(branches, scales))
         nominal_corner = label == "nominal"
         use[label] = -math.inf
-        # the TDD with the grid's share of each order
+        # the TDD with the grid's share of each order, at every fault level
         if not tdd_unknown and len(hs_):
-            t = tdd(grid_transfer(bc, hs_, f, vn, site.sk_mva, z_tr))
-            if nominal_corner:
-                nominal_tdd = t
-            if t["verdict"] != "pass":
-                tdd_verdict = "fail"
-                blocking.append(f"{label}: {_tdd_block(t)}")
-            use[label] = max(
-                use[label],
-                _ratio(t["tdd_pct"], t["tdd_limit_pct"]),
-                _ratio(t["worst_i_h_pct"], t["worst_limit_pct"]),
+            behind = terms(bc, hs_, f)
+            # the plant's current enters at the filter's bus or, on the grid's side of the transformer, at the PoC
+            entries = [behind] + (
+                [fr.Terms(behind.z_f + behind.z_tr, 0.0, behind.hs, vn)] if z_tr else []
             )
+            c, entry = rg.worst_current(
+                entries,
+                [int(h) for h in hs_],
+                i_h,
+                site.i_l_mva,
+                site.vn_kv,
+                sk_lo,
+                sk_hi,
+                strictest,
+            )
+            if nominal_corner:
+                share = entry.share(1.0 / c.sk_mva)[:, 0]
+                nominal_tdd = tdd(dict(zip((int(h) for h in hs_), share)), c.sk_mva)
+            if c.verdict == "fail":
+                tdd_verdict = "fail"
+                blocking.append(
+                    f"{label}: IEEE 519 {c.text}"
+                    + (
+                        ""
+                        if entry is behind
+                        else " (the plant's current entering at the PoC)"
+                    )
+                    + (
+                        ""
+                        if not c.reading
+                        else f" {READING_ONLY}"
+                        if strictest
+                        else f" ({LEVEL_READING})"
+                    )
+                )
+            elif c.verdict == "unknown":
+                unjudged.append(TOO_CLOSE.format(limit="current limit"))
+            use[label] = max(use[label], c.use)
+        # the harmonic voltage at the PoC, the plant's and what the set leaves of the background
+        if i_h and judge_u:
+            seen = site_z.terms(
+                np.array(u_orders, dtype=float) * f, [(idx, b.z) for b in bc]
+            )
+            u, _ = rg.voltage(
+                seen, u_orders, i_h, background, limits, site.law, sk_lo, sk_hi
+            )
+            if nominal_corner:
+                nominal_u = u
+            if u.verdict == "fail":
+                u_verdict = "fail"
+                blocking.append(f"{label}: harmonic {u.text}")
+            elif u.verdict == "unknown":
+                unjudged.append(TOO_CLOSE.format(limit="harmonic voltage limit"))
+            use[label] = max(use[label], u.use)
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
-        per_branch = [{} for _ in bc]
         # IEEE 519 unknown: the duty is the fundamental's only (GK A ruling (2)), background left out
-        for h in () if tdd_unknown else sorted({*i_h, *bg}):
-            he = h * f
-            z_s = grid_impedance([he], vn, site.sk_mva, z_tr)[0]
-            for j, i in enumerate(
-                branch_currents(bc, z_s, he, vn, i_h.get(h, 0.0), bg.get(h, 0.0))
-            ):
-                per_branch[j][he] = i
+        duty_orders = [] if tdd_unknown else sorted({*i_h, *(int(h) for h in bg)})
+        d_terms = terms(bc, duty_orders, f) if duty_orders else None
         for j, (b, nominal) in enumerate(zip(bc, branches)):
-            d = duty(b, per_branch[j], f, nominal=nominal, c2_rating=c2_rating[j])
+            currents = {}
+            if duty_orders:
+                hs_f = d_terms.hs
+                parts = rg.branch_current_parts(
+                    d_terms,
+                    np.abs(set_z(bc, hs_f) / b.z(hs_f)),
+                    duty_orders,
+                    i_h,
+                    background,
+                    vn,
+                )
+                # every order at its own worst fault level: no level loads the capacitor more
+                currents = dict(zip(hs_f, rg.largest_currents(parts, sk_lo, sk_hi)))
+            d = duty(b, currents, f, nominal=nominal, c2_rating=c2_rating[j])
+            if nominal_corner and "c2_v_rated_kv" in d:
+                c2_rating[j] = (d["c2_v_rated_kv"], d["c2_q_rated_mvar"])
+            if duty_orders and d["over"] and sk_hi > sk_lo:
+                d, decided = _duty_over_range(
+                    b, parts, d_terms.hs, f, nominal, c2_rating[j], sk_lo, sk_hi, d
+                )
+                if not decided:
+                    unjudged.append(TOO_CLOSE.format(limit="capacitor duty limit"))
             for key in duty_keys:
                 if key in d:
                     worst[j][key] = max(worst[j][key], d[key])
             if nominal_corner:
                 fundamental[j] = d["r_loss_fundamental_kw"]
-                if "c2_v_rated_kv" in d:
-                    c2_rating[j] = (d["c2_v_rated_kv"], d["c2_q_rated_mvar"])
             if d["over"]:
                 over[j] = True
                 blocking.append(
@@ -923,6 +1332,20 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 blocking.append(
                     f"{label}: {r.kind} resonance at h {r.h_r:.2f} within {limit:g} of order {order}"
                 )
+        if res_verdict != "flag":
+            swept, path, _ = _sweep(
+                site,
+                orders,
+                limit,
+                f,
+                filters=tuple((idx, b.z) for b in bc),
+                known=rescans[scales],
+            )
+            if swept == "flag":
+                res_verdict = "flag"
+                blocking.append(f"{label}: {path}")
+            elif swept == "unknown" and path:
+                unjudged.append(TOO_CLOSE.format(limit="resonance clearance"))
     b_rows = []
     for j, b in enumerate(branches):
         rating = duty(b, {})
@@ -948,10 +1371,35 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 "c2_v_rated_kv": None if c2_rating[j] is None else c2_rating[j][0],
                 "c2_q_rated_mvar": None if c2_rating[j] is None else c2_rating[j][1],
                 "r_loss_fundamental_kw": fundamental[j],
-                "duty_verdict": "fail" if over[j] else "pass",
+                "duty_verdict": "pass"
+                if not over[j]
+                else "fail"
+                if known_level
+                else "unknown",
             }
         )
     failed = bool(blocking)
+    # A missing source only adds current, so a TDD or duty over its limit stays a fail. A resonance it can
+    # still move, by an impedance or a filter of its own, so that alone decides nothing yet.
+    undecided = (
+        bool(partial)
+        and not tdd_unknown
+        and tdd_verdict == u_verdict == "pass"
+        and not any(over)
+    )
+    # what one level alone passes is not a pass over a range nobody stated the end of
+    whole = _positive(site.sk_max_mva) and site.sk_min_stated
+
+    def judged(verdict, limit, *needs):
+        """``verdict``, or unknown for a pass that is undecided or lacks what it needs, or a fail at no known level."""
+        if not known_level:
+            return "unknown"
+        too_close = TOO_CLOSE.format(limit=limit) in unjudged
+        if verdict in ("pass", "clear") and (too_close or not all((whole, *needs))):
+            return "unknown"
+        return verdict
+
+    binding = blocking[0].split(": ")[0] if failed else max(use, key=lambda lb: use[lb])
     row = {
         "candidate": k,
         "kind": " + ".join(b.kind for b in branches),
@@ -964,9 +1412,27 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "tdd_pct": None if nominal_tdd is None else nominal_tdd["tdd_pct"],
         "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
         "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
-        "tdd_verdict": "unknown" if tdd_unknown else tdd_verdict,
+        "tdd_verdict": "unknown"
+        if tdd_unknown
+        else judged(tdd_verdict, "current limit", not partial),
+        "u_h_pct": None if nominal_u is None else nominal_u.value,
+        "u_limit_pct": None if nominal_u is None else nominal_u.limit,
+        "u_order": None
+        if nominal_u is None
+        else ("THD" if nominal_u.order is None else nominal_u.order),
+        "voltage_verdict": judged(
+            u_verdict,
+            "harmonic voltage limit",
+            i_h,
+            not partial,
+            judge_u,
+            not (background and set(i_h) - set(background)),
+            not (judge_u and limits.orders_pct and set(i_h) - set(limits.orders_pct)),
+        ),
+        "sk_min_mva": site.sk_mva if site.sk_min_stated else None,
+        "sk_max_mva": site.sk_max_mva if _positive(site.sk_max_mva) else None,
         "h_p": h_p,
-        "resonance_verdict": res_verdict,
+        "resonance_verdict": judged(res_verdict, "resonance clearance"),
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
         **{
             key: None if (m := max(w[key] for w in worst)) == -math.inf else m
@@ -974,14 +1440,17 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         },
         "r_loss_kw": sum(w["r_loss_kw"] for w in worst),
         "r_loss_fundamental_kw": sum(fundamental),
-        "duty_verdict": "fail"
+        "duty_verdict": judged("fail", "capacitor duty limit")
         if any(over)
-        else (FUNDAMENTAL_ONLY if tdd_unknown else "pass"),
-        "binding_corner": blocking[0].split(": ")[0]
-        if failed
-        else max(use, key=lambda lb: use[lb]),
-        "verdict": "reject" if failed else ("unknown" if tdd_unknown else "pass"),
+        else (
+            FUNDAMENTAL_ONLY if tdd_unknown else judged("pass", "capacitor duty limit")
+        ),
+        "binding_corner": binding,
+        "verdict": "reject"
+        if failed and known_level and not undecided
+        else ("unknown" if tdd_unknown or partial or unjudged else "pass"),
         "blocking": "; ".join(blocking),
+        "not_judged": " ".join(dict.fromkeys(unjudged)),
         "assumed": True,
         "label": LABEL,
     }

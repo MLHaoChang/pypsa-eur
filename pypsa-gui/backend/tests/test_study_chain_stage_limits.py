@@ -45,7 +45,7 @@ def _set_setting(d, cid, value):
 
 
 def _capture(cfgs):
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         cfgs.append(cfg)
         return ("ok", "optimal")
 
@@ -211,7 +211,7 @@ def test_a_basis_written_during_the_solve_refuses_the_planning_record(made):
     before = study_chain.stored_records(d)["planning"]
     table = (d / BC.RESULT_FILE).read_bytes()
 
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         _set_setting(d, "co2", 5000.0)  # a settings save while the solve runs
         return ("ok", "optimal")
 
@@ -264,9 +264,9 @@ def test_a_goal_saved_while_ram_runs_refuses_the_ram_record(made, monkeypatch):
     table = (d / BC.RAM_FILE).read_bytes()
     built = rbd.template_rbd
 
-    def diagram(n):
+    def diagram(n, **kw):
         _set_setting(d, "availability", 87.6)  # a Goal save while RAM runs
-        return built(n)
+        return built(n, **kw)
 
     monkeypatch.setattr(rbd, "template_rbd", diagram)
     calls = []
@@ -290,9 +290,9 @@ def test_a_refused_first_record_leaves_no_table(made, monkeypatch):
     _set_setting(d, "availability", 8.76)
     built = rbd.template_rbd
 
-    def diagram(n):
+    def diagram(n, **kw):
         _set_setting(d, "availability", 87.6)
-        return built(n)
+        return built(n, **kw)
 
     monkeypatch.setattr(rbd, "template_rbd", diagram)
     with pytest.raises(BC.StepRefused):
@@ -327,7 +327,7 @@ def test_settings_saved_after_the_fork_loaded_refuse_planning(made, monkeypatch)
     d = made.dirs[0]
     _set_setting(d, "availability", 8.76)  # so the RAM stage reaches its diagram
 
-    def diagram(n):
+    def diagram(n, **kw):
         _set_setting(d, "co2", 7000.0)
         raise ValueError("no diagram")
 

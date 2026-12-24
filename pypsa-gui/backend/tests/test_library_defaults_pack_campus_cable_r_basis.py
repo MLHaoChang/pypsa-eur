@@ -56,7 +56,7 @@ def test_the_manifest_changes_only_the_version_the_campus_pin_and_records_why():
     )
     seed = cur.pop("seeded_from")
     pin = seed.pop("campus_equipment")
-    # The library as 2026-12-19 shipped it, a literal: 2026-12-23 pins the live file (rated current of a bay).
+    # The library as 2026-12-19 shipped it, a literal: 2026-12-22 pins the live file (110/33 kV units).
     assert seed["from"] == PREV and "LG-05 PR2" in seed["why"]
     assert (
         pin.pop("sha256")

@@ -26,7 +26,7 @@ import pytest
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 from gridspine.static.contingency import (
     N1_LEDGER,
-    branch_loading_pct,
+    solved_loading_pct,
     gridmodel_for,
     screen_n1,
     screen_n2,
@@ -117,7 +117,7 @@ def test_every_converged_branch_outage_matches_pandapower_with_units_off(screene
         assert w is not None, f"pandapower diverges where lightsim2grid converged: {_line_cid(net, i)}"
         assert row["min_vm_pu"] == pytest.approx(w.res_bus["vm_pu"].min(), abs=1e-6)
         assert row["max_vm_pu"] == pytest.approx(w.res_bus["vm_pu"].max(), abs=1e-6)
-        want = branch_loading_pct(w, w.res_line["i_from_ka"].values, w.res_trafo["i_hv_ka"].values).max()
+        want = solved_loading_pct(w).max()
         assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6)
         compared += 1
     assert compared >= 25

@@ -70,7 +70,10 @@ def running(ctx, owner, family='foreground', terminal='completed', publish=True)
         with ctx.solver_state_lock:
             record = ctx.solver_state if key is None else ctx.solver_state.get(key)
             if publish and record.get('thread') is worker:
-                record.update(status=terminal, objective=123456789, error='private worker error')
+                # A solve's failure text lives in `last_failure`; only a study record has `error`.
+                failure = ({'last_failure': {'message': 'private worker error'}} if key is None
+                           else {'error': 'private worker error'})
+                record.update(status=terminal, objective=123456789, **failure)
 
     worker = threading.Thread(target=work)
     with ctx.solver_state_lock:

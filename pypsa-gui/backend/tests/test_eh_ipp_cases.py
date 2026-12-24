@@ -126,6 +126,7 @@ def test_the_cheap_battery_rederives_the_capital_cost(client, tmp_projects_dir, 
 
     from services.asset_schema import derive
     from services.pypsa_service import PyPSAService
+    from services.solver.periodized_costs import rates_in_force
 
     _create(client)
     (cheap,) = [c for c in DOC["cases"] if c["id"] == "cheap_battery"]
@@ -136,9 +137,9 @@ def test_the_cheap_battery_rederives_the_capital_cost(client, tmp_projects_dir, 
     got = next(r for r in client.get("/api/network/storage_units").json() if r["name"] == "bess")
     with bound_ctx(client):
         ref = copy.deepcopy(PyPSAService.get_network())
-    rate = float(client.get("/api/simulation/solver_config").json()["discount_rate"])
+    rate = rates_in_force(client.get("/api/simulation/solver_config").json())
     ref.storage_units.loc["bess", "capital_cost"] = float("nan")
-    derive.apply_parts(ref, "StorageUnit", "bess", new, discount_rate=rate)
+    derive.apply_parts(ref, "StorageUnit", "bess", new, discount_rate=rate.real())
     assert got["capital_cost"] == pytest.approx(float(ref.storage_units.at["bess", "capital_cost"]))
     assert got["capital_cost"] == pytest.approx(row["capital_cost"] * 0.7, rel=0.05)
     assert isinstance(ref, pypsa.Network)

@@ -1,0 +1,72 @@
+{
+ "tid": "eh_microgrid_staged",
+ "issues": [],
+ "solve_s": 22.829252004623413,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 34001186.24892957
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": 34001186.24892957,
+ "sizes": {
+  "generators:diesel_new_2027": -0.0,
+  "generators:pv_new_2027": 10.0,
+  "generators:wind_new_2027": -0.0,
+  "generators:diesel_new_2030": -0.0,
+  "generators:pv_new_2030": 10.0,
+  "generators:wind_new_2030": -0.0,
+  "generators:diesel_new_2035": -0.0,
+  "generators:pv_new_2035": 10.0,
+  "generators:wind_new_2035": -0.0,
+  "storage_units:bess_new_2027": 6.080381099626721,
+  "storage_units:bess_new_2030": 6.080381099626721,
+  "storage_units:bess_new_2035": 3.268180843869124
+ },
+ "build_year": {
+  "generators:diesel_new_2027": 2027.0,
+  "generators:pv_new_2027": 2027.0,
+  "generators:wind_new_2027": 2027.0,
+  "generators:diesel_new_2030": 2030.0,
+  "generators:pv_new_2030": 2030.0,
+  "generators:wind_new_2030": 2030.0,
+  "generators:diesel_new_2035": 2035.0,
+  "generators:pv_new_2035": 2035.0,
+  "generators:wind_new_2035": 2035.0,
+  "storage_units:bess_new_2027": 2027.0,
+  "storage_units:bess_new_2030": 2030.0,
+  "storage_units:bess_new_2035": 2035.0
+ },
+ "overnight": {
+  "generators:diesel_new_2027": 458180.5,
+  "generators:pv_new_2027": 482478.5,
+  "generators:wind_new_2027": 1383305.9000000001,
+  "generators:diesel_new_2030": 458180.5,
+  "generators:pv_new_2030": 482478.5,
+  "generators:wind_new_2030": 1383305.9000000001,
+  "generators:diesel_new_2035": 458180.5,
+  "generators:pv_new_2035": 482478.5,
+  "generators:wind_new_2035": 1383305.9000000001,
+  "storage_units:bess_new_2027": 973371.9,
+  "storage_units:bess_new_2030": 973371.9,
+  "storage_units:bess_new_2035": 973371.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "unserved_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "shortfall_h_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': {'ref_year': 2027, 'real_rate': 0.0490196078431373, 'factors': {'2027': 3.0, '2030': 4.331309186697936, '2035': 6.8191642719235555}}, 'strategy': 'full'}, 'lost_load_t':                             residential  hospital_load\nperiod timestep                                       \n2027   2030-07-01 00:00:00         -0.0           -0.0\n       2030-07-01 01:00:00         -0.0           -0.0\n       2030-07-01 02:00:00         -0.0           -0.0\n       2030-07-01 03:00:00         -0.0           -0.0\n       2030-07-01 04:00:00         -0.0           -0.0\n...                                 ...            ...\n2035   2030-07-07 19:00:00         -0.0           -0.0\n       2030-07-07 20:00:00         -0.0           -0.0\n       2030-07-07 21:00:00         -0.0           -0.0\n       2030-07-07 22:00:00         -0.0           -0.0\n       2030-07-07 23:00:00         -0.0           -0.0\n\n[504 rows x 2 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':         residential  hospital_load\nperiod                            \n2027            0.0            0.0\n2030            0.0            0.0\n2035            0.0            0.0, 'lost_load_bus_period_mwh':         hospital  island\nperiod                  \n2027         0.0     0.0\n2030         0.0     0.0\n2035         0.0     0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {2027: 0.0, 2030: 0.0, 2035: 0.0}}, 'voll_eur_per_mwh': 5000.0}"
+}

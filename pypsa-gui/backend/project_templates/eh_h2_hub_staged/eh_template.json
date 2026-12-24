@@ -28,9 +28,9 @@
   "ledger": [
     {
       "item": "discount rate",
-      "note": "the solve discounts each period's costs at it",
+      "note": "costs are in constant money, so the solve annuitises investments and discounts each period's costs at the real rate",
       "source": "assumed",
-      "value": "7 % nominal"
+      "value": "7 % nominal, 4.90 % real after 2 % inflation"
     },
     {
       "item": "money year",
@@ -118,7 +118,7 @@
     },
     {
       "item": "island rows",
-      "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on this plan (electrolysis priced per MW of electrical input, GS-2b, 2026-10-21): at 1 h sustained they add about 43 MW of battery in 2027, hold the grid import to about 3 MW and take the demo NPV from -2.6 M to -30.5 M EUR; at 4 h the NPV is -51.9 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts in)",
+      "note": "the plan is not sized to island; turn them on to plan for islanding. Measured on this plan (sized at the real rate, 2026-12-22): at 1 h sustained they add about 45 MW of battery in 2027, hold the grid import to about 3 MW and take the demo pre-tax NPV from +0.3 M to -42.7 M EUR; at 4 h the NPV is -53.1 M EUR; at 24 h no plan meets them (owner: island data on, rows off, the user opts in)",
       "source": "assumed",
       "value": "off (island_constraints false)"
     },
@@ -175,6 +175,32 @@
       "value": 5000.0
     },
     {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_rate_value",
+      "item": "grid_import_outage_rate",
+      "label": "Grid connection outage rate (assumed, no source)",
+      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "mttr_hours",
+      "item": "grid_import_mttr",
+      "label": "Grid connection mean time to repair (assumed, no source)",
+      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "h",
+      "value": 12.0
+    },
+    {
       "item": "tax",
       "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %",
       "source": "assumed",
@@ -207,6 +233,43 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "h2_offtake",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "process",
+        "name": "process_load"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser_new_{year}"
+      }
+    ],
+    "products": [
+      {
+        "label": "Hydrogen",
+        "load": "h2_offtake",
+        "store_may_bridge": true,
+        "unit": "MWh"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's H2 offtake.",

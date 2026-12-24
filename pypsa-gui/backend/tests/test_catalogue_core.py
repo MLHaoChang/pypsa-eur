@@ -247,6 +247,7 @@ def test_asset_types_complete():
             for pattern in (
                 m.carrier,
                 m.generic_unless,
+                m.name,
                 m.far_carrier and m.far_carrier[1],
             ):
                 if pattern:

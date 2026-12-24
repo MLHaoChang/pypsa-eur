@@ -21,6 +21,7 @@ import threading
 import pandas as pd
 
 from services.pypsa_service import PyPSAService
+from services.solver import inactive_parts
 from services.solver.assumptions import (
     _compute_loss_atol,
     _normalise_dynamic_indexes,
@@ -31,7 +32,11 @@ from services.solver.diagnostics import (
     _log_cost_decomposition_post_solve,
     _log_sclopf_post_solve,
 )
-from services.solver.objective import _no_solution_is_a_failure, _rescale_results_for_objective
+from services.solver.objective import (
+    _a_broken_budget_is_a_failure,
+    _no_solution_is_a_failure,
+    _rescale_results_for_objective,
+)
 from services.solver.process_uc import sclopf_model_kwargs
 from services.solver.runtime import _check_stop, ValidationRefused
 from services.validation_service import _check_nonfinite_bounds
@@ -520,6 +525,21 @@ def _defer_future_vintage_builds(n, current_period, undo_actions, phase) -> int:
     return deferred
 
 
+def _sizes_something(network, period: int) -> bool:
+    """Whether an asset in service in ``period`` still has a size to decide."""
+    for _cls, attr, pf in _NOM_TRIPLES:
+        df = getattr(network, attr, None)
+        if df is None or df.empty:
+            continue
+        ext_col = f"{pf}_extendable"
+        if ext_col not in df.columns or "build_year" not in df.columns or "lifetime" not in df.columns:
+            continue
+        in_service = (df["build_year"] <= period) & (period < df["build_year"] + df["lifetime"])
+        if (in_service & df[ext_col].astype(bool)).any():
+            return True
+    return False
+
+
 def _outages_active_in_period(
     network,
     current_period: int,
@@ -657,6 +677,88 @@ def _run_myopic_foresight(
     # writes its own — see `_clear_myopic_build_periods` for why
     # `apply_vintage_bounds`' reset does not cover this case.
     _clear_myopic_build_periods(network)
+
+    def secured_solve(sns, outages, current_period, label):
+        """The solve of one period with a limit per outage of ``outages`` (N-1)."""
+        # `optimize_security_constrained` doesn't take a
+        # `transmission_losses` kwarg (PyPSA's secant loss
+        # formulation isn't wired into the BODF contingency LP).
+        # Validation blocks the combination upstream — assert here
+        # so a config-bypassed user gets a clean error instead of a
+        # cryptic kwargs failure inside PyPSA.
+        if cfg.transmission_losses:
+            raise RuntimeError(
+                "SCLOPF + transmission_losses is not supported by "
+                "PyPSA. Disable one of the two."
+            )
+        # Decide what snapshot subset the SCLOPF LP actually sees,
+        # based on the iteration scope:
+        #   • "horizon"        — every snapshot in `sns` (current
+        #                        hourly + future-period representatives
+        #                        when limited foresight is on)
+        #   • "current_period" — only current-period hourly snapshots.
+        #                        Future-period lookahead is dropped
+        #                        from THIS iteration entirely; future
+        #                        decisions land in their own myopic
+        #                        iterations via the defer mechanism.
+        # The non-SCLOPF (plain LOPF) path always uses the full `sns`
+        # — switching scope semantics for the SCLOPF iteration only.
+        if sclopf_scope == "current_period":
+            try:
+                period_level = sns.get_level_values(0)
+                sclopf_sns = sns[period_level == current_period]
+            except (AttributeError, KeyError, TypeError):
+                # Flat DatetimeIndex (single-period) or malformed sns:
+                # period filtering doesn't apply. Use the full sns.
+                sclopf_sns = sns
+            if len(sclopf_sns) == 0:
+                # Defensive: shouldn't fire on a normally-built
+                # iteration snapshot index, but if it does, fall back
+                # to the full iteration sns so the LP can't be empty.
+                sclopf_sns = sns
+            if len(sclopf_sns) < len(sns):
+                phase(
+                    f"{label} period {current_period}: "
+                    f"sclopf_scope='current_period' — dropping "
+                    f"{len(sns) - len(sclopf_sns)} future-period snapshot(s) "
+                    f"from this iteration's contingency LP."
+                )
+        else:
+            sclopf_sns = sns
+        # PyPSA's `solve_model` (which `optimize_security_constrained`
+        # ends up calling internally) hardcodes
+        # `extra_functionality(n, n.snapshots)` — passing the FULL
+        # network snapshot index, NOT the iteration's `sns` subset.
+        # The plain `n.optimize(...)` path passes `sns` instead. Our
+        # wrappers (_wrap_with_curtailment_cost, _wrap_with_capex_budget,
+        # _wrap_with_objective_scale) assume the iteration subset and
+        # slice `p_max_pu` / coefficient arrays by it; if they get
+        # `n.snapshots` they'll misalign against linopy variables that
+        # only exist over `sns`. Wrap `extra_fn` to force the right
+        # snapshot view on the SCLOPF path so both branches behave
+        # identically.
+        _iter_sns = sclopf_sns  # close over the LP's actual subset
+        def _sclopf_extra_fn(net, _ignored_snapshots, _orig=extra_fn, _sns=_iter_sns):
+            if _orig is None:
+                return
+            _orig(net, _sns)
+        # `optimize_security_constrained` doesn't accept
+        # `assign_all_duals` directly — it forwards **kwargs to
+        # linopy.Model.solve. assign_duals lives on n.model.solve
+        # not on the model_kwargs path. We rely on PyPSA's default
+        # dual assignment for SCLOPF results; the diagnostics below
+        # that read marginal-price duals still work.
+        return network.optimize.optimize_security_constrained(
+            branch_outages=tuple(outages),
+            snapshots=sclopf_sns,
+            multi_investment_periods=True,
+            extra_functionality=_sclopf_extra_fn,
+            solver_name=cfg.solver_name,
+            log_fn=str(tmp_log),
+            **sclopf_model_kwargs(network, uc_kwargs),
+            **merged_solver_options,
+        )
+
     for i, current_period in enumerate(periods, start=1):
         # Honour abort between period iterations. Single-period LPs are
         # still uninterruptible (the C-level solver doesn't yield), but on
@@ -693,6 +795,26 @@ def _run_myopic_foresight(
         if len(sns) == 0:
             phase(f"Period {current_period}: no snapshots in slice — skipping.")
             continue
+        # SCLOPF dispatch per iteration. Filter the static outage list down
+        # to branches active in this period; if every candidate is in the
+        # future, fall back to plain LOPF for this iteration. The outage
+        # set re-grows in later iterations as those branches come online.
+        iter_outages: list[tuple[str, str]] = []
+        do_sclopf_this_iter = False
+        if use_sclopf:
+            iter_outages = _outages_active_in_period(network, current_period, all_outages)
+            if not iter_outages:
+                phase(
+                    f"Myopic [{i}/{len(periods)}] period {current_period}: "
+                    f"no active contingency candidates (all build_year > {current_period} "
+                    f"or expired) — plain LOPF this iteration."
+                )
+            else:
+                do_sclopf_this_iter = True
+                phase(
+                    f"Myopic [{i}/{len(periods)}] period {current_period}: "
+                    f"SCLOPF with {len(iter_outages)} contingency(ies)."
+                )
         # Skip the LP when no extendable assets are active in `current_period`.
         # This happens after earlier iterations froze every relevant capacity
         # (typical for users without vintage_bounds whose extendable assets all
@@ -703,22 +825,7 @@ def _run_myopic_foresight(
         # from earlier iterations; vintage_results capture is unaffected
         # because the parent's p_nom_opt is recomputed at restore() from the
         # frozen vintages, not from this LP.
-        has_active_extendable = False
-        for _cls, _attr, _pf in _NOM_TRIPLES:
-            df = getattr(network, _attr, None)
-            if df is None or df.empty:
-                continue
-            ext_col = f"{_pf}_extendable"
-            if ext_col not in df.columns or "build_year" not in df.columns or "lifetime" not in df.columns:
-                continue
-            by = df["build_year"]
-            lt = df["lifetime"]
-            is_active = (by <= current_period) & (current_period < by + lt)
-            is_ext = df[ext_col].astype(bool)
-            if (is_active & is_ext).any():
-                has_active_extendable = True
-                break
-        if not has_active_extendable:
+        if not _sizes_something(network, current_period):
             # No EXPANSION decisions remain for this period (capacity is frozen
             # from earlier iterations). BUT we must still verify the frozen
             # fleet can OPERATIONALLY serve this period's load — and produce its
@@ -734,7 +841,9 @@ def _run_myopic_foresight(
                 f"feasibility (capacity already frozen)."
             )
             try:
-                op_status, op_condition = network.optimize(
+                op_status, op_condition = secured_solve(
+                    sns, iter_outages, current_period, f"Myopic [{i}/{len(periods)}]",
+                ) if do_sclopf_this_iter else network.optimize(
                     snapshots=sns,
                     solver_name=cfg.solver_name,
                     multi_investment_periods=True,
@@ -745,6 +854,8 @@ def _run_myopic_foresight(
                     **uc_kwargs,
                 )
             except Exception as exc:
+                if do_sclopf_this_iter:
+                    raise  # the retry below has no N-1 limits
                 # PyPSA can trip its `periodized_cost` / `nyears` check when the
                 # extendable index is empty under multi_investment_periods
                 # (notably with differing period durations). Retry as a plain
@@ -764,14 +875,23 @@ def _run_myopic_foresight(
                     **uc_kwargs,
                 )
             _rescale_results_for_objective(network)
+            op_status, op_condition = _no_solution_is_a_failure(network, op_status, op_condition, phase)
+            if op_status != "ok" and "limit" in str(op_condition):
+                return op_status, op_condition, iteration_undo
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "
                     f"({op_status}/{op_condition}) — the capacity frozen by earlier "
-                    f"periods cannot serve this period's load. Aborting (later "
+                    f"periods cannot serve this period's load"
+                    f"{' with every checked branch out in turn' if do_sclopf_this_iter else ''}. Aborting (later "
                     f"periods would only drift further)."
                 )
                 return op_status, op_condition, iteration_undo
+            if do_sclopf_this_iter:
+                try:
+                    _log_sclopf_post_solve(network, sns, current_period, iter_outages, phase)
+                except Exception as exc:
+                    phase(f"[SCLOPF-POST] diagnostic skipped: {type(exc).__name__}: {exc}")
             # Accumulate the period's operating cost into the horizon total, the
             # same way the expansion path does (so the reported objective covers
             # every period, not just the ones that expanded).
@@ -852,106 +972,9 @@ def _run_myopic_foresight(
             f"({full_n - future_n} hourly + {future_n} aggregated future)."
         )
         tl_kwarg = _compute_loss_atol(network) if cfg.transmission_losses else False
-        # SCLOPF dispatch per iteration. Filter the static outage list down
-        # to branches active in this period; if every candidate is in the
-        # future, fall back to plain LOPF for this iteration. The outage
-        # set re-grows in later iterations as those branches come online.
-        iter_outages: list[tuple[str, str]] = []
-        do_sclopf_this_iter = False
-        if use_sclopf:
-            iter_outages = _outages_active_in_period(network, current_period, all_outages)
-            if not iter_outages:
-                phase(
-                    f"Myopic [{i}/{len(periods)}] period {current_period}: "
-                    f"no active contingency candidates (all build_year > {current_period} "
-                    f"or expired) — plain LOPF this iteration."
-                )
-            else:
-                do_sclopf_this_iter = True
-                phase(
-                    f"Myopic [{i}/{len(periods)}] period {current_period}: "
-                    f"SCLOPF with {len(iter_outages)} contingency(ies)."
-                )
         try:
             if do_sclopf_this_iter:
-                # `optimize_security_constrained` doesn't take a
-                # `transmission_losses` kwarg (PyPSA's secant loss
-                # formulation isn't wired into the BODF contingency LP).
-                # Validation blocks the combination upstream — assert here
-                # so a config-bypassed user gets a clean error instead of a
-                # cryptic kwargs failure inside PyPSA.
-                if tl_kwarg:
-                    raise RuntimeError(
-                        "SCLOPF + transmission_losses is not supported by "
-                        "PyPSA. Disable one of the two."
-                    )
-                # Decide what snapshot subset the SCLOPF LP actually sees,
-                # based on the iteration scope:
-                #   • "horizon"        — every snapshot in `sns` (current
-                #                        hourly + future-period representatives
-                #                        when limited foresight is on)
-                #   • "current_period" — only current-period hourly snapshots.
-                #                        Future-period lookahead is dropped
-                #                        from THIS iteration entirely; future
-                #                        decisions land in their own myopic
-                #                        iterations via the defer mechanism.
-                # The non-SCLOPF (plain LOPF) path always uses the full `sns`
-                # — switching scope semantics for the SCLOPF iteration only.
-                if sclopf_scope == "current_period":
-                    try:
-                        period_level = sns.get_level_values(0)
-                        sclopf_sns = sns[period_level == current_period]
-                    except (AttributeError, KeyError, TypeError):
-                        # Flat DatetimeIndex (single-period) or malformed sns:
-                        # period filtering doesn't apply. Use the full sns.
-                        sclopf_sns = sns
-                    if len(sclopf_sns) == 0:
-                        # Defensive: shouldn't fire on a normally-built
-                        # iteration snapshot index, but if it does, fall back
-                        # to the full iteration sns so the LP can't be empty.
-                        sclopf_sns = sns
-                    if len(sclopf_sns) < len(sns):
-                        phase(
-                            f"Myopic [{i}/{len(periods)}] period {current_period}: "
-                            f"sclopf_scope='current_period' — dropping "
-                            f"{len(sns) - len(sclopf_sns)} future-period snapshot(s) "
-                            f"from this iteration's contingency LP."
-                        )
-                else:
-                    sclopf_sns = sns
-                # PyPSA's `solve_model` (which `optimize_security_constrained`
-                # ends up calling internally) hardcodes
-                # `extra_functionality(n, n.snapshots)` — passing the FULL
-                # network snapshot index, NOT the iteration's `sns` subset.
-                # The plain `n.optimize(...)` path passes `sns` instead. Our
-                # wrappers (_wrap_with_curtailment_cost, _wrap_with_capex_budget,
-                # _wrap_with_objective_scale) assume the iteration subset and
-                # slice `p_max_pu` / coefficient arrays by it; if they get
-                # `n.snapshots` they'll misalign against linopy variables that
-                # only exist over `sns`. Wrap `extra_fn` to force the right
-                # snapshot view on the SCLOPF path so both branches behave
-                # identically.
-                _iter_sns = sclopf_sns  # close over the LP's actual subset
-                def _sclopf_extra_fn(net, _ignored_snapshots, _orig=extra_fn, _sns=_iter_sns):
-                    if _orig is None:
-                        return
-                    _orig(net, _sns)
-                # `optimize_security_constrained` doesn't accept
-                # `assign_all_duals` directly — it forwards **kwargs to
-                # linopy.Model.solve. assign_duals lives on n.model.solve
-                # not on the model_kwargs path. We rely on PyPSA's default
-                # dual assignment for SCLOPF results; the diagnostics below
-                # that read marginal-price duals still work.
-                status, condition = network.optimize.optimize_security_constrained(
-                    branch_outages=tuple(iter_outages),
-                    snapshots=sclopf_sns,
-                    multi_investment_periods=True,
-                    extra_functionality=_sclopf_extra_fn,
-                    solver_name=cfg.solver_name,
-                    log_fn=str(tmp_log),
-                    **sclopf_model_kwargs(network, uc_kwargs),
-                    **merged_solver_options,
-                )
+                status, condition = secured_solve(sns, iter_outages, current_period, f"Myopic [{i}/{len(periods)}]")
             else:
                 status, condition = network.optimize(
                     snapshots=sns,
@@ -966,6 +989,7 @@ def _run_myopic_foresight(
                 )
             # A limit stop with no incumbent fails the iteration (the check below).
             status, condition = _no_solution_is_a_failure(network, status, condition, phase)
+            status, condition = _a_broken_budget_is_a_failure(network, cfg, status, condition, phase)
             # Rescale n.objective + LP duals back to user-facing € BEFORE
             # the next myopic iteration starts (each iteration sets the
             # scale fresh via the extra_functionality wrapper).
@@ -1036,6 +1060,7 @@ def _run_myopic_foresight(
             )
             return status, condition, iteration_undo
 
+        inactive_parts.zero_inactive_results(network, sns)
         # Post-iteration diagnostics. Together they make the LP's behaviour
         # fully visible:
         #   [CURT-POST]    — per-vintage build + curtailment (smoking gun for

@@ -17,10 +17,14 @@ over HTTP, then the round-trip journey on the scripted fake provider:
      unchanged;
   6. regenerate ``certification`` with NO instruction → the fake saw the
      pending instruction and the new version clears it;
-  7. ``GET capabilities`` → ``pdf`` true here (soffice on PATH) → export pdf
-     → 500 ``pdf_conversion_failed`` in this container (its ``soffice``
-     cannot load a ``.docx``); a workstation with a working LibreOffice gets
-     a PDF chip — the driver prints which happened;
+  7. ``GET capabilities`` → ``pdf`` says whether LibreOffice is on PATH, then
+     export pdf with this host's own LibreOffice, or without one: a PDF chip,
+     501 ``pdf_not_available``, or 500 ``pdf_conversion_failed`` when it is
+     there but cannot load a ``.docx`` — the driver prints which happened. The
+     same report with a stand-in converter, so every host proves all three:
+     a PDF chip; 500 with the converter's own words when it fails; 422
+     ``report_not_deliverable_safe`` when the report holds code, before any
+     conversion;
   8. the chat tools ``diff_report_versions`` and ``list_report_roundtrips``.
 
 Legs 4–6 need WP12's ``services.reports.roundtrip``; when that module is not
@@ -40,8 +44,10 @@ import copy
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import time
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -450,6 +456,25 @@ def section_6_regenerate_with_pending(rid: str, seam: _Seam) -> None:
           f"pending={cert.get('pending_instruction')!r} source={cert.get('source')}")
 
 
+def _export_pdf(rid: str):
+    return qa_support.client().post(f"/api/projects/{PROJECT}/reports/{rid}/export",
+                                    json={"format": "pdf", "filename": "qa-phase5"})
+
+
+def _refused(r, status: int, kind: str) -> bool:
+    return r.status_code == status and (r.json().get("detail") or {}).get("error_kind") == kind
+
+
+def _is_pdf_chip(r) -> bool:
+    if r.status_code != 200:
+        return False
+    meta = r.json()
+    blob = _blob(meta.get("file_id", ""))
+    return (meta.get("kind") == "agent_export" and meta.get("mime") == "application/pdf"
+            and meta.get("filename", "").endswith(".pdf")
+            and blob is not None and blob.startswith(b"%PDF-"))
+
+
 def section_7_pdf(rid: str) -> None:
     print("\n[7] capabilities → export pdf")
     c = qa_support.client()
@@ -462,27 +487,58 @@ def section_7_pdf(rid: str) -> None:
     binary = pdf_mod.soffice_binary()
     _step("pdf reflects soffice/libreoffice on PATH", caps.get("pdf") == (binary is not None),
           f"binary={binary}")
-    r = c.post(f"/api/projects/{PROJECT}/reports/{rid}/export",
-               json={"format": "pdf", "filename": "qa-phase5"})
-    if not caps.get("pdf"):
-        _step("export pdf is 501 pdf_not_available without soffice",
-              r.status_code == 501 and (r.json().get("detail") or {}).get("error_kind")
-              == "pdf_not_available", r.text[:200])
-        return
+    r = _export_pdf(rid)
     if r.status_code == 200:
-        meta = r.json()
-        blob = _blob(meta.get("file_id", ""))
-        print("  → this LibreOffice converted the document: a PDF chip came back")
-        _step("export pdf answers a PDF agent_export chip (working LibreOffice)",
-              meta.get("kind") == "agent_export" and meta.get("mime") == "application/pdf"
-              and meta.get("filename", "").endswith(".pdf")
-              and blob is not None and blob.startswith(b"%PDF-"), str(meta)[:200])
-        return
-    detail = (r.json().get("detail") or {}) if r.headers.get("content-type", "").startswith("application/json") else {}
-    print("  → this container's soffice could not load the .docx: the conversion failed")
-    _step("export pdf is 500 pdf_conversion_failed with the stderr head (this container)",
-          r.status_code == 500 and detail.get("error_kind") == "pdf_conversion_failed"
-          and bool(detail.get("message")), f"HTTP {r.status_code} {r.text[:200]}")
+        print("  → this host's LibreOffice converted the document")
+        ok = binary is not None and _is_pdf_chip(r)
+    elif binary is None:
+        print("  → no LibreOffice on this host")
+        ok = _refused(r, 501, "pdf_not_available")
+    else:
+        print("  → this host's LibreOffice did not convert the document")
+        ok = _refused(r, 500, "pdf_conversion_failed")
+    _step("export pdf with this host's own LibreOffice, or without one", ok,
+          f"HTTP {r.status_code} {r.text[:200]}")
+
+    from services.reports import store
+
+    runs: list[list[str]] = []
+
+    def converter(returncode: int, stderr: str, payload: bytes | None):
+        def run(args, **_kwargs):
+            runs.append(list(args))
+            if payload is not None:
+                pathlib.Path(args[-1]).with_suffix(".pdf").write_bytes(payload)
+            return subprocess.CompletedProcess(args, returncode, stdout="", stderr=stderr)
+        return mock.patch.object(pdf_mod.subprocess, "run", run)
+
+    with mock.patch.object(pdf_mod, "soffice_binary", lambda: "/stand-in/soffice"):
+        with converter(0, "", b"%PDF-1.4\n%%EOF\n"):
+            r = _export_pdf(rid)
+        _step("a conversion that works answers a PDF agent_export chip",
+              _is_pdf_chip(r) and len(runs) == 1, f"HTTP {r.status_code} {r.text[:200]}")
+        with converter(77, "stand-in failure", None):
+            r = _export_pdf(rid)
+        _step("a conversion that fails is 500 pdf_conversion_failed with the converter's words",
+              _refused(r, 500, "pdf_conversion_failed") and "stand-in failure" in r.text
+              and len(runs) == 2, f"HTTP {r.status_code} {r.text[:200]}")
+        root = qa_support.project_dir(PROJECT)
+        version = store.load_report(root, rid, None).version
+        path = store._version_file(store.report_dir(root, rid), version)
+        saved = path.read_bytes()
+        doc = json.loads(saved)
+        doc["sections"].append({
+            "section_id": "seeded", "heading": "Seeded chapter", "source": "code", "status": "ok",
+            "blocks": [{"type": "paragraph", "md": "```\nx = 1\n```"}]})
+        path.write_text(json.dumps(doc))
+        try:
+            with converter(77, "stand-in failure", None):
+                r = _export_pdf(rid)
+        finally:
+            path.write_bytes(saved)
+        _step("a report that holds code is 422 report_not_deliverable_safe, before any conversion",
+              _refused(r, 422, "report_not_deliverable_safe") and "Seeded chapter" in r.text
+              and len(runs) == 2, f"HTTP {r.status_code} {r.text[:200]}")
 
 
 def section_8_chat_tools(rid: str, a: int | None, b: int | None, fid: str) -> None:

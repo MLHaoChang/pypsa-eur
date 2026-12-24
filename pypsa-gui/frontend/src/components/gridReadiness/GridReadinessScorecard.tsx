@@ -102,12 +102,12 @@ export function fmt(v: GridReadinessRow['limit'] | GridReadinessRow['project_val
   if (v == null) return 'not known'
   if (typeof v === 'number') return `${Number(v.toPrecision(4))}${unit ? `\u00A0${unit}` : ''}`
   if (typeof v === 'string') return v
-  const lole = v as { lole_h_per_year?: number; horizon_years?: number }
+  const lole = v as { lole_h_per_year?: number; horizon_years?: number; period?: string }
   if (typeof lole.lole_h_per_year === 'number') {
     // DC COH 03: a period count summed from snapshot weights (4.000000000000004) prints whole.
     const years = typeof lole.horizon_years === 'number' ? Number(lole.horizon_years.toPrecision(6)) : null
     return `${Number(lole.lole_h_per_year.toPrecision(3))}\u00A0h/yr${years == null ? ''
-      : ` over ${years}\u00A0year${years === 1 ? '' : 's'}`}`
+      : ` over ${years}\u00A0year${years === 1 ? '' : 's'}`}${lole.period ? ` (${lole.period} period)` : ''}`
   }
   return JSON.stringify(v)
 }
