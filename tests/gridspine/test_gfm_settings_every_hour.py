@@ -150,6 +150,18 @@ def test_an_event_whose_island_does_not_form_is_no_fault_of_the_settings(monkeyp
     assert D._settings_hold(c, (None, None)) == (True, 0.0)
 
 
+@pytest.mark.parametrize("ok", [True, False, None])
+def test_an_event_not_judged_to_its_end_speaks_against_the_settings(monkeypatch, ok):
+    keys = "campus hourly iu ctx f0 tie_open window limits eq bounds".split()
+    monkeypatch.setattr(
+        F, "_event_run", lambda *a, **k: ([], lambda *a: None, (0.0, 1.0))
+    )
+    monkeypatch.setattr(F, "metrics", lambda *a: None)
+    monkeypatch.setattr(F, "_judged", lambda *a: (ok, "", 0.4))
+    held = D._settings_hold(dict.fromkeys(keys), (None, None))
+    assert held == (ok is True, 0.4)
+
+
 def test_settings_that_cannot_work_for_the_worst_events_are_not_checked_further(
     run, monkeypatch
 ):
