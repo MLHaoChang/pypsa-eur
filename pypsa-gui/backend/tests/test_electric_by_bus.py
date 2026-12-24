@@ -292,9 +292,9 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
     }
     old = {"study": "eh_study", E.ENGINE_KEY: 4, "report": report}
     assert E.outdated(old, n) is marked
-    assert not E.outdated(old) and not E.outdated(
-        {**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n
-    )
+    assert not E.outdated({**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n)
+    # Without the network a battery can't be ruled out, which revision 7 corrects.
+    assert E.outdated(old)
 
 
 def test_a_later_revision_does_not_mark_these_studies_again(monkeypatch):
