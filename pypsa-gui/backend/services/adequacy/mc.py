@@ -1681,6 +1681,11 @@ class _PocketRun:
         self.own_def: list = []
         #: MW each pocket lacks after its stores, in the present step or span.
         self.lacks: list = []
+        #: Whether ``frees`` is asked; then per pocket the MW its stores give of
+        #: ``give`` and of ``export`` in the present step or span.
+        self.asked = False
+        self.given: list = []
+        self.exported: list = []
         self.in_pocket = None
 
     @classmethod
@@ -1764,7 +1769,22 @@ class _PocketRun:
             whole = arrives >= 1.0
             self.give.append(drawn + np.where(whole, back - sent, 0.0))
             self.export.append((np.where(whole, 0.0, back - sent), arrives))
+        self.given = self.exported = [0.0] * len(self.pockets)
         return deficit
+
+    def _note_given(self, slope, eff_s, eff_d) -> None:
+        if self.asked:
+            mw = np.maximum(-_store_mw(slope, eff_s, eff_d), 0.0)
+            self.given = [mw[mine].sum(axis=0) for mine in self.in_pocket]
+
+    def frees(self, k: int, cut):
+        """MW the hub gains, per draw, when pocket ``k`` cuts ``cut`` MW of the
+        load it still serves: what it then does not draw, and what its Links
+        still take back (issue 04)."""
+        direct = np.minimum(cut, np.maximum(self.give[k] - self.given[k], 0.0))
+        room, arrives = self.export[k]
+        back = np.minimum(cut - direct, np.maximum(room - self.exported[k], 0.0))
+        return direct + back * arrives
 
     def _mine(self) -> list:
         """Per pocket, ``(S, draws)`` bool: its stores, where it lacks
@@ -1789,11 +1809,14 @@ class _PocketRun:
             room = (self.room_of, np.array([*self.room, free]))
             give = (self.room_of, np.array([*self.give, free]))
         left = np.maximum(left, 0.0)
-        if not self._exports():
+        if not (self.asked or self._exports()):
             return _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room,
                              give)
         before = soc.copy()
         rest = _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room, give)
+        self._note_given(soc - before, eff_s, eff_d)
+        if not self._exports():
+            return rest
         left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
 
         def serve(need, mine):
@@ -1809,10 +1832,12 @@ class _PocketRun:
         """What the hub still lacks (``rest``) after the stores of each pocket
         whose way back has losses gave what may leave it. ``serve(need, which
         stores)`` has them give and returns what they could not."""
+        self.exported = []
         for (room, arrives), inside in zip(self.export, self.in_pocket):
             need = np.minimum(np.maximum(rest, 0.0) / arrives, room)
-            if need.any():
-                rest = rest - (need - serve(need, inside[:, None])) * arrives
+            sent = need - serve(need, inside[:, None]) if need.any() else need
+            rest = rest - sent * arrives
+            self.exported.append(sent)
         return rest
 
     def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
@@ -1840,6 +1865,7 @@ class _PocketRun:
             rest, slope = _within_room(rest, slope, deficit, soc, power, e_nom,
                                        eff_s, eff_d, busy, self.in_pocket,
                                        self.room, self.give)
+        self._note_given(slope, eff_s, eff_d)
         if self._exports():
             power = np.maximum(power - np.abs(_store_mw(slope, eff_s, eff_d)), 0.0)
 
@@ -2051,6 +2077,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                                        exclude=exclude, periods=inputs.periods,
                                        **shared)
         run.count_drawn(pocket_drawn, counted(inputs))
+        run.asked = count is not None and count.critical is not None
 
     all_stores = _active_storage(inputs, storage_enabled, exclude_storage)
     firm = float(extra_firm_mw)

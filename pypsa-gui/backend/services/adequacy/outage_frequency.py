@@ -175,22 +175,28 @@ class Count:
         from services.adequacy.mc import SHORTFALL_TOL
 
         c, t = self.critical, self._behind[h]
-        reached = np.full(whole.shape, bool(c.hub[t] > 0.0))
+        # Whether the shortfall of the hub gets to load that is critical: always
+        # to the hub's own, to a pocket's when cutting it gives the hub anything.
+        by_last = np.full(whole.shape, bool(c.hub[t] > 0.0))
+        by_first = by_last.copy()
         shed = np.full(whole.shape, max(float(c.hub_other[t]), 0.0))
         last = np.zeros(whole.shape, dtype=bool)
         first = np.zeros(whole.shape, dtype=bool)
         for k, p in enumerate(pockets.pockets if pockets is not None else ()):
             lacks = np.maximum(pockets.lacks[k], 0.0)
             other = max(float(c.pockets_other[p.name][t]), 0.0)
-            joined = ~pockets.cuts[k][h]
             # What of its other load is still on can be cut for the hub.
-            shed += np.where(joined, np.maximum(other - lacks, 0.0), 0.0)
-            if c.pockets[p.name][t] > 0.0:
-                reached |= joined
+            on = np.maximum(other - lacks, 0.0)
+            freed = pockets.frees(k, on)
+            shed += freed
+            mine = float(c.pockets[p.name][t])
+            if mine > 0.0:
+                by_last |= pockets.frees(k, on + mine) - freed > SHORTFALL_TOL
+                by_first |= pockets.frees(k, mine) > SHORTFALL_TOL
                 last |= lacks > other + SHORTFALL_TOL
                 first |= lacks > SHORTFALL_TOL
-        last |= reached & (rest > shed + SHORTFALL_TOL)
-        first |= reached & (rest > SHORTFALL_TOL)
+        last |= by_last & (rest > shed + SHORTFALL_TOL)
+        first |= by_first & (rest > SHORTFALL_TOL)
         return np.array([whole, last, first])
 
     def see(self, label, now, w_h: float, dt: float = 1.0, span=None) -> None:
