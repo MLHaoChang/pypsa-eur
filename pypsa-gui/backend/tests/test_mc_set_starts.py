@@ -446,3 +446,25 @@ def test_a_long_run_is_simulated_in_parts_and_takes_all_its_draws(monkeypatch):
         sizes.clear()
         res = mc.mc_adequacy(inputs, seed=1, **mc.exactly(draws))
         assert (res["n_samples"], sizes) == (draws, parts)
+
+
+def test_the_figures_do_not_depend_on_the_size_of_the_blocks():
+    """GK A2: each block draws from a stream of its own, so the runs aren't equal, but each mean lies in the other's
+    range."""
+    inputs = _site(
+        [_set("a", q=0.05, mttr=12.0), _set("b", q=0.05, mttr=12.0)],
+        np.tile(np.interp(DAY, [0, 6, 18, 23], [2, 4, 14, 2]), 7),
+        0.05,
+        storage=[StorageSpec("s", 4.0, 8.0, 0.9, 0.9)],
+    )
+    one, three = (
+        mc.mc_adequacy(
+            inputs, seed=5, draws=n, max_draws=6000, batch=2000, cov_target=-1.0
+        )
+        for n in (6000, 2000)
+    )
+    assert one["n_samples"] == three["n_samples"] == 6000
+    for mean, ci in (("lole_hours", "lole_ci"), ("eue_mwh", "eue_ci")):
+        assert one[mean] > 0.0
+        assert three[ci][0] <= one[mean] <= three[ci][1]
+        assert one[ci][0] <= three[mean] <= one[ci][1]
