@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from project_templates import eh_templates
 from services.adequacy import sizing_loop_runner as slr
 from services.solver import pcs_statcom as ps
 from services.solver.pcs_statcom import PcsStatcomRefusal, solution, standing, tag_pcs
@@ -453,3 +454,13 @@ def test_one_period_shows_no_period_rows():
     flat._solve(n)
     check, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert "periods" not in check and "periods" not in slr._escr(n, _inputs(), {})
+
+
+def test_no_shipped_template_gets_converter_rows():
+    # None carries a converter or connection tag, so every template solves without these rows, as before.
+    assert len(eh_templates.BUILDERS) == 9
+    fn = object()
+    for tid, build in eh_templates.BUILDERS.items():
+        n = build()
+        assert ps.pcs_statcom_tags(n) == (None, None), tid
+        assert ps._wrap_with_pcs_statcom(n, fn) is fn, tid

@@ -30,13 +30,14 @@ concave in S_x, so the chord is an inner bound: the LP credits PCS Q at rated P,
 than the exact circle the forward check (`gridspine.static.campus_reactive`) uses. The PF allowance stays signed
 on p_tr, so an export hour needs the loss and gets no allowance.
 
-Several investment periods in one solve over the whole horizon (integrated-design 39): every row reads its own period's hours.
-A converter's S_x counts in the periods its Store and its charger both stand in, never before they are built or
-after they retire. The STATCOM is bought per period and stands from then on (the tags hold no lifetime): its total
-Q_ss + Q_dyn never falls while the Link stands, and each period splits it anew between the two slices; where the Link does not stand there is no pq
-row and no STATCOM. A size costs its typed annual cost in every period it stands, times the period's objective
-weight, as PyPSA charges every other investment. An LP over a part of the horizon that spans periods (the myopic
-look-ahead) is refused. A result over periods carries `by_period`; `standing(n, period)` reads one of them.
+Several investment periods in one solve over the whole horizon (integrated-design 39): every row reads its own
+period's hours. A converter's S_x counts in the periods its Store and its charger both stand in, never before
+they are built or after they retire. The STATCOM is bought per period and stands from then on (the tags hold no
+lifetime): its total Q_ss + Q_dyn never falls while the Link stands, and each period splits it anew between the
+two slices; where the Link does not stand there is no pq row and no STATCOM. A size costs its typed annual cost
+in every period it stands, times the period's objective weight, as PyPSA charges every other investment. An LP
+over a part of the horizon that spans periods (the myopic look-ahead) is refused. A result over periods carries
+`by_period`; `standing(n, period)` reads one of them.
 
 After a successful solve `persist_solution` copies S_x, Q_ss and Q_dyn to the result columns (`pcs_s_x_opt` on the
 Store, `statcom_q_ss_opt` and `statcom_q_dyn_opt` on the Link), which `cost_terms` reads for `cost_breakdown`.
@@ -127,6 +128,11 @@ def pcs_statcom_tags(n: "pypsa.Network") -> tuple[pd.DataFrame | None, pd.DataFr
     return (None if stores is None else stores.reindex(columns=list(STORE_COLUMNS)), links)
 
 
+def _loads_behind(n: pypsa.Network, link: str, period=None) -> pd.Index:
+    """The loads the PQ Link's rows count: the ones on its bus1, the same in every period."""
+    return n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]
+
+
 def _check(n: "pypsa.Network") -> tuple[pd.DataFrame, str] | None:
     """The tagged stores and the PQ Link, or None when nothing is tagged. Refuses what the rows cannot hold."""
     stores, links = pcs_statcom_tags(n)
@@ -153,9 +159,8 @@ def _check(n: "pypsa.Network") -> tuple[pd.DataFrame, str] | None:
     if bad:
         raise PcsStatcomRefusal(f"link {link}: {', '.join(f'{c} = {tags[c]:g}' for c in bad)} out of range")
     s = n.links.loc[link]
-    bus1 = s["bus1"]
-    if not (n.loads["bus"] == bus1).any():
-        raise PcsStatcomRefusal(f"link {link}: bus1 {bus1} carries no Load; the PQ Link must run grid (bus0) -> "
+    if _loads_behind(n, link).empty:
+        raise PcsStatcomRefusal(f"link {link}: bus1 {s['bus1']} carries no Load; the PQ Link must run grid (bus0) -> "
                                 "campus (bus1)")
     p_nom = float(s["p_nom_max"] if s["p_nom_extendable"] else s["p_nom"])
     pu = n.get_switchable_as_dense("Link", "p_max_pu")[link].abs().max()
@@ -315,7 +320,7 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     link_on = [p for p in periods if stands(n, "Link", link, p)]
     q_set = n.get_switchable_as_dense("Load", "q_set").loc[snapshots]
-    q_load = q_set[n.loads.index[n.loads["bus"] == t["bus1"]]].sum(axis=1)
+    q_load = q_set[_loads_behind(n, link)].sum(axis=1)
     margin = float(t.get("pq_q_margin_mvar", np.nan))
     if np.isfinite(margin) and margin > 0:
         q_load = q_load + margin
@@ -396,12 +401,12 @@ def _as_array(series: pd.Series, idx: pd.Index):
 
 def solution(n: "pypsa.Network") -> dict:
     """The solved S_x per store (MVA), Q_ss and Q_dyn (Mvar), read from the model after the solve. Over several
-    periods Q_ss and Q_dyn are those of the period with the largest STATCOM, and `by_period` holds what stands in each: {period: {"q_ss", "q_dyn",
-    "s_x"}}."""
+    periods Q_ss and Q_dyn are those of the period with the largest STATCOM, and `by_period` holds what stands in
+    each: {period: {"q_ss", "q_dyn", "s_x"}}."""
     return _read_solution(n.model, _standing_stores(n, periods_of(n.snapshots)))
 
 
-def standing(n: "pypsa.Network", period=None) -> dict:
+def standing(n: pypsa.Network, period=None) -> dict:
     """`solution(n)` as it stands in `period`: S_x of the converters built and not retired by then, and the
     STATCOM bought by then."""
     sol = solution(n)
