@@ -1,0 +1,1 @@
+_ID_FIELDS = ("it_load", "ride_through_storage")

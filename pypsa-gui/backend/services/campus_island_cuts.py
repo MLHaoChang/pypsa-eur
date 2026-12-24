@@ -24,6 +24,7 @@ neither is a certificate. What never gets a cut is in ``LIMIT``.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 
@@ -153,7 +154,8 @@ def get_cuts(project) -> dict:
                    label=est["label"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
-        if "judged" not in trial and trial.get("verdict") == OLD_PASS:
+        # the file can come with an imported project: an entry that is no object is served as it is
+        if isinstance(trial, dict) and "judged" not in trial and trial.get("verdict") == OLD_PASS:
             trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
@@ -236,6 +238,20 @@ def _split_words(split: dict) -> str:
     return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
 
 
+def _under_the_campus_file_lock(work):
+    """`work(project)` under the campus file's lock, so an edit saved meanwhile is not written over."""
+
+    @functools.wraps(work)
+    def locked(project):
+        from services import campus_electrical_service as ce
+
+        with ce.campus_file_lock(project):
+            return work(project)
+
+    return locked
+
+
+@_under_the_campus_file_lock
 def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
@@ -253,7 +269,7 @@ def refresh_ratings(project) -> list[dict]:
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    spec = yaml.safe_load(path.read_text())
+    spec = ce.stored_campus(path)
     campus = spec["campus"]
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
@@ -264,11 +280,12 @@ def refresh_ratings(project) -> list[dict]:
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
         draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+    ce.state_load_kinds(project, draft["units"])
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
+        raise HTTPException(status_code=422, detail=ce.clip(f"refreshing the ratings: {exc}")) from exc
     for name, ids in sorted(drafted.items()):
         if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
             raise HTTPException(status_code=422, detail=(
@@ -288,7 +305,7 @@ def refresh_ratings(project) -> list[dict]:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    target[field] = {**(target.get(field) or {}), "value": new}
+                    target[field] = dict(unit[field])     # with its source: the new number is the solve's, not the old one's
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,
@@ -298,7 +315,9 @@ def refresh_ratings(project) -> list[dict]:
             campus["units"][new_id] = unit
             changed.append({"unit": new_id, "added": True})
     if changed:
-        ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
+        text = yaml.safe_dump(spec, sort_keys=False)
+        ce.check_campus_text(text)
+        ce._write_campus(project, text)
     return changed
 
 

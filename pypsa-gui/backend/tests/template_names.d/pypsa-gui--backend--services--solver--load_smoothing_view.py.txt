@@ -1,0 +1,3 @@
+from models.flex_archetypes import DataCentreLoadSpec
+def project_spec(project_dir) -> DataCentreLoadSpec | None:
+return DataCentreLoadSpec.model_validate(raw)

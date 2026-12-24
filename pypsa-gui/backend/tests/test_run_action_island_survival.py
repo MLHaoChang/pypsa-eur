@@ -1250,6 +1250,23 @@ def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
     assert "not weighted" in run_actions.MG_FREQUENCY_BASIS
 
 
+def test_a_limit_with_two_values_never_hides_the_hours_that_fail(hub, monkeypatch):
+    """The island settings and the campus file hold one limit differently: hours that fail on another
+    limit fail whichever is meant, and come first; without one the check has no verdict."""
+    two = "not judged: the island settings and the campus file hold different values for the pickup blocks"
+    summary = _summary(failing_hours=[[2030, 5], [2030, 7]], not_judged=[two])
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "fail" and g["facts"][0]["value"] == 2
+    assert g["facts"][0]["detail"][:2] == [
+        f"Fails in 2 hours on other limits. Not judged: {two.removeprefix('not judged: ')}",
+        "period 2030 hour 5",
+    ]
+    task = _campus_step(hub, monkeypatch, _summary(not_judged=[two]))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and "pickup blocks" in json.dumps(g)
+
+
 def test_frequency_counts_hours_not_weighted_hours(hub, monkeypatch):
     """C5: the count is of (period, hour) pairs whatever the snapshot
     weightings, as its words say; the live network's 3 h weighting does
@@ -1563,6 +1580,7 @@ def test_frequency_names_tie_open_hours_without_counting_them(hub, monkeypatch):
         "hours": [(2030, 5)],
         "tie_open_hours": [(2030, 2), (2030, 9)],
         "note": None,
+        "governor_notes": [],
     }
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["facts"][0]["value"] == 1
@@ -1636,6 +1654,13 @@ def test_frequency_with_odd_counts_of_hours_is_no_pass(hub, monkeypatch, odd):
     )
 
 
+def test_a_goal_that_is_met_names_what_the_governor_model_says(hub, monkeypatch):
+    notes = ["GEN1: its largest load step goes below the limit"]
+    task = _campus_step(hub, monkeypatch, _summary(governor_notes=notes))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "pass" and g["facts"][0]["detail"] == notes
+
+
 def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
     hub, monkeypatch
 ):
@@ -1644,6 +1669,7 @@ def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
         "hours": [(2030, 5)],
         "tie_open_hours": [],
         "note": None,
+        "governor_notes": [],
     }
 
 
@@ -1654,6 +1680,8 @@ def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
         {"tie_open_hours": [["x", 1]]},
         {"tie_open_hours": 5},
         {"e1_bridge_note": 3},
+        {"governor_notes": 3},
+        {"governor_notes": [3]},
     ],
 )
 def test_frequency_with_a_malformed_tie_open_entry_is_unreadable(hub, monkeypatch, bad):
