@@ -58,6 +58,8 @@ OUTAGE_COLUMNS = (
     "physical_connection",
     # On a Generator, ``grid_supply`` is the sign of a grid connection the app cannot place.
     "eh_role",
+    # On a Bus: it decides how long the gas supply is assumed to fail (``gas_line``).
+    "country",
 )
 #: The modules that decide how outages become hours. A module one of them imports from the app is here too, or in
 #: ``RULE_HELPERS`` with what they use of it, or named in the test of this list with the reason it changes no figure.

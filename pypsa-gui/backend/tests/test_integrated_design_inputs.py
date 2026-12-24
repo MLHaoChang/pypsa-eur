@@ -61,6 +61,7 @@ RULE_MODULES = {
     "services.adequacy.range_certificate",
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
+    "services.adequacy.gas_line",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
@@ -726,3 +727,20 @@ def test_a_project_that_is_not_open_knows_only_its_files(ctx):
     got = inputs.now(ctx.storage_dir)
     assert got.network.fingerprint is None and got.pins["settings"] is None
     assert got.files == inputs.files(ctx.storage_dir) and got.pins["grid_code"]
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("country", "DE"),
+        ("gas_supply_can_be_cut", "yes"),
+        ("gas_outages_per_year", 0.2),
+        ("gas_outage_hours", 8.0),
+    ],
+)
+def test_what_is_said_of_the_gas_supply_is_an_input(column, value):
+    n = pypsa.Network()
+    n.add("Bus", "site", carrier="AC")
+    before = inputs.outage_inputs(n)
+    n.buses[column] = value
+    assert inputs.outage_inputs(n) != before
