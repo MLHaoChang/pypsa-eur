@@ -36,8 +36,9 @@ from collections.abc import Iterator
 
 import pandas as pd
 
-from services.solver import open_branches
+from services.solver import inactive_parts, open_branches
 
+inactive_parts.install()
 open_branches.install()
 
 #: ``n.meta`` key of the last operational run's report (windows, opex, notes).

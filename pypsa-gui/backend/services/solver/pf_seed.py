@@ -6,6 +6,9 @@ carry shifts too. Newton-Raphson from a flat start (every angle 0) can
 diverge on such a network, while a linear power flow followed by
 ``pf(use_seed=True)`` converges. Networks without an active shifting
 transformer keep the flat-start call exactly as the caller wrote it.
+
+Importing this module also corrects PyPSA for a network whose islands differ in
+their kinds of branches (``install``).
 """
 
 from __future__ import annotations
@@ -15,13 +18,49 @@ from contextlib import contextmanager, nullcontext
 
 import numpy as np
 import pandas as pd
+import pypsa
+from pypsa.components.store import ComponentsStore
 
-from services.solver import open_branches
+from services.solver import inactive_parts, open_branches
 
+inactive_parts.install()
 open_branches.install()
 
 #: Least shortage (MW) of a part without a generator that counts: more than a solve's rounding.
 SHORT_MW = 1e-3
+
+#: PyPSA's own ``SubNetwork.components``.
+PYPSA_COMPONENTS = pypsa.SubNetwork.components
+#: Its ``passive_branch_components``.
+BRANCHES = frozenset({"Line", "Transformer"})
+
+
+class _IslandComponents(ComponentsStore):
+    """An island's components; walking them leaves out a kind of branch it has none of."""
+
+    def __iter__(self):
+        return iter(
+            c
+            for c in super().__iter__()
+            if c.name not in BRANCHES or c.static["active"].any()
+        )
+
+
+def install() -> None:
+    """Let ``pf`` and ``lpf`` pass over a kind of branch an island has none of.
+
+    PyPSA 1.1.2 walks the lines and the transformers of every island and looks each
+    kind up in a table of the island's own branches, so one island with lines only
+    beside one with a transformer stops the whole flow with ``KeyError``. The canary
+    in ``tests/test_pf_islands.py`` fails once PyPSA fixes it.
+    """
+    pypsa.SubNetwork.components = property(
+        lambda self: _IslandComponents(PYPSA_COMPONENTS.fget(self)),
+        doc=PYPSA_COMPONENTS.__doc__,
+    )
+
+
+install()
 
 
 def phase_shift_transformers(network, snapshots=None) -> list[str]:
@@ -57,10 +96,46 @@ def run_pf(
     after_solve: bool = False,
     **pf_kwargs,
 ):
-    """``network.pf(**pf_kwargs)``, seeded by ``lpf()`` when a transformer shifts phase.
+    """``_seeded_pf`` on the network without its switched-off parts.
+
+    ``inactive_parts.without_inactive`` says what is hidden. ``phase`` names
+    the islands left without an active generator. When one of them needed its
+    switched-off unit, ``refuse_unserved`` raises and the output tables are
+    put back, so no caller keeps the refused flow.
 
     ``after_solve``: the flow of a solved dispatch, so what could carry nothing in the solve is out of the flow
     too (``_flow_by_opening``). A flow of its own reads no limits: an imported branch without a rating has size 0.
+    """
+    if after_solve:
+        return _flow_by_opening(network, phase, **pf_kwargs)
+    snapshots = pf_kwargs.get("snapshots")
+    with inactive_parts.without_inactive(network, snapshots) as sourceless:
+        if not sourceless:
+            return _seeded_pf(network, phase, **pf_kwargs)
+        # Imported here: ac_pf_service imports pypsa_service.
+        from services.ac_pf_service import _output_tables, _restore_result_state
+
+        if phase is not None:
+            first = ", ".join(str(buses[0]) for buses in sourceless[:5])
+            phase(
+                f"AC PF: {len(sourceless)} island(s) have no active generator; those "
+                f"switched off there give 0 MW and 0 Mvar "
+                f"(bus {first}{'...' if len(sourceless) > 5 else ''})."
+            )
+        before = _output_tables(network, ())
+        result, seeded_by = _seeded_pf(network, phase, **pf_kwargs)
+        try:
+            inactive_parts.refuse_unserved(
+                network, sourceless, result, pf_kwargs.get("x_tol", 0.0)
+            )
+        except ValueError:
+            _restore_result_state(network, before)
+            raise
+        return result, seeded_by
+
+
+def _seeded_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
+    """``network.pf(**pf_kwargs)``, seeded by ``lpf()`` when a transformer shifts phase.
 
     Without an active shifting transformer this is exactly
     ``network.pf(**pf_kwargs)``. With one, it runs ``network.lpf()`` on the
@@ -77,8 +152,6 @@ def run_pf(
     that triggered the seed, empty for a flat start
     (no shift, or the seed skipped).
     """
-    if after_solve:
-        return _flow_by_opening(network, phase, **pf_kwargs)
     # Both callers repair already; repeating it here keeps this solve site
     # self-contained (link-port guard, study harness #42). Idempotent: a
     # healthy network gets nothing added.
@@ -102,6 +175,7 @@ def run_pf(
         problem = None if finite else "lpf() left non-finite voltage angles"
     except Exception as exc:
         problem = f"lpf() raised {type(exc).__name__}: {exc}"
+    inactive_parts.zero_inactive_output(network, pf_kwargs.get("snapshots"))
     if problem is not None:
         if phase is not None:
             phase(f"AC PF seed skipped ({problem}); flat start.")
@@ -127,10 +201,11 @@ def _flow_by_opening(network, phase, **pf_kwargs):
         sorted({branch for _, gone in groups for branch in gone})
     )
     say(f"AC PF: left out in the snapshots in which they can carry nothing: {names}.")
+    supplied = _supplied(network)
     results, seeded_by, flows = [], [], []
     for hours, gone in groups:
         with open_branches.without(network, gone):
-            with _stand_ins(network) if gone else nullcontext({}) as parts:
+            with _stand_ins(network, supplied) if gone else nullcontext({}) as parts:
                 result, seeded = run_pf(network, phase, snapshots=hours, **pf_kwargs)
                 _mark_shortages(network, hours, parts, result, say)
             results.append(result)
@@ -157,42 +232,30 @@ def _flow_by_opening(network, phase, **pf_kwargs):
     return merged, seeded_by
 
 
-@contextmanager
-def _stand_ins(network) -> Iterator[dict[str, pd.Index]]:
-    """What PyPSA's flow needs in every part, for the block. A generator of 0 MW where a part has none, to take up
-    the difference; these are yielded as ``{its name: the buses of its part}``. And a branch to an empty bus where
-    a part has lines only or transformers only while the network has both: PyPSA looks up both in each part."""
+def _supplied(network) -> pd.Index:
+    """The buses of the parts that have a generator that is switched on."""
     network.determine_network_topology()
     generators, part = network.generators, network.buses.sub_network
-    supplied = set(part.reindex(generators.bus[generators.active.astype(bool)]))
+    on = part.reindex(generators.bus[generators.active.astype(bool)])
+    return part.index[part.isin(on)]
+
+
+@contextmanager
+def _stand_ins(network, supplied: pd.Index) -> Iterator[dict[str, pd.Index]]:
+    """A generator of 0 MW for the block in every part that the open branches cut off from the last one that is on
+    (``supplied``: the buses that have one without the openings). PyPSA's flow needs one to take up the difference.
+    Yields ``{its name: the buses of its part}``."""
+    cut = supplied.difference(_supplied(network))
+    part = network.buses.sub_network
     added = {
         f"stand-in generator {name}": part.index[part == name]
-        for name in network.sub_networks.index
-        if name not in supplied
+        for name in part[cut].unique()
     }
-    there = {
-        cls: set(part.reindex(df.bus0[df.active.astype(bool)]))
-        for cls in open_branches.LINES
-        if not (df := network.c[cls].static).empty
-    }
-    ends = {
-        f"stand-in {cls} {name}": (cls, part.index[part == name][0])
-        for cls, parts in there.items()
-        for name in sorted(set().union(*there.values()) - parts)
-    }
+    for name, buses in added.items():
+        network.add("Generator", name, bus=buses[0], control="Slack")
     try:
-        for name, buses in added.items():
-            network.add("Generator", name, bus=buses[0], control="Slack")
-        for name, (cls, bus) in ends.items():
-            at = network.buses.loc[bus, ["v_nom", "carrier"]]
-            network.add("Bus", name, **at)
-            network.add(cls, name, bus0=bus, bus1=name, x=0.1, r=0.0, s_nom=1.0)
         yield added
     finally:
-        for cls in open_branches.LINES:
-            if names := [name for name, (of, _bus) in ends.items() if of == cls]:
-                network.remove(cls, names)
-                network.remove("Bus", names)
         if added:
             network.remove("Generator", list(added))
 

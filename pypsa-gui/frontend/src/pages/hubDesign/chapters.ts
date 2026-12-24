@@ -10,7 +10,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
+import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { CORRECTED_REASON } from '../../utils/correctedStudy'
@@ -20,8 +20,9 @@ export type ChapterId = Exclude<ResultsGroup, 'summary'>
 
 /** Where a tile's detail is: a Results tab, the campus panel, or a Guided step. */
 export type ChapterOpen =
-  /** `report`: land on the Expert reference-design report, not only the tab. */
-  | { panel: 'results'; tab: ResultsTab; report?: boolean }
+  /** `report`: land on the Expert reference-design report, not only the tab.
+   *  `section`: the tab's own section; without it Investment lands on Participants. */
+  | { panel: 'results'; tab: ResultsTab; section?: string; report?: boolean }
   | { panel: 'campusStudy' | 'campusResults' }
   | { step: 'goal' }
 
@@ -40,6 +41,8 @@ export interface ChapterTile {
   value: string
   unit?: string
   basis?: string
+  /** What the figure leaves out, on a line of its own that wraps (the unit never does). */
+  caveat?: string
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
@@ -79,6 +82,8 @@ export interface ChapterInputs {
     solving?: boolean
     /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
     current?: boolean
+    /** Why it is out of date (`useOutOfDateReasons`); an edit when not given. */
+    staleReason?: string
   }
 }
 
@@ -105,6 +110,9 @@ const ORDER: ChapterId[] = ['investment', 'grid_plan', 'reliability', 'operation
 const groupLabel = (id: ChapterId) => RESULT_GROUPS.find(g => g.id === id)?.label ?? id
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** Stands for a currency the report does not record (`figureWords`, the backend's `figure_words.unit`). */
+export const REPORT_CURRENCY = 'report currency'
+
 /** The NPV the investment case established: after tax at the WACC, else (no tax pack) the pre-tax one,
  *  named by `id`; never the after-tax name over a pre-tax number (GK B (73)). */
 export function npvFigure(report: NonNullable<ChapterInputs['investment']['report']>):
@@ -128,10 +136,11 @@ export function equityNpvBeside(report: NonNullable<ChapterInputs['investment'][
 }
 
 /** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
-export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
+export const equityNpvLine = (value: number, currency: string): string =>
+  `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
 
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
-  const open: ChapterOpen = { panel: 'results', tab: 'investment' }
+  const open: ChapterOpen = { panel: 'results', tab: 'investment', section: 'case' }
   const lead = 'What the design is worth'
   const label = figureName('project_npv')
   if (study?.status === 'running') {
@@ -157,13 +166,14 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const currency = reportCurrency(report) ?? REPORT_CURRENCY
   const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
-    value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
-    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
+    value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
+    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
   }
 }
@@ -194,7 +204,8 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
     label, value: `${after.pass} of ${after.judged}`, open,
-    unit: ['checks pass', ...left].join(' · '),
+    unit: 'checks pass',
+    caveat: left.join(' · ') || undefined,
     state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
@@ -285,11 +296,12 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
 }
 
-function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status, noLoad, solving, current), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current, staleReason }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current, staleReason), control: control(gfm) }
 }
 
-function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean): Omit<ChapterTile, 'id' | 'group'> {
+function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean,
+  staleReason = OUT_OF_DATE_FIGURES_REASON): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
   if (status?.running || solving) {
@@ -307,7 +319,7 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = fa
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? OUT_OF_DATE_FIGURES_REASON : undefined,
+    reason: stale ? staleReason : undefined,
   }
 }
 

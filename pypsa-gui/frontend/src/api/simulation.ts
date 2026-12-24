@@ -233,6 +233,7 @@ export interface LcohPeriodEntry {
 
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
+  site_assumed?: SiteAssumed[]
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
   lole_ci: [number, number] | null
@@ -301,7 +302,26 @@ export interface McGoalVerdict {
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
+/** E4-14: a grid link whose site side nothing in the network decides, and the bus to mark on each side. */
+export interface SiteAssumed {
+  link: string
+  site_bus: string
+  grid_bus: string
+  site_mark: string
+  grid_mark: string
+  /** The critical buses of each side: none on either, or some on both. */
+  site_critical: string[]
+  grid_critical: string[]
+  hub_study_differs: boolean
+  /** Why this side was taken: a part of ``text``. */
+  reason?: string
+  /** The sentence every surface shows. */
+  text: string
+}
+
 export interface McResult {
+  /** The saved maintenance windows and how the run took them; absent without windows. */
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics
@@ -403,6 +423,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  sites_marked?: string[]
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
@@ -501,6 +523,9 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  sites_marked?: string[]
+  site_assumed?: SiteAssumed[]
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -609,6 +634,9 @@ export interface MarginLoopPayload {
   clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** What that edit was, where the study can tell. */
+  sites_marked?: string[]
+  site_assumed?: SiteAssumed[]
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -772,8 +800,14 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
-  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  /** Electrolysers built but never run: their fixed cost is in the cost of hydrogen. */
+  idle_electrolysers?: string[] | null
+  /** A cost above is withheld: an older rule worked it out, and its note says which. */
   unit_costs_out_of_date?: boolean
+  /** Why there is no cost per MWh. */
+  lcoe_note?: string | null
+  /** A study from before E1-28: its cost per MWh is withheld. */
+  lcoe_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -855,8 +889,8 @@ export interface EhCriticalFeeder {
    *  its rate is not known and is taken as 1 (GK R2), so its pocket is
    *  bounded (`upper_bound`) unless chained; sampled: its outages are drawn in
    *  the certification's MC, the bus on its own units and storage while cut
-   *  off (DC COH 28). */
-  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled'
+   *  off (DC COH 28); no_capacity: 0 MW, it feeds nothing (E4-06). */
+  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled' | 'no_capacity'
   buses: string[]
   pocket_buses?: string[]
   feeders?: string[]
@@ -887,6 +921,8 @@ export interface EhFeederBound {
     /** Feeders whose outage rate is not known, taken as always out (GK R2). */
     no_data?: string[]; own_units?: boolean }[]
   chained: string[]
+  /** Why the feeders in `chained` have no bound, when it is not a chain (E4-06). */
+  unbounded?: string[]
   target_h_per_year?: number
 }
 
@@ -923,6 +959,9 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  repair_note?: string
+  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -1024,6 +1063,8 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
+  /** Why the cost at target is withheld: an older rule worked it out. */
+  cost_note?: string | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1487,15 +1528,16 @@ export interface ReserveMarginPayload {
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
 export interface CurtailmentCauses {
-  export_limit: number
-  negative_price: number
-  both: number
-  other: number
+  export_limit: number | null
+  negative_price: number | null
+  both: number | null
+  other: number | null
 }
 
 export interface CurtailmentByCausePlant {
-  total_mwh: number
-  available_mwh: number
+  /** Null for a plant of unlimited size, which has no figure. */
+  total_mwh: number | null
+  available_mwh: number | null
   /** Absent when the split is not established. */
   by_cause_mwh?: CurtailmentCauses
   by_period?: Record<string, CurtailmentCauses>
@@ -1513,9 +1555,23 @@ export type CurtailmentByCausePayload =
   | { status: 'not_established'; reason: CurtailmentNotEstablishedReason | (string & {})
       plants: Record<string, CurtailmentByCausePlant> }
 
+export interface AcPfNotes {
+  // `carried_mw`: the part of `peak_mw` that the flow still carries, as the input of a link.
+  unserved: { hours: number; peak_mw: number; carried_mw: number } | null
+  // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
+  no_balance: number
+  above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  // Largest change against the optimisation, per generator that balances the flow.
+  balancing: Array<{ generator: string; max_mw: number }>
+  // `max_mw` is null when no snapshot has a solution.
+  without_generator: Array<{ bus: string; buses: number; max_mw: number | null }>
+  // Buses with neither a generator nor a branch: only links reach them.
+  single_buses: string[]
+}
+
 // One AC PF convergence row: `ok: null` means PyPSA did not report convergence
 // for that snapshot (unknown: neither converged nor failed).
-export type AcPfConvergenceRow = { snapshot: string; period?: number | string | null; ok: boolean | null }
+export type AcPfConvergenceRow = { snapshot: string | null; period?: number | string | null; ok: boolean | null }
 
 /** One card of the Results headline strip (`GET /results/headline_kpis`). */
 export interface HeadlineCard {
@@ -1665,6 +1721,8 @@ export const resultsApi = {
       by_period?: Array<LcohPeriodEntry>
     }
     currency: string
+    /** Links left out because the carriers of their buses don't say what they make. Only when there are any. */
+    unsure_links?: string[]
   }>('/results/lcoh').then(r => r.status === 204 ? null : r.data),
   // The cost per tonne of ammonia (guided-results 10): the Energy Hub report's figure
   // (`eh_report._fill_lcoa`), read from the served run. `total.buses` names the product bus it
@@ -1730,8 +1788,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null
@@ -1746,6 +1805,8 @@ export const resultsApi = {
   getEmissions: () =>
     client.get<{
       total_tCO2: number
+      // Set while a fuel unit states no efficiency, so every figure is too low (E5-34).
+      efficiency_note?: string | null
       by_carrier: Array<{ carrier: string; tCO2: number; share_pct: number }>
       by_generator: Array<{
         name: string; carrier: string; energy_mwh: number; tCO2: number
@@ -2113,10 +2174,13 @@ export const resultsApi = {
   // when transmission_losses was off during Stage 1.
   getLosses: (source?: ResultSource) => client.get<{
     enabled: boolean
-    total_mwh: number
-    peak_mw: number
-    total_demand_mwh: number
-    loss_pct_of_demand: number
+    // null when the AC power flow solved no snapshot.
+    total_mwh: number | null
+    peak_mw: number | null
+    total_demand_mwh: number | null
+    loss_pct_of_demand: number | null
+    // AC PF only: the figures cover the solved snapshots. `left_out` names at most 50 of the others.
+    hours?: { total: number; solved: number; left_out: Array<{ snapshot: string | null; period: number | string | null }> } | null
     by_branch: Array<{ component: string; name: string; loss_mwh: number; peak_mw: number; share_pct: number }>
   }>('/results/losses', tsParams(source)).then(r => r.status === 204 ? null : r.data),
   // Stage 2 (AC PF) status. `available=false` when no AC PF has run since
@@ -2125,10 +2189,16 @@ export const resultsApi = {
   // (badges in the picker, banner on the canvas for non-converged hours).
   getAcPfStatus: () => client.get<{
     available: boolean
+    // Why the last flow gave no result; absent when it did not fail.
+    failed?: string
+    // `failed` names no cause: the log does.
+    failed_internally?: boolean
     slack_bus_used?: string | null
     stripped_voll_slacks?: string[]
     // Shifting transformers that made lpf() seed the flow (DGS-SEED-1); empty = flat start.
     seeded_by?: string[]
+    // What the flow did that the optimisation did not; null for a flow run before these notes existed.
+    notes?: AcPfNotes | null
     // Legacy `{iso: bool}` dict — ambiguous on multi-period (same iso under
     // different periods collapses). Kept for backward compatibility.
     // `null` = PyPSA did not report convergence for that snapshot (AA-12).
@@ -2388,4 +2458,8 @@ export interface MaintenancePayload {
   horizon_h: number
   hours_of: string
   saved: boolean
+  /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
+  simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }

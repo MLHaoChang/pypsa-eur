@@ -31,7 +31,10 @@ import pandas as pd
 
 from services import period_utils as _period_utils
 from services.adequacy.slack import DSR_SLACK_CARRIER, is_slack_carrier
+from services.solver import inactive_parts
 from services.solver.periodized_costs import _annuity, rates_on
+
+inactive_parts.install()
 
 
 # The named-constraint hints of the last diagnosis on this thread (issue
@@ -272,7 +275,7 @@ def _diagnose_infeasibility(network, config, log_queue,
                  "or raise the candidates' p_nom_max.")
             hints += 1
         from services.solver.island import island_shortfalls, shortfall_line
-        for sh in island_shortfalls(getattr(n, "_island_facts", None)):
+        for sh in island_shortfalls(getattr(n, "_island_facts", None), idle=True):
             emit(f"[INFEASIBLE]   • {shortfall_line(sh)}")
             hints += 1
     except Exception:

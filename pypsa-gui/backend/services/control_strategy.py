@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.schema.sources import is_assumed
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
     from gridspine.static.strength_outages import FULL_N1
@@ -134,7 +135,7 @@ def _run(project):
 
 
 def _spec(project) -> dict:
-    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
+    return ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())
 
 
 def fingerprint(project) -> dict:
@@ -193,7 +194,9 @@ def _without_grid(project) -> str | None:
     from services.adequacy.archetypes import select_import_links
 
     try:
-        n = pypsa.Network(str(ce._network(project)))
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
@@ -300,7 +303,7 @@ def _units(spec):
         # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
         gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
         if gfm_able and (
-            k is None or (isinstance(k, dict) and k.get("source") == "assumed")
+            k is None or (isinstance(k, dict) and is_assumed(k.get("source")))
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(
@@ -417,7 +420,7 @@ def _unreadable(exc) -> HTTPException:
             # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
             "error_kind": "control_strategy_input_unreadable",
             "message": "the campus file, the campus run or its strength results cannot be "
-            f"read: {exc}",
+            f"read: {ce.clip(exc)}",
         },
     )
 
@@ -428,7 +431,7 @@ def _rerun_failed(exc) -> HTTPException:
         status_code=422,
         detail={
             "error_kind": "control_strategy_rerun_failed",
-            "message": f"the short-circuit rerun failed: {exc}",
+            "message": f"the short-circuit rerun failed: {ce.clip(exc)}",
         },
     )
 
@@ -460,10 +463,8 @@ def _rerun(run, units, pcc):
     # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
-            with (
-                ce._netcdf_lock()
-            ):  # the run's network is read to check it is unchanged
-                one, lines = gcd.strength_rerun_campus(run, units, buses)
+            # No lock here: the driver takes it for its one read, not for the solves.
+            one, lines = gcd.strength_rerun_campus(run, units, buses)
         except gcd.RerunUnavailable as exc:
             one, lines = None, [LINE_NO_RERUN.format(why=exc)]
         except ce.ContractError:
@@ -551,6 +552,7 @@ def proposal(project) -> dict:
         )
         return out
     try:
+        spec = _spec(project)  # an unreadable file is refused, not called stale
         used = ce._profile_used(run)
         stale = (
             used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
@@ -560,7 +562,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out
@@ -576,7 +578,7 @@ def proposal(project) -> dict:
             "campus_sha256": m.get("campus_sha256"),
             "network_sha256": m.get("network_sha256"),
         }
-        spec = _spec(project)["campus"]
+        spec = spec["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
         strength, missing, no_row, islanded, cut_off = _strength(
@@ -695,7 +697,7 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
         try:
             sized = island_schema.ffr_sizing(rating)
         except ce.ContractError as exc:
-            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
+            raise HTTPException(status_code=422, detail=ce.clip(f"unit {uid}: {exc}"))
         plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",

@@ -18,6 +18,7 @@ import pypsa
 import pytest
 
 from services import solver_service as ss
+from services.ac_pf_service import run_ac_pf_stage
 from services.solver import diagnostics, open_branches, pf_seed, solve_rules
 from services.solver.operational import run_windows
 from services.validation_service import _check_sclopf
@@ -538,3 +539,56 @@ def test_a_switched_off_line_of_size_0_is_not_out_of_the_flow():
     n = _ring(s_nom=0.0, active=False)
     assert open_branches.by_opening(n, n.snapshots)[0][1] == []
     assert not _touched(n, run_ac_pf_after_lopf=True)
+
+
+# ── beside switched-off units ─────────────────────────────────────
+
+
+def _cut_off() -> pypsa.Network:
+    """A bus d behind a line that is shut in the first hour, with a unit of its own that is switched off."""
+    n = _ring()
+    n.add("Bus", "d", v_nom=110.0)
+    n.add("Load", "far", bus="d", p_set=5.0)
+    n.add("Generator", "off", bus="d", p_nom=50.0, active=False)
+    n.add("Line", "bd", bus0="b", bus1="d", s_nom=10.0, x=0.1, r=0.01)
+    n.lines_t.s_max_pu["bd"] = [0, 1, 1, 1]
+    n.generators_t.p_set["dear"] = [300.0] * 4
+    return n
+
+
+def test_a_part_cut_off_with_a_switched_off_unit_flows_as_without_the_unit():
+    off, deleted = _cut_off(), _cut_off()
+    deleted.remove("Generator", "off")
+    (a, said), (b, _) = _flow(off), _flow(deleted)
+    assert a["converged"].all(axis=1).tolist() == [False, True, True, True]
+    assert b["converged"].all(axis=1).tolist() == [False, True, True, True]
+    assert any("bus “d”" in line for line in said)
+    pd.testing.assert_frame_equal(off.lines_t.p0, deleted.lines_t.p0, atol=1e-6)
+    pd.testing.assert_frame_equal(off.buses_t.v_mag_pu, deleted.buses_t.v_mag_pu)
+
+
+def test_a_dead_part_elsewhere_is_refused_with_an_open_line_too():
+    n = _ring(s_max_pu=0.0)
+    n.add("Bus", "alone", v_nom=110.0)
+    n.add("Generator", "off", bus="alone", p_nom=50.0, active=False)
+    n.add("Load", "own", bus="alone", p_set=5.0)
+    with pytest.raises(ValueError, match="'off'.*switched off"):
+        _flow(n)
+
+
+def test_the_slack_bus_shown_is_the_one_of_the_picked_side():
+    """b-c is always shut and splits the part. Elsewhere a site fed by a link makes the flow run on a copy."""
+    n = pypsa.Network()
+    n.set_snapshots(range(1))
+    n.add("Bus", ["a", "b", "c", "d", "site"], v_nom=110.0)
+    n.add("Generator", ["g", "h"], bus=["a", "d"], p_nom=100.0, marginal_cost=1.0)
+    n.add("Load", ["at b", "at c", "at site"], bus=["b", "c", "site"], p_set=20.0)
+    ends = {"ab": "ab", "cd": "cd", "bc": "bc"}
+    for name, (bus0, bus1) in ends.items():
+        n.add("Line", name, bus0=bus0, bus1=bus1, s_nom=50.0, x=10.0, r=1.0)
+    n.lines.at["bc", "s_max_pu"] = 0.0
+    n.add("Link", "feed", bus0="a", bus1="site", p_nom=50.0)
+    n.optimize(solver_name="highs")
+    config = ss.SolverConfig(ac_pf_slack_bus="c")
+    out = run_ac_pf_stage(n, config, queue.Queue())
+    assert out["ac_pf_slack_bus_used"] == "d"
