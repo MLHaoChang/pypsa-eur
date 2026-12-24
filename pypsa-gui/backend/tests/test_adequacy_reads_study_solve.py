@@ -84,8 +84,6 @@ def after_study(template, install_network, tmp_projects_dir, monkeypatch):
     (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
     ctx = PyPSAService.get_active_context()
     monkeypatch.setitem(R._state, "solver_config", _cfg())
-    study_solve.keep(ctx.solver_state, _solved(template), _cfg())
-    store_eh_report(ctx.solver_state, _report())
     ctx.solver_state["eh_study"] = {
         "status": "done",
         "report": {},
@@ -93,6 +91,9 @@ def after_study(template, install_network, tmp_projects_dir, monkeypatch):
         "started_at": 90.0,
         "network_revision": dirty_state.revision(),
     }
+    # After the record, as a study does: the solve is kept under that run's id (batch 1222).
+    study_solve.keep(ctx.solver_state, _solved(template), _cfg())
+    store_eh_report(ctx.solver_state, _report())
     return ctx
 
 
@@ -200,10 +201,10 @@ def test_the_assurance_check_reads_the_run_the_copt_shows(
         return real(n, cfg, **kw)
 
     monkeypatch.setattr(E, "build_copt_payload", spy)
-    with pytest.raises(ValueError, match="copt_conventions_not_reproduced"):
+    with pytest.raises(ValueError, match="copt_grid_sampled"):
         C.source(
             after_study, "network"
-        )  # 36.5 MW is off its whole-MW grid: refused, not dropped
+        )  # the grid's own outages are behind the link (E7-02): refused, not dropped
     assert seen["mw"] == BUILT_MW
     assert seen["cfg"] is after_study.solver_state[study_solve.KEY]["cfg"]
 
@@ -945,7 +946,7 @@ def test_the_rows_of_two_solves_are_never_ranked_together(
 
 
 def test_another_studys_sweep_does_not_stand_in_for_this_ones_rows(
-    client, after_study, swept
+    client, after_study, template, swept
 ):
     swept()
     after_study.solver_state.pop(EH_REPORT_STORE_KEY)
@@ -953,6 +954,8 @@ def test_another_studys_sweep_does_not_stand_in_for_this_ones_rows(
         **after_study.solver_state["eh_study"],
         "started_at": 91.0,
     }
+    # The new study keeps its own solve: one kept by run 90 is not read as run 91's (batch 1222).
+    study_solve.keep(after_study.solver_state, _solved(template), _cfg())
     tab = _get(client, "/api/results/fmea_modes").json()
     assert "swept" not in _names(tab)
     assert tab["study_rows_missing"] == study_solve.ROWS_MISSING

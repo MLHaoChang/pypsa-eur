@@ -19,7 +19,6 @@ from tests.test_adequacy_reads_study_solve import (
     template,
 )
 
-GRID = {"grid"}  # the template's bus behind its import Link
 MC = "/api/results/mc"
 CANDIDATES = f"{MC}/elcc_candidates"
 SMALL = {"draws": 8, "seed": 3, "cov_target": 1.0}
@@ -83,13 +82,9 @@ def test_the_run_samples_the_fleet_the_copt_counts(
     assert sampled["cfg"] is held["cfg"]
     mine, theirs = _fleet(sampled["inputs"].units), _fleet(screened["units"])
     assert mine[BUILT][0] == BUILT_MW
-    # The run samples the trusted import Link in place of the grid behind it, which the COPT, on its
-    # copper plate, counts as a generator. Every other unit is the same, both ways.
-    links = {k for k in mine if k.startswith("link:")}
-    grid = {k for k in theirs if after_study.network.generators.at[k, "bus"] in GRID}
-    assert links and {k: v for k, v in mine.items() if k not in links} == {
-        k: v for k, v in theirs.items() if k not in grid
-    }
+    # E7-02: the COPT screens on the hub side as the run does, with the trusted import Link as a unit,
+    # so the two fleets are the same, unit for unit.
+    assert any(k.startswith("link:") for k in mine) and mine == theirs
     assert record["solve_source"] == "study:90.0"
 
 
@@ -214,13 +209,13 @@ def _replace_study_during(monkeypatch, ctx, template, times):
         calls.append(n)
         if len(calls) <= times:
             started = 90.0 + len(calls)
-            study_solve.keep(
-                ctx.solver_state, _solved(template, built=20.0 + len(calls)), _cfg()
-            )
             ctx.solver_state["eh_study"] = {
                 **ctx.solver_state["eh_study"],
                 "started_at": started,
             }
+            study_solve.keep(
+                ctx.solver_state, _solved(template, built=20.0 + len(calls)), _cfg()
+            )
         return out
 
     monkeypatch.setattr(L, "assemble_fleet", fleet)
