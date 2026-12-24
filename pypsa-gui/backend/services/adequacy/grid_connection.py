@@ -562,8 +562,8 @@ def helped_everywhere_field(batteries) -> dict:
     """``{"battery_note": SWEEP_NOTE}`` for rows of a study whose simulation (its ``batteries``) does not count one of
     them after a failure, while the rows do; ``{}`` otherwise."""
     uses = batteries.get("uses") if isinstance(batteries, dict) else None
-    held = any(
-        isinstance(u, dict) and u.get("use") in (HELD, UNKNOWN) for u in uses or ()
+    held = isinstance(uses, list) and any(
+        isinstance(u, dict) and u.get("use") in (HELD, UNKNOWN) for u in uses
     )
     return {"battery_note": SWEEP_NOTE} if held else {}
 

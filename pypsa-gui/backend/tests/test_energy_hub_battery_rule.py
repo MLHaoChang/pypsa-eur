@@ -329,6 +329,13 @@ def test_the_studys_failure_rows_say_that_the_batteries_help_in_every_outage(use
     )
 
 
+@pytest.mark.parametrize("uses", [5, True, float("nan"), "held", {"use": "held"}, [["held"]], [None, 3]])  # fmt: skip
+def test_a_damaged_record_of_the_batteries_adds_no_note_to_the_failure_rows(uses):
+    from services.adequacy.grid_connection import helped_everywhere_field
+
+    assert helped_everywhere_field({"uses": uses}) == {}
+
+
 # ── each period of a staged plan (E4-11) against both results ───────────────
 
 

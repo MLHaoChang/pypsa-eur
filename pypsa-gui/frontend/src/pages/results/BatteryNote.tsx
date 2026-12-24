@@ -50,6 +50,10 @@ export function BatteryLine({ text }: { text: string | null | undefined }) {
   return text ? <p className="text-[10.5px] text-muted" data-testid="battery-line">{text}</p> : null
 }
 
+/** Whether a record's list of connections that are not known can be shown; a result without one has none. */
+const readable = (unknown: unknown): boolean => unknown == null || (Array.isArray(unknown)
+  && unknown.every(c => Array.isArray(c?.names) && c.names.every((x: unknown) => typeof x === 'string')))
+
 /**
  * Under a reliability figure (BATTERY-RELIEF-2): the figure the other way where it differs, why a battery is not
  * counted with the field that settles it, and the rule itself folded. The sentences are the engine's own.
@@ -64,7 +68,8 @@ export function BatteryNote({ batteries, unit, perYear, stage, figureName }: {
   const uiMode = useUIStore(st => st.uiMode)
   // A stored study may hold a damaged record: the figure above stands without this block.
   if (!batteries || !Array.isArray(batteries.uses) || !Array.isArray(batteries.notes) || !batteries.notes.length
-    || batteries.notes.some(x => typeof x !== 'string') || batteries.uses.some(u => !u || typeof u !== 'object')) return null
+    || batteries.notes.some(x => typeof x !== 'string') || batteries.uses.some(u => !u || typeof u !== 'object')
+    || !readable(batteries.connection_unknown)) return null
   const { uses, notes, beside } = batteries
   const guided = uiMode === 'guided'
   const figure = perYear ? besideLole(batteries, stage) : beside?.lole_hours

@@ -126,6 +126,17 @@ describe('BatteryNote', () => {
       expect(screen.queryByTestId('battery-note')).toBeNull()
     })
 
+  it.each([[5], [true], ['x'], [{ cause: 'no_outage_data' }], [[null]], [['x']], [[{ cause: 'no_outage_data' }]],
+    [[{ cause: 'no_outage_data', names: 'poc' }]], [[{ cause: 'no_outage_data', names: [null, 3] }]]])(
+    'a damaged list of unknown connections shows nothing, in both modes: %j', damaged => {
+      for (const uiMode of ['expert', 'guided'] as const) {
+        useUIStore.setState({ uiMode })
+        show(result({ connection_unknown: damaged as never }))
+        expect(screen.queryByTestId('battery-note')).toBeNull()
+        cleanup()
+      }
+    })
+
   it('BatteryLine shows its sentence, or nothing', () => {
     render(<BatteryLine text="Here the batteries help." />)
     expect(screen.getByTestId('battery-line').textContent).toBe('Here the batteries help.')
