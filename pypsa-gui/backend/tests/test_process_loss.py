@@ -464,6 +464,15 @@ def test_the_loads_demand_caps_the_loss_however_long_the_outage(mttr):
     assert (lost, at_mean, gross) == (pytest.approx(mttr), pytest.approx(mttr), pytest.approx(5 * mttr))
 
 
+def test_the_loads_demand_caps_a_loss_that_only_a_long_outage_reaches():
+    """5 t/h made, 4.5 t/h wanted, a tank of 120 t: nothing for 24 h, then 5 t/h, and from hour 240 on 4.5 t/h."""
+    lost = _event(_units_net({"hb": 0}, tank=120.0, deliver=4.5), mttr=500.0)[0]
+    late = np.exp(-240.0 / 500.0)
+    assert lost == pytest.approx(
+        500.0 * (5.0 * (np.exp(-24.0 / 500.0) - late) + 4.5 * late), rel=1e-5
+    )
+
+
 def test_a_snapshot_without_weight_adds_nothing():
     n = _units_net({"hb": 0}, tank=120.0)
     n.snapshot_weightings.loc[n.snapshots[7], "stores"] = 0.0
