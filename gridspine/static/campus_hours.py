@@ -29,6 +29,7 @@ import pandas as pd
 from scipy.sparse import csr_array
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.campus_compliance import PF_MIN_P_SHARE
 from gridspine.static.campus_flow import trafo_groups
 from gridspine.static.campus_reactive import (
@@ -199,6 +200,7 @@ def solve_hours(
     campus, hourly: pd.DataFrame, req: ReactiveRequirement, tol: float = 0.01
 ) -> CampusHours:
     """Every hour of ``hourly``, as ``solve_cases`` and ``reactive_need`` find it one by one."""
+    refuse_built(campus)
     units, net = campus.units, campus.net
     wide = hourly.pivot(index=["period", "hour"], columns="unit_id")
     p, on = (

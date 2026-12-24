@@ -1,0 +1,39 @@
+{
+ "template": "eh_h2_hub",
+ "mode": "shipped",
+ "cost": {
+  "seamless": 5647556.299728671
+ },
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 7028065.933892949,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "seamless": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 12675622.23362162,
+   "reason": null,
+   "fuel": {
+    "status": "not checked",
+    "reason": "no gensets"
+   },
+   "missing": {},
+   "skipped": null
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:seamless",
+   "verdict": "pass",
+   "project_value": "feasible",
+   "limit": "bridge 600 s on \u201cSite battery\u201d, \u201cBESS new\u201d",
+   "note": "The plan, sized with the island rows, is feasible. The study is the stored one, re-run it after a network edit."
+  }
+ ]
+}
