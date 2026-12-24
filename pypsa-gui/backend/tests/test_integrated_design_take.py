@@ -477,6 +477,7 @@ def test_a_failure_after_the_exchange_puts_all_back(client, opened, monkeypatch)
     assert same(before, everything(project(name))) == []
     ctx = project(name)
     assert key in ctx.user_ts and key in ctx.user_ts_meta
+    assert not [x for x in (*ctx.user_ts, *ctx.user_ts_meta) if "(unit" in x[2]]
     assert len(project(name).undo.stack) == steps
 
 
@@ -1076,7 +1077,7 @@ def test_the_study_without_the_grid_goes_with_the_old_settings(client, opened):
     assert not study.exists()
 
 
-@pytest.mark.parametrize("content", ["[]", "3", '{"units": 4}', '{"units": {"a": []}}', "[" * 600 + "]" * 600, "[" * 100_000])  # fmt: skip
+@pytest.mark.parametrize("content", ["[]", "3", '{"units": 4}', '{"units": {"a": []}}', "[" * 3000 + "]" * 3000, "[" * 100_000])  # fmt: skip
 @pytest.mark.parametrize("which", ["settings", "causes", "sites"])
 def test_a_file_with_odd_contents_never_ends_in_an_error(client, opened, which, content):  # fmt: skip
     from services import site_service
