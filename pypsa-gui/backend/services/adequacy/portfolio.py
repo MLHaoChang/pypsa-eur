@@ -133,10 +133,10 @@ def portfolio_population(n, inputs) -> dict:
     # names come from the SUPERSET walk instead: every generator the scope
     # tests admit whose column is informative and whose capacity is zero.
     from services.adequacy.copt import _membership_walk
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     buses = getattr(n, "buses", None)
     if buses is not None:
-        elec = set(electrical_columns(n, list(buses.index)))
+        elec = electric_buses(n)
         seen = {m.name for m in members} | set(unbuilt)
         for g, cap, _series, _row in _membership_walk(n, elec, keep_zero_capacity=True):
             if float(cap) <= 0.0 and str(g) not in seen and _informative(g):

@@ -547,12 +547,12 @@ def must_take_generators(n) -> list[str]:
     SAMPLING-stability device (§1.2); it is not a change to who the UI may ask
     about.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
 
     buses = getattr(n, "buses", None)
     if buses is None:
         return []
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = electric_buses(n)
     return [str(g) for g, _cap, _series, row in _membership_walk(n, elec_buses)
             if row["source"] == "missing"]
 
@@ -652,12 +652,12 @@ def occurrence_units(n) -> list[tuple[str, float, object]]:
     membership walk admits to the sampled fleet — the population preflight
     must speak about when it discloses how a profile is modelled. The same
     walk ``fleet_and_residual`` takes, so the two cannot disagree."""
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
 
     buses = getattr(n, "buses", None)
     if buses is None:
         return []
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = electric_buses(n)
     return [(str(g), cap, row) for g, cap, _series, row in _membership_walk(n, elec_buses)
             if row["source"] != "missing"]
 
@@ -774,15 +774,14 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     transforms are already in place. ``cfg=None`` reads the raw frame, which
     is the LP's basis whenever no scaler is configured.
     """
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses, electric_loads
 
     gens = n.generators
-    buses = n.buses
     loads = n.loads
     snapshots = n.snapshots
     w = fleet_weights(n)
 
-    elec_buses = set(electrical_columns(n, list(buses.index)))
+    elec_buses = electric_buses(n)
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
 
@@ -874,8 +873,9 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
         from services.adequacy.demand import demand_frame_for, loads_in_service
         p_set_t = demand_frame_for(
             n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+        electric = set(electric_loads(n))
         for l in loads_in_service(n):
-            if str(loads.at[l, "bus"]) not in elec_buses:
+            if str(l) not in electric:
                 continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
                 demand = demand.add(p_set_t[l].reindex(snapshots).fillna(0.0),
