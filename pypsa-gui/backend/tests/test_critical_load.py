@@ -321,6 +321,26 @@ def test_the_data_centre_diagram_by_hand():
     assert (1 - rbd.availability(full.root)) * 8760 == pytest.approx(39.14, abs=0.01)
 
 
+@pytest.mark.parametrize(
+    "new, hours", [(0, 39.14), (12, 38.7), (20, 38.7), (36.7, 38.7)]
+)
+def test_a_further_unit_never_makes_the_data_centre_worse(new, hours):
+    """GK A2's four rows, balance of plant included. Counting every state gives 39.1,
+    23.6, 23.6 and 21.7 h: the figure is safe, and the diagram says it can be too high."""
+    n = T.BUILDERS["eh_datacenter"]()
+    n.generators.loc["genset_new", ["p_nom", "p_nom_extendable"]] = [float(new), False]
+    model = rbd.template_rbd(n)
+    down = (1 - rbd.availability(model.root)) * 8760
+    assert down == pytest.approx(hours, abs=0.05)
+    assert bop.SHARES_THE_LOAD in rbd.rbd_table(model)[0]["note"]
+
+
+def test_the_diagram_says_nothing_where_its_figure_is_exact():
+    n = T.BUILDERS["eh_datacenter"]()
+    n.loads["eh_critical"] = False  # the grid carries the servers alone
+    assert bop.SHARES_THE_LOAD not in rbd.rbd_table(rbd.template_rbd(n))[0]["note"]
+
+
 @pytest.mark.parametrize("sizes", [(10.0,) * 4 + (36.67,), (25.0, 25.0, 10.0)])
 def test_a_pool_that_carries_the_demand_alone_never_needs_all_its_units(sizes):
     """The data centre with the unit its study builds: the grid and three small units

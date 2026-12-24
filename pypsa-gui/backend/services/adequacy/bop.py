@@ -392,6 +392,12 @@ def fuel_kind(carrier) -> str | None:
 MAX_BESIDE = 12
 
 
+#: Said on the diagram where one fixed level for the pool can miss a way of getting by.
+SHARES_THE_LOAD = (
+    "they share the load with another supply, so the hours down can be too high"
+)
+
+
 def _beside_need(fuel, units: list, demand_mw: float, name: str, beside: list) -> float:
     """What the pool counts at beside the other supplies: the demand (or all of its MW),
     or what some of the supplies together leave over, whichever keeps the supply up
@@ -465,6 +471,7 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     kept: list = []
     pools: dict[str, list] = {}
     fuel_notes: list[dict] = []
+    sharing: list[dict] = []
     mixed: list = []
     zones: list[Component] = []
     gsu_added = False
@@ -541,7 +548,10 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         for kind, units in pools.items():
             label = _row(kind).label
             fuel = bop_component(kind, f"{label} ({src})")
-            kept.append(fuel_pool(fuel, units, demand, label, kept))
+            pool = fuel_pool(fuel, units, demand, label, kept)
+            if any(MW_TOL < capacity_mw(b) < demand - MW_TOL for b in kept):
+                sharing.append({"name": pool.name, "reason": SHARES_THE_LOAD})
+            kept.append(pool)
 
     new_supply = replace(supply, children=tuple(kept))
     zones += components(feeders)
@@ -579,6 +589,8 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         # Units credited without (or across) a single fuel path, each with
         # its reason; the System row's note names them.
         "fuel_notes": fuel_notes,
+        # Pools whose one fixed level can miss a way of getting by.
+        "pools_sharing_the_load": sharing,
         "cooling": f"{COOLING_UNITS_NEEDED} of {COOLING_UNITS}",
         "controllers": CONTROLLERS,
         "fuel_pool_rule": "pool up when its units reach the source demand, or what "

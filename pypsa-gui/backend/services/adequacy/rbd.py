@@ -938,7 +938,11 @@ def rbd_table(model) -> list[dict]:
                 "balance-of-plant and protection values are assumed "
                 "(library defaults, issue 14)"
             )
-            fuel = model.assumptions["balance_of_plant"].get("fuel_notes") or []
+            placed = model.assumptions["balance_of_plant"]
+            fuel = [
+                *(placed.get("fuel_notes") or []),
+                *(placed.get("pools_sharing_the_load") or []),
+            ]
             bop_note = "; ".join(
                 [bop_note] + [f"{f['name']}: {f['reason']}" for f in fuel]
             )
