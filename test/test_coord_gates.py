@@ -233,8 +233,9 @@ def commit(repo, name, text):
         (".scratch/a.md", ["gridspine/x.py"], "carried ok"),
         ("b.py", ["gridspine/x.py"], "old ok"),
         (".scratch/a.md", ["scripts/coord/x.sh"], "old ok"),
+        (".scratch/a.md", ["pixi.toml"], "old ok"),  # premerge.sh reads its contents
     ],
-    ids=["notes", "code", "gate-file"],
+    ids=["notes", "code", "gate-file", "partly-gate-file"],
 )
 def test_an_old_ok_that_carries_is_fetched_and_named(
     tmp_path, monkeypatch, second, files, word
