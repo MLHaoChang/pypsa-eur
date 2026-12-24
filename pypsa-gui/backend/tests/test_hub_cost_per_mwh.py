@@ -96,7 +96,11 @@ DISCOUNTED = STAGED | dict(voll=5000.0, auto_discount_periods=True, discount_rat
         # 2 of the 11 MW go unserved in every period.
         (9.0, DISCOUNTED, 2.0 * 4380.0 * 15.0),
         # Only 2040 is short: 2 x (4 + 3) and 2 x (8 + 3) MW of demand on 11 MW; the typed load grows too (E1-08).
-        (11.0, DISCOUNTED | dict(load_scalers={"2040": 2.0}), (3.0 + 11.0) * 4380.0 * 5.0),
+        (
+            11.0,
+            DISCOUNTED | dict(load_scalers={"2040": 2.0}),
+            (3.0 + 11.0) * 4380.0 * 5.0,
+        ),
     ],
     ids=["no periods", "every period", "one period"],
 )
