@@ -488,7 +488,8 @@ class Search:
                 break
             by = starts.pop(0)
             self._keep(self.settle({b: s * by for b, s in self.best.sizes.items()}))
-        report.not_tried = sum(on not in self.seen for on in set(self._flips()))
+        if self.late:  # otherwise what is left can't be cheaper
+            report.not_tried = sum(on not in self.seen for on in set(self._flips()))
         if self.best is None:
             raise NoPlan(
                 "No plan was found whose flows the built lines can carry, with "

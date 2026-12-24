@@ -154,6 +154,12 @@ def test_out_of_time_keeps_the_best_plan_that_fits():
     assert _by_hand(n, sizes) == pytest.approx(report.cost, rel=1e-5)
 
 
+def test_a_search_that_ends_early_at_its_bound_is_not_out_of_time():
+    n = _random(3, 2)
+    report = Search(n, n.snapshots, _solver(n), seconds=1e6).run()
+    assert report.gap < 1e-4 and report.not_tried == 0
+
+
 def test_whole_units():
     n = _random(3, 2, unit=25.0)
     report = Search(n, n.snapshots, _solver(n)).run()
