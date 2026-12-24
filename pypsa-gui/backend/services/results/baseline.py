@@ -343,8 +343,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     base, sink, status, condition = attempt(copy.copy(cfg))
     solves = 1
     relaxed: tuple[str, ...] = ()
-    # A stop at a limit says nothing about whether the site can meet the island rows.
-    limited = status not in ("ok", "optimal") and "limit" in str(condition)
+    # A stop at a limit says nothing about whether the site can meet the island rows. An error may name one too.
+    limited = status == "warning" and "limit" in str(condition)
     if status not in ("ok", "optimal") and not limited and getattr(cfg, "island_constraints", False):
         # The island rows are a requirement the plan's new builds meet (they
         # name its batteries and gensets); the site as it stands may not meet
@@ -356,7 +356,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         relaxed = ("baseline_island_rows_relaxed",)
     if status not in ("ok", "optimal"):
         detail = "the site without the plan's new builds does not solve"
-        if "limit" in str(condition):
+        if status == "warning" and "limit" in str(condition):
             detail = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
                       "it had a valid plan; raise or remove that limit in the solver settings")
         raise BaselineRefused(f"baseline_not_established:{condition or status}", detail, solves=solves)
