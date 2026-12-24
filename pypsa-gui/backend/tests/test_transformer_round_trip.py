@@ -242,3 +242,21 @@ def test_the_question_about_impedances_names_five(count, said):
     n.transformers.loc[names, "s_nom_source"] = "assumed 50.0"
     (said_now,) = assumed_rating.keep_unchanged(n)
     assert f"had assumed one: {said}" in said_now
+
+
+def test_a_typed_rating_is_a_stated_one_where_every_rating_was_assumed():
+    n = _network()
+    n.transformers["s_nom_source"] = "assumed"
+    got = _sheet(n, "Transformers", "full", {"s_nom": 60.0})
+    assert got.network.transformers["s_nom_source"].tolist() == [
+        "file",
+        "assumed",
+        "assumed",
+    ]
+
+
+def test_a_transformer_with_a_type_has_no_impedance_to_check():
+    n = _network()
+    n.transformers.loc["typed", "s_nom_source"] = "assumed 50.0"
+    assert assumed_rating.keep_unchanged(n) == []
+    assert n.transformers.at["typed", "s_nom_source"] == "file"
