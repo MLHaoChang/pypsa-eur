@@ -303,7 +303,7 @@ describe('GridReadinessScorecard', () => {
   it('the harmonic row (issue 17) shows its verdict and names the unit field Expert edits', async () => {
     const user = userEvent.setup()
     const harmonic = row({ id: 'harmonic_distortion', verdict: 'warn', section: 'assets', limit: 3, unit: '% THD',
-      requirement: "Harmonic voltage distortion at the PoC from the site's drives and heaters",
+      requirement: "Harmonic voltage distortion at the PoC from the site's equipment",
       project_value: 3.21, note: 'demo default spectrum for compressor (no vendor spectrum entered)',
       target: target('assets', 'Link', 'compressor', 'harmonic_spectrum'),
       harmonics: { sk_mva: 1400, thd_pct: 3.21, worst_order: 5, worst_u_h_pct: 2.14, failing_orders: [5],

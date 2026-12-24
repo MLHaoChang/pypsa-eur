@@ -25,6 +25,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Buses and connections
     "bus_v_nom_invalid": "Bus voltage must be positive",
     "bus_ref_missing": "Connection to a bus is missing",
+    "bus_carrier_missing": "Bus has no carrier and doesn't count as electric",
+    "bus_carrier_unknown": "Bus carrier isn't known to the app",
     "bus_ref_unknown": "Connected bus does not exist",
 
     # Loads
@@ -175,6 +177,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
 
     # Outages and availability
+    "assumed_range_unreadable": "Assumed failure data cannot be used",
     "outage_params_implausible": "Outage data looks implausible",
     "profile_and_outage_modelled": "Outages may be counted twice (profile and sampled outages)",
     "availability_may_include_outages": "Availability may already include outages",
