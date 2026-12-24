@@ -1568,6 +1568,7 @@ def test_frequency_names_tie_open_hours_without_counting_them(hub, monkeypatch):
         "hours": [(2030, 5)],
         "tie_open_hours": [(2030, 2), (2030, 9)],
         "note": None,
+        "governor_notes": [],
     }
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["facts"][0]["value"] == 1
@@ -1593,6 +1594,13 @@ def test_frequency_with_every_island_hour_tie_open_says_not_evaluated(hub, monke
     ]
 
 
+def test_a_goal_that_is_met_names_what_the_governor_model_says(hub, monkeypatch):
+    notes = ["GEN1: its largest load step goes below the limit"]
+    task = _campus_step(hub, monkeypatch, _summary(governor_notes=notes))
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "pass" and g["facts"][0]["detail"] == notes
+
+
 def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
     hub, monkeypatch
 ):
@@ -1601,12 +1609,19 @@ def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
         "hours": [(2030, 5)],
         "tie_open_hours": [],
         "note": None,
+        "governor_notes": [],
     }
 
 
 @pytest.mark.parametrize(
     "bad",
-    [{"tie_open_hours": [["x", 1]]}, {"tie_open_hours": 5}, {"e1_bridge_note": 3}],
+    [
+        {"tie_open_hours": [["x", 1]]},
+        {"tie_open_hours": 5},
+        {"e1_bridge_note": 3},
+        {"governor_notes": 3},
+        {"governor_notes": [3]},
+    ],
 )
 def test_frequency_with_a_malformed_tie_open_entry_is_unreadable(hub, monkeypatch, bad):
     task = _campus_step(hub, monkeypatch, _summary(**bad))

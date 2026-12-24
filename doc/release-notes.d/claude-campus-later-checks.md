@@ -1,0 +1,1 @@
+* Fix(gridspine): An hour in which the campus load flow finds no solution is no longer left out of later checks. Voltage stability is measured against its import when that is the largest, the planning screen covers it, and the size of the reactive compensation says that it leaves it out. The purchases now repair overloads in the other hours before they stop at such an hour.

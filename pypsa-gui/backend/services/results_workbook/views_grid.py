@@ -267,9 +267,12 @@ def _grid_code(run, project) -> ViewData | None:
     state, res = got
     invested = res.get("investment") is not None
     d = ViewData(notes=["Campus PCC compliance against the chosen grid code, as the Grid code "
-                        "tab reads it (the campus study): a steady-state screen at the selected "
-                        "hours, not a compliance certificate.", NO_PERIODS])
-    if state.get("stale"):
+                        "tab reads it (the campus study): a steady-state screen of every hour, and "
+                        "with the assets at the chosen hours, not a compliance certificate.", NO_PERIODS])
+    if state.get("chosen_hours_only"):
+        d.notes.append(f"{run.name}: this study judged the chosen hours only, not every hour, so it can miss the "
+                       "worst one.")
+    elif state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
@@ -365,7 +368,7 @@ def _electrical_design(run, project) -> ViewData | None:
 
 def _island(run, project) -> ViewData | None:
     from services import campus_electrical_service as ce
-    from services.campus_island_report import island_report
+    from services.campus_island_report import NOT_CHECKED_WORDS, island_report
     if not _is_hub(project):
         return None
     island = ce.get_island(project)
@@ -393,7 +396,8 @@ def _island(run, project) -> ViewData | None:
         if t.get("id") == "costs":
             for r in rows:
                 d.keys.append(Key(f"Cost of island capability — {r.get('scenario')}", "EUR",
-                                  {HORIZON: r.get("cost of island capability")}))
+                                  {HORIZON: NOT_CHECKED_WORDS if r.get("status") == NOT_CHECKED_WORDS
+                                   else r.get("cost of island capability")}))
     d.keys.append(Key("Report tables with assumed rows", "count",
                       {HORIZON: sum(1 for t in report.get("tables") or []
                                     if t.get("assumed_rows"))}))

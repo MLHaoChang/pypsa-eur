@@ -3071,6 +3071,52 @@ ISLAND_FILE = "island_config.json"
 SCHEMA = 1
 
 
+def _loads(kind: str, *names: str, component: str = "Load") -> list[dict]:
+    return [{"component": component, "name": name, "kind": kind} for name in names]
+
+
+_DC_LOADS = [*_loads("it", "it_load"), *_loads("cooling", "cooling"), *_loads("offices", "offices")]
+_ISLAND_LOADS = [*_loads("residential", "residential"), *_loads("hospital", "hospital_load")]
+_HUB_LOADS = [*_loads("process", "process_load"), *_loads("electrolysis", "electrolyser", component="Link")]
+_HUB_LOADS_STAGED = [*_HUB_LOADS, *_loads("electrolysis", "electrolyser_new_{year}", component="Link")]
+#: What each electrical load of a template is, written as ``site.loads`` (``services/site_facts.py``, the only
+#: reader). A template without an electrical load has none.
+SITE_LOADS: dict[str, list[dict]] = {
+    "eh_datacenter": _DC_LOADS, "eh_datacenter_staged": _DC_LOADS,
+    "eh_microgrid": _ISLAND_LOADS, "eh_microgrid_staged": _ISLAND_LOADS,
+    "eh_h2_hub": _HUB_LOADS, "eh_h2_hub_staged": _HUB_LOADS_STAGED,
+    "eh_ammonia_staged": [*_HUB_LOADS_STAGED, *_loads("process", "haber_bosch", component="Link")],
+    "eh_concentrator_staged": [
+        *_loads("process", "crusher", "mill_1", "mill_2", "mill_3", "flotation", "flotation_2035", component="Link"),
+        *_loads("other", "site_services")],
+}
+
+#: What a template delivers besides power: the Load that takes it, with its unit and whether a store of the same product
+#: may bridge an outage. Written as ``site.products``.
+SITE_PRODUCTS: dict[str, dict] = {
+    **dict.fromkeys(("eh_h2_hub", "eh_h2_hub_staged"),
+                    {"load": "h2_offtake", "label": "Hydrogen", "unit": "MWh", "store_may_bridge": True}),
+    "eh_ammonia_staged": {"load": "nh3_delivery", "label": "Ammonia", "unit": "MWh", "store_may_bridge": True},
+    "eh_concentrator_staged": {"load": "shipments", "label": "Concentrate", "unit": "t", "store_may_bridge": True},
+}
+
+
+def _site_goals(template_id: str) -> list[dict]:
+    """The goals the app proposes, written as ``site.goals``. All are assumptions until the user sets one."""
+    goals = []
+    if SITE_LOADS.get(template_id) is _ISLAND_LOADS:  # the hospital; elsewhere the site type proposes the hours of all load
+        goals.append({"index": "lole", "subject": "critical_load", "limit": 3.0,
+                      "why": "3 hours a year for the critical load, the app's default"})
+    if template_id in SITE_PRODUCTS:
+        goals.append({"index": "share_delivered", "subject": "product", "product": SITE_PRODUCTS[template_id]["load"],
+                      "limit": 0.99, "share_of": "contract",
+                      "why": "99 % of the contracted yearly amount, the app's default"})
+    if template_id == "eh_ipp_hybrid":
+        goals.append({"index": "share_delivered", "subject": "export", "limit": 0.97, "share_of": "no_failures",
+                      "why": "97 % of what the plant as first sized delivers without failures, the app's default"})
+    return goals
+
+
 def template_meta(template_id: str, planning: Planning | None = None, *, load_spec=None) -> dict:
     """The template's ``eh_template.json`` content for ``planning`` (None or
     the example's own years: the shipped metadata)."""
@@ -3088,6 +3134,10 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
     meta["ledger"] = [*meta.get("ledger", []), *outage_ledger(template_id)]
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
+    meta["site"] = {
+        "loads": copy.deepcopy(SITE_LOADS.get(template_id, [])),
+        "products": [dict(SITE_PRODUCTS[template_id])] if template_id in SITE_PRODUCTS else [],
+        "goals": _site_goals(template_id)}
     return meta
 
 

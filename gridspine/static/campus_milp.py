@@ -211,8 +211,8 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
-    ranked_annual,
+    NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, ever_built,
+    open_candidates, ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_ratings import CableAssumptions
@@ -457,6 +457,7 @@ class _Problem:
         self.spec0, self.library, self.req, self.criteria = campus_spec, library, req, criteria
         self.tap_control = pcc_tap_control
         self.st = state
+        self.built = ever_built(state.installed)
         self.lib_by_id = state.lib_by_id
         self.hours = state.hours
         self.profile = state.profile
@@ -583,7 +584,7 @@ class _Problem:
         ref_r = self._ref_r
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
-        compliance = _compliance(study, self.req, self.profile) if converged else None
+        compliance = _compliance(study, self.req, self.profile, self.st.hours_of_run) if converged else None
         fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria, self.not_judged,
                                          self.lib_by_id, self.cables)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
@@ -632,7 +633,7 @@ class _Problem:
             o = self.options[k]
             need = self.needs[o.need]
             if need.kind == "switchgear":
-                total += o.cand.annual * _bays(c, need.target["bus"])
+                total += o.cand.annual * _bays(c, need.target["bus"], self.built)
             else:
                 total += o.cand.annual
         return total
@@ -872,7 +873,7 @@ def _linearise(prob, ev):
         if need.kind != "switchgear":
             continue
         bus = need.target["bus"]
-        now = _bays(ev.spec["campus"], bus)
+        now = _bays(ev.spec["campus"], bus, prob.built)
         change = {}
         for jj, idx in enumerate(prob.by_need):
             if prob.needs[jj].kind == "switchgear":
@@ -882,7 +883,7 @@ def _linearise(prob, ev):
                     continue
                 trial = dataclasses.replace(ev.point, choice=tuple(k if i == jj else c for i, c in enumerate(cur)))
                 _, spec, _ = prob.realise(trial)
-                d = _bays(spec["campus"], bus) - now
+                d = _bays(spec["campus"], bus, prob.built) - now
                 if d:
                     change[k] = d
         bays[bus] = (now, change)
@@ -1053,8 +1054,9 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
+    # E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers.
     status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
-                           mip_abs_gap=1e-6)
+                           mip_abs_gap=1e-6, presolve="off")
     if status != "ok":
         raise ContractError(f"the MILP did not solve: {status}, {cond}")
     xs = np.round(x.solution.values).astype(int)
@@ -1108,7 +1110,7 @@ def _penalty(prob, campus_spec):
     bound = 0.0
     for j, idx in enumerate(prob.by_need):
         need, top = prob.needs[j], max(prob.options[k].cand.annual for k in idx)
-        bound += top * (_bays(campus_spec["campus"], need.target["bus"]) + 9 * others
+        bound += top * (_bays(campus_spec["campus"], need.target["bus"], prob.built) + 9 * others
                         if need.kind == "switchgear" else 1.0)
     return 10.0 * bound + 1.0
 
@@ -1142,7 +1144,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                        criteria: SizingCriteria = SizingCriteria(), max_iter: int = MAX_ITER,
                        pcc_switchgear: bool = True, adaptive: bool = True, c8=None,
                        progress=None, should_stop=None, parallel: ParallelRules = ParallelRules(),
-                       pcc_tap_control: str = "campus", period_years=None, not_judged=None,
+                       pcc_tap_control: str = "campus", period_years=None, hours_of_run=None, not_judged=None,
                        cables: CableAssumptions = CableAssumptions()) -> dict:
     """The joint asset choice (module docstring). ``adaptive=False`` holds
     ``beta`` at 1 and ``Delta`` at its start, for comparison. ``c8`` is
@@ -1150,8 +1152,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     rules for adding units next to existing transformers (plan C13), which
     the MILP's open candidates then follow too, ``pcc_tap_control``
     (plan C15): the taps are set by C8's rule inside every AC evaluation,
-    and ``period_years``, the project's investment-period weightings (plan
-    C14), passed to C8, as is ``not_judged`` (nothing is bought for those
+    ``period_years``, the project's investment-period weightings (plan
+    C14), and ``hours_of_run``, all passed to C8, as is ``not_judged`` (nothing is bought for those
     elements here either, and their loading is no constraint) and ``cables``
     (what a bought cable is chosen by); the purchases and their renewals are written as C8
     writes them, and the ranking, as C8's, leaves the renewals out
@@ -1179,7 +1181,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if c8 is None:
         c8 = select_assets(campus_spec, hourly, selection, library, req, profile, criteria,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                           period_years=period_years, not_judged=not_judged, cables=cables)
+                           period_years=period_years, hours_of_run=hours_of_run, not_judged=not_judged,
+                           cables=cables)
     state = c8["state"]
     prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
     prob.should_stop = should_stop
@@ -1332,7 +1335,7 @@ def _comparison(c8, prob, best):
             m_label, m_cost = c8_label, c8_cost
         else:
             m_label = o.cand.label
-            m_cost = o.cand.annual * (_bays(best.spec["campus"], need.target["bus"]) if need.kind == "switchgear" else 1)
+            m_cost = o.cand.annual * (_bays(best.spec["campus"], need.target["bus"], prob.built) if need.kind == "switchgear" else 1)
         rows.append({"need": need.key, "c8_choice": c8_label, "milp_choice": m_label,
                      "c8_annualised_eur_per_a": c8_cost, "milp_annualised_eur_per_a": m_cost})
     return pd.DataFrame(rows)
@@ -1353,7 +1356,7 @@ def _result(c8, prob, best, hist, c8_cost, stop):
     study = best.study
     open_ = [n for n in prob.st.needs if n.kind == NOT_JUDGED]
     investment, cost, horizon = _investment([*needs, *open_], added, spec, study, prob.library, prob.lib_by_id,
-                                            prob.st.periods, *prob.st.horizon)
+                                            prob.st.periods, prob.built, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),

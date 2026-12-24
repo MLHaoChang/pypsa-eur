@@ -6799,7 +6799,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Load",
-    "short_help": "Reactive-power demand, used by the AC power flow only.",
+    "short_help": "Reactive-power demand.",
     "unit_display": "MVAr",
     "unit_storage": "MVAr"
    },
@@ -10192,7 +10192,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "74e09a88d60994a61f9da94bf563dfbf39c6ef01501cb4bca7e58215460c43ad"
+  "version": "85d3a6115a24e924801e2aca6779138be458976929e3ac90c86e016606a9239a"
  },
  "schemas": {
   "Bus": {
@@ -13125,7 +13125,7 @@
        "blank": "keep",
        "derived": false,
        "group": "size",
-       "help": "Reactive-power demand, used by the AC power flow only.",
+       "help": "Reactive-power demand. Used by the AC power flow, to size converters, and by the campus study, which takes its value in the load's peak hour.",
        "key": "q_set",
        "key_param": false,
        "kind": "number",

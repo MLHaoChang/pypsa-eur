@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.finance.irr_note import stored_notes
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -362,8 +363,10 @@ def _headline(eh_report: dict | None) -> dict[str, Any]:
     if not isinstance(eh_report, dict):
         return {}
     headline = {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
-    if eh_report.get("cost_note"):  # why the cost at target is withheld
-        headline["cost_note"] = eh_report["cost_note"]
+    if not isinstance(headline["tea"], dict):  # an odd value in a stored report counts as absent
+        headline["tea"] = None
+    if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
+        headline["cost_note"] = note
     return headline
 
 
@@ -928,7 +931,9 @@ def _study_cost_per_mwh(tea: dict) -> str:
     """The study's cost per MWh, or why it has none."""
     value = F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)
     note = tea.get("lcoe_note")
-    return note.removeprefix("The cost per MWh is ") if value == F.NOT_ESTABLISHED and note else value
+    if value != F.NOT_ESTABLISHED or not (isinstance(note, str) and note):
+        return value
+    return note.removeprefix("The cost per MWh is ")
 
 
 def _t_tea(tea: dict) -> EvidenceTable:
@@ -1006,7 +1011,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
     tea = headline.get("tea")
     if isinstance(tea, dict) and (tea or ok("tea") is not None):
         out["tea"] = _t_tea(tea)
-    elif (p := ok("tea")) is not None:
+    elif isinstance(p := ok("tea"), dict):
         out["tea"] = _t_tea(p)
     gates = headline.get("gates")
     if isinstance(gates, dict) and (gates or ok("gates") is not None):
@@ -1233,9 +1238,11 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
-        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
-                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
-            if _finite_number(inv.get(key)):
+        # An IRR that hangs on its early income is no headline (IRR-NOTE-1): the chapter shows it with its note.
+        marked = stored_notes(inv)
+        for key, label, series in (("project_irr_post_tax_pct", "Project IRR after tax", "project_post_tax"),
+                                   ("project_irr_pre_tax_pct", "Project IRR before tax", "project_pre_tax")):
+            if _finite_number(inv.get(key)) and series not in marked:
                 rows.append([label, F.fmt_number(inv[key], unit="%", digits=1) + stale])
                 break
     if not rows:
@@ -1437,6 +1444,13 @@ def evidence_hash(evidence: Evidence) -> str:
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
+    # An IRR's note says what the figures already say: a report from before it is no older study.
+    said = tuple(text for section in payload["sections"].values()
+                 for text in stored_notes(section.get("payload")).values())
+    for section in payload["sections"].values():
+        (section.get("payload") or {}).pop("irr_notes", None)
+    if said:
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
