@@ -10,6 +10,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.separation import separation
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_island_earth import hv_campus
+from tests.gridspine.test_switches_campus import _campus, two_bars
 
 T1 = "PCC-MV-1"
 
@@ -93,3 +94,9 @@ def test_the_campus_is_not_changed():
 def test_an_outage_the_campus_does_not_have_is_refused():
     with pytest.raises(ContractError, match="NOPE"):
         _of(hv_campus(), "NOPE")
+
+
+def test_a_campus_with_switches_is_refused():
+    """A switch may hold the site on the grid by another way, which the lost branch does not show."""
+    with pytest.raises(ContractError, match="switches are not supported"):
+        separation(_campus(two_bars()), T1)

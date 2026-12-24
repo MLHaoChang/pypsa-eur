@@ -219,6 +219,10 @@ NETS = {
         "itself",
     ),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
+    "static/separation.py:separation": (
+        {"branch_contingencies", "take_out"},
+        "itself",
+    ),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
     "static/voltage_control.py:poc_pq_chart": ({"ppc_units", "share"}, "itself"),

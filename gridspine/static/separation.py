@@ -18,6 +18,7 @@ import dataclasses
 from typing import NamedTuple
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.contingency_set import branch_contingencies, take_out
 from gridspine.static.island_sc_seq import earth_zone, sequence_net
 from gridspine.static.switches import dead_buses
@@ -38,6 +39,7 @@ def _earthed(campus, island) -> set:
 
 def separation(campus, outage: str) -> Separation:
     """The ``Separation`` by the loss of branch ``outage`` (its N-1 name). ``campus`` is not changed."""
+    refuse_built(campus)
     n1 = branch_contingencies(campus.net).set_index("contingency_id")
     if outage not in n1.index:
         raise ContractError(
