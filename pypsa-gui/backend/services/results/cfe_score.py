@@ -366,20 +366,30 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
         if l in loads:
             load_mw -= np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0)
 
+    p0 = _frame(n, "links_t", "p0")
+
+    def link_nan(link, what) -> np.ndarray:
+        """Where the link's flow is not established. A save leaves out a table whose values are all the default 0
+        (`dispatch_status.output_default`), so on a solved run a wholly empty `p0` means that every link was idle."""
+        if p0 is None and link in n.links.index:
+            return np.zeros(len(sns), dtype=bool)
+        if p0 is None or link not in p0.columns:
+            missing.append(f"{what} '{link}'")
+            return np.zeros(len(sns), dtype=bool)
+        return p0[link].reindex(sns).isna().to_numpy()
+
     # What the converters draw, and the electricity behind what they give back.
     conv = d.converters
     if conv.unfollowed:
         flags.append("converter_paths_not_followed")
         load_nan[:] = True
-    p0 = _frame(n, "links_t", "p0")
     conv_nan = np.zeros(len(sns), dtype=bool)
     draw_mw = np.zeros(len(sns))
     back_mw = np.zeros(len(sns))
     for link, e in conv.electric.items():
-        if p0 is None or link not in p0.columns:
-            missing.append(f"converter '{link}'")
+        link_nan(link, "converter")   # names one whose column is missing
         flow = (p0[link].reindex(sns).to_numpy(dtype=float) if p0 is not None and link in p0.columns
-                else np.full(len(sns), np.nan))
+                else np.full(len(sns), 0.0 if p0 is None else np.nan))   # a wholly empty table: idle
         took = drawn(flow, e)
         gave = returned(flow, e, conv.returned[link]) if link in conv.returned else np.zeros(len(sns))
         unknown_draw = np.isnan(took) | np.isnan(gave)
@@ -411,16 +421,6 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
 
     total_site, site_nan = gen(onsite)
     clean_site, clean_site_nan = gen(onsite_clean, clean_units=True)
-
-    def link_nan(link, what) -> np.ndarray:
-        """Where the link's flow is not established. A save leaves out a table whose values are all the default 0
-        (`dispatch_status.output_default`), so on a solved run a wholly empty `p0` means that every link was idle."""
-        if p0 is None and link in n.links.index:
-            return np.zeros(len(sns), dtype=bool)
-        if p0 is None or link not in p0.columns:
-            missing.append(f"{what} '{link}'")
-            return np.zeros(len(sns), dtype=bool)
-        return p0[link].reindex(sns).isna().to_numpy()
 
     exp_nan = link_nan(c.export_link, "export link") if c.export_link else np.zeros(len(sns), dtype=bool)
     exp = (p0[c.export_link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)

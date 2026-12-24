@@ -353,6 +353,29 @@ def test_a_save_and_reopen_with_every_link_idle_serves_the_same_rows(tmp_path):
     assert after == before
 
 
+def test_a_save_and_reopen_with_idle_converters_keeps_the_score_and_the_rows(tmp_path):
+    from services.pypsa_service import PyPSAService
+
+    n = _site(4)
+    _electrolyser(n)
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    n.generators.loc["pv", "p_nom"] = 50.0
+    n.links["marginal_cost"] = 1.0
+    cfg = SolverConfig(commercial=COMMERCIAL)
+    assert compute_cfe_score(n, cfg, hourly=True) is None  # not solved: no score
+    status, _ = n.optimize(solver_name="highs")
+    assert status == "ok"
+    before = compute_cfe_score(n, cfg, hourly=True)
+    assert before["per_period"]["_"]["score"] == pytest.approx(1.0)
+    assert before["per_period"]["_"]["hourly"]["shown"] == 4
+    PyPSAService.export_network_to_netcdf(n, str(tmp_path / "n.nc"))
+    m = pypsa.Network()
+    PyPSAService.import_network_from_netcdf(m, str(tmp_path / "n.nc"))
+    assert m.links_t.p0.empty
+    assert compute_cfe_score(m, cfg, hourly=True) == before
+
+
 def test_an_idle_table_does_not_hide_a_link_the_network_has_not():
     n = _cfe_site()[0]
     n.links_t.p0 = n.links_t.p0.iloc[:, :0]
