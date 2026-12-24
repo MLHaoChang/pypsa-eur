@@ -490,10 +490,10 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         _accum(bucket["lost_production_eur"], float(lost_t.sum()), _per_period_groupby(lost_t, sns, is_multi))
 
     # CAPEX: vintage path first, then plain path for assets without vintages.
-    _walk_capex_vintage("Generator",   n.generators)
-    _walk_capex_vintage("StorageUnit", n.storage_units)
-    _walk_capex_vintage("Store",       n.stores)
-    _walk_capex_vintage("Link",        n.links)
+    _walk_capex_vintage("Generator",   period_utils.in_the_run(n.generators))
+    _walk_capex_vintage("StorageUnit", period_utils.in_the_run(n.storage_units))
+    _walk_capex_vintage("Store",       period_utils.in_the_run(n.stores))
+    _walk_capex_vintage("Link",        period_utils.in_the_run(n.links))
     # Passive branches, per the 2026-08-13 ruling that a line's capital cost
     # is part of what the system costs. These no-op unless a branch actually
     # carries a `vintage_results` entry — passive branches are not normally
@@ -501,17 +501,17 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # symmetry matters: an omission here is invisible, and this walk being one
     # class short of `_compute_total_annuitised_capex` is exactly how Compare's
     # own two tabs came to disagree by 7500 MEUR on the golden fixture.
-    _walk_capex_vintage("Line",        n.lines)
-    _walk_capex_vintage("Transformer", n.transformers)
-    _walk_capex_plain("Generator",   n.generators,    "p_nom")
-    _walk_capex_plain("StorageUnit", n.storage_units, "p_nom")
-    _walk_capex_plain("Store",       n.stores,        "e_nom")
-    _walk_capex_plain("Link",        n.links,         "p_nom")
+    _walk_capex_vintage("Line",        period_utils.in_the_run(n.lines))
+    _walk_capex_vintage("Transformer", period_utils.in_the_run(n.transformers))
+    _walk_capex_plain("Generator",   period_utils.in_the_run(n.generators),    "p_nom")
+    _walk_capex_plain("StorageUnit", period_utils.in_the_run(n.storage_units), "p_nom")
+    _walk_capex_plain("Store",       period_utils.in_the_run(n.stores),        "e_nom")
+    _walk_capex_plain("Link",        period_utils.in_the_run(n.links),         "p_nom")
     # Sized on `s_nom` (apparent power), not `p_nom` — a walk that reached for
     # the power field would silently contribute zero here, which is the same
     # trap `test_compare_store_capex_parity.py` was written to catch on Stores.
-    _walk_capex_plain("Line",        n.lines,         "s_nom")
-    _walk_capex_plain("Transformer", n.transformers,  "s_nom")
+    _walk_capex_plain("Line",        period_utils.in_the_run(n.lines),         "s_nom")
+    _walk_capex_plain("Transformer", period_utils.in_the_run(n.transformers),  "s_nom")
 
     # DISPATCH/OPEX/REVENUE: storage uses `_t.p` (signed, grid-side) so the
     # GWh match the dispatch summary + `/results/storage_dispatch`. Stores

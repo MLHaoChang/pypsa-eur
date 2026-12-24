@@ -144,6 +144,7 @@ from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
+from services.solver import inactive_parts as _inactive_parts
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -1596,6 +1597,8 @@ def run_simulation(
                             )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
+                        if status in ("ok", "optimal"):
+                            _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
                         # so the post-solve diagnostics below (and every
@@ -1613,6 +1616,8 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
+                    if status in ("ok", "optimal"):
+                        _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time
