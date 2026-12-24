@@ -942,23 +942,25 @@ def _certain_outage_chain(stream, u, H, draws, blocks, out,  # noqa: N803
 
 def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
                  step_h=None):
-    """Each common-cause event's up path ``(H, draws)`` and the event index of
-    each member unit. The events' streams are spawned from ``rng`` AFTER the
+    """Each common-cause event's up path ``(H, draws)`` and the event indices of
+    each member unit (one that several events take out is up only while none of
+    them is on). The events' streams are spawned from ``rng`` AFTER the
     units', so every unit keeps its own stream (the CRN contract) and a fleet
     without events draws exactly what it drew before."""
     common_cause = tuple(common_cause)
     if not common_cause:
         return [], {}
-    member_of: dict[int, int] = {}
+    member_of: dict[int, list[int]] = {}
     for j, ev in enumerate(common_cause):
         for i in ev.members:
             if not 0 <= int(i) < len(units):
                 raise ValueError(f"common-cause event {ev.name}: member index "
                                  f"{i} is not a unit of the fleet")
-            if int(i) in member_of:
-                raise ValueError(f"unit {units[int(i)].name} is in more than "
-                                 "one common-cause event")
-            member_of[int(i)] = j
+            events = member_of.setdefault(int(i), [])
+            if j in events:
+                raise ValueError(f"common-cause event {ev.name}: unit "
+                                 f"{units[int(i)].name} is a member twice")
+            events.append(j)
     paths = []
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
@@ -1082,11 +1084,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             cap = cs[:, None]
         q = float(u.q)
         included = i not in exclude
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         # Read only under ``included`` below: an excluded unit adds nothing.
         mine = [k for k, g in enumerate(groups) if i in g]
         out_mask = planned.get(i)
-        if q <= 0.0 and event is None and out_mask is None:
+        if q <= 0.0 and not events and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
                 acc += cap
@@ -1100,9 +1102,9 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
-        if event is not None:
-            # Down whenever its common-cause event is (issue 15).
-            state_path &= shock[event]
+        for j in events:
+            # Down whenever one of its common-cause events is (issue 15).
+            state_path &= shock[j]
         if out_mask is not None:
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
@@ -1138,15 +1140,15 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
                                     step_h)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         if float(u.q) > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
-        elif event is None:
+        elif not events:
             continue
         else:
             state_path.fill(True)
-        if event is not None:
-            state_path &= shock[event]
+        for j in events:
+            state_path &= shock[j]
         out[i] = state_path.T
     return out
 
