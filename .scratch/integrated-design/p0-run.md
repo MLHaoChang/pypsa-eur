@@ -46,6 +46,16 @@ The design has a lane of its own in the queue (DESIGN-QUEUE-1): one design at a 
 
 It has figures of its own when the goal is about it. Value and lower end: every other load is switched off first, on the same outages. Upper end: that of the whole site, as nobody has said that the site switches the others off, or that the critical load can do without them (its cooling, for example). So a goal is reached only when the whole site keeps it, and missed only when the critical load alone does not.
 
+## The grid checks
+
+The campus study runs once, on the chosen set, on a private copy (`grid_checks.py`). Its electrical model is drafted from the design, so the equipment in the project's own campus file is not used. The frequency is, and so are the fault levels, R/X and voltage of the grid connection and the power factors of the loads where their source is stated. Those are kept among the result's inputs, so a later change of one shows there.
+
+- **Counted:** each row of the study's compliance table, running without the grid (chosen hours), and the loss of one unit or branch (chosen hours).
+- A row for which the grid code has no limit is named in the reason and counts neither way.
+- The loss of the only grid connection is answered by the check of running without the grid. Without such an answer it is "not decided".
+- **Not counted, each named with what it found** under what the result leaves out: voltage stability, torsional interaction, system strength, harmonics, dips, restart, and the moment in which the grid is lost.
+- A study that refuses or breaks off gives "not decided" with its reason.
+
 ## What is still missing
 
-- Rare outages with draws of their own (issue 34), the assumed ranges (ASSUMED-RANGE-1), the campus run for the grid checks, and the least-cost sizes of a site that does not serve its load as it is (BASELINE-1).
+- Rare outages with draws of their own (issue 34), the assumed ranges (ASSUMED-RANGE-1), and the least-cost sizes of a site that does not serve its load as it is (BASELINE-1).
