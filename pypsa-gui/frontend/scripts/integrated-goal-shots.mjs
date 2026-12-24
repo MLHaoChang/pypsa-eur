@@ -63,7 +63,7 @@ const SHOTS = [
   ['light', 'expert', 'run_failed', 640, ''], ['light', 'guided', 'run_unsaved', 640, ''], ['light', 'guided', 'run_upgrades', 340, ''], ['light', 'expert', 'run_stop', 640, ''],
   ['light', 'guided', 'run_stopped', 640, ''], ['light', 'guided', 'run_finished', 640, ''], ['light', 'guided', 'run_all_once', 640, ''],
   ['light', 'guided', 'take_button', 900, ''], ['light', 'guided', 'take_list', 900, ''], ['dark', 'expert', 'take_staged', 900, ''], ['light', 'guided', 'take_staged', 360, ''],
-  ['light', 'guided', 'take_refused', 900, ''], ['light', 'guided', 'take_done', 900, ''],
+  ['light', 'guided', 'take_open', 900, ''], ['light', 'guided', 'take_refused', 900, ''], ['light', 'guided', 'take_done', 900, ''],
 ]
 const STEPS = ['baseline', 'upgrade', 'compliance']
 /** A run in its step number `n`. */
@@ -79,7 +79,7 @@ const assumed = (section, card, message) => ({ code: 'assumed_x', severity: 'war
 const FLOW = { sections: [{ section: 'assets', items: [
   assumed('assets', 'capacity', 'Transformer repair time 1,178.5 h: confirm it.'), assumed('assets', 'commercial', 'Generator price € 0.9 m per MW: confirm it.')] }] }
 
-const NO_LIST = { ready: false, reason: 'The common causes of failures name genset_new at “groups / members”, and the app does not know yet what that means for the new units. Nothing was changed.' }
+const NO_LIST = { ready: false, reason: '“genset_new” is also named in the common causes of failures, in “Engines on one gas line”. The app cannot carry that over to the new units yet. Take it out there and run the integrated design again, or enter the new units by hand.' }
 
 let vite
 const problems = []
@@ -88,7 +88,7 @@ try {
   const read = async f => JSON.parse(await fs.readFile(path.join(root, `src/pages/results/__fixtures__/${f}.json`), 'utf8'))
   const designs = await read('integratedDesign'), lists = await read('integratedDesignTake')
   const budget = 'The design costs more than the project\'s budget: € 4.9 m in 2027 (budget € 1 m).'
-  const TAKE = { take_button: lists.eh_datacenter, take_list: lists.eh_datacenter, take_staged: { ...lists.eh_datacenter_staged, budget }, take_refused: NO_LIST, take_done: NO_LIST }
+  const TAKE = { take_button: lists.eh_datacenter, take_list: lists.eh_datacenter, take_open: lists.eh_datacenter, take_staged: { ...lists.eh_datacenter_staged, budget }, take_refused: NO_LIST, take_done: NO_LIST }
   await fs.writeFile(TSX, entry); await fs.writeFile(HTML, page)
   vite = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore', detached: true })
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 500)) }
@@ -107,8 +107,8 @@ try {
     }
     const take = TAKE[st]
     if (take) {
-      const taken = { ...designs.out_of_date, taken_at: '2026-12-24T10:00:00+00:00', text: 'The units of this design are in the project now. This result was calculated before that. Studies made earlier do not have them.' }
-      await p.route('**/api/projects/p/integrated-design', r => r.fulfill({ json: st === 'take_done' ? taken : Object.values(designs).find(d => d.state === 'current') }))
+      const taken = { ...designs.out_of_date, taken_at: '2026-12-24T10:00:00+00:00', text: 'The units of this design are in the project now. This result was calculated before that. Studies made earlier do not have them. Run them again.' }
+      await p.route('**/api/projects/p/integrated-design', r => r.fulfill({ json: st === 'take_done' ? taken : st === 'take_open' ? designs.not_reached : Object.values(designs).find(d => d.state === 'current') }))
       await p.route('**/api/projects/p/integrated-design/run', r => r.fulfill({ json: RUNS.run_first }))
       await p.route('**/api/projects/p/integrated-design/take', r => r.fulfill({ json: take }))
     }

@@ -51,7 +51,8 @@ _SIZED = (
     ("lines", "s_nom", "MVA"),
     ("transformers", "s_nom", "MVA"),
 )
-UNDO = "One undo takes all of it back, until you save it yourself or close the project."
+UNDO = "The app saves the project right after this. One undo still takes all of it back, until you save again or close the project."  # fmt: skip
+NOTHING_OPEN = "After this, the project has no units left to size: a new run or optimisation cannot choose others."
 CAMPUS = "The campus study keeps its own list of units. Draft it again to have the new ones in it."
 #: Every unit has to be on the list the user agrees to: more kinds than this are refused.
 MOST_ROWS = 500
@@ -109,6 +110,30 @@ _NAME_LISTS = ("asset_ids", _BRIDGES)
 _OF_ITS_OWN = ("cod_by_asset", "asset_ids")
 
 
+_SETTINGS = "the project's settings"
+#: The project's settings by the words of the page they are on.
+_PLACES = {
+    "commercial": "the contracts and the grid connection",
+    "finance": "the inputs of the investment case",
+    "finance_assumed": "the inputs of the investment case",
+    "business_case": "the inputs of the business case",
+}
+
+
+def _name_of(entry: Any) -> str:
+    """What the user calls an entry of the settings."""
+    if not isinstance(entry, Mapping):
+        return ""
+    return next((x for k in ("name", "label", "title", "id") if isinstance(x := entry.get(k), str) and x), "")  # fmt: skip
+
+
+def _place(where: str, path: tuple[str, ...], entry: str) -> str:
+    """The place in the user's words: which page, and which entry there."""
+    if where == _SETTINGS and path:
+        where = _PLACES.get(path[0], where)
+    return f"{where}{f', in “{W._clean(entry)}”' if entry else ''}"
+
+
 def swapped(
     value: Any,
     new: Mapping[str, tuple[str, ...]],
@@ -126,16 +151,17 @@ def swapped(
             return (name,)
         return (*(() if name in gone else (name,)), *named[name])
 
-    def go(x: Any, path: tuple[str, ...]) -> Any:
+    def go(x: Any, path: tuple[str, ...], entry: str = "") -> Any:
         if isinstance(x, Mapping):
+            entry = _name_of(x) or entry
             out = {}
             for k, v in x.items():
-                own = go(v, (*path, str(k)))
+                own = go(v, (*path, str(k)), entry)
                 if k not in named:
                     out[k] = own
                     continue
                 if not _entry_of_each(path):
-                    raise _unknown(k, path, where)
+                    raise _unknown(k, path, where, entry)
                 out.update({name: copy.deepcopy(own) for name in after(k, path)})
             return out
         if isinstance(x, (list, tuple)):
@@ -144,44 +170,45 @@ def swapped(
                 own = v.get("asset_id") if isinstance(v, Mapping) else None
                 if isinstance(v, str) and v in named:
                     if path[-1:] == () or path[-1] not in _NAME_LISTS:
-                        raise _unknown(v, path, where)
+                        raise _unknown(v, path, where, entry)
                     out += after(v, path)
                 elif own in named:
-                    go({k: y for k, y in v.items() if k != "asset_id"}, path)
+                    go({k: y for k, y in v.items() if k != "asset_id"}, path, entry)
                     out += [copy.deepcopy(dict(v)) | {"asset_id": name} for name in after(own, path)]  # fmt: skip
                 else:
-                    out.append(go(v, path))
+                    out.append(go(v, path, entry))
             return type(x)(out)
         if hasattr(x, "model_dump"):
             raw = x.model_dump()
-            done = go(raw, path)
-            return x if done == raw else _valid(type(x), done, path, where)
+            entry = _name_of(raw) or entry
+            done = go(raw, path, entry)
+            return x if done == raw else _valid(type(x), done, path, where, entry)
         # A unit can be called "bess", as its kind is.
         if isinstance(x, str) and x in named and path[-1:] != ("kind",):
-            raise _unknown(x, path, where)
+            raise _unknown(x, path, where, entry)
         return copy.deepcopy(x)
 
     return go(value, ())
 
 
-def _valid(model, value: dict, path: tuple[str, ...], where: str):
+def _valid(model, value: dict, path: tuple[str, ...], where: str, entry: str):
     from pydantic import ValidationError
 
     try:
         return model.model_validate(value)
     except ValidationError as exc:
-        at = (*path, *map(str, exc.errors()[0]["loc"]))
         raise Refused(
-            f"{W._capital(where)} at “{W._clean(' / '.join(at), 200)}” do not hold without the units that leave. Change "
-            "them there first. Nothing was changed."
+            f"{W._capital(_place(where, path, entry))}: this would not hold without the units that leave. Change it there "
+            "first, and run the integrated design again."
         ) from exc
 
 
-def _unknown(name: str, path: tuple[str, ...], where: str) -> Refused:
-    at = W._clean(" / ".join(path), 100)
+def _unknown(name: str, path: tuple[str, ...], where: str, entry: str) -> Refused:
+    # The entry can be about the unit and have no name but the unit's.
+    place = _place(where, path, "" if entry == name else entry)
     return Refused(
-        f"{W._capital(where)} name {W._clean(name)}{f' at “{at}”' if at else ''}, and the app does not know yet what that "
-        "means for the new units. Nothing was changed."
+        f"“{W._clean(name)}” is also named in {place}. The app cannot carry that over to the new units yet. Take it out "
+        "there and run the integrated design again, or enter the new units by hand."
     )
 
 
@@ -291,7 +318,7 @@ def _documents(project_dir) -> Iterator[tuple[str, Any]]:
 
 
 def _unreadable(text: str) -> Refused:
-    return Refused(f"{W._capital(text)} cannot be read. Nothing was changed.")
+    return Refused(f"{W._capital(text)} cannot be read.")
 
 
 def _read(project_dir, name: str, text: str) -> bytes | None:
@@ -382,7 +409,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     settings = _fields(config)
     for text, document in _documents(project_dir):
         swapped(document, new, gone, text)
-    after = swapped(settings, new, gone, "the project's settings", frozenset(beside))
+    after = swapped(settings, new, gone, _SETTINGS, frozenset(beside))
     undated = _start_dates(n, after, settings, chosen, offered, new, beside)
     island_after = None if island is None else _island_with(island, new, gone)
     plan = Plan(
@@ -486,7 +513,8 @@ def _island_with(island: dict, new, gone: frozenset[str]) -> dict:
         validate(copy.deepcopy(out))
     except ContractError as exc:
         raise Refused(
-            f"The settings for running without the grid do not hold for the new units: {W._sentence(exc)}"
+            "The settings for running without the grid would not hold for the new units. Change them there first, and run "
+            f"the integrated design again. The check says: {W._sentence(exc)}"
         ) from exc
     return out
 
@@ -597,12 +625,11 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
         return f"{name} goes from {W._plain(now)} to {W._plain(least)} {unit}"
 
     kept = [W._sentence(of_one(df, x, *size)) for df, sizes in held.items() for x, size in sizes.items()]  # fmt: skip
-    notes = [UNDO]
+    placed = _in_3d(project_dir, plan)
+    lost = f" Only the place of {W._and(map(W._clean, placed))} in the 3D view does not come back." if placed else ""  # fmt: skip
+    notes = [*([NOTHING_OPEN] if kept else []), UNDO + lost]
     if _has_campus(project_dir) and chosen:
         notes.append(CAMPUS)
-    placed = _in_3d(project_dir, plan)
-    if placed:
-        notes.append(f"The 3D view loses the place of {W._and(map(W._clean, placed))}. Undo does not bring that back.")  # fmt: skip
     return {
         "headline": _headline(count, total, unpriced, money),
         "adds": W._rows(rows, MOST_ROWS),
@@ -709,7 +736,7 @@ def _budget(config, by_year: Mapping[str, float], total: float, n, money: str, h
         part = sum(fixed.get(k, 0.0) for k, v in limits.items() if by_year[k] > v)
         more = f" That includes {W._money(part, money)} for what the project builds in any case." if part else ""  # fmt: skip
         return f"The design costs more than the project's budget: {W._and(over)}.{more}"  # fmt: skip
-    names = [*unpriced, *no_price]
+    names = list(dict.fromkeys([*unpriced, *no_price]))
     return f"{W._has(names)} no price yet, so it is not known whether the design keeps to the project's budget." if names else ""  # fmt: skip
 
 
@@ -968,17 +995,25 @@ def _check_settings(back: Mapping[str, Any], config) -> None:
             if values.get("finance"):
                 FinanceInputs.model_validate(values["finance"])
         except ValidationError as exc:
-            return " / ".join(map(str, exc.errors()[0]["loc"]))
+            path = tuple(map(str, exc.errors()[0]["loc"]))
+            entry, at = "", values
+            for k in exc.errors()[0]["loc"]:  # down to the entry that does not hold
+                try:
+                    at = at[k]
+                except (KeyError, IndexError, TypeError):
+                    continue
+                entry = _name_of(at) or entry
+            return _place(_SETTINGS, path, entry)
         except HTTPException as exc:  # some fields refuse with their own answer
             said = exc.detail if isinstance(exc.detail, Mapping) else {}
-            return str(said.get("code") or "a setting").replace("_", " ")
+            return f"{_SETTINGS} ({str(said.get('code') or 'one of them').replace('_', ' ')})"
         return None
 
     at = fault(back)
     if at is not None and fault({k: getattr(config, k) for k in back}) is None:
         raise Refused(
-            f"The project's settings at “{W._clean(at, 200)}” do not hold without the units of the design. Change them "
-            "there first. Nothing was undone."
+            f"{W._capital(at)}: this would not hold without the units of the design. Change it there first. Nothing was "
+            "undone."
         )
 
 

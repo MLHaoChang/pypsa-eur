@@ -154,6 +154,18 @@ describe('TakeDesign', () => {
     }
   })
 
+  it('a goal that is not reached or decided is seen in the question, and one that is reached is quiet', async () => {
+    for (const [name, loud] of [['switchgear_decides', true], ['not_reached', true], ['check_fails', true], ['reached', false]] as const) {
+      design = examples[name]
+      show()
+      const d = await ask()
+      const marks = await d.findByTestId('take-marks')
+      expect(marks.textContent).toBe(design.answer!.marks.map(m => m.text).join(' · '))
+      expect(marks.querySelectorAll('.text-warn').length, name).toBe(loud ? 1 : 0)
+      cleanup()
+    }
+  })
+
   it('a project that becomes read-only while the question is open cannot take it', async () => {
     show()
     const d = await ask()
@@ -206,7 +218,7 @@ describe('TakeDesign', () => {
     show()
     const d = await ask()
     await d.findByText('The project has 2 units called Solar. Give each its own name first.')
-    expect(lastOf(d).disabled).toBe(true)
+    expect(d.queryByRole('button', { name: USE_DESIGN })).toBeNull()
     expect(d.getByRole('button', { name: 'Close' })).toBeTruthy()
   })
 
