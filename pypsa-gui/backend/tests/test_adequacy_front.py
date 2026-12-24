@@ -1008,6 +1008,7 @@ def test_auto_discount_leaves_the_shadow_and_the_annual_cost_of_the_hand_point()
             inflation_rate=0.0,
         ),
     )
+    assert res["cost_note"] == fr.COST_NOTE
     pt = res["points"][0]["point"]
     assert pt["co2_binding"] is True
     assert pt["co2_shadow_eur_per_t"] == pytest.approx(80.0, rel=1e-6)

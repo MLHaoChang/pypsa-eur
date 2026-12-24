@@ -1,6 +1,6 @@
 # Process walk 02: Readiness says 'The optimisation failed.' and nothing else
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

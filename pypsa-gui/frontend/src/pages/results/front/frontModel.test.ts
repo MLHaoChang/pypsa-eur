@@ -84,6 +84,8 @@ describe('frontModel', () => {
     expect(frontNotices(base)).toEqual([DEGENERATE_TEXT])
     const range_note = 'Rare outages are not in the simulated ranges of #1, so their upper ends can be too low.'
     expect(frontNotices({ ...base, result: { ...base.result!, range_note } })).toEqual([DEGENERATE_TEXT, range_note])
+    const cost_note = "Cost per year is the average over the plan's years, in constant money."
+    expect(frontNotices({ ...base, result: { ...base.result!, cost_note } })).toEqual([DEGENERATE_TEXT, cost_note])
     const [, one] = frontNotices(withNote('1 maintenance window stored, not modelled here'))
     expect(one).toMatch(/^This front ignored the maintenance window saved with the project/)
     expect(frontNotices(withNote('3 maintenance windows stored, not modelled here'))[1]).toContain('3 maintenance windows')

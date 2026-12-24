@@ -116,6 +116,14 @@ _NO_RAW = object()  # equal to no RAW name
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
+#: Per battery kind, the checks that read active power: a genset without a governor keeps a constant power, so in a
+#: pack that is ``incomplete`` they are no pass.
+POWER_ROWS = {
+    "fault_3ph": ("active_power_recovery", "active_power_ramp"),
+    "fault_1ph": ("active_power_recovery", "active_power_ramp"),
+    "p_step": ("rise_time", "settling_time", "overshoot"),
+    "f_step": ("droop",),
+}
 NO_CONNECTED = "no connected channel (contract v1)"
 CONNECTED_READ = (
     "stays_connected is judged from the contract's 'connected' channel "
@@ -542,7 +550,7 @@ def _judge_one(
         pmw, _ = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
         if pmw is not None:
             take("p", pmw, "pu")
-            p_rows = ("active_power_recovery", "active_power_ramp")
+            p_rows = POWER_ROWS[case.kind]
         if case.kind == "fault_1ph":
             note = ONE_PHASE
     elif case.kind in ("v_step", "q_step", "p_step"):
@@ -571,7 +579,7 @@ def _judge_one(
                 return _unknown_case(case.case_id, case.kind, why)
         take("y", y, "pu")
         if case.kind == "p_step":
-            p_rows = ("rise_time", "settling_time", "overshoot")
+            p_rows = POWER_ROWS[case.kind]
         elif case.kind == "q_step":
             q_rows = ("rise_time", "settling_time", "overshoot")
         y0 = _pre_mean(frame, y, case.t_event_s, PRE_WINDOW_S)
@@ -599,7 +607,7 @@ def _judge_one(
             return _unknown_case(case.case_id, case.kind, why)
         take("f", frame.channel("f_hz"), frame.units["f_hz"])
         take("p", pmw, "pu")
-        p_rows = ("droop",)
+        p_rows = POWER_ROWS[case.kind]
     else:
         return _unknown_case(
             case.case_id, case.kind, f"kind {case.kind!r} is not judged by GC-07"
@@ -724,6 +732,8 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "contract_version": manifest["contract_version"],
     }
     for c in cases:
+        if "incomplete" in manifest:
+            _no_power_pass(c, _lacks(manifest["incomplete"]))
         c.update(stamp)
         c["status"] = case_status(c["rows"])
         for row in c["rows"]:
@@ -763,10 +773,40 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         header["system_case_results"] = [
             f for f in extra if f"{RESULTS_DIR}/{f}" in outputs
         ]
+    if "incomplete" in manifest:
+        header["incomplete"] = manifest["incomplete"]
     if own is not None:  # an unrated pack's header keeps master's keys (GK A R6)
         header["rating_source"] = own.rating_source
         header["campus_data_hash"] = own.campus_data_hash
     return {"header": header, "cases": cases}
+
+
+def _lacks(incomplete: dict) -> str:
+    """Why an ``incomplete`` pack passes no check on active power, short: which gensets lack what."""
+    said = []
+    for key, what in (("no_governor", "governor"), ("no_dynamics", "dynamic model")):
+        if units := [str(u) for u in incomplete.get(key) or ()]:
+            names = [f"“{u}”" for u in units[:5]]
+            names += [f"{len(units) - 5} more"] if len(units) > 5 else []
+            before = ", ".join(names[:-1])
+            said.append(
+                f"no {what} for {before + ' and ' if before else ''}{names[-1]}"
+            )
+    return f"Not judged: {', '.join(said) or 'the case is incomplete'}."
+
+
+def _no_power_pass(case: dict, why: str) -> None:
+    """
+    A pass that rests on the active power becomes unknown, for the reason ``why``; a fail stays, and a case
+    that fails keeps its own detail.
+    """
+    fails = any(row["status"] == FAIL for row in case["rows"])
+    for row in case["rows"]:
+        if row["check"] in POWER_ROWS.get(case["kind"], ()) and row["status"] == PASS:
+            row["status"] = UNKNOWN
+            row["detail"] = f"{row['detail']}; {why}" if row["detail"] else why
+            if not fails:
+                case["detail"] = why
 
 
 def _add_poll_log(result: dict, results: Path, case_id: str) -> None:

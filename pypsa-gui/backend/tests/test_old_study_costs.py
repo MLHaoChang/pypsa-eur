@@ -584,6 +584,23 @@ def _front() -> dict:
     return {"points": [{"status": "ok", "on_front": True, "point": point}, failed]}
 
 
+def test_the_battery_wear_goes_with_the_cost_it_is_a_part_of():
+    report, adequacy, front = _report(), _adequacy(), _front()
+    for holder in (report, report["sections"]["cost"]["payload"], adequacy["cost"]):
+        holder["battery_wear_eur"] = 2e5
+    front["points"][0]["point"]["battery_wear_eur_per_yr"] = 1.0
+    state = {
+        "eh_reference_design_report": report,
+        "adequacy_report": adequacy,
+        "eh_front": front,
+    }
+    O.withhold(state)
+    assert "battery_wear" not in repr(state)
+    kept = _report(ens=0.0)  # nothing shed: the cost stands, and its wear
+    kept["battery_wear_eur"] = 2e5
+    assert _withheld(kept)["battery_wear_eur"] == 2e5
+
+
 @pytest.mark.parametrize("staged", [True, False])
 def test_the_front_loses_its_yearly_cost_and_co2_price_on_a_staged_plan(staged):
     state = {

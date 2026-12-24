@@ -1,6 +1,7 @@
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
+import { downloadCSV } from './shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, cleanup, waitFor, screen, within } from '@testing-library/react'
+import { render, fireEvent, cleanup, waitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ChartSpec } from '../../api/reports'
 import { resetReportCharts } from './reportCharts'
@@ -28,6 +29,10 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 
+vi.mock('./shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./shared')>()
+  return { ...actual, downloadCSV: vi.fn(actual.downloadCSV) }
+})
 vi.mock('../../api/resultsEvidence', () => ({ resultsEvidenceApi: { loadflow: vi.fn() } }))
 
 // The CO₂ section reads the Emissions tab's bound view (A5.2 S3b); it carries
@@ -363,6 +368,164 @@ it.each([
   } as never)
   renderPage()
   expect(await screen.findByText(shown)).toBeTruthy()
+})
+
+describe('AC PF figures that leave something out', () => {
+  const status = {
+    available: true, slack_bus_used: 'B1', stripped_voll_slacks: [], converged_list: [],
+    converged_per_snapshot: {}, converged_count: 3, total_snapshots: 4, known_converged_count: 3, unknown_count: 0,
+  }
+  const losses = (solved: number) => ({
+    enabled: true, by_branch: [],
+    total_mwh: solved ? 7.95 : null, peak_mw: solved ? 2.65 : null,
+    total_demand_mwh: solved ? 180 : null, loss_pct_of_demand: solved ? 4.416 : null,
+    hours: { total: 4, solved, left_out: [{ snapshot: '2030-01-01T03:00:00', period: null }] },
+  })
+  const load = (solved: number) => vi.mocked(resultsApi.getLosses).mockImplementation(async source =>
+    (source === 'ac_pf' ? losses(solved) : { ...losses(4), total_mwh: 9, hours: null }) as never)
+
+  it('names the snapshots without a solution and draws no comparison with the LP', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(3)
+    renderPage()
+    expect(await screen.findByText(/The AC figures cover 3 of 4 snapshots\. No solution for .*03:00/)).toBeTruthy()
+    expect(screen.queryByText(/Approximation error/)).toBeNull()
+  })
+
+  it('compares with the LP when every snapshot has a solution', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(4)
+    renderPage()
+    expect(await screen.findByText(/Approximation error/)).toBeTruthy()
+    expect(screen.queryByText(/The AC figures cover/)).toBeNull()
+  })
+
+  it('shows no loss figures when no snapshot has a solution', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(0)
+    renderPage()
+    expect(await screen.findByText(/No loss figures: the AC power flow found no solution for any of the 4 snapshots\. Check the resistance, reactance and rated voltage of the lines and transformers\./)).toBeTruthy()
+  })
+
+  it('says what the flow did that the optimisation did not', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: { hours: 1, peak_mw: 5, carried_mw: 0 }, no_balance: 0,
+      above_rating: [{ generator: 'Gen 1', hours: 2, worst_mw: 15.02, limit_mw: 15 }],
+      balancing: [{ generator: 'Gen 1', max_mw: 0.7 }, { generator: 'Gen 2', max_mw: -0.3 }],
+      without_generator: [{ bus: 'Site', buses: 3, max_mw: 0.4 }],
+      single_buses: ['Ward', 'Hall'],
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/left load unserved in 1 snapshot, up to 5 MW/)).toBeTruthy()
+    expect(screen.getByText(/“Gen 1” runs above its limit in 2 snapshots: 15\.02 MW, limit 15 MW\. It balances the network and also supplies the losses, which add up to 0\.7 MW to the optimised plan\. Switch on transmission losses in the solver settings and solve again, or give it a higher limit\./)).toBeTruthy()
+    expect(screen.queryByText(/“Gen 1” balances the flow/)).toBeNull() // one line for one generator
+    expect(screen.getByText(/The 3 buses around “Site” have no generator of their own.*at “Site”/)).toBeTruthy()
+    expect(screen.getByText(/“Gen 2” balances the flow: −0\.3 MW against the optimisation at most/)).toBeTruthy()
+    expect(screen.getByText(/Only links reach “Ward”, “Hall”\. The flow assumes the voltage there/)).toBeTruthy()
+  })
+
+  it('does not advise transmission losses that are already on', async () => {
+    load(4)
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], single_buses: [],
+      above_rating: [{ generator: 'Gen 1', hours: 1, worst_mw: 16, limit_mw: 15 }],
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/supplies the losses\. Give it a higher limit\./)).toBeTruthy()
+    expect(screen.queryByText(/Switch on transmission losses/)).toBeNull()
+  })
+
+  it('shows an assumed voltage as assumed, and leaves it out of the chart and the CSV', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], above_rating: [], single_buses: ['Ward', 'Hall'],
+    } } as never)
+    vi.mocked(resultsApi.getVoltages).mockResolvedValue({
+      index: ['2030-01-01T00:00:00'], columns: ['B1', 'Ward', 'Hall'], data: [[0.98, 1, 1.02]],
+    } as never)
+    renderPage()
+    expect(await screen.findByText('1.0 (assumed)')).toBeTruthy()
+    expect(screen.getByText('1.02 (assumed)')).toBeTruthy()
+    expect(screen.getAllByText('0.9800')).toHaveLength(3)
+    const section = screen.getByText(/Bus voltage · AC PF \(3\)/).closest('section')!
+    fireEvent.click(within(section).getAllByRole('button', { name: /CSV/ })[0])
+    const rows = vi.mocked(downloadCSV).mock.calls.at(-1)![2]
+    expect(rows.map(row => [row[0], ...row.slice(3)])).toEqual([
+      ['B1', '0.98000', '0.98000', '0.98000'], ['Ward', '', '', ''], ['Hall', '', '', '']])
+  })
+
+  it('says what of the unserved load the flow still carries, and when that cannot be told', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: { hours: 1, peak_mw: 20, carried_mw: 15 }, no_balance: 2, balancing: [], above_rating: [],
+      without_generator: [{ bus: 'Site', buses: 2, max_mw: null }], single_buses: [],
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/up to 20 MW\. The flow still carries up to 15 MW of it, because links take that power/)).toBeTruthy()
+    expect(screen.queryByText(/only the load that was served/)).toBeNull()
+    expect(screen.getByText(/^In 2 snapshots the optimisation's record is incomplete, so the app can't tell how much load it left unserved\./)).toBeTruthy()
+    expect(screen.getByText(/The flow balances them at “Site”\.$/)).toBeTruthy()
+  })
+
+  it.each([
+    ['no list at all', {}],
+    ['one list missing', { unserved: null, no_balance: 3, above_rating: [], balancing: [], without_generator: [] }],
+  ])('shows stored notes that lack fields as no notes: %s', async (_name, notes) => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes } as never)
+    load(3)
+    renderPage()
+    expect(await screen.findByText(/The AC figures cover 3 of 4 snapshots/)).toBeTruthy()
+    expect(screen.queryByText(/record is incomplete/)).toBeNull()
+  })
+
+  it('names the snapshots left out that have a time, and counts the others', async () => {
+    const row = { snapshot: null, period: null, ok: false }
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, converged_list: [row] } as never)
+    vi.mocked(resultsApi.getLosses).mockResolvedValue({ ...losses(2), hours: { total: 4, solved: 2,
+      left_out: [{ snapshot: null, period: null }, { snapshot: '2030-01-01T03:00:00', period: null }] } } as never)
+    renderPage()
+    expect(await screen.findByText(/No solution for .*03:00.* and 1 more/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'unknown time' })).toHaveProperty('disabled', true)
+  })
+
+  it('folds a long list of notes', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: null, no_balance: 0, balancing: [], without_generator: [], single_buses: [],
+      above_rating: Array.from({ length: 7 }, (_, i) => ({ generator: `G${i}`, hours: 1, worst_mw: 2, limit_mw: 1 })),
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/“G4” runs above/)).toBeTruthy()
+    expect(screen.queryByText(/“G5” runs above/)).toBeNull()
+    fireEvent.click(screen.getByText('(2 more) Show all'))
+    expect(screen.getByText(/“G6” runs above/)).toBeTruthy()
+  })
+
+  it('says why there are no AC results when the flow failed', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ available: false, failed: 'no slack bus' } as never)
+    renderPage()
+    expect(await screen.findByText(/The AC power flow failed: no slack bus\. There are no AC results/)).toBeTruthy()
+    expect(screen.getByText(/not affected\. Correct the cause and run it again\./)).toBeTruthy()
+    // It ran, so nothing says that it was not part of the run.
+    expect(screen.queryByText('AC power flow was not part of this run.')).toBeNull()
+  })
+
+  it('points to the log when the reason names no cause', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({
+      available: false, failed: 'an internal error; the solver log has the details', failed_internally: true } as never)
+    vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({
+      status: 'unavailable', unavailable_kind: 'ac_pf_not_available', message: 'said in the box' } as never)
+    renderPage()
+    expect(await screen.findByText(/^The AC power flow stopped on an internal error, so there are no AC results\. The optimisation's results are not affected\. Run it again; if it fails again, the solver log names the cause\.$/)).toBeTruthy()
+    expect(screen.queryByText(/the solver log has the details/)).toBeNull()
+    await waitFor(() => expect(screen.queryByText(/Loading matching load-flow evidence/)).toBeNull())
+    expect(screen.queryByText(/said in the box/)).toBeNull() // said once
+  })
+
+  it('keeps the box when no flow has run', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ available: false } as never)
+    vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({
+      status: 'unavailable', unavailable_kind: 'ac_pf_not_available', message: 'said in the box' } as never)
+    renderPage()
+    expect(await screen.findByText(/said in the box/)).toBeTruthy()
+  })
 })
 
 // ── "Add to report" on the bus-voltage chart ────────────────────────────────

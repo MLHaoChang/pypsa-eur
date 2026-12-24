@@ -165,6 +165,7 @@ def _adequacy_report(report: Any, captured: Any) -> None:
     else:
         return
     cost.update(total_system_cost_eur=None, total_system_cost_reason=why)
+    cost.pop("battery_wear_eur", None)
 
 
 def _report(report: dict) -> None:
@@ -180,6 +181,9 @@ def _report(report: dict) -> None:
             _payload(report, "cost").update(
                 total_system_cost_eur=None, reason=OLD_BASIS
             )
+            # The wear is a part of that cost.
+            for holder in (report, _payload(report, "cost")):
+                holder.pop("battery_wear_eur", None)
             _set_section(
                 report, "cost", "not_established", f"Study cost not established: {_WHY}"
             )
@@ -280,6 +284,7 @@ def _front(front: Any) -> None:
                 co2_shadow_eur_per_t=None,
                 cost_reason=_WHY,
             )
+            point.pop("battery_wear_eur_per_yr", None)
             hit = True
     if hit:
         # Which point is on the front was judged on the yearly cost.

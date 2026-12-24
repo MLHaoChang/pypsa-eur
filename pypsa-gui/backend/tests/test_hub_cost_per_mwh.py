@@ -95,8 +95,12 @@ DISCOUNTED = STAGED | dict(voll=5000.0, auto_discount_periods=True, discount_rat
         (6.0, None, 6.0 * 4380.0),
         # 2 of the 11 MW go unserved in every period.
         (9.0, DISCOUNTED, 2.0 * 4380.0 * 15.0),
-        # Only 2040 is short: 11 and 19 MW of demand on 11 MW (the growth is the profile's).
-        (11.0, DISCOUNTED | dict(load_scalers={"2040": 2.0}), 8.0 * 4380.0 * 5.0),
+        # Only 2040 is short: 2 x (4 + 3) and 2 x (8 + 3) MW of demand on 11 MW; the typed load grows too (E1-08).
+        (
+            11.0,
+            DISCOUNTED | dict(load_scalers={"2040": 2.0}),
+            (3.0 + 11.0) * 4380.0 * 5.0,
+        ),
     ],
     ids=["no periods", "every period", "one period"],
 )
@@ -341,6 +345,32 @@ def test_the_word_report_says_once_why_there_is_no_figure(note, words):
     withheld = {"cost_at_target_eur": None, "cost_note": R.OLD_COST_AT_TARGET_NOTE}
     row = dict(_t_headline(withheld).rows)["Cost at target"]
     assert row.startswith("out of date: the study took too much off it")
+
+
+@pytest.mark.parametrize("odd", [3, "x", ["x"], True])
+def test_an_odd_value_in_a_stored_report_counts_as_absent(odd):
+    from services.reports.evidence import _headline, _t_headline, _t_tea
+
+    base = {"period_basis": "npv_multi_period", "achieved_ens_permyriad": 3.0}
+    assert R.old_shortfall_cost(base | {"tea": odd}) is True
+    section = {"tea": {"status": "ok", "payload": odd}}
+    out = R.mark_legacy_report(base | {"tea": odd, "sections": section})
+    assert out["tea"] is None and out["sections"]["tea"]["payload"] is None
+    _t_headline(_headline({"tea": odd}))
+
+    note = odd if not isinstance(odd, str) else {"x": 1}
+    names = odd if odd != ["x"] else ["x", 3]
+    tea = {"lcoe_note": note, "idle_electrolysers": names, "lcoh_eur_per_kg": 4.0}
+    stored = {"period_basis": "single_period", "cost_note": note, "tea": tea}
+    out = R.mark_legacy_report(stored)
+    assert out["cost_note"] is None and out["tea"]["lcoe_note"] is None
+    assert out["tea"]["idle_electrolysers"] is None
+    assert out["tea"]["lcoh_note"] == R.OLD_IDLE_NOTE  # as a study that names none
+    rows = dict(_t_headline(_headline(stored)).rows)
+    assert rows["Cost at target"] == rows["Cost per MWh served (study)"]
+    assert (
+        dict(_t_tea(tea).rows)["Cost per MWh served (study)"] == rows["Cost at target"]
+    )
 
 
 def test_the_results_summary_is_told_why_the_cost_is_missing():

@@ -176,7 +176,8 @@ What it builds:
   under the staged-build rules); refused
   `extra_asset_duplicates_network_asset:<name>`, `extra_asset_duplicate:<name>`,
   `extra_asset_derived_upfront:<name>`; flagged
-  `extra_asset_may_double_count:<name>` beside an owned network Transformer or
+  `extra_asset_same_as_network_asset:<name>:<element>` when the network element it was drawn from has a cost
+  too (both are counted), else `extra_asset_may_double_count:<name>` beside an owned network Transformer or
   Line.
 
 Refusal vs None: a lossy PoC chain REFUSES the case (a counterfactual that
@@ -225,7 +226,8 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
-from services.solver.bess_roles import is_battery
+from services.solver import battery_wear
+from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
@@ -2507,10 +2509,13 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
     weight (the hours the period represents over the hours its series spans:
     a representative day, sub-hourly steps). (None, ()), flagged
     `degradation_dispatch_not_established:<asset>`, without a solved state of
-    charge, with E ≤ 0, or with weightings that give no scale."""
+    charge, with E ≤ 0, or with weightings that give no scale. A storage
+    without cells that wear has no count, and nothing to flag."""
     from services.finance.degradation import cycle_counts
     from services.solver.storage_inventory import state_of_charge
 
+    if not _has_cells(n, comp, name):
+        return None, ()
     st = state_of_charge(n, comp, name) if can_degrade(n, comp, name) else None
     sw = n.snapshot_weightings
     obj = float(sw["objective"].to_numpy(dtype=float)[m].sum())
@@ -2525,19 +2530,26 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
 def can_degrade(n, comp: str, name: str) -> bool:
     """Whether the degradation curve can reach storage asset `name` of class
     `comp` (DC chain 45, GK A): a StorageUnit or Store whose solve wrote a
-    state of charge over a positive energy capacity (`state_of_charge`). The
+    state of charge over a positive energy capacity (`state_of_charge`), and
+    whose cells wear (`bess_roles.cells_wear`: not a tank or a stockpile). The
     one predicate `_cycling` gates its count on (so `degradation.apply` sees
     cycles only where it holds) and `degradation_digest` keys the report on."""
     from services.solver.storage_inventory import state_of_charge
 
-    return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
+    return _has_cells(n, comp, name) and state_of_charge(n, comp, name) is not None
+
+
+def _has_cells(n, comp: str, name: str) -> bool:
+    return comp in _STORAGE_FRAMES and cells_wear(comp, getattr(n, _STORAGE_FRAMES[comp][0]).at[name, "carrier"])
 
 
 def short_lived_cells(n, cfg) -> list[dict]:
     """The owner's batteries whose size the solve chose with a longer cell life than the finance step gives them:
     `{"asset", "part", "sizing_years", "finance_years"}` each, read from the solved network, so a stored case says
     it too. The sizing annuitises the cells over their stated life (the config's default when blank); the finance
-    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. Empty
+    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. A solve
+    that charged the wear (`solver.battery_wear`) sized them with the life it charged; a difference of up to a year
+    is the finance step's whole years. `sizing_can_count`: a new solve would count this battery's wear. Empty
     under `replacement_rule` `fixed` and for cells the owner does not buy again. The caller holds the network lock."""
     from models.finance import FinanceInputs
 
@@ -2545,8 +2557,7 @@ def short_lived_cells(n, cfg) -> list[dict]:
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
     owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a)
-             and is_battery(getattr(n, _STORAGE_FRAMES[c][0]).at[a, "carrier"])]
+             and _is_extendable(n, c, a)]
     if not owned:
         return []
     templates = []
@@ -2562,13 +2573,23 @@ def short_lived_cells(n, cfg) -> list[dict]:
     cods, _flags = _asset_cods(n, fin, owned)
     case = FinanceCase(inputs=fin, owner=owner, base_year=templates[0].first_year, cod=min(cods.values()),
                        templates=tuple(templates), assets=assets, asset_cod=cods)
+    charged: dict[str, float] = {}
+    for w in battery_wear.charged(n):
+        if w["life_years"] is not None:
+            charged[w["asset"]] = min(w["life_years"], charged.get(w["asset"], math.inf))
+    uncounted = set(battery_wear.not_charged(n, cfg))
     out = []
     for d in apply_degradation(case)[0].degradation:
         stated = d.stated_life_years
         sizing = stated if stated is not None and math.isfinite(stated) else float(cfg.default_lifetime)
         worn = d.cycling_life_years
+        if d.asset in charged:
+            sizing = charged[d.asset]
+            if worn is not None and sizing <= worn + 1:
+                continue
         if d.scheduled and worn is not None and worn < sizing:
-            out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn)})
+            out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn),
+                        "sizing_can_count": d.asset not in uncounted})
     return out
 
 
@@ -2649,6 +2670,25 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
             flags.append(f"extra_asset_may_double_count:{e.name}")
         out.append(e.asset_finance())
     return tuple(out), flags
+
+
+def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
+    """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
+    one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
+    comps = {"transformer": ("Link", "Transformer"), "cable": ("Line", "Link")}.get(kind, ())
+    found = [(c, name) for c in comps if name in getattr(n, _frame_of(c)).index]
+    return found[:1] if kind == "transformer" else found
+
+
+def _drawn_twice(n, extras: tuple[ExtraOwnerAsset, ...], assets) -> dict[str, list[str]]:
+    """E6-13: the network elements with a cost that an extra asset stands for, by the extra asset's name."""
+    costed = {(a.component, a.name) for a in assets if a.overnight_cost}
+    out = {}
+    for e in extras:
+        for name in e.stands_for:
+            if costed.intersection(_drawn_from(n, e.kind, name)):
+                out.setdefault(e.name, []).append(name)
+    return out
 
 
 def _extra_cods(fin, extras: tuple[ExtraOwnerAsset, ...], cod: date
@@ -3048,6 +3088,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
+    twice = _drawn_twice(n, extras, assets)
+    extra_flags = [f for f in extra_flags if f.removeprefix("extra_asset_may_double_count:") not in twice]
+    extra_flags += [f"extra_asset_same_as_network_asset:{e}:{name}" for e, names in twice.items() for name in names]
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)
@@ -3134,6 +3177,8 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            if o.stands_for == ():
+                del out["stands_for"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):

@@ -109,6 +109,8 @@ export interface FrontRow {
   costReason: string | null
   capex: number | null
   opex: number | null
+  /** The part of opex that is the wear of battery cells. */
+  wear: number | null
   rel: number | null
   relCi: [number, number] | null
   lole: number | null
@@ -164,6 +166,7 @@ export function frontRows(record: FrontRecord): FrontRow[] {
       costReason: v?.cost_reason ?? null,
       capex: v?.capex_eur_per_yr ?? null,
       opex: v?.opex_eur_per_yr ?? null,
+      wear: v?.battery_wear_eur_per_yr ?? null,
       rel: mc ? p.mc?.eue_mwh ?? null : v?.lp_ens_mwh ?? null,
       relCi: mc ? p.mc?.eue_ci ?? null : null,
       lole: p.mc?.lole_hours ?? null,
@@ -253,6 +256,7 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   const lead = mode === 'guided' ? (d?.text_guided ?? d?.text) : d?.text
   if (lead) out.push(lead)
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
+  if (res.cost_note) out.push(res.cost_note)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
   if (res.range_note) out.push(res.range_note)
   if (res.warning) out.push(res.warning)

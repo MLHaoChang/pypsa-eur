@@ -158,6 +158,38 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "h2_offtake",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "process",
+        "name": "process_load"
+      },
+      {
+        "component": "Link",
+        "kind": "electrolysis",
+        "name": "electrolyser"
+      }
+    ],
+    "products": [
+      {
+        "label": "Hydrogen",
+        "load": "h2_offtake",
+        "store_may_bridge": true,
+        "unit": "MWh"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Electrolyser and fuel cell carry conversion roles and outage data: fmea_top ranks them, redundancy can add a spare.",

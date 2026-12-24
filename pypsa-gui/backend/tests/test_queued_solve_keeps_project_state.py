@@ -586,6 +586,7 @@ NOT_READ_BY_A_SOLVE = {
         e.path: _CAMPUS
         for e in project_contents.TABLE
         if e.group == project_contents.CAMPUS
+        and e.kind == project_contents.FILE
         and e.path != "campus_electrical/campus_input.yaml"
     },
 }
@@ -646,10 +647,8 @@ NOT_CARRIED_NOT_READ = frozenset(
         "psse_status.json",
         "powerfactory_status.json",
         "judgment_source.json",
-        "draft_notes.json",
-        "settings.json",
-        "gfm_applied.json",
         "market_prices.json",
+        "island_differences.json",
     }
 )
 
