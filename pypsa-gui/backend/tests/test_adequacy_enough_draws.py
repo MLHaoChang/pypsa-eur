@@ -139,7 +139,11 @@ def test_a_batch_ends_at_the_next_look():
 def test_a_large_batch_skips_no_look(monkeypatch):
     looked = []
     look = E.PlanDraws.__call__
-    monkeypatch.setattr(E.PlanDraws, "__call__", lambda self, hours: looked.append(len(hours[0])) or look(self, hours))
+    monkeypatch.setattr(
+        E.PlanDraws,
+        "__call__",
+        lambda self, hours: looked.append(len(hours[0])) or look(self, hours),
+    )
     assert E._batch(_plan()) > 8000
     _draw(_plan(), EXACT, limit=8000)  # exactly at the goal: undecided at every look
     assert looked == [500, 1000, 2000, 4000, 8000]
@@ -301,6 +305,42 @@ def test_the_progress_names_the_draws_and_the_time_left(monkeypatch):
     plan.drew(1000)
     assert (seen[-1]["expected_draws"], seen[-1]["seconds_left"]) == (None, None)
     assert seen[-1]["seconds_left_at_most"] > 0
+
+
+def test_the_progress_without_a_goal_runs_to_the_end(monkeypatch):
+    now = [0.0]
+
+    def clock():
+        now[0] += 2.0
+        return now[0]
+
+    monkeypatch.setattr(E.time, "monotonic", clock)
+    seen = []
+
+    def simulate(hub, _areas, **sampling):
+        return mc.mc_adequacy(hub, **sampling)
+
+    got = E.draw_plan(simulate, _plan(), None, cov_target=0.02, progress=seen.append)
+    assert got["n_samples"] > 1000 and got["precise"]
+    told = [
+        x["expected_draws"] for x in seen if x["draws"] > 500 and x["expected_draws"]
+    ]
+    # After a look it names the look at which the mean becomes precise.
+    assert told and told[-1] == got["n_samples"]
+
+
+def test_the_draws_left_without_a_goal_follow_the_means_error():
+    plan = E.PlanDraws(_plan(), None, cov_target=0.05)
+    plan._fixed = 1.0
+    plan._at = (
+        500,
+        3.0,
+        0.4,
+        0.0,
+    )  # 0.4 h of error where 5 % of 4 h is allowed: four times the draws
+    assert plan.needed() == 2000
+    plan._at = (500, 0.0, 0.0, 0.0)
+    assert plan.needed() is None
 
 
 # ── What can fail ─────────────────────────────────────────────────────────

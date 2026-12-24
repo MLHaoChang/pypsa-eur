@@ -254,8 +254,12 @@ class PlanDraws:
             passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
 
     def needed(self) -> int | None:
-        """Draws that would decide the plan if its mean and spread stay; None when no number would."""
+        """Draws that would decide the plan, or without a goal make its mean precise enough, if its mean and spread
+        stay; None when no number would."""
         n, mean, sem, event = self._at
+        if self.target is None:
+            within = self.cov_target * (mean + self._fixed) if mean > 0.0 else 0.0
+            return math.ceil(n * (sem / within) ** 2) if within > 0.0 else None
         gap = self._aim - mean
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
