@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The scenario comparison and the mix comparison now follow corrections of how a project is solved. A scenario solved before a correction that reaches your project reads out of date, with the reason, and is left out of the ranking until you run it again. Before, it was ranked beside scenarios solved the new way.

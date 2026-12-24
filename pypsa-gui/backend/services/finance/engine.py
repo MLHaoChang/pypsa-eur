@@ -28,7 +28,8 @@ tenor, `not_deducted`, or — with fees and no choice — not established.
 
 LCOE (SAM's `lcoe_nom`, verified on all oracle cases to 1e-12): (NPV of the
 operating revenue − NPV of the post-tax equity cash) / NPV of the degraded
-generation, at the cost of equity; real: the energy discounted at the real
+electricity, at the cost of equity (with a comparison site, of the cost and the
+electricity the investment adds: `added_energy`); real: the energy discounted at the real
 rate (1 + r)/(1 + inflation) − 1.
 
 Every metric whose inputs are not established is None, with the section's
@@ -42,8 +43,14 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from services.finance.added_energy import (
+    COST_NOT_ADDED,
+    NOT_ESTABLISHED,
+    added_costs,
+    added_energy,
+)
 from services.finance.case import (
-    CONTRACT_CLASS, DEGRADATION_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
@@ -83,8 +90,8 @@ class FinanceResult:
     # The storage LCOS block (`services.finance.lcos.storage_lcos`; owner
     # decision 6): per asset and in total; the totals are also in `metrics`.
     lcos: dict = field(default_factory=dict)
-    # The LCOE's own inputs per year (checked-results S8b): the generation it
-    # divides by and the value it starts from, so the figure can be rebuilt
+    # The LCOE's own inputs per year (checked-results S8b): the added
+    # electricity it divides by and the value it starts from, so the figure can be rebuilt
     # from the report. Empty when the LCOE is not established.
     lcoe_inputs: dict = field(default_factory=dict)
 
@@ -217,6 +224,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             c = tl.index(tl.cod_year)
             ten = debt.tranches[0].tranche.tenor_years
             fee_deduction[c:c + ten] = fees_total / ten
+    vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
     if layers is None:
         if pack is None:
             tax_reasons.append("tax_pack_missing")
@@ -232,7 +240,11 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
-            res = resolve_tax_layers(pack, fin, owner_assets, case.cod)
+            bought: dict[str, tuple[int, ...]] = {}
+            for i, _amount, asset in vintages:
+                bought[asset] = (*bought.get(asset, ()), int(tl.years[i]))
+            res = resolve_tax_layers(pack, fin, owner_assets, case.cod, purchases=bought,
+                                     staged=tuple(stages))
             flags += res.flags
             if res.missing:
                 tax_reasons += [f"tax_input_missing:{m}" for m in res.missing]
@@ -260,7 +272,6 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         basis_u = capex_total - inc.grant_basis_reduction
         if inc.grant_basis_reduction:
             flags.append("grant_reduces_basis_pro_rata")
-        vintages = _replacement_vintages(case, tl) + _stage_vintages(case, tl, op)
         if fin.terminal_value.method == "book_value":
             try:
                 probe = compute_tax(tl, layers, ebitda=np.zeros(n), basis=basis,
@@ -367,26 +378,28 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         plcr = _cover_ratio(debt.cfads, rates, c, tl.analysis_years, debt.amount)
     m["llcr"], m["plcr"] = llcr, plcr
     # LCOE (SAM's definition, generalised — WP4.5 review B2): (PV of the
-    # investment's value gross of its own operating costs − PV of the post-tax
-    # equity cash) / PV of its generation, i.e. PV of everything the energy
-    # costs. The value = incremental operating cash + the asset costs (fom,
-    # costs — every actual line with no counterfactual counterpart); without
-    # a counterfactual it is SAM's revenue exactly.
-    energy = [e for e in op.energy_mwh.values()]
+    # investment's value gross of the operating costs it adds − PV of the
+    # post-tax equity cash) / PV of the electricity it adds, i.e. PV of
+    # everything that electricity costs (`added_energy`, E5-02). Without a
+    # counterfactual it is SAM's revenue and generation exactly.
     lcoe = lcoe_r = None
     lcoe_inputs: dict = {}
-    if energy and all(e is not None for e in energy) and inc_net is not None and \
-            cash["equity_post_tax"] is not None and fin.cost_of_equity is not None:
-        e_tot = np.sum(energy, axis=0)
-        value = inc_net + _asset_costs(op, case)
+    e_tot = why = None
+    if (op.electricity() or case.counterfactual) and inc_net is not None and cash["equity_post_tax"] is not None and \
+            fin.cost_of_equity is not None:
+        e_tot, why = added_energy(case, op, cf_op, fin.cost_of_equity)
+    if e_tot is not None:
+        value = inc_net + added_costs(op, cf_op)
         r = fin.cost_of_equity
         k = np.arange(n)
         d = powers(1.0 + r, k)
         num = float(np.sum(value / d) - np.sum(cash["equity_post_tax"] / d))
         de = float(np.sum(e_tot / d))
         lcoe_inputs = {"energy_mwh": e_tot, "value": value}
-        lcoe = num / de if de > 0 else None
-        if de > 0:
+        if why is None and case.counterfactual and num <= 0:
+            why = COST_NOT_ADDED
+        lcoe = num / de if de > 0 and why is None else None
+        if lcoe is not None:
             if fin.price_basis == "real":
                 # The cash is already constant money (GS Q6): real = nominal.
                 lcoe_r = lcoe
@@ -402,8 +415,10 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     lcoe_r = num / de_r
                 else:
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
-        if case.counterfactual:
+        if case.counterfactual and why is None:
             flags_m.append("lcoe_on_incremental_value")
+    if why is not None:
+        flags_m.append(NOT_ESTABLISHED + why)
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r
     # Storage LCOS (owner decision 6): None with its reasons when not
     # established; a case without storage adds no flag.
@@ -449,24 +464,6 @@ def _basis_flags(case: FinanceCase) -> list[str]:
     return sorted(set(out))
 
 
-def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
-    """The investment's own costs per year (> 0): the cost part of every
-    actual line with no counterpart in the counterfactual (the shared bill,
-    commodity and connection keys stay netted as savings) — WP4.5 review r2.
-    The adapter's C5 bill-effect pair (`DEGRADATION_SOURCE`) is avoided-bill
-    value, not a cost of the investment: skipped (WP4.6a review B1). Without a
-    counterfactual, net + these = the operating revenue exactly."""
-    shared = {ln.key for t in case.counterfactual for ln in t.lines}
-    out = np.zeros(op.tl.n)
-    for key, arr in op.lines.items():
-        meta = op.line_meta.get(key)
-        if meta is not None and meta.source == DEGRADATION_SOURCE:
-            continue
-        if arr is not None and key not in shared:
-            out += np.clip(-arr, 0.0, None)
-    return out
-
-
 def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:
     """(axis index, amount, asset) per later stage (P5): its capex, placed in
     service and depreciated from its own COD year on its own classes."""
@@ -474,10 +471,13 @@ def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:
 
 
 def _refuse_dated_stage_classes(layers: tuple[TaxLayer, ...], stages: tuple[str, ...]) -> None:
-    """A later stage on a dated depreciation schedule is refused (P5): a bonus
-    share or a declining-balance election is resolved against the case COD or
-    acquisition date, not the stage's (`staged_tax_schedule_not_supported:<asset>`)."""
+    """A later stage on a dated depreciation schedule is refused (P5) when the layers were
+    given by the caller: only the resolver works out a schedule for the stage's own year
+    (`TaxLayer.later`), so a bonus share or a declining-balance election here is the first
+    build's (`staged_tax_schedule_not_supported:<asset>`)."""
     for layer in layers:
+        if layer.later:
+            continue
         for c in layer.depreciation:
             asset, sep, cls = c.name.rpartition(":")
             if sep and asset in stages and (c.bonus > 0 or cls.startswith("db_")):

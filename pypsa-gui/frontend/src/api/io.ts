@@ -40,6 +40,13 @@ async function rethrowWithServerReason(e: unknown): Promise<never> {
   throw e
 }
 
+/** The one snapshot that a MATPOWER case holds. */
+export interface ExportedSnapshot { snapshot: string; period: number | null; demand_mw: number; highest: boolean; snapshots: number; assumed_output?: number; loads_without_figure?: number; extendable?: boolean }
+
+function jsonHeader<T>(header: unknown, none: T): T {
+  try { return typeof header === 'string' ? JSON.parse(header) : none } catch { return none }
+}
+
 export const ioApi = {
   exportNetcdf: () => client.get('/io/export/netcdf', { responseType: 'blob' }).then(r => r.data as Blob),
   exportCsv: () => client.get('/io/export/csv', { responseType: 'blob' }).then(r => r.data as Blob),
@@ -47,7 +54,12 @@ export const ioApi = {
    *  A refusal's reason is read out of the Blob body (see `blobErrorReason`). */
   exportExcel: () => client.get('/io/export/excel', { responseType: 'blob', timeout: EXPORT_TIMEOUT_MS, skipErrorToast: true })
     .then(r => r.data as Blob).catch(rethrowWithServerReason),
-  exportMatpower: () => client.get('/io/export/matpower', { responseType: 'blob' }).then(r => r.data as Blob),
+  /** The case at one snapshot (`2030-01-01T18:00`; without one, that of the highest demand), what it leaves out as
+   *  `{class: rows}`, and which snapshot it holds. A refusal's reason is read out of the Blob body. */
+  exportMatpower: (snapshot?: string, period?: string) =>
+    client.get('/io/export/matpower', { params: { snapshot: snapshot || undefined, period: period || undefined }, responseType: 'blob', skipErrorToast: true }).then(r => ({
+      blob: r.data as Blob, leftOut: jsonHeader<Record<string, number>>(r.headers['x-not-carried'], {}),
+      hour: jsonHeader<ExportedSnapshot | null>(r.headers['x-exported-snapshot'], null) })).catch(rethrowWithServerReason),
 
   /** The result views a workbook can hold; `selected` = included by the project's cards. */
   /** No error toast: the chooser says in place that the tabs could not be listed. */

@@ -15,6 +15,7 @@ import type { ProcessProduct, ProcessUnit } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { fmtTonnage } from '../../utils/format'
+import { idleElectrolysers, idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { unitPrice } from '../../utils/money'
 import { productionTiles, productName } from './ProductionTiles'
 
@@ -102,6 +103,9 @@ export default function ProductsTab() {
   const products = displayed?.data.process_view?.products ?? []
   const units = displayed?.data.process_view?.process_units ?? []
   const h2Kg = displayed?.data.lcoh?.total?.lcoh_eur_per_kg_h2
+  const idle = h2Kg != null ? idleElectrolysers(displayed?.data.lcoh?.rows ?? []) : []
+  const idleNote = idle.length > 0
+    && <p data-testid="products-lcoh-idle" className="mt-2 text-[11px] text-muted">{idleElectrolysersNote(idle)}</p>
   const hasH2Product = products.some(isHydrogen)
   // The basis is the server's own: the lcoh total lists `by_period` only on a multi-period solve (never inferred here).
   const multiPeriod = (displayed?.data.lcoh?.total?.by_period?.length ?? 0) > 0
@@ -172,6 +176,7 @@ export default function ProductsTab() {
                   : <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value=""
                       state={lcoaFailed ? 'read_failed' : 'not_modelled'} reason={perTonne.reason} hint={perTonne.detail} />)}
               </div>
+              {isHydrogen(p) && idleNote}
               {!isHydrogen(p) && !perTonne && (
                 <p data-testid={`products-${p.bus}-no-cost`} className="mt-2 text-[11px] text-muted">
                   No cost per tonne is worked out for this product, so only what the solve made is shown.
@@ -185,6 +190,7 @@ export default function ProductsTab() {
             <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
               <CostTile testId="products-fleet-cost" kg={h2Kg} multiPeriod={multiPeriod} />
             </div>
+            {idleNote}
           </PageSection>
         )}
       </div>
