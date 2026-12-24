@@ -32,7 +32,8 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 
 ## Default sizes in the templates, marked "assumed"
 
-- Data centres: none; they burn gas, so they read "supplied by a pipeline" (working assumption, with the owner). If the owner wants a tank there, the unit needs a mark of its own that comes before rule 1: a small change in one place.
+- Data centres: none. Their gas comes from a pipeline, marked assumed (owner, DC-GAS-SOURCE-1).
+- Delivery time with nothing entered (owner, FUEL-DELIVERY-1): 72 h at sites with a grid connection, marked assumed and changeable. Off-grid sites must enter it and read "not checked" until then, so both microgrid templates read "not checked" until a delivery time is entered, whatever their tank size.
 - With a grid connection and diesel: what #3290's rule asks for the site's own 24 h (owner). No template is like that today.
 - Off grid (both microgrids): the energy the gensets must supply in the 72 hours of the template's year with the highest need, / efficiency. Source: BBK, Band 13, p. 17.
 - Written into the template as a number. It does not follow later edits, so a site that grows can run dry.
