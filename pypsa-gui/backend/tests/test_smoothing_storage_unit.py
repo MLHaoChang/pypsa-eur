@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import math
 import pathlib
+import queue
 from types import SimpleNamespace
 
 import pandas as pd
@@ -948,3 +949,35 @@ def test_the_flicker_limit_leaves_out_a_year_without_the_swinging_load():
     assert done == ("ok", "optimal")
     assert _bought(n, "early", False) == pytest.approx(0.0, abs=1e-6)
     assert _bought(n, "late", False) == pytest.approx(30.0)
+
+
+def test_a_solve_without_a_smallest_smoothing_says_nothing_about_it():
+    n = _staged(2027, 2035)
+    _candidate(n, "late", False, 2035)
+    assert EF.refusals(n, {}) == []
+    assert EF.refusals(_staged(2027, 2035), {}) == []
+
+
+@pytest.mark.parametrize(
+    ("hall", "floor", "said"),
+    [(False, 40.0, True), (True, 40.0, False), (False, 0.0, False)],
+)
+def test_the_log_says_when_the_swinging_load_is_not_known(hall, floor, said):
+    n = _staged(2027, 2035)
+    n.generators["p_nom"] = n.generators["p_nom"].clip(lower=500.0)
+    _candidate(n, "both", True, 2027)
+    if hall:
+        _hall(n, 2027, 2035)
+    log = queue.Queue()
+    EF.set_run_hours_cap(n, n.generators.index[0], 8760.0)  # rows of another kind
+    fn = EF._wrap_with_envelope_floors(
+        n,
+        _wrap_with_split_storage(n, None),
+        SimpleNamespace(envelope_floors={"power_floor_mw": floor}),
+        log_queue=log,
+    )
+    done = n.optimize(
+        solver_name="highs", multi_investment_periods=True, extra_functionality=fn
+    )
+    assert done == ("ok", "optimal")
+    assert (EF.SWING_UNKNOWN in " ".join(map(str, log.queue))) is said
