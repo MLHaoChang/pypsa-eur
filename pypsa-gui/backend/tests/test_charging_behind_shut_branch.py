@@ -230,6 +230,68 @@ def test_an_import_that_lands_next_door_charges_the_battery_too(model):
     assert _run(fleet)[1] == pytest.approx(0.0, abs=1e-6)
 
 
+def _by_the_study(grid_mw, *, town=0.0, out=1e-9, store=0.0, model="sampled", weak=False, by_time=False, second=None):
+    """MWh short per draw when an import from ``grid_mw`` of supply, there in the middle only, charges the battery."""
+    import threading
+
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy.eh_stages import freeze_fixed_plan
+    from services.adequacy.mc_zonal import ZonalInputs, simulate_zonal_blocks
+    from services.solver_service import SolverConfig
+
+    n = _site()
+    n.remove("Generator", "unit")
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "supply", bus="grid", p_nom=grid_mw, carrier="gas", p_max_pu=MIDDLE.astype(float), **UP | {"outage_rate_value": out})  # fmt: skip
+    if town:
+        n.add("Load", "town", bus="grid", p_set=np.where(MIDDLE, town, store))
+    if store:
+        n.add("StorageUnit", "grid battery", bus="grid", p_nom=store, max_hours=12.0, carrier="battery", **RATED)  # fmt: skip
+    n.add("Link", "poc", bus0="grid", bus1="next door", p_nom=30.0, efficiency=0.5 if weak else 1.0, carrier="AC")  # fmt: skip
+    if second:
+        n.add("Link", "poc 2", bus0="grid", bus1=second, p_nom=30.0, carrier="AC")
+    imports = [x for x in n.links.index if x.startswith("poc")]
+    n.links["eh_role"] = ["grid_import" if x in imports else "" for x in n.links.index]
+    for key, value in (UP if model == "sampled" else {}).items():
+        n.links[key] = pd.Series(value, index=imports)
+    pack = default_strong_grid_pack()
+    frozen = freeze_fixed_plan(n, SolverConfig(voll=5000.0), threading.Lock(), overlay=pack.import_overlay)  # fmt: skip
+    z = frozen.zonal_inputs
+    assert z is not None, frozen.scope
+    if by_time:
+        z = ZonalInputs(
+            hub=dataclasses.replace(z.hub, step_h=np.ones(H)),
+            areas=tuple(dataclasses.replace(a, grid=dataclasses.replace(a.grid, step_h=np.ones(H))) for a in z.areas),
+        )  # fmt: skip
+    out = simulate_zonal_blocks(z, draws=200, seed=1, initial_soc_frac=1.0)
+    return next(iter(out.values()))[1]
+
+
+@pytest.mark.parametrize("by_time", [False, True])
+@pytest.mark.parametrize("model", ["sampled", "never fails"])
+def test_an_import_charges_only_with_what_its_grid_has_left(model, by_time):
+    """The battery has to give 240 MWh and holds 123.48; what is stored in the 24 h in between counts in full."""
+    kw = dict(model=model, by_time=by_time)
+    assert _by_the_study(30.0, **kw) == pytest.approx(0.0, abs=1e-6)
+    assert _by_the_study(30.0, town=30.0, **kw) == pytest.approx(116.52)
+    one = _by_the_study(1.0, **kw)
+    assert one == pytest.approx(116.52 - 24.0)
+    # The Link loses half on the way.
+    assert _by_the_study(1.0, weak=True, **kw) == pytest.approx(116.52 - 12.0)  # fmt: skip
+    # The town takes 29 of 30. The grid's own battery, empty by then, takes the last one for 12 h.
+    assert _by_the_study(30.0, town=29.0, **kw) == pytest.approx(one)
+    assert _by_the_study(30.0, town=29.0, store=1.0, **kw) == pytest.approx(116.52 - 12.0)
+    # Two Links share what the grid has; one that leads to the site is offered 30 of 31 first.
+    assert _by_the_study(1.0, second="next door", **kw) == pytest.approx(one)
+    assert _by_the_study(31.0, second="site", **kw) == pytest.approx(one)
+
+
+def test_a_grid_that_is_out_half_the_time_charges_half_the_time():
+    lacks = _by_the_study(30.0, out=0.5)
+    assert 0.0 < lacks.mean() < 116.52
+    assert lacks.min() == pytest.approx(0.0, abs=1e-6) and lacks.max() == pytest.approx(116.52)
+
+
 def test_an_outage_that_only_stops_the_charging_is_no_rare_one_to_leave_out():
     """The unit reaches no load in any hour in which it runs: an outage of it still counts."""
     from services.adequacy.rare_outages import rare_outages

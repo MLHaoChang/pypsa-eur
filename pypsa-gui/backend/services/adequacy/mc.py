@@ -2137,14 +2137,14 @@ def _check_stop(stop_event) -> None:
         raise BatchStopped
 
 
-def _behind(inputs, H, draws):  # noqa: N803
+def _behind(inputs, H, draws, grids=()):  # noqa: N803
     """``aside.Run`` for this batch, or None where no supply charges a store
-    behind a shut connection."""
+    behind a shut connection. ``grids``: each area's ``GridArea.aside``."""
     if not getattr(inputs, "aside", ()):
         return None
     from services.adequacy.aside import Run
 
-    return Run(inputs, H, draws)
+    return Run(inputs, H, draws, grids)
 
 
 def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
