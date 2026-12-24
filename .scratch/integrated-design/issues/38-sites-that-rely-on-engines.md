@@ -37,7 +37,20 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 | The same, **3 + 2** | **2.7** | 3.7 million, then the same extras |
 
 - **Both batteries fail too, each 1,008 h/yr, all of it down** (GK A2): `../repro/microgrid_batteries.py`. With batteries that never fail 5 diesels would read 2.07.
-- **The microgrid rows count a second hospital feeder,** as every microgrid table here. With the one that stands, no engine helps: it is out 5.83 h/yr at the bad end (#3295). Its cost is not in "extra": two bays of 40,300 and 1 km of cable, length assumed.
+- **The microgrid rows count a second hospital feeder,** as every microgrid table here. With the one that stands, no engine helps: it is out 5.83 h/yr at the bad end (#3295). Its two bays are in the price of the split hospital board (198,800); the cable is 48,400 to 78,300 EUR per km, 1 km assumed.
+- **Full sum over the least-cost plan, EUR million.** "At least": the rebuild of standing boards, and for a second type the store's building, spare parts and service, have no price. Not checked by finance yet.
+
+  | Design | Engines, from the solve | Bays for new engines | Second transformer | Boards, second feeders | Store, filling | **Sum** |
+  |---|---|---|---|---|---|---|
+  | Data centre, 8 gas engines, a year | 0.18 | 0.02 | 0.14 | 0.06 | - | **0.40 a year** |
+  | Data centre, staged, 7 gas engines | 13.5 | 0.2 | 2.1 | 0.9 | - | **16.7** |
+  | The same, 4 + 2 | 6.8 | 0.1 | 2.1 | 0.9 | 1.5 | **11.4** |
+  | Microgrid, 6 diesels, a year | 0.39 | 0.01 | - | 0.04 | - | **0.44 a year** |
+  | The same, 3 + 2 | 0.26 | 0.01 | - | 0.04 | 0.03 | **0.34 a year** |
+  | Microgrid, staged, 6 diesels | 5.5 | 0.1 | - | 0.55 | - | **6.2** |
+  | The same, 3 + 2 | 3.7 | 0.1 | - | 0.55 | 0.5 | **4.8** |
+
+  One-off parts on one-year sites: price x 0.0725 (40 years at 4.902 %, 1.5 % upkeep); cables x 0.0626; store and filling x 0.0703. On staged sites the same yearly cost over 18 years, discounted as the solve does (factor 14.15), comes to 1.03 times the price for bays, so the price itself is taken. Bays 69,000 at 33 kV, 40,300 at 11 kV; data centre boards 147,000 + 276,000 + 198,800 + 2 cables of 1 km (137,100 for cooling, 123,700 for offices).
 - **Where a second type pays:** staged data centre yes; microgrids perhaps, it saves one diesel; one-year data centre no, as long as the gas supply is good enough. So it is offered, and the search decides by cost.
 - **Prices:** E5-31, not pushed yet: gas engines 633.17 EUR/kW, 8,349 EUR/MW a year, 148.95 EUR/MWh, standing ones too; second type 655 EUR/kW and diesel at 88.2 / 0.46 + 8.01 = 199.7 EUR/MWh. The one-year plan equals the builder's 48.128. By hand: 3.33 MW x (633.17 x 0.0702 + 8.35) EUR/kW = 0.18 million a year (rate 4.902 %, 25 years).
 - **So 4 + 2 leaves about EUR 5.2 million** for the store's building, spare parts and service before 7 gas engines are cheaper.
