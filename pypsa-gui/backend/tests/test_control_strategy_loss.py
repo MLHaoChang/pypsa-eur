@@ -358,6 +358,20 @@ def test_a_study_that_fails_after_the_apply_shows_the_old_values(gfl_hub, monkey
     ]
 
 
+def test_the_study_from_before_the_apply_does_not_judge_the_applied_values(
+    gfl_hub, monkeypatch
+):
+    """The record belongs to the run it was made on; only a later one says how the new values did."""
+    _cut(gfl_hub)
+    _verdict(monkeypatch, "fails")
+    cst.apply(gfl_hub)
+    run, units = ce.campus_dir(gfl_hub) / "run", _campus(gfl_hub)["units"]
+    found = {"current": csl.answer("fails")}
+    assert csl.old_values(gfl_hub, run, units, found, cst._value) is None
+    _new_run(gfl_hub)
+    assert csl.old_values(gfl_hub, run, units, found, cst._value)["changes"]
+
+
 def test_a_second_apply_keeps_the_values_from_before_the_first(gfl_hub, monkeypatch):
     """The first apply's own values are proposed ones: they are never recorded as the old ones."""
     _cut(gfl_hub)
@@ -418,7 +432,9 @@ def test_a_write_that_fails_leaves_the_record_as_it_was(gfl_hub, monkeypatch, ea
     assert (path.read_text() if path.is_file() else None) == earlier
 
 
-@pytest.mark.parametrize("text", ["{", "[]", "{}", '{"run": null, "changes": 3}'])
+@pytest.mark.parametrize(
+    "text", ["{", "[]", "{}", '{"run": null, "changes": 3}', '{"changes": []}']
+)
 def test_a_damaged_record_shows_nothing(gfl_hub, monkeypatch, text):
     _cut(gfl_hub)
     _verdict(monkeypatch, "fails")
