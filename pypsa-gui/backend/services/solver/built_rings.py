@@ -726,7 +726,10 @@ def _texts(start: str, facts: dict) -> list[str]:
             f"counts the impedance of the {'size' if one else 'sizes'} it builds."
         )
         if gap is None:
-            text += " A solve stopped at the solver's limit, so there may be a cheaper plan."
+            text += (
+                " A solve stopped at the solver's limit, so there may be a cheaper plan. A higher limit in the solver "
+                "settings may find it."
+            )
         elif gap >= 1e-3:
             text += f" No other sizes can make it more than {gap:.1%} cheaper."
         if facts["entered_fails"]:
