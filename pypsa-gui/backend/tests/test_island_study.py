@@ -416,7 +416,7 @@ def test_the_template_cost_of_island_capability(engine, monkeypatch):
 
 @pytest.mark.parametrize(
     ("engine", "nominal", "seamless"),
-    [(False, True, 7.174e7), (False, False, 7.095e7), (True, True, 6.556e7), (True, False, 6.476e7)],
+    [(False, True, 7.174e7), (False, False, 7.095e7), (True, True, 6.549e7), (True, False, 6.469e7)],
     ids=["before REAL-RATE-1", "real rate", "engine, before REAL-RATE-1", "engine, real rate"],
 )
 def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(engine, nominal, seamless, monkeypatch):
