@@ -467,8 +467,8 @@ class GeneratorCreate(_AssumedRange):
     min_up_time: int = 0
     min_down_time: int = 0
     # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
-    # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and refuses a curve it
-    # cannot price. None = not set; all three None = no curve.
+    # marginal_cost (slope × price, plus the O&M per MWh) and stand_by_cost (no_load × p_nom × price) from them and
+    # refuses a curve it cannot price. None = not set; all three None = no curve.
     fuel_curve_slope: Finite | None = None    # MWh fuel per MWh generated
     fuel_curve_no_load: Finite | None = None  # MWh fuel per h per MW rated
     fuel_price: Finite | None = None          # EUR per MWh fuel
