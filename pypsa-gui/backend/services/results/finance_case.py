@@ -1214,7 +1214,7 @@ def _demand_months_recounted(n, commercial, finance) -> bool:
     figure from twelve labels of which one is a month twice): for its staleness key."""
     from models.finance import FinanceInputs
 
-    if not commercial or finance is None:
+    if finance is None or not _lp.has_import_tariff(commercial):
         return False
     parsed = _lp._parse(commercial)
     monthly = _monthly_items(parsed.import_tariff)
