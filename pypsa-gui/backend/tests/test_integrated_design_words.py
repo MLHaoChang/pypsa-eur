@@ -1310,3 +1310,31 @@ def test_a_unit_on_offer_stands_with_its_label():
     assert t.machine(own) == "Generator" and "“g”" not in json.dumps(
         a, ensure_ascii=False
     )
+
+
+# --- a share of the demand -------------------------------------------------------------------------------------------
+
+
+def test_every_index_has_a_name():
+    assert set(W._INDICES) == set(C.INDICES)
+
+
+def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
+    from tests import test_integrated_design_engine as E
+
+    r = E.design(tmp_path, E.site(), E.share(0.01)).result
+    critical = R(r.goal.targets[0], subject=C.CRITICAL_LOAD)
+    assert "energy not supplied of at most 1 % of the demand" in W.goal_sentence(r)
+    assert (
+        "energy not supplied of the critical load of at most 1 % of the demand"
+        in W.goal_sentence(
+            SimpleNamespace(
+                goal=R(r.goal, targets=(critical,)),
+                site=r.site,
+                short_interruption=None,
+            )
+        )
+    )
+    out = json.dumps(told(r), ensure_ascii=False)
+    assert "0.506 % of the demand" in out and "to 0.506 % of the demand" in out
+    assert "failure-free" not in out and "Export" not in out
