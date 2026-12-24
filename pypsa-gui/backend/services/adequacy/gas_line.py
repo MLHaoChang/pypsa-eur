@@ -183,12 +183,14 @@ def not_counted_in_a_loop(n) -> str | None:
         bool(getattr(n, frame).at[u.removeprefix("link:"), "p_nom_extendable"])
         for u, (frame, _bus) in units.items()
     )
+    several = len(names) > 1
+    them, their = ("them", "their") if several else ("it", "its")
     way_out = (
-        "but the plan still buys them. Set their maximum to 0, or offer supply that needs no gas."
+        f"but the plan still buys {them}. Set {their} maximum to 0, or offer supply that needs no gas."
         if can_grow
         else "so the site needs other supply. Offer supply that needs no gas."
     )
-    return f"The supplier may cut the gas, so {quoted(names)} count{'' if len(names) > 1 else 's'} as nothing here, {way_out}"
+    return f"The supplier may cut the gas, so {quoted(names)} count{'' if several else 's'} as nothing here, {way_out}"
 
 
 def contract(n, bus: str) -> str:

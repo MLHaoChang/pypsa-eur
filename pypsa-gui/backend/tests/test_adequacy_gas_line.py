@@ -610,6 +610,26 @@ def test_a_loop_without_a_plan_says_that_it_counts_such_gas_as_nothing(grows):
     assert without_a_plan("unreachable", snapshot(n)) == ""
 
 
+def test_a_loop_without_a_plan_names_a_single_machine_as_one():
+    n = site(1, country="DE", gas_supply_can_be_cut="yes")
+    n.generators["p_nom_extendable"] = True
+    assert G.not_counted_in_a_loop(n) == (
+        "The supplier may cut the gas, so “engine_1” counts as nothing here, but the plan still buys it. Set its "
+        "maximum to 0, or offer supply that needs no gas."
+    )
+
+
+@pytest.mark.parametrize("worst_first", [True, False])
+def test_the_worst_of_two_records_counts(worst_first):
+    """1 failure of 100 h a year is out longer than 4 of 5 h, whichever bus holds it."""
+    n = _two_boards("no")
+    records = [(1.0, 100.0), (4.0, 5.0)]
+    n.buses[["gas_outages_per_year", "gas_outage_hours"]] = (
+        records if worst_first else records[::-1]
+    )
+    assert G.typed(n, ["hub", "hall"]) == G.End(1.0, 100.0)
+
+
 def test_what_nobody_stated_of_the_gas_supply_is_listed_to_check():
     from services.adequacy.run_assumptions import gas_supply_rows
 

@@ -861,8 +861,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "b1624f9d8e5960be",
-        "448f5ca30987aa99",
+        "6069b3593167fdd9",
+        "c2e560f38ffd438b",
         "cb59330bc7669e4a",
     ]
 
