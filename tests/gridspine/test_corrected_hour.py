@@ -187,7 +187,9 @@ def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path
     assert (held.setpoints["sgen_q"], held.not_installed_mvar) == ({"X": 1.0}, 0.5)
     other = rows()
     other.loc[other.index[0], "p_mw"] += 1.0
-    for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other)):
+    off = rows()
+    off.loc[off.index[0], "status"] = 1 - off["status"].iloc[0]
+    for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other), (1, 18, off)):
         held = cs.hour_reactive(tmp_path, *args)
         assert held.setpoints is None and "does not cover this hour" in held.why
     store(tmp_path, campus_sha256="another campus file")
