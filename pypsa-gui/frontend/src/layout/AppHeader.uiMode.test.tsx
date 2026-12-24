@@ -105,11 +105,12 @@ describe('AppHeader — Guided / Expert switch', () => {
     }
   })
 
-  it('sits immediately left of the status pill', () => {
+  it('stands apart from the status, whose text changes width', () => {
     renderHeader()
-    const sw = screen.getByTestId('ui-mode-switch')
-    const next = sw.nextElementSibling as HTMLElement
-    expect(next.textContent).toMatch(/Idle|Running|Queued|Solved|Failed|Error/)
+    const status = screen.getByTestId('run-status')
+    expect(status.textContent).toMatch(/Idle|Running|Queued|Solved|Failed|Error/)
+    expect(status.nextElementSibling!.contains(screen.getByTestId('ui-mode-switch'))).toBe(true)
+    expect(status.nextElementSibling!.className).toContain('shrink-0')
   })
 
   it('click calls setUiMode(m, { explicit: true }) and toasts', () => {

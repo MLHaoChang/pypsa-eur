@@ -163,7 +163,7 @@ def price_stats(case: str = "base") -> dict:
 def _price(n, component: str, name: str, technology: str) -> None:
     from services.library.defaults_pack.pricing import price_from_pack
 
-    price_from_pack(n, component, name, technology, version=PACK_VERSION)
+    price_from_pack(n, component, name, technology, version=PACK_VERSION, inflation=FINANCE["inflation"])
 
 
 def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # noqa: F821
@@ -510,7 +510,7 @@ def _ledger(planning=None) -> list[dict]:
          "source": "assumed",
          "note": f"a nominal, post-tax case in base-year money ({year}), escalated from that year. "
                  f"The defaults pack's {PACK_VERSION} discount rate (7 %) is real and pre-tax, "
-                 "so it is not this WACC; the optimisation's discount rate is the WACC (K0)"},
+                 "so it is not this WACC; the optimisation uses the WACC, made real with the case's inflation"},
         {"item": "tax", "value": f"German corporate tax (pack eu_de), Hebesatz {HEBESATZ_PCT:g} %",
          "source": "assumed",
          "note": f"the Hebesatz depends on the municipality; the battery's depreciation class "
