@@ -1,43 +1,81 @@
-# Must-stay-on loads and storage: where the work stands (24 December 2026, 07:00 UTC)
+# Must-stay-on loads and storage: notes for the sessions that go on (24 December 2026, 22:30 UTC)
 
-Saved so that the session can be archived and woken. Nothing here is a PR: this branch only keeps work safe.
+By the owner's rule, new packages go to fresh sessions. This page is what they need. Nothing here is a PR; the tip of
+this branch only holds notes and tools, so never merge it.
 
-## What this branch holds
+## Where the three PRs stand
 
-- The tip only adds these notes. **Its parent `83df74cc92` is the prepared head of #3277**; never merge the notes.
-- `83df74cc92` = #3277 (`claude/storage-carry` @5466ece80f) with `f287ff3832` merged in by hand.
-- `f287ff3832` = the prepared head of **#3270** (`claude/pocket-send-back` @4de004d61d + #3164 @4f0573906c + #3326 @b00a7b671f, which holds batches 11 to 24).
-- `claude/link-charge-wip` has the newest state of E4-34/36.
+| PR | Branch, head | Revision | State |
+|---|---|---|---|
+| #3270 (E4-28, E4-29, E4-37) | `claude/pocket-send-back` @65e9d9d9 | 9 | both technical OKs; on batch 37 @5b13b9d2 |
+| #3277 (E4-35) | `claude/storage-carry` @27c0f8e2 | 10 | on #3270; in review |
+| #3299 (E4-39) | `claude/joint-outages-wip` @bac4d697 | 11 | on #3277; in review; lands only with E4-32 and #3230 |
 
-## #3270 (engine revision 7): ready but for the join
+Start from the newest of these heads, or from master once they are in. Tell the issue 04 session
+(`claude/outage-frequency`) every new head of `claude/storage-carry`; never rewrite that history.
 
-- Waits for the finished reliability join (#3326 + #3337 + #3305, "join-c"); the merge lead sends the sha. Merge it, test, **push once**, then ask GK A2 (14) and the second pass (18) to renew (UX only if a text on a page changed), then send the head to the merge lead.
-- Checked: 27,684 tests chosen by content pass on bac9e0f52c; on f287ff3832 the 8,624 tests of the files that use the changed code and the 34 QA drivers. Not finished: `prepush.sh`. Known red until batch 23 is in: `test_inactive_parts.py::test_every_solve_function_is_listed_and_its_module_installs`.
-- For the reviewers: hours of a part of the hub count per stage (`critical_feeders.parts_in`, used in `eh_study._certify_block`); `sends_unlimited` now lists the periods it holds in and withholds the pass of those stages only; revision 7 marks what 3, 4 and 6 mark; `test_a_bound_under_the_goal_does_not_block_a_pass` (from #3264) uses must-take solar with outages in its profile, since a Store on an unsimulated bus gives no pass under #3270.
+## Package 1: E4-34 and E4-36, losses on the way in and batteries behind a Link (revision 17)
 
-## #3277 (revision 8): after #3270
+- State: `claude/link-charge-wip` @2a224979, built and tested, but from before batch 33, batch 37 and the stage verdicts.
+  It still says revision 15. Text of the PR: `pr-texts/pr6.md`, with places marked `@@` to fill.
+- Merging #3299 @bac4d697 gives conflicts in `mc.py`, `engine_revision.py`, `test_adequacy_joint_outages.py`,
+  `test_adequacy_pocket_send_back.py` and `test_reliability_engine_revision.py`.
+- **The hard part is `mc.py::_PocketRun`.** Since batch 37 the hub's shortage goes to the batteries in one or two passes
+  (`_passes`): all batteries serve the planned part, those with a stated control the rest. Both passes must use up the
+  same power per battery (`left`), the same way back (`give`, `ways`) and now also what the Link in front of a battery
+  still carries. Both engines have it twice: `dispatch` for whole hours, `flow` within a step.
+- **`planned` is worked out bus by bus.** The Link's limit and the losses on the way in belong into `_as_built` too, or a
+  site with nothing out looks as if something had failed and its battery is held. Test it with two buses: a mistake there
+  can't be seen with one.
+- A battery behind a Link in the hub also changes `run_up` (it refills slower; the series of the Link must be repeated in
+  `run_up.extend`) and `joint_outages` (without storage nothing changes, but the losses on the way in do).
+- Then: each stage of a plan (`by_period`), the nine templates before and after, two-axis review, faults put in, PR.
 
-- Take #3270's final head in, run the wide tests by content, push once. GK A2 finds it right; the approval waits for the owner's go-ahead. The second pass is open.
-- Tell the issue 04 session (`claude/outage-frequency`) every new head of `claude/storage-carry`; never rewrite that history.
-- In the merge: the rule of #3326 (`_firm_grid_may_bind`) is asked only after `_may_have_passed`, or a damaged record raises.
+## Package 2: E4-45, two must-stay-on buses with a Link between them
 
-## #3299 (E4-39, revision 9): pushed @19054d02
+- Issue: `.scratch/engine-check-2026-12-22/issues/e4-45-two-must-stay-on-buses-tied.md` on the coordinator's branch.
+- Today the study stops with "feeder tie is in two pockets". Two buses with a Link both ways that back each other up are
+  an ordinary data centre layout.
+- Every pocket is on its own in `_PocketRun` today; `split`, `planned`, `_back` and the feeders' streams
+  (`_pocket_cuts`, one per pocket and feeder) take one bus at a time. The tie needs one outage path and one size, used
+  once for both sides. What a bus gives the other is only what is left after its own load.
+- Also to follow: `critical_feeders` (rows and closed form), `hub_parts` (parts with both buses), `rare_outages`
+  (`_feeder_cuts`), `joint_outages` (`_Period.pockets`). Three buses in a ring at least refuse with a clear reason.
+- After package 1, since both change the same class.
 
-- GK A2 OK, UX OK; second pass has read it without asks, tests to come. **Lands only on a head with the final E4-27 and together with E4-32.** `PlanDraws._joint` in `claude/studies-draw-until-decided` @507846d61b counts the line in the loops: not to be written twice. A plain merge with #3230 has no conflict in `enough_draws.py` and turns the guided runs green for the wrong reason.
-- Still to do there when #3164 comes in: `with_joint_line` calls `raise_upper_end` a second time, which overwrites a stage's `rare_outages` and `drawn_lole_ci`; `_stage_line` counts `draws_needed` with 10 instead of 30 and leaves out `at_least_h` and `roughly`; the text with both reasons moves into `_certify_block`. With a test on a staged site.
-- Optional wording (UX): with both reasons, the second step reads "Raise the simulation runs per check to at least N as well."
-- #3324 (E4-43) is stacked on it: tell its session about the new head.
+## Package 3: issue 32, slice 2, a full year of hours
 
-## After that, in this order
+- GK A2's conditions: per load a stated peak or energy is kept; one clock for all series; the weekdays of the series for
+  tariffs and maintenance; interior point with crossover, or equal within 1e-6 on one staged year; the 52-week proof
+  year also gets a run-up.
+- The first PR that calls `year_basis.read` on a saved project goes to Security (15), who has given its conditions.
+- Lone full-year solves, one at a time, with peak memory: microgrid 8 s, 1.0 GB; H2 49 s, 1.1; data centre 14 s, 1.2;
+  staged data centre 29 min, 3.0; staged microgrid 76 min, 5.3; staged H2 106 min, 3.0. Open: ammonia, concentrator,
+  hybrid.
 
-1. **E4-34/36** (revision 15): merge the newest #3299, wide tests by content, table of the nine templates, `pr-texts/pr6.md`, two-axis review, mutants, PR.
-2. **E4-45**: two must-stay-on buses joined by a two-way Link stop with "feeder tie is in two pockets".
-3. Help merge #3279 (named random streams) after #3277 and #3299: the run-up streams get names too; the counted hours keep their outages bit for bit.
-4. Lone full-year solves, one at a time, peak memory noted. Measured: microgrid 8 s, 1.0 GB; H2 49 s, 1.1; data centre 14 s, 1.2; staged data centre 29 min, 3.0; staged microgrid 76 min, 5.3; staged H2 106 min, 3.0. Open: ammonia, concentrator, hybrid.
-5. **Issue 32, slice 2** (go given), with GK A2's conditions: per load a stated peak or energy is kept; one clock for all series; the weekdays of the series for tariffs and maintenance; interior point with crossover, or equal within 1e-6 on one staged year; the 52-week proof year also gets a run-up. The first PR that reads a saved project's year goes to Security (15), who has given its conditions.
+## E4-60, batteries that take turns within one outage (stays with this session)
+
+- Measured (`tools/e460.py`, one 24 h outage): the hours short are 0, 7 or 19 in whole hours depending on which battery is
+  the fullest, and 0 for all of these cases if the battery without a control carries the planned part.
+- GK A2's rule: on a site with both kinds, batteries without a control carry the planned part first in **every** hour;
+  together never more than the planned part of the step; checked once per study in a run with nothing out, and where that
+  leaves more energy missing than today's order, the study keeps today's order and reads "not decided"; the assumption
+  is said where the batteries are listed (wording: UX). Own engine revision, then the refusal in #3314 goes.
+
+## Learned the hard way
+
+- **Compare the tests per file with both parents before each push** (`tools/names.py <worktree> <parent> ...`). A merge
+  here once cut 27 tests off a file and nobody's run showed it.
+- **Two buses, not one**, in every test of `_PocketRun`.
+- A test with a unit whose outage chance is 0 never takes it out, whatever the outage paths are set to.
+- Tests on the shipped microgrid with few draws read "not decided" since #3299. That is right until E4-32 draws on.
+- The table of the nine templates was measured before batch 37. Measure it again on the head of the next PR.
 
 ## How to measure and test
 
 - `measure/run1.sh <pb|su|jo> <templates>` and `measure/tab.py <before> <after>`: the nine templates, recommended pack, 2,000 draws, seed 0.
+- `tools/groups.sh <worktree> <workers>` runs every reliability test file in groups of eight and goes on where it was
+  stopped (a background command ends after two hours); `tools/pre.sh <worktree> <base>` runs the pre-push script, the
+  packaging, hourly and report-limit tests and the QA drivers. Set the paths at the top of both.
 - Choose the wide tests by content, never by file name: `grep -lE "adequacy|eh_study|energy_hub|integrated_design|reliab|margin_loop|lole|coupling|harness_run|run_profile" tests/test_*.py`; in three parts about 1 h 50 min.
 - `measure/loop-plans-plugin.py` logs each plan a loop judged, with and without #3299's line.
