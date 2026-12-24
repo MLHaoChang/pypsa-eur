@@ -1,4 +1,4 @@
-# E4-48: the capacity credit still uses at most 2,000 draws
+# E4-52: the capacity credit still uses at most 2,000 draws
 
 Status: needs-triage
 Rank: B
