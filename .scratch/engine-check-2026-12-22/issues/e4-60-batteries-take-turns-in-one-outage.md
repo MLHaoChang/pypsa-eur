@@ -7,13 +7,13 @@ Status: ready-for-agent
 Rank: A (the hours short depend on it; no template has a battery with a stated control)
 Engine revision: 24
 Review: GK A2 + second pass
-Blocked by: #3277
+Blocked by: the refusal lands with batch 37; the full rule after #3299
 Builder: the builder of #3277
 Source: found by the interruptions builder, 24 December 2026, with a random search
 
 ## Problem
 
-In #3277's battery rule all batteries serve the planned part of the load, the fullest first. With a grid connection in service, planned battery use and two or more batteries of which at least one has an automatic control, the one with the control can be the fullest. It then spends its power on the planned part and has none left for the failure. In the next step the other battery is the fullest and the first is free again. They swap from step to step, and within a long step at every 1 % of it (`_TRADE`).
+In the battery rule of #3126 (batch 37) all batteries serve the planned part of the load, the fullest first. With a grid connection in service, planned battery use and two or more batteries of which at least one has an automatic control, the one with the control can be the fullest. It then spends its power on the planned part and has none left for the failure. In the next step the other battery is the fullest and the first is free again. They swap from step to step, and within a long step at every 1 % of it (`_TRADE`).
 
 ## Evidence
 
@@ -22,7 +22,7 @@ In #3277's battery rule all batteries serve the planned part of the load, the fu
 
 ## Impact
 
-The number of interruptions is wrong for such a site. The hours short are wrong as well: 0, 7 or 19 h in the same outage, depending on which battery is the fullest (measured by the builder, 24 December). #3277 may not land without this fix or without withholding the hours short for such a site.
+The number of interruptions is wrong for such a site. The hours short are wrong as well: 0, 7 or 19 h in the same outage, depending on which battery is the fullest (measured by the builder, 24 December). The fault comes in with #3126, so batch 37 may not land without withholding the hours short for such a site (small PR of the builder); the full rule follows after #3299.
 
 ## To do
 
