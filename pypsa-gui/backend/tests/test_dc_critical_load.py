@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -820,6 +821,86 @@ def test_every_reader_of_a_stored_study_withholds_its_pass(client, project):
     assert study["certified"] is design["certified"] is compared["certified"] is True
     assert review["verdict"] == "pass" and compared["critical_load_note"] is None
     assert "inconclusive" not in json.dumps(why)
+
+
+def test_a_monte_carlo_run_of_the_project_withholds_its_pass(
+    client, project, monkeypatch
+):
+    """The run itself: a goal it meets by far, on a share that falls short and on
+    one that carries the IT load."""
+    from services.adequacy import range_text
+    from tests.test_reliability_goal import _put as put_config
+
+    # Supply without failure data holds a pass back by itself; not here.
+    monkeypatch.setattr(range_text, "without_data", lambda *_a, **_k: None)
+    _name, ctx = project(share=0.75, curtailable=0.25)
+    put_config(client, target_lole_h=8760.0)
+
+    def goal():
+        r = client.post("/api/results/mc", json={"draws": 32, "seed": 7})
+        assert r.status_code == 200, r.text
+        end = time.time() + 120
+        while (got := client.get("/api/results/mc").json())["status"] == "running":
+            assert time.time() < end, "the run did not finish"
+            time.sleep(0.05)
+        assert got["status"] == "done", got["error"]
+        return got["result"]["goal"]
+
+    held = goal()
+    assert held["verdict"] == "not_confident"
+    assert "35.1 MW against 37.1 MW" in held["withheld"]
+    path = pathlib.Path(ctx.storage_dir) / "eh_template.json"
+    meta = json.loads(path.read_text())
+    meta["dc_load"]["spec"].update(critical_share=0.8, curtailable_share=0.0)
+    path.write_text(json.dumps(meta))
+    met = goal()
+    assert met["verdict"] == "pass" and "withheld" not in met
+
+
+def test_an_estimate_with_its_range_above_the_goal_is_withheld_too():
+    """The other arm of a pass: the estimate and one more bad draw stay below."""
+    from services.adequacy.lole_verdict import lole_verdict
+
+    args = (0.5, [0.2, 1.3], 1.0, 0.1, 500, 10000)
+    assert lole_verdict(*args)["verdict"] == "pass"
+    held = lole_verdict(*args, withheld="Too small.")
+    assert (held["verdict"], held["withheld"]) == ("not_confident", "Too small.")
+
+
+def test_the_note_counts_the_largest_phase():
+    from services.dc_load_inputs import critical_shortfall
+
+    raw = {**T.dc_load_preset(STAGED), "critical_share": 0.75}
+    note = critical_shortfall(DataCentreLoadSpec.model_validate(raw))
+    assert "35.1 MW against 37.1 MW" in note and "36 MW of IT" in note
+
+
+def test_a_layout_is_counted_again_on_the_moved_share(client, project):
+    name, _ctx = project()
+    assert _put(client, name, layout={}).status_code == 200
+    before = _marker(client, name)["layout"]
+    r = _put(client, name, pue_at_design=1.2)
+    assert r.status_code == 200, r.text
+    block = _marker(client, name)
+    assert block["spec"]["critical_share"] is None
+
+    def counted(share):
+        raw = {k: v for k, v in block["spec"].items() if v is not None}
+        spec = T.dc_load_spec(SINGLE, {**raw, "critical_share": share})
+        return spec._layout_resolved.block()
+
+    assert block["layout"] == counted(None) != counted(0.75)
+    assert block["layout"] != before
+
+
+def test_a_larger_it_load_does_not_say_the_old_bus_was_too_small(client, project):
+    """0.8 carries the 36 MW it was entered for; 40 MW is the edit's own."""
+    name, _ctx = project(share=0.8)
+    phases = [{**p, "it_mw": 40.0} for p in _marker(client, name)["spec"]["phases"]]
+    phases = [{"it_mw": p["it_mw"]} for p in phases]
+    r = _put(client, name, phases=phases)
+    assert r.status_code == 200, r.text
+    assert r.json()["critical_bus"]["short_mw"] == 0.0
 
 
 def _stage(period, verdict, hours):
