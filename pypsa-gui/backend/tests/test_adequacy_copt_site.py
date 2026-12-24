@@ -110,6 +110,7 @@ def test_the_site_gets_what_the_link_can_bring(link, supply, grid_load, model):
     assert out["scope"]["mode"] == "hub_side"
     assert out["scope"]["import_model"] == model
     assert out["fleet"]["units"] == 3 + (link[2] is not None)
+    assert out["fleet"]["must_take"] == 0  # the grid's own are not the site's
     assert not {r["name"] for r in out["per_mode"]} & {"grid_0", "grid_1"}
 
 
@@ -153,7 +154,7 @@ def _said(*args, change=lambda n: None, **kw):
     assert said[ids.index("storage")] == {
         "id": "storage",
         "names": [],
-        "text": "Batteries and other storage are not counted; the Monte Carlo run and "
+        "text": "Batteries and other storage are not counted. The Monte Carlo run and "
         "the energy hub study count them.",
     }
     return [(s["id"], s["text"], s["names"]) for s in said if s["id"] != "storage"]
@@ -472,7 +473,7 @@ def test_the_shared_outages_left_out_of_the_ranking_are_named(areas, listed, nam
     quiet = [N(common_mode=())] * 3  # no shared outage: not one of the six
     said = _left_out_events(N(areas=[*quiet, *ties]))
     assert [(s["text"], s["names"]) for s in said] == ([] if listed is None else [(
-        "The ranking covers the shared outages of six grid connections; those of "
+        "The ranking covers the shared outages of six grid connections. Those of "
         f"{listed} are left out.", names)])  # fmt: skip
 
 
@@ -857,6 +858,21 @@ def test_only_an_import_link_between_supply_and_the_site_looks_like_the_grid():
     n.links.loc["in", ["bus0", "bus1"]] = ["site", "grid"]
     assert _unmarked_grid_links(n, set()) == ["in"]
     assert _unmarked_grid_links(n, {"in"}) == []
+
+
+def test_no_sentence_has_a_semicolon():
+    """The assistant's card may not carry one (``test_aa36_card_text``)."""
+    import ast
+    import inspect
+
+    from services.adequacy import scope_statements
+
+    tree = ast.parse(inspect.getsource(scope_statements))
+    docs = {ast.get_docstring(x, clean=False) for x in ast.walk(tree)
+            if isinstance(x, (ast.Module, ast.FunctionDef))}  # fmt: skip
+    texts = [x.value for x in ast.walk(tree)
+             if isinstance(x, ast.Constant) and isinstance(x.value, str)]  # fmt: skip
+    assert [t for t in texts if ";" in t and t not in docs] == []
 
 
 def test_exactly_five_names_need_no_count():

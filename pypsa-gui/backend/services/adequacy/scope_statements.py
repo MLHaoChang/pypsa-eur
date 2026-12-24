@@ -142,7 +142,7 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
     out.append(
         _statement(
             "storage",
-            "Batteries and other storage are not counted; the Monte Carlo "
+            "Batteries and other storage are not counted. The Monte Carlo "
             "run and the energy hub study count them.",
         )
     )
@@ -258,7 +258,7 @@ def _left_out_events(zonal) -> list[dict]:
         _statement(
             "ranking_events",
             "The ranking covers the shared outages of six grid "
-            f"connections; those of {quoted(links)} are left out.",
+            f"connections. Those of {quoted(links)} are left out.",
             *links[:_LINKS_NAMED],
         )
     ]
