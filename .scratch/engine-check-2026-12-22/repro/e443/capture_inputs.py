@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """E4-43, rough check of the templates. capture_inputs.py <backend> <template id> <out.pkl>; simulate_tank.py <dir with tank/*.pkl>"""
