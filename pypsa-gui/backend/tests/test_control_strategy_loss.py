@@ -322,7 +322,7 @@ def test_a_proposal_that_is_not_ready_or_out_of_date_carries_no_verdict(hub):
     _run_rows(hub, (None, None, [T]))
     prop = cst.proposal(hub)
     assert prop["state"] == "incomplete"
-    assert (prop["cut_off"], prop["loss"]) == ([], None)
+    assert (prop["cut_off"], prop["loss"], prop["applied"]) == ([], None, None)
     _cut(hub)
     _edit_campus(hub, lambda c: c.update(name="changed"))
     prop = cst.proposal(hub)
