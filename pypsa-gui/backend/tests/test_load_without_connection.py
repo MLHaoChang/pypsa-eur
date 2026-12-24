@@ -110,7 +110,10 @@ def test_a_hydrogen_load_stays_out_and_is_named():
     n.add("Generator", "delivered", bus="tank", carrier="H2", p_nom=10.0)
     report = _run(n, _pack())
     bare = _run(_cert_network(units=6), _pack())
-    assert _cert(report).payload["lole_h_per_year"] == _cert(bare).payload["lole_h_per_year"]
+    assert (
+        _cert(report).payload["lole_h_per_year"]
+        == _cert(bare).payload["lole_h_per_year"]
+    )
     said = [x for x in report.notes if "trucks" in x]
     assert said == [
         "Load “trucks” on bus “tank” has no connection to the site or to the grid. The outage study leaves it out."
@@ -145,10 +148,16 @@ def test_without_a_certification_there_is_nothing_to_refuse():
     assert "no connection" not in str(report)
 
 
-@pytest.mark.parametrize("stages", [None, ["apply_pack", "ens_solve", "mc_certify", "assemble"]])
-def test_the_study_refuses_at_its_start_before_any_solve(client, install_network, stages):
+@pytest.mark.parametrize(
+    "stages", [None, ["apply_pack", "ens_solve", "mc_certify", "assemble"]]
+)
+def test_the_study_refuses_at_its_start_before_any_solve(
+    client, install_network, stages
+):
     install_network(_with_camp())
-    r = client.post("/api/results/eh_study", json={"archetype": "off_grid", "stages": stages})
+    r = client.post(
+        "/api/results/eh_study", json={"archetype": "off_grid", "stages": stages}
+    )
     assert r.status_code == 422 and r.json()["detail"] == ONE
     ready = client.get("/api/results/eh_readiness", params={"archetype": "off_grid"})
     assert ready.json()["mc_boundary"]["error"] == ONE
