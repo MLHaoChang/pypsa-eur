@@ -1330,7 +1330,8 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:
     """
     The SIX per-solve diagnostic loggers shared by the full-horizon and myopic
-    paths: curtailment / storage / line / corridor / capacity / bus-balance.
+    paths: curtailment / storage / line / corridor / capacity / bus-balance /
+    unbuilt lines in a ring.
 
     Deliberately BARE (no try/except) so each caller keeps its OWN error policy
     — the divergence is intentional, not accidental:

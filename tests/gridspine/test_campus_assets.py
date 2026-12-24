@@ -83,13 +83,14 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-12-22 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-24 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
-#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units).
-SHIPPED_SHA256 = "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2"
+#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
+#: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA).
+SHIPPED_SHA256 = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
-    ("transformers", "capex_eur"): 36,
+    ("transformers", "capex_eur"): 33,  # 36 before the 33/11 kV units of 16, 20 and 25 MVA (integrated design 06)
     ("transformers", "opex_frac"): 41,
     ("transformers", "lifetime_a"): 41,
     ("cables", "capex_eur_per_km"): 11,
@@ -126,7 +127,8 @@ def test_only_a_cost_is_a_cited_reference_value_and_each_names_its_row():
                     assert e[f].get("note", "").strip(), (e["id"], f)
                     counts[(kind, f)] = counts.get((kind, f), 0) + 1
     assert counts == LITERATURE_COUNTS
-    assert tags == {"literature": 211, "assumed": 539}
+    # 211 and 539 before the same three 33/11 kV prices.
+    assert tags == {"literature": 208, "assumed": 542}
     header = DEFAULT_PATH.read_text().split("\n\n")[0].lower()
     assert "reference values, not quotes" in header and "vendor quotes" in header
 
@@ -792,8 +794,25 @@ R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per
 PRE_110_33_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
 
 
+def _without_33_11_prices(text):
+    """The library text with the five 33/11 kV prices of 2026-12-24 back to the ones before them (integrated design 06)."""
+    para = text.index("# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06)")
+    text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
+    own = ('{{value: {}, source: literature, note: "[EI-NVL] {}, 24-36/12 kV {} MVA, {} SEK (2022) -> EUR 2025"}}')
+    fit = ('{{value: {}, source: assumed, note: "outside the source\'s range (Ei 24-36/12 kV: 4-25 MVA): power law '
+           'fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}}')
+    for unit, price in (("16", own.format(857200, "R-NR-T-1-4", 16, 8260262)),
+                        ("20", own.format(782500, "R-NR-T-1-5", 20, 7540068)),
+                        ("25", own.format(1135400, "R-NR-T-1-6", 25, 10940180)),
+                        ("31p5", fit.format(1173600)), ("40", fit.format(1360800))):
+        a = text.index("    capex_eur: ", text.index(f"  - id: TR_33_11_{unit}\n"))
+        text = text[:a] + f"    capex_eur: {price}" + text[text.index("\n", a):]
+    return text
+
+
 def _without_110_33(text):
-    """The library text with the seven 110/33 kV units and their citation taken out (integrated design 27)."""
+    """The library text before the seven 110/33 kV units and their citation (integrated design 27)."""
+    text = _without_33_11_prices(text)
     src = text.index("#   [IEEMA-SM]")
     text = text[:src] + text[text.index("#\n# Conversion. Money is EUR", src):]
     para = text.index("# The 110/33 kV units (2026-12-22, integrated design 27)")
@@ -808,8 +827,8 @@ def _without_110_33(text):
     return text
 
 
-def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_their_citation():
-    """GK GridSpine condition 13: taking them out gives the 2026-12-19 pin byte for byte."""
+def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_the_33_11_prices():
+    """GK GridSpine condition 13: taking both out gives the 2026-12-19 pin byte for byte."""
     text = _without_110_33(DEFAULT_PATH.read_text(encoding="utf-8"))
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_110_33_SHA256
 
