@@ -145,6 +145,7 @@ def test_no_merge_drops_a_rule():
         "clean_energy_converter",
         "co2_hourly_efficiency",
         "constant_load_growth",
+        "schedule_on_sized_link",
         "electric_by_bus",
         "converter_period_weights",
         "battery_wear",
