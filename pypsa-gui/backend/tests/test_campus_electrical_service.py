@@ -251,6 +251,47 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert state["results"] == res and state["settings"]["pf"] == 0.95 and not state["stale"]
 
 
+def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
+    ce.draft(hub)
+    done = []
+    res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
+    assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
+    # the reactive table lists the studied hours, not all of them
+    studied = ce.cs.study_hours(ce.campus_dir(hub) / "run")
+    assert {(r["period"], r["hour"]) for r in res["reactive"]} == set(zip(studied["period"], studied["hour"]))
+    assert len(studied) < H
+
+
+@pytest.mark.parametrize("older", ["no record", "no rule"])
+def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
+    ce.draft(hub)
+    assert ce.run(hub, {"k": 1, "invest": False})["chosen_hours_only"] is False
+    record = ce.campus_dir(hub) / "run" / ce.cs.HOURS_JSON
+    if older == "no record":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "hours_rule"}))
+    state = ce.get_state(hub)
+    assert state["stale"] is True and state["chosen_hours_only"] is True
+    assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
+
+
+def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):
+    ce.draft(hub)
+    before = ce.run(hub, {"k": 1, "invest": False})
+    seen = []
+    with pytest.raises(ce.CampusRunAborted):
+        ce.run(hub, {"k": 1, "invest": False, "margin": 0.3}, hour_progress=lambda *of: seen.append(of),
+               should_stop=lambda: len(seen) >= 2)
+    assert 2 <= len(seen) < H
+    after = ce.get_state(hub)
+    assert after["results"] == before["results"] and after["stale"] is False
+
+
 def _curve_profile(hub, name="with_curve"):
     """A published profile with a per-unit reactive capability curve (DC 15; generic values, SAGC-1)."""
     from gridspine.templates.grid_codes import load_grid_code

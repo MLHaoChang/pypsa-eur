@@ -259,6 +259,7 @@ HOW = {
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
+    "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
@@ -327,8 +328,10 @@ def _calls(tree, *names):
 RAW = {
     "gridspine/drivers/campus_study.py": {
         "_compliance_not_judged",
+        "invest_campus",
         "rate_campus",
         "size_campus",
+        "split_buses",  # the ends of links, for their bays
     },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
@@ -359,6 +362,7 @@ RAW = {
     },  # library
     # the name of a result table; and a draft made now, which writes no switches
     "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_links_reason",  # rows of a result table
         "_read_site_values",
         "_results",
     },

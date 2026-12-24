@@ -200,9 +200,11 @@ from gridspine.schema.switches import refuse_built
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
 from gridspine.static.campus_compliance import (
     ADDED,
+    _loaded_hours,
     CHECKS,
     Q_TOL,
     campus_compliance,
+    count_hours,
     no_pass_without_limit,
     unsolved_cases,
     withdraw_unsolved,
@@ -361,6 +363,8 @@ class SelectionState:
     horizon: tuple = (None, None)
     #: The transformers (whole groups) and cables nothing is bought for (``select_assets``).
     not_judged: frozenset = frozenset()
+    #: How many hours the run has (``chosen_hours_only``).
+    hours_of_run: int | None = None
 
 
 def _label(items):
@@ -459,7 +463,13 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
                   sc, converged, tap_table([]) if taps is None else taps, tapper, tuple(hunted))
 
 
-def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
+def chosen_hours_only(n: int, hours_of_run) -> str:
+    """The words beside a verdict that rests on ``n`` chosen hours of the run's ``hours_of_run``; "" when it is all of them."""
+    return "" if hours_of_run is None or n >= hours_of_run else \
+        f"Judged at the chosen hours only, {n} of {hours_of_run}."
+
+
+def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
@@ -490,8 +500,17 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
     if len(net.line):
-        withdraw_unsolved(cable, unsolved_cases(study.q, _pcc_table(study)))
-    return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
+        unsolved = unsolved_cases(study.q, _pcc_table(study))
+        cable["_hours"] = judged, over = _loaded_hours(line)
+        cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
+        cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
+        del cable["_hours"]
+    out = pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
+    words = chosen_hours_only(len(study.flows), hours_of_run)
+    if words:
+        at = out["hours_judged"].notna()
+        out.loc[at, "detail"] = out.loc[at, "detail"].map(lambda d: f"{d.rstrip('.')}. {words}" if d else words)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -1418,14 +1437,15 @@ def with_measures(as_is, compliance) -> pd.DataFrame:
     (``worst_period_with_measures``, ``worst_hour_with_measures``,
     ``worst_case_with_measures``), which need not be the as-is worst hour.
     The columns added later (``campus_compliance.ADDED``) and the
-    where-columns come after the columns that were in use first."""
+    where-columns come after the columns that were in use first; the counts
+    of hours (``hours_judged``, ``hours_failing``) have both sides too."""
     after = compliance.set_index("check")
     final = as_is.copy()
     final["status_with_measures"] = final["check"].map(after["status_as_is"])
     final["value_with_measures"] = final["check"].map(after["value"])
     final["detail_with_measures"] = final["check"].map(after["detail"])
     final = final[[c for c in final.columns if c not in ADDED] + [c for c in ADDED if c in final.columns]]
-    for col in ("worst_period", "worst_hour", "worst_case"):
+    for col in ("worst_period", "worst_hour", "worst_case", "hours_judged", "hours_failing", "hours_unsolved"):
         final[f"{col}_with_measures"] = final["check"].map(after[col])
     # the limit the "with measures" verdict used (the bought switchgear's kA), not the as-is one
     for col in ("limit", "limit_min", "limit_max"):
@@ -1458,8 +1478,8 @@ def _dispatch_table(study):
 def select_assets(campus_spec, hourly, selection, library, req, profile, criteria: SizingCriteria = SizingCriteria(),
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
-                  period_years=None, not_judged=None) -> dict:
-    """Least-cost assets for ``campus_spec`` at the selected hours, AC-checked
+                  period_years=None, hours_of_run=None, not_judged=None) -> dict:
+    """Least-cost assets for ``campus_spec`` at the hours of ``selection``, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
 
     Returns ``investment``, ``cost``, ``compliance``, ``dispatch``, ``spec``
@@ -1484,6 +1504,9 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     weightings (plan C14, ``period_spans``); None takes every span as
     assumed. The horizon they give, and its notes, are ``scope["horizon"]``.
 
+    ``hours_of_run`` is how many hours the run has; a verdict that rests on
+    fewer says so (``chosen_hours_only``).
+
     ``not_judged`` is ``{transformer or cable: why}``: elements that may be
     parts of one connection. Nothing is bought for them (for a transformer,
     its whole group); the reason is in ``unresolved`` and the investment
@@ -1502,7 +1525,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     periods = sorted(installed)
     spans, span_source = period_spans(periods, period_years)
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
-    as_is = _compliance(base, req, profile)
+    as_is = _compliance(base, req, profile, hours_of_run)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel, not_judged)
     history, last_voltage, stop = [], None, any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
@@ -1511,7 +1534,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control)
-        compliance = _compliance(study, req, profile, trial=True)
+        compliance = _compliance(study, req, profile, hours_of_run, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria, not_judged)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
@@ -1592,4 +1615,4 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                     skip, not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs),
                                     (spans, span_source),
                                     frozenset(not_judged).union(*(n.target["members"] for n in needs
-                                                                  if n.kind == NOT_JUDGED)))}
+                                                                  if n.kind == NOT_JUDGED)), hours_of_run)}

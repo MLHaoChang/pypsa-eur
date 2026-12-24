@@ -59,6 +59,7 @@ UNITS_ONLY = {
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
+    "ingest/load_pf.py": {"load_mvar"},  # the loads' power factors, a table
     "producers/campus.py": {"campus_hourly"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},
@@ -330,7 +331,15 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
+    # copy_net keeps the switches as they are
+    known = {
+        "dead_buses",
+        "joined",
+        "no_supply",
+        "switch_flow",
+        "apply_setpoints",
+        "copy_net",
+    }
     out = {}
     for module, f in FUNCTIONS:
         if (
