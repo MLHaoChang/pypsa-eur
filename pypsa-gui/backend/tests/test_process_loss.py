@@ -436,7 +436,7 @@ def _chain(h2_load=0.0, h2_tank=0.0, restart=0):
     n.links.loc["ely", ["eh_process", "criticality_tier"]] = [True, "process_flexible"]
     n.links.loc["hb", ["bus2", "efficiency2"]] = ["h2", -1.0]
     n.links_t.p1["ely"] = -(10.0 + h2_load)
-    n.links_t.p2["hb"] = pd.Series(10.0, index=n.snapshots)
+    n.links_t["p2"] = pd.DataFrame({"hb": 10.0}, index=n.snapshots)
     n.add("Load", "h2_sold", bus="h2", p_set=h2_load)
     n.loads_t.p["h2_sold"] = h2_load
     n.add("Store", "h2_tank", bus="h2", e_nom=1000.0)
