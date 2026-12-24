@@ -13,7 +13,13 @@ import pytest
 from services.adequacy import critical_feeders as cf
 from services.adequacy import mc
 from services.adequacy.copt import CoptUnit
-from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
+from services.adequacy.mc import (
+    MCInputs,
+    PocketSpec,
+    StorageSpec,
+    simulate,
+    with_pockets,
+)
 from tests.test_adequacy_feeder_sizes import _own_unit, _second
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
@@ -422,9 +428,7 @@ def _certified_inputs(n):
         _run(n, _pack())
     finally:
         cf.mc_pocket_specs = real
-    from dataclasses import replace
-
-    return replace(kept["inputs"], pockets=kept["specs"])
+    return with_pockets(kept["inputs"], kept["specs"])
 
 
 @pytest.mark.parametrize("p_min, verdict", [(0.0, "inconclusive"), (-1.0, "pass")])
