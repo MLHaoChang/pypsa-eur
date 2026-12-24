@@ -177,7 +177,9 @@ class Run:
             gives = mw[h] * dt
             k, ratio = (None, None) if grid is None else (grid[0], grid[1][h])
             if k is not None and spare and spare[k] is not None:
-                gives = np.minimum(gives, spare[k] * ratio)
+                # Shut: 0, also of a grid that always has enough.
+                has = spare[k] * ratio if ratio > 0.0 else 0.0
+                gives = np.minimum(gives, has)
             _charge_only(gives, level, power, e_nom[rows], eff_s[rows], eff_d[rows])
             if k is not None and spare and spare[k] is not None and ratio > 0.0:
                 took = (left[rows] - power).sum(axis=0)
