@@ -122,12 +122,11 @@ def _flow_by_opening(network, phase, **pf_kwargs):
     groups = open_branches.by_opening(network, sns)
     if not any(gone for _hours, gone in groups):
         return run_pf(network, phase, snapshots=sns, **pf_kwargs)
-    names = sorted({f"{cls} {name}" for _hours, gone in groups for cls, name in gone})
     say = phase or (lambda _text: None)
-    say(
-        f"AC PF: {len(names)} line(s) or transformer(s) that can carry nothing are out of the flow in those "
-        f"hours ({', '.join(names[:5])}{'...' if len(names) > 5 else ''})."
+    names = open_branches.named(
+        sorted({branch for _, gone in groups for branch in gone})
     )
+    say(f"AC PF: left out in the snapshots in which they can carry nothing: {names}.")
     results, seeded_by, flows = [], [], []
     for hours, gone in groups:
         with open_branches.without(network, gone):
@@ -198,6 +197,7 @@ def _mark_shortages(network, hours, parts, result, say) -> None:
             part = network.buses.at[buses[0], "sub_network"]
             result["converged"].loc[short, part] = False
             say(
-                f"AC PF: bus {buses[0]} is cut off from every generator in {len(short)} snapshot(s) and "
-                f"misses up to {-net.min():.4g} MW there; those snapshots count as not converged."
+                f"AC PF: the part of the network around bus “{buses[0]}” is cut off from every generator in "
+                f"{len(short)} snapshot{'s' if len(short) > 1 else ''} and lacks up to {-net.min():.4g} MW there. "
+                f"{'Those snapshots count' if len(short) > 1 else 'That snapshot counts'} as not converged."
             )

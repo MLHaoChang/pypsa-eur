@@ -180,7 +180,7 @@ def test_the_app_solves_it(strategy):
     status, log, _state = _solve(n, _config(strategy))
     assert status == "ok", log[-3000:]
     half, whole = len(n.snapshots) // 2, len(n.snapshots)
-    assert f"line “ab” in {half} of {whole} hours" in log
+    assert f"line “ab” in {half} of {whole} snapshots" in log
     done = n.generators_t.p["unit"].round(4).tolist()
     assert done == [100.0, 15.0, 100.0, 15.0] * (len(n.snapshots) // 4)
 
@@ -272,6 +272,14 @@ def test_a_candidate_that_was_not_built_is_named_in_the_log():
     assert len(said) == 1
 
 
+def test_a_long_list_of_names_is_cut_after_five():
+    names = [("Line", str(k)) for k in range(7)]
+    assert open_branches.named(names).endswith("line “4” and 2 more")
+    assert open_branches.named(names[:5]).endswith("line “4”")
+    text = open_branches.hourly_opening_text(names[:2])
+    assert "line “0”, line “1” can carry power in some hours only: their" in text
+
+
 # ── N-1 ───────────────────────────────────────────────────────────
 
 
@@ -340,7 +348,7 @@ def test_the_load_flow_leaves_a_shut_line_out_in_its_hours():
     _set_dispatch(n)
     control = n.generators.control.copy()
     result, said = _flow(n)
-    assert result["converged"].to_numpy().all() and "Line ab" in said[0]
+    assert result["converged"].to_numpy().all() and "line “ab”" in said[0]
     ab, ac = n.lines_t.p0["ab"], n.lines_t.p0["ac"]
     assert ab.iloc[[0, 2]].tolist() == [0.0, 0.0]
     assert ab.iloc[[1, 3]].to_numpy() == pytest.approx(10.0, abs=0.1)
@@ -388,7 +396,7 @@ def test_a_part_cut_off_from_every_generator_does_not_converge():
     n.generators_t.p_set["dear"] = [305.0] * 4
     result, said = _flow(n)
     assert result["converged"].all(axis=1).tolist() == [False, True, True, True]
-    assert any("bus d" in line and "5 MW" in line for line in said)
+    assert any("bus “d”" in line and "5 MW" in line for line in said)
 
 
 def test_a_cut_off_part_with_its_own_battery_converges():
@@ -441,7 +449,7 @@ def test_a_stored_plan_reads_out_of_date_where_its_result_changes():
 def test_a_candidate_not_built_is_named_by_the_apps_solve():
     n = _ring(s_nom_extendable=True, s_nom=0.0, s_nom_max=50.0, capital_cost=1e9)
     status, log, _state = _solve(n, _config())
-    assert status == "ok" and "“ab” got a size of 0" in log
+    assert status == "ok" and "“ab” was not built (size 0)" in log
 
 
 def test_the_solve_leaves_the_generators_controls():

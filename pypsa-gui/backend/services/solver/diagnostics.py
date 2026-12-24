@@ -1326,15 +1326,20 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
 
 def _log_unbuilt_ring_lines_post_solve(network, phase) -> None:
     """E1-42: name the candidate lines and transformers whose ring the solve kept closed though it built none."""
-    from services.solver.open_branches import unbuilt_in_a_ring
+    from services.solver.open_branches import named, unbuilt_in_a_ring
 
-    names = [f"{cls.lower()} “{name}”" for cls, name in unbuilt_in_a_ring(network)]
-    if names:
-        phase(
-            f"WARN: {', '.join(names[:5])}{'...' if len(names) > 5 else ''} got a size of 0, but the solve still "
-            "counted it in its ring, so the lines beside it carried nothing. Delete it and run again to see the "
-            "plan without it."
-        )
+    names = unbuilt_in_a_ring(network)
+    if not names:
+        return
+    one = len(names) == 1
+    was, them, rings = (
+        ("was", "it", "its ring") if one else ("were", "them", "their rings")
+    )
+    phase(
+        f"WARN: {named(names)} {was} not built (size 0), but the solve still counted {them} in {rings}. That can "
+        f"hold back the other lines of the {'ring' if one else 'rings'} and make the plan more expensive than "
+        f"needed. To check, delete {them} and run again."
+    )
 
 
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:

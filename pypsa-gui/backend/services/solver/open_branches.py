@@ -263,27 +263,32 @@ def shut_by_the_hour(n, sns: pd.Index) -> list[Branch]:
     return sorted(b for b in ringed if not nothing[b[0]][b[1]].all())
 
 
+def named(branches, detail=lambda _branch: "") -> str:
+    """“ab” with its class and ``detail``, five at most, then how many more."""
+    listed = [f"{cls.lower()} “{name}”{detail((cls, name))}" for cls, name in branches]
+    more = f" and {len(listed) - 5} more" if len(listed) > 5 else ""
+    return ", ".join(listed[:5]) + more
+
+
 def hourly_opening_text(names: list[Branch]) -> str:
-    listed = ", ".join(f"{cls.lower()} “{name}”" for cls, name in names[:5])
-    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    one = len(names) == 1
     return (
-        f"N-1 security can't run while {listed}{more} can carry power in some hours only (Usable share of "
-        "rating is 0 in the others): after an outage the power would split differently from hour to hour. "
-        "Give it a share above 0 in every hour, set the share to 0 in all hours, or switch N-1 security off."
+        f"N-1 security can't run while {named(names)} can carry power in some hours only: "
+        f"{'its' if one else 'their'} hourly series “Usable share of rating” is 0 in the others. After an outage "
+        "the power would split differently from hour to hour. Change the series so that it is above 0 in every "
+        "hour, or 0 in every hour. Or switch N-1 security off under What the Run computes."
     )
 
 
 def opening_text(n, sns: pd.Index) -> str | None:
-    """For the run's log: which branches the solve leaves out of their ring, and in how many hours."""
-    hours = in_a_ring(n, sns)
-    if not hours:
+    """For the run's log: which branches the solve leaves out of their ring, and in how many snapshots."""
+    out = in_a_ring(n, sns)
+    if not out:
         return None
-    listed = "; ".join(
-        f"{cls.lower()} “{name}” in {int(out.sum())} of {len(sns)} hours"
-        for (cls, name), out in sorted(hours.items())[:5]
+    count = named(
+        sorted(out), lambda b: f" in {int(out[b].sum())} of {len(sns)} snapshots"
     )
-    more = f" and {len(hours) - 5} more" if len(hours) > 5 else ""
-    return f"Can carry nothing, so left out of the ring it lies in: {listed}{more}."
+    return f"Left out of their ring while they can carry nothing: {count}."
 
 
 def by_opening(n, sns: pd.Index) -> list[tuple[pd.Index, list[Branch]]]:
