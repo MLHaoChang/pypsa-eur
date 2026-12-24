@@ -42,6 +42,7 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from models.commercial import contract_type
 from models.finance import FinanceInputs
 from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
