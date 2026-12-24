@@ -38,6 +38,7 @@ CASES = {
     "negative year, 5 years": (-1, 5.0, (True, False)),
     "planned 2050": (2050, 30.0, (False, False)),
     "retired 2025": (2000, 25.0, (False, False)),
+    "retired 2020": (1990, 30.0, (False, False)),
     "between the periods": (2032, 5.0, (False, False)),
     "built 2040": (2040, 30.0, (False, True)),
     "built 2030, 5 years": (2030, 5.0, (True, False)),
