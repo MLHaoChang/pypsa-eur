@@ -669,3 +669,13 @@ def test_a_feeder_without_loss_that_fails_leaves_the_poorer_one(over):
         n.links.at["crit_feeder", "bus0"] = "mid"
     got = _certified(n)
     assert got["verdict"] != "pass" and got["lole_ci"][1] >= 87.6
+
+
+def test_a_section_with_the_most_supply_pays_its_feeder_once():
+    """The section has 10.1 MW left and 95 % of them arrive: 9.59 MW for the hub's 9.5. Only the feeder's own outages,
+    1 % of the year, are short."""
+    n = _section_with_a_set(hub=0.001, town=9.5, ohm=0.0)
+    n.generators.at["own", "p_nom"] = 20.1
+    n.links.loc["crit_feeder", ["efficiency", "p_min_pu"]] = [0.95, -1.0]
+    n.links.loc["import_poc", "p_nom"] = 0.001
+    assert 60.0 < _certified(n)["mc_lole_h"] < 120.0

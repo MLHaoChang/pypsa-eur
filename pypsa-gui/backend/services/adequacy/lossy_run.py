@@ -465,8 +465,8 @@ def with_losses_in_limits(n, inputs, seen):
 
 
 def with_part_pockets(parts, pockets) -> tuple:
-    """``(parts, pockets)`` that know of each other. What a pocket in a part sends and draws loses the part's share,
-    so its own (``back_eff``) must not be taken as well."""
+    """``(parts, pockets)`` that know of each other. The parts hold every loss inside the site, that of a pocket's
+    feeders too, also where the pocket is the reference: its own (``back_eff``) must not be taken as well."""
     held = {}
     split: dict = {}
     for p in pockets:
@@ -489,8 +489,6 @@ def with_part_pockets(parts, pockets) -> tuple:
         for p in pockets:
             if p.buses and set(p.buses) <= part.buses:
                 held.setdefault(j, []).append(p.name)
-    inside = {name for names in held.values() for name in names}
-    inside |= {x.name for found in split.values() for x in found}
     return (
         tuple(
             dataclasses.replace(
@@ -500,10 +498,7 @@ def with_part_pockets(parts, pockets) -> tuple:
             )
             for j, part in enumerate(parts)
         ),
-        tuple(
-            dataclasses.replace(p, back_eff=()) if p.name in inside else p
-            for p in pockets
-        ),
+        tuple(dataclasses.replace(p, back_eff=()) for p in pockets),
     )
 
 

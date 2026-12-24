@@ -285,12 +285,15 @@ def test_what_is_lost_on_the_way_back_counts_where_the_run_counts_it():
                 back_eff=(np.full(H, 0.8),))  # fmt: skip
     pocket = PocketSpec("hall", (("to hall", 0.0, 8.0),), stores=("ups",), **hall)
     assert _eue(with_pockets(fleet, (pocket,))) == pytest.approx(0.0, abs=1e-6)
-    # A store elsewhere with the same limit keeps it as it is.
-    other = PocketSpec("hall", (("to hall", 0.0, 8.0),), **hall)
-    (kept,) = with_pockets(fleet, (other,)).storage
-    assert [most.max() for group, most in kept.limits if group.startswith("reach")] == [
-        6.0
-    ]
+    # The fleet's limit holds it (E4-41), so no section adds it again, whether the store is in it or not.
+    for stores in (("ups",), ()):
+        (kept,) = with_pockets(
+            fleet, (dataclasses.replace(pocket, stores=stores),)
+        ).storage
+        limits = [
+            most.max() for group, most in kept.limits if group.startswith("reach")
+        ]
+        assert limits == [7.25]
 
 
 # ── random small sites against a linear program ───────────────────────────
