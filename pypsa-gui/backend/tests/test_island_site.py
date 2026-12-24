@@ -429,22 +429,52 @@ def test_the_short_ways_to_the_same_plan(losses, monkeypatch):
         n.optimize(
             solver_name="highs", extra_functionality=rows, transmission_losses=losses
         )
-        return n.objective, _p_nom(n), n.model.constraints
+        return n.objective, _p_nom(n), n.model
 
-    def hours(rows):
-        return rows["Site-balance-hall"].sizes["snapshot"]
+    def hours(model):
+        return model.constraints["Site-balance-hall"].sizes["snapshot"]
 
-    cost, size, rows = plan()
+    cost, size, model = plan()
     same = pytest.approx(cost), pytest.approx(size)
-    assert size > 1.0 and "Site-balance-hall" not in rows
+    assert size > 1.0 and "Site-balance-hall" not in model.constraints
     monkeypatch.setattr(island_site, "PORTION", 5)
     assert plan()[:2] == same
     with monkeypatch.context() as without:
         without.setattr(island_site, "_least", lambda *_: None)
-        *found, rows = plan()
-        assert tuple(found) == same and hours(rows) == 10
+        *found, model = plan()
+        assert tuple(found) == same and hours(model) == 10
+        used = abs(model.solution["Island-line-lost-hall"]).max().item()
+        if losses:
+            used += model.solution["Island-line-loss-lost-hall"].max().item()
+        assert used == pytest.approx(4.0, abs=TOL)  # the feeder at its rating
         without.setattr(
             island_site, "_alike", lambda n, sns, *_: (sns, np.arange(len(sns)))
         )
-        *found, rows = plan()
-        assert tuple(found) == same and hours(rows) == 24
+        *found, model = plan()
+        assert tuple(found) == same and hours(model) == 24
+
+
+@pytest.mark.parametrize("what", ["two buses", "feeder", "genset", "line"])
+def test_the_solve_keeps_the_balances_where_an_hour_is_not_on_its_own(
+    what, monkeypatch
+):
+    monkeypatch.setattr(island_site, "_least", lambda *_: pytest.fail("beforehand"))
+    n = _behind(gensets=[("g", 1.0)], max_hours=2.0)
+    more = []
+    if what == "two buses":
+        more = ["second"]
+        n.add("StorageUnit", "second", bus="hall", p_nom=1.0, max_hours=2.0)
+        n.storage_units["cyclic_state_of_charge"] = True
+    if what == "feeder":
+        n.links.loc["feeder", "p_nom_extendable"] = True
+    if what == "genset":
+        n.generators.loc["g", ["p_nom_extendable", "capital_cost"]] = [True, 1e6]
+    if what == "line":
+        n.remove("Link", "feeder")
+        n.buses["v_nom"] = 20.0
+        ends = {"bus0": "site", "bus1": "hall", "s_nom_extendable": True}
+        n.add("Line", "feeder", x=1.0, s_nom_max=100.0, **ends)
+    units = {"bess": dict(_BESS), "crit": dict(CRIT), "g": _genset(unit_mw=_a(1.0))}
+    units |= {name: dict(_BESS) for name in more}
+    _solve(n, _island(units=units, rt=["bess", *more]))
+    assert "Site-balance-hall" in n.model.constraints
