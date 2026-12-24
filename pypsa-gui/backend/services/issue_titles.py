@@ -25,6 +25,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Buses and connections
     "bus_v_nom_invalid": "Bus voltage must be positive",
     "bus_ref_missing": "Connection to a bus is missing",
+    "bus_carrier_missing": "Bus has no carrier and doesn't count as electric",
+    "bus_carrier_unknown": "Bus carrier isn't known to the app",
     "bus_ref_unknown": "Connected bus does not exist",
 
     # Loads

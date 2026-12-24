@@ -616,3 +616,24 @@ def test_a_lossy_path_to_an_unknown_bus_is_named():
     n = _brine()
     n.add("Link", "long", bus0="site", bus1="well", p_nom=5.0, efficiency=0.5)
     assert dtc._priority_caveats(n, SolverConfig(), exclude=set())[1] == ["long"]
+
+
+@pytest.mark.parametrize("bus", ["heat", "H2", "battery"])
+def test_a_bus_that_says_what_it_carries_gets_no_warning(bus):
+    n = _site(bus, "heat")
+    assert not [
+        i for i in validate_for_run(n, SolverConfig()) if "bus_carrier" in i.code
+    ]
+
+
+def test_a_critical_load_on_an_unknown_bus_is_allowed_and_one_on_a_heat_bus_is_not():
+    from services.solver.contingency_dispatch import Scenario, issues
+
+    n = _brine()
+    n.add("Bus", "warm", carrier="heat")
+    n.add("Load", "radiators", bus="warm", p_set=1.0)
+    loss = Scenario("unit out", "unit_trip", (("Generator", "unit"),), 1.0, 8.0)
+    said = issues(n, [loss], ["pump", "radiators"], 3000.0)
+    assert [s for s in said if "not on an electrical bus" in s] == [
+        "critical_loads: not on an electrical bus: ['radiators']"
+    ]
