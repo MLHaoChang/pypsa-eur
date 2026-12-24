@@ -21,14 +21,22 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 ## Planned, in this order
 
-1. #3187 (ready), #3280 → #3308 → #3319, #3323 (#3323 meets #3332 in three files)
+A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
+
+1. #3187 (ready), #3280 → #3308 → #3319, #3323 (meets #3332 in three files) → #3354
 2. Reliability joins a, b, c (#3185 #3211 · #3264 #3326 #3164 #3337 · #3305)
 3. #3126 (after the joins), then its form PR, then E4-56
-4. #3198, #3108, #3064, #3227; #3158 → #3239 → #3115 → #3243 → #3276
-5. #3099 → #3131 → #3133, #3159 → #3315, #3327, #3248, #3231
-6. #3177 → #3294 → #3310; #3334; #3344 → #3353
-7. #3270 → #3277 → #3299 → #3324; after #3277: #3314 → #3328 → #3331 → #3343
-8. #3216 + #3291; #3224 → #3256 → #3272 → #3336; #3354 after #3323
+4. #3198 → #3358 → E6-24, #3108, #3064, #3227, #3345
+5. #3342, #3346 (both need batch 30), #3351 and #3357 (need batch 29)
+6. #3158 → #3239 → #3115 → #3243 → #3276
+7. #3216 → #3291
+8. #3099 → #3131 → #3133 → #3159 → #3315, #3327, #3248, #3231; #3333
+9. #3177 → #3294 → #3310 → #3312 → #3320; #3334; #3344 → #3353 → #3359
+10. #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343
+11. #3309 → #3273; #3218 → #3247; #3224 → #3256 → #3272 → #3336
+
+Not in a batch: #3044 with #3067 and #3082 (own full test).
+Waiting for the owner's word on the engine gatekeeper's approval: #3230, #3277, #3309, #3312.
 
 ## Engine revision numbers
 
