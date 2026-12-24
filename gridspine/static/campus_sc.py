@@ -35,6 +35,7 @@ import math
 import pandapower.shortcircuit as sc
 import pandas as pd
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static.island_sc import machine_net
 from gridspine.static.series_caps import PROTECTION, series_caps
 
@@ -75,6 +76,7 @@ def campus_fault_levels(campus, installed, *, island=False) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
     ``detail``. ``island`` takes the grid out (GC-08b)."""
+    refuse_built(campus)
     net = machine_net(campus, installed, island=island)
     sc.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()

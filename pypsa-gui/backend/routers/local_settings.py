@@ -99,7 +99,8 @@ def probe_api_key() -> tuple[str, str]:
         return "sdk_not_installed", "The anthropic package is missing from this build."
 
     try:
-        anthropic.Anthropic().models.list(limit=1)
+        # Passed for the same reason as in harness.providers.anthropic.build_client.
+        anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY")).models.list(limit=1)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
         logger.warning("local settings: key probe rejected (%s)", type(exc).__name__)
         return "rejected", "Anthropic rejected this key."

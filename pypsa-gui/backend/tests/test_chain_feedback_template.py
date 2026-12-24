@@ -20,6 +20,7 @@ from services.solver_service import SolverConfig
 from services.study_chain import feedback as F
 from services.study_chain import feedback_template as FT
 from tests import test_sizing_loop_commercial as M
+from tests import test_sizing_loop_runner as L
 
 ENVELOPE = {
     "phases": [
@@ -122,11 +123,11 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
 
     By hand, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out 3 % of the
-    time each, the grid link 0.2 %, the site transformer 0.5 %. With 63 MW: 0.995 * (1 - 0.002 * (1 - 0.97**4))
-    = 99.48 %. Without a link: 0.995 * 0.97**4 = 88.09 %. The engine gives that figure for a link too small to
-    carry the load alone as well. It is strict on purpose: gensets on one fuel line get no credit beside a partial
-    grid connection (issue 55). The exact count is 98.96 % at 10 MW, which misses the 99 % target
-    too, and 99.48 % at 30 MW, which only the engine's strict rule fails."""
+    time each, the grid link 0.2 %, the site transformer 0.2065 % (18.09 h a year, `test_template_outage_data`).
+    With 63 MW: 0.997935 * (1 - 0.002 * (1 - 0.97**4)) = 99.77 %. Without a link: 0.997935 * 0.97**4 = 88.35 %.
+    The engine gives that figure for a link too small to carry the load alone as well. It is strict on purpose:
+    gensets on one fuel line get no credit beside a partial grid connection (issue 55). The exact count is 99.25 %
+    at 10 MW and 99.77 % at 30 MW; both meet the 99 % target, and only the engine's strict rule fails them."""
     n, t = _setup(target=0.99)
     for col, v in (
         ("p_nom_extendable", True),
@@ -145,7 +146,8 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     plan = t.plan(state)
     assert plan["sizes"][f"links:{M.LINK}"] == library_mva
     seen = t.ram(plan, state)
-    hand = 0.995 * (1 - 0.002 * (1 - 0.97**4)) if meets else 0.995 * 0.97**4
+    transformer = 1 - 0.002065448
+    hand = transformer * (1 - 0.002 * (1 - 0.97**4) if meets else 0.97**4)
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
@@ -222,3 +224,36 @@ def test_a_stop_inside_the_inner_sizing_loop_aborts_the_run_with_the_finished_ro
     _, t = _setup(stop_event=stop, sizing=sizing)
     out = _run(t)
     assert out["status"] == "aborted" and [r["round"] for r in out["rounds"]] == [1]
+
+
+def test_a_larger_frozen_transformer_raises_the_plan_cost_and_flags_no_drop():
+    """E8-01: each round's cost holds the transformer its full-year solve froze. A derated on-site unit moves the
+    plan from 100 to 125 MVA; without the transformer in the cost the dearer round reads cheaper, and the run
+    warns of a lost cut."""
+    unit_cost = 100_000.0
+    n = L._weak_flat_d()
+    n.set_snapshots(n.snapshots[:24])
+    n.snapshot_weightings.loc[:, "objective"] = 8760 / 24
+    n.links.at["trafo", "capital_cost"] = unit_cost
+    # Fuel just below the 75 EUR/MWh import, so the derate itself adds little cost.
+    n.add("Generator", "onsite", bus="mv", p_nom=5.0, marginal_cost=74.9)
+    t = FT.Template(
+        n, L._config(), L._inputs(reduce=True), run_id="t", target_availability=0.9
+    )
+    frozen = []
+
+    def derate_once(_plan, state):
+        frozen.append(t.inner["final"]["frozen"]["trafo"])
+        check = {"ok": True, "evaluated": 1, "source": "test"}
+        if state["round"] == 1:
+            check.update(ok=False, derates={"onsite": 0.1})
+        return check
+
+    out = F.run_feedback(
+        t.plan, [("ram", derate_once)], derate_targets=t.derate_targets
+    )
+    assert out["status"] == "converged", out["verdict"]
+    assert frozen == [100.0, 125.0]
+    first, second = (r["plan"]["cost_eur"] for r in out["rounds"])
+    assert second - first > 0.9 * 25.0 * unit_cost
+    assert "cost_drop" not in out["rounds"][1] and out["warnings"] == []
