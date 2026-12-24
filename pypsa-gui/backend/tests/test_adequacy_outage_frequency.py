@@ -106,6 +106,13 @@ def test_an_outage_longer_than_the_week_is_not_counted_at_its_start():
     assert mean < 0.03
 
 
+def test_a_week_with_a_battery_has_one_figure_for_the_hours():
+    """Its hours start with what the weeks before left, as its count does."""
+    got = of.interruptions(_inputs([_outage((10, 20))], [_battery(2)]), draws=1)
+    assert "hours_per_year_carried" not in got["by_period"]["ALL"][of.ALL_LOAD]
+    assert of.AS_THE_YEAR_BEFORE not in got["notes"]
+
+
 def test_without_a_battery_only_the_step_before_the_week_is_needed():
     """Out in the week's last and first hours: one interruption a week, not two."""
     row = _count(_inputs([_outage((0, 5), (160, 168))]))[of.ALL_LOAD]
