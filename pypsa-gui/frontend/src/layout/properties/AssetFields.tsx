@@ -57,7 +57,7 @@ function AssumedRating({ spec, current, typed }: { spec: AssetFieldSpec; current
   if (!isAssumedRating(spec, current) || !typed.trim() || Number(typed) !== displayValue(spec, current[spec.key])) return null
   return (
     <div className="col-span-2 -mt-0.5 text-[9px]">
-      <AssumedChip source="the file states no limit" testId={`asset-rating-assumed-${spec.key}`} />
+      <AssumedChip source="the imported file states no limit" testId={`asset-rating-assumed-${spec.key}`} />
     </div>
   )
 }
@@ -91,7 +91,7 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
     const badge = stamp && isAssumed(stamp)
       ? <span title={provenanceTitle(stamp)} data-testid={`asset-prov-${f.key}`} data-status="default"><AssumedChip bare /></span>
       : isAssumedRating(f, asset) ? <AssumedChip bare testId={`asset-rating-assumed-${f.key}`} /> : chipOf(stamps, f.key)
-    const note = isAssumedRating(f, asset) ? 'The file states no limit.' : staleNote(stamps?.[f.key], 'readout')
+    const note = isAssumedRating(f, asset) ? 'The imported file states no limit.' : staleNote(stamps?.[f.key], 'readout')
     const withField = { ...item, field: f.key }
     out.push(badge ? { ...withField, badge, ...(note ? { note } : {}) } : withField)
   }

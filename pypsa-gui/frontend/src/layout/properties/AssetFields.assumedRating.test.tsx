@@ -10,7 +10,7 @@ import { ExpandedProps } from './cardKit'
 
 const render = (ui: ReactElement) => plainRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
 const schemaOf = (component: string) => (fixture as Record<string, unknown>)[component] as AssetSchema
-const WORDS = 'the file states no limit'
+const WORDS = 'the imported file states no limit'
 
 afterEach(() => cleanup())
 
@@ -25,7 +25,7 @@ describe('an assumed rating', () => {
     cleanup()
     render(<ExpandedProps items={assetReadoutItems(schemaOf(component), asset)} />)
     expect(screen.getByTestId(`asset-rating-assumed-${key}`).textContent).toBe('Assumed')
-    expect(screen.getByTestId('row-note').textContent).toBe('The file states no limit.')
+    expect(screen.getByTestId('row-note').textContent).toBe('The imported file states no limit.')
   })
 
   it.each(['60', '', '1000.5'])('loses the mark while the user types "%s"', typed => {
@@ -38,7 +38,7 @@ describe('an assumed rating', () => {
     edit('Line', asset, '1000')
     render(<ExpandedProps items={assetReadoutItems(schemaOf('Line'), asset)} />)
     expect(screen.queryByTestId('asset-rating-assumed-s_nom')).toBeNull()
-    expect(screen.queryByText('The file states no limit.')).toBeNull()
+    expect(screen.queryByText('The imported file states no limit.')).toBeNull()
   })
 
   it('marks the rating alone, not its bounds', () => {
