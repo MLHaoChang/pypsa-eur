@@ -264,14 +264,16 @@ def refresh_ratings(project) -> list[dict]:
     draft the campus again). Saved (validated) only when something
     changed. Returns what changed: ``{unit, field, from, to}`` per rating,
     ``{unit, added: True}`` per new unit, ``{unit, added: False, reason}``
-    for one that cannot be added."""
+    for one that cannot be added. A unit of the file that this solve does not
+    build is ``{unit, built: False, reason}``: the file keeps it, with what the
+    user entered, and the study counts it out of service (``campus_hourly``)."""
     import yaml
 
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    spec = yaml.safe_load(path.read_text())
+    spec = ce.stored_campus(path)
     campus = spec["campus"]
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
@@ -282,11 +284,12 @@ def refresh_ratings(project) -> list[dict]:
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
         draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+    ce.state_load_kinds(project, draft["units"])
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
+        raise HTTPException(status_code=422, detail=ce.clip(f"refreshing the ratings: {exc}")) from exc
     for name, ids in sorted(drafted.items()):
         if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
             raise HTTPException(status_code=422, detail=(
@@ -308,9 +311,9 @@ def refresh_ratings(project) -> list[dict]:
                 if field == "s_mva":     # the MW just written over the power factor this file keeps
                     new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    # a derived MVA is never a datasheet value, whatever the old one was
-                    target[field] = ({"value": new, "source": "assumed"} if field == "s_mva"
-                                     else {**(target.get(field) or {}), "value": new})
+                    # with its source: the new number is the solve's, not the old one's, and a derived MVA is never a
+                    # datasheet value
+                    target[field] = {**unit[field], "value": new}
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,
@@ -323,6 +326,13 @@ def refresh_ratings(project) -> list[dict]:
         text = yaml.safe_dump(spec, sort_keys=False)
         ce.check_campus_text(text)
         ce._write_campus(project, text)
+    gone = [name for name in mine if name not in drafted]
+    if gone:
+        with ce._netcdf_lock():
+            n = ce.cs.load_solved_network(ce._network(project))
+        changed += [{"unit": uid, "built": False,
+                     "reason": f"this solve does not build {name}, so the study counts it out of service"}
+                    for name in gone if ce.cs.not_built(n, name) for uid in mine[name]]
     return changed
 
 
