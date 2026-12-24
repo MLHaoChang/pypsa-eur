@@ -12,6 +12,7 @@ export interface FormEdits { onSet: (path: Path, value: unknown) => void; onRemo
 
 /** Plain names for the keys the Campus file uses most; any other key reads as sentence case. */
 const LABELS: Record<string, string> = {
+  pf: 'Power factor',
   pcc: 'Point of common coupling',
   bus: 'Bus',
   vn_kv: 'Nominal voltage (kV)',

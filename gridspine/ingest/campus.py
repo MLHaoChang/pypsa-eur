@@ -253,10 +253,16 @@ from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
+#: Fields that also take ``STATED_SOURCES``, neither of which names a document (SOURCE-FLAG-1): ``project``, worked out
+#: from the project's own demand when the file was drafted, and ``user``, entered in the campus file.
+USER_FIELDS = frozenset({"pf"})
+STATED_SOURCES = frozenset({"project", "user"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 #: What a load can be (``load_kind``). The app's site facts use the same list.
 LOAD_KIND = "load_kind"
 LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
+#: The kind that is IT alone; a load that also holds the cooling is not.
+IT_LOAD = "it"
 NOT_STATED = "not_stated"
 LOAD_KIND_SOURCES = ("template", "user")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")
@@ -603,8 +609,9 @@ def _tagged(where, field, spec, rows):
     entry = spec[field]
     if not isinstance(entry, dict) or "value" not in entry or "source" not in entry:
         raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(entry)}")
-    if not isinstance(entry["source"], str) or entry["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(SOURCES)}")
+    allowed = SOURCES | STATED_SOURCES if field in USER_FIELDS else SOURCES
+    if not isinstance(entry["source"], str) or entry["source"] not in allowed:
+        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(allowed)}")
     v = entry["value"]
     if not is_finite_number(v):
         raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")

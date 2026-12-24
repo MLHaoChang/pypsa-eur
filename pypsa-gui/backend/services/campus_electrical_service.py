@@ -120,6 +120,8 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.ingest.load_pf import stated_demands
+    from gridspine.producers.campus import state_default_load_pf
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -593,6 +595,9 @@ PLANNING_META = "campus_planning.json"
 PLANNING_ERROR = "planning_error.json"
 STRENGTH_META = "campus_strength.json"
 STRENGTH_ERROR = "strength_error.json"
+#: The checks at another load power factor (LOAD-PF-1): which equipment they were solved with, and its reason file.
+LOAD_PF_META = "campus_load_pf.json"
+LOAD_PF_ERROR = "load_pf_error.json"
 #: The strength meta of a campus whose tie to the grid is normally open: no grid infeed to judge against.
 STRENGTH_NOT_EVALUATED = "not evaluated"
 STRENGTH_OPEN_TIE = "The tie to the grid is normally open, so there is no grid infeed to judge strength against"
@@ -667,6 +672,28 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs, load_kinds: dict | ContractError) -> None:
+    """The checks a load's assumed power factor can turn, at a lower value and at 1.0
+    (``campus_study.load_pf_campus``), with the run's own settings. After investing, so with the bought equipment
+    when there is any. The CSVs and ``LOAD_PF_META``, or the reason in ``LOAD_PF_ERROR``.
+    ``load_kinds`` as ``_psse_bundles`` takes it."""
+    def call():
+        if isinstance(load_kinds, ContractError):
+            raise load_kinds
+        try:
+            cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
+                              pcc_tap_control=s["pcc_tap_control"], load_kinds=load_kinds)
+        except ContractError:
+            raise
+        except Exception as exc:                               # the reason is shown: never an exception's own text
+            logger.exception("campus run: the load power factor checks failed in %s", run)
+            raise ContractError("an unexpected error, written to the server's log") from exc
+        return {"equipment": "bought" if (run / cs.INVESTED_YAML).is_file() else "as described"}
+
+    _gc03_screen(run, (cs.LOAD_PF_CSV, cs.LOAD_PF_LOADS_CSV, LOAD_PF_META, LOAD_PF_ERROR), "load power factor",
+                 call, LOAD_PF_ERROR, LOAD_PF_META)
 
 
 def islanding_outages(v) -> list:
@@ -1221,6 +1248,10 @@ def _results(run: Path):
         "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
+        # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
+        "load_pf": _gc03_results(run, LOAD_PF_META, LOAD_PF_ERROR,
+                                 {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV,
+                                  "demands": cs.LOAD_DEMANDS_CSV}),
     }
 
 
@@ -1603,6 +1634,8 @@ def get_state(project) -> dict:
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
+        # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
+        "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -1997,9 +2030,11 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
 
 
 def state_load_kinds(project, units: dict) -> None:
-    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``). Kinds that cannot be read never
-    cost the draft: it then states none, and the log says why."""
+    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``), and the default power factor that
+    follows each kind (LOAD-PF-1). Kinds that cannot be read never cost the draft: it then states none, and the log
+    says why."""
     site_facts.state_kinds(_site_kinds_or_none(project), units)
+    state_default_load_pf(units)
 
 
 def _refuse_dropping_switches(path: Path) -> None:
@@ -2789,6 +2824,29 @@ def _read_site_kinds(nc_key: tuple, marker: str) -> dict:
     return site_facts.kinds_by_name(json.loads(marker), n)
 
 
+@functools.lru_cache(maxsize=32)
+def _read_site_demands(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    rows = stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+    return {name: d for name, d in rows.items() if all(_as_json(v) for v in d.values())}
+
+
+def _as_json(v) -> bool:
+    """Whether the state's answer can hold ``v``: JSON has no infinity and no NaN."""
+    return not isinstance(v, float) or math.isfinite(v)
+
+
+def _site_demands_or_none(project) -> dict:
+    """``ingest.load_pf.stated_demands`` of the network the campus reads; like ``_site_kinds_or_none``, never fails
+    the state."""
+    try:
+        return _read_site_demands(_file_key(_network(project)))
+    except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
+        logger.warning("campus load demands not read for %s", project.name, exc_info=True)
+        return {}
+
+
 def _site_kinds_or_none(project) -> dict:
     """``site_kinds`` for the state and a draft: it must never fail them, so kinds that cannot be read are none."""
     try:
@@ -3065,6 +3123,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
+            _load_pf(published, s, criteria, profile_dirs, load_kinds)      # last, so with the bought equipment
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
@@ -3172,6 +3231,8 @@ def run_job_state(project):
 MILP_SUBDIR = "run_milp"
 MILP_SUMMARY_FILE = "campus_milp_summary.json"
 MILP_BASIS_FILE = "campus_milp_basis.json"
+#: In the basis, for a file the least-cost run did not have (a None there reads as "not recorded").
+ABSENT = "absent"
 THREAD_NAME = "campus-milp"
 
 _MILP_LOCK = threading.Lock()
@@ -3191,9 +3252,9 @@ def _milp_engine(run_dir, library, **kw):
 def _milp_inputs() -> tuple:
     """The least-cost run's files the MILP is made from: the prepared and
     ranked campus, the library it bought from and the basis it was costed
-    on, and its investment (the comparison is against it)."""
+    on, the loads' stated reactive demands, and its investment (the comparison is against it)."""
     return (cs.CAMPUS_YAML, cs.CAMPUS_MANIFEST, cs.HOURLY_CSV, cs.PCC_CSV, cs.METRICS_CSV, cs.SELECTED_CSV,
-            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.INVESTMENT_CSV)
+            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.LOAD_DEMANDS_CSV, cs.INVESTMENT_CSV)
 
 
 def _record_running(record) -> bool:
@@ -3264,7 +3325,7 @@ def _milp_stale(project, d: Path) -> bool:
 
         def digest(name):
             path = d / "run" / name
-            return _file_digest(path) if path.is_file() else None
+            return _file_digest(path) if path.is_file() else ABSENT
 
         pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
                 *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
@@ -3338,6 +3399,9 @@ def _prepare_milp_dir(d: Path, s: dict) -> Path:
         milp_dir.mkdir()
         inputs = {}
         for name in _milp_inputs():
+            if name == cs.LOAD_DEMANDS_CSV and not (run_dir / name).is_file():
+                inputs[name] = ABSENT        # a run from before the table: out of date once it appears
+                continue
             shutil.copyfile(run_dir / name, milp_dir / name)
             inputs[name] = _sha256_file(milp_dir / name)
     (milp_dir / MILP_BASIS_FILE).write_text(json.dumps({"settings": s, "inputs": inputs}))

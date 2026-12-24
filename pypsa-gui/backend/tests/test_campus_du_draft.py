@@ -37,15 +37,25 @@ def _sha(spec):
     return hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
 
 
+def _at_the_old_pf(spec):
+    """The one change since the hashes were taken: every load had 0.98 then (LOAD-PF-1)."""
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            assert unit["pf"] == {"value": 0.95, "source": "assumed"}
+            unit["pf"]["value"] = 0.98
+    return spec
+
+
 @pytest.mark.parametrize("tid", sorted(MASTER_SHA))
 def test_a_no_layout_campus_is_byte_identical_to_master(tid):
     n = T.BUILDERS[tid]()
-    assert _sha(draft_campus(n).spec) == MASTER_SHA[tid]
+    assert _sha(_at_the_old_pf(draft_campus(n).spec)) == MASTER_SHA[tid]
     block = T.dc_load_meta(tid, T.dc_load_spec(tid, {}))
     assert L.draft_layout(block) is None
     null = T.dc_load_meta(tid, T.dc_load_spec(tid, {"layout": None}))
     assert L.draft_layout(null) is None
-    assert _sha(draft_campus(n, layout=L.draft_layout(null)).spec) == MASTER_SHA[tid]
+    again = draft_campus(n, layout=L.draft_layout(null)).spec
+    assert _sha(_at_the_old_pf(again)) == MASTER_SHA[tid]
 
 
 def test_draft_layout_carries_the_resolved_counts_and_the_split_fractions():

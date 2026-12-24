@@ -155,6 +155,23 @@ def _s_mva(u) -> float:
     return float(s) if s is not None and s == s else math.nan
 
 
+def supplier_rating(campus, unit_ids=None) -> str:
+    """What the reactive power of the site's own units (``unit_ids``, else all that can supply) rests on, for a check
+    that needs it: "rated power factor 0.95, assumed". The rated power factor is ``p_mw / s_mva``; a range where the
+    units differ, every source named."""
+    units = campus.units[campus.units["kind"].isin(_SUPPLIERS)]
+    if unit_ids is not None:
+        units = units[units.index.isin(list(unit_ids))]
+    ratings = [float(u["p_mw"]) / _s_mva(u) for _, u in units.iterrows() if _s_mva(u) > 0]
+    if not ratings:
+        return ""
+    params = campus.params
+    said = params[params["element"].isin(units.index) & (params["param"] == "s_mva")]
+    low, high = f"{min(ratings):.3g}", f"{max(ratings):.3g}"
+    return ", ".join([f"rated power factor {low}" + (f" to {high}" if high != low else ""),
+                      *sorted(set(said["source"].astype(str)))])
+
+
 def _circle_q(s: float, p: float) -> float:
     """The inverter circle: the Q a unit of apparent power ``s`` has left at active power ``p``
     (0 past P = S; NaN for an unknown ``s``)."""

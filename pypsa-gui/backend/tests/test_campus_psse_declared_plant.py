@@ -355,6 +355,14 @@ def test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds(h
 
     _sidecar(hub)
     _island_campus(hub)
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(campus.read_text())
+    for unit in spec["campus"]["units"].values():
+        if (
+            unit["kind"] == "load"
+        ):  # the hashes are of 0.98, the default then (LOAD-PF-1)
+            unit["pf"] = {"value": 0.98, "source": "assumed"}
+    campus.write_text(yaml.safe_dump(spec, sort_keys=False))
     _frozen(hub)  # a fresh freeze of this very campus is in the store
     run = _run(hub)
     status = json.loads((run / ce.PSSE_STATUS_FILE).read_text())

@@ -763,6 +763,8 @@ export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
   site_load_kinds?: Record<string, string>
+  /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
+  site_load_demands?: Record<string, SiteLoadDemand>
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */
@@ -795,6 +797,8 @@ export interface CampusState {
    *  when none has run since the backend started. */
   run_job?: CampusRunJob | null
 }
+
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'

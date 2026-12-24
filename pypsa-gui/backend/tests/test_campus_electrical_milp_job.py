@@ -21,10 +21,12 @@ real least-cost pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
 import hashlib
+import json
 import threading
 import time
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -503,3 +505,44 @@ def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(hub, m
     assert out["summary"]["iterations"] == 1 and out["stop"] == "converged" and out["fallback"] is None
     assert out["comparison"][0]["milp_choice"] == "1 x B" and out["stale"] is False
     assert any("inverter" in n for n in out["notes"]) and any("reference values, not quotes" in n for n in out["notes"])
+
+
+def _with_demand(project, q):
+    path = project_registry.project_dir(project) / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    (name,) = {u.get("pypsa_name") for u in yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])["campus"][
+        "units"].values() if u["kind"] == "load"} & set(n.loads.index)
+    n.loads.loc[name, "q_set"] = q
+    path.unlink()
+    n.export_to_netcdf(str(path))
+    ce.draft(project, overwrite=True)
+
+
+def test_a_leading_demand_is_not_judged_in_the_joint_optimisation_either(hub, monkeypatch):
+    """GK on #3281: the demand table was not copied into ``run_milp/``, and the joint result passed."""
+    _with_demand(hub, -2.0)
+    engine = FakeEngine()
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    ce.start_milp_job(hub, SETTINGS)
+    finish(hub, engine)
+    d = ce.campus_dir(hub)
+    for run in (d / "run", d / ce.MILP_SUBDIR):
+        rows = pd.read_csv(run / ce.cs.COMPLIANCE_INVESTED_CSV).set_index("check")
+        for column in ("status_as_is", "status_with_measures"):
+            assert set(rows.loc[["pcc_reactive", "campus_voltage"], column]) == {"unknown"}, (run.name, column)
+    assert ce.get_state(hub)["milp"]["stale"] is False
+
+
+@pytest.mark.parametrize("appears", [True, False])
+def test_a_demand_table_that_appears_or_goes_makes_the_joint_result_out_of_date(milp_done, appears):
+    d = ce.campus_dir(milp_done)
+    table = d / "run" / ce.cs.LOAD_DEMANDS_CSV
+    kept = table.read_bytes()
+    if appears:                                                # as a run from before the table
+        table.unlink()
+        ce._prepare_milp_dir(d, json.loads((d / ce.SETTINGS_FILE).read_text()))
+        assert ce._milp_stale(milp_done, d) is False
+        table.write_bytes(kept)
+    else:
+        table.unlink()
+    assert ce._milp_stale(milp_done, d) is True
