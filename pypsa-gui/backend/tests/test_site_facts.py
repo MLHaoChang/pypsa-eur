@@ -784,16 +784,20 @@ PRODUCTS = {
 
 
 def _goals(tid):
-    lole = [("lole", "critical_load", "<=", 3.0, "h/yr", None, None)]
     if tid == "eh_ipp_hybrid":
         return [("share_delivered", "export", ">=", 0.97, "share", None, "no_failures")]
+    if tid.startswith("eh_microgrid"):  # the hospital
+        return [("lole", "critical_load", "<=", 3.0, "h/yr", None, None)]
     if tid not in PRODUCTS:
-        return lole
+        return []
     load = PRODUCTS[tid][0]
-    return [
-        *lole,
-        ("share_delivered", "product", ">=", 0.99, "share", load, "contract"),
-    ]
+    return [("share_delivered", "product", ">=", 0.99, "share", load, "contract")]
+
+
+def _subjects(tid):
+    if tid == "eh_ipp_hybrid":
+        return {"site", "export"}
+    return {"site", "all_load", "critical_load"} | ({"product"} & {"product" if tid in PRODUCTS else ""})  # fmt: skip
 
 
 @pytest.mark.parametrize("tid", sorted(KINDS))
@@ -816,7 +820,8 @@ def test_the_products_and_goals_of_each_template(networks, tid):
             (t.index, t.subject, t.rule, t.limit, t.unit, t.product, t.share_of)
             for t in targets
         ] == _goals(tid)
-        assert {t.source.kind for t in targets} == {"assumed"}
+        assert {t.source.kind for t in targets} <= {"assumed"}
+        assert S.subjects(m, n) == _subjects(tid)
         C.Goal(C.CAPEX, targets, found)  # they fit together
 
 
@@ -952,6 +957,9 @@ def test_only_a_stated_store_bridges():
         HOURS | {"why": ""},
         HOURS | {"subject": "all_load"},
         SHARE | {"share_of": None},
+        SHARE | {"product": ["offtake"]},
+        SHARE | {"product": {}},
+        SHARE | {"subject": ["product"]},
     ],
     ids=str,
 )
@@ -979,6 +987,47 @@ def test_a_goal_needs_what_it_is_for():
         "critical_load",
         "export",
     ]
+    n.loads.loc["load", "active"] = False
+    assert [t.subject for t in S.proposed_targets(goals, n)] == ["export"]
+    # Unknown is not "can export".
+    n.buses["eh_poc"] = False
+    assert S.read(goals, n).periods["all"].grid.exports is None
+    assert S.proposed_targets(goals, n) == ()
+
+
+def test_an_export_that_the_solve_may_still_build_can_have_a_goal():
+    n = _hub()
+    n.links["p_min_pu"] = -1.0
+    n.links["p_nom_extendable"], n.links["p_nom"] = True, 0.0
+    assert S.read(None, n).periods["all"].grid.exports == S.UNDECIDED
+    assert "export" in S.subjects(None, n)
+
+
+def test_a_load_that_is_not_there_is_no_subject():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    assert S.subjects(None, n) >= {"all_load"} and "product" not in S.subjects(None, n)
+    n.loads.loc["load", "active"] = False
+    assert "all_load" not in S.subjects(None, n)
+
+
+@pytest.mark.parametrize("is_set", [True, False])
+def test_a_placeholder_is_no_contract(is_set):
+    n = _hub()
+    n.loads.index = n.loads.index.str.replace("offtake", "h2_offtake")
+    rows = [3, {"set": False, "kind": ["x"]}, {"set": False, "kind": "energized_mw"},
+            {"set": is_set, "kind": "h2_offtake_mw", "year": 2030, "value": 2.0}]  # fmt: skip
+    block = _block([ROW | {"load": "h2_offtake"}]) | {"growth_inputs": rows}
+    assert len(S.products(block, n)) == is_set
+    assert len(S.products(block | {"growth_inputs": 3}, n)) == 1
+
+
+def test_a_product_keeps_the_unit_of_its_bus():
+    n = _hub()
+    n.buses.loc["h2", "unit"] = "MWh"
+    assert S.products(_block(), n) == ()
+    (p,) = S.products(_block([ROW | {"unit": "MWh"}]), n)
+    assert p.source.text.endswith("name and unit as the project states them")
 
 
 def test_what_a_project_states_wins_fact_by_fact(networks):
@@ -999,6 +1048,11 @@ def test_a_site_without_one_word_for_its_grid_is_none():
     changes = _site((2027, 2030), build_year=2030, lifetime=20)
     assert _grids(changes) == ["absent", "connected"] and S.site(None, changes) is None
     assert S.site(None, _site()) == C.Site(None, "connected")
+    staged = _site((2027, 2030))
+    assert len(S.site(None, staged).periods) == 2
+    for years in (0, -1, np.nan):
+        staged.investment_period_weightings["years"] = [years, 5]
+        assert S.site(None, staged) is None
 
 
 def test_a_network_with_scenarios_states_no_product():

@@ -92,3 +92,6 @@ The order is: the network, then the template's `site` block, else None. A fact i
 - **The goal for the hours short of all load is never proposed here.** It has a setting (`target_lole_h`) and its own reader.
 - **`site()` is None when the periods have different grids.** `contracts.Site` has one word for the grid.
 - **Not in 1b: whether the site must run as an island.** No engine reads it and `contracts.Site` has no field for it. It comes with its first reader.
+- **`subjects()` says what a goal can be about:** electrical load, critical load, product, export, the site. Only what is known to be there, so an unknown grid gives no export goal. Heat is not among them until something states which load is one.
+- **The critical load's 3 h/yr is proposed for the two microgrids only** (the hospital), as the table of issue 03 has it. Elsewhere it stood beside a looser goal the user had set for all load.
+- **A delivery the project marks as a placeholder is no contract** (`growth_inputs` rows that are not set): the user entered years that the example has no amount for. The same for a product whose bus counts in another unit than the one stated.

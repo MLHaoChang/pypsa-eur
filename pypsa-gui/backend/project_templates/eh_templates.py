@@ -3104,7 +3104,7 @@ SITE_PRODUCTS: dict[str, dict] = {
 def _site_goals(template_id: str) -> list[dict]:
     """The goals the app proposes, written as ``site.goals``. All are assumptions until the user sets one."""
     goals = []
-    if template_id in SITE_LOADS:
+    if SITE_LOADS.get(template_id) is _ISLAND_LOADS:  # the hospital; elsewhere the site type proposes the hours of all load
         goals.append({"index": "lole", "subject": "critical_load", "limit": 3.0,
                       "why": "3 hours a year for the critical load, the app's default"})
     if template_id in SITE_PRODUCTS:

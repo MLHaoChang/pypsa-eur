@@ -236,12 +236,6 @@
   "site": {
     "goals": [
       {
-        "index": "lole",
-        "limit": 3.0,
-        "subject": "critical_load",
-        "why": "3 hours a year for the critical load, the app's default"
-      },
-      {
         "index": "share_delivered",
         "limit": 0.99,
         "product": "h2_offtake",
