@@ -204,6 +204,22 @@ def test_the_copt_fidelity_note_is_kept():
     assert hasattr(zonal, "copt_fidelity_note")
 
 
+def test_a_table_that_is_not_exact_keeps_its_range_in_the_study(monkeypatch):
+    """With a shared event of the grid connection the study mixes one table per state of it."""
+    from services.adequacy import copt
+
+    monkeypatch.setattr(copt, "MAX_CELLS", 1)
+    n = _weak(grid_load=180.0)
+    n.generators["p_nom"] += 0.123456
+    n.links.loc["import_poc", ["common_mode_rate", "common_mode_mttr_hours"]] = [0.05, 24.0]
+    zonal = _freeze(n)
+    assert zonal.copt_error is None, zonal.copt_error
+    assert zonal.copt_metrics["common_mode_states"] == 2
+    low, high = zonal.copt_metrics["rough_table"]["lole_hours"]
+    assert low <= zonal.copt_metrics["lole_hours"] <= high and low < high
+    assert copt.rough_table_note(zonal.copt_metrics) in zonal.copt_fidelity_note
+
+
 def test_a_failed_fraction_falls_back_to_two_state_and_says_so(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("synthetic")

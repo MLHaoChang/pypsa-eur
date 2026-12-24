@@ -230,6 +230,71 @@ def test_the_screening_panel_gets_the_range_as_a_note_of_its_own(monkeypatch):
     assert out["fidelity_note"].endswith(out["rough_table_note"])
 
 
+def test_the_range_is_as_wide_as_the_rounding_of_every_unit(monkeypatch):
+    """Three units of odd size in steps of 1 MW: a state can be up to 3 MW off, not less."""
+    monkeypatch.setattr(C, "MAX_CELLS", 1)
+    units = [*_many(3), C.CoptUnit("even", 2.0, 0.1, basis="FOR", mttr_hours=6.0)]
+    dist = C.build_copt(units)
+    assert dist.delta_mw == 1.0
+    assert C.grid_error_mw(units, dist) == 3.0
+    load = pd.Series(0.5 * sum(u.capacity_mw for u in units) * PROFILE)
+    ends = [
+        C.hourly_adequacy(dist, load + by, weights=pd.Series(1.0, index=load.index))
+        for by in (-3.0, 3.0)
+    ]
+    got = _screen(units, load.to_numpy())["metrics"]["rough_table"]
+    assert got["lole_hours"] == pytest.approx([e["lole_hours"] for e in ends])
+    assert got["eue_mwh"] == pytest.approx([e["eue_mwh"] for e in ends])
+
+
+def test_a_plan_over_two_periods_keeps_the_range(monkeypatch):
+    monkeypatch.setattr(C, "MAX_CELLS", 400)
+    hours = pd.date_range("2030", periods=len(PROFILE), freq="h")
+    idx = pd.MultiIndex.from_product(
+        [(2030, 2040), hours], names=["period", "timestep"]
+    )
+    units = [
+        replace(u, capacity_series=u.capacity_mw * np.repeat([1.0, 0.9], len(PROFILE)))
+        for u in _many(10)
+    ]
+    load = pd.Series(4.2 * np.tile(PROFILE, 2), index=idx)
+    out = C.screening_analysis(units, load, weights=pd.Series(1.0, index=idx), voll=1.0)
+    rough = out["metrics"]["rough_table"]
+    alone = [
+        _screen(
+            [
+                replace(u, capacity_mw=f * u.capacity_mw, capacity_series=None)
+                for u in units
+            ],
+            4.2 * PROFILE,
+        )["metrics"]["rough_table"]
+        for f in (1.0, 0.9)
+    ]
+    for key in ("lole_hours", "eue_mwh"):
+        assert rough[key] == pytest.approx(np.sum([a[key] for a in alone], axis=0))
+    assert C.rough_table_note(out["metrics"]) in out["fidelity_note"]
+
+
+def test_the_widest_step_of_several_tables_is_the_one_stated():
+    from services.adequacy.copt_endpoint import _step_mw
+
+    tables = {
+        k: C.CapacityDistribution(np.ones(1), step)
+        for k, step in enumerate((0.1, 0.02))
+    }
+    assert _step_mw(tables[1]) == 0.02 and _step_mw(tables) == 0.1
+    states = C.CapacityDistribution(np.ones(1), None, np.zeros(1))
+    assert _step_mw({**tables, 2: states}) is None
+    parts = [
+        (
+            0.5,
+            {"rough_table": {"step_mw": s, "lole_hours": [1, 2], "eue_mwh": [3, 4]}},
+        )
+        for s in (0.1, 0.02)
+    ]
+    assert C.merge_rough(parts)["rough_table"]["step_mw"] == 0.1
+
+
 def test_the_bounds_of_two_periods_add_up():
     exact = {"lole_hours": 2.0, "eue_mwh": 5.0}
     rough = {
