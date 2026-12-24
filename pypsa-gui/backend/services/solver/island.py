@@ -1523,11 +1523,6 @@ def _yearly_cost(n, costs, comp, name) -> float | None:
     return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
 
 
-def _named(names, limit=5) -> str:
-    shown = ", ".join(f"“{name}”" for name in names[:limit])
-    return shown + (f" and {len(names) - limit} more" if len(names) > limit else "")
-
-
 def _no_cost_entered(n, comp, name) -> bool:
     """Whether a cost of 0 is an empty input: a purchase cost of 0 was typed,
     an empty one is NaN, and ``capital_cost`` is 0 by default."""

@@ -249,11 +249,11 @@ def test_a_blank_rate_and_life_come_from_the_projects_settings():
 def test_a_unit_without_a_cost_is_named_but_never_the_cheapest_while_another_has_one():
     row = _two({"capital_cost": 0.0})
     assert (row["candidate"], row["estimate"], row["added_mw"]) == ("bess", pytest.approx(1000.0), pytest.approx(10.0))
-    free = "No cost is entered for “g”, so the solve counts it as free."
+    free = "No cost is entered for “G”, so the solve counts it as free."
     assert row["estimate_note"] == free
     none = _two({"capital_cost": 0.0}, capital_cost=0.0)
     assert none["candidate"] in ("g", "bess") and none["estimate"] is None and none["added_mw"] > 0.0
-    assert "“g”" in none["estimate_note"] and "“bess”" in none["estimate_note"]
+    assert "“G”" in none["estimate_note"] and "“BESS”" in none["estimate_note"]
     assert none["estimate_note"].endswith("so the solve counts them as free.")
     assert _two({"capital_cost": 120.0})["estimate_note"] == ""
 
@@ -264,7 +264,7 @@ def test_an_unknown_cost_never_wins(unknown, g_first):
     known = {"capital_cost": 120.0}
     row = _two(*((unknown, known) if g_first else (known, unknown)))
     assert (row["candidate"], row["estimate"]) == ("h" if g_first else "g", pytest.approx(800.0))
-    assert row["estimate_note"] == (f"The cost of “{'g' if g_first else 'h'}” can't be worked out, so it is left out. "
+    assert row["estimate_note"] == (f"The cost of “{'G' if g_first else 'H'}” can't be worked out, so it is left out. "
                                     "Check its cost inputs.")
 
 
@@ -277,8 +277,8 @@ def test_when_no_unit_is_left_the_note_names_them_and_says_why():
     units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
     row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
     assert (row["candidate"], row["added_mw"], row["estimate"]) == (None, None, None)
-    assert row["estimate_note"] == ("The cost of “bess” can't be worked out, so it is left out. Check its cost inputs. "
-                                    "No estimate: “g” adds nothing to this cut.")
+    assert row["estimate_note"] == ("The cost of “BESS” can't be worked out, so it is left out. Check its cost inputs. "
+                                    "No estimate: “G” adds nothing to this cut.")
     n.storage_units.at["bess", "capital_cost"] = 100.0
     row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
     assert (row["candidate"], row["estimate_note"]) == ("bess", "")
@@ -298,7 +298,7 @@ def test_several_units_are_named_in_the_plural_and_five_at_most():
         n.add("Generator", name, bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0, p_max_pu=0.3)
     units = _units(gensets={name: _genset(spinning=True, p_min_pu=_a(0.3)) for name in names})
     cut = {**_cut("headroom_up", 12.0), "current": 10.0}
-    shown = "“g0”, “g1”, “g2”, “g3”, “g4” and 2 more"
+    shown = "“G0”, “G1”, “G2”, “G3”, “G4” and 2 more"
     row = _estimate(cut, n=n, units=units)
     assert row["estimate_note"] == row["label"] == f"No estimate: {shown} add nothing to this cut."
     n.generators["p_max_pu"] = 1.0
@@ -315,13 +315,13 @@ def test_a_class_whose_costs_cannot_be_read_leaves_its_units_out(monkeypatch):
                         lambda n, cfg: {k: v for k, v in real(n, cfg).items() if k != "generators"})
     row = _two({"capital_cost": 1.0})
     assert (row["candidate"], row["estimate_note"]) == (
-        "bess", "The cost of “g” can't be worked out, so it is left out. Check its cost inputs.")
+        "bess", "The cost of “G” can't be worked out, so it is left out. Check its cost inputs.")
 
 
 def test_more_than_the_unit_may_still_grow_is_said():
     assert _two(p_nom_max=15.0, p_nom_opt=5.0)["estimate_note"] == ""
     assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == (
-        "“bess” can only grow by 9 MW more, so it can't meet this cut alone.")
+        "“BESS” can only grow by 9 MW more, so it can't meet this cut alone.")
 
 
 def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
