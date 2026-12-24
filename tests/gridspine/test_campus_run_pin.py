@@ -72,7 +72,7 @@ def _before_issue_24(x):
     return f"no rating for {re.findall('“(.*?)”', x)}"
 
 
-GRID_NOTE = r"(?:\. )?Rests on a grid fault level of at most [\d,]+ MVA; ask the grid operator for the highest value"
+GRID_NOTE = r"(?:\. )?Rests on a grid fault level of at most [\d,]+ MVA. Ask the grid operator for the highest value"
 
 
 def _without_existing(spec: dict) -> None:

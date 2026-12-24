@@ -216,7 +216,7 @@ from gridspine.static.campus_flow import (
 from gridspine.static.campus_not_costed import NOT_COSTED, _bus_reason, not_costed, not_costed_count
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
 from gridspine.static.campus_sc import campus_fault_levels, judge
-from gridspine.static.campus_standing import board, stands
+from gridspine.static.campus_standing import board, matching_bays, stands
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
 from gridspine.templates.grid_codes import load_grid_code
@@ -689,14 +689,16 @@ def _switchgear_candidates(library, kv, ik_ka, ip_ka, f_hz, bays=lambda e: 1):
     return [c for *_, c in sorted(out, key=lambda x: (x[0], x[1] * x[2].annual))]
 
 
-def _standing_candidates(library, kv, rated, ik_ka, ip_ka, f_hz):
-    """Keep the board and add bays to it, the cheapest bay first: one as strong as the board, or, when the file
-    gives the board no rating, one that withstands the fault level. Without such a bay in the library: no price."""
-    out = [Candidate(f"add bays {e['id']}", (("switchgear", e["id"], 1),), annualised_cost(e, library), standing=True)
-           for e in library_entries(library, "switchgear", vn_kv=kv)
-           if (value(e["ik_rated_ka"]) >= rated - 1e-9 if rated is not None
-               else judge(ik_ka, ip_ka, value(e["ik_rated_ka"]), f_hz)[0])]
-    return sorted(out, key=lambda c: c.annual) or [Candidate("keep the board", (), 0.0, standing=True)]
+def _standing_candidates(library, kv, rated, ik_ka, ip_ka, f_hz, bays=lambda e: 1):
+    """Keep the board and add bays to it, the cheapest first: the price of a bay times ``bays(entry)``, then the price
+    of a bay. A bay is as strong as the board, or, when the file gives the board no rating, withstands the fault
+    level. Without such a bay in the library: no price."""
+    entries = matching_bays(library, kv, rated) if rated is not None else [
+        e for e in library_entries(library, "switchgear", vn_kv=kv) if judge(ik_ka, ip_ka, value(e["ik_rated_ka"]), f_hz)[0]]
+    out = [(bays(e), Candidate(f"add bays {e['id']}", (("switchgear", e["id"], 1),), annualised_cost(e, library),
+                               standing=True)) for e in entries]
+    return [c for _, c in sorted(out, key=lambda x: (x[0] * x[1].annual, x[1].annual))] or [
+        Candidate("keep the board", (), 0.0, standing=True)]
 
 
 def open_candidates(need, library, lib_by_id, criteria, f_hz):
@@ -721,7 +723,6 @@ def open_candidates(need, library, lib_by_id, criteria, f_hz):
         keep = []
         if t["standing"]:
             keep = _standing_candidates(library, t["kv"], t["rated"], 0.0, 0.0, f_hz)
-            keep = keep[:1] if t["rated"] is not None else keep
         full = [] if t["standing"] and t["rated"] is None else _switchgear_candidates(library, t["kv"], 0.0, 0.0, f_hz)
         return keep + full
     return []
@@ -769,15 +770,15 @@ def _switchgear_need(bus, study, library, first_period, campus, bays):
     given = board(bays.before, bus).get("ik_rated_ka")
     rated, marked = None if given is None else value(given), stands(bays.before, bus)
     standing = marked if rated is None else judge(ik, ip, rated, f_hz)[0] is not False
-    failed = (f"rated {rated:g} kA, not enough for Ik'' {ik:.2f} kA and peak {ip:.2f} kA" if rated is not None else "")
-    keep = _standing_candidates(library, kv, rated, ik, ip, f_hz) if standing else []
-    if rated is not None:
+    keep = _standing_candidates(
+        library, kv, rated, ik, ip, f_hz, lambda e: bays.count(campus, bus, e, study.currents, standing=True)) if standing else []
+    if rated is not None:                          # they differ in price alone: a board that fails is replaced next
         keep = keep[:1]
     full = [] if standing and rated is None else _switchgear_candidates(
         library, kv, ik, ip, f_hz, lambda e: bays.count(campus, bus, e, study.currents))
     return Need(f"switchgear {bus}", "switchgear",
-                {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip, "rated": rated, "standing": standing, "marked": marked,
-                 "failed": failed}, keep + full, first_period)
+                {"bus": bus, "kv": kv, "ik_ka": ik, "ip_ka": ip, "rated": rated, "standing": standing, "marked": marked},
+                keep + full, first_period)
 
 
 def _outage_total(study, members):
@@ -1306,16 +1307,28 @@ def _board_row(need, study, library, hz, notes):
            "invest_period": hz.periods[0], **dict.fromkeys(COST_COLUMNS, math.nan), "existing": False,
            "status": NOT_COSTED, "action": "", "lifetime_a": math.inf}
     rows = study.short_circuit[study.short_circuit["bus"].astype(str) == t["bus"]]
-    rests = notes.of(t["bus"], t["rated"], own=True) if t["rated"] is not None else []
+    rests = notes.of(t["bus"], t["rated"], own=True) if t["rated"] is not None else [notes.grid(t["bus"])]
     if not t["marked"]:
         why = f"{_bus_reason(rows, library)}. The file does not say whether the board exists"
         return {**row, "reason": ". ".join([why, *rests])}
     why = "replacement unpriced: the campus file does not name the board's library entry"
     if t["rated"] is None:
-        why = ("its strength is not checked: the campus file states no short-circuit rating (Ik'' here is up to "
-               f"{float(rows['ikss_max_ka'].max()):.2f} kA); {why}")
+        why = ("its strength is not checked: the campus file states no short-circuit rating. Ik'' here is up to "
+               f"{float(rows['ikss_max_ka'].max()):.2f} kA. {why[0].upper()}{why[1:]}")
     return {**row, "kind": "keep", "units": 1, "existing": True, "status": "kept", "action": "keep", "purchase": 0,
-            "lineage": f"{need.key}|board", "reason": ". ".join([why, *rests])}
+            "lineage": f"{need.key}|board", "reason": ". ".join(x for x in (why, *rests) if x)}
+
+
+def _outgrown(need, study):
+    """Why the board that stands is replaced: its rating against the highest fault level, with the measures or, when
+    they bring that down to what the board can take, without them."""
+    t = need.target
+    rows = study.short_circuit[study.short_circuit["bus"].astype(str) == t["bus"]]
+    ik, ip = float(rows["ikss_max_ka"].max()), float(rows["ip_max_ka"].max())
+    if judge(ik, ip, t["rated"], int(round(float(study.campus.net.f_hz))))[0] is not False:
+        ik, ip = t["ik_ka"], t["ip_ka"]
+    return (f"Replaces the board that stands: its rating of {t['rated']:g} kA is not enough for Ik'' {ik:.2f} kA and "
+            f"peak {ip:.2f} kA")
 
 
 def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, spans=None, span_source=None):
@@ -1390,11 +1403,12 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, bays, sp
                 n = bays.count(c, t["bus"], e, study.currents, standing=cand.standing)
                 if not cand.standing:
                     note = bays.note(c, t["bus"], e, study.currents, study.unsolved)
-                    gone = f"replaces the board that stands: {t['failed']}" if board_out else None
-                    base["reason"] = "; ".join(x for x in (need.unresolved, gone, note) if x)
-                if not cand.standing or t["rated"] is None:      # else said with the board that stays
-                    base["reason"] = ". ".join(
-                        x for x in (base["reason"], *notes.of(t["bus"], value(e["ik_rated_ka"]))) if x)
+                    gone = _outgrown(need, study) if board_out else None
+                    said = ". ".join(x for x in (gone, note) if x)
+                    base["reason"] = "; ".join(x for x in (need.unresolved, said) if x)
+                    base["reason"] = ". ".join(x for x in (base["reason"], *notes.of(t["bus"], value(e["ik_rated_ka"]))) if x)
+                elif t["rated"] is None:                          # the grid is named with the board that stays
+                    base["reason"] = ". ".join(x for x in (base["reason"], notes.ups(t["bus"], value(e["ik_rated_ka"]))) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]

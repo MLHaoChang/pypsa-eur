@@ -1,7 +1,5 @@
 # A switchgear board that stands is charged only for the bays the design adds
 
-Status: ready-for-agent
-
 Follow-up of E6-09 (#3272). Agreed with the grid gatekeeper before the build.
 
 ## What was wrong

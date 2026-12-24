@@ -680,7 +680,8 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
         for lb, stem in computes:
             uid = _claim(f"{stem}_S{_STORAGE_TAGS[j]}", taken, "the storage unit")
             pypsa_ids.setdefault(sname, []).append(uid)
-            spec["units"][uid] = _storage_unit(su, sname, lb, p, island, share)
+            spec["units"][uid] = {**_storage_unit(su, sname, lb, p, island, share),
+                                  P_EXISTING: _t(min(_existing_mw(n, "storage_units", sname), p) * share)}
     skipped.append(f"deployment-unit layout: the critical bus {tree.crit} and its feeder {tree.feeder} are "
                    f"replaced by {sum(u != 'core' for u in layout['units'])} unit(s)"
                    f"{' and the core' if 'core' in layout['units'] else ''}")

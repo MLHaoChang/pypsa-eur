@@ -89,7 +89,7 @@ class BoardNotes:
         ):
             return ""
         mva = float(self.study.campus.net.ext_grid["s_sc_max_mva"].iloc[0])
-        return f"Rests on a grid fault level of at most {mva:,.0f} MVA; ask the grid operator for the highest value"
+        return f"Rests on a grid fault level of at most {mva:,.0f} MVA. Ask the grid operator for the highest value"
 
     def of(self, bus: str, rated_ka: float, own: bool = False) -> list:
         return [x for x in (self.ups(bus, rated_ka, own), self.grid(bus)) if x]

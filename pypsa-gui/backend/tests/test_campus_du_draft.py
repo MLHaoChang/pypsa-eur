@@ -134,6 +134,22 @@ def test_s1_s_share_bound_drafts_through_the_seam():
     ]
 
 
+@pytest.mark.parametrize("stands", [True, False])
+def test_a_split_storage_unit_says_what_of_it_stands(stands):
+    """Its share of the element's: all of a battery that costs nothing, none of one that is bought."""
+    spec = T.dc_load_spec("eh_datacenter", {"layout": {}})
+    lay = L.draft_layout(T.dc_load_meta("eh_datacenter", spec))
+    n = T.BUILDERS["eh_datacenter"](load_spec=spec)
+    n.storage_units.loc["ups_battery", "p_nom_extendable"] = False
+    n.storage_units.loc["ups_battery", "overnight_cost"] = 0.0 if stands else 1e5
+    units = draft_campus(n, layout=lay).spec["campus"]["units"].values()
+    split = [u for u in units if u.get("pypsa_name") == "ups_battery"]
+    assert len(split) > 1
+    for u in split:
+        want = u["p_mw"]["value"] if stands else 0.0
+        assert u[P_EXISTING]["value"] == pytest.approx(want)
+
+
 @pytest.mark.parametrize("block", [None, [], {}, {"spec": None}, {"spec": {}}])
 def test_a_block_without_a_layout_spec_drafts_lumped(block):
     assert L.draft_layout(block) is None

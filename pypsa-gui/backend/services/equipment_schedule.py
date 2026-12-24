@@ -529,7 +529,8 @@ def _compensation_bus(spec: dict) -> str:
 def _bay_ratings(rows: list, lib: dict) -> list:
     """The rated current of the bays the schedule counts, one per voltage, and their prices, one per entry, each
     with its source."""
-    used = {r["library_id"] for r in rows if r["kind"] == "switchgear"}
+    boards = [r for r in rows if r["kind"] == "switchgear"]
+    used = {r.get(k) for r in boards for k in ("library_id", "_added_id")}
     rated = {
         value(e["vn_kv"]): e["i_rated_ka"]
         for e in lib["switchgear"]
@@ -594,7 +595,15 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
     branch and bank it lists is one more feeder at its bus."""
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
-        ("bus", "chosen_id", "governing", "flag", "skipped_periods", "bays_note"),
+        (
+            "bus",
+            "chosen_id",
+            "governing",
+            "flag",
+            "skipped_periods",
+            "bays_note",
+            "added_id",
+        ),
         (
             "vn_kv",
             "chosen_ka",
@@ -659,6 +668,18 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
                 f"The board stands or its stated rating is enough, so only the bays the design adds are priced: {buy} of {n}"
             )
         capex = _num(r.capex_eur) if rated is not None else None
+        added = by_id.get(_text(r.added_id)) if buy and to_buy is not None else None
+        if added is not None:
+            capex = value(added["capex_eur"])
+            if added["id"] != _text(r.chosen_id):
+                said.append(
+                    f"The added bays are of the {value(added['ik_rated_ka']):g} kA type, as strong as the board"
+                )
+        elif buy and to_buy is not None and _num(r.declared_ka) is not None:
+            capex = None
+            said.append(
+                "The added bays have no price: the library has no bay as strong as the board"
+            )
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
         if kv is not None and not library_entries(lib, "switchgear", vn_kv=kv):
             said.append(
@@ -701,6 +722,7 @@ def _switchgear(run: Path, spec: dict, lib: dict, filters=(), reactive=()) -> li
         row["rated_peak_ka"] = (
             _num(r.chosen_ip_ka) if rated is not None else None
         )  # JSON only
+        row["_added_id"] = added["id"] if added is not None else None
         rows.append(row)
     return rows
 
@@ -981,6 +1003,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         for a in assumptions
     ]
     for r in rows:
+        r.pop("_added_id", None)
         r["kind_label"] = KIND_LABELS[r["kind"]]
     return {
         "rows": rows,

@@ -210,10 +210,10 @@ from gridspine.static.campus_ratings import (
     thermal_current,
 )
 from gridspine.static.campus_sc import campus_fault_levels, judge
-from gridspine.static.campus_standing import board, stands
+from gridspine.static.campus_standing import board, matching_bays, stands
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
-from gridspine.templates.campus_assets import load_asset_library, value
+from gridspine.templates.campus_assets import annualised_cost, load_asset_library, value
 from gridspine.templates.grid_codes import (  # noqa: F401  (re-exported: the backend's seam)
     PROFILE_ID,
     SOURCES as GRID_CODE_SOURCES,
@@ -1022,7 +1022,8 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
     """The switchgear ratings with each bus's ``bays`` by the investment's rule (``static/campus_bays``), how many of
     them are the grid operator's side (``grid_side_bays``) and what the count rests on (``bays_note``). ``added_bays``:
     those the design adds to a board that stands or whose stated rating is enough (``static/campus_standing``), empty
-    where the whole board is to be bought."""
+    where the whole board is to be bought; ``added_id``: their type, the chosen one or, at a board with a rating, the
+    cheapest that is as strong as the board (empty without one)."""
     c = _run_campus_spec(run_dir)["campus"]
     if (run_dir / HOURLY_CSV).is_file():
         hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
@@ -1036,6 +1037,18 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
     by_id = {e["id"]: e for e in lib["switchgear"]}
     rule = BayRule(built, margin, profile=profile, before=c)
 
+    def bay_type(bus, kv, chosen):
+        """The library entry of the bays added at ``bus``, by the investment's rule."""
+        given = board(c, bus).get("ik_rated_ka")
+        if given is None:
+            return chosen
+
+        def cost(e):
+            one = annualised_cost(e, lib)
+            return rule.count(c, bus, e, currents, standing=True) * one, one
+
+        return min(matching_bays(lib, kv, value(given)), key=cost, default={})
+
     def keeps(bus):
         given = board(c, bus).get("ik_rated_ka")
         if given is None:
@@ -1046,12 +1059,15 @@ def _with_bays(run_dir: Path, sg: pd.DataFrame, lib: dict, margin: float, profil
 
     site = dataclasses.replace(rule, grid_side=False)
     out = []
-    for bus, chosen in zip(sg["bus"].astype(str), sg["chosen_id"]):
+    for bus, kv, chosen in zip(sg["bus"].astype(str), sg["vn_kv"], sg["chosen_id"]):
         e = by_id.get(chosen, {})                      # no rating chosen: one bay a feeder, not checked
         n = rule.count(c, bus, e, currents)
-        added = rule.count(c, bus, e, currents, standing=True) if keeps(bus) else math.nan
-        out.append((n, n - site.count(c, bus, e, currents), added, rule.note(c, bus, e, currents, unsolved)))
-    return sg.assign(**dict(zip(("bays", "grid_side_bays", "added_bays", "bays_note"), zip(*out)))) if out else sg
+        added, new = math.nan, {}
+        if keeps(bus):
+            new = bay_type(bus, float(kv), e)
+            added = rule.count(c, bus, new, currents, standing=True)
+        out.append((n, n - site.count(c, bus, e, currents), added, new.get("id"), rule.note(c, bus, e, currents, unsolved)))
+    return sg.assign(**dict(zip(("bays", "grid_side_bays", "added_bays", "added_id", "bays_note"), zip(*out)))) if out else sg
 
 
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),

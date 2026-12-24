@@ -160,7 +160,7 @@ def test_a_marked_board_that_is_too_weak_is_replaced_whole_and_says_why(tmp_path
     assert (r["action"], r["library_id"], r["status"]) == ("replace", "SG25", "chosen")
     assert r["units"] > 1
     assert r["reason"].startswith(
-        "replaces the board that stands: rated 1 kA, not enough for Ik''"
+        "Replaces the board that stands: its rating of 1 kA is not enough for Ik''"
     )
 
 
@@ -171,6 +171,7 @@ def test_a_marked_board_without_a_rating_is_kept_and_never_reads_as_checked(tmp_
     assert (r["status"], r["action"]) == ("kept", "keep") and no_cost(r)
     assert r["reason"].startswith("its strength is not checked")
     assert out["scope"]["not_costed"] >= 1  # the design does not read as complete
+    assert "Rests on a grid fault level" in r["reason"]
 
 
 def test_the_bay_added_to_a_board_without_a_rating_withstands_the_fault_level(tmp_path):
@@ -264,7 +265,7 @@ def test_a_board_names_the_grid_fault_level_it_rests_on(tmp_path, mva):
     spec["campus"]["pcc"]["sk_min_mva"] = t(1000.0)
     r = rows(run(tmp_path, spec), spec).iloc[0]
     assert (
-        f"Rests on a grid fault level of at most {mva:,.0f} MVA; ask the grid operator for the highest value"
+        f"Rests on a grid fault level of at most {mva:,.0f} MVA. Ask the grid operator for the highest value"
         in r["reason"]
     )
 
@@ -432,7 +433,7 @@ def test_a_bay_too_weak_for_the_final_design_is_not_added(tmp_path, solve):
         "add",
         "SG40",
     )
-    assert "Rests on a grid fault level" in add["reason"]
+    assert "Rests on a grid fault level" in board["reason"]
     steps = out["history"]
     said = steps[steps["need"] == f"switchgear {_bus(spec)}"]["detail"].iloc[0]
     assert f"against the {weak:g} kA of the added bays" in said
@@ -449,7 +450,11 @@ def test_a_board_that_the_new_transformers_outgrow_is_bought_whole(
     (r,) = rows(out, spec).to_dict("records")
     assert (r["library_id"], r["action"], r["status"]) == ("SG40", action, "chosen")
     assert r["units"] > 2  # every feeder, not only what is new
-    assert ("replaces the board that stands" in r["reason"]) == bool(marked)
+    ka = _highest_ka(
+        out, spec
+    )  # with the new transformers: the level the old board could not take
+    why = f"is not enough for Ik'' {ka:.2f} kA"
+    assert (why in r["reason"]) == bool(marked)
 
 
 def test_a_new_board_is_bought_and_replaces_nothing(tmp_path):
@@ -459,8 +464,9 @@ def test_a_new_board_is_bought_and_replaces_nothing(tmp_path):
     assert "replaces" not in r["reason"]
 
 
-def test_the_grid_sentence_is_said_once_with_the_board_that_stays(tmp_path):
-    spec = site(rated=31.5, marked=True, units_stand=False)
+@pytest.mark.parametrize("rated", [31.5, None])
+def test_the_grid_sentence_is_said_once_with_the_board_that_stays(tmp_path, rated):
+    spec = site(rated=rated, marked=True, units_stand=False)
     board, add = rows(run(tmp_path, spec), spec).to_dict("records")
     assert "Rests on a grid fault level" in board["reason"]
     assert "Rests on a grid fault level" not in add["reason"]
@@ -599,3 +605,27 @@ def test_a_campus_file_with_units_alone_is_read():
     assert list(standing_feeders(bare, "B", BUILT)) == ["PV"]
     assert not_said(bare, "B", BUILT) == []
     assert added_bays(bare, bare, "B", {"PV": 1}, ENTRY, BUILT) == {"PV": 0}
+
+
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+def test_the_cheapest_added_bays_and_not_the_cheapest_bay_are_bought(tmp_path, solve):
+    """A new 60 MVA unit draws 1.73 kA: two bays of 1.25 kA at 15,000 EUR or one of 2.5 kA at 20,000 EUR."""
+    spec = site(rated=25.0, marked=True)
+    unit = spec["campus"]["units"][_unit_at(spec)]
+    unit.update(p_existing_mw=t(0.0), s_mva=t(60.0))
+    boards = [
+        {**sg("A", 20.0, 25.0, 15e3), "i_rated_ka": t(1.25)},
+        {**sg("B", 20.0, 25.0, 20e3), "i_rated_ka": t(2.5)},
+    ]
+    out = run(tmp_path, spec, solve=solve, kinds={"switchgear": boards})
+    add = rows(out, spec).iloc[1]
+    assert (add["library_id"], add["units"], add["capex_eur"]) == ("B", 1, 20e3)
+
+
+def test_a_transformer_or_cable_named_by_a_number_is_read():
+    spec = copy.deepcopy(BY_HAND)
+    spec["transformers"] = {1: spec["transformers"]["T1"]}
+    spec["cables"] = {2: spec["cables"]["K1"]}
+    assert {"1", "2"} <= set(standing_feeders(spec, "B", BUILT))
+    assert added_bays(spec, spec, "B", {"1": 3, "2": 3}, ENTRY, BUILT)["1"] == 0
+    assert not_said(spec, "B", BUILT) == ["U"]

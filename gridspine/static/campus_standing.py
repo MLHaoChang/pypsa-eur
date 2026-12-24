@@ -23,7 +23,7 @@ of its old rating. Everything the file says nothing about counts as new, and the
 
 import math
 
-from gridspine.ingest.campus import P_EXISTING
+from gridspine.ingest.campus import P_EXISTING, SHARE_TOL
 from gridspine.static.campus_bays import (
     GRID_FEEDER,
     MOST_NAMES,
@@ -32,9 +32,7 @@ from gridspine.static.campus_bays import (
     kv_of,
     rated_currents,
 )
-from gridspine.templates.campus_assets import value
-
-SHARE_TOL = 1e-9
+from gridspine.templates.campus_assets import library_entries, value
 
 
 def board(campus: dict, bus: str) -> dict:
@@ -48,11 +46,25 @@ def stands(campus: dict, bus: str) -> bool:
     return bool(board(campus, bus).get("existing"))
 
 
+def matching_bays(library: dict, kv: float, rated: float) -> list:
+    """The library's bays at ``kv`` that are as strong as a board of ``rated`` kA."""
+    return [
+        e
+        for e in library_entries(library, "switchgear", vn_kv=kv)
+        if value(e["ik_rated_ka"]) >= rated - 1e-9
+    ]
+
+
 def _part(unit: dict) -> float | None:
     """The part of a unit that stands, 0 to 1; None when the file does not say."""
     if P_EXISTING not in unit:
         return None
     return min(value(unit[P_EXISTING]) / value(unit["p_mw"]), 1.0)
+
+
+def _named(campus: dict, kind: str) -> dict:
+    """The transformers or cables of the file by name; a name written as a number is one too."""
+    return {str(k): x for k, x in (campus.get(kind) or {}).items()}
 
 
 def standing_feeders(campus: dict, bus: str, built) -> dict:
@@ -62,7 +74,7 @@ def standing_feeders(campus: dict, bus: str, built) -> dict:
     """
     kv, out = kv_of(campus, bus), {}
     rated = rated_currents(campus, bus)
-    trafos, cables = campus.get("transformers") or {}, campus.get("cables") or {}
+    trafos, cables = _named(campus, "transformers"), _named(campus, "cables")
     units = {str(k): u for k, u in campus["units"].items()}
     comp = {str(x["name"]): x for x in campus.get("compensation") or []}
     for f in feeders(campus, bus, built):
@@ -87,8 +99,9 @@ def standing_feeders(campus: dict, bus: str, built) -> dict:
 def _unchanged(campus: dict, f) -> bool:
     """Whether the design left ``f`` standing: a replacement drops the mark of a transformer or a cable."""
     for kind in ("transformers", "cables"):
-        if f in (campus.get(kind) or {}):
-            return bool(campus[kind][f].get("existing"))
+        named = _named(campus, kind)
+        if f in named:
+            return bool(named[f].get("existing"))
     return True
 
 
@@ -117,7 +130,7 @@ def not_said(campus: dict, bus: str, built) -> list:
     """The feeders at ``bus`` of the campus file for which it does not say whether they stand."""
     said = {str(k) for k, u in campus["units"].items() if P_EXISTING in u}
     for kind in ("transformers", "cables"):
-        said |= {k for k, x in (campus.get(kind) or {}).items() if "existing" in x}
+        said |= {k for k, x in _named(campus, kind).items() if "existing" in x}
     known = standing_feeders(campus, bus, built)
     return [f for f in feeders(campus, bus, built) if f not in known and f not in said]
 
