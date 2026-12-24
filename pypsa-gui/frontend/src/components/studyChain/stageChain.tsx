@@ -71,6 +71,7 @@ export function resultElsewhereWords(at: string | null | undefined): string {
 /** One cause of "out of date" as a clause; `label` names a stage. */
 export function becauseWords(code: string, label: (stage: string) => string): string {
   if (code === 'network') return 'the network changed since it ran'
+  if (code === 'solve_rules') return 'the app now solves this project more accurately'
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
   if (code === 'all_periods') return 'its availability was not worked out for each investment period'

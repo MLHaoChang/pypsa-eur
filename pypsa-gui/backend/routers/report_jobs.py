@@ -180,7 +180,8 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
                                     worksheet=worksheet, harness_run=harness_run,
                                     **_current_chapter_sources(project))
         figure_pngs = _render_figures(eh_report, project.directory,
-                                      charts=harness_run is None and not assistant_strict_active())
+                                      charts=harness_run is None and not assistant_strict_active(),
+                                      evidence=evidence)
     # Screening, template assumptions and the model summary alone are not
     # evidence to report on; a current solve's network chapters are (LC-21).
     if not any(s.status == "ok" for s in evidence.sections.values()

@@ -427,6 +427,7 @@ def _run_planning(r: StageRun) -> None:
     from services.adequacy.frontier import prm_peaks
     from services.solver.adequacy import ReserveMarginError
     from services.adequacy.coupling import with_ram_floor
+    from services.solver import solve_rules
 
     judged = _limits(r, "planning")
     if B.AVAILABILITY_TARGET in r.overrides:
@@ -506,6 +507,12 @@ def _run_planning(r: StageRun) -> None:
             else []
         ),
         judged=judged,
+        # The rules `comparison_state` will ask about: those of the project, with and without the floor's
+        # margin. The solved copy alone will not do: a mix can leave out the asset a rule is about.
+        solve_rules={
+            **solve_rules.touching_in(r.ctx),
+            **solve_rules.touching_with_a_margin(r.ctx),
+        },
     )
 
 
@@ -604,6 +611,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     from services.adequacy.energization import has_flat_schedule
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     if probe is not None and (
         probe.fingerprint is not None or probe.note != study_chain.NOT_OPEN
@@ -630,6 +638,8 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             is_multi_period(ctx.network),
             has_flat_schedule(ctx.network),
             start_costs=counts_starts(ctx.network),
+            solve_rules=solve_rules.touching_in(ctx),
+            floor_rules=solve_rules.touching_with_a_margin(ctx),
         ),
     )
 

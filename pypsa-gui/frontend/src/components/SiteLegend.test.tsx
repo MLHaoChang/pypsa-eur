@@ -43,8 +43,9 @@ describe('SiteLegend', () => {
     act(() => store.set({ idx: 0, iso: 't', states }))
     const plain = screen.getByTestId('legend-load').textContent!
     expect(plain).toMatch(/A load glows brighter/); expect(plain).not.toMatch(/Data hall|Cooling plant/)
-    rerender(<SiteLegend entries={[...entries, { id: 'load', label: 'Data hall', color: '#000', icon: 'load_elec' as const }, { id: 'dcCooling', label: 'Cooling plant', color: '#000', icon: 'power_to_heat' as const }]} results={store} />)
+    rerender(<SiteLegend entries={[...entries, { id: 'dataHall', label: 'Data hall', color: '#000', icon: 'load_elec' as const }, { id: 'dcCooling', label: 'Cooling plant', color: '#000', icon: 'power_to_heat' as const }]} results={store} />)
     const dc = screen.getByTestId('legend-load').textContent!
+    expect(dc).not.toMatch(/A load glows/)
     expect(dc).toMatch(/Data hall glows/); expect(dc).toMatch(/Cooling plant gauge:/); expect(dc).toMatch(/≥ ?90 %/)
     act(() => store.set({ idx: 0, iso: 't', states: new Map<string, never>([['Load:L', { kind: 'load', mw: 3, peak: null } as never]]) }))
     expect(screen.queryByTestId('legend-load')).toBeNull()

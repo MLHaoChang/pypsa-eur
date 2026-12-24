@@ -158,6 +158,7 @@ describe('StudyChainStepper', () => {
   it('words every kind of stale cause', () => {
     const l = (s: string) => s
     expect(becauseWords('network', l)).toBe('the network changed since it ran')
+    expect(becauseWords('solve_rules', l)).toBe('the app now solves this project more accurately')
     expect(becauseWords('basis:thd', l)).toContain('study-basis')
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
     expect(becauseWords('all_periods', l)).toBe('its availability was not worked out for each investment period')
