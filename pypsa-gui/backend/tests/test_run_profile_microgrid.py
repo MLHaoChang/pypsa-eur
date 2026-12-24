@@ -1759,11 +1759,42 @@ def goal_granted(session, site, detached):
     return go_
 
 
+@pytest.fixture
+def enough_runs(monkeypatch):
+    """As if the loop's runs were enough to show the pass: until the loop draws
+    on by itself (E4-32) they are not, see the next test."""
+    from services.adequacy import rare_outages
+
+    monkeypatch.setattr(rare_outages, "joint_line", lambda *_a, **_k: None)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("seeded", [None], indirect=True)
+@pytest.mark.parametrize("template", list(REFS), indirect=True)
+def test_too_few_runs_stop_the_run_at_the_result_gate(
+    goal_granted, rated, fake_report, template, seeded
+):
+    """E4-39: the loop's 500 runs of one week hold hardly a year in which
+    several gensets fail long enough, so the goal of 2 h/yr is not shown."""
+    from tests.test_harness_run_loops import go
+    from tests.test_harness_run_report_handoff import runner as run_runner
+    from tests.test_harness_runner import Clicks
+
+    task, path = goal_granted(REFS[template])
+    record = go(run_runner(Clicks(refs={"solve.2"})), path, task)
+    run = record["run"]
+    assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
+    rules = run["stages"]["result_gate"]["gate"]["rules"]
+    [lole] = [r for r in rules if r["rule"] == "eh.adequacy.lole"]
+    assert lole["verdict"] == "not_evaluated"
+    assert lole["facts"][0]["value"] == "not_confident"
+
+
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize("template", list(REFS), indirect=True)
 def test_the_hand_off_run_on_each_template(
-    goal_granted, rated, fake_report, template, seeded
+    goal_granted, rated, fake_report, template, seeded, enough_runs
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling

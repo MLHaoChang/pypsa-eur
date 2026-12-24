@@ -63,6 +63,8 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
+    sample_with_tank,
+    without_fuel,
 )
 
 #: The grid area's substream key, appended to the batch seed's spawn key.
@@ -198,9 +200,12 @@ def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d):
 
 
 def _step_kw(inputs) -> dict:
-    """``step_h`` for a sampler call, only when the steps are not one hour
-    (as ``mc._simulate_blocks`` passes it)."""
-    return {} if inputs.step_h is None else {"step_h": inputs.step_h}
+    """``step_h`` for a sampler call, only when the steps are not one hour, and
+    ``run_up``, only where there is one (as ``mc._run_blocks`` passes them)."""
+    return {
+        **({} if inputs.step_h is None else {"step_h": inputs.step_h}),
+        **({"run_up": inputs.run_up} if inputs.run_up else {}),
+    }
 
 
 def _same_steps(a, b) -> bool:
@@ -272,12 +277,12 @@ class _AreaState:
         self.draws = draws
         self.step_h = hub.step_h
 
-    def start_block(self, start, end):
+    def start_block(self, start, end, level=None):
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
-        self.soc = (np.repeat((self.e_nom * self.soc_frac)[:, None],
-                              self.draws, axis=1)
+        level = self.e_nom * self.soc_frac if level is None else level
+        self.soc = (np.repeat(level[:, None], self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
 
     def offer(self, h):
@@ -375,7 +380,7 @@ class _AreaState:
 def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           storage_enabled: bool = True,
                           grid_storage_enabled: bool = True,
-                          initial_soc_frac: float = 1.0,
+                          initial_soc_frac: float | None = None,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
                           stop_event=None) -> dict:
@@ -400,8 +405,56 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
     ``pocket_drawn`` (DC COH 29b) and ``stop_event``: as
-    ``mc._simulate_blocks``'s.
+    ``mc._simulate_blocks``'s, and so are the run-up and ``initial_soc_frac``.
     """
+    from services.adequacy import run_up
+
+    kw = {"storage_enabled": storage_enabled,
+          "grid_storage_enabled": grid_storage_enabled}
+    plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
+    if plan is not None:
+        z = ZonalInputs(
+            hub=run_up.extend(z.hub, plan.repeats),
+            areas=tuple(run_up.extend_area(a, z.hub, plan.repeats) for a in z.areas))
+    return _run_zonal(
+        z, draws=draws, seed=seed, trace=trace, pocket_drawn=pocket_drawn,
+        stop_event=stop_event, start=None if plan is None else plan.start,
+        initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
+
+
+def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
+                grid_storage_enabled: bool = True, stop_event=None):
+    """``run_up.make_plan`` on the zonal simulation."""
+    from services.adequacy.run_up import kept, make_plan
+
+    def run(hub, areas, start, end, sizes, draws):
+        return _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0,
+                          start=start, end=end, sizes=sizes,
+                          storage_enabled=storage_enabled,
+                          grid_storage_enabled=grid_storage_enabled,
+                          stop_event=stop_event)
+
+    if not (z.hub.tank is not None or _active_storage(z.hub, storage_enabled, ()) or (
+            grid_storage_enabled
+            and any(a.grid is not None and a.grid.storage for a in z.areas))):
+        return None
+    # On the hub: each caller wraps the same hub and areas in a ``ZonalInputs``
+    # of its own. The areas are kept with the plan, so their ids stay theirs.
+    key = (from_level, storage_enabled, grid_storage_enabled, *map(id, z.areas))
+    return kept(z.hub, key, lambda: (make_plan(
+        z.hub, run, areas=z.areas, from_level=from_level), z.areas))[0]
+
+
+def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True,
+               grid_storage_enabled: bool = True, initial_soc_frac: float = 1.0,
+               trace: dict | None = None, pocket_drawn: dict | None = None,
+               stop_event=None, start: dict | None = None, end: dict | None = None,
+               sizes: dict | None = None) -> dict:
+    """``simulate_zonal_blocks`` on the steps as they are; ``start``, ``end``
+    and ``sizes``: as ``mc._run_blocks``'s, the hub first, then each area."""
+    from services.adequacy.run_up import counted, stretches_in
+
+    is_counted = counted(z.hub)
     hub = z.hub
     if hub.common_cause or any(
             getattr(getattr(a, "grid", None), "common_cause", ())
@@ -423,7 +476,12 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
     pockets = tuple(getattr(hub, "pockets", ()) or ())
-    if not pockets:
+    tank = None
+    if hub.tank is not None:
+        hub_t, run, tank = sample_with_tank(
+            hub.tank, pockets, hub_units, H, draws, _fresh(ss), exclude=all_imp,
+            periods=hub.periods, **_step_kw(hub))
+    elif not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
             periods=hub.periods, **_step_kw(hub)).T)
@@ -435,7 +493,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
                                        **_step_kw(hub))
-        run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
+    if run is not None:
+        run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
              for a in z.areas]
@@ -455,20 +514,38 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
-    for label, start, end in hub.periods:
+    for label, first, last in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
-            all_stores, start, end, any_series=any_series)
+            all_stores, first, last, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
-        soc = np.repeat((e_nom * float(initial_soc_frac))[:, None], draws,
-                        axis=1) if n_store else np.zeros((0, draws))
-        for a in areas:
-            a.start_block(start, end)
+        places = stretches_in(hub, label, first, last)
+        place = soc = None
+
+        def levels():
+            return [x[:, 0].copy() if draws == 1 else x.copy()
+                    for x in (soc, *(a.soc for a in areas))]
+
         if run is not None:
-            run.start_block(all_stores, start, end, any_series=any_series)
-        for h in range(start, end):
+            run.start_block(all_stores, first, last, any_series=any_series)
+        for h in range(first, last):
             _check_stop(stop_event)
+            if h in places:
+                if place is not None and end is not None:
+                    end[place] = levels()
+                place = places[h]
+                level = (e_nom * float(initial_soc_frac) if start is None
+                         else start[place][0])
+                soc = (np.repeat(level[:, None], draws, axis=1) if n_store
+                       else np.zeros((0, draws)))
+                for k, a in enumerate(areas):
+                    a.start_block(first, last,
+                                  None if start is None else start[place][k + 1])
+                if tank is not None:
+                    tank.fill()
+            for a in areas:
+                a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]
             # Summed in Link-position order, like sample_capacity's: the
             # hub's units, then each area's import — so unbound areas replay
@@ -476,33 +553,39 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             cap = hub_t[h]
             for k in add_order:
                 cap = cap + offers[k][1]
-            deficit = residual_raw[h] - cap
-            if run is not None:
-                deficit = run.split(h, deficit)
+            deficit = full = residual_raw[h] - cap
+            if not by_time or tank is None:
+                deficit = without_fuel(h, full, run, tank, dt=1.0)
             w_h = weights[h]
             if by_time:
                 def flows(busy):
+                    now = deficit if tank is None else without_fuel(h, full, run, tank)
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                            now, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
                         own, short = 0.0, False
                     else:
                         rest, slope, own, short = run.flow(
-                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                            h, now, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                    burnt = (() if tank is None
+                             else tank.slopes(tank.fuel(h, rest, run), busy))
                     slopes = [slope]
                     for a, (o, i) in zip(areas, offers):
                         rest, slope = a.flow(h, rest, o, i, busy)
                         slopes.append(slope)
                     return (own + np.maximum(rest, 0.0),
-                            short | (rest > SHORTFALL_TOL), slopes)
+                            short | (rest > SHORTFALL_TOL), [*slopes, *burnt])
 
                 def tally(span):
                     for a in areas:
                         a.tally(span)
+                    if tank is not None:
+                        tank.arrive()
 
                 dt = float(hub.step_h[h])
                 hours, mwh = _follow_step(
-                    dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
+                    dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas),
+                                *(() if tank is None else tank.fleets())],
                     flows, tally)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
@@ -516,6 +599,10 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)
+            elif run is not None:
+                run.no_stores()
+            if tank is not None:
+                tank.after(tank.fuel(h, deficit, run), 1.0)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
@@ -526,6 +613,12 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
+        if end is not None:
+            end[place] = levels()
+        if sizes is not None:
+            sizes.update({
+                x: [y.copy() for y in (e_nom, *(a.e_nom for a in areas))]
+                for x in places.values()})
     if trace is not None:
         trace["areas"] = [{"own_mwh": a.own_mwh, "support_mwh": a.support_mwh,
                            "charge_mwh": a.charge_mwh} for a in areas]
@@ -539,6 +632,8 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
     ``mc.mc_adequacy`` on the two-area block function — the same
     batching, convergence rule, CI and payload keys as the single-area MC.
     """
+    from services.adequacy.run_up import disclosure, raised
+
     kw = {} if max_draws is None else {"max_draws": max_draws}
 
     def _blocks(_inputs, *, draws, seed, **kwargs):
@@ -550,12 +645,15 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,
                       **kw, **sim_kwargs)
     # E4-03: the step note names the grid side's fast repairs too.
-    res.update(clock_field(z.hub, [
+    clock = clock_field(z.hub, [
         x for a in z.areas for x in (
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
-                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
-    return res
+                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))])
+    plan = run_up_plan(z, **{k: v for k, v in sim_kwargs.items()
+                             if k in ("storage_enabled", "grid_storage_enabled")})
+    res.update(disclosure(plan, clock))
+    return raised(res, plan)
 
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────

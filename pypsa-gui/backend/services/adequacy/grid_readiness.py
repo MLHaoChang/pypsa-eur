@@ -47,6 +47,8 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
@@ -519,6 +521,12 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note, off_words
+    if any(r["all_off"] for r in checked):
+        return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
+                     project_value=None, verdict="unknown", assumed=True,
+                     note=f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])})",
+                     section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -562,6 +570,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
@@ -2563,6 +2573,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if verdict == "pass" and payload.get("fuel_assumed"):
+        why += f"; it is within the goal {IF_LASTS}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

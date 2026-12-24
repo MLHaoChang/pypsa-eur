@@ -298,11 +298,12 @@ def test_the_grid_does_not_charge_during_an_event():
               outage_rate_basis="FOR", mttr_hours=24.0)
         return _freeze(n)
 
+    # One pass over the hours from an empty battery, no run-up (E4-35).
     t_cm, t_no = {}, {}
-    Z.simulate_zonal_blocks(net(0.3).zonal_inputs, draws=DRAWS, seed=SEED,
-                            initial_soc_frac=0.0, trace=t_cm)
-    Z.simulate_zonal_blocks(net(None).zonal_inputs, draws=DRAWS, seed=SEED,
-                            initial_soc_frac=0.0, trace=t_no)
+    Z._run_zonal(net(0.3).zonal_inputs, draws=DRAWS, seed=SEED,
+                 initial_soc_frac=0.0, trace=t_cm)
+    Z._run_zonal(net(None).zonal_inputs, draws=DRAWS, seed=SEED,
+                 initial_soc_frac=0.0, trace=t_no)
     assert t_cm["areas"][0]["charge_mwh"] < t_no["areas"][0]["charge_mwh"]
 
 

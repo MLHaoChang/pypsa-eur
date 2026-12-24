@@ -587,7 +587,9 @@ def _components(buses: list[str], edges) -> list[set[str]]:
 def _component_load(n, comp: set[str]) -> float:
     if n.loads is None or n.loads.empty or "bus" not in n.loads.columns:
         return 0.0
-    names = [str(l) for l in n.loads.index if str(n.loads.at[l, "bus"]) in comp]
+    from services.adequacy.demand import loads_in_service
+
+    names = [str(l) for l in loads_in_service(n) if str(n.loads.at[l, "bus"]) in comp]
     if not names:
         return 0.0
     w = n.snapshot_weightings.generators

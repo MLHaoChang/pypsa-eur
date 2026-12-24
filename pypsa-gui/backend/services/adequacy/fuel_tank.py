@@ -1,0 +1,253 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+E4-43: a fuel tank that can run empty in the outage simulation.
+
+The units on the tank (``Tank.units``) run after every other unit and before the
+batteries. They burn fuel for what is still missing then, and, with
+``Tank.charges``, for what the batteries take beyond the other units' surplus.
+
+* The tank starts full. The first fuel burnt from a full tank orders a delivery;
+  ``delivery_h`` later it is full again, whatever its size, and the next fuel
+  burnt orders the next one.
+* With the tank empty its units give nothing until then.
+* Units that run share the load in proportion to their size, each at one
+  efficiency at any load. Between places the hub's units run before those of a
+  pocket without ``charges``, and stand back first for a surplus with it; with
+  different efficiencies that changes the fuel burnt a little.
+* In steps of one hour the fuel limits the hour's energy; longer steps are
+  followed to the moment the tank runs empty or is filled (``mc._follow_step``).
+
+A run without a tank, or with one that never runs empty, is the same bit for bit.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Tank:
+    """The site's fuel tank: ``fuel_mwh`` usable MWh of fuel; ``units``: ``((name
+    in MCInputs.units, MWh of electricity per MWh of fuel), ...)``."""
+
+    name: str
+    fuel_mwh: float
+    units: tuple
+    delivery_h: float
+    #: Whether its units run to charge batteries.
+    charges: bool = True
+
+    def __post_init__(self):
+        if not (math.isfinite(self.fuel_mwh) and self.fuel_mwh > 0):
+            raise ValueError(f"tank {self.name}: its fuel must be above 0 MWh")
+        if not (math.isfinite(self.delivery_h) and self.delivery_h >= 1):
+            raise ValueError(f"tank {self.name}: a delivery takes at least 1 h")
+        names = [x for x, _ in self.units]
+        if not names or len(set(names)) != len(names):
+            raise ValueError(f"tank {self.name}: name each of its units once")
+        for x, eta in self.units:
+            if not 0 < eta <= 1:
+                raise ValueError(
+                    f"tank {self.name}: the efficiency of {x} must be above 0 and "
+                    "at most 1"
+                )
+
+
+#: What a result says while fuel is taken as endless, and which way it errs.
+ENDLESS = (
+    "It assumes the fuel lasts through every outage, so the shortfall can be too low."
+)
+#: What a met goal rests on then, on every surface that shows the verdict.
+IF_LASTS = "if the fuel lasts through every outage"
+
+
+def fuel_units(n, units) -> tuple:
+    """The generators that serve the site (its ``units`` and those that count as
+    never failing) and burn a fuel somebody has to supply: gas by a pipeline, oil
+    from a tank (``bop.fuel_kind``)."""
+    from services.adequacy.bop import fuel_kind
+    from services.adequacy.copt import must_take_generators
+
+    carrier = n.generators.carrier
+    names = dict.fromkeys(
+        [*(u.name for u in units), *map(str, must_take_generators(n))]
+    )
+    return tuple(x for x in names if x in carrier.index and fuel_kind(carrier[x]))
+
+
+def endless(inputs) -> list:
+    """The units of ``inputs`` whose fuel is taken as endless."""
+    held = {x for x, _ in inputs.tank.units} if inputs.tank else set()
+    return [x for x in inputs.fuel_units if x not in held]
+
+
+def with_endless(warning: str, inputs) -> str:
+    """A study's standing warning, with ``ENDLESS`` where it holds."""
+    return f"{warning} {ENDLESS}" if endless(inputs) else warning
+
+
+def met_only_if(status: str, inputs) -> str:
+    """The sentence a loop adds to the plan that met its goal."""
+    if status != "met" or not endless(inputs):
+        return ""
+    return f" It meets the goal only {IF_LASTS}."
+
+
+def check(tank: Tank | None, units) -> None:
+    if tank is None:
+        return
+    fleet = {u.name for u in units}
+    for x, _ in tank.units:
+        if x not in fleet:
+            raise ValueError(f"tank {tank.name}: unit {x} is not in the fleet")
+
+
+class TankRun:
+    """The tank's part of an hour loop. ``power[k]`` and ``burn[k]``, ``(H,
+    draws)``: the MW its units that are up give at most and the MW of fuel they
+    burn for it; ``k`` 0 at the hub, then in each pocket."""
+
+    def __init__(self, tank: Tank, power: list, burn: list):
+        self.tank = tank
+        self.power = power
+        self.burn = burn
+        draws = power[0].shape[1]
+        #: MWh in the tank, and the hours until a delivery (0: none on its way).
+        self.level = np.full((1, draws), float(tank.fuel_mwh))
+        self.due = np.zeros((1, draws))
+        self.size = np.array([float(tank.fuel_mwh)])
+        self.wait = np.array([float(tank.delivery_h)])
+        self.waiting = np.zeros(draws, dtype=bool)
+
+    @staticmethod
+    def groups(tank: Tank, units, pockets) -> list:
+        """``(place, efficiency, unit positions)`` per place and efficiency."""
+        at = {u.name: i for i, u in enumerate(units)}
+        place = {x: k for k, p in enumerate(pockets, 1) for x in p.units}
+        out: dict = {}
+        for x, eta in tank.units:
+            out.setdefault((place.get(x, 0), float(eta)), set()).add(at[x])
+        return [(k, eta, frozenset(idx)) for (k, eta), idx in out.items()]
+
+    @classmethod
+    def sampled(cls, tank, groups, parts, n_pockets: int) -> TankRun:
+        shape = parts[0].shape
+        power = [np.zeros(shape) for _ in range(n_pockets + 1)]
+        burn = [np.zeros(shape) for _ in range(n_pockets + 1)]
+        for (k, eta, _), mw in zip(groups, parts):
+            power[k] += mw
+            burn[k] += mw / eta
+        return cls(tank, power, burn)
+
+    def fill(self) -> None:
+        self.level[:] = self.size[0]
+        self.due[:] = 0.0
+        self.waiting[:] = False
+
+    def _share(self, h: int, dt: float | None) -> np.ndarray:
+        """The share of its units' power the fuel allows: over ``dt`` hours, or at
+        this moment (None)."""
+        if dt is None:
+            return np.where(self.level[0] > 1e-9 * self.size[0], 1.0, 0.0)
+        full = sum(b[h] for b in self.burn) * dt
+        return np.divide(
+            self.level[0], full, out=np.ones_like(full), where=full > self.level[0]
+        )
+
+    def missing(self, h: int, deficit, run=None, dt=None) -> list:
+        """Per place the MW that its units do not give although they are up: no
+        fuel, or (without ``charges``) no load. ``deficit``: the hub's MW with
+        all of them running; ``run``: the pockets (``mc._PocketRun``)."""
+        self.offer = [p[h] * self._share(h, dt) for p in self.power]
+        out = [p[h] - x for p, x in zip(self.power, self.offer)]
+        if self.tank.charges:
+            return out
+        # What the hub needs without them. A pocket draws from it what its
+        # feeders carry; of its surplus only what arrives there counts.
+        need = deficit + sum(p[h] for p in self.power)
+        used = [np.zeros_like(need) for _ in self.offer]
+        ways = []
+        for k, x in enumerate(self.offer[1:]):
+            gap, carried, back, arrives = run.alone_without(k, h, self.power[k + 1][h])
+            alone = np.maximum(gap - carried, 0.0)
+            used[k + 1] = np.minimum(alone, x)
+            spare = np.maximum(-gap, 0.0)
+            sent = np.minimum(spare, back)
+            need = need - alone + spare - sent * arrives
+            ways.append((np.maximum(gap, 0.0) - alone, back - sent, arrives))
+        need = np.maximum(need, 0.0)
+        used[0] = np.minimum(self.offer[0], need)
+        need = need - used[0]
+        for k, (drawn, back, arrives) in enumerate(ways, 1):
+            # In place of what the pocket draws, then out of it.
+            own = np.minimum(np.minimum(self.offer[k] - used[k], drawn), need)
+            need = need - own
+            out_of = np.minimum(
+                np.minimum(self.offer[k] - used[k] - own, back), need / arrives
+            )
+            need = need - out_of * arrives
+            used[k] = used[k] + own + out_of
+        self.offer = used
+        return [p[h] - x for p, x in zip(self.power, used)]
+
+    def fuel(self, h: int, rest, run=None) -> np.ndarray:
+        """MW of fuel burnt: what is on offer less the surplus that nobody took,
+        after the stores. ``rest``: the hub's deficit (its surplus below 0). A
+        pocket's units also stand back for the hub's surplus, as far as the
+        pocket can take it."""
+        spare = np.maximum(-rest, 0.0)
+        out = np.zeros(spare.shape)
+        for k, x in enumerate(self.offer):
+            if k:
+                x = np.maximum(x - np.maximum(-run.own_left[k - 1], 0.0), 0.0)
+            less = np.minimum(x, spare)
+            if k:
+                less = np.minimum(less, run.room_left(k - 1))
+            spare = spare - less
+            full = self.power[k][h]
+            out += np.divide(
+                (x - less) * self.burn[k][h],
+                full,
+                out=np.zeros_like(out),
+                where=full > 0.0,
+            )
+        return np.where(out > 1e-9, out, 0.0)
+
+    def after(self, fuel, dt: float) -> None:
+        """An hour's end: the fuel is gone, an order may be placed or arrive."""
+        self._order(fuel > 0.0)
+        self.level[0] = np.maximum(self.level[0] - fuel * dt, 0.0)
+        self.due[0] = np.maximum(self.due[0] - dt, 0.0)
+        self.arrive()
+
+    def _order(self, burns) -> None:
+        new = burns & ~self.waiting
+        self.due[0] = np.where(new, self.wait[0], self.due[0])
+        self.waiting |= new
+
+    def arrive(self) -> None:
+        came = self.waiting & (self.due[0] <= 1e-9)
+        self.level[0] = np.where(came, self.size[0], self.level[0])
+        self.waiting &= ~came
+
+    def fleets(self) -> tuple:
+        """For ``mc._follow_step``: the tank and the time to a delivery, two
+        things that run down to 0."""
+        return ((self.level, self.size), (self.due, self.wait))
+
+    def slopes(self, fuel, busy=None) -> tuple:
+        """How fast they do, ``fuel`` MW being burnt in the draws ``busy``."""
+        there = np.ones(fuel.shape, dtype=bool)
+        if busy is not None:
+            there[:] = False
+            there[busy] = True
+        self._order(there & (fuel > 0.0))
+        return (
+            np.where(there, -fuel, 0.0)[None],
+            np.where(there & self.waiting, -1.0, 0.0)[None],
+        )

@@ -28,6 +28,7 @@ from models.energy_hub import (
 from services.adequacy import eh_readiness as R
 from services.adequacy import eh_study as S
 from services.adequacy import front as fr
+from services.adequacy.fuel_tank import ENDLESS
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 from tests.eh_stage_fixtures import VOLL, certifiable_weak_network
@@ -530,6 +531,18 @@ def test_a_study_without_front_is_masters():
             "step as 1095 h for the batteries, so the two can differ."
         ],
     }
+    # Issue 32: the repairs outlast the 8 h modelled at a time; pinned by value, the digest sees the rest.
+    assert report.sections["certification"].payload.pop("repair_note") == (
+        "The longest repair (100 h) is longer than the 8 h modelled at a time. "
+        "It is cut off at the end. The yearly hours stay right on average."
+    )
+    # E4-43: the units whose fuel is taken as endless; the units and the
+    # warning's sentence are pinned by value, the digest sees the rest.
+    fuel = report.sections["certification"].payload.pop("fuel_assumed")
+    assert sorted(fuel) == ["base", "peaker"]
+    cert = report.sections["certification"].payload
+    assert cert["warning"].endswith(f" {ENDLESS}")
+    cert["warning"] = cert["warning"].removesuffix(f" {ENDLESS}")
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.

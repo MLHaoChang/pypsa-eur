@@ -18,6 +18,8 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
+from services.adequacy.demand import with_loads_off
+from services.adequacy.fuel_tank import met_only_if, with_endless
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
@@ -718,6 +720,7 @@ def start_margin_loop(
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -763,7 +766,7 @@ def start_margin_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "warning": with_loads_off(with_endless(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -1031,7 +1034,7 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
+            warning = with_loads_off(with_endless(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs), inputs.loads_off)
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
@@ -1056,7 +1059,8 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + met_only_if(status, inputs),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

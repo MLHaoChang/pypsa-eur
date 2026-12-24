@@ -9,8 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from services.adequacy.demand import refuse_no_load
 from services.adequacy.run_assumptions import (
     common_cause_row,
+    fuel_rows,
+    loads_off_rows,
     maintenance_row,
     voll_is_set,
     voll_missing_row,
@@ -67,6 +70,7 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
+        refuse_no_load(n)
         units, residual, w = fleet_and_residual(n, cfg=cfg)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
@@ -76,6 +80,7 @@ def build_copt_payload(
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
         activity = _activity_summary(n, _period_blocks(residual.index))
+        off_rows = loads_off_rows(n) + fuel_rows(n, units)
     if not units:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
@@ -121,7 +126,7 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

@@ -324,12 +324,57 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def fuel_rows(n, units) -> list[dict]:
+    """One row where generators of the site burn a fuel, for a view that does not
+    follow their tank (E4-43)."""
+    from services.adequacy.fuel_tank import ENDLESS, fuel_units
+
+    burning = fuel_units(n, units)
+    if not burning:
+        return []
+    return [
+        _row(
+            "fuel_supply",
+            "Fuel for the generators",
+            None,
+            ENDLESS,
+            "not_modelled",
+            "this view does not follow how much fuel is left",
+            ASSET_SECTION,
+        )
+    ]
+
+
+def loads_off_rows(n) -> list[dict]:
+    """One row naming the loads that are switched off: they draw nothing, so
+    no figure counts them (``demand.loads_in_service``)."""
+    from services.adequacy.demand import loads_off, off_words
+
+    off = loads_off(n)
+    if not off:
+        return []
+    return [
+        _row(
+            "loads_off",
+            "Loads switched off",
+            off,
+            off_words(off),
+            "user",
+            "they draw nothing, so no shortfall, peak or energy counts them",
+            ASSET_SECTION,
+            component="Load",
+            entity=off[0] if len(off) == 1 else "",
+            field="active",
+        )
+    ]
+
+
 def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n)
+        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
     return rows
 
 

@@ -20,6 +20,8 @@ import copy
 import math
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -287,15 +289,21 @@ def review_report(report: dict, record: dict | None = None,
                "Not a failure: this upper bound leaves out the bus's own "
                "units, which the certification does not simulate behind its "
                "feeder. A")
-        add("certification_inconclusive", "medium", title,
-            {**ev, "feeder_bound": fb},
-            why + " second feeder, a lower outage rate on the feeder or "
-            "simulating the bus as its own area (the two-area treatment, "
-            "issue 09) settles it; more simulation draws do not.")
+        if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                "Not a failure: " + ". ".join(map(str, fb["unbounded"])) + ".")
+        else:
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                why + " second feeder, a lower outage rate on the feeder or "
+                "simulating the bus as its own area (the two-area treatment, "
+                "issue 09) settles it; more simulation draws do not."
+                + "".join(f" {x}." for x in fb.get("unbounded") or []))
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
-        from services.adequacy.rare_outages import quoted
+        from services.adequacy.rare_outages import outages_of
 
         need = rare_held["draws_needed"]
         draws = int(cert.get("draws") or 500)
@@ -304,7 +312,7 @@ def review_report(report: dict, record: dict | None = None,
                 if need and need <= _MC_MAX_DRAWS else [])
         add("certification_inconclusive", "medium",
             "Certification not decided: the runs hold too few outages"
-            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
@@ -362,9 +370,10 @@ def review_report(report: dict, record: dict | None = None,
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
+        fuel = f", {IF_LASTS}" if cert.get("fuel_assumed") else ""
         add("certification_pass", "info",
             f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
-            f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
+            f"{_fmt(target, 'h/yr')} target with 95 % confidence{fuel}", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
@@ -628,6 +637,8 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # E4-43: a pass holds only if the fuel does.
+        **({"fuel_assumed": True} if cert.get("fuel_assumed") else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

@@ -54,6 +54,8 @@ import datetime
 import numpy as np
 import pandas as pd
 
+from services.adequacy.demand import loads_in_service, loads_off
+
 
 def import_links(n) -> list[str]:
     """The import Links, by the EH study's own selector (``eh_role`` →
@@ -223,8 +225,9 @@ def ride_through_batteries(n, island: dict | None, year: int | None = None) -> d
 
 
 def named_load(n, names) -> np.ndarray:
-    """The named loads' total p_set per snapshot (0 where none is in the network)."""
-    names = [x for x in names if x in n.loads.index]
+    """The named loads' total p_set per snapshot (0 where none is in the network and switched on)."""
+    on = loads_in_service(n)
+    names = [x for x in names if x in on]
     if not names:
         return np.zeros(len(n.snapshots))
     ts = n.loads_t.p_set.reindex(columns=names)
@@ -320,11 +323,11 @@ def electric_bus(n, bus) -> bool:
 
 
 def load_split(n) -> tuple[list[str], list[tuple[str, str, str]]]:
-    """(electric Loads, left out as ``(load, bus, carrier)``): every Load
+    """(electric Loads, left out as ``(load, bus, carrier)``): every Load in service
     counts except one on a product bus (``process_products.is_product_bus``)
     or on a non-electric energy carrier (``NON_ELECTRIC_CARRIERS``)."""
     electric, out = [], []
-    for load in n.loads.index:
+    for load in loads_in_service(n):
         bus = n.loads.at[load, "bus"]
         if electric_bus(n, bus):
             electric.append(load)
@@ -455,7 +458,9 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     (``unset_periods``) has ``headroom_mw`` None: unknown. ``load_mw``/``cap_mw``/``energized_mw``
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
-    network has no import Link (an island-only site has no connection to check)."""
+    network has no import Link (an island-only site has no connection to check).
+    ``loads_off`` names the loads that are switched off; with ``all_off`` no
+    electric load is on, so the headroom is no verdict."""
     from services.adequacy.energization import energization_mw, energized_links
 
     links = import_links(n)
@@ -471,7 +476,10 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
-    not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
+    on, others = load_split(n)
+    not_electric = [f"{l} on {b} ({c})" for l, b, c in others]
+    off = loads_off(n)
+    all_off = not on and any(electric_bus(n, n.loads.at[x, "bus"]) for x in off)
     snaps = list(n.snapshots)
     multi = len(_periods(n)) > 1
     out = []
@@ -520,7 +528,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
                     "peak_mw": float(load[idx].max()),
                     "energized_max_mw": float(total_e[idx].max()), "firm": firm,
                     "firm_mw": firm_mw + float(shave[j]), "import_links": list(links),
-                    "not_electric": not_electric,
+                    "not_electric": not_electric, "loads_off": off, "all_off": all_off,
                     "scheduled": bool(scheduled), "unset": missing})
     return out
 

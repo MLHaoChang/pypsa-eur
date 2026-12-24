@@ -1244,13 +1244,16 @@ def test_copt_names_stored_groups_in_its_assumptions(
     _install(client, install_network, dc_network)
     before = client.get("/api/results/copt")
     assert before.status_code == 200, before.text
-    assert before.json()["assumptions"] == []
+    # The network's gas units: their fuel is taken as endless (E4-43).
+    [fuel] = before.json()["assumptions"]
+    assert fuel["key"] == "fuel_supply"
     _save(ram_dir, [_g()])
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
-        common_cause_row("1 common-cause group stored, not modelled here")
+        fuel,
+        common_cause_row("1 common-cause group stored, not modelled here"),
     ]
     b.pop("assumptions")
     assert a == b
