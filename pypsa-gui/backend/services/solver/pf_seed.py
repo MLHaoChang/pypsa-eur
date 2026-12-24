@@ -202,11 +202,11 @@ def _flow_by_opening(network, phase, **pf_kwargs):
         sorted({branch for _, gone in groups for branch in gone})
     )
     say(f"AC PF: left out in the snapshots in which they can carry nothing: {names}.")
-    supplied = _supplied(network)
+    had = _supplied(network), _supplied(network, on=False)
     results, seeded_by, flows = [], [], []
     for hours, gone in groups:
         with open_branches.without(network, gone):
-            with _stand_ins(network, supplied) if gone else nullcontext({}) as parts:
+            with _stand_ins(network, *had) if gone else nullcontext({}) as parts:
                 result, seeded = run_pf(network, phase, snapshots=hours, **pf_kwargs)
                 _mark_shortages(network, hours, parts, result, say)
             results.append(result)
@@ -233,20 +233,25 @@ def _flow_by_opening(network, phase, **pf_kwargs):
     return merged, seeded_by
 
 
-def _supplied(network) -> pd.Index:
-    """The buses of the parts that have a generator that is switched on."""
+def _supplied(network, on: bool = True) -> pd.Index:
+    """The buses of the parts that have a generator, by default one that is switched on."""
     network.determine_network_topology()
     generators, part = network.generators, network.buses.sub_network
-    on = part.reindex(generators.bus[generators.active.astype(bool)])
-    return part.index[part.isin(on)]
+    if on:
+        generators = generators[generators.active.astype(bool)]
+    return part.index[part.isin(part.reindex(generators.bus))]
 
 
 @contextmanager
-def _stand_ins(network, supplied: pd.Index) -> Iterator[dict[str, pd.Index]]:
-    """A generator of 0 MW for the block in every part that the open branches cut off from the last one that is on
-    (``supplied``: the buses that have one without the openings). PyPSA's flow needs one to take up the difference.
-    Yields ``{its name: the buses of its part}``."""
-    cut = supplied.difference(_supplied(network))
+def _stand_ins(
+    network, supplied: pd.Index, manned: pd.Index
+) -> Iterator[dict[str, pd.Index]]:
+    """A generator of 0 MW for the block in every part that the open branches cut off from the last one that is on,
+    or from the last one at all (``supplied``, ``manned``: the buses that have one without the openings). PyPSA's
+    flow needs one to take up the difference. Yields ``{its name: the buses of its part}``."""
+    cut = supplied.difference(_supplied(network)).union(
+        manned.difference(_supplied(network, on=False))
+    )
     part = network.buses.sub_network
     added = {
         f"stand-in generator {name}": part.index[part == name]
