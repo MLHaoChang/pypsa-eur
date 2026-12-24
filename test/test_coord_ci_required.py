@@ -174,6 +174,16 @@ def test_a_full_run_clears_every_name_of_a_run_cut_early():
     assert (dropped, untested) == (set(range(1, 11)), False)
 
 
+def test_a_job_the_full_run_skipped_for_lack_of_changes_clears_too():
+    """It decided about every job of the workflow; Guards is none of them."""
+    cut = rows(("cancelled", "Changes"), ("cancelled", "Gridspine"))
+    skip = rows(("skipped", "Changes"), ("skipped", "Gridspine"), start=5)
+    names = [n for n in [*FULL, *SUITE] if n != "Gridspine"]
+    full = rows(*[("success", n) for n in names], ("skipped", "Gridspine"), start=10)
+    assert ci.label_skip([*cut, *skip, *full]) == ({1, 2}, False)
+    assert ci.label_skip([*cut, *skip]) == ({1, 2}, True)
+
+
 def test_a_cancelled_check_of_another_workflow_is_not_cleared():
     guards = rows(("cancelled", "Guards"))
     skip = rows(("skipped", "Changes"), start=2)
