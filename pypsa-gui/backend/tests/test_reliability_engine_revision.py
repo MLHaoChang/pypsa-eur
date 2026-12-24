@@ -430,10 +430,10 @@ def test_every_revision_has_its_rule(monkeypatch):
         4: ({**passed("ALL"), "sections": fed}, _net()),
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
-        9: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
+        7: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 7, 8}
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
