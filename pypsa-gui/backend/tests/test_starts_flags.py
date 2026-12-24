@@ -9,8 +9,8 @@ from tests.test_process_uc_solve_path import _process_net
 
 
 class _Site:
-    def __init__(self, n):
-        self.network = n
+    def __init__(self, n, starts_check=None):
+        self.network, self.starts_check = n, starts_check
 
 
 def _solved(cost, gap=1e-4, mode="binary", on=1.0, **net):
@@ -68,3 +68,18 @@ def test_the_words():
         )[0]
     assert "does not decide" not in starts_notes(flags[:1], None, "EUR")[0]
     assert "is not known" in starts_notes([F.RELAXED], 1.0, "EUR")[0]
+
+
+@pytest.mark.parametrize(
+    "check, found, words",
+    [
+        ({"status": "ok", "flagged": False}, "ok", "at most 2 % more to run"),
+        ({"status": "unverified", "flagged": True}, "flagged", "over 2 % more to run"),
+        ({"status": "unverified", "flagged": False}, "unverified", "no answer"),
+    ],
+)
+def test_the_check_of_a_site_solved_without_real_starts_is_said(check, found, words):
+    site = _Site(_solved(1e6, None, "linearised"), check)
+    flags = F.flags(_solved(1e6, None, "linearised"), site)
+    assert flags == [F.RELAXED, f"{F.SITE_CHECK}:{found}"]
+    assert words in starts_notes(flags, 1.0, "EUR")[1]

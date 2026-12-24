@@ -1,4 +1,4 @@
-// The precision of a plan with on/off units (E1-30): 0.1 % with process units until somebody sets it.
+// The precision of a plan with on/off units (E1-30): 0.01 % with process units until somebody sets it.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { SolverConfig } from '../api/types'
@@ -23,8 +23,23 @@ describe('Solver settings: the MIP gap', () => {
     expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
   })
 
+  it('can turn real starts off, says what that means, and turns them back on', () => {
+    const patch = vi.fn()
+    const view = render(<UnitCommitment draft={draft({ process_uc: 'auto' })} patch={patch} />)
+    const box = () => screen.getByRole('checkbox', { name: 'Plan process units with real starts and stops' })
+    expect((box() as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByTestId('process-units-relaxed')).toBeNull()
+    fireEvent.click(box())
+    expect(patch).toHaveBeenLastCalledWith({ process_uc: 'linearised' })
+    view.rerender(<UnitCommitment draft={draft({ process_uc: 'linearised' })} patch={patch} />)
+    expect(screen.getByTestId('process-units-relaxed').textContent).toMatch(/below its minimum load/)
+    fireEvent.click(box())
+    expect(patch).toHaveBeenLastCalledWith({ process_uc: 'auto' })
+  })
+
   it('says how process units are planned', () => {
     render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
-    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/real starts and stops, to 0\.1 %/)
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/real starts and stops, to 0\.01 % \(0\.1 % for the options a study ranks\)/)
+    expect(screen.getByText(/1 hour with process units/)).toBeTruthy()
   })
 })

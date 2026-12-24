@@ -15,6 +15,7 @@ from services.solver import process_uc, real_starts
 
 PRECISION = "plan_precision_eur"
 RELAXED = "plan_without_real_starts"
+SITE_CHECK = "site_starts_check"
 IDLE_LOAD = "site_plant_below_minimum"
 IDLE_COST = "site_plant_not_run"
 
@@ -66,12 +67,22 @@ def idle_flags(site, plan) -> list[str]:
     return out
 
 
+def check_flags(check: dict | None) -> list[str]:
+    """What the check of the site as it stands with real starts and stops found: ``ok``, ``flagged`` or
+    ``unverified``; none where no check ran."""
+    if not check:
+        return []
+    # A flag stands also where part of the check found no answer.
+    found = "flagged" if check.get("flagged") else "ok" if check.get("status") == "ok" else "unverified"
+    return [f"{SITE_CHECK}:{found}"]
+
+
 def flags(n, baseline) -> list[str]:
     """The flags of a case whose site has process units; none for any other case, or without a solved comparison."""
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
-        return [RELAXED]
+        return [RELAXED, *check_flags(baseline.starts_check)]
     gaps = [gap_eur(n), gap_eur(baseline.network)]
     said = [] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
     return said + idle_flags(baseline.network, n)

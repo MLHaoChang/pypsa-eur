@@ -47,6 +47,17 @@ NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
 STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
 
 
+#: The site as it stands, planned without real starts and stops, then checked with them (`process_uc.binary_check`).
+_SITE_CHECK = {
+    "ok": "Checked with real starts and stops, the site as it stands costs at most 2 % more to run, with no extra "
+          "shortfall.",
+    "flagged": "Checked with real starts and stops, the site as it stands costs over 2 % more to run or misses more "
+               "of its load. The savings of this case leave that out.",
+    "unverified": "The check of the site as it stands with real starts and stops gave no answer for at least one "
+                  "period.",
+}
+
+
 def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
     """What the two solves behind the comparison say about it (`services.results.starts_flags`): the precision of
     the plan and of the site as it stands, against the case's own NPV, and each plant that site cannot run."""
@@ -66,6 +77,8 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
             out.append("The plan lets process units run below their minimum load, because no plan with real starts "
                        "and stops was found or asked for. The site as it stands is solved the same way. How far this "
                        "moves the NPV is not known.")
+        elif code == "site_starts_check":
+            out.append(_SITE_CHECK[rest])
         elif code == "site_plant_below_minimum":
             out.append(f"The site as it stands cannot run {plant}{when}: the delivery is below what the plant makes "
                        "at its minimum load. The savings of this case include that.")

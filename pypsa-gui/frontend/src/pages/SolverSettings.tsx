@@ -1631,12 +1631,26 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             onChange={e => patch({ mip_time_limit_s: Math.max(0, parseFloat(e.target.value || '0') || 0) })}
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
-          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 30 minutes with process units)</span>
+          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour with process units)</span>
         </div>
       </div>
+      <label className="mt-2 flex items-center gap-2 text-[11px] text-text">
+        <input
+          type="checkbox"
+          checked={draft.process_uc !== 'linearised'}
+          onChange={e => patch({ process_uc: e.target.checked ? 'auto' : 'linearised' })}
+          className="accent-accent"
+        />
+        Plan process units with real starts and stops
+      </label>
+      {draft.process_uc === 'linearised' && (
+        <p className="text-[10px] text-warn mt-1" data-testid="process-units-relaxed">
+          Off: faster, but a plan can run a process unit below its minimum load, which no real plant can.
+        </p>
+      )}
       <p className="text-[10px] text-muted mt-1.5" data-testid="process-units-precision">
-        Process units (ammonia synthesis, for example) are planned with real starts and stops, to 0.1 %
-        unless you set a MIP gap. If no such plan is found within the time limit, the result says so.
+        Process units (ammonia synthesis, for example) are planned with real starts and stops, to 0.01 %
+        (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit, the result says so.
       </p>
       <p className="text-[10px] text-muted mt-1.5">
         Active only when at least one generator has a switch for “Must start and stop”.

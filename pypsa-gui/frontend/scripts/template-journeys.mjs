@@ -56,7 +56,8 @@ const siteForm = async page => {
 }
 const dcForm = async page => { await page.getByTestId('dc-form-create').click() }
 
-/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal. */
+/** id, card name in the wizard, optional form, goal: the template asks for a reliability goal, relaxed: the study is
+ * solved without real starts and stops, because with them it takes longer than a journey may (backend tests cover them). */
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
@@ -65,8 +66,8 @@ const TEMPLATES = [
   { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
   { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true },
+  { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true, relaxed: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, relaxed: true },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -346,6 +347,14 @@ async function journey(t) {
     await L.step(ctx, 'new project from the template card', async () => {
       name = await L.createFromTemplate(ctx, t.card, { form: t.form })
     })
+    if (t.relaxed) {
+      await L.step(ctx, 'process units without real starts and stops, for the time budget', async () => {
+        const url = '/api/simulation/solver_config'
+        const response = await L.api(ctx, 'PUT', url, { ...await (await L.api(ctx, 'GET', url)).json(), process_uc: 'linearised' })
+        assert.ok(response.ok(), `solver settings: ${response.status()}`)
+        assert.equal((await response.json()).process_uc, 'linearised')
+      })
+    }
     await L.step(ctx, 'Guided: the flow rail lists sections 1 to 10', async () => {
       await L.chooseMode(ctx, 'Guided')
       await L.ensurePanel(ctx)

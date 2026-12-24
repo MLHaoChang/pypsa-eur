@@ -490,7 +490,7 @@ class SolverConfig:
     # `_resolve_mip_kwargs` maps to solver-specific keys, same dispatcher
     # pattern as presolve.
     mip_gap: float = 0.01       # relative MIP gap, decimal
-    # True once somebody set the gap: an untouched one is 0.1 % for a plan with
+    # True once somebody set the gap: an untouched one is 0.01 % for a plan with
     # process units (`process_uc.plan_gap`).
     mip_gap_chosen: bool = False
     mip_time_limit_s: float = 0  # seconds; 0 = no time limit

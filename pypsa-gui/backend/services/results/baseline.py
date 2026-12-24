@@ -255,6 +255,8 @@ class Baseline:
     # cache hit, else 1 or 2 (the retry without the island rows). A run's
     # case settles its reserved baseline solves from it.
     solves: int = 0
+    # The check of the process units with real starts and stops, on a site solved without them (`uc_check`).
+    starts_check: dict | None = None
 
 
 _CACHE: dict[str, Baseline] = {}
@@ -343,7 +345,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
             status, condition = solve(conf, base, threading.Lock(), threading.Event(),
                                       queue.SimpleQueue(),
                                       state_update=lambda **kw: sink.update(kw),
-                                      uc_check=False)
+                                      # a site solved without real starts, as its plan: say how far that is off
+                                      uc_check=real_starts.is_relaxed(n))
         return base, sink, status, condition
 
     base, sink, status, condition = attempt(copy.copy(cfg))
@@ -369,7 +372,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
                             flags=plan.flags + relaxed, fixed=plan.fixed)
-    got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key)
+    got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key,
+                   starts_check=sink.get("last_process_uc_check") if real_starts.is_relaxed(n) else None)
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX:
             _CACHE.pop(next(iter(_CACHE)))
