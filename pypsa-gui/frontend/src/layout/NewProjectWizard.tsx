@@ -635,7 +635,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
       appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
-      toast.success(`Cloned to “${res.saved}”`)
+      if (!res.side_files_warning) toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
     },

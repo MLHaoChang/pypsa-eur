@@ -561,6 +561,15 @@
    "cause": "vocabulary_rename_5_4: plan §5.4 (U2 WP8 part B) renames CaseKpis.salvage_eur to terminal_value_eur; the driver records the case's figure under the new name (post_figure). The number does not move (it is compared at the frozen tolerance); the WP0 freeze keeps salvage_eur"
   },
   {
+   "test": "test_u2_pre_numbers_recorded.py::test_the_driver_evidence_reproduces",
+   "figure": "driver.case_kpis.lcos_incl_charging",
+   "pre": 450.4908132087241,
+   "post": 531.3210032014518,
+   "abs": 80.83018999272775,
+   "rel": 0.17942694417450203,
+   "cause": "cell_wear_in_the_optimisations_lcos: REAL-RATE issue 05: the sizing charges the battery's cells for the life their use leaves them, and the optimisation's own cost per MWh carries that charge as a term of its own (+84.64); its charging energy, at the model's hourly price, is 3.81 cheaper because that price moves too. No payment moves: the NPV, the bill and the engine's LCOS are unchanged, and NPV = LP saving without the wear x AF(r, H) still holds to 1e-6"
+  },
+  {
    "test": "test_u2_pre_numbers_recorded.py::test_the_golden_s5_table_reproduces",
    "figure": "golden_s5.bess_2h.lcos_excl_charging",
    "post_figure": "golden_s5.bess_2h.levelised_cost",

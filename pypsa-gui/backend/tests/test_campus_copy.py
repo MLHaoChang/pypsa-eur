@@ -654,7 +654,7 @@ def test_a_save_whose_source_is_gone_takes_the_replaced_projects_grid_study_out(
     lock = ce._lock(project_storage_dir(other) / "campus_electrical" / "run")
     with lock if running else contextlib.nullcontext():
         got = _save(client, other, rebind=False)
-    assert "were not copied" in got["side_files_warning"]
+    assert "was saved, but without the chat" in got["side_files_warning"]
     assert got.get("grid_study_warning") == (CC.NOT_REMOVED if running else None)
     assert _tree(project_storage_dir(other)) == (FILES if running else {})
 

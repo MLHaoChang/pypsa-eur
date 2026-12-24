@@ -489,7 +489,7 @@ def _pf_row(profile, hours, p_ref):
     return _row("pcc_power_factor", as_is, after, pf, limit, "", (period, hour), own["clause"], own["source"], detail)
 
 
-def _reactive_row(reactive, comp, requirement, unsolved):
+def _reactive_row(reactive, comp, requirement, unsolved, rating=""):
     """The ``pcc_reactive`` row; unknown when no hour's exchange is known."""
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
@@ -503,8 +503,9 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
     cap, ind = float(comp.at["capacitive", "recommended_mvar"]), float(comp.at["inductive", "recommended_mvar"])
-    detail = (f"inverters supply up to {as_known['q_inverters_mvar'].abs().max():.1f} Mvar; compensation recommended: "
-              f"{cap:g} Mvar capacitive, {ind:g} Mvar inductive"
+    q_inv = float(as_known["q_inverters_mvar"].abs().max())
+    detail = (f"inverters supply up to {q_inv:.1f} Mvar{f' ({rating})' if rating and q_inv > 0 else ''}; "
+              f"compensation recommended: {cap:g} Mvar capacitive, {ind:g} Mvar inductive"
               + (f", sized without {_count(len(unsolved.after), 'unsolved hour')}" if unsolved.after else ""))
     # a pass within Q_TOL above the band is said, so a value over the limit never reads as a silent pass
     passed = [*(ok["q_final_mvar"].abs() if after == "pass" else []),
@@ -519,7 +520,7 @@ def _reactive_row(reactive, comp, requirement, unsolved):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, rating="", supply=None) -> pd.DataFrame:
     """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
     for a campus with switches, and only then is there a ``switch_loading`` row.
     A sizing table of such a campus without ``supply`` is refused: nothing would
@@ -534,7 +535,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     comp = compensation.set_index("direction")
     measures = bool((compensation["recommended_mvar"] > 0).any() or len(_to_resize(sizing)))
 
-    rows.append(_reactive_row(reactive, comp, requirement, unsolved))
+    rows.append(_reactive_row(reactive, comp, requirement, unsolved, rating))
 
     # voltages
     if not len(bus):

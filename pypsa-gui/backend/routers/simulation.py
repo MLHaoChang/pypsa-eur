@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import collections
 import contextvars
 import json
@@ -8,6 +7,7 @@ import pathlib
 import logging
 import queue
 import threading
+import time
 from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
@@ -88,6 +88,12 @@ class BufferedLogQueue:
             for dq in subs_snapshot:
                 dq.append(text)
         self._queue.put(item)
+        # The streams read as subscribers, so nothing may be emptying this.
+        while self._queue.qsize() > self.SUBSCRIBER_MAXLEN:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
 
     # `logging.handlers.QueueHandler.enqueue` calls `put_nowait`, NOT `put`.
     # Without this the whole root-logger -> SSE bridge was dead: every record
@@ -159,10 +165,11 @@ from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
 from db.session import get_db
-from deps import optional_user
+from deps import optional_user, resolve_request_session
 from models.schemas import SolverConfigSchema
 from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
 from services.solver_service import (
     SolverConfig,
@@ -171,6 +178,7 @@ from services.solver_service import (
     run_simulation,
     user_code_enabled,
 )
+from services import stream_access
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
 from services.solver.periodized_costs import rates_in_force
@@ -2036,7 +2044,10 @@ def run_ac_pf():
             import traceback as _tb
             for _line in _tb.format_exc().rstrip().split("\n"):
                 log_queue.put(f"TRACEBACK: {_line}")
-            _state_update(status="failed", condition=str(exc))
+            # The solve this flow started from stays as it was (E7-01): its
+            # status, condition and results are not the flow's to fail.
+            from services.run_grid_pf import flow_error
+            _state_update(status="completed", condition=_solved_as, ac_pf_error=flow_error(exc))
 
     # Carry the request's context into the worker. Step 0b resolves the active
     # project into a ContextVar, and a bare `threading.Thread` does NOT inherit
@@ -2069,6 +2080,7 @@ def run_ac_pf():
             if _detail is not None:
                 raise HTTPException(400, {**_detail, "message": _refusal[1]})
             raise HTTPException(400, _refusal[1])
+        _solved_as = _state.get("condition")
         # Atomic claim — lifecycle reset + thread handle in one apply, so no
         # window where status="running" but thread is unset.
         _state_update(
@@ -2083,10 +2095,14 @@ def run_ac_pf():
             ac_pf_slack_bus_used=None,
             ac_pf_stripped_voll_slacks=None,
             ac_pf_seeded_by=None,
+            ac_pf_notes=None,
+            ac_pf_error=None,
             ac_pf_converged_count=None,
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
+            ac_pf_load_mvar=None,
+            ac_pf_campus_pf=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
         )
@@ -2174,105 +2190,80 @@ def get_log_history():
 # ── SSE log stream ────────────────────────────────────────────────────────────
 
 @router.get("/log_stream")
-async def log_stream(request: Request):
+async def log_stream(
+    request: Request,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
     """
-    Server-Sent Events stream of solver log lines.
+    Server-Sent Events stream of the open project's solver log
+    (`services.log_stream.log_events`).
 
-    Disconnect handling: each loop iteration polls
-    ``await request.is_disconnected()`` before pulling from the queue. When
-    the client closes the SSE (browser tab close, navigation away, network
-    drop past the auto-reconnect window), the generator returns within one
-    queue-poll interval (~0.5 s). Without this check the generator kept
-    running until the worker pushed ``None`` to the queue — on a multi-hour
-    solve that meant one executor thread per disconnected client was stuck
-    in ``q.get(timeout=0.5)`` for the entire remaining duration, blocking
-    the default thread pool and eventually starving other endpoints that
-    use ``run_in_executor`` (e.g. the undo-snapshot middleware's
-    ``asyncio.to_thread(_push_undo_snapshot)`` call).
+    The run and its project are the ones open when the stream starts, whatever
+    the session opens later. The reader's access is checked while it runs
+    (`services.stream_access`).
     """
+    ctx = PyPSAService.get_active_context()
+    with ctx.solver_state_lock:
+        q = ctx.solver_state.get("log_queue")
+    project_uuid = ctx.project_uuid
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), user)
+    )
+    db.close()  # no connection is held while the stream is open
+
+    def may_send():
+        # A draft can be saved as a project during the solve.
+        project = project_uuid or ctx.project_uuid
+        return gate.holds(stream_access.may_read_project(project), key=project)
+
+    def run_state() -> dict | None:
+        """This run's state, or None once another run has replaced it."""
+        with ctx.solver_state_lock:
+            state = dict(ctx.solver_state)
+        return state if state.get("log_queue") is q else None
+
+    dead_since: float | None = None
+
+    def has_ended() -> bool:
+        nonlocal dead_since
+        state = run_state()
+        if state is None or state["status"] != "running":
+            return True
+        # A worker that died before it wrote its outcome never will.
+        thread = state.get("thread")
+        if thread is None or thread.is_alive():
+            dead_since = None
+            return False
+        dead_since = dead_since or time.monotonic()
+        return time.monotonic() - dead_since > 2.0
+
+    def done() -> str | None:
+        from services.solve_queue import solve_queue
+
+        s = run_state()
+        if s is None or solve_queue.solve_awaits_context(ctx.registry_key, q):
+            return None  # another run follows; the browser reconnects to it
+        payload = json.dumps({
+            "status": s["status"],
+            "objective": s["objective"],
+            "solve_time": s["solve_time"],
+            "condition": s["condition"],
+            # Actionable failure card (None on success/abort) so the
+            # frontend can show "why it failed + what to try" and
+            # auto-open the Issues panel the moment the solve ends.
+            "failure": s.get("last_failure"),
+        })
+        return f"event: done\ndata: {payload}\n\n"
+
     async def generate():
-        q = _state.get("log_queue")
         if q is None:
             yield "data: No simulation running\n\n"
             return
-
-        # Replay history before going live. Late-connecting clients (post-
-        # reload, post-blip auto-reconnect) get every line emitted so far —
-        # avoids the "log empty after refresh" UX bug where the in-memory
-        # Zustand store starts fresh but the backend run is still in flight.
-        # The same line CAN show up once via history + once via live drain
-        # if it was queued between snapshot and drain; the frontend de-dupes
-        # by tracking the last-seen tail of the history.
-        if isinstance(q, BufferedLogQueue):
-            for line in q.history():
-                # Bail early if the client disconnected mid-history-replay
-                # (e.g. clicked away before the dump completed).
-                if await request.is_disconnected():
-                    return
-                safe = str(line).replace("\n", " ").replace("\r", "")
-                yield f"data: {safe}\n\n"
-
-        loop = asyncio.get_event_loop()
-
-        while True:
-            # Check disconnect FIRST — cheaper than queuing another
-            # executor call we'd immediately drop. The check is sub-
-            # millisecond on the asyncio side (just inspects the ASGI
-            # message buffer).
-            if await request.is_disconnected():
-                # Client gone — don't emit `done` (nobody to receive it).
-                # The worker thread keeps producing lines into the queue;
-                # they age out via BufferedLogQueue's bounded ring.
-                return
-            try:
-                msg = await loop.run_in_executor(
-                    None, lambda: q.get(timeout=0.5)
-                )
-            except Exception:
-                if _state["status"] not in ("running",):
-                    break
-                continue
-
-            if msg is None:
-                # Results-delivery race: `run_simulation` queues this sentinel
-                # from its `finally` BEFORE the worker / queue-dispatcher writes
-                # the final lifecycle status (completed/failed/aborted) + the
-                # objective. Snapshotting right now can therefore read a
-                # mid-transition `status="running"`, which the frontend's `done`
-                # handler would mis-map to "failed" on a SUCCESSFUL solve. Wait
-                # briefly (≤2s, cheap 50ms polls) for the status to go terminal
-                # so the `done` payload carries the TRUE outcome + objective.
-                # The worker sets it within ~ms of returning, so this almost
-                # always exits on the first poll; the cap bounds a worker that
-                # died mid-finalise (then "running" → "failed" is acceptable).
-                deadline = loop.time() + 2.0
-                while loop.time() < deadline:
-                    if _state_snapshot()["status"] != "running":
-                        break
-                    # Honour a mid-wait client disconnect (matches the loop's
-                    # disconnect-first discipline) — no point waiting to emit a
-                    # `done` nobody will read.
-                    if await request.is_disconnected():
-                        return
-                    await asyncio.sleep(0.05)
-                # Atomic snapshot of the lifecycle triple for the SSE
-                # `done` event — same consistency reason as /status.
-                s = _state_snapshot()
-                payload = json.dumps({
-                    "status": s["status"],
-                    "objective": s["objective"],
-                    "solve_time": s["solve_time"],
-                    "condition": s["condition"],
-                    # Actionable failure card (None on success/abort) so the
-                    # frontend can show "why it failed + what to try" and
-                    # auto-open the Issues panel the moment the solve ends.
-                    "failure": s.get("last_failure"),
-                })
-                yield f"event: done\ndata: {payload}\n\n"
-                break
-
-            safe = str(msg).replace("\n", " ").replace("\r", "")
-            yield f"data: {safe}\n\n"
+        async for frame in log_events(
+            request, q, may_send=may_send, has_ended=has_ended, done=done
+        ):
+            yield frame
 
     return StreamingResponse(
         generate(),

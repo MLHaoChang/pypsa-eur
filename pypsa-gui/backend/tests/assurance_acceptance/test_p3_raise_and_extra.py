@@ -1301,6 +1301,73 @@ def test_a_write_to_another_attribute_does_not_own_the_marker_cell(
     assert block["paths_extra"] == ["/Line/LX/s_nom_source"]
 
 
+def _assumed_transformer(marker="assumed"):
+    n = _net()
+    n.add("Bus", "B2", v_nom=20)
+    n.add("Transformer", "T", bus0="B1", bus1="B2", s_nom=100.0, x=0.1, r=0.01)
+    n.transformers["s_nom_source"] = marker
+
+
+def test_a_rating_write_owns_the_impedance_that_follows_it(baseline, monkeypatch):
+    _assumed_transformer()
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert block["outcome"] == "completed", block
+    row = _net().transformers.loc["T"]
+    assert (row.s_nom, row.x, row.s_nom_source) == (50, 0.05, "file")
+
+
+def test_a_stated_ratings_write_does_not_own_the_impedance(baseline, monkeypatch):
+    _assumed_transformer("file")
+
+    def move():
+        _net().transformers.at["T", "x"] = 0.05
+
+    _wrap(monkeypatch, "bulk_update_components", after=move)
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
+    assert block["paths_extra"] == ["/Transformer/T/x"]
+
+
+def test_a_rating_write_does_not_own_another_field_of_the_transformer(
+    baseline, monkeypatch
+):
+    _assumed_transformer()
+
+    def move():
+        _net().transformers.at["T", "tap_ratio"] = 0.95
+
+    _wrap(monkeypatch, "bulk_update_components", after=move)
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert block["paths_extra"] == ["/Transformer/T/tap_ratio"]
+
+
+def test_a_lines_rating_write_does_not_own_its_impedance(baseline, monkeypatch):
+    _two_assumed_lines("assumed")
+
+    def move():
+        _net().lines.at["LX", "x"] = 0.05
+
+    _wrap(monkeypatch, "bulk_update_components", after=move)
+    args = {"component_class": "Line", "names": ["LX"], "updates": {"s_nom": 250.0}}
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert block["paths_extra"] == ["/Line/LX/x"]
+
+
 def test_a_rating_write_owns_only_its_own_marker_column(baseline, monkeypatch):
     _two_assumed_lines("assumed")
     _net().lines["p_nom_source"] = "assumed"

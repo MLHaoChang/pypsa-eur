@@ -497,14 +497,19 @@ def test_a_study_without_front_is_masters():
     # master's report had no valued_to_year (template-e2e 28, None on this single-period run): leave it out, so
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
+    # Nor the battery wear in the sizing (None: no battery here is charged for it): pinned here by value.
+    assert report.battery_wear_eur is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
-    # So is the mark that the unit costs count years in service only (E1-27).
+    # So is the mark that the unit costs count years in service only (E1-27), and the cost per MWh's (E1-28).
     new = {
         "lcoa_eur_per_t",
         "lcoa_status",
         "lcoa_note",
         "currency",
         "years_in_service",
+        "idle_electrolysers",
+        "electricity_only",
+        "lcoe_note",
     }
     skipped = {
         "lcoa_eur_per_t": None,
@@ -512,6 +517,9 @@ def test_a_study_without_front_is_masters():
         "lcoa_note": "Cost of ammonia skipped: the network has no ammonia-synthesis Links",
         "currency": None,
         "years_in_service": True,
+        "idle_electrolysers": None,
+        "electricity_only": True,
+        "lcoe_note": None,
     }
     assert {k: getattr(report.tea, k) for k in new} == skipped
     assert {k: report.sections["tea"].payload[k] for k in new} == skipped
@@ -559,11 +567,11 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
-    # The LCOE note is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
+    # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
     # master's wording.
     notes = (
-        "LCOE: the cost at the reliability target, without the cost of shed load, "
-        "divided by the energy served"
+        "Cost per MWh served: the cost at target, without the cost of unserved energy, "
+        "divided by the electricity served"
     )
     tea = report.sections["tea"].payload
     assert (report.tea.notes, tea["notes"]) == (notes, notes)
@@ -575,6 +583,7 @@ def test_a_study_without_front_is_masters():
             report.model_dump_json(
                 exclude={
                     "valued_to_year": True,
+                    "battery_wear_eur": True,
                     "tea": new,
                     "sections": {
                         "tea": {"payload": new},

@@ -173,8 +173,10 @@ def test_the_island_study_solves_its_copies_with_the_schedule_applied():
 def test_the_island_study_refuses_a_multi_period_network():
     from services.solver import island as I
 
-    with pytest.raises(I.IslandRefusal, match="island_study_multi_period_unsupported"):
+    with pytest.raises(I.IslandMultiPeriodRefusal, match="runs on projects with one planning period") as exc:
         I.island_study(_staged(), {"requirements": {"scenarios": [], "values": {}}}, scenarios=[])
+    assert exc.value.error_kind == "island_study_multi_period_unsupported"
+    assert exc.value.years == [int(p) for p in _staged().investment_periods]
 
 
 def test_an_hour_without_a_schedule_value_is_uncapped_in_that_hour_only():

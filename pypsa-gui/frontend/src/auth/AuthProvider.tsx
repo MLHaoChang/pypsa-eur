@@ -35,6 +35,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signedIn.current = id
     setUserState(next)
   }, [qc])
+  // Every check, sign-in and sign-out takes the next number, so an answer to an
+  // older check never overwrites what came after it.
+  const latest = useRef(0)
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [failures, setFailures] = useState(0)
   const asking = useRef(0)
@@ -44,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await retryHealth()
       return null
     }
+    const turn = ++latest.current
     if (!authEnabled) {
       // A synthetic admin, not null. `null` made hasAdminConsoleAccess(null)
       // false, so /admin/* bounced to /projects — but a local user owns their
@@ -57,11 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     asking.current += 1
     try {
       const nextUser = takeBootAnswer('me') ?? await authApi.me()
+      if (turn !== latest.current) return null
       setUser(nextUser)
       setStatus('authenticated')
       setFailures(0)
       return nextUser
     } catch (error) {
+      if (turn !== latest.current) return null
       if (isUnauthorized(error)) {
         setUser(null)
         setStatus('unauthenticated')
@@ -94,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
     const response = await loginWithPassword(email, password)
+    latest.current += 1
     setUser(response.user)
     setStatus('authenticated')
     setFailures(0)
@@ -101,11 +108,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser])
 
   const logout = useCallback(async (): Promise<void> => {
+    latest.current += 1
+    setFailures(0)
     try {
       if (authEnabled) {
         await authApi.logout()
       }
     } finally {
+      latest.current += 1 // also for a check that started while this waited
       setUser(null)
       setStatus(authEnabled ? 'unauthenticated' : 'authenticated')
     }

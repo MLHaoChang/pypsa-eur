@@ -132,6 +132,30 @@ def test_a_solve_from_before_the_record_is_not_called_changed(
     assert workflow_tools.solve_freshness(ctx)["inputs_changed_since_solve"] is True
 
 
+def test_an_old_island_solve_with_a_switched_off_generator_is_not_called_changed(
+    tmp_path, monkeypatch
+):
+    """That solve recorded PyPSA's own topology step, which could give the slack role to the generator that is off."""
+    from services import workflow_tools
+    from services.provenance_graph import runs
+    from services.solver.inactive_parts import pypsa_topology
+
+    _write(tmp_path)
+    ctx = _stored(tmp_path, monkeypatch, None, island_constraints=True)
+    ctx.network.add("Generator", "off", bus="b", p_nom=1, active=False)
+    ctx.network.add("Generator", "on", bus="b", p_nom=1)
+    old, today = (
+        workflow_tools._walk_digests(ctx, (False,), island=False, topology=step)[False]
+        for step in (pypsa_topology, None)
+    )
+    assert old != today
+    ctx.network.meta.update({runs._SOLVED: old, runs._SOLVED_EXACT: old})
+    assert runs.read(ctx).island_unrecorded is True
+    ctx.network.loads["p_set"] = 0.2
+    ctx.network_revision = 1
+    assert runs.read(ctx).island_unrecorded is False
+
+
 def test_an_old_island_solve_under_older_rules_is_out_of_date(tmp_path, monkeypatch):
     """Both reasons at once: the rules are known to differ, so "not recorded" does not soften the verdict."""
     from services import workflow_tools
@@ -152,6 +176,7 @@ def test_an_old_island_solve_under_older_rules_is_out_of_date(tmp_path, monkeypa
     assert workflow_tools.solve_freshness(ctx) == {
         "inputs_changed_since_solve": True,
         "results_current": False,
+        "only_rules_changed": True,
     }
     # The page then names the rules, as an exported file does: that an input changed is not known.
     assert runs.only_rules_changed(ctx) is True

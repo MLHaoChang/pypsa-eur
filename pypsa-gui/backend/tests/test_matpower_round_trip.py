@@ -345,10 +345,10 @@ def _rows(text, section):
 
 
 def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
     n = _hours()
-    PyPSAService.set_network(n)
+    install_network_into_backend(n)
     got = client.get("/api/io/export/matpower")
     assert json.loads(got.headers["x-exported-snapshot"]) == {
         "snapshot": "2030-01-01T01:00:00",
@@ -358,6 +358,8 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
         "snapshots": 4,
         "assumed_output": 2,
         "loads_without_figure": 0,
+        "assumed_ratings": 0,
+        "unrated": 0,
         "extendable": False,
     }
     assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
@@ -372,9 +374,9 @@ def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
     "asked", ["2030-01-01T02:00:00", "2030-01-01T02:00", "2030-01-01 02:00"]
 )
 def test_another_snapshot_can_be_asked_for(client, asked):
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
-    PyPSAService.set_network(_hours())
+    install_network_into_backend(_hours())
     got = client.get("/api/io/export/matpower", params={"snapshot": asked})
     hour = json.loads(got.headers["x-exported-snapshot"])
     assert hour["snapshot"] == "2030-01-01T02:00:00" and hour["highest"]
@@ -458,13 +460,13 @@ def test_a_load_that_feeds_in_counts_against_the_demand():
 
 
 def test_a_gap_in_a_loads_series_is_left_out_and_said(client):
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
     n = _hours()
     n.add("Load", "gappy", bus="end", p_set=[1.0, np.nan, 2.0, 1.0])
     n.add("Load", "off", bus="end", p_set=np.nan, active=False)
     n.generators.loc["pv", "active"] = False
-    PyPSAService.set_network(n)
+    install_network_into_backend(n)
 
     def export(**asked):
         got = client.get("/api/io/export/matpower", params=asked)
@@ -507,13 +509,13 @@ def test_a_network_without_load_gives_its_first_snapshot():
 
 
 def test_the_file_and_the_answer_say_what_is_left_out(client):
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
     n = _pair()
     n.add("Transformer", "unsized", bus0="hv", bus1="mv", x=0.1, s_nom=0.0)
     n.add("Link", "hvdc", bus0="grid", bus1="end", p_nom=5)
     n.add("Load", "hourly", bus="mv", p_set=[3.0], q_set=[1.0])
-    PyPSAService.set_network(n)
+    install_network_into_backend(n)
     got = client.get("/api/io/export/matpower")
     assert json.loads(got.headers["x-not-carried"]) == {
         "Link": 1,
@@ -525,9 +527,9 @@ def test_the_file_and_the_answer_say_what_is_left_out(client):
 
 
 def test_a_file_that_holds_everything_says_nothing(client):
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
-    PyPSAService.set_network(_pair())
+    install_network_into_backend(_pair())
     got = client.get("/api/io/export/matpower")
     assert (
         json.loads(got.headers["x-not-carried"]) == {}
@@ -536,7 +538,7 @@ def test_a_file_that_holds_everything_says_nothing(client):
 
 
 def test_a_case_file_with_transformers_and_shunts_reads_as_published():
-    """MATPOWER's own form of a branch: 0 is a line, any ratio a transformer; no rating is the case's base."""
+    """MATPOWER's own form of a branch: 0 is a line, any ratio a transformer. An impedance is on the case's base."""
     text = """mpc.baseMVA = 100;
 mpc.bus = [
  1 3 0 0 0 0 1 1 0 132 1 1.1 0.9;
@@ -550,9 +552,9 @@ mpc.branch = [
     io_router._parse_matpower(n, text)
     assert n.lines.empty
     a, b = n.transformers.loc["transformer_1"], n.transformers.loc["transformer_2"]
-    assert (a.s_nom, a.x, a.tap_ratio, a.phase_shift, a.active) == (
-        100,
-        0.2,
+    assert (a.s_nom, round(a.x, 9), a.tap_ratio, a.phase_shift, a.active) == (
+        1000,
+        2.0,
         0.978,
         0,
         True,
@@ -629,11 +631,11 @@ def test_the_header_keeps_the_networks_name_on_one_line():
 @pytest.mark.parametrize("hour", ["first\nhour", "first\r\nhour", "first\u2028 hour"])
 def test_the_hour_stands_on_one_line(client, hour):
     from harness import outcomes
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
     n = _pair()
     n.set_snapshots([hour, "second"])
-    PyPSAService.set_network(n)
+    install_network_into_backend(n)
     for asked in ({}, {"snapshot": hour}, {"snapshot": "first hour"}):
         got = client.get("/api/io/export/matpower", params=asked)
         assert (
@@ -647,11 +649,11 @@ def test_the_hour_stands_on_one_line(client, hour):
 
 def test_a_long_hour_is_cut_and_one_that_reads_as_two_is_not_named(client):
     from harness import outcomes
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
     n = _pair()
     n.set_snapshots(["x" * 5000, "second"])
-    PyPSAService.set_network(n)
+    install_network_into_backend(n)
     got = client.get("/api/io/export/matpower")
     assert json.loads(got.headers["x-exported-snapshot"])["snapshot"] == "x" * 100
     assert outcomes._matpower_snapshot(n, got.text) == "x" * 5000
@@ -835,9 +837,9 @@ def test_a_generator_of_a_later_period_holds_no_voltage_yet():
 
 def test_the_chats_export_takes_the_hour_and_the_period_and_names_them(monkeypatch):
     from services import chat_tools
-    from services.pypsa_service import PyPSAService
+    from tests.conftest import install_network_into_backend
 
-    PyPSAService.set_network(_hours(periods=True))
+    install_network_into_backend(_hours(periods=True))
     kept = []
     monkeypatch.setattr(
         chat_tools,

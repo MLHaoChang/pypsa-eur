@@ -12,6 +12,8 @@ the router already used, so they are intentionally absent from this header.
 """
 from __future__ import annotations
 
+import re
+
 from services.period_utils import (
     active_period_years,
     is_multi_period,
@@ -25,6 +27,76 @@ MWH_PER_KG_H2 = 0.03333
 
 
 
+# Carrier names, for telling an electrolyser by the buses it joins. `busCarriers.ts` holds the same
+# patterns (`test_lcoh_idle_plant.py` compares them).
+_HYDROGEN = r"(h2|h₂)(?!o)|hydrogen"
+_ELECTRIC = r"^(ac|dc|el|power|electric(al|ity)?( (grid|network|distribution))?|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$"
+_ELECTROLYSIS = r"electroly"
+#: Known, and neither hydrogen nor electricity.
+_OTHER = r"gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|coal|lignite|heat|steam|cool|water|co2"
+
+
+def _sort_links(n) -> tuple[list[str], list[str]]:
+    """The Links that make hydrogen from electricity, and those that may do so but whose buses don't say.
+
+    Decided by the buses, not by the Link's name: a fuel cell, a hydrogen turbine and a pipeline often
+    carry "H2" too. A Link into a hydrogen bus counts when its feed is known as electricity or its
+    carrier names electrolysis; a feed the app doesn't know is not enough. Such a carrier also
+    decides where the outlet bus is not named as hydrogen, unless it is a known other product."""
+    links = getattr(n, "links", None)
+    if links is None or links.empty:
+        return [], []
+
+    def carrier(frame, name) -> str:
+        value = frame.at[name, "carrier"] if "carrier" in frame.columns and name in frame.index else None
+        return value.strip() if isinstance(value, str) else ""
+
+    def has(pattern, text) -> bool:
+        return re.search(pattern, text, re.I) is not None
+
+    sure, unsure = [], []
+    for name in links.index:
+        own = carrier(links, name)
+        feed, out = (carrier(n.buses, links.at[name, bus]) for bus in ("bus0", "bus1"))
+        if has(_HYDROGEN, feed):
+            continue
+        named, to_h2 = has(_ELECTROLYSIS, own), has(_HYDROGEN, out)
+        if (to_h2 or not has(_OTHER, out)) if named else (to_h2 and has(_ELECTRIC, feed)):
+            sure.append(name)
+        elif (not has(_OTHER, feed) if to_h2
+              else has(_HYDROGEN, own) and has(_ELECTRIC, feed) and has(_ELECTRIC, out)):
+            unsure.append(name)
+    return sure, unsure
+
+
+def electrolyser_links(n) -> list[str]:
+    """The Links that make hydrogen from electricity (`busCarriers.ts::isElectrolyser` is the same rule)."""
+    return _sort_links(n)[0]
+
+
+def unsure_electrolysers(n) -> list[str]:
+    """Links left out of the cost of hydrogen because their buses don't say what they are."""
+    return _sort_links(n)[1]
+
+
+#: Before the names of `unsure_electrolysers`; `idleElectrolysers.ts` has the same words.
+UNSURE_ELECTROLYSERS = ("Left out of the cost of hydrogen, because the carriers of the buses don't say whether it "
+                        "makes hydrogen from electricity (set them, for example AC and H2): ")
+
+
+#: A plant that makes less than this share of what its size could make is idle: the flow is a
+#: solver's rounding, not a run (five minutes of full output a year).
+_IDLE_SHARE = 1e-5
+
+
+def idle_electrolysers(payload: dict) -> list[str]:
+    """The built and paid Links of a `compute_lcoh` payload that made no hydrogen: their fixed cost
+    is in the fleet's cost (finance ruling, 23 December 2026), so a reader of it is told. Under a euro
+    the size is a solver's rounding."""
+    return [r["name"] for r in payload.get("rows") or []
+            if r["lcoh_eur_per_mwh_h2"] is None and r["capex_eur"] >= 1]
+
+
 def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     """
     Levelised cost of hydrogen per electrolyser Link.
@@ -36,30 +108,16 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
-    from services.compare.economics import hourly_marginal_cost, link_output_t, vom_t
+    from services.compare.economics import hourly_marginal_cost, link_efficiency_t, link_output_t, vom_t
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
 
     links_df = n.links
-    if links_df.empty:
-        return {"rows": [], "total": None, "currency": "EUR"}
-
-    # Filter to electrolyser-like links by carrier substring. Matches the
-    # frontend's `isElectrolyzerCarrier` token set so the two views agree.
-    tokens = [
-        "electrol", "p2g", "p2h2", "power-to-h2", "power-to-gas",
-        "power2gas", "hydrogen", "h2",
-    ]
-    def _is_electrolyzer(c) -> bool:
-        s = str(c or "").strip().lower()
-        return any(t in s for t in tokens)
-
-    if "carrier" not in links_df.columns:
-        return {"rows": [], "total": None, "currency": "EUR"}
-    candidate_names = [name for name in links_df.index if _is_electrolyzer(links_df.at[name, "carrier"])]
+    candidate_names, unsure = _sort_links(n)
+    left_out = {"unsure_links": unsure} if unsure else {}
     if not candidate_names:
-        return {"rows": [], "total": None, "currency": "EUR"}
+        return {"rows": [], "total": None, "currency": "EUR", **left_out}
 
     # Snapshot weight × period years — same weighting basis as cost_breakdown.
     sns = n.snapshots
@@ -134,7 +192,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
 
     p0 = getattr(n.links_t, "p0", None)
     if p0 is None or p0.empty:
-        return {"rows": [], "total": None, "currency": "EUR"}
+        return {"rows": [], "total": None, "currency": "EUR", **left_out}
 
     rows: list[dict] = []
     # Fleet accumulators for the aggregated LCOH at the bottom.
@@ -232,25 +290,14 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # part of H2 production cost.
         consume = disp.clip(lower=0)
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
-        h2_t = link_output_t(disp, eff, energy_weights)
+        eff_t = link_efficiency_t(n, name, eff, sns)
+        h2_t = link_output_t(disp, eff_t, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
-        if h2_produced_mwh <= 0:
-            # Link wasn't dispatched as a consumer during this run.
-            rows.append({
-                "name": name,
-                "carrier": str(links_df.at[name, "carrier"] or ""),
-                "p_nom_opt_mw": p_nom_opt,
-                "efficiency": eff,
-                "capex_eur_per_year": capex_eur_per_year,
-                "fom_eur_per_year": fom_eur_per_year,
-                "capex_eur": capex_eur_per_year * years_in_service,
-                "vom_cost_eur": 0.0,
-                "electricity_cost_eur": 0.0,
-                "h2_produced_mwh": 0.0,
-                "lcoh_eur_per_mwh_h2": None,
-                "lcoh_eur_per_kg_h2": None,
-            })
-            continue
+        if isinstance(eff_t, _pd.Series) and h2_produced_mwh > 0:     # the row shows the efficiency it ran at
+            eff = h2_produced_mwh / float((consume * energy_weights).sum())
+        idle_below = _IDLE_SHARE * p_nom_opt * eff_t * energy_weights
+        # A built Link that made no H2 still carries its fixed cost into the fleet, as in the cost of
+        # ammonia (finance ruling, 23 December 2026): it has no figure of its own.
 
         # Variable OPEX (€): Σ |p0| × marginal_cost × weight. Use |p0| so
         # reverse-flow snapshots still attract their marginal cost (PyPSA's
@@ -277,7 +324,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         capex_total_eur = capex_eur_per_year * years_in_service
 
         total_cost = capex_total_eur + vom_cost + elec_cost
-        lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
+        lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > float(idle_below.sum()) else None
         # Convert €/MWh_H2 → €/kg using LHV: 33.33 MWh / kg
         # (1 kg H2 = 33.33 kWh = 0.03333 MWh, so €/MWh × 0.03333 → €/kg)
         lcoh_eur_per_kg = lcoh_eur_per_mwh * MWH_PER_KG_H2 if lcoh_eur_per_mwh is not None else None
@@ -312,7 +359,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 capex_p = capex_eur_per_year * years_p
                 fom_p = fom_eur_per_year * years_p
                 tot_p = capex_p + vom_p + elec_p
-                lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > 0 else None
+                lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > float(idle_below[mask].sum()) else None
                 lcoh_p_kg = lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None
                 per_period_rows.append({
                     "period": int(p),
@@ -362,7 +409,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     rows.sort(key=lambda r: -(r["p_nom_opt_mw"] or 0))
 
     total = None
-    if fleet_h2 > 0:
+    # The fleet has a cost per kg, over the horizon or in a period, where one of its plants has.
+    if any(r["lcoh_eur_per_mwh_h2"] is not None for r in rows):
         fleet_total_cost = fleet_capex_total + fleet_vom + fleet_elec
         fleet_lcoh = fleet_total_cost / fleet_h2
         # Per-period fleet LCOH — same shape as the per-row by_period array.
@@ -370,7 +418,9 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         for p in sorted(fleet_by_period.keys()):
             fb = fleet_by_period[p]
             tot_p = fb["capex_eur"] + fb["vom_cost_eur"] + fb["electricity_cost_eur"]
-            lcoh_p = tot_p / fb["h2_produced_mwh"] if fb["h2_produced_mwh"] > 0 else None
+            lcoh_p = tot_p / fb["h2_produced_mwh"] if any(
+                e["period"] == p and e["lcoh_eur_per_mwh_h2"] is not None
+                for r in rows for e in r["by_period"]) else None
             fleet_by_period_list.append({
                 "period": p,
                 "h2_produced_mwh": fb["h2_produced_mwh"],
@@ -393,4 +443,4 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             "lcoh_eur_per_kg_h2": fleet_lcoh * MWH_PER_KG_H2,
             "by_period": fleet_by_period_list,
         }
-    return {"rows": rows, "total": total, "currency": "EUR"}
+    return {"rows": rows, "total": total, "currency": "EUR", **left_out}
