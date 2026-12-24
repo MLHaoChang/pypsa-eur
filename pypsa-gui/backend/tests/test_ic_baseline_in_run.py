@@ -83,6 +83,18 @@ def test_the_island_relaxed_retry_reports_both_lps(fake_solve):
     assert "baseline_island_rows_relaxed" in got.plan.flags
 
 
+@pytest.mark.parametrize("limit", ["time_limit", "iteration_limit"])
+def test_a_stop_at_a_limit_does_not_leave_the_island_rows_out(fake_solve, limit):
+    """It says nothing about whether the site can meet them (E1-56)."""
+    run, statuses, lps = fake_solve
+    statuses.extend([limit, "optimal"])
+    with pytest.raises(B.BaselineRefused) as err:
+        run()
+    assert err.value.code == f"baseline_not_established:{limit}"
+    assert "stopped at a limit" in err.value.detail
+    assert err.value.solves == 1 == len(lps)
+
+
 def test_a_changed_input_after_a_hit_is_a_miss_again(fake_solve, monkeypatch):
     """GK A (38) S3: the count is what ran: a new cache key (the inputs
     changed) solves again and counts its LP, never a hit's 0."""
