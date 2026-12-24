@@ -24,6 +24,7 @@ case "$2" in
   *commits/sha5/*) printf 'completed\\tskipped\\tChanges\\t\\t9\\ncompleted\\tskipped\\tGUI backend\\t\\t10\\ncompleted\\tskipped\\tGUI frontend\\t\\t11\\n' ;;
   *commits/sha6/*) printf 'completed\\tcancelled\\tUnit\\t\\t20\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha7/*) printf 'completed\\tfailure\\tUnit\\t\\t21\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
+  *commits/sha8/*) printf 'completed\\tsuccess\\tChanges\\t\\t30\\ncompleted\\tsuccess\\tGUI backend\\t\\t31\\ncompleted\\tsuccess\\tGUI frontend\\t\\t32\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha3/*) printf 'in_progress\\t-\\ttests\\t\\t4\\n' ;;
 esac
 """
@@ -68,13 +69,14 @@ def test_all_success_without_the_test_workflow_checks_is_not_ready(tmp_path):
 
 
 def test_a_skipped_test_workflow_is_untested_not_ready(tmp_path):
-    rows = [{"board": "prs", "pr": n} for n in (1, 5, 6, 7)]
+    rows = [{"board": "prs", "pr": n} for n in (1, 5, 6, 7, 8)]
     lines = watch(tmp_path, rows)
     assert lines == [
         "READY 1 sha1",
         "UNTESTED 5 sha5",
         "UNTESTED 6 sha6",
-        "FAIL 7 Unit failure",
+        "FAIL 7 Unit failure",  # red, then skipped
+        "READY 8 sha8",  # green, then skipped
     ], lines
 
 
