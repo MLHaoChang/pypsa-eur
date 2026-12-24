@@ -1,0 +1,3 @@
+"phases": "IT load by phase",
+[_unreadable("data-centre set-up", "load", dc_problem)]
+dc_problem, raw = "the stored data-centre set-up is not an object", None
