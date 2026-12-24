@@ -5,6 +5,7 @@
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
@@ -129,6 +130,134 @@ def test_a_run_that_waits_in_the_queue_can_be_stopped(client, api_project, pause
     got = client.post(url(name, "/abort")).json()
     assert (got["state"], got["reason"]) == (run.STOPPED, job.STOPPED)
     assert (got["ended_in"], states(got)) == ("baseline", ["failed", "waiting", "waiting"])  # fmt: skip
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_a_stop_in_the_queues_own_list_reads_like_one_on_the_page(
+    client, api_project, paused, bulk
+):
+    name, other = api_project("id-list"), api_project("id-list-other")
+    at = client.post(url(name)).json()["job_id"]
+    tail = "cancel_queued" if bulk else f"{at}/abort"
+    assert client.post(f"/api/simulation/queue/{tail}").status_code == 200
+    got = client.get(url(name)).json()
+    assert (got["state"], got["reason"]) == (run.STOPPED, job.STOPPED)
+    assert got["ended_in"] == "baseline"
+    assert client.get(url(other)).json()["state"] == run.IDLE
+
+
+def test_a_stop_in_the_list_replaces_how_the_run_before_it_ended(
+    client, api_project, paused, project_storage_dir
+):
+    name = api_project("id-list-old")
+    S.mark_attempt(project_storage_dir(name), "upgrade", "failed", reason="old")
+    at = client.post(url(name)).json()["job_id"]
+    client.post(f"/api/simulation/queue/{at}/abort")
+    got = client.get(url(name)).json()
+    assert (got["ended_in"], got["reason"]) == ("baseline", job.STOPPED)
+
+
+def test_a_late_note_of_a_stop_leaves_the_run_after_it_alone(
+    client, api_project, paused
+):
+    name = api_project("id-late")
+    first = uuid.UUID(client.post(url(name)).json()["job_id"])
+    client.post(url(name, "/abort"))
+    client.post(url(name))
+    folder = paused._jobs[first].storage_dir
+    job._forget(folder)
+    run.stopped_while_waiting(paused._jobs[first])
+    assert S.read(folder).attempts == {}
+
+
+SECRET = "do-not-show-7731"
+DAMAGE = {
+    "the part": lambda m: m["study_chain"].update(design=[SECRET]),
+    "the version": lambda m: m["study_chain"]["design"].update(schema_version=SECRET),
+    "the attempts": lambda m: m["study_chain"]["design"].update(attempts=[SECRET]),
+    "one attempt": lambda m: m["study_chain"]["design"]["attempts"].update(upgrade=SECRET),
+    "a status": lambda m: m["study_chain"]["design"]["attempts"]["upgrade"].update(status=[SECRET]),
+    "the chain": lambda m: m.update(study_chain=SECRET),
+    "the file": None,
+}  # fmt: skip
+
+
+def _damage(folder, what):
+    path = folder / "metadata.json"
+    if DAMAGE[what] is None:
+        path.write_text('{"' + SECRET)
+        return
+    meta = json.loads(path.read_text())
+    DAMAGE[what](meta)
+    path.write_text(json.dumps(meta))
+
+
+@pytest.mark.parametrize("what", DAMAGE)
+def test_a_damaged_design_part_is_refused_at_the_start_and_told(
+    client, api_project, paused, project_storage_dir, what
+):
+    name = api_project("id-damaged")
+    folder = project_storage_dir(name)
+    S.mark_attempt(folder, "upgrade", "failed", reason="old")
+    _damage(folder, what)
+    before = (folder / "metadata.json").read_bytes()
+    r = client.post(url(name))
+    assert refusal(r) == (422, run.REFUSED)
+    assert r.json()["detail"]["message"] == job.DAMAGED
+    assert paused.list_jobs() == []
+    r = client.get(url(name))
+    assert r.status_code == 200
+    assert (r.json()["state"], r.json()["reason"]) == (run.FAILED, job.DAMAGED)
+    assert SECRET not in r.text
+    assert refusal(client.post(url(name, "/abort"))) == (409, run.NOT_RUNNING)
+    assert (folder / "metadata.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("what", DAMAGE)
+def test_a_waiting_run_is_stopped_although_the_part_was_damaged_since(
+    client, api_project, paused, project_storage_dir, what
+):
+    name = api_project("id-damaged-wait")
+    folder = project_storage_dir(name)
+    S.mark_attempt(folder, "upgrade", "failed", reason="old")
+    at = client.post(url(name)).json()["job_id"]
+    _damage(folder, what)
+    assert client.get(url(name)).json()["state"] == run.QUEUED
+    r = client.post(url(name, "/abort"))
+    assert r.status_code == 200, r.text
+    assert ended(at)["status"] == "aborted"
+
+
+DAMAGED_FILES = [
+    ("network.nc", SECRET, run.NETWORK_DAMAGED),
+    ("network.nc", "", run.NETWORK_DAMAGED),
+    ("solver_config.json", "{" + SECRET, run.SETTINGS_DAMAGED),
+    ("solver_config.json", f'["{SECRET}"]', run.SETTINGS_DAMAGED),
+    ("solver_config.json", "[]", run.SETTINGS_DAMAGED),
+]
+
+
+@pytest.mark.parametrize(("file", "text", "says"), DAMAGED_FILES)
+def test_a_damaged_project_file_is_refused_by_name(
+    client, api_project, paused, project_storage_dir, caplog, file, text, says
+):
+    name = api_project("id-file")
+    (project_storage_dir(name) / file).write_text(text)
+    r = client.post(url(name))
+    assert refusal(r) == (422, run.REFUSED), r.text
+    assert r.json()["detail"]["message"] == says
+    assert file in says
+    assert SECRET not in r.text + caplog.text
+    assert paused.list_jobs() == []
+
+
+def test_a_long_start_of_one_project_does_not_hold_up_another(
+    client, api_project, paused
+):
+    first, other = api_project("id-long"), api_project("id-other")
+    key = client.post(url(first)).json() and paused.list_jobs()[0]["project_key"]
+    with run._starting(key):
+        assert client.post(url(other)).status_code == 202
 
 
 def test_a_run_forgets_how_the_one_before_it_ended(

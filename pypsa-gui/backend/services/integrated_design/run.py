@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as _dt
+import logging
 import pathlib
 import threading
 import uuid
@@ -23,8 +24,10 @@ from typing import Any
 from services import flow_service, site_facts, study_chain
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
-from services.integrated_design import engine, inputs, job, store
+from services.integrated_design import engine, inputs, job
 from services.study_chain import record as R
+
+logger = logging.getLogger(__name__)
 
 #: What computes a design. None: not built yet, and ``start`` says so.
 ENGINE: job.Engine | None = engine.design
@@ -43,9 +46,16 @@ BUSY, UNSAVED, REFUSED, NOT_RUNNING = (
     f"integrated_design_{x}" for x in ("busy", "unsaved", "refused", "not_running")
 )
 
-_LOCK = threading.Lock()
+#: One start of a project at a time; it opens the saved network, which can take long.
+_locks: dict[str, threading.Lock] = {}
 #: Where the job of each project is, as its run told last.
 _progress: dict[str, job.Progress] = {}
+
+
+SETTINGS_DAMAGED = "The project's saved settings (solver_config.json) cannot be read."
+NETWORK_DAMAGED = (
+    "The project's saved network (network.nc), or a file saved with it, cannot be read."
+)
 
 
 class StartError(Exception):
@@ -76,15 +86,32 @@ def _plain(config: Any) -> dict:
     return dataclasses.asdict(config)
 
 
+def _starting(project_key: str) -> threading.Lock:
+    return _locks.setdefault(project_key, threading.Lock())
+
+
 def _open_saved(project_dir, name: str):
+    from routers.projects import _solver_config_from_dict
     from services import ic_sensitivity
 
+    try:
+        config, problem = study_chain._solver_config(project_dir)
+        if not problem:
+            _solver_config_from_dict(config)
+    except Exception as exc:  # noqa: BLE001 - what a damaged file does is not known, nor what its message holds
+        problem = type(exc).__name__
+    if problem:
+        logger.warning("integrated design: the solver settings: %s", problem)
+        raise job.Refused(SETTINGS_DAMAGED)
     try:
         return ic_sensitivity._load_saved(str(project_dir), name)
     except ic_sensitivity.StepStale as exc:
         raise job.Refused("The project was being saved. Start the run again.") from exc
     except FileNotFoundError as exc:
         raise job.Refused("The project has no saved network. Save it first.") from exc
+    except Exception as exc:  # noqa: BLE001 - as above
+        logger.warning("integrated design: the saved project: %s", type(exc).__name__)
+        raise job.Refused(NETWORK_DAMAGED) from None
 
 
 def _active(project_key: str) -> dict | None:
@@ -106,7 +133,9 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
 
     if ENGINE is None:
         raise StartError(REFUSED, "This version of the app cannot run a design yet.")
-    with _LOCK:
+    with _starting(project_key):
+        if job.attempts(project_dir) is None:
+            raise StartError(REFUSED, job.DAMAGED)
         try:
             ctx = _open_saved(project_dir, row.name)
             config = ctx.solver_state["solver_config"]
@@ -160,10 +189,21 @@ def abort(project_dir, project_key: str) -> bool:
     at = _progress.get(project_key)
     if found is None or (at and at.storing):
         return False
-    now = sq.solve_queue.abort(uuid.UUID(found["id"]))
-    if now and now["status"] == "aborted" and now["started_at"] is None:
-        job.stopped_while_waiting(project_dir)
+    sq.solve_queue.abort(uuid.UUID(found["id"]))
     return True
+
+
+def stopped_while_waiting(queued) -> None:
+    """The queue calls it when a job was stopped before it began, from the page or from the queue's own list. The job
+    is stopped whatever happens here, so nothing is raised."""
+    key = queued.project_key
+    try:
+        with _starting(key):
+            # A run that was started since tells its own story.
+            if queued.storage_dir and _active(key) is None:
+                job.stopped_while_waiting(queued.storage_dir)
+    except Exception as exc:  # noqa: BLE001 - a damaged or busy file
+        logger.warning("integrated design: a stop is not noted: %s", type(exc).__name__)
 
 
 def view(project_dir, project_key: str) -> dict:
@@ -171,7 +211,8 @@ def view(project_dir, project_key: str) -> dict:
     The page asks often, so it writes nothing: ``settle`` does."""
     # The job first: once it is gone, its run has written how it ended.
     found = _active(project_key)
-    attempts = store.read(project_dir).attempts
+    stored = job.attempts(project_dir)
+    attempts = stored or {}
     # A step left running without a job behind it was cut off, and is settled at the next start of the app.
     failed = [a["reason"] or job.CUT_OFF for a in attempts.values()]
     ended = None if found else [s for s in R.DESIGN.stages if s in attempts]
@@ -179,6 +220,8 @@ def view(project_dir, project_key: str) -> dict:
     reason = failed[0] if failed and not found else None
     if found:
         state = found["status"]
+    elif stored is None:
+        state, reason = FAILED, job.DAMAGED
     elif failed:
         state = STOPPED if reason == job.STOPPED else FAILED
     else:
@@ -240,7 +283,7 @@ def run_queued(
     finally:
         _progress.pop(key, None)
     # The job still counts as running here, so ``view`` does not say it yet.
-    reasons = (a["reason"] for a in store.read(folder).attempts.values())
+    reasons = (a["reason"] for a in (job.attempts(folder) or {}).values())
     return ended, next(reasons, None) if ended == job.FAILED else None
 
 
