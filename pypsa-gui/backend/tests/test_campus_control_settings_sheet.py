@@ -498,3 +498,21 @@ def test_an_old_pick_with_a_stated_reactive_demand_keeps_its_state(hub):
     _old_pick(hub, load=3.0)
     s = ce.control_settings_sheet(hub)
     assert (s["state"], s["state_reason"]) == (C.FRESH, None)
+
+
+@pytest.mark.parametrize("why", ["edited", "unreadable"])
+def test_an_old_pick_whose_loads_cannot_be_read_now_is_not_called_fresh(
+    hub, monkeypatch, why
+):
+    _old_pick(hub, load=3.0)
+    monkeypatch.setattr(C, "cost_left_out", lambda *a: False)
+    if why == "edited":  # the network on disk is no longer the compared one
+        monkeypatch.setattr(ce, "_file_digest", lambda path: "another")
+    else:
+        monkeypatch.setattr(ce, "_read_sized_at_pf_one", _raise_os_error)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "load_power_factor")
+
+
+def _raise_os_error(*a):
+    raise OSError("gone")
