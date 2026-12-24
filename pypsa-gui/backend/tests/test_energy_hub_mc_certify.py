@@ -111,7 +111,8 @@ def test_off_grid_certifies_on_the_hub_side_only():
     from services.adequacy.enough_draws import draw_plan, study_seed
 
     ref = draw_plan(lambda inputs, _areas, **kw: MC.mc_adequacy(inputs, **kw),
-                    inputs, sec.payload["target_lole_h"],
+                    inputs,
+                    sec.payload["target_lole_h"] * sec.payload["horizon_years"],
                     first=S.DEFAULT_MC_DRAWS, seed=S.DEFAULT_MC_SEED,
                     seeded=study_seed)
     assert ref["n_samples"] == sec.payload["n_samples"]
