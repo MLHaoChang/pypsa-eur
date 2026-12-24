@@ -85,11 +85,10 @@ class SharedEvent:
     members: tuple
 
 
-def _rates(u) -> tuple[float, float]:
-    """(λ per hour, MTTR as used), as the MC's chain reads (q, MTTR)."""
-    t = mc.transition_probs(u.q, u.mttr_hours, name=u.name)
-    lam = 0.0 if math.isinf(t.mttf_hours) else 1.0 / t.mttf_hours
-    return lam, t.mttr_hours
+def _rates(u, *, hourly: bool = False) -> tuple[float, float]:
+    """(λ per hour, MTTR as used): ``rbd._rates``."""
+    lam, mu = rbd._rates(u, hourly=hourly)
+    return lam, 1.0 / mu
 
 
 def _q(lam: float, mttr: float) -> float:
@@ -177,22 +176,27 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     return groups
 
 
-def _split(g: CommonCauseGroup, units_by_name: Mapping, member_ids) -> tuple:
+def _split(
+    g: CommonCauseGroup, units_by_name: Mapping, member_ids, *, hourly: bool
+) -> tuple:
     """``({member: q at (1−β)λ}, the group's SharedEvent)``."""
-    rates = {m: _rates(units_by_name[m]) for m in g.members}
+    rates = {m: _rates(units_by_name[m], hourly=hourly) for m in g.members}
     scaled = {m: _q((1.0 - g.beta) * lam, r) for m, (lam, r) in rates.items()}
     lam_cc = g.beta * sum(lam for lam, _ in rates.values()) / len(rates)
     mttr_cc = sum(r for _, r in rates.values()) / len(rates)
     return scaled, SharedEvent(g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids))
 
 
-def _split_all(groups, units_by_name: Mapping, member_ids) -> tuple:
+def _split_all(
+    groups, units_by_name: Mapping, member_ids, *, hourly: bool = False
+) -> tuple:
     """``({member: scaled q}, events)`` over all groups; ``member_ids(g)``
-    gives how a group's event names its members (names or unit indices)."""
+    gives how a group's event names its members (names or unit indices).
+    ``hourly``: for the simulation, which floors a repair time at one hour."""
     scaled: dict = {}
     events = []
     for g in groups:
-        s, ev = _split(g, units_by_name, member_ids(g))
+        s, ev = _split(g, units_by_name, member_ids(g), hourly=hourly)
         scaled.update(s)
         events.append(ev)
     return scaled, tuple(events)
@@ -320,7 +324,7 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     groups = _check_groups(groups, by_name, refused)
     index = {u.name: i for i, u in enumerate(units)}
     scaled, events = _split_all(
-        groups, by_name, lambda g: [index[m] for m in g.members]
+        groups, by_name, lambda g: [index[m] for m in g.members], hourly=True
     )
     new_units = tuple(
         replace(u, q=scaled[u.name]) if u.name in scaled else u for u in units

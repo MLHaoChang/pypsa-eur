@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -145,7 +144,7 @@ def test_the_diagram_counts_a_short_repair_time_as_entered():
     assert 1 / rbd._rates(unit, hourly=True)[0] == pytest.approx(999.0)
     assert rbd._rates(rbd.Component("y", 0.0, 0.5, 10.0))[0] == 0.0
     long = rbd.Component("z", 0.05, 50.0, 10.0)
-    assert np.allclose(rbd._rates(long), rbd._rates(long, hourly=True), rtol=1e-15)
+    assert rbd._rates(long) == rbd._rates(long, hourly=True)
     assert math.isclose(1 / rbd._rates(long)[0], 950.0)
 
 
@@ -178,3 +177,52 @@ def test_the_readiness_check_counts_only_units_the_study_takes(hours, ready):
     assert by_class["Generator"] == ready
     assert by_class["StorageUnit"] == 1
     assert [m["name"] for m in missing] == ([] if ready else ["a", "b", "c"])
+
+
+def test_a_supply_with_short_interruptions_shows_the_failures_it_was_entered_with():
+    """The data centre's public supply: 0.487 h at 7.506e-6 is 0.135 interruptions a year, not 0.066."""
+    from services.adequacy import fmeca, ram
+
+    q = 7.506e-6
+    tree = rbd.Series(
+        "site",
+        (
+            rbd.Component("supply", q, 0.487, 10.0),
+            rbd.Component("cable", 0.001, 24.0, 10.0),
+        ),
+    )
+    [supply, _, _] = ram.block_ram(tree)
+    per_year = 8760 * q / (1 - q) / 0.487
+    assert per_year == pytest.approx(0.135, abs=5e-4)
+    assert supply.mttr_h == pytest.approx(0.487)
+    assert supply.mtbf_h == pytest.approx(8760 / per_year)
+    assert supply.inherent == pytest.approx(1 - q)
+    [row] = [
+        r
+        for r in fmeca.fmeca_rows(tree, critical_peak_mw=10.0, voll_eur_per_mwh=None)
+        if r["name"] == "supply"
+    ]
+    assert row["occurrence_per_year"] == pytest.approx(per_year)
+
+
+def test_a_shared_failure_counts_a_short_repair_as_entered_in_the_diagram_and_as_an_hour_in_the_simulation():
+    """Beta 0.1 on units of 0.5 h and 4 h, both at 1 %. Failures per hour 0.01/0.99/r; the event has their mean rate
+    times beta and their mean repair time: 2.25 h in the diagram, 2.5 h in the simulation."""
+    from services.adequacy import common_cause as cc
+
+    units = {
+        "a": rbd.Component("a", 0.01, 0.5, 10.0),
+        "b": rbd.Component("b", 0.01, 4.0, 10.0),
+    }
+    group = cc.CommonCauseGroup("g", "gas_supply", ("a", "b"), 0.1)
+    odds = 0.01 / 0.99
+    for hourly, first in ((False, 0.5), (True, 1.0)):
+        scaled, [event] = cc._split_all(
+            [group], units, lambda g: g.members, hourly=hourly
+        )
+        x = 0.1 * odds * (1 / first + 1 / 4) / 2 * (first + 4) / 2
+        assert event.mttr_hours == pytest.approx((first + 4) / 2)
+        assert event.q == pytest.approx(x / (1 + x))
+        assert scaled["a"] == pytest.approx(
+            0.9 * odds / (1 + 0.9 * odds)
+        )  # the member's own q stays

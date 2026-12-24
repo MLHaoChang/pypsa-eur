@@ -22,8 +22,7 @@ the hour-year convention of the whole adequacy package), r in hours. A row
 becomes a two-state component with the textbook steady-state unavailability
 ``q = λr / (8760 + λr)`` (Billinton & Allan, *Reliability Evaluation of
 Engineering Systems*, ch. 9). Read back, ``λ = 8760·q / ((1 − q)·r)``, which
-is ``rbd._rates`` (the MC's own chain: MTTF = r(1 − q)/q, r floored at 1 h)
-scaled to a year.
+is ``rbd._rates`` (MTTF = r(1 − q)/q) scaled to a year.
 
 **Protection** enters as two series components (Billinton & Allan ch. 11,
 active failures and stuck breakers):
@@ -262,8 +261,7 @@ def cable_feeder(length_km: float) -> tuple[float, float]:
 
 def failure_rate_per_year(c: Component) -> float:
     """λ per 8760 h year of a component, ``8760·q / ((1 − q)·MTTR)``, read
-    back exactly as the MC's chain reads it (``rbd._rates``, MTTR floored at
-    1 h)."""
+    back by ``rbd._rates``."""
     return _rates(c)[0] * HOURS_PER_YEAR
 
 

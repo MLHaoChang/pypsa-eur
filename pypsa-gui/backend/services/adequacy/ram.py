@@ -138,7 +138,7 @@ def _component_af(c: rbd.Component) -> tuple[float, float]:
 
 
 def _effective_mttr(c: rbd.Component) -> float:
-    """The repair time the MC's chain uses (floored at one hour)."""
+    """The repair time as entered."""
     return 1.0 / rbd._rates(c)[1]
 
 
@@ -150,10 +150,6 @@ def operational_component(c: rbd.Component, s: Support) -> rbd.Component:
     if float(c.q) >= 1.0 or (no_planned and (no_delay or float(c.q) == 0.0)):
         return c  # unchanged, so zero support gives Ao == Ai exactly
     a, f = _operational_af(c, s)
-    # rbd's chain floors MTTR at 1 h, keeping q: Ao is exact, but when short
-    # planned outages bring (1 − a)/f under 1 h the unit's f is not. Only A is
-    # read from the operational walk (block_ram); MDT comes from the
-    # corrective walk, whose (1 − a)/f is the MDT ≥ the floored MTTR.
     return replace(c, q=1.0 - a, mttr_hours=(1.0 - a) / f)
 
 
@@ -286,7 +282,7 @@ def block_ram(b, support: Mapping[str, Support] | None = None) -> list[BlockRAM]
     operational: list = []
     corrective: list = []  # repair + logistic delay + spares, no planned outages
     _walk(b, inherent)
-    _walk(_operational_tree(b, sup), operational)  # its f is discarded (MTTR floor)
+    _walk(_operational_tree(b, sup), operational)  # only its A is read
     _walk(_operational_tree(b, _without_planned(sup)), corrective)
     rows = []
     for (blk, ai, fi), (_o, ao, _fo), (_c, ac, fc) in zip(

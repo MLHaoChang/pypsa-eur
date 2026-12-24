@@ -245,14 +245,15 @@ def _validate(b) -> None:
 # ── Closed form ───────────────────────────────────────────────────────────
 
 
-def _rates(c: Component, *, hourly: bool = False) -> tuple[float, float]:
-    """(failure rate λ, repair rate μ) per hour, from (q, MTTR): MTTF = MTTR(1−q)/q.
+def _rates(c, *, hourly: bool = False) -> tuple[float, float]:
+    """(failure rate λ, repair rate μ) per hour, of a component or unit, from (q, MTTR): MTTF = MTTR(1−q)/q.
     A pair that the MC's chain refuses is refused here too. A repair time under one
     hour counts as entered; only a simulation in hours (``hourly``) floors it (E4-12)."""
     t = mc.transition_probs(c.q, c.mttr_hours, name=c.name)
-    mttr = t.mttr_hours if hourly else float(c.mttr_hours)
-    lam = 0.0 if math.isinf(t.mttf_hours) else t.mttr_hours / t.mttf_hours / mttr
-    return lam, 1.0 / mttr
+    # q fixes MTTR/MTTF, so undoing the floor scales both.
+    entered = 1.0 if hourly else min(1.0, float(c.mttr_hours))
+    lam = 0.0 if math.isinf(t.mttf_hours) else 1.0 / (t.mttf_hours * entered)
+    return lam, 1.0 / (t.mttr_hours * entered)
 
 
 def standby_rates(b: Standby, *, hourly: bool = False) -> np.ndarray:
