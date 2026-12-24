@@ -34,6 +34,12 @@ two-state chain as a component and ANDs it into its members' paths;
 resolved by unit name). Both spawn the events' streams after every unit's,
 so each unit keeps its own random stream and no groups means bit-identical.
 
+**The site's fuel store.** ``with_fuel_store`` adds one event that takes out
+every unit running on fuel stored on site (``bop.fuel_kind``), at the failure
+rate and repair time of the reliability diagram's own row. It is a part of its
+own, not a share of the units' failures, so they keep their full rate. A unit
+can be in an entered group and on the store: it is down while either is.
+
 Maintenance windows coupled to these failures are ``maintenance.py``.
 
 Members of a standby block are refused by name: its chain models a cold
@@ -52,6 +58,9 @@ from services.adequacy import mc, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 KINDS = ("gas_supply", "shared_switchgear", "shared_cooling")
+
+#: The event ``with_fuel_store`` adds: its row in ``bop.BOP_LIBRARY``.
+FUEL_STORE = "fuel_storage_onsite"
 
 # 2^g closed-form terms; a site has a handful of shared causes.
 MAX_GROUPS = 10
@@ -83,6 +92,7 @@ class SharedEvent:
     q: float
     mttr_hours: float
     members: tuple
+    kind: str = ""  # one of ``KINDS``, or ``FUEL_STORE``
 
 
 def _rates(u) -> tuple[float, float]:
@@ -183,7 +193,9 @@ def _split(g: CommonCauseGroup, units_by_name: Mapping, member_ids) -> tuple:
     scaled = {m: _q((1.0 - g.beta) * lam, r) for m, (lam, r) in rates.items()}
     lam_cc = g.beta * sum(lam for lam, _ in rates.values()) / len(rates)
     mttr_cc = sum(r for _, r in rates.values()) / len(rates)
-    return scaled, SharedEvent(g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids))
+    return scaled, SharedEvent(
+        g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids), g.kind
+    )
 
 
 def _split_all(groups, units_by_name: Mapping, member_ids) -> tuple:
@@ -326,3 +338,67 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
         replace(u, q=scaled[u.name]) if u.name in scaled else u for u in units
     )
     return replace(inputs, units=new_units, common_cause=events)
+
+
+def with_fuel_store(inputs: mc.MCInputs, carriers: Mapping) -> tuple:
+    """``(inputs, notes)``: the fleet with the site's fuel store as one more
+    event, and what a reader has to know about it. ``carriers`` gives the
+    carrier of every unit by name; a unit runs on the store where
+    ``bop.fuel_kind`` says so. No such unit: ``inputs`` as given, no note.
+
+    The store fails on its own, so its units keep their own failure rate, and
+    one alone is a member too. The event comes last: the entered groups keep
+    their draws. Entered groups go in first (``mc_inputs`` refuses a fleet that
+    already has events).
+
+    The store fails so seldom that few draws hold it. Who raises its rate for a
+    sharper figure divides the difference by the ratio of the two events'
+    ``q``, not of their rates: ``q`` grows less than the rate."""
+    from services.adequacy import bop
+
+    if any(e.kind == FUEL_STORE for e in inputs.common_cause):
+        raise CommonCauseError(
+            "cc_already_applied",
+            "these inputs already carry the site's fuel store; add it once",
+        )
+    unknown = [u.name for u in inputs.units if u.name not in carriers]
+    if unknown:
+        raise CommonCauseError(
+            "cc_unit_without_carrier",
+            f"No carrier given for {', '.join(map(str, unknown))}: whether it runs "
+            "on the site's fuel store is unknown.",
+        )
+    fuels = {
+        i: str(carriers[u.name]).strip()
+        for i, u in enumerate(inputs.units)
+        if bop.fuel_kind(carriers[u.name]) == FUEL_STORE
+    }
+    if not fuels:
+        return inputs, ()
+    row = bop.bop_component(FUEL_STORE, bop.BOP_LIBRARY[FUEL_STORE].label)
+    event = SharedEvent(row.name, row.q, row.mttr_hours, tuple(fuels), FUEL_STORE)
+
+    def names(members) -> str:
+        return ", ".join(str(inputs.units[int(i)].name) for i in members)
+
+    notes = [
+        f"One fuel store on site is counted for {names(fuels)}: while it is out, "
+        f"all of them are. {row.name}: "
+        f"{bop.BOP_LIBRARY[FUEL_STORE].failure_rate_per_year:g} failures a year, "
+        f"{row.mttr_hours:g} h each (assumed)."
+    ]
+    kinds = sorted({f.lower() for f in fuels.values()})
+    if len(kinds) > 1:
+        notes.append(
+            f"The units run on different fuels ({', '.join(kinds)}). One store is "
+            "assumed for all of them."
+        )
+    for e in inputs.common_cause:
+        both = [i for i in map(int, e.members) if i in fuels]
+        if e.kind == "gas_supply" and both:
+            notes.append(
+                f"{names(both)}: the entered group “{e.name}” and the fuel store are "
+                "both counted. If they are the same cause, the shortfall is "
+                "counted too high."
+            )
+    return replace(inputs, common_cause=(*inputs.common_cause, event)), tuple(notes)
