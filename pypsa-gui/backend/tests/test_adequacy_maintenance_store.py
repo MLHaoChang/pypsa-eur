@@ -623,7 +623,8 @@ def test_fmeca_without_windows_is_unchanged(dc_network):
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
-    body = _payload(with_former_outage_data(dc_network))
+    with pin.one_hour_floor():
+        body = _payload(with_former_outage_data(dc_network))
     assert "maintenance" not in body
     # The same recording as in test_adequacy_ram_inputs: no windows is master.
     assert pin.digest(body) == pin.MASTER_SHA256

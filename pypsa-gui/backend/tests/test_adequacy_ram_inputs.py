@@ -677,7 +677,7 @@ def _payload(n, groups=()):
         )
 
 
-def test_fmeca_without_groups_is_unchanged(dc_network, monkeypatch):
+def test_fmeca_without_groups_is_unchanged(dc_network):
     from services.adequacy import rbd
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
@@ -685,9 +685,7 @@ def test_fmeca_without_groups_is_unchanged(dc_network, monkeypatch):
     n = with_former_outage_data(dc_network)
     body = _payload(n)
     # E4-12: the supply's 0.487 h counted as an hour. That is the only change.
-    rates = rbd._rates
-    with monkeypatch.context() as m:
-        m.setattr(rbd, "_rates", lambda c, **_: rates(c, hourly=True))
+    with pin.one_hour_floor():
         before = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.
     assert pin.digest(before) == pin.MASTER_SHA256

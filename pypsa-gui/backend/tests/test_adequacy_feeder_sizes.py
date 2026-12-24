@@ -738,9 +738,9 @@ def test_feeders_that_each_carry_everything_change_no_draw(draw_seed):
     # Each feeder covers load + charging power: bit for bit the figure
     # without sizes, both kernels being one class.
     units = [
-        CoptUnit("g1", 6.0, 0.1, 12.0),
-        CoptUnit("g2", 5.0, 0.1, 12.0),
-        CoptUnit("own", 3.0, 0.2, 12.0),
+        CoptUnit("g1", 6.0, 0.1, "FOR", 12.0),
+        CoptUnit("g2", 5.0, 0.1, "FOR", 12.0),
+        CoptUnit("own", 3.0, 0.2, "FOR", 12.0),
     ]
     store = StorageSpec(
         "bat", p_nom_mw=4.0, e_nom_mwh=8.0, eff_store=0.9, eff_dispatch=0.9
