@@ -98,48 +98,22 @@ def electrical_columns(n, columns) -> list[str]:
     electricity-only target scope of spec §4.3.
 
     Columns may be **Load ids** (P6(b) per-Load capture) or **bus ids**
-    (legacy / bus roll-up). Load columns use ``loads.carrier`` when set,
-    otherwise the Load's bus carrier. Bus columns use ``buses.carrier``.
-    Classifier is ``_canonical_load_carrier_key`` (AC aliases and blank →
-    "electrical"), matching the load-scaling machinery.
+    (legacy / bus roll-up). A Load is electric by its bus, not by its own
+    carrier (``carrier_kind.electric_loads``); a bus column counts when it is
+    electric or has an electric Load.
 
     A column with NO matching Load or bus is KEPT: the metric must not
     silently drop shed energy it cannot classify.
     """
-    # Lazy import — solver_service is a 5,800-line module and pulls the whole
-    # solver stack; metrics must stay importable in isolation.
-    from services.solver_service import _canonical_load_carrier_key
+    from services.carrier_kind import demand_buses, electric_loads
 
-    buses = getattr(n, "buses", None)
-    loads = getattr(n, "loads", None)
-    out = []
-    for col in columns:
-        # Prefer Load identity (P6b capture columns).
-        if loads is not None and not loads.empty and col in loads.index:
-            raw = None
-            if "carrier" in loads.columns:
-                raw = loads.at[col, "carrier"]
-            if raw is None or (isinstance(raw, float) and pd.isna(raw)) or str(raw).strip() == "":
-                bus = str(loads.at[col, "bus"]) if "bus" in loads.columns else None
-                if (
-                    bus is not None
-                    and buses is not None
-                    and bus in buses.index
-                    and "carrier" in getattr(buses, "columns", [])
-                ):
-                    raw = buses.at[bus, "carrier"]
-            if _canonical_load_carrier_key(raw) == "electrical":
-                out.append(col)
-            continue
-        if buses is None or "carrier" not in getattr(buses, "columns", []):
-            out.append(col)
-            continue
-        if col not in buses.index:
-            out.append(col)
-            continue
-        if _canonical_load_carrier_key(buses.at[col, "carrier"]) == "electrical":
-            out.append(col)
-    return out
+    loads, buses = set(electric_loads(n)), demand_buses(n)
+    load_names, bus_names = set(map(str, n.loads.index)), set(map(str, n.buses.index))
+    return [
+        col for col in columns
+        if (str(col) in loads if str(col) in load_names
+            else str(col) in buses or str(col) not in bus_names)
+    ]
 
 
 # ── time basis ────────────────────────────────────────────────────────────

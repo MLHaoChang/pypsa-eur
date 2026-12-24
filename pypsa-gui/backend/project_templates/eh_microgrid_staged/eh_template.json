@@ -48,7 +48,7 @@
     },
     {
       "item": "genset efficiency",
-      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "note": "defaults pack 2026-12-25, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
       "source": "assumed",
       "value": "35% of the fuel's energy"
     },

@@ -30,6 +30,9 @@ def _hub(sk=2000.0, rated=(15.0, None)):
     n.links["rated_mva"] = [math.nan, *(math.nan if r is None else r for r in rated)]
     n.links["harmonic_source"] = ["", "6-pulse", "12-pulse"]
     n.buses.loc["grid", "eh_sk_mva"] = sk
+    for df in (n.loads, n.generators, n.storage_units):  # the site's other elements are declared to emit none
+        df["harmonic_source"] = "linear"
+    n.generators.at["grid_supply", "harmonic_source"] = ""  # the grid itself, which is no unit
     return n
 
 
@@ -48,12 +51,14 @@ def test_the_csv_holds_the_poc_and_every_unit(tmp_path):
     run, _ = _run(tmp_path, _hub())
     out = harmonics_campus(run)
     on_disk = pd.read_csv(run / HARMONICS_CSV)
-    assert list(on_disk["level"]) == ["poc", "unit", "unit"]
-    assert list(out.loc[out["level"] == "unit", "unit"]) == ["compressor", "pump"]
+    assert list(on_disk["level"]) == ["poc", *["unit"] * 5]
+    units = out[out["level"] == "unit"]
+    assert list(zip(units["component"], units["unit"])) == [
+        ("Link", "compressor"), ("Link", "pump"), ("Load", "dc_load"), ("Generator", "pv"), ("StorageUnit", "bess")]
     poc = out.iloc[0]
     assert poc["sk_mva"] == 2000.0
     assert poc["sk_mva_source"] == SK_FROM_NETWORK
-    assert poc["no_input_units"] == ["pump"]                    # rated_mva missing: kept, never skipped
+    assert poc["no_input_units"] == ["Link pump"]                    # rated_mva missing: kept, never skipped
     pump = out[out["unit"] == "pump"].iloc[0]
     assert pump["verdict"] == "unknown" and pump["note"].startswith("no input")
     assert bool(poc["assumed"]) is True                         # demo spectrum, no code limit

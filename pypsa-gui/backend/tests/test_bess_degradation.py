@@ -786,3 +786,35 @@ def test_the_built_case_carries_the_cycling_and_its_flags(solved, monkeypatch): 
         F, "apply_degradation", lambda c, *_: (c, ["degradation_probe:bess"])
     )
     assert "degradation_probe:bess" in _build(n, cfg).flags
+
+
+@pytest.mark.parametrize(
+    "component, carrier, wears",
+    [
+        ("Store", "battery", True),
+        ("Store", "Li-ion", True),
+        ("Store", "H2", False),
+        ("Store", "", False),
+        ("StorageUnit", "", True),
+        ("StorageUnit", None, True),
+        ("StorageUnit", float("nan"), True),
+        ("StorageUnit", "PHS", False),
+        ("StorageUnit", "H2", False),
+        ("StorageUnit", "Lithium", True),
+    ],
+)
+def test_only_cells_wear_out(component, carrier, wears):
+    from services.solver.bess_roles import cells_wear
+
+    assert cells_wear(component, carrier) is wears
+
+
+def test_a_tank_has_no_cycling_life_and_no_flag():
+    import types
+
+    from services.results.finance_case import _cycling, can_degrade
+
+    n = types.SimpleNamespace(stores=pd.DataFrame({"carrier": ["H2"]}, index=["tank"]))
+    flags: list[str] = []
+    assert not can_degrade(n, "Store", "tank")
+    assert _cycling(n, "Store", "tank", None, 1.0, flags) == (None, ()) and flags == []

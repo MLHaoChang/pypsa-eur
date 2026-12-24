@@ -813,7 +813,7 @@ def _without_inflation(d):
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
+def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch):
     """Without a bundle the fingerprint is master's; the bundle's metadata keys
     (an index on a base, overrides on a fork, the availability target among
     them) are not network inputs, so they leave it as it is."""
@@ -824,6 +824,9 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     from services.project_context import ProjectContext
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     build = {
         "eh_datacenter": T.build_eh_datacenter,
         "eh_datacenter_staged": T.build_eh_datacenter_staged,
@@ -865,7 +868,7 @@ MASTER_IC_DIGESTS = {
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
-def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
+def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid, monkeypatch):
     import contextlib
     import json
 
@@ -873,6 +876,10 @@ def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
     from routers import results as R
     from routers.projects import _solver_config_from_dict
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
+
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
 
     def digest(d):
         T.write_sidecars(d, tid)

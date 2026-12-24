@@ -28,6 +28,7 @@ from tests.test_energy_hub_template_staged import (
     at_the_nominal_rate,
     config_at_the_nominal_rate,
 )
+from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "project_templates"))
@@ -395,7 +396,9 @@ def test_the_edge_network_reaches_every_block(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("pinned", ["edge", "full_year", "eh_datacenter"])
-def test_one_walk_gives_masters_digests(pinned, tmp_path, walks):
+def test_one_walk_gives_masters_digests(pinned, tmp_path, walks, monkeypatch):
+    if pinned == "eh_datacenter":
+        before_the_engine(monkeypatch, T)
     ctx, master = {
         "edge": lambda: (edge_network(tmp_path), MASTER_FP_EDGE),
         "full_year": lambda: (full_year_ctx(), MASTER_FP_FULL_YEAR),
