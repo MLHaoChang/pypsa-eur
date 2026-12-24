@@ -2421,6 +2421,14 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
 _MARGIN_CHECK_SECONDS = 10.0
 
 
+def _check_sizes_in_rings(n, solver_config) -> list[Issue]:
+    """Lines sized in a ring make the run solve the plan many times (E1-42)."""
+    from services.solver import built_rings
+
+    text = built_rings.many_solves(n, solver_config)
+    return [_warn("sizes_in_a_ring_take_many_solves", "", "", text)] if text else []
+
+
 def _check_capex_budget(n, solver_config) -> list[Issue]:
     """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
     from services.solver import capex_budget
@@ -2971,6 +2979,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
         issues += _check_capex_budget(n, solver_config)
+        issues += _check_sizes_in_rings(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

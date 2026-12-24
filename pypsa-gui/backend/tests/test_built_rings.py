@@ -356,15 +356,36 @@ def test_the_results_say_what_the_plan_counts():
     n.meta[built_rings.META_KEY] = {"ALL": facts}
     assert built_rings.notes(n) == [
         "“ab” is in a ring, where power splits by impedance. The plan counts the impedance of the size it builds. No "
-        "other sizes can make it more than 3.4% cheaper. With the entered impedances as the basis, the network as "
-        "built would cost 1.7% more."
+        "other sizes can make it more than 3.4% cheaper. A plan that uses the entered impedances, as before, "
+        "would cost 1.7% more once it is built."
     ]
     facts |= {"more_as_entered": None, "not_tried": 3, "keeps_impedance": ["cd"]}
     n.meta[built_rings.META_KEY] = {"2030": facts, "2040": {**facts, "gap": 0.0}}
     first, held, second, _held = built_rings.notes(n)
-    assert first.startswith("2030: “ab”") and "couldn't serve its loads" in first
-    assert "time limit" in first and "cheaper" not in second
+    assert first.startswith("2030: “ab”") and "could not serve all loads" in first
+    assert "stopped at its limit of 20 hours" in first and "% cheaper" not in second
     assert held.startswith("2030: “cd” has no size today, so it keeps its entered")
+    assert "or choose a line type" in held
+
+
+def test_the_readiness_check_and_the_log_tell_of_the_many_solves():
+    from services.validation_service import _check_sizes_in_rings
+
+    n = _ring()
+    (issue,) = _check_sizes_in_rings(n, ss.SolverConfig())
+    assert issue.severity == "warning"
+    assert issue.message.startswith("line “ab” is sized in a ring, so the plan is")
+    assert _check_sizes_in_rings(n, ss.SolverConfig(fixed_sizes="nameplate")) == []
+    # The refusal says it already.
+    assert _check_sizes_in_rings(n, ss.SolverConfig(sclopf=True)) == []
+    said = []
+    search = Search(n, n.snapshots, _solver(n), said.append)
+    search.run()
+    told = [text for text in said if text.startswith("Sizes in rings: solve ")]
+    assert len(told) == search.report.solves // 10 >= 1
+    assert "best plan so far" in told[-1]
+    n.lines["s_nom_extendable"] = False
+    assert _check_sizes_in_rings(n, ss.SolverConfig()) == []
 
 
 def test_a_line_without_a_size_today_keeps_its_impedance():

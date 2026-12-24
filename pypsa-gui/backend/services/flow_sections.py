@@ -179,6 +179,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "rolling_overlap_exceeds_horizon": "scenarios",
     "rolling_overlap_invalid": "scenarios",
     "rolling_sizes_in_a_ring": "scenarios",
+    "sizes_in_a_ring_take_many_solves": "scenarios",
     "rolling_with_ac_pf": "scenarios",
     "rolling_with_multi_period": "scenarios",
     "rolling_with_sclopf": "scenarios",

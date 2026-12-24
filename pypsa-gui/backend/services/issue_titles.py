@@ -99,6 +99,7 @@ ISSUE_TITLES: dict[str, str] = {
     "sclopf_with_transmission_losses": "N-1 security cannot be combined with line losses",
     "sclopf_shut_by_the_hour": "N-1 security can't run with a line or transformer that is shut in some hours",
     "sclopf_sizes_in_a_ring": "N-1 security can't run while the solve chooses a size in a ring",
+    "sizes_in_a_ring_take_many_solves": "Sizing lines in a ring takes many solves",
     "rolling_sizes_in_a_ring": "The rolling-horizon strategy can't choose a size in a ring",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",

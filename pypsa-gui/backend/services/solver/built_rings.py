@@ -45,6 +45,8 @@ FLOW_TOL = 1e-3
 
 #: How much closer the search looks after a step that didn't pay, and where it stops, as a share of the largest size.
 CLOSER, CLOSEST = 4.0, 1e-3
+#: The log says after this many solves where the search is.
+SAY_EVERY = 10
 #: How often the search corrects sizes with which no plan serves the loads before it tries larger ones.
 STEPS_TO_WORK = 6
 
@@ -308,6 +310,16 @@ class Search:
         ):
             self.last = self.solve()
         self.report.solves += 1
+        if self.report.solves % SAY_EVERY == 0:
+            so_far = (
+                f"best plan so far {self.best.cost:.6g}"
+                if self.best
+                else "no plan so far"
+            )
+            self.say(
+                f"Sizes in rings: solve {self.report.solves}, {so_far}, "
+                f"{(self.clock() - self.start) / 60:.0f} min."
+            )
         if self.last[0] not in ("ok", "optimal") or self.last[1] != "optimal":
             return None
         sizes = {b: float(n.c[b[0]].static.at[b[1], "s_nom_opt"]) for b in self.names}
@@ -523,11 +535,9 @@ class Search:
             box /= 10
         final = self.built(sizes)
         if final is None or (wrong := misses(n, self.sns, sizes)):
-            what = (
-                "the last solve failed" if final is None else open_branches.named(wrong)
-            )
+            what = open_branches.named(self.names if final is None else wrong)
             raise NoPlan(
-                f"The plan's flows don't fit the impedances of its built lines ({what})."
+                f"The plan's flows don't fit the impedances of its built lines ({what}). Give them a size and run again."
             )
         return final
 
@@ -575,18 +585,18 @@ def notes(n) -> list[str]:
             text += f" No other sizes can make it more than {facts['gap']:.1%} cheaper."
         more = facts["more_as_entered"]
         if more is None:
-            text += " With the entered impedances as the basis, the network as built couldn't serve its loads."
+            text += " A plan that uses the entered impedances, as before, could not serve all loads once it is built."
         elif more >= 1e-3:
-            text += f" With the entered impedances as the basis, the network as built would cost {more:.1%} more."
+            text += f" A plan that uses the entered impedances, as before, would cost {more:.1%} more once it is built."
         if facts["not_tried"]:
-            text += " The search reached its time limit, so it did not try every combination of these."
+            text += f" The search stopped at its limit of {LONGEST_S / 3600:.0f} hours, so there may be a cheaper plan."
         out.append(text)
         if held := facts["keeps_impedance"]:
             one = len(held) == 1
             out.append(
                 f"{start}{quoted(held)} {'has' if one else 'have'} no size today, so {'it keeps its' if one else 'they keep their'} "
-                f"entered impedance at every size. Enter the size that the impedance belongs to, and the plan counts "
-                "the one of the size it builds."
+                f"entered impedance at every size. Enter the size that the impedance belongs to, or choose a line type, "
+                "and the plan counts the impedance of the size it builds."
             )
     return out
 
@@ -657,6 +667,19 @@ def refusal(n, cfg) -> str | None:
     )
     names = candidates(n, n.snapshots) if way else []
     return REFUSED[way].format(names=open_branches.named(names)) if names else None
+
+
+def many_solves(n, cfg) -> str | None:
+    """Said before the run: sizing in a ring takes many solves."""
+    if getattr(cfg, "fixed_sizes", "off") != "off" or refusal(n, cfg):
+        return None
+    if not (names := candidates(n, n.snapshots)):
+        return None
+    return (
+        f"{open_branches.named(names)} {'is' if len(names) == 1 else 'are'} sized in a ring, so the plan is solved "
+        "many times, sometimes hundreds of times. This can take hours on a large network. If you stop the run, the "
+        "best plan so far is not kept. Fixed sizes need one solve."
+    )
 
 
 def changes_a_plan(n, cfg) -> bool:
