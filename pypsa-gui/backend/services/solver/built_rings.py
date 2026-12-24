@@ -90,7 +90,8 @@ class Report:
     seconds: float = 0.0
     cost: float = np.nan
     bound: float = np.nan
-    #: Today's kind of plan: what it says it costs and, with the built impedances, does cost.
+    #: Today's kind of plan: what it says it costs and, with the built impedances, does cost. Infinite where its flows
+    #: can't serve the loads, nan where a solve stopped at a limit and so nobody knows.
     plain_says: float = np.nan
     plain_costs: float = np.nan
     not_tried: int = 0
@@ -107,7 +108,7 @@ class Report:
 
     def facts(self) -> dict:
         """As JSON. ``more_as_entered``: how much dearer the plan is that is sized with the impedances as they are
-        entered, once it is built; None where its flows can't serve the loads."""
+        entered, once it is built; None where that isn't known or has no meaning, at a cost of 0 or less."""
         real = self.plain_costs
         return {
             "sized": [[cls, str(name)] for cls, name in self.candidates],
@@ -117,6 +118,7 @@ class Report:
             "more_as_entered": float(real / self.cost - 1.0)
             if np.isfinite(real) and self.cost > 0
             else None,
+            "entered_fails": bool(np.isposinf(real)),
             "not_tried": self.not_tried,
             "prices_held": self.prices_held,
             "keeps_impedance": [str(name) for _cls, name in self.keeps_ohms],
@@ -557,7 +559,8 @@ class Search:
         self.report.plain_says = plain.cost
         sizes = {b: s for b, s in plain.sizes.items() if s > self.floor / 10}
         real = self.built(sizes)
-        self.report.plain_costs = np.inf if real is None else real.cost
+        if not self.stopped:
+            self.report.plain_costs = np.inf if real is None else real.cost
         if real is not None:
             self._keep(real)
             if (on := frozenset(sizes)) not in self.seen:
@@ -622,7 +625,16 @@ def forget(n) -> None:
     """At the start of a run, whose time counts from here."""
     n._built_rings = {}
     n._built_rings_until = _now() + LONGEST_S
-    n._built_rings_before = n.meta.pop(META_KEY, None)
+    n._built_rings_before = n.meta.pop(META_KEY, None), getattr(n, "_objective", None)
+
+
+def notes_stay(n) -> None:
+    """After a run without a plan: where the earlier results are still there, so are their notes."""
+    before, objective = getattr(n, "_built_rings_before", (None, None))
+    if before is None or getattr(n, "_built_rings", None):
+        return
+    if getattr(n, "_objective", None) == objective:
+        n.meta[META_KEY] = before
 
 
 @contextmanager
@@ -659,9 +671,7 @@ def _results_stay(n) -> Iterator[None]:
                 now[attr] = frame
         for name, value in kept.items():
             setattr(n, name, value)
-        before = getattr(n, "_built_rings_before", None)
-        if before is not None and not getattr(n, "_built_rings", None):
-            n.meta[META_KEY] = before
+        notes_stay(n)
         raise
 
 
@@ -716,9 +726,9 @@ def _texts(start: str, facts: dict) -> list[str]:
             text += " A solve stopped at the solver's limit, so there may be a cheaper plan."
         elif gap >= 1e-3:
             text += f" No other sizes can make it more than {gap:.1%} cheaper."
-        if more is None:
+        if facts["entered_fails"]:
             text += " A plan that uses the entered impedances, as before, could not serve all loads once it is built."
-        elif more >= 1e-3:
+        elif more is not None and more >= 1e-3:
             text += f" A plan that uses the entered impedances, as before, would cost {more:.1%} more once it is built."
         if facts["not_tried"]:
             text += f" The search stopped at its limit of {LONGEST_S / 3600:.0f} hours, so there may be a cheaper plan."
@@ -905,8 +915,8 @@ def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
             df = n.c[cls].static
             for name in names:
                 b, r = (cls, name), df.loc[name]
-                if r.s_nom_extendable and (b in sizes or r.s_nom_opt <= 0):
-                    if not sizes.get(b, 0.0) > 0:
+                if r.s_nom_extendable and (b in sizes or r.s_nom_opt <= HELD):
+                    if not sizes.get(b, 0.0) > HELD:
                         continue
                 z = r.x_pu_eff if carrier[r.bus0] == "AC" else r.r_pu_eff
                 if np.isfinite(z) and z > 0:

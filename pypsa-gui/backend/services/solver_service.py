@@ -2219,6 +2219,8 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
+        if status not in ("ok", "optimal"):
+            _built_rings.notes_stay(network)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

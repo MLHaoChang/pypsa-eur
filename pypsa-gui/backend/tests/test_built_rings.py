@@ -16,7 +16,7 @@ import pytest
 
 from services import solver_service as ss
 from services.solver import built_rings, solve_rules
-from services.solver.built_rings import Search
+from services.solver.built_rings import Report, Search
 from services.validation_service import validate_for_run
 
 
@@ -357,6 +357,7 @@ def test_the_results_say_what_the_plan_counts():
         "sized": [["Line", "ab"]],
         "gap": 0.034,
         "more_as_entered": 0.017,
+        "entered_fails": False,
         "not_tried": 0,
         "prices_held": False,
         "keeps_impedance": [],
@@ -367,7 +368,12 @@ def test_the_results_say_what_the_plan_counts():
         "other sizes can make it more than 3.4% cheaper. A plan that uses the entered impedances, as before, "
         "would cost 1.7% more once it is built."
     ]
-    facts |= {"more_as_entered": None, "not_tried": 3, "keeps_impedance": ["cd"]}
+    facts |= {
+        "more_as_entered": None,
+        "entered_fails": True,
+        "not_tried": 3,
+        "keeps_impedance": ["cd"],
+    }
     n.meta[built_rings.META_KEY] = {"2030": facts, "2040": {**facts, "gap": 0.0}}
     first, held, second, _held = built_rings.notes(n)
     assert first.startswith("2030: “ab”") and "could not serve all loads" in first
@@ -645,3 +651,77 @@ def test_a_ring_is_sized_with_line_losses_on(seed):
     sizes = {("Line", name): float(mw) for name, mw in size.items()}
     assert built_rings.misses(n, n.snapshots, sizes) == []
     assert report.cost >= Search(n, n.snapshots, solve).run().cost * (1 - 1e-3)
+
+
+def test_what_is_not_known_about_the_plan_as_before_is_not_said():
+    fails = "could not serve all loads"
+    # Known: its flows can't serve the loads.
+    n = _ring()
+    report = Report([("Line", "ab")], cost=100.0, bound=90.0)
+    for costs, cost, says in [
+        (np.inf, 100.0, fails),
+        (np.inf, -5.0, fails),
+        (np.nan, 100.0, None),
+        (110.0, 100.0, "would cost 10.0% more"),
+        (110.0, 0.0, None),
+        (-4.0, -5.0, None),
+    ]:
+        report.plain_costs, report.cost = costs, cost
+        n.meta[built_rings.META_KEY] = {"ALL": json.loads(json.dumps(report.facts()))}
+        note = built_rings.notes(n)[0]
+        assert ("as before" in note) == (says is not None)
+        assert says is None or says in note
+
+
+@pytest.mark.parametrize("without", [True, False], ids=["no plan", "a plan"])
+def test_a_limit_says_nothing_about_the_plan_as_before(without):
+    """The solver stops while it holds the sizes of the plan with the entered impedances."""
+    n = _ring()
+    search = Search(n, n.snapshots, _solver(n))
+    built, solve, limited = search.built, search.solve, []
+
+    def stopped():
+        status, _condition = solve()
+        return ("warning" if without else status), "time_limit"
+
+    def first(sizes):
+        if limited:
+            return built(sizes)
+        limited.append(sizes)
+        search.solve = stopped
+        try:
+            return built(sizes)
+        finally:
+            search.solve = solve
+
+    search.built = first
+    report = search.run()
+    assert limited and np.isnan(report.plain_costs)
+    n.meta[built_rings.META_KEY] = {"ALL": report.facts()}
+    assert "as before" not in built_rings.notes(n)[0]
+
+
+def test_a_site_that_earns_from_export_can_serve_its_loads():
+    n = _ring()
+    n.add("Generator", "export", bus="b", sign=-1.0, p_nom=20.0, marginal_cost=-1e4)
+    assert built_rings.size(n, n.snapshots, _solver(n), print)[0] == "ok"
+    assert n.objective < 0
+    assert "could not serve" not in built_rings.notes(n)[0]
+
+
+def test_a_line_of_almost_no_size_opens_its_ring():
+    n = _ring(capital_cost=1e6)
+    built_rings.size(n, n.snapshots, _solver(n), print)
+    n.lines.loc["ab", "s_nom_opt"] = 1e-7
+    assert built_rings.misses(n, n.snapshots, {}) == []
+
+
+def test_a_run_without_a_plan_keeps_the_notes_of_the_results_it_leaves(install_network):
+    n = install_network(_ring())
+    status, _condition, log = _run(n)
+    assert status == "ok", log[-3000:]
+    was, cost = built_rings.notes(n), n.objective
+    n.loads_t.p_set *= 100.0
+    status, _condition, log = _run(n)
+    assert status != "ok" and n.objective == cost
+    assert was and built_rings.notes(n) == was
