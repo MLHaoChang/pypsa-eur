@@ -16,7 +16,7 @@ issues 01 and 02; E1-37):
 - a solve leaves such a part out, but still writes rows for its on/off
   operation, its modules and, as soon as any part of its kind has one, its ramp
   limit. The rows need a variable that does not exist, and the solve stops with
-  an error. ``install`` hides the part while PyPSA writes them.
+  an error. ``install_rows`` hides the part while PyPSA writes them.
 
 The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the loops.
 """
@@ -42,7 +42,7 @@ SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
-    """Correct PyPSA's topology step and the rows of a solve, once per process.
+    """Wrap ``pypsa.Network.determine_network_topology``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -70,10 +70,6 @@ def install() -> None:
     determine_network_topology.hides_inactive_parts = True
     determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
-    for name in _ROWS:
-        rows = getattr(optimize, name)
-        if not hasattr(rows, "pypsa_original"):
-            setattr(optimize, name, _of_active_parts(rows))
 
 
 #: What PyPSA writes for each kind of part without leaving out the inactive ones.
@@ -83,6 +79,15 @@ _ROWS = (
     "define_modular_constraints",
     "define_ramp_limit_constraints",
 )
+
+
+def install_rows() -> None:
+    """Correct the rows of a solve, once per process; the package ``services.solver`` does it. gridspine's copy of
+    this file needs ``install`` only."""
+    for name in _ROWS:
+        rows = getattr(optimize, name)
+        if not hasattr(rows, "pypsa_original"):
+            setattr(optimize, name, _of_active_parts(rows))
 
 
 def _of_active_parts(original):
