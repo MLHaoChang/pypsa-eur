@@ -299,7 +299,7 @@ describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
     api.campusState.mockResolvedValue({ ...hubState(true), stale: true })
     mount(<ElectricalDesignTab />)
     expect((await screen.findByTestId('campus-results-stale')).textContent)
-      .toContain('The campus file or the project has changed since this run.')
+      .toContain("The campus file, the project or the app's own checks have changed since this run.")
   })
 
   it('a campus run that moved while read is said as it is, not as another project kind', async () => {
