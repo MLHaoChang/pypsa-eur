@@ -409,6 +409,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           {e ? (
             <>
               <Headline value={`${e.total_tCO2} tCO₂`} sub={totalCostBasis(multiPeriod)} />
+              {emissions?.efficiency_note && (
+                <p role="note" className="text-[11px] text-warn">{emissions.efficiency_note}</p>
+              )}
               {e.caps.length ? e.caps.map(cap => (
                 <Line key={cap.name} label={`Cap ${cap.name}${cap.cap_tCO2 != null ? ` (${fmtTonnes(cap.cap_tCO2)})` : ''}`}
                   tone={cap.binding == null ? undefined : cap.binding ? 'warn' : 'ok'}

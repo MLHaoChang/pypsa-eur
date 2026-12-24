@@ -1132,6 +1132,8 @@ def run_front_study(
     # read off the private copy: no lock, and the same state the points start from
     outage_model = lp_has_outage_model(base)
     points: list[dict] = []
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
     currency, currency_assumed = _currency(cfg)
     result = {
         "lever": lever_used,
@@ -1168,6 +1170,7 @@ def run_front_study(
         "currency_assumed": currency_assumed,
         "reference_co2_t_per_yr": None,
         "warning": non_convexity_warning(base, cfg),
+        "efficiency_note": efficiency_note(fuel_units_without_efficiency(base)),
         "aborted": False,
     }
     try:
