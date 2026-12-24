@@ -452,7 +452,8 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     shed cost (the frontier's CostBlock basis), divided by the objective's
     years. ``capex`` is the objective's capacity terms (annualised capital
     and fixed O&M as the LP counts them) on the same basis; ``opex`` is the
-    rest: dispatch, fuel, import tariff, CO2 price. ``None`` when unreadable,
+    rest: dispatch, fuel, import tariff, CO2 price and the battery wear the
+    point names on its own (`battery_wear_eur_per_yr`). ``None`` when unreadable,
     never NaN (an unjudged value reads None and the result stays JSON)."""
     years = _objective_years(n)
     try:
@@ -468,6 +469,14 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     if capex is None:
         return None, None, total
     return capex, total - capex, total
+
+
+def _wear_per_year(n) -> float | None:
+    """The part of ``opex`` that is the wear of battery cells, no payment; None without any."""
+    from services.adequacy.report import battery_wear_eur
+
+    wear, years = battery_wear_eur(n), _objective_years(n)
+    return _finite(wear / years) if wear and years > 0 else None
 
 
 def _finite(x) -> float | None:
@@ -584,6 +593,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
+            "battery_wear_eur_per_yr": _wear_per_year(work),
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,
@@ -610,6 +620,7 @@ def _mc_point(
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal
 
+    hub_buses = None
     try:
         if pack is not None:
             from services.adequacy import archetypes as arch
@@ -618,6 +629,7 @@ def _mc_point(
             frozen = eh_stages.freeze_fixed_plan(
                 work, cfg, lock, overlay=pack.import_overlay, boundary=boundary
             )
+            hub_buses = set(boundary["hub_buses"])
         else:
             frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
     except Exception as exc:  # noqa: BLE001
@@ -659,6 +671,19 @@ def _mc_point(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
         ):
             rec["rare_outages_left_out"] = True
+        from services.adequacy.range_certificate import fleet_ranges
+
+        ranged = {
+            name: r.bad is not None
+            for side in (hub, *(a.grid for a in areas))
+            for (_c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+        }
+        if ranged:
+            rec["assumed_failure_data"] = ranged
+        from services.adequacy.range_text import without_data
+
+        if missing := without_data(work, buses=hub_buses, storage=hub.storage):
+            rec["no_failure_data"] = missing["names"]
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -1268,10 +1293,26 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         for p in ok
         if (p.get("mc") or {}).get("rare_outages_left_out")
     ]
+    notes = []
     if rare:
-        result["range_note"] = (
+        notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
         )
+    from services.adequacy.range_text import front_note, front_note_without_data
+
+    ranged: dict[str, bool] = {}
+    for p in ok:
+        ranged.update((p.get("mc") or {}).get("assumed_failure_data") or {})
+    if ranged:
+        notes.append(front_note(ranged))
+    # In the order the designs name them, each once.
+    missing = dict.fromkeys(
+        x for p in ok for x in (p.get("mc") or {}).get("no_failure_data") or ()
+    )
+    if missing:
+        notes.append(front_note_without_data(list(missing)))
+    if notes:
+        result["range_note"] = " ".join(notes)
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

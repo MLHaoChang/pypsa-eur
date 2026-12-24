@@ -34,6 +34,8 @@ below ``1 - COST_DROP_TOL`` of the previous round's cost is flagged on the row (
 never a failure.
 A plan that did not settle can be costed on a reduced year and a settled one on the full year, so next to such a
 round no cost is compared: the row says so (``cost_note``) and has neither ``cost_change`` nor ``cost_drop``.
+The same holds next to a plan that settled before its transformer sizes were frozen: its cost lacks their round-up
+(``library_in_cost`` False).
 
 A STOP is checked before each plan and before each check; it ends the run ``aborted`` with every finished round.
 ``on_round(row)`` sees each finished round, never the round in flight, so the caller persists finished rounds as
@@ -336,6 +338,7 @@ def run_feedback(
                 "sizes": dict(p.get("sizes") or {}),
                 "run_id": p.get("run_id"),
                 "settled": status == PLAN_SETTLED,
+                "library_in_cost": p.get("library_in_cost") is not False,
             },
         }
         # GK A F1: the inner loop's final cuts carry into the next round; they are not "added" by a check.
@@ -410,10 +413,18 @@ def run_feedback(
         row.update(checks=results, added=added, seconds=clock() - t)
         prev = rounds[-1] if rounds else None
         unsettled = [r["round"] for r in (prev, row) if r and not r["plan"]["settled"]]
+        unrounded = [
+            r["round"] for r in (prev, row) if r and not r["plan"]["library_in_cost"]
+        ]
         if prev is not None and unsettled:
             row["cost_note"] = (
                 f"The cost is not compared with round {prev['round']}: the plan of round {unsettled[0]} did not "
                 "settle, so the two costs can cover different hours."
+            )
+        elif prev is not None and unrounded:
+            row["cost_note"] = (
+                f"The cost is not compared with round {prev['round']}: the cost of round {unrounded[0]} does not hold "
+                "the final transformer sizes."
             )
         elif prev is not None:
             pc = prev["plan"]["cost_eur"]

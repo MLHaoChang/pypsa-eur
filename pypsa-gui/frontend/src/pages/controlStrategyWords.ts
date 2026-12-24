@@ -175,7 +175,7 @@ const NOT_SHOWN = 'Not available: the state of this proposal could not be read.'
 
 /** The one sentence a non-ready state shows: the precondition or the next action (UX (aa), (ag)). */
 export function controlStrategyStateWords(
-  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause'>, guided = false,
+  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause' | 'not_judged'>, guided = false,
 ): string | null {
   switch (s.state) {
     case 'not_run': return s.cause && s.cause in NO_STRENGTH_WORDS ? NO_STRENGTH_WORDS[s.cause] : 'Not yet available: run the campus study first.'
@@ -186,6 +186,7 @@ export function controlStrategyStateWords(
       if (!s.cause || !(s.cause in NO_STRENGTH_WORDS)) return NOT_SHOWN
       return guided ? guidedAction(NO_STRENGTH_WORDS[s.cause]) : NO_STRENGTH_WORDS[s.cause]
     case 'incomplete':
+      if (s.not_judged) return `Not judged: ${s.not_judged}`
       return s.missing.length
         ? `Not yet available: the grid-strength study gave no fault level at ${busList(s.missing)}, so their control cannot be proposed.`
         : 'Not yet available: the grid-strength study left some buses without a fault level, so their control cannot be proposed.'
