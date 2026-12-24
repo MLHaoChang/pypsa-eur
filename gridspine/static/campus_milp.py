@@ -577,7 +577,7 @@ class _Problem:
         ref_r = self._ref_r
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
-        compliance = _compliance(study, self.req, self.profile) if converged else None
+        compliance = _compliance(study, self.req, self.profile, self.st.hours_of_run) if converged else None
         fails = (_failures(study, compliance, needs, self.req, self.criteria) if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
@@ -1043,8 +1043,9 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
+    # E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers.
     status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
-                           mip_abs_gap=1e-6)
+                           mip_abs_gap=1e-6, presolve="off")
     if status != "ok":
         raise ContractError(f"the MILP did not solve: {status}, {cond}")
     xs = np.round(x.solution.values).astype(int)
@@ -1132,15 +1133,15 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                        criteria: SizingCriteria = SizingCriteria(), max_iter: int = MAX_ITER,
                        pcc_switchgear: bool = True, adaptive: bool = True, c8=None,
                        progress=None, should_stop=None, parallel: ParallelRules = ParallelRules(),
-                       pcc_tap_control: str = "campus", period_years=None) -> dict:
+                       pcc_tap_control: str = "campus", period_years=None, hours_of_run=None) -> dict:
     """The joint asset choice (module docstring). ``adaptive=False`` holds
     ``beta`` at 1 and ``Delta`` at its start, for comparison. ``c8`` is
     C8's result if already computed; else C8 runs with ``parallel``, the
     rules for adding units next to existing transformers (plan C13), which
     the MILP's open candidates then follow too, ``pcc_tap_control``
     (plan C15): the taps are set by C8's rule inside every AC evaluation,
-    and ``period_years``, the project's investment-period weightings (plan
-    C14), passed to C8; the purchases and their renewals are written as C8
+    ``period_years``, the project's investment-period weightings (plan
+    C14), and ``hours_of_run``, all passed to C8; the purchases and their renewals are written as C8
     writes them, and the ranking, as C8's, leaves the renewals out
     (``ranked_annual``).
 
@@ -1166,7 +1167,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if c8 is None:
         c8 = select_assets(campus_spec, hourly, selection, library, req, profile, criteria,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                           period_years=period_years)
+                           period_years=period_years, hours_of_run=hours_of_run)
     state = c8["state"]
     prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
     prob.should_stop = should_stop

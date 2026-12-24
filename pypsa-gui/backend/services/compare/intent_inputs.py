@@ -92,7 +92,7 @@ def _unbounded(link: str) -> str:
 
 def statcom_cost(rate: float) -> tuple[float, str]:
     """The STATCOM's annual cost per Mvar from the defaults pack: overnight per Mvar times the capital recovery
-    factor at the project's discount rate, plus the pack's fixed O&M share. (value, note)."""
+    factor at the project's real discount rate, plus the pack's fixed O&M share. (value, note)."""
     from services.finance.replacements import annuity
     from services.library.defaults_pack.loader import load_defaults_pack
 
@@ -104,7 +104,7 @@ def statcom_cost(rate: float) -> tuple[float, str]:
     value = overnight * (annuity(rate, life) + fom)
     note = (
         f"assumed (defaults pack {pack.version}, {key}.overnight / {STATCOM_PACK_MVAR:g} Mvar, lifetime "
-        f"{life:g} years, fixed O&M {fom:.0%}/yr), annualised at the project's discount rate {rate:.1%}"
+        f"{life:g} years, fixed O&M {fom:.0%}/yr), annualised at the project's real discount rate {rate:.1%}"
     )
     return value, note
 

@@ -16,7 +16,7 @@
 //   * `model_fallback` and `thinking` SSE frames, previously dropped by a
 //     `default`-less switch, now render.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -672,7 +672,7 @@ it('unknown_profile_id renders real copy, and no dead-end Settings button', asyn
 
   const banner = await screen.findByTestId('chat-error-banner')
   expect(banner.textContent).not.toContain('unknown_profile_id')
-  expect(banner.textContent).toContain('That model profile no longer exists')
+  expect(banner.textContent).toContain("This chat's model profile can't be used")
   // CORRECTED: the first version of this test asserted an 'open-settings'
   // action. That button was a dead end — `fetchLLMSettingsOrNull` maps the
   // 403 an ordinary member gets to `null`, and the target section renders
@@ -804,7 +804,111 @@ it('a project switch does not carry the previous project recovery banners over',
 })
 
 // Issue 49: the shared key and model settings are only asked for by a super-admin.
+const asSuperAdmin = vi.hoisted(() => ({ value: true }))
 vi.mock('../auth/AuthProvider', async (orig) => ({
   ...(await orig<typeof import('../auth/AuthProvider')>()),
-  useIsSuperAdmin: () => true,
+  useIsSuperAdmin: () => asSuperAdmin.value,
 }))
+
+// ── the chosen profile cannot be used ──────────────────────────────────────
+
+const UNUSABLE: ChatFrame[] = [
+  { event: 'error', data: {
+    error_kind: 'active_profile_unusable',
+    message: '“My server”: its saved settings are damaged. Your message was not sent.',
+  } } as ChatFrame,
+  { event: 'session_done', data: { reason: 'active_profile_unusable' } } as ChatFrame,
+]
+const noChoice = () => vi.mocked(getChatProfiles).mockResolvedValue(
+  profiles({ active_profile_id: null, active_profile_problem: 'made up' }))
+
+it('puts a message that was not sent back in the box, and out of the chat', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames(UNUSABLE)
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+  expect(useChatStore.getState().messages).toEqual([])
+  expect(screen.getByTestId('chat-error-banner').textContent)
+    .toContain('To change it for all chats, open Settings.')
+})
+
+it('a reopened chat whose model cannot be used asks for one and keeps the message', async () => {
+  vi.mocked(getChatHistory).mockResolvedValueOnce({
+    turns: [{ ts: 1, session_id: 's-old', user: 'before', assistant: [{ type: 'text', text: 'an answer' }], usage: {} }],
+    last_session_id: 's-old', bound_project: 'TestProject', history_gap: 0, pending_turn: null,
+    bound_profile_id: null, unusable_profile_id: 'gone',
+  } as never)
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames([{ event: 'error', data: {
+    error_kind: 'unknown_profile_id', message: 'made up',
+  } } as ChatFrame])
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+  expect(screen.getByTestId('chat-error-banner').textContent).toContain("This chat's model profile can't be used")
+  // Another model never continues this conversation without the question.
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(await screen.findByText(/starts a new chat/)).toBeTruthy()
+  expect(useChatStore.getState().profileId).toBeNull()
+})
+
+it('puts the files of a message that was not sent back too, and keeps what was typed since', async () => {
+  localStorage.setItem('chat:autoUncheckAfterSend', '1')
+  localStorage.setItem('chat:firstSendAck', '1')
+  try {
+    noChoice()
+    renderPanel()
+    await screen.findByRole('option', { name: 'Choose a model' })
+    let answer: (f: ChatFrame) => void = () => {}
+    vi.mocked(createChatStream).mockImplementation((_req, onFrame) => { answer = onFrame; return () => {} })
+    act(() => useChatStore.getState().setAttachedFileIds(['f1']))
+    await send('hello')
+    expect(useChatStore.getState().attachedFileIds).toEqual([])
+    const box = screen.getByTestId('chat-input') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'one more thing' } })
+    act(() => UNUSABLE.forEach(answer))
+    expect(useChatStore.getState().attachedFileIds).toEqual(['f1'])
+    expect(box.value).toBe('hello\n\none more thing')
+  } finally {
+    localStorage.removeItem('chat:autoUncheckAfterSend')
+    localStorage.removeItem('chat:firstSendAck')
+    act(() => useChatStore.getState().setAttachedFileIds([]))
+  }
+})
+
+it('switches at once and keeps the message when no answer is in the chat yet', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  await scriptFrames(UNUSABLE)
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(screen.queryByText(/starts a new chat/)).toBeNull()
+  expect(useChatStore.getState().profileId).toBe('openai-main')
+  expect(useChatStore.getState().newChatSeq).toBe(0)
+  expect(screen.queryByTestId('chat-error-banner')).toBeNull()
+  expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('hello')
+})
+
+it('still asks before switching a chat that has an answer', async () => {
+  noChoice()
+  renderPanel()
+  await screen.findByRole('option', { name: 'Choose a model' })
+  act(() => useChatStore.getState().appendMessage({ role: 'assistant', content: 'an earlier answer' }))
+  await scriptFrames(UNUSABLE)
+  await userEvent.setup().selectOptions(screen.getByTestId('chat-model-select'), 'openai-main')
+  expect(screen.getByText(/Switching to GPT-5 starts a new chat/)).toBeTruthy()
+  expect(useChatStore.getState().profileId).toBeNull()
+})
+
+it('does not name Settings to a user who cannot change them', async () => {
+  asSuperAdmin.value = false
+  try {
+    noChoice()
+    renderPanel()
+    await screen.findByRole('option', { name: 'Choose a model' })
+    await scriptFrames(UNUSABLE)
+    expect(screen.getByTestId('chat-error-banner').textContent).not.toMatch(/Settings/)
+  } finally {
+    asSuperAdmin.value = true
+  }
+})

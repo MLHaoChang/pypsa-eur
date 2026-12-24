@@ -433,7 +433,7 @@ def test_the_design_basis_is_short_sentences():
     # one clause per sentence, capitalised and closed: no "; " join
     assert "; " not in CABLE_DESIGN_BASIS
     assert CABLE_DESIGN_BASIS == (
-        "The study's selected hours, intact and every N-1 transformer outage. "
+        "Every hour of the study, intact and every N-1 transformer outage. "
         "The study has no cable-outage case."
     )
 
@@ -644,7 +644,6 @@ def test_size_then_rate_a_cabled_campus_reads_what_sizing_wrote(tmp_path):
         prepare_campus,
         rank_campus,
         rate_campus,
-        selected_hours,
         size_campus,
     )
     from tests.gridspine.test_campus_hourly import solved_hub
@@ -675,7 +674,10 @@ def test_size_then_rate_a_cabled_campus_reads_what_sizing_wrote(tmp_path):
     assert list(lines.columns) == ["period", "hour", "case", "cable", "i_ka"]
     intact = lines[lines["case"] == "intact"]
     assert sorted(map(tuple, intact[["period", "hour"]].values.tolist())) == sorted(
-        map(tuple, selected_hours(run)[["period", "hour"]].values.tolist())
+        map(
+            tuple,
+            pd.read_csv(run / "campus_pcc.csv")[["period", "hour"]].values.tolist(),
+        )
     )
     assert (lines["cable"] == "CB1").all() and (lines["i_ka"] > 0).all()
     cb = rate_campus(run)["cables"].iloc[0]

@@ -1,4 +1,4 @@
-"""E6-10: the defaults pack version 2026-12-23 is 2026-12-19 byte for byte except the manifest's version, its pin of
+"""E6-10: the defaults pack version 2026-12-26 is 2026-12-25 byte for byte except the manifest's version, its pin of
 the campus library and the block that says why.
 
 Each switchgear bay of `gridspine/templates/data/campus_assets.yaml` gained its rated current. The pack carries no
@@ -11,7 +11,7 @@ import hashlib
 import json
 import pathlib
 
-NEW, PREV = "2026-12-23", "2026-12-19"
+NEW, PREV = "2026-12-26", "2026-12-25"
 REPO = pathlib.Path(__file__).resolve().parents[3]
 CAMPUS_YAML = REPO / "gridspine" / "templates" / "data" / "campus_assets.yaml"
 

@@ -18,6 +18,7 @@ from services import chat_tools, run_evidence
 from services.solve_queue import solve_queue
 from services.pypsa_service import PyPSAService
 from tests.assurance_acceptance.support import OMIT, tool_turn, text_turn
+from tests.test_lv11a_job_contract import _no_start_time_left  # noqa: F401 -- autouse cleanup
 
 
 OWNER_ACTING = object()

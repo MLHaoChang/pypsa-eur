@@ -85,6 +85,7 @@ from gridspine.ingest.import_result import (
     ImportResult,
     Unmapped,
 )
+from gridspine.ingest.load_pf import FROM_FILE, Q_SET_SOURCE
 from gridspine.ingest.ratings import (
     assumed_rating_mva,
     default_marginal_costs,
@@ -920,6 +921,7 @@ class _Mapper:
                 )
                 * sc,
                 active=self.active(oid, row),
+                **{Q_SET_SOURCE: FROM_FILE},
             )
             self._spectrum("Load", name, self._harmonics("ElmLod", oid, row), None)
             self.record("ElmLod", oid, row, "Load", name)

@@ -88,13 +88,13 @@ def test_every_split_of_a_battery_follows_its_stated_power_factor():
     assert sum(_mva(u) for u in split) == pytest.approx(20.0 / 0.8)
 
 
-def test_the_mva_stays_assumed_when_the_power_factor_is_stated():
+def test_the_mva_reads_calculated_when_the_power_factor_is_stated():
     """The MW it is divided from is the expansion's, never a stated one."""
     cfg = sidecar()
     cfg["units"]["genset_1"]["cos_phi_r"] = t(0.95, "datasheet")
     gen = by_pypsa(drafted(cfg).spec["campus"]["units"])["genset_1"][1]
     assert gen["island"]["cos_phi_r"]["source"] == "datasheet"
-    assert gen["s_mva"]["source"] == "assumed"
+    assert gen["s_mva"]["source"] == "calculated"
 
 
 def test_a_block_that_names_only_its_preset_is_rated_at_the_preset_s_power_factor():

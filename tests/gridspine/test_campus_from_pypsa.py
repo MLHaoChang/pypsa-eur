@@ -4,7 +4,7 @@ The capacity-expansion model knows the campus's buses, its connection and
 transformer Links, and the assets with their optimised capacities. It does
 not know impedances, inverter ratings or the grid operator's fault level.
 ``draft_campus`` writes the campus YAML from what the model knows and fills
-the rest with typical values, every one tagged ``assumed``. The user edits
+the rest with typical values, every one with its source. The user edits
 the draft, which is the same file a user-supplied single line would be.
 
 The network here mirrors the pypsa-gui *Data Center Energy Hub* template.
@@ -92,7 +92,7 @@ def test_a_link_between_voltage_levels_becomes_a_transformer_sized_to_the_next_s
     _, imp = trafos["grid_import"]
     _, site = trafos["site_transformer"]
     # 40 MW at the 0.95 sizing power factor is 42.1 MVA -> next standard size 50 MVA
-    assert imp["sn_mva"]["value"] == 50.0 and imp["sn_mva"]["source"] == "assumed"
+    assert imp["sn_mva"]["value"] == 50.0 and imp["sn_mva"]["source"] == "calculated"
     # 80 MW / 0.95 = 84.2 MVA -> 100 MVA
     assert site["sn_mva"]["value"] == 100.0
     assert imp["vn_hv_kv"]["value"] == 132.0 and imp["vn_lv_kv"]["value"] == 33.0
@@ -160,25 +160,95 @@ def test_a_load_is_rated_at_its_peak_hour():
     assert units["it_load"][1]["kind"] == "load"
 
 
+def _grown(n, factor=1.5):
+    """``n`` as a solve with load growth leaves it: the set points as typed, the served power grown."""
+    p_set = n.get_switchable_as_dense("Load", "p_set")
+    n.loads_t.p = p_set * factor
+    return n
+
+
+def test_a_solved_load_is_rated_at_its_highest_served_power():
+    units = _by_pypsa(draft_campus(_grown(hub())).spec["campus"]["units"])
+    assert units["cooling"][1]["p_mw"]["value"] == pytest.approx(21.0)
+    assert units["offices"][1]["p_mw"]["value"] == pytest.approx(1.5)
+
+
+def test_a_load_without_a_served_series_keeps_its_set_point():
+    # Added after the solve: the served power holds the other loads only.
+    n = _grown(hub())
+    n.add("Load", "annex", bus="dc_mv", p_set=3.0)
+    n.loads_t.p = n.loads_t.p.drop(columns="annex", errors="ignore")
+    units = _by_pypsa(draft_campus(n).spec["campus"]["units"])
+    assert units["annex"][1]["p_mw"]["value"] == pytest.approx(3.0)
+    assert units["cooling"][1]["p_mw"]["value"] == pytest.approx(21.0)
+
+
 def test_the_pcc_fault_level_comes_from_the_project_or_a_typical_value_for_the_voltage():
     pcc = draft_campus(hub(sk=250.0)).spec["campus"]["pcc"]
-    assert pcc["sk_max_mva"] == {"value": 250.0, "source": "assumed"}
-    assert pcc["sk_min_mva"]["value"] == 250.0
+    assert pcc["sk_max_mva"] == {"value": 250.0, "source": "project"}
+    assert pcc["sk_min_mva"] == {"value": 250.0, "source": "assumed"}     # nobody said that the lowest is the same
     pcc = draft_campus(hub(sk=None)).spec["campus"]["pcc"]
     assert pcc["sk_max_mva"]["value"] == 3000.0                       # 132 kV class default
     assert pcc["sk_max_mva"]["source"] == "assumed"
 
 
-def test_every_number_in_the_draft_is_tagged_assumed():
-    def walk(x):
-        if isinstance(x, dict):
-            if set(x) == {"value", "source"}:
-                yield x
-            else:
-                for v in x.values():
-                    yield from walk(v)
-    tags = list(walk(draft_campus(hub()).spec))
-    assert tags and all(t["source"] == "assumed" for t in tags)
+def test_every_number_in_the_draft_says_where_it_comes_from():
+    """E7-07: what the solve chose and the project gives is told apart from what the draft assumes."""
+    c = draft_campus(hub(sk=250.0)).spec["campus"]
+    units = {k: v[1] for k, v in _by_pypsa(c["units"]).items()}
+    marks = {(n, f): v["source"] for n, u in units.items() for f, v in u.items() if isinstance(v, dict) and "source" in v}
+    assert marks[("cooling", "p_mw")] == "project"
+    assert marks[("cooling", "pf")] == "assumed"
+    assert {s for (_, f), s in marks.items() if f == "s_mva"} == {"calculated"}
+    assert {s for (_, f), s in marks.items() if f in ("k_sc", "rx_sc", "xd_pp")} == {"assumed"}
+    for t in c["transformers"].values():
+        assert t["sn_mva"]["source"] == "calculated"
+        # a bus's nominal voltage is not the transformer's rated voltage
+        assert {t[f]["source"] for f in ("vn_hv_kv", "vn_lv_kv", "vk_percent", "vkr_percent", "pfe_kw", "i0_percent")} == {
+            "assumed"
+        }
+
+
+def _hub_with(**battery):
+    n = hub()
+    n.add("StorageUnit", "bess_e7", bus="dc_mv", carrier="battery", **battery)
+    return _by_pypsa(draft_campus(n).spec["campus"]["units"])["bess_e7"][1]
+
+
+def test_a_size_the_solve_chose_is_a_result_and_a_fixed_one_is_the_projects():
+    solved = _hub_with(p_nom=1.0, p_nom_extendable=True, p_nom_opt=7.519, max_hours=4.0)
+    assert solved["p_mw"] == {"value": 7.519, "source": "result"}
+    assert solved["e_mwh"] == {"value": pytest.approx(30.076), "source": "result"}
+    fixed = _hub_with(p_nom=5.0, max_hours=4.0)
+    assert fixed["p_mw"] == {"value": 5.0, "source": "project"} and fixed["e_mwh"]["source"] == "project"
+    # 1 hour is what PyPSA fills in when nobody gives the hours
+    assert _hub_with(p_nom=5.0)["e_mwh"] == {"value": 5.0, "source": "calculated"}
+
+
+@pytest.mark.parametrize(("efficiency", "mark"), [(0.5, "project"), (1.0, "calculated"), (0.0, "calculated")])
+def test_a_source_links_rating_is_the_projects_only_with_a_stated_efficiency(efficiency, mark):
+    n = hub()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Link", "gas_engine", bus0="gas", bus1="dc_mv", carrier="gas", p_nom=10.0, efficiency=efficiency)
+    g = _by_pypsa(draft_campus(n).spec["campus"]["units"])["gas_engine"][1]
+    assert g["p_mw"] == {"value": 10.0 * (efficiency or 1.0), "source": mark}      # 0: none given
+
+
+@pytest.mark.parametrize(
+    ("line", "length", "r", "b"),
+    [
+        ({"length": 2.0, "r": 0.2, "b": 1e-5}, "project", "project", "project"),
+        ({"length": 2.0, "r": 0.2}, "project", "project", "assumed"),  # 0 is "not given"
+        ({"r": 0.2, "b": 1e-5}, "assumed", "calculated", "calculated"),
+    ],
+)
+def test_a_lines_values_are_the_projects_only_where_it_has_them(line, length, r, b):
+    n = hub()
+    n.add("Bus", "far", v_nom=33.0, carrier="AC")
+    n.add("Line", "ohl", bus0="dc_mv", bus1="far", x=0.4, s_nom=30.0, **line)
+    c = _by_pypsa(draft_campus(n).spec["campus"]["cables"])["ohl"][1]
+    assert [c[f]["source"] for f in ("length_km", "r_ohm_per_km", "c_nf_per_km", "max_i_ka")] == [length, r, b, "project"]
+    assert c["max_i_ka"]["value"] == pytest.approx(30.0 / (3**0.5 * 33.0))
 
 
 def test_names_are_canonical_unique_and_keep_the_project_name():
@@ -264,7 +334,8 @@ def test_a_fuel_cell_feeding_an_ac_bus_becomes_an_inverter_source_at_its_ac_rati
     assert fc["bus"] == _by_pypsa(draft.spec["campus"]["buses"])["dc_mv"][0]
     assert fc["p_mw"]["value"] == pytest.approx(7.0)               # 14 MW of H2 in, 7 MW AC out
     assert fc["s_mva"]["value"] >= fc["p_mw"]["value"]
-    assert {fc[f]["source"] for f in ("p_mw", "s_mva", "k_sc", "rx_sc")} == {"assumed"}
+    assert {f: fc[f]["source"] for f in ("p_mw", "s_mva", "k_sc", "rx_sc")} == {
+        "p_mw": "result", "s_mva": "calculated", "k_sc": "assumed", "rx_sc": "assumed"}
     campus = build_campus(draft.spec)
     assert campus.units.at[eid, "kind"] == "fuel_cell"
 
@@ -290,8 +361,23 @@ def test_a_normally_open_tie_at_the_pcc_gives_its_rating_as_the_connection_capac
     n = hub()
     n.links.loc["grid_import", "p_max_pu"] = 0.0
     pcc = draft_campus(n).spec["campus"]["pcc"]
-    assert pcc["p_connection_mw"] == {"value": 40.0, "source": "assumed"} and pcc["tie_normally_open"] is True
+    assert pcc["p_connection_mw"] == {"value": 40.0, "source": "project"} and pcc["tie_normally_open"] is True
     assert build_campus(draft_campus(n).spec).tie_normally_open
+
+
+def test_the_open_ties_rating_is_the_solves_only_when_the_solve_sized_that_tie():
+    n = hub()
+    n.links.loc["grid_import", "p_max_pu"] = 0.0
+    n.links.loc["site_transformer", ["p_nom_extendable", "p_nom_opt"]] = [True, 70.0]      # another link's size
+    assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"] == {"value": 40.0, "source": "project"}
+    n.links.loc["grid_import", ["p_nom_extendable", "p_nom_opt"]] = [True, 55.0]
+    assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"] == {"value": 55.0, "source": "result"}
+
+
+@pytest.mark.parametrize("given", [0.0, float("nan")])
+def test_no_fault_level_in_the_project_is_the_typical_one_and_assumed(given):
+    pcc, plain = (draft_campus(hub(sk)).spec["campus"]["pcc"]["sk_max_mva"] for sk in (given, None))
+    assert pcc == plain and pcc["source"] == "assumed" and pcc["value"] > 0
 
 
 def test_a_tie_that_conducts_leaves_the_connection_capacity_to_the_peak_import():

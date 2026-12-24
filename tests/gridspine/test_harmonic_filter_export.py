@@ -21,7 +21,7 @@ from gridspine.handoff.harmonic_filter_export import (
     raw_fixed_shunts,
     with_filter_shunts,
 )
-from gridspine.handoff.raw_writer import write_raw
+from gridspine.handoff.raw_writer import raw_shunts, write_raw
 from gridspine.ingest.dgs_import import read_dgs as import_dgs
 from gridspine.ingest.dgs_parse import parse_dgs
 from gridspine.ingest.psse_raw_parse import read_raw
@@ -197,6 +197,8 @@ def test_the_raw_carries_each_branch_as_a_capacitive_fixed_shunt_read_back_by_th
     case = read_raw(tmp_path / "c.raw")
     fs = case.tables["fixed_shunt"]
     num = list(net.bus["name"]).index("mv_2") + 1
+    own, fs = fs[~fs["ID"].str.startswith("F")], fs[fs["ID"].str.startswith("F")]
+    assert len(own) == len(net.shunt) == 2  # the network's own shunts (E2-21)
     assert (
         list(fs["I"]) == [num, num]
         and list(fs["ID"]) == ["F1", "F2"]
@@ -248,6 +250,19 @@ def test_files_without_a_filter_are_byte_identical_to_master(tmp_path):
     write_raw(net, tmp_path / "a.raw", f_hz=50.0, fixed_shunts=())
     for v in (35, 36):
         write_raw(net, tmp_path / f"a{v}.raw", f_hz=50.0, version=v)
+    # The digests are from before the RAW held the network's own shunts (E2-21): without those two records,
+    # each found once, every byte is as it was.
+    nums = {str(b): i + 1 for i, b in enumerate(net.bus["name"])}
+    for raw in tmp_path.glob("*.raw"):
+        text = raw.read_bytes().decode()
+        for sh in raw_shunts(net):
+            record = (
+                f"{nums[sh.bus]},'{sh.id:<2s}',{int(sh.on)},"
+                f"{sh.gl_mw:10.4f},{sh.bl_mvar:10.4f} / {sh.comment}\n"
+            )
+            assert text.count(record) == 1
+            text = text.replace(record, "")
+        raw.write_bytes(text.encode())
     assert {
         n: hashlib.sha256((tmp_path / n).read_bytes()).hexdigest()
         for n in NO_FILTER_SHA256

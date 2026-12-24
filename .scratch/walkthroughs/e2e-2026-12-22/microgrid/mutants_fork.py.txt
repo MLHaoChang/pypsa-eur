@@ -1,0 +1,53 @@
+"""Fork-based mutants: python fmut.py <worktree> <module file rel> <dotted> <workers> <out> <base> <test ids...>
+Third-party libraries are imported once; every mutant runs the real pytest -x in a fork, the mutated source served by an import hook."""
+import sys, os, importlib.util, importlib.abc, time, re, tempfile, json, signal
+wt, rel, dotted, workers, out, base, *targets = sys.argv[1:]
+workers = int(workers)
+os.chdir(wt)
+sys.path[:0] = [wt + "/pypsa-gui/backend", wt]
+sp = importlib.util.spec_from_file_location("mutants", f"{wt}/scripts/coord/mutants.py"); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+from pathlib import Path
+src = Path(wt, rel); original = src.read_text()
+todo = [(0, "BASE", "BASE", original)] + list(m.mutants(original, m.changed_lines(Path(rel), base)))
+only = os.environ.get("ONLY")
+if only: 
+    ids = {int(i) for i in only.split(",")}; todo = [t for i, t in enumerate(todo) if i in ids]
+for lib in ("pandas", "numpy", "pypsa", "pandapower", "sqlalchemy", "fastapi", "pytest", "yaml", "highspy", "xarray", "linopy", "scipy.optimize", "scipy.integrate", "matplotlib", "anthropic", "openai", "geopandas", "plotly", "pydantic", "reportlab", "openpyxl", "docx"):
+    try: __import__(lib)
+    except Exception as e: print("no", lib, type(e).__name__)
+class Hook(importlib.abc.MetaPathFinder, importlib.abc.SourceLoader):
+    def __init__(s, text): s.text = text
+    def find_spec(s, name, path, target=None):
+        if name == dotted: return importlib.util.spec_from_file_location(name, str(src), loader=s)
+    def get_filename(s, n): return str(src)
+    def get_data(s, p): return s.text.encode()
+def child(i, text, log):
+    os.setsid()
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC); os.dup2(fd, 1); os.dup2(fd, 2)
+    sys.dont_write_bytecode = True
+    os.environ["TMPDIR"] = tempfile.mkdtemp(prefix="fmut"); tempfile.tempdir = None
+    sys.meta_path.insert(0, Hook(text))
+    import pytest
+    rc = pytest.main(["-x", "-q", "-p", "no:cacheprovider", "--basetemp", os.environ["TMPDIR"] + "/p", *targets])
+    sys.stdout.flush(); os._exit(int(rc))
+os.makedirs(out, exist_ok=True)
+t0 = time.time(); run = {}; q = list(enumerate(todo)); res = []
+print(len(todo) - 1, "mutants", flush=True)
+while q or run:
+    while q and len(run) < workers:
+        i, (ln, o, mu, text) = q.pop(0)
+        log = f"{out}/{i}.log"; pid = os.fork()
+        if pid == 0: child(i, text, log)
+        run[pid] = (i, ln, o, mu, log, time.time())
+    pid, st = os.waitpid(-1, os.WNOHANG)
+    if pid == 0:
+        for p, r in list(run.items()):
+            if time.time() - r[5] > 400: os.killpg(p, signal.SIGKILL)
+        time.sleep(.2); continue
+    i, ln, o, mu, log, s = run.pop(pid)
+    rc = os.waitstatus_to_exitcode(st); txt = open(log, errors="replace").read()
+    f = re.search(r"^(?:FAILED|ERROR) (\S+)", txt, re.M)
+    if i == 0 and rc != 0: print("BASELINE FAILS", rc, f and f[1], log, flush=True); [os.killpg(p, 9) for p in run]; sys.exit(2)
+    lab = {0: "SURVIVED", 1: "KILLED"}.get(rc, f"RC{rc}")
+    print(f"{lab} #{i} {rel}:{ln} {o} → {mu} [{f[1].split('::')[-1] if f else ''}] {time.time()-s:.0f}s", flush=True); res.append(lab)
+from collections import Counter; print(Counter(res), f"{time.time()-t0:.0f}s (BASE counts as one SURVIVED)")

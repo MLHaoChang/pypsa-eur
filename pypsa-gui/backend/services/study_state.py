@@ -51,6 +51,8 @@ __all__ = [
     "blocking_study_detail",
     "study_in_flight_detail",
     "refuse_edit_during_live_study",
+    "corrected_since",
+    "corrected_since_field",
     "edited_since",
     "finished_study_record",
 ]
@@ -179,6 +181,68 @@ def _storage_dir(ctx=None):
 
         ctx = PyPSAService.get_active_context()
     return getattr(ctx, "storage_dir", None)
+
+
+def corrected_since(record, *, ctx=None) -> bool:
+    """Whether an app update corrected the reliability calculation after this
+    energy-hub study ran, so its figures may be wrong although nobody edited
+    the project (``engine_revision.outdated``, E4-02 and E4-03). A cause of its
+    own beside ``edited_since``, which stays about edits. ``ctx`` is the
+    project the record belongs to (the active one when None)."""
+    from services.adequacy.engine_revision import outdated
+
+    if not isinstance(record, dict) or record.get("status") == "running":
+        return False
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if not outdated(record, n):
+        return n is not None and outdated(record) and _inputs_moved(record, ctx)
+    return True
+
+
+def _inputs_moved(record, ctx) -> bool:
+    """Whether the open network is not provably the one the study read, so it
+    proves nothing about it: the report's input digest is missing or differs.
+    While a write is in flight the last network speaks (as every polled read)."""
+    from services.provenance_graph import runs
+    from services.study_chain import _quiet
+
+    stamp = (record.get("report") or {}).get("input_stamp")
+    digest = stamp.get("digest") if isinstance(stamp, dict) else None
+    if not digest:
+        return True
+    settled, current = runs.settled_input_fingerprint(
+        ctx, lambda: _quiet(ctx), recorded=digest
+    )
+    return settled and current != digest
+
+
+def corrected_since_field(record, *, ctx=None) -> dict:
+    """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
+    cause in words) for a payload of that study, or ``{}``: only a study from
+    before a correction carries the keys."""
+    from services.adequacy.engine_revision import battery_cause, cause_text
+
+    if not corrected_since(record, ctx=ctx):
+        return {}
+    text = cause_text(record)
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if n is not None and (proven := cause_text(record, n)) != text:
+        # The network proves that the corrected calculation changes nothing here, if it is the study's own.
+        if not _inputs_moved(record, ctx):
+            text = proven
+    if battery := battery_cause(record, n):
+        text = f"{text} {battery}"
+    return {"corrected_since_study": True, "corrected_since_text": text}
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:

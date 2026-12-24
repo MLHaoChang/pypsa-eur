@@ -8,6 +8,7 @@ import {
 import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import { type AdequacyReportPayload } from './adequacy'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
@@ -86,6 +87,7 @@ export default function LostLoadTab() {
     enabled: winValid,
   })
   const lostLoad = displayed?.data.lost_load ?? null
+  const settingsNotKept = useSettingsNotKept()
   const rawAdequacy = displayed?.data.adequacy as { configured?: boolean } | null | undefined
   const adequacy = rawAdequacy?.configured === false ? null : rawAdequacy
   const adequacyUnreadable = displayed?.binding.adequacy_state === 'unreadable'
@@ -209,7 +211,9 @@ export default function LostLoadTab() {
           {ADEQUACY_CROSSLINK}
         </p>
         <div className="text-[12px] text-muted space-y-2" data-testid="lostload-empty-copy">
-          {notRecorded ? (
+          {lostLoad == null && settingsNotKept ? (
+            <div data-testid="lostload-settings-not-kept"><ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} /></div>
+          ) : notRecorded ? (
             <p data-testid="lostload-not-recorded">Lost load not recorded by this solve</p>
           ) : targeted ? (
             <p>

@@ -19,6 +19,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 TPL_DIR = BACKEND / "project_templates"
 sys.path.insert(0, str(TPL_DIR))
 import eh_templates as T  # noqa: E402
+from tests._outage_data_before import with_former_outage_data  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
 TID = "eh_datacenter_staged"
@@ -75,6 +76,22 @@ def _digest(n) -> str:
     return h.hexdigest()[:16]
 
 
+def at_the_nominal_rate(n):
+    """The build as it was before REAL-RATE-1: its batteries' yearly cost at 7 % instead of 7 % less 2 % inflation.
+    Nothing else of a template's network depends on the rate."""
+    from services.asset_schema import derive
+
+    for a in n.storage_units.index:
+        if derive.has_parts("StorageUnit", n.storage_units.loc[a]):
+            derive.apply_parts(n, "StorageUnit", a, {}, discount_rate=0.07)
+    return n
+
+
+def config_at_the_nominal_rate(cfg):
+    """A template's solver settings as they were before REAL-RATE-1 added its inflation to them."""
+    return {k: v for k, v in cfg.items() if k not in ("inflation_rate", "annuity_rate_basis")}
+
+
 @pytest.fixture(scope="module")
 def staged():
     return T.BUILDERS[TID]()
@@ -92,14 +109,19 @@ def solved(staged):
     return probe
 
 
-def test_the_single_year_template_is_unchanged():
+def test_the_single_year_template_is_unchanged(monkeypatch):
     # the digest of master's build_eh_datacenter() before staging was added;
     # re-pinned for DC walk 05, which drops the template's stated 30/25 MVA IBR
     # capacity so the SCR derives it from the converters.
     # The existing campus is typed sunk since WALK-IMPROVE-1 b (GK B2 condition
     # 2 a): with those 14 cells back at master's NaN the build is master's.
     # Re-pinned for DC review 03: gas gensets carry the pack's efficiency (0.41).
+    # E5-31 moved the gas gensets alone: with them set back, the digest is the old one.
     import numpy as np
+
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, T)
 
     n = T.build_eh_datacenter()
     typed = 0
@@ -114,8 +136,9 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == "2004dc56808b820a"
+    # DC 21 M1: without the `eh_technology` label, and with the transformer's
+    # failure data from before OUTAGE-DATA-1, master's digest.
+    assert _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n)))) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):

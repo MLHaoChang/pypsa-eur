@@ -11,7 +11,8 @@ its capex:
 * ``assumed``: a price the study does not know (a harmonic filter's);
 * ``not sized``: an asset the study did not size (a harmonic filter design
   that is not evaluated, finds no passing set or did not run, DC review 08).
-  Only a chosen filter set builds: an indicative set has no row.
+  Only a chosen filter set builds: an indicative set is one ``not sized`` row
+  that says what is missing.
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
@@ -31,7 +32,6 @@ import re
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
 # Guarded like services/campus_electrical_service.py: a build without
 # gridspine still loads the router, and ``for_project`` answers 503.
@@ -39,6 +39,7 @@ try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
     from gridspine.static import campus_bays
+    from gridspine.schema.refusal import load_yaml
     from gridspine.static import harmonic_filter as hf
     from gridspine.templates.campus_assets import (
         library_entries,
@@ -46,7 +47,7 @@ try:
         value,
     )
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = campus_bays = library_entries = load_asset_library = value = (
+    cs = hf = campus_bays = library_entries = load_yaml = load_asset_library = value = (
         LAYOUT_CLASS_TAG
     ) = None
 
@@ -450,6 +451,9 @@ def _reactive(run: Path) -> list:
             if _num(r.worst_period) is not None
             else ""
         )
+        lost = _text(
+            getattr(r, "no_solution", None)
+        )  # "the load flow found no solution in 1 of 4 hours"
         rows.append(
             _row(
                 kind="reactive",
@@ -459,11 +463,13 @@ def _reactive(run: Path) -> list:
                 unit="Mvar",
                 quantity=None if q is None else 1 if q > 0 else 0,
                 governing=(
-                    f"PCC reactive band: {NOT_EVALUATED}"
+                    f"PCC reactive band: {NOT_EVALUATED}{f'; {lost}' if lost else ''}"
                     if q is None
                     else f"PCC reactive band: {_fmt(r.required_mvar, '.1f', ' Mvar')} + {_fmt(r.margin, '.0%')} margin"
-                    f"{when}"
+                    f"{when}{f'; {lost}, so the size is not checked there' if lost else ''}"
                     if q > 0
+                    else f"none needed in the hours with a solution; {lost}"
+                    if lost
                     else "none needed: the PCC stays in its band"
                 ),
                 source="computed",
@@ -816,6 +822,8 @@ def _filter_governing(row: dict, b: dict) -> str:
         )
     if row.get("spectrum") == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
+    if hf.NO_BACKGROUND in str(row.get("note") or ""):
+        text += f". {hf.NO_BACKGROUND}"
     return text
 
 
@@ -844,7 +852,8 @@ def _filters(run: Path) -> tuple[list, list]:
     it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
     fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
     that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
-    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results."""
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results, but one with
+    harmonic sources without inputs (E6-03) or a limit not judged (E6-02) is a row that names them."""
     from services import campus_electrical_service as ce
 
     design = ce._harmonic_filter_results(run)
@@ -861,7 +870,15 @@ def _filters(run: Path) -> tuple[list, list]:
             f"not sized: the filter design could not run ({design['error']})",
         ), []
     if state == "indicative":
-        return [], []
+        open_reason = ce.filter_open_reason(design)
+        return (
+            _no_filter(
+                "not sized",
+                f"not sized{'. ' if open_reason[0].isupper() else ': '}{open_reason}",
+            )
+            if open_reason
+            else []
+        ), []
     if state != "chosen":
         note = design["rows"][0]["note"] if design["rows"] else ""
         if state == "no filter needed":
@@ -869,7 +886,7 @@ def _filters(run: Path) -> tuple[list, list]:
         governing = (
             note
             if state == "not evaluated"
-            else "not sized: no candidate passes at every corner"
+            else "not sized: no candidate passes at every fault level"
         )
         return _no_filter("not sized", governing), []
     row = next(r for r in design["rows"] if r["verdict"] == "chosen")
@@ -915,7 +932,9 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = load_yaml((run / cs.CAMPUS_YAML).read_bytes())
+    cs.refuse_switches(spec, __name__)
+    spec = spec["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)

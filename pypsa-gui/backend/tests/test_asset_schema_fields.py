@@ -26,6 +26,8 @@ ROUTE = "/api/network/asset_schema"
 CUSTOM_COLUMNS = {
     "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
     "curtailment_cost", "discount_rate", "v_nom_0", "v_nom_1",
+    # ASSUMED-RANGE-1: what stands in for a missing outage rate (services/adequacy/assumed_ranges.py).
+    "outage_range", "failures_per_year_good", "repair_hours_good", "failures_per_year_bad", "repair_hours_bad",
 }
 
 # M5: GUI columns one class's create model declares (models/schemas.py `BusCreate.country`, `CarrierCreate.unit`,
@@ -41,6 +43,7 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
                                  "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
                    "Load": {"rated_mva", "harmonic_source", "harmonic_spectrum"},
+                   "StorageUnit": {"rated_mva", "harmonic_source", "harmonic_spectrum"},  # E6-03
                    "GlobalConstraint": {"carrier"},
                    # Grid-to-process ticket 02: the process-unit columns (models/energy_hub.py EH_CUSTOM_COLUMNS).
                    "Link": {"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",

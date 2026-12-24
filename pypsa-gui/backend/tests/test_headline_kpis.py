@@ -428,6 +428,51 @@ def test_a_listed_profile_also_needs_a_mode_that_admits_checked_answers(
     assert by_id["system_cost"]["state"] == "ready"
 
 
+def test_an_lcoe_card_repeats_the_cases_own_reason(project, client, monkeypatch):
+    """E5-02: a case without an LCOE says why, on the card as in the case."""
+    from harness import investment_calculations
+    from services.finance.added_energy import ALMOST_NO_ENERGY, WORDS
+
+    why = WORDS[ALMOST_NO_ENERGY]
+    store(
+        project,
+        lambda p: (
+            lcoe_hand(p),
+            p.update(
+                lcoe_nominal_per_mwh=None,
+                lcoe_real_per_mwh=None,
+                lcoe_not_established=why,
+            ),
+        ),
+    )
+    monkeypatch.setattr(hk, "_shown", lambda profile: True)
+    card = hk._checked(project, "lcoe")
+    assert (card["value"], card["state"], card["reason"]) == (
+        None,
+        "unavailable",
+        f"{why[0].upper()}{why[1:]}.",
+    )
+    raw = {
+        "profile": investment_calculations.LCOE_PROFILE,
+        "lcoe_not_established": why,
+        "lcoe_inputs": None,
+        "lcoe_headlines": {},
+        "rates": {"cost_of_equity": 0.1},
+        "cash": {},
+        "index": ["2026"],
+    }
+    _facts, slots = investment_calculations._lcoe(
+        raw,
+        {
+            "profile": raw["profile"],
+            "metrics": ["lcoe_nominal"],
+            "entity_id": "network",
+        },
+        "EUR",
+    )
+    assert {s["reason"] for s in slots} == {"lcoe_not_established"}
+
+
 def test_an_lcoe_profile_that_is_not_listed_switches_its_card_off(
     project, client, monkeypatch
 ):
@@ -1321,3 +1366,20 @@ def test_the_energy_hub_strip_lists_the_hydrogen_cards_after_the_co2_card():
     assert order.index("hydrogen_cost") == order.index("co2_annual") + 1
     assert order[order.index("hydrogen_cost") + 1] == "hydrogen_output"
     assert "hydrogen_cost" not in hk.ORDER["microgrid"]
+
+
+def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, client):
+    from services.solver import module_stages
+
+    solve(windy)
+    assert not cards(client)[1]["system_cost"].get("caveat")
+    windy.network.meta[module_stages.META_KEY] = {"plants": ["chp"], "gap": 0.034}
+    assert cards(client)[1]["system_cost"]["caveat"] == (
+        "The search ran out of time: the best plan may be up to 3.4% cheaper than this one. The modules of “chp” are "
+        "planned one by one, which takes long. A longer time limit for the solve may find a better plan."
+    )
+    left = {"plants": [f"chp {k}" for k in range(1, 8)], "gap": 0.0004}
+    windy.network.meta[module_stages.META_KEY] = left
+    said = cards(client)[1]["system_cost"]["caveat"]
+    assert "the best plan is less than 0.1% cheaper than this one." in said
+    assert "“chp 4”, “chp 5” and 2 more are planned" in said and "chp 6" not in said
