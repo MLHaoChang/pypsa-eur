@@ -497,15 +497,16 @@ def run_unstated(run_dir) -> dict:
 def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataFrame:
     """The sizing table with no group called adequate that has a transformer
     of ``unstated`` (``run_unstated``): ``adequate`` is empty and the added
-    ``note`` says why. A group that is too small stays so, with the note. No
-    unit size is recommended for either."""
+    ``note`` says why. A group that is too small stays so, with the note; one
+    that is only short of a result (an hour without a solution or without
+    supply) is not. No unit size is recommended for either."""
     if not unstated or sizing.empty:
         return sizing
     out = sizing.assign(adequate=sizing["adequate"].astype(object), note="")
     for i, group in out["group"].items():
         pair = {m: unstated[m] for m in trafo_groups(campus)[group] if m in unstated}
         if pair:
-            fits = bool(sizing.at[i, "adequate"])
+            fits = not sizing.at[i, "utilisation"] > 1.0 + 1e-9
             out.at[i, "note"] = f"{UNJUDGED_NOTE if fits else SPLIT_FAIL_NOTE}{unstated_reason(pair)}"
             out.at[i, "recommended_unit_mva"] = math.nan
             if fits:

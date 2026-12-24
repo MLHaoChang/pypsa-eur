@@ -30,6 +30,7 @@ from gridspine.drivers.campus_study import (
     SPLIT_FAULT_NOTE,
     STRENGTH_CSV,
     STRENGTH_GROUPS_CSV,
+    UNJUDGED_NOTE,
     UNSTATED,
     draft_from_project,
     invest_campus,
@@ -860,6 +861,26 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
     assert rest.at["cable_loading", "status_with_measures"] == "pass"
     rests = rest.index.intersection(SPLIT_CHECKS).drop("cable_loading")
     assert "pass" not in set(rest.loc[rests, "status_with_measures"])
+
+
+@pytest.mark.parametrize(
+    "utilisation, adequate, note",
+    [
+        (0.8, None, UNJUDGED_NOTE),
+        (1.2, False, SPLIT_FAIL_NOTE),
+    ],
+)
+def test_a_group_without_a_result_is_not_called_too_small(
+    monkeypatch, utilisation, adequate, note
+):
+    """``size_transformers`` says False for both: too small, and an hour without a solution or without supply."""
+    monkeypatch.setattr(campus_study, "trafo_groups", lambda campus: {"T1": ["T1"]})
+    sizing = pd.DataFrame(
+        [{"group": "T1", "adequate": False, "utilisation": utilisation, "recommended_unit_mva": 40.0}]
+    )  # fmt: skip
+    row = campus_study._sizing_not_judged(None, sizing, {"T1": ["a", "b"]}).iloc[0]
+    assert row["adequate"] is adequate and row["note"].startswith(note)
+    assert pd.isna(row["recommended_unit_mva"])
 
 
 def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):

@@ -1231,8 +1231,9 @@ def _links_reason(run: Path, results: dict) -> dict:
         for r in results.get(table) or []:
             said = str(r.get(column) or "")
             if said.startswith(cs.UNJUDGED_NOTE):          # a compliance detail goes on with the row's own figures
-                r["not_judged"] = (cs.unstated_reason(unstated) if column.startswith("detail")
-                                   else said.removeprefix(cs.UNJUDGED_NOTE))
+                why = cs.unstated_reason(unstated) if column.startswith("detail") else said.removeprefix(cs.UNJUDGED_NOTE)
+                # with switches a transformer can have a reason of its own there
+                r["not_judged"] = " ".join(x for x in (r.get("not_judged"), why) if x)
     for r in results.get("investment") or []:
         note = f"{cs.SPLIT_BAYS_NOTE}{results['links_reason']}"
         if str(r.get("reason") or "").startswith(note):    # the reason itself stands once, below the table
