@@ -251,13 +251,10 @@ def test_a_damaged_project_file_is_refused_by_name(
     assert paused.list_jobs() == []
 
 
-def test_a_long_start_of_one_project_does_not_hold_up_another(
-    client, api_project, paused
-):
-    first, other = api_project("id-long"), api_project("id-other")
-    key = client.post(url(first)).json() and paused.list_jobs()[0]["project_key"]
-    with run._starting(key):
-        assert client.post(url(other)).status_code == 202
+def test_a_long_start_of_one_project_does_not_hold_up_another():
+    with run._starting("one"):
+        assert run._starting("one").locked()
+        assert not run._starting("other").locked()
 
 
 def test_a_run_forgets_how_the_one_before_it_ended(

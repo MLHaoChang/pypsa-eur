@@ -91,17 +91,9 @@ def _starting(project_key: str) -> threading.Lock:
 
 
 def _open_saved(project_dir, name: str):
-    from routers.projects import _solver_config_from_dict
     from services import ic_sensitivity
 
-    try:
-        config, problem = study_chain._solver_config(project_dir)
-        if not problem:
-            _solver_config_from_dict(config)
-    except Exception as exc:  # noqa: BLE001 - what a damaged file does is not known, nor what its message holds
-        problem = type(exc).__name__
-    if problem:
-        logger.warning("integrated design: the solver settings: %s", problem)
+    if study_chain._solver_config(project_dir)[1]:
         raise job.Refused(SETTINGS_DAMAGED)
     try:
         return ic_sensitivity._load_saved(str(project_dir), name)
@@ -109,7 +101,7 @@ def _open_saved(project_dir, name: str):
         raise job.Refused("The project was being saved. Start the run again.") from exc
     except FileNotFoundError as exc:
         raise job.Refused("The project has no saved network. Save it first.") from exc
-    except Exception as exc:  # noqa: BLE001 - as above
+    except Exception as exc:  # noqa: BLE001 - what a damaged file does is not known, nor what its message holds
         logger.warning("integrated design: the saved project: %s", type(exc).__name__)
         raise job.Refused(NETWORK_DAMAGED) from None
 
