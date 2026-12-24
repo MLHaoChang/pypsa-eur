@@ -345,3 +345,11 @@ def test_the_study_says_that_fuel_may_run_out_only_where_it_is_endless(monkeypat
     assert words in _held(n)[2]
     monkeypatch.setattr(fuel_tank, "endless", lambda inputs: [])
     assert words not in _held(n)[2]
+
+
+def test_the_default_heat_rate_is_the_one_of_the_load_spec():
+    from models.flex_archetypes import GensetSpec
+    from services.adequacy.fuel_source import GENSET_HEAT_RATE
+
+    field = GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"]
+    assert GENSET_HEAT_RATE == field.default

@@ -95,7 +95,6 @@ RULE_MODULES = (
 )
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 RULE_HELPERS = {
-    "models.flex_archetypes": ("GENSET_HEAT_RATE",),
     "services.solver.assumptions": (
         "_canonical_load_carrier_key",
         "_LOAD_ELECTRICAL_ALIASES",

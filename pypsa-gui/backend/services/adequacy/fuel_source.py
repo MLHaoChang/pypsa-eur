@@ -30,10 +30,12 @@ def source_of(carrier) -> str | None:
     )
 
 
+#: MWh of fuel per MWh of electricity where nobody entered it: the default of ``models.flex_archetypes.GensetSpec``.
+GENSET_HEAT_RATE = 2.8
+
+
 def default_efficiency() -> float:
     """The load spec's default heat rate as an efficiency (a diesel figure, lower heating value)."""
-    from models.flex_archetypes import GENSET_HEAT_RATE
-
     return 1.0 / GENSET_HEAT_RATE
 
 
