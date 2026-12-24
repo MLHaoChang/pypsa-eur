@@ -84,6 +84,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     spec = _as_assumed(draft_from_project(nc).spec)
     # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
     spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
+    # So had the draft no build years then; every branch here stands from the first period (E3-14).
+    for branch in (*spec["campus"]["transformers"].values(), *spec["campus"].get("cables", {}).values()):
+        assert branch.pop("build_year") == _v(0)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}
