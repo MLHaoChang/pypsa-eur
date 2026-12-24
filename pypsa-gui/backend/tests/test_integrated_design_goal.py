@@ -28,6 +28,9 @@ EVERY = G.Offer(frozenset(G.SUBJECTS), (H2,), (P99,))
 LOAD_ONLY = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
 
 
+MISSED = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0}  # fmt: skip
+
+
 def goal(*targets, **more):
     return {"targets": list(targets), **more}
 
@@ -85,8 +88,15 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**HOSPITAL, "limit": "3"}), "finite number"),
         (goal({**SHARE, "limit": 99}), "at most 1"),
         (goal({**SHARE, "share_of": "budget"}), "a share of"),
+        (goal({**SHARE, "share_of": "no_failures", "limit": 99}), "0.99 is 99 %"),
+        (goal({**HOSPITAL, "limit": 8761}), "a year has 8,760 h"),
+        (goal({**HOSPITAL, "unit": "h/yr"}), "is in h/yr, so it says no unit"),
+        (goal(MISSED), "needs the unit of its limit"),
+        (goal({**MISSED, "unit": 3}), "unit must be a text"),
         (goal({**SHARE, "make_up_days": -1}), "make-up period"),
         (goal({**HOSPITAL, "make_up_days": 1}), "only a product"),
+        (goal({**HOSPITAL, "make_up_confirmed": True}), "only a product"),
+        (goal({**SHARE, "make_up_confirmed": "yes"}), "make_up_confirmed"),
         (goal({**SHARE, "make_up_source": {"kind": "user", "text": "x"}}), "needs the days"),
         (goal({**SHARE, "make_up_days": 1, "make_up_source": "me"}), "a target's source"),
         (goal({**HOSPITAL, "off": 1}), "off is true or false"),
@@ -109,14 +119,20 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
 
 def test_the_largest_goal_is_accepted():
     said = {"kind": "user", "text": "x" * 200}
-    every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "confirmed": True, "off": True}  # fmt: skip
-    assert set(every) == G._KEYS
+    every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "make_up_confirmed": True, "confirmed": True, "off": True}  # fmt: skip
+    assert set(every) == G._KEYS - {"unit"}
     many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
     assert G.validate(goal(every, *many))["targets"] == [every, *many]
 
 
 def test_what_says_nothing_is_not_stored():
-    more = {**HOSPITAL, "off": False, "confirmed": False, "duration": "any"}
+    more = {
+        **HOSPITAL,
+        "off": False,
+        "confirmed": False,
+        "make_up_confirmed": False,
+        "duration": "any",
+    }
     assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))
 
 
@@ -135,7 +151,7 @@ def test_several_targets_become_one_goal_each_with_its_own_source():
     assert got.minimise == C.CAPEX and got.products == (H2,)
     product = got.targets[2]
     assert (product.make_up.days, product.rule, product.share_of) == (7.0, ">=", "contract")  # fmt: skip
-    assert {t.source for t in got.targets} == {G._BY_USER} == {product.make_up.source}
+    assert {t.source for t in got.targets} == {G.BY_USER} == {product.make_up.source}
 
 
 def test_the_default_make_up_period_is_marked_assumed():
@@ -148,13 +164,31 @@ def test_the_default_make_up_period_is_marked_assumed():
 @pytest.mark.parametrize(
     ("raw", "unit"),
     [
-        ({"index": "not_delivered", "subject": "product", "product": "h2"}, "t/yr"),
-        ({"index": "not_delivered", "subject": "export"}, "MWh/yr"),
+        (
+            {
+                "index": "not_delivered",
+                "subject": "product",
+                "product": "h2",
+                "unit": "t/yr",
+            },
+            "t/yr",
+        ),
+        ({"index": "not_delivered", "subject": "export", "unit": "MWh/yr"}, "MWh/yr"),
         ({"index": "eens", "subject": "heat"}, "MWh/yr"),
     ],
 )
 def test_a_yearly_amount_has_the_unit_of_its_subject(raw, unit):
     assert read(goal({**raw, "limit": 5.0})).targets[0].unit == unit
+
+
+def test_a_limit_in_another_unit_than_the_contract_has_now_is_refused():
+    with pytest.raises(G.GoalError, match="set in kg/yr and is counted in t/yr now"):
+        read(goal({**MISSED, "unit": "kg/yr"}))
+
+
+def test_the_largest_values_that_mean_something_are_accepted():
+    twice = {**SHARE, "share_of": "no_failures", "limit": 2.0}
+    assert G.validate(goal(twice, {**HOSPITAL, "limit": 8760}))["targets"][0] == twice
 
 
 def test_two_limits_of_different_durations_stand_side_by_side():
@@ -198,9 +232,9 @@ def test_a_limit_that_counts_but_has_no_value_is_refused():
 def test_the_make_up_days_have_a_source_of_their_own():
     said = {"kind": "assumed", "text": "template value"}
     t = read(goal({**SHARE, "source": said, "make_up_days": 7.0})).targets[0]
-    assert (t.source, t.make_up.source) == (ASSUMED, G._BY_USER)
+    assert (t.source, t.make_up.source) == (ASSUMED, G.BY_USER)
     t = read(goal({**SHARE, "make_up_days": 7.0, "make_up_source": said})).targets[0]
-    assert (t.source, t.make_up.source) == (G._BY_USER, ASSUMED)
+    assert (t.source, t.make_up.source) == (G.BY_USER, ASSUMED)
 
 
 def test_a_confirmed_value_stays_assumed_and_says_so():
@@ -212,7 +246,7 @@ def test_a_confirmed_value_stays_assumed_and_says_so():
         C.Source("assumed", "template value, confirmed"),
     ]
     own = read(goal({**HOURS, "confirmed": True}), target_lole_h=2.0)
-    assert own.targets[0].source == G._BY_USER
+    assert own.targets[0].source == G.BY_USER
 
 
 @pytest.mark.parametrize(("field", "name"), [("co2_limit_t_per_yr", "CO2 limit"), ("target_lole_h", "allowed shortfall")])  # fmt: skip
@@ -335,6 +369,11 @@ def test_a_stored_goal_survives_a_save_and_a_load_and_a_damaged_one_is_named():
     # What JSON cannot carry is sent as text, or the project could not be opened.
     raw[G.FIELD] = goal({**HOSPITAL, "limit": float("nan")})
     assert _dropped_goal(raw) == [{"field": G.FIELD, "value": str(raw[G.FIELD])}]
+    # Half a character: no answer could carry it, so the project could not be opened.
+    raw = {G.FIELD: {"minimise": "\ud800"}}
+    assert _dropped_goal(raw) == [
+        {"field": G.FIELD, "value": "{'minimise': '\\ud800'}"}
+    ]
 
 
 def test_the_goal_moves_no_solve_and_puts_a_stored_design_out_of_date():

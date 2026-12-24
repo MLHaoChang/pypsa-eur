@@ -2266,14 +2266,14 @@ def _solver_config_from_dict(data: dict):
 def _dropped_goal(cfg_data: dict) -> list[dict]:
     """The stored goal values a load ignores, as ``[{field, value}]``."""
     from services.reliability_goal import invalid_goal_fields
-    return [{"field": k, "value": v if _json_finite(v) else str(v)}
+    return [{"field": k, "value": v if _json_finite(v) else ascii(v)}
             for k, v in invalid_goal_fields(cfg_data).items()]
 
 
 def _json_finite(v) -> bool:
-    """A value a JSON response can carry as-is (no NaN / inf, at any depth)."""
+    """A value a JSON response can carry as-is (no NaN / inf and no half a character, at any depth)."""
     try:
-        json.dumps(v, allow_nan=False)
+        json.dumps(v, allow_nan=False, ensure_ascii=False).encode()
     except ValueError:
         return False
     return True
