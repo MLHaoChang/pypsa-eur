@@ -144,6 +144,21 @@ def test_the_worksheet_serves_the_studys_rows_as_the_report_reads_them(study):
     assert out["per_mode"][0]["name"] == "critical_feeder"
 
 
+def test_the_studys_rows_say_how_they_count_the_batteries(study, monkeypatch):
+    """BATTERY-RELIEF-2: they come from solves in which every battery helps, whatever its control."""
+    from services.adequacy import copt_endpoint as ce
+    from services.adequacy.grid_connection import SWEEP_NOTE
+
+    assert "battery_note" not in R.get_fmea_modes()
+    held = {"uses": [{"battery": "b", "use": "held"}]}
+    kept = ce.study_fmea_args
+    monkeypatch.setattr(
+        ce, "study_fmea_args", lambda state: {**kept(state), "study_batteries": held}
+    )
+    out = R.get_fmea_modes()
+    assert out["source"] == "eh_study" and out["battery_note"] == SWEEP_NOTE
+
+
 def test_the_study_order_is_the_readers_not_a_criticality_sort(study):
     """GK C2: class B then class A, each ranked within its class, even when a
     class-A row costs more than every class-B row."""

@@ -4,7 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { openParameter } from '../../catalogue/openParameter'
 import type { BatteryResult, BatteryUse } from '../../api/simulation'
-import { BatteryLine, BatteryNote } from './BatteryNote'
+import { useUIStore } from '../../store/uiStore'
+import { BatteryLine, BatteryNote, uncountedBatteries } from './BatteryNote'
 
 vi.mock('../../catalogue/openParameter', () => ({ openParameter: vi.fn() }))
 
@@ -19,7 +20,7 @@ const result = (over: Partial<BatteryResult> = {}): BatteryResult => {
 const show = (batteries: unknown, props: { perYear?: boolean } = {}) =>
   render(<BatteryNote batteries={batteries as BatteryResult} unit="h/yr" {...props} />)
 
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); useUIStore.setState({ uiMode: 'expert' }) })
 
 describe('BatteryNote', () => {
   it('shows the figure the other way only where the study gives one', () => {
@@ -82,6 +83,26 @@ describe('BatteryNote', () => {
     expect(openParameter).toHaveBeenCalledWith({ entry: { scope: 'Link', model_name: 'outage_rate_value' }, asset: 'tie_2' })
   })
 
+  it('says that a battery is not counted, not only that it has no control', () => {
+    show(result({ uses: [use(), use({ battery: 'bess_2', code: 'no_control', reason: '“bess_2” has no automatic control.' })] }))
+    expect(screen.getByText(/^Not counted: no automatic control is stated for “bess_1”\./)).toBeTruthy()
+    expect(screen.getByText('Not counted: “bess_2” has no automatic control.')).toBeTruthy()
+  })
+
+  it('leads from an off-grid result to the connection card, and names links plainly, in Guided only', async () => {
+    const off = result({ rule_notes: 0, uses: [use({ use: 'off_grid', code: null, reason: null })], notes: ['No grid connection found.'] })
+    show(off)
+    expect(screen.queryByRole('button')).toBeNull()
+    cleanup()
+    useUIStore.setState({ uiMode: 'guided' })
+    show(off)
+    await userEvent.click(screen.getByRole('button', { name: /Open Connection & grid/ }))
+    expect(useUIStore.getState()).toMatchObject({ activeSection: 'connection', activeSlidePanel: 'hubDesign' })
+    cleanup()
+    show(result({ rule_notes: 0, notes: ['x'], connection_unknown: [{ cause: 'no_outage_data', names: ['grid_import'] }] }))
+    expect(screen.getByRole('button', { name: 'Enter the outage data of Grid import ›' })).toBeTruthy()
+  })
+
   it('shows five sentences and folds the rest', () => {
     const uses = Array.from({ length: 7 }, (_, i) => use({ battery: `b${i}`, reason: `reason ${i}` }))
     show(result({ uses }))
@@ -100,5 +121,17 @@ describe('BatteryNote', () => {
     cleanup()
     render(<BatteryLine text={undefined} />)
     expect(screen.queryByTestId('battery-line')).toBeNull()
+  })
+})
+
+describe('uncountedBatteries', () => {
+  it('names each battery that some result does not count, and why', () => {
+    const at = (...uses: BatteryUse[]) => ({ uses, notes: [] })
+    expect(uncountedBatteries([at(use()), at(use(), use({ battery: 'bess_2', code: 'control_incomplete' })), null])).toEqual([
+      'Not counted while a grid connection is still in use: “bess_1” and “bess_2”.'])
+    expect(uncountedBatteries([at(use({ use: 'connection_unknown' }))])).toEqual([
+      "Not counted after a failure, because the app can't tell which connection limits this site: “bess_1”."])
+    expect(uncountedBatteries([at(...Array.from({ length: 7 }, (_, i) => use({ battery: `b${i}` })))])![0]).toMatch(/“b4” and 2 more\.$/)
+    expect(uncountedBatteries([undefined, at(use({ use: 'controlled' })), at(use({ use: 'off_grid' })), { uses: [null] } as never])).toBeNull()
   })
 })

@@ -200,6 +200,8 @@ def _mc_block(metrics: dict) -> dict:
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
         **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
+        # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
+        **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
 
 

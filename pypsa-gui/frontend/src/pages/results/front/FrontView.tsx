@@ -16,6 +16,7 @@ import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
 import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
+import { uncountedBatteries } from '../BatteryNote'
 import { CHART_AXIS, CHART_GRID } from '../shared'
 import {
   applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
@@ -402,11 +403,9 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               onUse={i => apply.mutate({ index: i, fresh: false })}
               useDisabled={edited} pendingIndex={apply.isPending ? (apply.variables?.index ?? null) : null} />
           </div>
-          {record.result?.points?.some(p => p.mc?.batteries?.uses?.some(b => b.use === 'held')) && (
-            <p className={muted} data-testid={`${testId}-batteries`}>
-              Batteries without a stated automatic control are not counted while a grid connection is still in use.
-            </p>
-          )}
+          {uncountedBatteries((record.result?.points ?? []).map(p => p.mc?.batteries))?.map((line, i) => (
+            <p key={i} className={muted} data-testid={`${testId}-batteries`}>{line}</p>
+          ))}
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,

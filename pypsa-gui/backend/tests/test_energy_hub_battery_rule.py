@@ -272,7 +272,6 @@ def test_the_figure_beside_holds_the_critical_feeder_too():
 
 
 def test_the_simulations_goal_names_the_second_figure():
-    from services.adequacy.lole_verdict import goal_fields
     from services.adequacy.mc_loop_runner import _goal_block
     from tests.test_adequacy_grid_connection import _hidden
 
@@ -282,8 +281,31 @@ def test_the_simulations_goal_names_the_second_figure():
     assert "met by only one of the two results" in out["settle_reason"]
     assert out["settle_draws"] is None
     assert out["undecided_by_battery"] is True
-    # The loops' records carry it to their page; a goal without it adds no key.
-    assert goal_fields({"mc": {"goal": out}}, None)["undecided_by_battery"] is True
     plain = _goal_block(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), goal, 2.0)
     assert plain["verdict"] == "miss" and "undecided_by_battery" not in plain
-    assert "undecided_by_battery" not in goal_fields({"mc": {"goal": plain}}, None)
+
+
+def test_a_finished_loop_says_how_the_plan_it_shows_counts_its_batteries():
+    from services.adequacy.coupling import _mc_block
+    from services.adequacy.grid_connection import plan_batteries_field
+
+    def row(batteries):
+        m = {"lole_hours": 1.0, "batteries": batteries} if batteries else {"lole_hours": 1.0}
+        return {"mc": _mc_block(m)}
+
+    start, built = {"notes": ["start"]}, {"notes": ["built"]}
+    assert plan_batteries_field({}, None, row(built)) == {"batteries": built}
+    assert plan_batteries_field({"batteries": start}, row(built), row(start)) == {"batteries": built}
+    # The plan it shows has none left, and a loop without any plan keeps what it said at the start.
+    assert plan_batteries_field({"batteries": start}, None, row(None)) == {"batteries": None}
+    assert plan_batteries_field({"batteries": start}, None, None) == {}
+    assert plan_batteries_field({}, None, row(None)) == {}
+
+
+@pytest.mark.parametrize("use, said", [("held", True), ("connection_unknown", True), ("controlled", False), ("off_grid", False)])  # fmt: skip
+def test_the_studys_failure_rows_say_that_the_batteries_help_in_every_outage(use, said):
+    from services.adequacy.grid_connection import SWEEP_NOTE, helped_everywhere_field
+
+    out = helped_everywhere_field({"uses": [{"battery": "b", "use": use}]})
+    assert out == ({"battery_note": SWEEP_NOTE} if said else {})
+    assert helped_everywhere_field(None) == helped_everywhere_field({"uses": None}) == {}

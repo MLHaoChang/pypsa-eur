@@ -128,7 +128,7 @@ def start_margin_loop(
         to_margin,
         to_x,
     )
-    from services.adequacy.grid_connection import battery_field
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -1054,6 +1054,7 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **plan_batteries_field(record, nearest_out, final_out),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],

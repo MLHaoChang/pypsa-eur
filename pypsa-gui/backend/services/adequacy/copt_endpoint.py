@@ -193,6 +193,7 @@ def build_fmea_modes_payload(
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
     study_maintenance_note: str | None = None,
+    study_batteries: dict | None = None,
     project_dir=None,
 ) -> dict | None:
     """Return the ``/fmea_modes`` JSON body, or ``None`` for HTTP 204.
@@ -221,7 +222,7 @@ def build_fmea_modes_payload(
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
-                              study_edited_since)
+                              study_edited_since, study_batteries)
     if study is not None:
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
@@ -333,10 +334,12 @@ def _study_fmea_modes(
     finished_at: float | None,
     sweep: dict | None,
     edited_since: bool | None = None,
+    batteries: dict | None = None,
 ) -> dict | None:
     """The ``/fmea_modes`` body from the study's ``fmea_top`` rows, or None
     when the live path answers (no rows, or a sweep finished after it).
     ``fmea_top_modes`` reads a missing payload as no rows."""
+    from services.adequacy.grid_connection import helped_everywhere_field
     from services.reports.evidence import fmea_top_modes
 
     modes = fmea_top_modes(payload)
@@ -354,6 +357,7 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
+            **helped_everywhere_field(batteries),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
@@ -389,7 +393,10 @@ def study_fmea_args(state: dict) -> dict:
         return {}
     from services.adequacy.ram_inputs import recorded_maintenance_note
 
+    cert = report.sections.get("certification")
+    cert = cert.payload if cert is not None and isinstance(cert.payload, dict) else {}
     return {"study_fmea_top": section.payload,
+            "study_batteries": cert.get("batteries"),
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
             "study_maintenance_note": recorded_maintenance_note(

@@ -501,8 +501,8 @@ def _separate_note(inputs, uses) -> list[str]:
         first = "one can fail while the others still work. If some of them are"
     return [
         f"The study counts {_quoted(names)} as separate connections, so {first} one cable or transformer, the supply "
-        "is less reliable than this result says. Enter the same text as “Physical connection” on each of them, then "
-        "run the study again."
+        "is less reliable than this result says. If so, enter the same text as “Physical connection” on each of them "
+        "and run the study again."
     ]
 
 
@@ -556,6 +556,24 @@ def shortened(payload):
             "uses_total": len(uses),
         }
     return new if any(new[k] is not v for k, v in payload.items()) else payload
+
+
+def helped_everywhere_field(batteries) -> dict:
+    """``{"battery_note": SWEEP_NOTE}`` for rows of a study whose simulation (its ``batteries``) does not count one of
+    them after a failure, while the rows do; ``{}`` otherwise."""
+    uses = batteries.get("uses") if isinstance(batteries, dict) else None
+    held = any(isinstance(u, dict) and u.get("use") in (HELD, UNKNOWN) for u in uses or ())
+    return {"battery_note": SWEEP_NOTE} if held else {}
+
+
+def plan_batteries_field(record: dict, nearest, final) -> dict:
+    """``batteries`` of a finished loop: those of the plan it shows, which can hold others than the plan it started
+    from; ``{}`` where neither has one."""
+    row = nearest if nearest is not None else final
+    if row is None:
+        return {}
+    shown = (row.get("mc") or {}).get("batteries")
+    return {"batteries": shown} if shown or "batteries" in record else {}
 
 
 def beside_helps(batteries: dict) -> bool:

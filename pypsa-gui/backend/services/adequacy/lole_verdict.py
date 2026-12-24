@@ -221,5 +221,4 @@ def goal_fields(nearest, final) -> dict:
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
-    held = {"undecided_by_battery": True} if goal.get("undecided_by_battery") else {}
-    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")} | held
+    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")}
