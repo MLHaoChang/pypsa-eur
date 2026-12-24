@@ -26,4 +26,6 @@ This holds for every on/off unit solved in windows, not only for plants of sever
 
 **Also do:** set the state at the start of a window from the last hour of the one before for every on/off unit, whatever its minimum times. **Also done when:** a unit with a minimum down time of 3 that stops in a window's first hour stays off for 3 hours, solved whole and in windows alike.
 
-E1-59 was the same fault and is closed. Checked on the branch on 24 December: starts and stops in windows and stage by stage equal those of the solve in one piece. Waits for #3333, the finance chain and the shared deadline of #3369. The rounding of the stored state is E1-61.
+E1-59 was the same fault and is closed. Checked on the branch on 24 December: starts and stops in windows and stage by stage equal those of the solve in one piece. Waits for #3333, the finance chain and the shared deadline of #3369. It also covers E1-61 (the stored state 0.9999999999999992 is not read as "on"), closed too.
+
+**Also done when (from E1-61):** a unit with a minimum up time of several hours, and one with a minimum down time, give the plan of the solve in one piece across a window edge, also when the solver returns the state as 0.9999999999999992; relaxed units unchanged.

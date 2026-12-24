@@ -3,7 +3,7 @@
 
 # E1-61 An on/off unit's stored state is not rounded, so its minimum up time starts again
 
-Status: ready-for-agent (session_01G7qCunu65TwcJf3FSH2pXE, after E1-57, #3388)
+Status: closed, covered by E1-36 (its builder checked it on that branch, 2026-12-24)
 Rank: A (GK A)
 Found by: GK A (74), 2026-12-24; not repeated by the coordinator
 
