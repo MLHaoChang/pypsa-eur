@@ -350,6 +350,22 @@ def test_on_and_off_is_solved_without_presolve():
     assert presolve == ["off", "off", "choose"]
 
 
+def test_a_plan_the_solver_wrongly_calls_infeasible_is_looked_for_once_more(
+    monkeypatch,
+):
+    m = P._Model(P.Dispatch(read_system(_site())), 48)
+    told, run = [], m.solver.run
+    m.solver.run = lambda: (
+        told.append(m.solver.getOptionValue("mip_feasibility_tolerance")[1]) or run()
+    )
+    m.solve_whole(m.costs, 1e-7)
+    assert told == [1e-9]
+    monkeypatch.setattr(m, "infeasible", m.optimal)  # the first answer is refused
+    m.solve_whole(m.costs, 1e-7)
+    assert told[1:] == [1e-9, 1e-7]
+    assert m.solver.getOptionValue("mip_feasibility_tolerance")[1] == 1e-9
+
+
 # ── the end of the window, ranks, and units held back ─────────────────────
 
 

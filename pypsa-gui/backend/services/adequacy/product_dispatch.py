@@ -64,6 +64,8 @@ _SPREAD = 1e4
 #: A step can pass the slack of the ones before it on to later hours: seen on random sites up to 0.5 % of a day's loss.
 #: The ranks are kept exactly for loads up to 1e5 times apart; a load 1e7 times smaller can take some of the slack.
 _EXACT, _HELD = 1e-9, 5e-7
+#: The solver's error in whole states where it wrongly finds no plan at ``_EXACT``. Still well below the slack.
+_LESS_EXACT = 1e-7
 #: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
 _DECIMALS = 6
 #: The most a unit's limits give way to that rounding, as a share of its size.
@@ -261,6 +263,7 @@ class _Model:
             self.solver.setOptionValue(key, value)
         self.solver.passModel(lp)
         self.optimal = highspy.HighsModelStatus.kOptimal
+        self.infeasible = highspy.HighsModelStatus.kInfeasible
         self.all_columns = np.arange(shape[1], dtype=np.int32)
         self.all_rows = np.arange(shape[0], dtype=np.int32)
         self.low, self.high = np.array(low), np.array(high)
@@ -293,10 +296,16 @@ class _Model:
         self.solver.setOptionValue("simplex_strategy", _DUAL)
         # With presolve HiGHS 1.14 can give a wrong optimum (E1-39), or crash.
         self.solver.setOptionValue("presolve", "off")
-        self.solver.setOptionValue(
-            "mip_max_nodes", FEW_NODES if settled else MOST_NODES
-        )
-        self.solver.run()
+        nodes = FEW_NODES if settled else MOST_NODES
+        self.solver.setOptionValue("mip_max_nodes", nodes)
+        # There is always a plan, the one of the step before. "Infeasible" is a rounding error: once more, less exact.
+        for exact in (_EXACT, _LESS_EXACT):
+            self.solver.clearSolver()
+            self.solver.setOptionValue("mip_feasibility_tolerance", exact)
+            self.solver.run()
+            if self.solver.getModelStatus() != self.infeasible:
+                break
+        self.solver.setOptionValue("mip_feasibility_tolerance", _EXACT)
         self.solver.setOptionValue("presolve", "choose")
         status = self.solver.getModelStatus()
         plan = np.array(self.solver.getSolution().col_value)
