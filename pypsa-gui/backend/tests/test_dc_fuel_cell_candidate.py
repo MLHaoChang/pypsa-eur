@@ -823,7 +823,10 @@ from tests.test_energy_hub_template_staged import _without_technology, before_th
 # DC 21 M1: without the `eh_technology` label, master's export. E6-18: nor the smoothing mark.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 before_the_smoothing_mark(n)
-print(json.dumps([_h(_heads(X.template_bytes())),
+blank = _heads(X.template_bytes())
+for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
+    blank[sheet].remove(mark)
+print(json.dumps([_h(blank),
                   _h(_heads(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
