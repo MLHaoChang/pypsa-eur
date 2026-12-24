@@ -30,8 +30,9 @@ accepted. Whether a check that did run failed is for the caller to report.
 The label ``lands-in-batch`` makes the Test workflow skip itself, and putting it on
 ends a run in progress. ``--label-skip`` reads that (the last column is the id):
 ``drop <id>`` names a cancelled run that says nothing, ``untested`` says this head
-was not tested. A cancelled run says nothing once a later one passed it, or once a
-later run passed "Changes" and has the frontend check and the whole backend suite.
+was not tested. A cancelled check says nothing once a later one passed it, or once a
+later run passed "Changes", has the frontend check and the whole backend suite, and
+has that check too. A cancelled check of another workflow stays until it passes.
 A skipped run never stands in for one that ran, and a failure is never dropped.
 
     python3 scripts/coord/ci_required.py --label-skip < runs.tsv
@@ -86,6 +87,16 @@ def missing(runs):
     return out if frontend > skipped else [*out, "GUI frontend"]
 
 
+def repeated(name, later):
+    """
+    Whether a run whose check names are ``later`` has the cancelled check ``name``.
+
+    A run ended early shows expressions unfilled and "Integration" for
+    "Integration (ubuntu)".
+    """
+    return "${{" in name or any(n == name or n.startswith(f"{name} (") for n in later)
+
+
 def label_skip(runs):
     """``runs``: (status, conclusion, name, id). Return (ids to drop, untested)."""
     runs = [(r[0], r[1], check_name(r[2]), int(r[3])) for r in runs]
@@ -99,14 +110,15 @@ def label_skip(runs):
     changes = [r[1] for r in runs if r[2] == CHANGES]
     if "skipped" not in changes:
         return drop, False
-    # A run ended early leaves names no later run passes: a later full run counts.
+    # A run ended early leaves checks no later one passes: a later full run counts.
     for _, conclusion, name, start in runs:
         if name != CHANGES or conclusion != "success":
             continue
         later = [r for r in runs if r[3] > start]
         ran = {r[2] for r in later if r[1] != "skipped"}
         if not backend_missing(ran) and any(r[2] == "GUI frontend" for r in later):
-            drop |= {r[3] for r in cancelled if r[3] < start}
+            names = {r[2] for r in later}
+            drop |= {r[3] for r in cancelled if r[3] < start and repeated(r[2], names)}
     cut = {r[3] for r in cancelled} - drop
     return drop | cut, bool(cut) or all(c == "skipped" for c in changes)
 

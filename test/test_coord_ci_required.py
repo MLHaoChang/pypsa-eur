@@ -158,6 +158,31 @@ def test_only_a_later_full_run_clears_a_cut_one(gone):
     assert (dropped, untested) == ({1}, gone is not None)
 
 
+# What a run ended during "Changes" shows (a9896f13), and a full run of the workflow.
+JOBS = ["Unit", "Gridspine", "GUI owner journeys (browser)"]
+JOBS += ["GUI template journeys (browser)", "GUI frontend", SUITE[-2]]
+CUT = ["Changes", "Integration", "GUI backend shard ${{ matrix.shard }}/8", *JOBS]
+FULL = ["Changes", "Integration (macos)", "Integration (ubuntu)", *JOBS]
+
+
+def test_a_full_run_clears_every_name_of_a_run_cut_early():
+    cut = rows(*[("cancelled", n) for n in [*CUT, raw_backend_name()]])
+    skip = rows(("skipped", "Changes"), start=20)
+    full = rows(*[("success", n) for n in {*FULL, *SUITE}], start=31)
+    full.append(("completed", "success", "Changes", "30"))
+    dropped, untested = ci.label_skip([*cut, *skip, *full])
+    assert (dropped, untested) == (set(range(1, 11)), False)
+
+
+def test_a_cancelled_check_of_another_workflow_is_not_cleared():
+    guards = rows(("cancelled", "Guards"))
+    skip = rows(("skipped", "Changes"), start=2)
+    full = rows(*[("success", n) for n in [*FULL, *SUITE]], start=10)
+    assert ci.label_skip([*guards, *skip, *full]) == ({1}, True)
+    again = rows(("success", "Guards"), start=50)
+    assert ci.label_skip([*guards, *skip, *full, *again]) == ({1}, False)
+
+
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],

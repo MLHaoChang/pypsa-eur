@@ -1141,6 +1141,19 @@ def test_a_batch_list_that_cannot_be_read_blocks(repos):
     assert status == 1 and "batch wait: not checked: blocks" in out, out
 
 
+def test_a_batch_inside_a_merged_branch_is_waited_for(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+    git(remote, "checkout", "-q", "-b", "claude/other-pr", "master")
+    git(remote, "merge", "-q", "--no-ff", "-m", "its batch", "claude/batch-a")
+    git(remote, "checkout", "-q", "master")
+    merge_into_pr(remote, "claude/other-pr")
+    head = git(remote, "rev-parse", "refs/pull/7/head")
+    status, out = gate(clone, head)
+    assert status == 1 and f"{WAIT}: blocks" in out, out
+
+
 def fixed_and_approved(remote):
     """A batch merged, a small fix on top, and the OK on that head."""
     approved_pr_merging_a_batch(remote)
