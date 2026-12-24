@@ -95,8 +95,11 @@ def _setup_peaks(n):
 
 def _served(n):
     from services.adequacy.eh_report import served_electricity_mwh
+    from services.solver_service import SolverConfig
 
-    return served_electricity_mwh(n, SimpleNamespace())[0]
+    mwh, reason = served_electricity_mwh(n, SolverConfig())
+    assert reason is None and mwh > 0  # two missing figures would read as equal
+    return mwh
 
 
 def _annual(n):
