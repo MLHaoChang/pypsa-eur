@@ -564,7 +564,10 @@ def test_a_demand_table_that_appears_or_goes_makes_the_joint_result_out_of_date(
     kept = table.read_bytes()
     if appears:                                                # as a run from before the table
         table.unlink()
+        summary = d / ce.MILP_SUBDIR / ce.MILP_SUMMARY_FILE
+        result = summary.read_bytes()
         ce._prepare_milp_dir(d, json.loads((d / ce.SETTINGS_FILE).read_text()))
+        summary.write_bytes(result)                            # a result without its summary is out of date anyway
         assert ce._milp_stale(milp_done, d) is False
         table.write_bytes(kept)
     else:
