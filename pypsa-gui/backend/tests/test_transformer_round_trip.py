@@ -446,3 +446,10 @@ def test_an_assumed_rating_is_not_cleared(value):
         "The rating must be above 0, because the transformer's impedance is per unit of it. Enter the real rating, "
         "or keep the assumed one."
     )
+
+
+def test_a_circuit_refused_on_the_open_network_says_it_is_unchanged():
+    n = _network()
+    n.transformers.loc["full", "model"] = "zz"
+    with pytest.raises(Exception, match="got “zz”. The open network is unchanged."):
+        excel_workbook.refuse_bad_circuit(n, " The open network is unchanged.")
