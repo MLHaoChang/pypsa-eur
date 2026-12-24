@@ -4,9 +4,11 @@ In a ring of lines and transformers power splits by impedance, so PyPSA adds one
 their impedances add up to 0. It keeps a branch in its ring also in the hours in which it can carry nothing. Its
 flow is 0 there, so the others have to add up to 0 without it, and a ring of three then carries nothing at all.
 
+It also takes the impedance by the bus carrier's name; ``by_reactance`` says what the app counts as electric.
+
 ``install`` puts ``define_voltage_law`` in the place of PyPSA's own function, for every solve in the process: the
-one-year solve, periods, rolling windows, N-1 and the checks that solve a copy. Without such a branch in a ring it
-calls PyPSA's own. ``by_opening`` gives the load flow the same answer to which branches are open in which hour.
+one-year solve, periods, rolling windows, N-1 and the checks that solve a copy. Without such a branch or
+name in a ring it calls PyPSA's own. ``by_opening`` gives the load flow the same answer to which branches are open in which hour.
 """
 
 from __future__ import annotations
@@ -120,6 +122,32 @@ def _ends(n, there: dict[str, pd.Index]) -> dict[Branch, tuple[str, str]]:
     }
 
 
+def by_reactance(n) -> pd.Series:
+    """Per bus: whether power splits by reactance on the lines there, as in the load flow, and not by resistance.
+    So it does on every bus that the app counts as electric; direct current ("DC") isn't one of them. PyPSA's solve does it
+    only where the carrier is called "AC" (E1-53)."""
+    from services.solver.assumptions import _canonical_load_carrier_key as key
+
+    carrier = n.c.buses.static["carrier"]
+    return carrier.fillna("").map(lambda c: key(c) == "electrical").astype(bool)
+
+
+def renamed_rings(n, sns: pd.Index, multi: bool | None = None) -> bool:
+    """Whether a ring lies on electric buses that PyPSA doesn't take as such by their name."""
+    carrier = n.c.buses.static["carrier"]
+    if n.has_scenarios or not (named := carrier.ne("AC") & by_reactance(n)).any():
+        return False
+    multi = isinstance(sns, pd.MultiIndex) if multi is None else multi
+    return any(
+        named[bus]
+        for period, _at in _periods(sns, multi)
+        for ends in [_ends(n, _there(n, period))]
+        for ring in rings(ends)
+        for branch in ring
+        for bus in ends[branch]
+    )
+
+
 def in_a_ring(n, sns: pd.Index, multi: bool | None = None) -> dict[Branch, np.ndarray]:
     """The branches of rings that can carry nothing in at least one of ``sns``, and in which of them.
     ``multi``: the solve counts build years and lifetimes; by default when the snapshots have periods."""
@@ -170,7 +198,11 @@ def define_voltage_law(n, sns: pd.Index) -> None:
     the lines that the solve sizes get the impedance of their size."""
     own = define_voltage_law.pypsa_original
     multi, law = bool(n._multi_invest), getattr(n, "_ring_law", None)
-    if law is None and not in_a_ring(n, sns, multi):
+    if (
+        law is None
+        and not in_a_ring(n, sns, multi)
+        and not renamed_rings(n, sns, multi)
+    ):
         return own(n, sns)
     from services.solver import built_rings
 
@@ -196,9 +228,9 @@ def define_voltage_law(n, sns: pd.Index) -> None:
             n.determine_network_topology(
                 investment_period=period, skip_isolated_buses=True
             )
-        carrier = n.c.buses.static.carrier
+        reactance = by_reactance(n)
         z = {
-            (cls, name): x if carrier[ends[cls, name][0]] == "AC" else r
+            (cls, name): x if reactance[ends[cls, name][0]] else r
             for cls, names in there.items()
             for name, x, r in n.c[cls]
             .static.loc[names, ["x_pu_eff", "r_pu_eff"]]

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): In a ring of lines, power now splits by reactance on every electric bus, as in the load flow. Before, the plan split it by resistance where the bus carrier was called "electricity" or left empty instead of "AC", and the reserve margin followed it. Stored plans with such a ring read as out of date.

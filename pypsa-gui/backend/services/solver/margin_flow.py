@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
+from services.solver import open_branches
 from services.solver.deliverable import Arc, Group, Supply, firm_capacity
 
 VARIABLE = {
@@ -138,7 +139,7 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
         except ValueError:  # a type that isn't there: the solve refuses it too
             for comp in ("lines", "transformers"):
                 getattr(net, comp)[["x_pu_eff", "r_pu_eff"]] = np.nan
-    ac = n.buses.carrier == "AC"
+    ac = open_branches.by_reactance(n)
 
     def of(net, comp: str, name: str, bus0: str) -> float:
         return float(

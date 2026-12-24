@@ -692,7 +692,7 @@ def misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
 def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
     nothing = open_branches.carries_nothing(n, sns)
     n.calculate_dependent_values()
-    carrier = n.c.buses.static.carrier
+    reactance = open_branches.by_reactance(n)
     out: set[Branch] = set()
     for period, at in open_branches._periods(sns, isinstance(sns, pd.MultiIndex)):
         rows = []
@@ -703,7 +703,7 @@ def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
                 if r.s_nom_extendable and (b in sizes or r.s_nom_opt <= 0):
                     if not sizes.get(b, 0.0) > 0:
                         continue
-                z = r.x_pu_eff if carrier[r.bus0] == "AC" else r.r_pu_eff
+                z = r.x_pu_eff if reactance[r.bus0] else r.r_pu_eff
                 if np.isfinite(z) and z > 0:
                     size = sizes.get(b) or r.s_nom_opt or r.s_nom
                     rows.append((b, r.bus0, r.bus1, z, size))
