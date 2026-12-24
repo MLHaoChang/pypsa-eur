@@ -18,6 +18,8 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
+
 from services.solver import candidate_start, committable_ramp, whole_numbers
 from services.solver.cfe_constraint import converters_reach
 
@@ -44,6 +46,51 @@ def _limits_per_period(n, cfg) -> bool:
     from services.vintage_service import second_asset_of_a_kind, stages_beside_a_size
 
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
+
+
+def _power_flow_with_stages(n, cfg) -> bool:
+    """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
+    It is refused now, so only a stored one is reached."""
+    from services.period_utils import has_stages
+
+    return _setting(cfg, "mode") == "pf" and has_stages(n)
+
+
+def _n1_with_stages(n, cfg) -> bool:
+    """E3-13: a solve over several periods checked each with the outages of the last one's grid (refused now), and a
+    period that had nothing left to size was solved without N-1. A size limit per build period gives a period something
+    to size that this does not see: such a plan is marked too, though it was right."""
+    from services.period_utils import branches_change
+
+    if not (_setting(cfg, "sclopf") and _setting(cfg, "multi_investment_periods")):
+        return False
+    if _setting(cfg, "solve_strategy") != "myopic":
+        return branches_change(n)
+    ahead = (
+        _setting(cfg, "lf_aggregate_future")
+        and _setting(cfg, "sclopf_scope") != "current_period"
+    )
+    return (ahead and branches_change(n)) or _a_period_sizes_nothing(n)
+
+
+def _a_period_sizes_nothing(n) -> bool:
+    """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    from services.period_utils import active_assets
+
+    sizing: set = set()
+    for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not len(c.extendables):
+            continue
+        in_service = pd.DataFrame(
+            {p: active_assets(n, name, p) for p in n.investment_periods}
+        ).loc[c.extendables]
+        sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
+    return bool(set(n.investment_periods) - sizing)
+
+
+def _setting(cfg, name: str):
+    return cfg.get(name) if isinstance(cfg, dict) else getattr(cfg, name, None)
 
 
 def _co2_hourly_efficiency(n, cfg) -> bool:
@@ -137,6 +184,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "power_flow_with_stages": (1, _power_flow_with_stages),
+    "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),

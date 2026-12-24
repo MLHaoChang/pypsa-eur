@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from services.period_utils import period_years_map, years_for_period
+from services.period_utils import active_assets, period_years_map, years_for_period
 from services.solver.periodized_costs import fom_horizon_factor
 from services.solver.runtime import _safe_log
 
@@ -241,8 +241,8 @@ def hours_in(index, period) -> np.ndarray:
 
 
 def stands(n, component: str, name: str, period) -> bool:
-    """Whether the asset is built and not retired in `period`, by PyPSA's own activity rule."""
-    return bool(n.components[component].get_active_assets(period).get(name, False))
+    """Whether the asset is built and not retired in `period`, by the solve's rule (`period_utils.active_assets`)."""
+    return bool(active_assets(n, component, period).get(name, False))
 
 
 def store_stands(n, store: str, period) -> bool:

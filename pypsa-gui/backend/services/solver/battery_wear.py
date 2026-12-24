@@ -206,7 +206,7 @@ def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
         active = (
             units["active"].astype(bool)
             if p is None or not getattr(n, "_multi_invest", 0)
-            else n.get_active_assets("StorageUnit", p)
+            else active_assets(n, "StorageUnit", p)
         )
         keys += [(name, p) for name in found if bool(active[name])]
     if not keys:
