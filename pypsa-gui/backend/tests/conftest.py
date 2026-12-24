@@ -307,10 +307,7 @@ netcdf_guard.install()
 def netcdf_under_the_lock():
     """Fail the test whose app code used a netCDF file without the lock."""
     yield
-    unlocked = netcdf_guard.take()
-    assert not unlocked, (
-        f"netCDF used without PyPSAService.get_netcdf_io_lock(): {unlocked}. HDF5 is "
-        "not thread-safe: two threads in it at once end the server without a log line.")
+    netcdf_guard.check()
 
 
 @pytest.fixture(autouse=True)

@@ -80,8 +80,11 @@ const RAW_NAME = /\b[a-z]+(_[a-z0-9]+)+\b/g
 const out = opt('out', process.env.TEMPLATE_JOURNEYS_ARTIFACTS || await L.tmpdir('template-journeys-'))
 await fs.mkdir(out, { recursive: true })
 const storage = await L.tmpdir('template-journeys-storage-')  // kept out of the uploaded artifacts: it holds the fixture credentials
-const { child, base, credentials_file: credentials } = await L.startBackend(storage)
-const browser = await L.openBrowser()
+// The server's log goes with the pictures; the rest of its storage holds the fixture credentials.
+const keepLog = () => fs.copyFile(path.join(storage, 'backend.log'), path.join(out, 'server.log')).catch(error => console.error(`server log not kept: ${error.message}`))
+const keepLogAndFail = async error => { await keepLog(); throw error }
+const { child, base, credentials_file: credentials } = await L.startBackend(storage).catch(keepLogAndFail)
+const browser = await L.openBrowser().catch(keepLogAndFail)
 const results = []
 
 const panelText = async ctx => (await ctx.page.getByTestId('hub-design-panel').innerText()).replace(/\n+/g, ' | ')
@@ -740,8 +743,7 @@ try {
 } finally {
   await browser.close()
   await L.stopBackend(child)
-  // The server's log goes with the pictures; the rest of its storage holds the fixture credentials.
-  await fs.copyFile(path.join(storage, 'backend.log'), path.join(out, 'server.log')).catch(error => console.error(`server log not kept: ${error.message}`))
+  await keepLog()
 }
 const bad = results.filter(c => c.failed || c.unexpected.length)
 console.log(`${results.length - bad.length}/${results.length} template journeys passed; artifacts in ${out}`)

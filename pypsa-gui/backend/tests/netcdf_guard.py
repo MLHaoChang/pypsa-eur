@@ -8,11 +8,17 @@ run and fails the test that made one. It notes rather than raises, because a
 broad ``except`` in the app would swallow the error. What a test itself opens
 is left alone. ``test_netcdf_lock_paths`` checks the same by reading the code;
 this also sees a value loaded from a file after its lock was let go.
+
+It does not see ``netCDF4.Dataset`` or h5py used directly, a read on a dask
+worker thread, or a file that the garbage collector closes. An access on a
+thread that outlives its test is charged to the test that runs by then, so the
+note names the thread.
 """
 
 import functools
 import pathlib
 import sys
+import threading
 
 import xarray as xr
 from xarray.backends.netCDF4_ import NetCDF4ArrayWrapper, NetCDF4DataStore
@@ -36,14 +42,21 @@ HELPERS = {
 }
 
 # The app runs them in a spawned child process, which has its own HDF5 state; a
-# test may call one directly. ``test_netcdf_lock_paths`` lists the same ones.
+# test may call one directly. Same rows as in ``test_netcdf_lock_paths``.
 CHILDREN = {
-    ("io.py", "_excel_child"),
-    ("model_import_worker.py", "run"),
-    ("process_uc.py", "_init_worker"),
+    ("services/profile_gen/cutout_cache.py", "_atlite_month_downloader"),
+    ("routers/io.py", "_excel_child"),
+    ("services/model_import_worker.py", "run"),
+    ("services/solver/process_uc.py", "_init_worker"),
 }
+# Python itself: in CI it is installed inside the repository, under ``.pixi``.
+PYTHON = tuple(f"{pathlib.Path(p).resolve()}/" for p in {sys.prefix, sys.base_prefix})
 
 found: list[str] = []
+
+
+def _is_library(file: str) -> bool:
+    return "site-packages" in file or file.startswith(PYTHON)
 
 
 def _app_caller() -> str | None:
@@ -51,10 +64,10 @@ def _app_caller() -> str | None:
     frame = sys._getframe(2)
     while frame is not None:
         file, name = frame.f_code.co_filename, frame.f_code.co_name
-        if file.startswith(str(BACKEND.parents[1])) and "site-packages" not in file:
+        if file.startswith(str(BACKEND.parents[1])) and not _is_library(file):
             if not file.startswith(APP) or file.startswith(NOT_APP):
                 return None
-            if (pathlib.Path(file).name, name) in CHILDREN:
+            if (file.removeprefix(f"{BACKEND}/"), name) in CHILDREN:
                 return None
             if name not in HELPERS:
                 return f"{pathlib.Path(file).name}:{frame.f_lineno} {name}"
@@ -70,7 +83,9 @@ def _watch(owner, name: str) -> None:
         if not PyPSAService.get_netcdf_io_lock()._is_owned():
             caller = _app_caller()
             if caller is not None:
-                found.append(f"{name} in {caller}")
+                thread = threading.current_thread()
+                on = "" if thread is threading.main_thread() else f" on {thread.name}"
+                found.append(f"{name} in {caller}{on}")
         return real(*args, **kwargs)
 
     setattr(owner, name, watched)
@@ -88,3 +103,12 @@ def take() -> list[str]:
     out = sorted(set(found))
     found.clear()
     return out
+
+
+def check() -> None:
+    """Fail when anything was noted since the last call."""
+    unlocked = take()
+    assert not unlocked, (
+        f"netCDF used without PyPSAService.get_netcdf_io_lock(): {unlocked}. HDF5 is "
+        "not thread-safe: two threads in it at once end the server without a log line."
+    )

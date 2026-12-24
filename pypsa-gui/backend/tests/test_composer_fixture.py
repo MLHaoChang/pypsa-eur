@@ -65,5 +65,17 @@ def test_an_exit_code_is_given_as_a_number(fixture_script, tmp_path):
     assert "exit code 3" in told
 
 
+def test_the_trace_of_a_child_that_crashed_earlier_is_not_taken_for_the_servers(
+    fixture_script, tmp_path
+):
+    log = tmp_path / "backend.log"
+    log.write_text(
+        "Fatal Python error: Segmentation fault\nin a child\n"
+        + "".join(f"request {i}\n" for i in range(100))
+    )
+    assert "in a child" not in fixture_script.server_end(3, log)
+    assert "in a child" in fixture_script.server_end(-11, log)
+
+
 def test_the_server_is_started_with_its_crash_trace_on():
     assert 'PYTHONFAULTHANDLER="1"' in SCRIPT.read_text(encoding="utf-8")

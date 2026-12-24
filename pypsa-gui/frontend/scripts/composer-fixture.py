@@ -33,7 +33,9 @@ def server_end(code, log):
     except ValueError:
         how = f"signal {-code}"
     lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
-    crash = next((i for i, line in enumerate(lines) if line.startswith("Fatal Python error")), None)
+    # Any other end has no trace of its own: one in the log is then a child process's.
+    crashed = how in ("SIGSEGV", "SIGBUS", "SIGABRT", "SIGFPE", "SIGILL")
+    crash = next((i for i, line in enumerate(lines) if crashed and line.startswith("Fatal Python error")), None)
     shown = lines[-20:] if crash is None else lines[crash:]
     # The extension modules are one line of thousands of characters.
     shown = [line for line in shown if not line.startswith("Extension modules")]

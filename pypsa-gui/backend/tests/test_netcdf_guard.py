@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: MIT
 """The guard over the whole test run notes what the app does without the netCDF lock."""
 
+import contextlib
+import threading
+
 import pytest
 import xarray as xr
 
@@ -9,6 +12,7 @@ from services import control_strategy
 from services.commercial.settlement_inputs import reserved_buses_in_netcdf
 from services.pypsa_service import PyPSAService
 from tests import netcdf_guard
+from tests import test_netcdf_lock_paths as paths
 
 
 @pytest.fixture
@@ -62,3 +66,65 @@ def test_a_helper_is_judged_by_its_caller(saved):
     assert netcdf_guard.take() == []
     _as_app("read(path)", read=reserved_buses_in_netcdf, path=saved)
     assert netcdf_guard.take()
+
+
+def test_a_function_of_a_child_process_is_left_alone_and_only_that_one(saved):
+    code = "def _excel_child(path):\n    read(path)\n_excel_child(path)"
+    for rel, noted in (("routers/io.py", False), ("services/io.py", True)):
+        exec(
+            compile(code, str(netcdf_guard.BACKEND / rel), "exec"),
+            {"read": _reader(), "path": saved},
+        )
+        assert bool(netcdf_guard.take()) is noted, rel
+
+
+def _reader(file="/a/site-packages/lib.py"):
+    """Opens a file as a library would: a frame of this file would end the search."""
+    scope = {"xr": xr}
+    code = "def read(path):\n    xr.open_dataset(path).close()"
+    exec(compile(code, file, "exec"), scope)
+    return scope["read"]
+
+
+def test_a_frame_of_python_itself_does_not_hide_the_app(saved, monkeypatch):
+    """In CI Python lies inside the repository, under ``.pixi``."""
+    python = str(netcdf_guard.BACKEND.parents[1] / ".pixi/envs/test/lib/")
+    monkeypatch.setattr(netcdf_guard, "PYTHON", (python,))
+    _as_app("read(path)", read=_reader(f"{python}/contextlib.py"), path=saved)
+    assert netcdf_guard.take()
+
+
+def test_python_itself_is_known_where_it_is_installed():
+    assert netcdf_guard._is_library(contextlib.__file__)
+
+
+def test_another_thread_is_named(saved):
+    run = threading.Thread(
+        target=_as_app,
+        args=("read(path)",),
+        kwargs={"read": _reader(), "path": saved},
+        name="late",
+    )
+    run.start()
+    run.join()
+    assert (
+        all(n.endswith(" on late") for n in netcdf_guard.found) and netcdf_guard.take()
+    )
+
+
+def test_the_exceptions_are_those_of_the_check_by_reading():
+    def rows(why):
+        return {
+            (rel, name) for (rel, name, _what), w in paths.ALLOWED.items() if w == why
+        }
+
+    assert rows(paths.CHILD) == netcdf_guard.CHILDREN
+    assert {name for _rel, name in rows(paths.HELPER)} == netcdf_guard.HELPERS
+
+
+def test_a_test_with_a_note_fails(saved, request):
+    assert "netcdf_under_the_lock" in request.fixturenames  # it calls ``check``
+    _as_app("read(path)", read=_reader(), path=saved)
+    with pytest.raises(AssertionError, match="control_strategy.py"):
+        netcdf_guard.check()
+    netcdf_guard.check()  # noted once
