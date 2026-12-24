@@ -315,6 +315,38 @@ def test_a_network_without_the_marks_takes_a_rating_as_before(client, install_ne
     assert "s_nom_source" not in n.transformers
 
 
+def test_an_assumed_rating_cannot_become_0(client, opened):
+    """The impedance is per unit of it, so 0 and then the real rating would lose the ohms."""
+    before = opened.transformers.loc["transformer_2"].copy()
+    got = client.put(
+        "/api/network/transformers/transformer_2", json=ENDS | {"s_nom": 0.0}
+    )
+    assert got.status_code == 422
+    assert "Enter the real rating, above 0" in got.text
+    pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
+
+
+@pytest.mark.parametrize("edit", [_bulk, _chat])
+def test_nor_through_the_table_or_the_chat(client, opened, edit):
+    before = opened.transformers.loc["transformer_2"].copy()
+    with pytest.raises(Exception, match="Enter the real rating, above 0"):
+        edit(client, {"s_nom": 0.0})
+    pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
+
+
+def test_a_stated_rating_and_a_line_may_be_0(client, opened):
+    _single(client, {"s_nom": 60.0})
+    _single(client, {"s_nom": 0.0})
+    assert opened.transformers.at["transformer_2", "s_nom"] == 0
+    line = opened.lines.loc["line_1"]
+    got = client.put(
+        "/api/network/lines/line_1",
+        json={"name": "line_1", "bus0": line["bus0"], "bus1": line["bus1"], "s_nom": 0},
+    )
+    assert got.status_code == 200, got.text
+    assert opened.lines.at["line_1", "s_nom_source"] == "file"
+
+
 def test_a_transformer_with_a_type_keeps_its_stored_values():
     n = _read(_case("0"))
     n.transformers["type"] = "40 MVA 110/20 kV"
@@ -372,6 +404,18 @@ def test_an_experiments_rating_is_stated_too(opened):
     )
     candidate, _, _ = assistant_tools._candidate(ctx, [change])
     assert candidate.network.lines["s_nom_source"].tolist()[:2] == ["file", "assumed"]
+
+
+def test_an_experiment_that_repeats_the_assumed_number_leaves_it_assumed(opened):
+    change = workflow_tools.SensitivityChange(
+        component_class="Line",
+        names=["line_1"],
+        attribute="s_nom",
+        value=float(opened.lines.at["line_1", "s_nom"]),
+    )
+    context = PyPSAService.get_active_context()
+    candidate, _, _ = assistant_tools._candidate(context, [change])
+    assert candidate.network.lines.at["line_1", "s_nom_source"] == "assumed"
 
 
 # ── the export ───────────────────────────────────────────────────────────
@@ -435,6 +479,17 @@ def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(clie
     assert "“line_5” and 1 more\n" in _export(client)[0]
     n.lines.loc["line_6", "s_nom"] = 10.0
     assert "“line_5”\n" in _export(client)[0]
+
+
+def test_a_line_with_an_assumed_rating_of_0_is_not_named_twice(client):
+    n = _read(CASE5)
+    n.lines["s_nom_source"] = ["assumed"] + ["file"] * 5
+    n.lines["s_nom"] = [0.0] + [10.0] * 5
+    PyPSAService.set_network(n)
+    assert (_export(client)[1]["assumed_ratings"], _export(client)[1]["unrated"]) == (
+        1,
+        0,
+    )
 
 
 def test_a_types_own_rating_goes_out():

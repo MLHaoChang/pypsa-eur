@@ -57,6 +57,23 @@ def is_assumed(row: Any, nom: str = "s_nom") -> bool:
         return False
 
 
+def no_rating_problem(
+    component_class: str, key: str, value: Any, row: Mapping
+) -> str | None:
+    """Why a transformer's assumed rating cannot be set to 0 or a blank: its impedance is per unit of the rating, and
+    would be lost."""
+    if (
+        component_class != "Transformer"
+        or key != "s_nom"
+        or row.get("type")
+        or row.get(SOURCE_COLUMN[key]) != ASSUMED
+    ):
+        return None
+    if value is not None and value > 0:
+        return None
+    return "The transformer's impedance is stated on its rating. Enter the real rating, above 0, or leave the assumed one."
+
+
 def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> None:
     """
     A person set the fields of ``before`` (``{field: its value until now}``), and the frame holds the new values:
