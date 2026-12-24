@@ -621,9 +621,13 @@ def snapshot_hash(mc_inputs) -> str:
              # Phase 12d: …and its capacity series, in MW per hour.
              + b"\x1e"
              + (b"" if getattr(u, "capacity_series", None) is None
-                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes()))
+                else _np.asarray(u.capacity_series, dtype=_np.float64).tobytes())
+             + (b"" if getattr(u, "aside", None) is None or not getattr(mc_inputs, "aside", ())
+                else b"\x13" + _np.asarray(u.aside, dtype=_np.float64).tobytes()))
             for u in mc_inputs.units):
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
+    for a in sorted(x.key() for x in getattr(mc_inputs, "aside", ())):
+        h.update(b"\x12" + a)
     h.update(b"\x1d")
     for row, cs in sorted(
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),

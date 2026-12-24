@@ -52,6 +52,7 @@ RULE_MODULES = {
     "services.adequacy.connected",
     "services.adequacy.supply_reach",
     "services.adequacy.surplus",
+    "services.adequacy.aside",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",

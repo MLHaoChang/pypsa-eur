@@ -735,7 +735,7 @@ def test_a_battery_filled_by_another_battery_can_be_charged():
     full = np.full(2, 5.0)
     supplies = [Supply("pv", "pv", np.array([5.0, 0.0]))]
     supplies += [Supply(b, b, full, True) for b in ("second", "first", "third")]
-    got = charge_hours(n, ways, supplies)
+    got = charge_hours(n, ways, supplies, lambda _bus: None)
     assert {k: v.tolist() for k, v in got.items()} == {
         "first": [True, False],
         "second": [False, True],

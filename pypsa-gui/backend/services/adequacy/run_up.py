@@ -367,11 +367,12 @@ def extend(inputs, repeats: int, *, earlier=None):
 
         out = []
         for u in us:
-            if u.profile is not None or u.capacity_series is not None:
+            if any(x is not None for x in (u.profile, u.capacity_series, u.aside)):
                 longer = replace(
                     u,
                     profile=_series(u.profile, index),
                     capacity_series=_series(u.capacity_series, index),
+                    aside=_series(u.aside, index),
                 )
                 # The mark is no field, so ``replace`` leaves it behind.
                 certain = getattr(u, "certain_outage", False)
@@ -421,6 +422,7 @@ def extend(inputs, repeats: int, *, earlier=None):
             hours=_series(inputs.hidden.hours, index),
             mw=_series(inputs.hidden.mw, index),
         ),
+        aside=tuple(a.at(index) for a in inputs.aside),
         demand=_series(inputs.demand, index),
         pockets=tuple(
             replace(

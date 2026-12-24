@@ -153,8 +153,9 @@ def _stores_alike(stores) -> bool:
     return len({shape(s) for s in stores}) <= 1
 
 
-def _serving(unit, start: int, end: int) -> np.ndarray:
-    """The steps in which the unit could give something: an outage outside them changes nothing (E4-38)."""
+def _serving(unit, start: int, end: int, behind=()) -> np.ndarray:
+    """The steps in which the unit could give something, to a load or, being one of ``behind`` (``aside.Aside``), to a
+    store: an outage outside them changes nothing (E4-38)."""
     out = np.full(end - start, getattr(unit, "capacity_mw", 1.0) > 0.0)
     for series in (
         getattr(unit, "capacity_series", None),
@@ -162,6 +163,8 @@ def _serving(unit, start: int, end: int) -> np.ndarray:
     ):
         if series is not None:
             out &= np.asarray(series)[start:end] > 0.0
+    if any(unit.name in a.units for a in behind):
+        out |= np.asarray(unit.aside)[start:end] > 0.0
     return out
 
 
@@ -315,7 +318,10 @@ def _touched(inputs, chain, k: int, repeats: int, members=()) -> float:
     step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
     serves = np.ones(end - start, dtype=bool)
     if members:
-        serves = np.logical_or.reduce([_serving(u, start, end) for u in members])
+        behind = getattr(inputs, "aside", ())
+        serves = np.logical_or.reduce(
+            [_serving(u, start, end, behind) for u in members]
+        )
     if serves.all():
         return touch_probability(
             chain.q, chain.mttr_hours, (end - start) * times, step_h

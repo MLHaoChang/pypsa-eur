@@ -114,6 +114,11 @@ class CoptUnit:
     # branch review, M4/M5): the row note and `deterministic_units` claim
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
+    # E4-38: ``(H,)`` MW while it is up in the hours in which it reaches no
+    # load and so counts 0: what it can charge a store with (``aside``). None
+    # when it reaches one in every hour.
+    aside: np.ndarray | None = field(default=None, compare=False,
+                                     hash=False, repr=False)
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -780,7 +785,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     other hours, so every unit draws the outages it always drew.
 
     ``netted_mw``, when given, receives the MW per hour of each must-take
-    generator taken off the demand.
+    generator, also in the hours in which it reaches no load.
     """
     from services.adequacy.connected import connected
     from services.adequacy.metrics import electrical_columns
@@ -834,6 +839,10 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             if str(row["source"]) == "carrier_default":
                 cite = _lib_cite(carrier) or ""
             profile = _occurrence_profile(p_max_pu_t, g, snapshots)
+            size = cap if series is None else series
+            aside = None if when is None else (
+                np.where(when, 0.0, 1.0 if profile is None else profile)
+                * size * (1.0 if cf is None else cf))
             if when is not None:
                 profile = when.astype(np.float64) if profile is None else profile * when
             units.append(CoptUnit(
@@ -848,6 +857,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                                  else series * cf),
                 folded_constant=cf,
                 outages_in_availability=bool(row.get("outages_in_availability", False)),
+                aside=aside,
             ))
         else:
             # Must-take: available output at its given hourly availability,
@@ -873,11 +883,11 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 if not math.isfinite(static):
                     static = 1.0
                 avail = pd.Series(max(static, 0.0) * cap_h, index=snapshots)
+            if netted_mw is not None:
+                netted_mw[str(g)] = avail.to_numpy(dtype=np.float64)
             if when is not None:
                 avail = avail * when
             must_take = must_take.add(avail, fill_value=0.0)
-            if netted_mw is not None:
-                netted_mw[str(g)] = avail.to_numpy(dtype=np.float64)
 
     refuse_bases(refused, "generator(s)")
     if unusable:
