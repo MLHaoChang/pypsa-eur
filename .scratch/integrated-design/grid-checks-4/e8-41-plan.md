@@ -1,0 +1,53 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# E8-41: the control strategy and the loss that separates the site
+
+Status: needs-info
+
+Waits for: the plan's GO from GK GridSpine, UX's words, and the owner's answer to the rule. No merge before the owner's answer.
+
+## What is left of the finding
+
+The finding was measured before #3107 landed. On master (631971ac) a site with one grid transformer gets a proposal: `_strength` takes the fault level with every connection in service when each outage left cuts the bus off, a finite worst outage counts as before, and `cut_off` names the element. The page says: "The outage of GRID-MV-1 cuts bus HUB off from the grid. These settings are not checked for island operation." `test_a_run_with_one_connection_is_judged_from_the_table_the_study_wrote` holds this on a table the study wrote.
+
+Left: that last sentence is fixed text. It stands there also when the same campus run holds an island check that covers the loss, and it does not say that the check failed.
+
+## The rule as given, and one problem
+
+Rule: the strategy is ready only if the island check covers this loss and passes; without island data it says "loss not judged"; never "validated" or "N-1 secure".
+
+`state == "ready"` is what lets `apply` write the settings. The island check judges the settings in the campus file, so it sees the proposed ones only after they are applied and the study has run again. If "ready" needed the passed check, no proposal that changes a setting could ever be applied.
+
+Proposal: `state` keeps its meaning ("this can be applied"), and the result of the loss gets a field of its own, which the page shows first.
+
+## Build
+
+New field `loss` in `proposal()`, `None` when no outage cuts a converter bus off, else `{"verdict", "reason", "outages"}`. The verdict is the first that holds:
+
+| Case | Verdict |
+|---|---|
+| The campus file holds no island data, or the run no frequency check | not_judged |
+| With the element out, a unit or load of the campus stays connected to the grid: the island check is for the whole site, not for a part | not_judged |
+| The run's island check has only the planned scenario: the grid is left on purpose there, not lost | not_judged |
+| The proposal changes a control of a unit: the check ran with the old settings | not_judged, "apply, then run the campus study again" |
+| `campus_island_verdict.judge(run)` has a failure | fails |
+| It has gaps or single results that are not judged | not_judged |
+| `judge(run).passes` | passes |
+
+- Reuse: `campus_island_verdict.judge` as it is, `_new_block` for "changes a control", the built campus net of the run for the connectivity question. No new judgement of frequency.
+- With several separating outages the worst counts: fails, then not_judged, then passes.
+- The ledger line and the page's sentence follow the verdict. "passes" reads as a screening result, with "screening" in the sentence.
+- Readers: the page (`cutOffWords`), the chat tool's description, the route's docstring, the results view (`results_displayed`).
+
+## Tests first
+
+Each row of the table; two separating outages with different verdicts; a transformer that is not at the grid connection and leaves a load on the grid side; a run made by the study itself, before and after apply and rerun; no separating outage gives `None` and the same payload as today; a proposal that is not ready carries `cut_off == []` (promised in #3107). Nine templates before and after.
+
+## Questions to the gatekeeper
+
+1. `state` stays "can be applied" and the loss has its own verdict. Agreed? (Recommended. The other way, a new state "ready, loss not judged" that `apply` also accepts, touches every reader of `state`.)
+2. Do both `seamless` and `ups_bridged` cover the sudden loss of the transformer? I recommend yes: in the second the site goes dark on purpose and restarts on its gensets, and the check judges that restart. The sentence then says which of the two it was.
+3. Does the loss of a transformer equal the opening of the grid connection for the frequency check, once nothing of the campus stays on the grid side? I recommend yes for a screening. The island load flow then still contains the lost transformer; if that matters to you, "passes" needs a condition on it.
+
+## Comments
