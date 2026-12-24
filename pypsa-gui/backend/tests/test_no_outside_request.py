@@ -78,6 +78,8 @@ def _in_a_new_process(code, **env):
         "import services, pypsa",
         "import pypsa, services",
         "import pypsa, gridspine.producers.pypsa_nodal",
+        "import gridspine.ingest.excel_import, pypsa",
+        "import pypsa, gridspine.ingest.excel_import",
     ],
 )
 def test_it_is_off_in_every_process_whatever_is_imported_first(imports):
