@@ -170,6 +170,7 @@ STALE_PART_WORDS = {
     "run_source": "the run it reads",
     "owner_assets": "the owner assets' investment columns",
     "case_rules": "how the app works out this case",
+    "solve_rules": "how the app solves this project",
 }
 
 
@@ -183,8 +184,10 @@ def _freshness(state: dict) -> str:
     changed = [STALE_PART_WORDS.get(k, k.replace("_", " ")) for k in state.get("changed") or []]
     listed = " and ".join(filter(None, [", ".join(changed[:-1]), *changed[-1:]]))
     cause = f"{listed} changed after this case ran" if changed else "the case no longer fits the project"
-    return (f"Out of date: {cause}. The figures in this file are the earlier run's. "
-            "Run the investment case again.")
+    # The case alone would read the same old plan again.
+    again = ("Run the solve again, then the investment case." if "solve_rules" in (state.get("changed") or [])
+             else "Run the investment case again.")
+    return f"Out of date: {cause}. The figures in this file are the earlier run's. {again}"
 
 
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
