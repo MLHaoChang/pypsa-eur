@@ -363,6 +363,14 @@ def test_only_values_with_a_stated_source_are_taken_over(tmp_path):
     assert G.Typed.of(tmp_path / "none") == G.Typed()
 
 
+def test_a_build_without_the_electrical_model_leaves_the_campus_file_alone(
+    tmp_path, monkeypatch
+):
+    theirs(tmp_path, by_hand())
+    monkeypatch.setattr(G, "load_yaml", None)
+    assert G.Typed.of(tmp_path) == G.Typed()
+
+
 def test_a_fault_level_that_the_project_states_is_not_changed():
     theirs_ = {"value": 250, "source": "project"}
     campus = {"pcc": {"sk_min_mva": {"value": 150, "source": "assumed"}, "sk_max_mva": theirs_}, "units": {}}  # fmt: skip

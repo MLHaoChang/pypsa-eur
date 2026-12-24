@@ -16,6 +16,7 @@ What the run cannot do is refused by name before it starts, or named in the resu
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import pathlib
 import time
@@ -96,7 +97,9 @@ class _Site:
     island: (
         Mapping | None
     )  # its settings for running without the grid, where they are a rule
-    settings_without_grid: Mapping | None  # the same, whether or not they are a rule
+    settings_without_grid: (
+        Mapping | None
+    )  # as the project wrote them, also where they are no rule
     batteries: Mapping[
         str, bool
     ]  # each battery of the site, and whether it only bridges
@@ -539,7 +542,9 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         loads_mwh=loads,
         outside=outside,
         island=island if cfg.island_constraints else None,
-        settings_without_grid=island,
+        settings_without_grid=None
+        if island is None
+        else json.loads((folder / SIDECAR_NAME).read_text()),
         batteries=_batteries(n, offered, outside),
         no_data=no_data,
         held_back=tuple(held_back),
