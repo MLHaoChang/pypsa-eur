@@ -504,13 +504,38 @@ def test_a_bus_without_a_carrier_goes_by_its_loads():
     )
     n.add("Load", "radiators", bus="blank", carrier="heat", p_set=50.0)
     assert electric_buses(n) == {"site"} and electric_loads(n) == ["hall"]
-    n.add("Load", "lights", bus="blank", carrier="", p_set=1.0)
-    assert electric_buses(n) == {"site", "blank"} and electric_loads(n) == [
-        "hall",
-        "lights",
+    said = [i for i in validate_for_run(n, SolverConfig()) if "bus_carrier" in i.code]
+    assert [(i.code, i.severity, i.name) for i in said] == [
+        ("bus_carrier_missing", "warning", "blank")
     ]
-    n.add("Line", "cable", bus0="site", bus1="blank", x=0.1)
+    assert said[0].message == (
+        "Bus “blank” has no carrier, and all its loads name another energy, such as heat. So nothing there counts "
+        "as electric, neither the loads nor the generators. If the bus carries electricity, set its carrier to AC. "
+        "If not, set it to what the bus carries, for example heat."
+    )
+    joined = n.copy()
+    joined.add("Line", "cable", bus0="site", bus1="blank", x=0.1)
+    assert electric_loads(joined) == ["hall", "radiators"]
+    n.add("Load", "lights", bus="blank", carrier="", p_set=1.0)
+    for net in (joined, n):
+        assert electric_buses(net) == {"site", "blank"}
+        assert not [
+            i for i in validate_for_run(net, SolverConfig()) if "bus_carrier" in i.code
+        ]
     assert electric_loads(n) == ["hall", "radiators", "lights"]
+
+
+@pytest.mark.parametrize("own, other", [("", "heat"), ("data centre", "cooling")])
+def test_a_bus_without_a_carrier_serves_all_its_loads(own, other):
+    """The units that count and the loads they feed stay in balance, as on an AC bus."""
+
+    def balance(bus):
+        n = _site(bus, own)
+        n.add("Load", "second", bus="site", carrier=other, p_set=8.0)
+        units, residual, _w = fleet_and_residual(n)
+        return [u.name for u in units], residual.tolist()
+
+    assert balance("") == balance("AC") == (["unit"], [18.0] * 4)
 
 
 def test_a_grid_import_makes_an_unknown_site_bus_electric():

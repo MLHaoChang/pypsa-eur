@@ -263,9 +263,13 @@ def _check_bus_v_nom(n) -> list[Issue]:
 def _check_bus_carriers(n) -> list[Issue]:
     """A bus carrier the app doesn't know (`carrier_kind`), by name."""
     from services.adequacy.rare_outages import quoted
-    from services.carrier_kind import unknown_bus_carriers
+    from services.carrier_kind import blank_buses_not_electric, unknown_bus_carriers
 
-    out = []
+    out = [_warn("bus_carrier_missing", "Bus", bus,
+        f"Bus “{bus}” has no carrier, and all its loads name another energy, such as {kind}. So nothing there counts "
+        f"as electric, neither the loads nor the generators. If the bus carries electricity, set its carrier to AC. "
+        f"If not, set it to what the bus carries, for example {kind}.")
+        for bus, kind in blank_buses_not_electric(n).items()]
     for carrier, buses in unknown_bus_carriers(n).items():
         one = len(buses) == 1
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
