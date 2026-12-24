@@ -12,6 +12,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy.eh_columns import (
     coerce_eh_value,
     eh_columns_for,
@@ -111,7 +112,10 @@ def test_a_missing_role_value_reads_as_unset_and_bess_is_a_battery():
 
 
 def test_the_column_is_a_storage_unit_tag_and_refuses_an_unknown_role():
-    assert eh_columns_for("StorageUnit") == {"eh_bess_role": "bess_role"}
+    columns = eh_columns_for("StorageUnit")
+    assert columns["eh_bess_role"] == "bess_role"
+    assert RELIEF_COLUMNS.items() <= columns.items()
+    assert "eh_bess_role" not in eh_columns_for("Store")
     assert coerce_eh_value("StorageUnit", "eh_bess_role", " load_side ") == "load_side"
     assert coerce_eh_value("StorageUnit", "eh_bess_role", None) == ""
     with pytest.raises(ValueError, match="not a battery role"):
@@ -534,11 +538,25 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
 
     cfg = types.SimpleNamespace(reserve_margin=0.1)
     n = _dc().BUILDERS["eh_datacenter"]()
+
+    def arrives(at_mv, at_it):
+        """By hand (issue 07): the IT load sits behind a transformer that passes 99 %, so 1 MW there takes 1/0.99
+        at the medium voltage. The peak times the lowest factor by which an hour's loads are covered."""
+        load = n.loads_t.p_set.loc[pd.DatetimeIndex(period["peak_snapshots"])]
+        it = load["it_load"]
+        rest = load.sum(axis=1) - it
+        factor = (at_mv + at_it / 0.99) / (rest + it / 0.99)
+        return factor.min() * period["peak_mw"]
+
     facts = reserve_margin_facts(n, cfg)
     period = facts["stash"]["periods"]["ALL"]
     assert [m["name"] for m, _d in facts["terms"]["ALL"]] == ["genset_new", "bess_new"]
-    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776, abs=1e-6)
-    assert period["max_achievable_mw"] == pytest.approx(149.4533845786776, abs=1e-6)
+    fixed = 81.2533845786776
+    genset, bess = 40.0 * 0.97, 30.0 * 0.98  # to be sized, at their largest
+    assert period["firm_fixed_mw"] == pytest.approx(arrives(fixed, 0.0), abs=1e-6)
+    assert period["max_achievable_mw"] == pytest.approx(
+        arrives(fixed + genset, bess), abs=1e-6
+    )
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = (
         "generation_side"
     )
@@ -548,9 +566,9 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
         "bess_smoothing_new",
         pytest.approx(0.245, abs=1e-12),
     )
-    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776 + 2.45, abs=1e-6)
+    assert period["firm_fixed_mw"] == pytest.approx(arrives(fixed, 2.45), abs=1e-6)
     assert period["max_achievable_mw"] == pytest.approx(
-        149.4533845786776 + 9.8, abs=1e-6
+        arrives(fixed + genset, bess + 9.8), abs=1e-6
     )
 
 

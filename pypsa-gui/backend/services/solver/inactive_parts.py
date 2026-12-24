@@ -12,12 +12,25 @@ issues 01 and 02):
 - ``pf`` and ``lpf`` read the admittance of every shunt, the ``control`` of
   every generator and the ``p_set`` of every link. ``without_inactive`` hides
   the switched-off ones for one call.
+- ``optimize`` builds the energy balance of the stores when there is a store,
+  switched on or not, and raises ``IndexError`` when none is on (issue 30).
+  ``install`` leaves that step out then.
+- ``optimize`` writes the on/off limits of every on/off unit, and raises
+  ``KeyError`` for one that is not in the model; ``statistics.opex`` reads the
+  start-ups of each and then gives no operating cost at all for the class
+  (E3-12). ``install`` leaves the units never in service out of ``committables``.
+- The limits of units sized in whole modules stop the same way. ``install``
+  leaves those never in service out of ``modulars``.
+- ``optimize`` writes the ramp limits for every unit too, and raises
+  ``ValueError``. ``install`` gives that step the units in service only.
 
-The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the loops.
+The canaries in ``tests/test_inactive_parts.py``, ``tests/test_all_stores_off.py`` and
+``tests/test_switched_off_on_off_units.py`` fail once PyPSA fixes these.
 """
 
 from __future__ import annotations
 
+import copy
 import functools
 import re
 from collections.abc import Iterator
@@ -27,7 +40,9 @@ import numpy as np
 import pandas as pd
 import pypsa
 from pypsa.common import as_index
+from pypsa.components.components import Components
 from pypsa.network.power_flow import find_cycles
+from pypsa.optimization import optimize as pypsa_optimize
 from scipy.sparse import csgraph
 
 #: Least output (MW, Mvar) of a switched-off slack unit that counts as serving
@@ -36,7 +51,9 @@ SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
-    """Wrap ``pypsa.Network.determine_network_topology``, once per process.
+    """Wrap ``pypsa.Network.determine_network_topology``, the stores' energy
+    balance, on/off limits and ramp limits of ``optimize`` and the components'
+    ``committables`` and ``modulars``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -64,6 +81,67 @@ def install() -> None:
     determine_network_topology.hides_inactive_parts = True
     determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
+    pypsa_optimize.define_store_constraints = _store_constraints(
+        pypsa_optimize.define_store_constraints
+    )
+    pypsa_optimize.define_ramp_limit_constraints = _in_service_only(
+        pypsa_optimize.define_ramp_limit_constraints
+    )
+    Components.committables = _units_in_service(Components.committables)
+    Components.modulars = _units_in_service(Components.modulars)
+
+
+def _units_in_service(original: property) -> property:
+    @functools.wraps(original.fget)
+    def in_service(c) -> pd.Index:
+        units = original.fget(c)
+        # The ramp rows read a component of a few columns, without ``active`` (`committable_ramp`).
+        return (
+            units.difference(c.inactive_assets, sort=False)
+            if "active" in c.static
+            else units
+        )
+
+    return property(in_service)
+
+
+class _WithoutIdle:
+    """``n`` with one component replaced by a copy that lacks the units that are never in service."""
+
+    def __init__(self, n, component):
+        self._n = n
+        c = copy.copy(n.c[component])
+        idle = c.static.index.get_level_values("name").isin(c.inactive_assets)
+        c.static = c.static[~idle]
+        c.da = type(c.da)(c)  # it reads the component it was made for
+        self.components = self.c = type(n.c)(n.c)
+        self.components[c.list_name] = c
+
+    def __getattr__(self, name):
+        return getattr(self._n, name)
+
+
+def _in_service_only(original):
+    @functools.wraps(original)
+    def step(n, sns, component, attr):
+        if len(n.c[component].inactive_assets):
+            n = _WithoutIdle(n, component)
+        return original(n, sns, component, attr)
+
+    return step
+
+
+def _store_constraints(original):
+    if getattr(original, "leaves_out_stores_that_are_off", False):
+        return original
+
+    @functools.wraps(original)
+    def define_store_constraints(n, sns):
+        if not n.c.stores.active_assets.empty:
+            original(n, sns)
+
+    define_store_constraints.leaves_out_stores_that_are_off = True
+    return define_store_constraints
 
 
 def pypsa_topology(n) -> None:
