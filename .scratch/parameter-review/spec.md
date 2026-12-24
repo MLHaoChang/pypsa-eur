@@ -18,9 +18,11 @@ One row per parameter, for every node type (grid connection, transformer, line, 
 - where it is shown today (Guided step, Expert section, nowhere), and where it is shown twice;
 - parameters an engine reads that no page offers, and fields no engine reads.
 
+Also in the inventory (planning lead, 24 December): values that differ per stage in staged projects; values stored twice, in the network and in the campus file, and which one wins; parameters only the assistant's tools can set, which no page shows.
+
 ## Step 2: proposal
 
-For each parameter: Guided, Expert, Expert "advanced", or hidden with its value listed among the assumptions. Rule of thumb to test, not to assume: Guided shows what the user knows about their own site and what decides the answer; Expert shows everything an engine reads; nothing an engine assumes is invisible (SOURCE-FLAG-1).
+For each parameter: Guided, Expert, Expert "advanced", or hidden with its value listed among the assumptions. Rule of thumb to test, not to assume: Guided shows what the user knows about their own site and what decides the answer; Expert shows everything an engine reads; nothing an engine assumes is invisible (SOURCE-FLAG-1); a parameter hidden by default stays visible in a project where the user has changed it.
 Sections follow the question a user has at that point (rating and connection, operation, failure and repair, cost and lifetime, grid check), in the same order for every node type. Each field: range that is refused, range that is warned about, unit, one plain line on what it changes.
 
 ## Step 3: walk through
