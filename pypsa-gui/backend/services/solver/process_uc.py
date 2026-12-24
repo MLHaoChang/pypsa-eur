@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp
+from services.solver import committable_ramp, window_state
 from services.solver.candidate_start import not_running
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
@@ -606,6 +606,8 @@ def window_copy(n, period, first: int):
     not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
+    sns = m.snapshots if period is None else m.snapshots[m.snapshots.get_level_values(0) == period]
+    window_state.whole_before(m, m.c.links, "p0", process_committable(m), sns[first:])
     return m
 
 

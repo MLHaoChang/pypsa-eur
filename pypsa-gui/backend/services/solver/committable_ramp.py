@@ -341,7 +341,7 @@ def _component_rows(n, sns, comp: str) -> int:
     window = sns[0] != n.snapshots[0] and not before.empty
     if window:
         i = n.snapshots.get_loc(sns[0]) - 1
-        p_init, s_init = _hour_before(c, names, i)
+        p_init, s_init = _hour_before(n, c, names, i)
     else:
         initially_up = c.da.up_time_before.sel(**sel) > 0
         p_init = c.da.p_init.sel(**sel).where(initially_up, 0)
@@ -538,9 +538,9 @@ def _relaxed_rows(
     )
 
 
-def _hour_before(c, names, i) -> tuple[DataArray, DataArray]:
+def _hour_before(n, c, names, i) -> tuple[DataArray, DataArray]:
     """The output and the units on in snapshot ``i``, the hour before a window (`window_state`)."""
-    on, p = window_state.on_and_output(c, COMPONENTS[c.name], names, slice(i, i + 1))
+    on, p = window_state.on_and_output(n, c, COMPONENTS[c.name], names, slice(i, i + 1))
     return tuple(DataArray(x.iloc[0].to_numpy(), coords=[names]) for x in (p, on))
 
 

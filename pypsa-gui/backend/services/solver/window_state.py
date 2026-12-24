@@ -59,10 +59,15 @@ def modules_of(g: pd.DataFrame) -> pd.Series:
     return pd.to_numeric(g["p_nom_mod"], errors="coerce").fillna(0.0)
 
 
-def on_and_output(c, attr, names, hours: slice) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The units on (modules for a plant with modules) and the output ``attr`` in these hours. A linearised plan may
-    hold a part of a unit: as in the start and stop check (`process_uc._start_from_plan`), a whole unit below its
-    minimum load counts as off, and it then starts from no output."""
+#: A state this close to a whole number is one: what the solver leaves of it.
+NEAR = 1e-6
+
+
+def on_and_output(n, c, attr, names, hours: slice):
+    """The units on (modules for a plant with modules) and the output ``attr`` in these hours. A relaxed plan holds
+    parts of units, and its next window goes on from them. Where the solve that starts now takes whole units, as the
+    check of a relaxed plan does (`process_uc._start_from_plan`), a unit below its minimum load counts as off, and it
+    then starts from no output."""
     g, module = c.static.loc[names], modules_of(c.static.loc[names])
     p = c.dynamic[attr].iloc[hours].reindex(columns=names).fillna(0.0)
     status = c.dynamic["status"]
@@ -70,6 +75,7 @@ def on_and_output(c, attr, names, hours: slice) -> tuple[pd.DataFrame, pd.DataFr
         said = pd.DataFrame(np.nan, index=p.index, columns=names)
     else:
         said = status.iloc[hours].reindex(columns=names)
+    part = said.where((said - said.round()).abs() > NEAR, said.round()).clip(lower=0.0)
     said = said.round()
     least = c.da.p_min_pu.isel(snapshot=hours).sel(name=names)
     least = least.transpose("snapshot", "name").to_numpy() * g["p_nom"].to_numpy()
@@ -80,7 +86,28 @@ def on_and_output(c, attr, names, hours: slice) -> tuple[pd.DataFrame, pd.DataFr
     count = np.maximum(said.fillna(0.0), np.ceil(p / module.where(module > 0) - 1e-6))
     on = whole.astype(float)
     on.loc[:, (module > 0).to_numpy()] = count.loc[:, (module > 0).to_numpy()]
+    if getattr(n, "_linearized_uc", False):
+        known = part.notna()
+        return part.where(known, on), p.where(known | (on > 0), 0.0)
     return on, p.where(on > 0, 0.0)
+
+
+def whole_before(n, c, attr, names, sns) -> None:
+    """Write the state of these units before ``sns`` as whole units. The check of a relaxed plan solves a week twice,
+    relaxed and with whole units, and compares the two: both start from the same state."""
+    i = n.snapshots.get_loc(sns[0])
+    status = c.dynamic["status"]
+    names = names.intersection(status.columns)
+    if i == 0 or names.empty:
+        return
+    relaxed, n._linearized_uc = getattr(n, "_linearized_uc", False), False
+    try:
+        on = on_and_output(n, c, attr, names, slice(0, i))[0]
+    finally:
+        n._linearized_uc = relaxed
+    status = status.astype(float)
+    status.loc[on.index, names] = on
+    c.dynamic["status"] = status
 
 
 #: The hours of a module that has not moved as far back as anyone looks.
@@ -120,7 +147,7 @@ def modules_before(n, c, attr, names, i: int) -> dict[str, Carried]:
     g = c.static.loc[names]
     down = pd.to_numeric(g["min_down_time"]).fillna(0).astype(int)
     back = max(int(g[["min_up_time", "min_down_time"]].max(axis=None)), 1)
-    now = on_and_output(c, attr, names, slice(i, i + 1))[0].iloc[0]
+    now = on_and_output(n, c, attr, names, slice(i, i + 1))[0].iloc[0]
     starts, stops = _moves(n, c, attr, names, i, back)
     found = {}
     for u in names:
@@ -143,7 +170,7 @@ def _moves(n, c, attr, names, i: int, back: int) -> tuple[pd.DataFrame, pd.DataF
     from ``up_time_before`` and ``down_time_before``."""
     g = c.static.loc[names]
     have = min(back, i + 1)
-    on = on_and_output(c, attr, names, slice(max(i - have, 0), i + 1))[0]
+    on = on_and_output(n, c, attr, names, slice(max(i - have, 0), i + 1))[0]
     on = on.reset_index(drop=True)
     ran, stood = g["up_time_before"].astype(int), g["down_time_before"].astype(int)
     if i - have < 0:
@@ -180,7 +207,7 @@ def hold(n, sns, comp: str, attr: str) -> None:
     )
     names = m.variables[f"{comp}-status"].indexes["name"]
     i = n.snapshots.get_loc(sns[0]) - 1
-    before = on_and_output(c, attr, names, slice(i, i + 1))[0].iloc[0]
+    before = on_and_output(n, c, attr, names, slice(i, i + 1))[0].iloc[0]
     at = {"snapshot": 0}
     for key, sign in (("start-up", -1.0), ("shut-down", 1.0)):
         rhs = m.constraints[f"{comp}-com-transition-{key}"].data["rhs"]

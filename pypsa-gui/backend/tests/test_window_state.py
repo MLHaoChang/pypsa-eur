@@ -107,6 +107,7 @@ def test_a_status_just_below_1_is_on():
 
 
 @KINDS
+@pytest.mark.parametrize("state", [0.9999999999999992, 1.0000000000000002])
 @pytest.mark.parametrize(
     "unit, load",
     [
@@ -115,10 +116,10 @@ def test_a_status_just_below_1_is_on():
         ({"min_down_time": 3}, [8.0, 8.0, 8.0, 0.0, 8.0, 8.0, 8.0, 8.0, 8.0]),
     ],
 )
-def test_the_minimum_times_hold_with_a_status_just_below_1(
-    kind, unit, load, monkeypatch
+def test_the_minimum_times_hold_with_a_status_beside_1(
+    kind, unit, load, state, monkeypatch
 ):
-    """The solver returns 0.9999999999999992 for a unit that is on (E1-61)."""
+    """The solver returns such values for a unit that is on (E1-61)."""
     from pypsa.optimization.optimize import OptimizationAccessor as Solve
 
     clean = _windows(_net(load, unit, kind=kind, modules=1), None)
@@ -127,12 +128,42 @@ def test_the_minimum_times_hold_with_a_status_just_below_1(
     def assign(self, *args, **kwargs):
         plain(self, *args, **kwargs)
         status = _of(n).status
-        status[status > 0.5] = 0.9999999999999992
+        status[status > 0.5] = state
         seen.append(status["u0"].max())
 
     monkeypatch.setattr(Solve, "assign_solution", assign)
     assert _windows(n, 2) == clean
-    assert len(seen) > 1 and seen[0] == 0.9999999999999992
+    assert len(seen) > 1 and seen[0] == state
+
+
+@KINDS
+@pytest.mark.parametrize("ramp", [{}, {"ramp_limit_up": 0.5, "ramp_limit_down": 0.5}])
+def test_a_relaxed_unit_goes_on_from_its_part(kind, ramp):
+    """At 0.4 at the end of a window it pays 0.6 of a start to run fully, as in the solve in one piece."""
+    unit = {"start_up_cost": 5.0, "min_up_time": 2, **ramp}
+    booked = {}
+    for horizon in (None, 2):
+        n = _net([4.0, 4.0, 10.0, 10.0], unit, kind=kind, modules=1)
+        how = {**OPTIONS, "linearized_unit_commitment": True}
+        how["extra_functionality"] = R.wrap_lp(n, None)
+        if horizon:
+            n.optimize.optimize_with_rolling_horizon(horizon=horizon, **how)
+        else:
+            assert n.optimize(**how)[1] == "optimal"
+        d = _of(n)
+        booked[horizon] = d.status["u0"].tolist(), d.start_up["u0"].tolist()
+    np.testing.assert_allclose(booked[2], booked[None], atol=1e-6)
+    np.testing.assert_allclose(booked[2][0], [0.4, 0.4, 1.0, 1.0], atol=1e-6)
+    np.testing.assert_allclose(booked[2][1], [0.4, 0.0, 0.6, 0.0], atol=1e-6)
+
+
+@pytest.mark.parametrize("p, on", [(3.0, 0.0), (5.0, 1.0)])
+def test_the_check_of_a_relaxed_plan_starts_both_solves_alike(p, on):
+    """A whole unit cannot be at 0.5: below its minimum load of 4 MW it is off, else on."""
+    n = _net([5.0] * 4, {}, kind="Link", modules=1)
+    n.links_t.p0["u0"], n.links_t.status["u0"] = p, 0.5
+    window_state.whole_before(n, n.c.links, "p0", n.links.index, n.snapshots[2:])
+    assert n.links_t.status["u0"].tolist() == [on, on, 0.5, 0.5]
 
 
 @pytest.mark.parametrize("ramp", [None, 0.3])
