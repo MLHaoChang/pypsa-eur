@@ -148,6 +148,8 @@ def read(project, run_dir) -> EmtInputs:
     stored, unread = _guarded(
         lambda: study_chain.stored_state(d), RECORD_UNREADABLE, "unreadable"
     )
+    if stored == "unreadable":  # said by the reader, or by the error it raised
+        unread = RECORD_UNREADABLE
     started = stored != "none"
     if not (is_dc or started):
         return EMPTY
