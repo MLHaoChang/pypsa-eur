@@ -35,6 +35,14 @@ HELPERS = {
     "_network_from_bytes",
 }
 
+# The app runs them in a spawned child process, which has its own HDF5 state; a
+# test may call one directly. ``test_netcdf_lock_paths`` lists the same ones.
+CHILDREN = {
+    ("io.py", "_excel_child"),
+    ("model_import_worker.py", "run"),
+    ("process_uc.py", "_init_worker"),
+}
+
 found: list[str] = []
 
 
@@ -45,6 +53,8 @@ def _app_caller() -> str | None:
         file, name = frame.f_code.co_filename, frame.f_code.co_name
         if file.startswith(str(BACKEND.parents[1])) and "site-packages" not in file:
             if not file.startswith(APP) or file.startswith(NOT_APP):
+                return None
+            if (pathlib.Path(file).name, name) in CHILDREN:
                 return None
             if name not in HELPERS:
                 return f"{pathlib.Path(file).name}:{frame.f_lineno} {name}"
