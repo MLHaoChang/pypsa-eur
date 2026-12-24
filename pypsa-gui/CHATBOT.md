@@ -365,6 +365,23 @@ run and the stream emits `error_kind='approval_unavailable'`. A card
 withdrawn because the conversation's scope changed ends at once with
 `error_kind='confirmation_revoked'` instead of waiting for its timeout.
 
+## How many chats can run at once
+
+A running turn takes one place, from its start until its last step has ended.
+Waiting for the model, a tool or an approval card counts.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PYPSA_GUI_CHAT_MAX_TURNS` | 100 | Turns running at once in one server process |
+| `PYPSA_GUI_CHAT_MAX_TURNS_PER_USER` | 20 | Turns running at once for one signed-in user; the desktop app has no such limit |
+
+Both take a whole number from 1 to 1000. Any other value is logged and the
+default is used. They are read when the server starts.
+
+When no place is free, the message is refused with
+`error_kind='chat_server_busy'` before a session is created and before anything
+is recorded. The panel marks it "Not sent" and offers "Try again".
+
 ## Error flows
 
 The error banner above the message list recognises:
@@ -602,9 +619,9 @@ Two design rules:
   *contradict* the ledger — and a ledger nothing can contradict is decoration,
   not provenance.
 - **`provenance_report` is the reconciliation**, and it is where the value is:
-  `unsourced` (a rate that overrides the carrier library with no recorded
-  source — the finding to lead with), `drifted` (the measurement no longer
-  matches what the engines will read), `orphaned`, `sourced`.
+  `unsourced` (a rate, basis or repair time of the asset's own with no recorded
+  source — the finding to lead with), `drifted` (a recorded value is not what
+  the engines read), `orphaned`, `sourced`.
 
 `get_asset_health` returns `provenance: null` with a note when the named
 project is not the one in the foreground. Reconciling an on-disk ledger

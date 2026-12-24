@@ -134,7 +134,7 @@ def test_without_uc_the_genset_must_run_to_cut_the_step():
     assert cold.objective - warm.objective == pytest.approx(4 * 1.875 * 990.0, abs=1e-3)
     hint = _infeasible_hint(case(), _seamless(_units(gensets={"g": _committed_genset()})), uc=False)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.00 MW" in hint and "3.00 MW is missing" in hint
+    assert "only 7.00 MW" in hint and "charge at 3.00 MW or more" in hint
 
 
 def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
@@ -154,7 +154,7 @@ def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 9.20 MW" in hint and "0.80 MW is missing" in hint
+    assert "only 9.20 MW" in hint and "charge at 0.80 MW or more" in hint
 
 
 def test_linearised_uc_counts_the_committed_inertia_in_rocof():
@@ -185,7 +185,7 @@ def test_linearised_uc_counts_the_committed_mva_at_the_instant():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island, delta_p_plus=0.0)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.75 MW" in hint and "2.25 MW is missing" in hint
+    assert "only 7.75 MW" in hint and "charge at 2.25 MW or more" in hint
 
 
 def test_a_committed_genset_takes_its_minimum_load_from_pypsa_not_the_spinning_row():
@@ -305,7 +305,7 @@ def test_the_cost_of_seamless_is_the_extra_bess_headroom():
     """10 MW import, a cold 20 MW genset. ups_bridged: the genset carries the
     1 MW block and no BESS is bought. seamless: the BESS needs 10 MW of
     headroom at 100/MW, so seamless costs 1000 more."""
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     out = island_study(n, _both(_units(gensets={"g": _genset()})))
     v = out["variants"]
     assert v["ups_bridged"]["objective"] == pytest.approx(v["baseline"]["objective"], abs=TOL)
@@ -328,12 +328,12 @@ def test_binding_rows_report_their_hours_and_duals():
     """The seamless headroom row binds, and its duals sum to the BESS's
     capital cost (p_nom sits in every hour's row; the LP may put the whole
     dual on one hour, since every hour asks for the same 10 MW)."""
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     out = island_study(n, _both(_units(gensets={"g": _genset()})))
     rows = {r["row"]: r for r in out["variants"]["seamless"]["binding"]}
     up = rows["Island-headroom-up"]
     assert up["hours"] and len(up["hours"]) == len(up["duals"])
-    # A slack row (the steady-island MVA, with no critical load) is built but
+    # A slack row (the steady-island MVA, with 1 MW of critical load) is built but
     # not binding, and no reported hour has a zero dual.
     assert "Island-mva-steady" in out["variants"]["seamless"]["facts"]["instant"]["rows"]
     assert "Island-mva-steady" not in rows
@@ -346,7 +346,7 @@ def test_binding_rows_report_their_hours_and_duals():
 def test_a_static_row_reports_its_dual_without_hours():
     """ups_bridged pickup against an extendable genset: Σ ls·p_nom ≥ block is
     one static row; its dual is the genset's capital cost per MW of block."""
-    n = _hub(load=1.0)
+    n = _hub(crit=1.0)
     _extendable_genset(n, "gx", p_nom_max=100.0)
     units = _units(bess=None, gensets={"gx": _genset(unit_mw=_a(50.0))})
     island = _island(units=units, k=0, scenarios=("ups_bridged",), blocks=[10.0],
@@ -372,7 +372,7 @@ def test_a_refused_variant_is_reported_and_has_no_cost():
 
 
 def test_the_study_can_compare_scenarios_the_sidecar_does_not_ship():
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     island = _island(units=_units(gensets={"g": _genset()}), k=0, scenarios=("ups_bridged",),
                      blocks=[1.0], sustained_h=1.0, bridge_s=1.0, **SLACK)
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
@@ -396,15 +396,23 @@ def test_the_template_cost_of_island_capability():
     assert "Island-rocof-block" in {r["row"] for r in v["ups_bridged"]["binding"]}
 
 
-def test_the_template_cost_of_seamless_with_the_bess_cap_lifted():
+@pytest.mark.parametrize(
+    ("nominal", "seamless"), [(True, 7.128e7), (False, 7.050e7)], ids=["before REAL-RATE-1", "real rate"]
+)
+def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamless):
     """seamless runs the site on its gensets: about 7.128e7 against 3.975e7
-    (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds)."""
+    (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds). The batteries' yearly
+    cost is all that REAL-RATE-1 changed: at 7 % the old figure stands."""
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+
     n = T.build_eh_datacenter()
+    if nominal:
+        at_the_nominal_rate(n)
     n.storage_units.at["bess_new", "p_nom_max"] = 1e4
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
-    assert out["variants"]["seamless"]["objective"] == pytest.approx(7.128e7, rel=5e-3)
-    assert out["cost_of_seamless"] == pytest.approx(7.128e7 - 3.975e7, rel=1e-2)
+    assert out["variants"]["seamless"]["objective"] == pytest.approx(seamless, rel=5e-3)
+    assert out["cost_of_seamless"] == pytest.approx(seamless - 3.975e7, rel=1e-2)
 
 
 def test_a_unit_commitment_solve_reports_its_binding_rows_as_not_available():

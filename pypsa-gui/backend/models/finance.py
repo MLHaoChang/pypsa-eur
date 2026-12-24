@@ -222,7 +222,7 @@ class TerminalValueRule(BaseModel):
     `fixed` an amount (SAM's salvage), `multiple_of_ebitda` a multiple,
     `book_value` the remaining tax basis, or `remaining_life_annuity` (IC S0b
     plan S6, decision D10) — each part's purchase still alive at the horizon
-    valued on the annuity the LP charged for it (GS's salvage); `value` is then
+    valued on an annuity at the LP's stated discount rate (GS's salvage); `value` is then
     unused and must be None."""
     model_config = ConfigDict(extra="forbid")   # a typo is refused, not dropped (review B3)
 
@@ -433,6 +433,10 @@ class InvestmentCaseReport(BaseModel):
     # None when the build did not read it (left out of the dump, so reports
     # stored before it keep their bytes).
     network_fingerprint: str | None = None
+    # When the run stored this report (epoch seconds). The run record beside it is the LAST
+    # run's, which may have failed or been stopped; None (left out of the dump) on a report
+    # stored before the field existed.
+    created_at: float | None = None
     # Headline figures — None until a stage establishes them (never 0).
     cost_at_target_eur: float | None = None
     excludes_shed_cost: Literal[True] = True
@@ -473,10 +477,11 @@ class InvestmentCaseReport(BaseModel):
         return self
 
     @model_serializer(mode="wrap")
-    def _no_fingerprint_key_when_unread(self, handler):
+    def _no_key_when_unread(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("network_fingerprint") is None:
-            data.pop("network_fingerprint", None)
+        for key in ("network_fingerprint", "created_at"):
+            if isinstance(data, dict) and data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

@@ -35,6 +35,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from services import map_layout_service, site_service
+from services.request_text import invalid_text_message
 
 MAX_IMPORT_BYTES = 8 * 1024 * 1024
 DEFAULT_TOLERANCE_M = 50.0
@@ -278,8 +279,10 @@ def parse_features(data: bytes, filename: str | None = None) -> list[Feature]:
         return parse_kml(text)
     try:
         obj = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise GeometryImportInvalid(f"Geometry upload is neither JSON nor XML: {exc}") from exc
+    if refusal := invalid_text_message(obj):
+        raise GeometryImportInvalid(refusal)
     return parse_geojson(obj)
 
 

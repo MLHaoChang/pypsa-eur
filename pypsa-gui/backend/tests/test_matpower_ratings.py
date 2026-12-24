@@ -431,8 +431,8 @@ def _export(client):
     return got.text, json.loads(got.headers["x-exported-snapshot"])
 
 
-def test_a_case_goes_out_with_the_limits_it_came_with(client):
-    PyPSAService.set_network(n := _read(CASE5))
+def test_a_case_goes_out_with_the_limits_it_came_with(client, install_network):
+    n = install_network(_read(CASE5))
     n.lines["s_nom_extendable"] = True  # still an assumed number
     text, said = _export(client)
     assert [float(v) for v in _rate_a(text)] == [400, 0, 0, 0, 0, 240]
@@ -455,11 +455,13 @@ def test_a_transformer_goes_out_without_a_limit_and_with_its_impedance():
     np.testing.assert_allclose(_admittances(back), _admittances(n))
 
 
-def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(client):
+def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(
+    client, install_network
+):
     n = _read(CASE5)
     n.lines["s_nom_source"] = "file"
     n.lines["s_nom"] = [0.0, float("nan"), float("inf"), 0.00001, 10.0, 0.0]
-    PyPSAService.set_network(n)
+    install_network(n)
     text, said = _export(client)
     assert [float(v) for v in _rate_a(text)] == [0, 0, 0, 0.00001, 10, 0]
     assert (said["assumed_ratings"], said["unrated"]) == (0, 3)

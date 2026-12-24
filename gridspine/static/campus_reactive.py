@@ -69,7 +69,9 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SizingCriteria, apply_hour
+from gridspine.schema.sources import ASSUMED, is_assumed
+from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
+from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
@@ -103,6 +105,9 @@ class ReactiveResult:
     #: The tap positions the study set in the intact case (plan C15,
     #: ``campus_taps``): the moved units only; empty when none moved.
     taps: dict = dataclasses.field(default_factory=dict)
+    #: Units with power on buses without supply (``static/switches.no_supply``): the hour has no figures and
+    #: ``converged`` is False, though no load flow was tried.
+    no_supply: str = ""
 
     @property
     def setpoints(self) -> dict:
@@ -149,6 +154,23 @@ def _s_mva(u) -> float:
     no rating, as NaN is)."""
     s = u["s_mva"]
     return float(s) if s is not None and s == s else math.nan
+
+
+def supplier_rating(campus, unit_ids=None) -> str:
+    """What the reactive power of the site's own units (``unit_ids``, else all that can supply) rests on, for a check
+    that needs it: "rated power factor 0.95, assumed". The rated power factor is ``p_mw / s_mva``; a range where the
+    units differ, every source named."""
+    units = campus.units[campus.units["kind"].isin(_SUPPLIERS)]
+    if unit_ids is not None:
+        units = units[units.index.isin(list(unit_ids))]
+    ratings = [float(u["p_mw"]) / _s_mva(u) for _, u in units.iterrows() if _s_mva(u) > 0]
+    if not ratings:
+        return ""
+    params = campus.params
+    said = params[params["element"].isin(units.index) & (params["param"] == "s_mva")]
+    low, high = f"{min(ratings):.3g}", f"{max(ratings):.3g}"
+    return ", ".join([f"rated power factor {low}" + (f" to {high}" if high != low else ""),
+                      *sorted({ASSUMED if is_assumed(s) else str(s) for s in said["source"]})])
 
 
 def _circle_q(s: float, p: float) -> float:
@@ -328,10 +350,12 @@ def ibr_q_curve(campus, profile: dict):
 
 def compensation_bus(campus) -> str:
     """Where compensation goes: the low-voltage side of the transformers
-    connected to the PCC, else the PCC bus itself."""
+    connected to the PCC, else the PCC bus itself. Never a bus without supply."""
     net = campus.net
     pcc = int(net.ext_grid["bus"].iloc[0])
-    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index if int(net.trafo.at[i, "hv_bus"]) == pcc]
+    node, dead = joined(net), dead_buses(net)
+    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index
+          if node[int(net.trafo.at[i, "hv_bus"])] == node[pcc] and int(net.trafo.at[i, "lv_bus"]) not in dead]
     return str(net.bus.at[lv[0] if lv else pcc, "name"])
 
 
@@ -361,12 +385,16 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         pp.create_shunt(net, names[str(bus)], q_mvar=-float(q), p_mw=0.0, name=f"_FIXED{k}")
     sgen_idx = dict(zip(net.sgen["name"].astype(str), net.sgen.index))
     shunt_idx = dict(zip(net.shunt["name"].astype(str), net.shunt.index))
+    missing = no_supply(net, P_TOL_MW)
+    if missing:
+        return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False, no_supply=missing)
+    dead = dead_buses(net)                      # what stands there gives the connection point nothing
     head = {}
     for uid, u in work.units.iterrows():
         if u["kind"] not in _SUPPLIERS:
             continue
         i = sgen_idx[uid]
-        if not bool(net.sgen.at[i, "in_service"]):
+        if not bool(net.sgen.at[i, "in_service"]) or int(net.sgen.at[i, "bus"]) in dead:
             continue
         p = float(net.sgen.at[i, "p_mw"])
         if u["kind"] not in ALWAYS_ON and abs(p) <= 1e-9:
@@ -375,7 +403,8 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
     total_head = sum(head.values())
     comp_df = getattr(work, "compensation", None)
     comp_df = comp_df if comp_df is not None else pd.DataFrame(columns=["kind", "steps"])
-    statcom = {str(n): float(c["q_mvar"]) for n, c in comp_df.iterrows() if c["kind"] == "statcom"}
+    statcom = {str(n): float(c["q_mvar"]) for n, c in comp_df.iterrows()
+               if c["kind"] == "statcom" and int(net.sgen.at[sgen_idx[str(n)], "bus"]) not in dead}
     total_stat = sum(statcom.values())
     bus_idx = dict(zip(net.bus["name"].astype(str), net.bus.index))
     comp = (pp.create_sgen(net, bus_idx[compensation_bus(work)], p_mw=0.0, q_mvar=0.0, name="_COMP")
@@ -439,7 +468,8 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         return q_now
 
     kind = "capacitor_bank" if sign > 0 else "shunt_reactor"
-    ladder = [str(n) for n, c in comp_df.iterrows() if c["kind"] == kind for _ in range(int(c["steps"]))]
+    ladder = [str(n) for n, c in comp_df.iterrows() if c["kind"] == kind
+              and int(net.shunt.at[shunt_idx[str(n)], "bus"]) not in dead for _ in range(int(c["steps"]))]
     steps = {}
 
     def switch(k):
@@ -502,4 +532,8 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
         rows.append({"direction": "dynamic", "required_mvar": float(q_dyn_mvar),
                      "recommended_mvar": float(math.ceil(q_dyn_mvar * (1 + criteria.margin) - 1e-9)),
                      "worst_period": None, "worst_hour": None, "margin": criteria.margin})
+    cut = [((*key, "intact"), r.no_supply) for key, r in results.items() if r.no_supply]
+    if cut:                             # those hours have no figures: the size stands for the others only
+        for row in rows:
+            row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
     return pd.DataFrame(rows)
