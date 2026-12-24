@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -105,10 +106,8 @@ def touching_in(ctx) -> dict[str, int]:
 def touching_with_a_margin(ctx) -> dict[str, int]:
     """`touching_in` as if the project also asked for a reserve margin: a scenario's planning stage adds one
     from its firm floor (`coupling.with_ram_floor`), which the project's own settings do not show."""
-    from services.solver_service import SolverConfig
-
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = copy.copy(state.get("solver_config") or SolverConfig())
+    cfg = copy.copy(state.get("solver_config") or SimpleNamespace())
     # Any margin does: a rule asks whether there is one.
     if isinstance(cfg, dict):
         cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1
