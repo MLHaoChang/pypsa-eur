@@ -255,6 +255,10 @@ def test_only_the_power_a_link_draws_counts_at_whichever_port():
     assert drawn(n) == ({"ac": [6.574, 3.287, 0.0]}, {"pipe": [0.95, "assumed"]})
     n.links_t.efficiency2 = pd.DataFrame({"pipe": [-0.1, -0.2, 0.0]}, index=n.snapshots)
     assert drawn(n)[0] == {"ac": [6.574, 6.574, 0.0]}
+    # a line between two AC buses that takes 0.4 MW for each MW it carries from a third
+    n = linked()
+    link(n, "hvdc", [50.0, 0.0, 0.0], bus1="ac2", bus2="ac", efficiency2=-0.4)
+    assert drawn(n) == ({"ac": [6.574, 0.0, 0.0]}, {"hvdc": [0.95, "assumed"]})
 
 
 @pytest.mark.parametrize("pf", [math.nan, 0, -0.9, 1.01, True, "0.9", None])
