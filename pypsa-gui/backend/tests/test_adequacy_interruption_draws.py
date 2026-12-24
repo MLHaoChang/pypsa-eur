@@ -149,6 +149,41 @@ def test_a_stop_keeps_the_last_look_and_says_so():
 # -- the ranges of the looks --
 
 
+def _stopping(check, at=1000):
+    """The check, with a stop that comes at the look of ``at`` draws."""
+    stop, look = threading.Event(), check.__call__
+
+    class Stops:
+        count = check.count
+        done = property(lambda _self: check.done)
+        result = staticmethod(check.result)
+
+        def __call__(self, n, looks):
+            if n >= at:
+                stop.set()
+            return look(n, looks)
+
+    return {"check": Stops(), "stop_event": stop}
+
+
+def test_a_stop_after_the_hours_are_clear_is_the_interruptions_alone():
+    got = _draw(
+        OFTEN, 1000.0, **_stopping(_check(OFTEN, 1.02 * TRUE)), keep_stopped=True
+    )
+    assert got["interruptions"]["goal"]["stopped"] is True
+    assert got["goal"]["verdict"] == "pass" and "stopped" not in got["goal"]
+    with pytest.raises(mc.BatchStopped):  # clear hours do not hide the open count
+        _draw(OFTEN, 1000.0, **_stopping(_check(OFTEN, 1.02 * TRUE)))
+
+
+def test_a_stop_after_the_interruptions_are_clear_is_the_hours_alone():
+    hours = _draw(OFTEN, 1000.0, _check(OFTEN, 3.0 * TRUE))["lole_hours"]
+    got = _draw(OFTEN, hours, **_stopping(_check(OFTEN, 3.0 * TRUE)), keep_stopped=True)
+    answer = got["interruptions"]["goal"]
+    assert answer["state"] == of.REACHED and "stopped" not in answer
+    assert got["goal"]["stopped"] is True
+
+
 def test_a_stop_nobody_asked_for_is_not_named():
     check = _check(OFTEN, 1.02 * TRUE)
     got = _draw(OFTEN, 1000.0, check, stop_event=threading.Event(), keep_stopped=True)
