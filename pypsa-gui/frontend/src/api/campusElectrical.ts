@@ -182,6 +182,15 @@ export interface ModelAssignmentRow {
   records: string
   status: string
   note: string
+  /** A load only, from the case's manifest: its kind (gridspine `LOAD_KINDS`; null: not stated) and who said so
+   *  (`user` or `template`: the campus file; `site_facts`: the project; null: nobody was asked; `not_recorded`: an
+   *  older case, which has no `load_kind` field when it does not hold the kind either). */
+  load_kind?: string | null
+  kind_source?: string | null
+  /** The template's kind in the campus file and the project's kind today, when they differ: neither was used. */
+  contradicts?: { campus_file: string; site_facts: string }
+  /** An IT load: the assumed electronic share of its load model (`Fel`). */
+  assumed_fel?: number
 }
 
 export interface PsseBundle {
@@ -192,6 +201,9 @@ export interface PsseBundle {
   size: number
   /** PSS/E cases only: the per-unit model assignment; null when the case has none (an older run). */
   assignment?: ModelAssignmentRow[] | null
+  /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
+   *  load parameters; null when it has no load to say it of. */
+  load_kinds_known?: boolean | null
 }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
@@ -740,6 +752,8 @@ export interface IslandNote {
 
 export interface CampusState {
   campus_yaml: string | null
+  /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
+  site_load_kinds?: Record<string, string>
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */

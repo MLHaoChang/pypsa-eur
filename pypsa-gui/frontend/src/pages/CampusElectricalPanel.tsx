@@ -408,7 +408,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds}
           onSet={(path, value) => editDoc(d => d.setIn(path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -724,6 +724,13 @@ export function CampusPsseSection({ name }: { name: string }) {
       {d.stale && (
         <p data-testid="psse-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
+        </p>
+      )}
+      {d.bundles.some(b => b.load_kinds_known === false) && (
+        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          {d.bundles.length === 1
+            ? 'This case was written before an app update. It gives every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct it.'
+            : 'These cases were written before an app update. They give every load data-centre load parameters, also a load that is not IT. Run the study again in the Grid study panel to correct them.'}
         </p>
       )}
       <ul className="space-y-1">

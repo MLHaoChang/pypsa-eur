@@ -122,6 +122,8 @@ def full_campus():
         }
     ]
     c["units"]["GEN1"]["torsional_modes_hz"] = [t(18.0)]
+    load = next(u for u in c["units"].values() if u["kind"] == "load")
+    load["load_kind"] = {"value": "it", "source": "user"}
     c["units"]["PV1"].update(pypsa_name="pv", pypsa_share=1.0)
     c["vendor_models"] = {
         "bess": {
