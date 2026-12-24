@@ -79,11 +79,42 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
 }
 
 
+def _co2_in_the_total(n, cfg) -> bool:
+    """E1-05: the total cost holds what a CO2 price costs; a cost a study kept from before left it out."""
+    from services.co2_override import co2_price_applies
+
+    return co2_price_applies(n, cfg)[0]
+
+
+#: Rules about a cost that a study keeps, the lifecycle cost of a scenario or mix planning record. The plan and its
+#: Results are as they were (Results work the cost out when read), so these are not in `RULES`. The architecture
+#: comparison and the system type map need none: their cost is the solve's own objective, the CO2 price included.
+#: A scenario holds a CO2 price only in its fork's settings, which is what is asked.
+COST_RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "co2_in_total": (1, _co2_in_the_total),
+}
+
+
 def touching(n, cfg) -> dict[str, int]:
     """The rules that reach this network under these solver settings. A rule that cannot be read counts
     as reaching it: the plan then reads out of date, never wrongly current."""
+    return _reached(RULES, n, cfg)
+
+
+def cost_touching(n, cfg) -> dict[str, int]:
+    """`touching` for `COST_RULES`."""
+    return _reached(COST_RULES, n, cfg)
+
+
+def cost_touching_in(ctx) -> dict[str, int]:
+    """`cost_touching` for a project context and its own solver settings."""
+    state = getattr(ctx, "solver_state", None) or {}
+    return cost_touching(ctx.network, state.get("solver_config"))
+
+
+def _reached(rules, n, cfg) -> dict[str, int]:
     out = {}
-    for name, (version, touches) in RULES.items():
+    for name, (version, touches) in rules.items():
         try:
             reached = bool(touches(n, cfg))
         except Exception:  # noqa: BLE001

@@ -468,6 +468,7 @@ def _run_planning(r: StageRun) -> None:
         solve_rules={
             **solve_rules.touching_in(r.ctx),
             **solve_rules.touching_with_a_margin(r.ctx),
+            **solve_rules.cost_touching_in(r.ctx),
         },
     )
 
@@ -589,7 +590,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             fp,
             None if fp else SAVED_NO_FINGERPRINT,
             digests,
-            solve_rules.touching_in(ctx),
+            {**solve_rules.touching_in(ctx), **solve_rules.cost_touching_in(ctx)},
             solve_rules.touching_with_a_margin(ctx),
         ),
     )
