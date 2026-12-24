@@ -575,7 +575,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         demand_scaled_in_place=demand_scaled_in_place)
     # Here and not in the walk: the analytic screening needs no repair time.
     refuse_missing_repair_time(
-        (u.name for u in units if missing_repair_time(u.q, u.mttr_hours)), "unit(s)")
+        (u.name for u in units if missing_repair_time(u.q, u.mttr_hours)))
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -834,7 +834,7 @@ def transition_probs(q, mttr_hours, *, name: str = "",
     from services.adequacy.occurrence import missing_repair_time, refuse_missing_repair_time
 
     if missing_repair_time(q, mttr_hours):
-        refuse_missing_repair_time([name], "unit(s)")
+        refuse_missing_repair_time([name])
     step = float(step_h)
     mttr = float(mttr_hours)
     given = mttr if math.isfinite(mttr) and mttr > 0.0 else 1.0

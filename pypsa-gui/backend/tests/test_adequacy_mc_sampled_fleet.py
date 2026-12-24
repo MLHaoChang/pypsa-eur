@@ -463,7 +463,7 @@ def test_an_import_link_without_a_repair_time_is_a_422_at_the_study(client, inst
     install_network(_net(import_data=(0.01, float("nan"))))
     r = _post(client)
     assert r.status_code == 422, r.text
-    assert "without a repair time above 0 h: “grid_import”" in r.json()["detail"]
+    assert "The import link “grid_import” has an outage rate but no repair time above 0 h." in r.json()["detail"]
 
 
 def test_each_firm_block_import_is_refused_with_its_own_cause():

@@ -664,7 +664,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before certifying the hub.")
-    refuse_missing_repair_time(no_repair, "import Link(s)")
+    refuse_missing_repair_time(no_repair, "import link")
     scope = FleetScope(mode="hub_side", note="", import_links=list(links),
                        excluded_buses=excluded, excluded_units=sorted(units),
                        import_firm_mw=firm, import_cap_mw=cap_total,

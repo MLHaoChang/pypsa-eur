@@ -56,21 +56,33 @@ def test_when_a_repair_time_is_missing(rate, hours, missing):
 
 
 def test_the_refusal_names_the_units_and_says_what_to_do():
-    refuse_missing_repair_time([], "unit(s)")
-    with pytest.raises(MissingRepairTimeError) as exc:
-        refuse_missing_repair_time((f"u{i}" for i in range(7)), "unit(s)")
+    refuse_missing_repair_time([])
     assert issubclass(MissingRepairTimeError, OutageRateError)
-    said = str(exc.value)
-    assert said.startswith(
-        "7 unit(s) with an outage rate, but without a repair time above 0 h: “u0”, "
-    )
-    assert "“u4” and 2 more. " in said
-    assert "the result would be too good. Enter a repair time in hours." in said
+    lacks = "an outage rate but no repair time above 0 h. The simulation needs"
+    for names, kind, start in (
+        (["a"], "", f"“a” has {lacks}"),
+        (["a", "b"], "", f"“a” and “b” have {lacks}"),
+        (["a"], "import link", f"The import link “a” has {lacks}"),
+        (
+            (f"u{i}" for i in range(7)),
+            "import link",
+            "The import links “u0”, “u1”, “u2”, “u3”, “u4” and 2 more have",
+        ),
+    ):
+        with pytest.raises(MissingRepairTimeError) as exc:
+            refuse_missing_repair_time(names, kind)
+        assert str(exc.value).startswith(start)
+        assert "the result would look too good. Enter a repair time in hours." in str(
+            exc.value
+        )
 
 
 @pytest.mark.parametrize("typed", [{}, {"mttr_hours": 0.0}, {"mttr_hours": INF}])
 def test_the_simulation_refuses_units_without_a_repair_time_by_name(typed):
-    with pytest.raises(MissingRepairTimeError, match="3 unit.s.*“a”, “b” and “c”"):
+    with pytest.raises(
+        MissingRepairTimeError,
+        match="^“a”, “b” and “c” have an outage rate but no repair time",
+    ):
         mc.snapshot_inputs(_site(**typed))
 
 
@@ -110,7 +122,10 @@ def test_the_study_route_answers_422_with_the_names(client, install_network):
     install_network(_site())
     r = client.post("/api/results/mc", json={"draws": 100, "seed": 1})
     assert r.status_code == 422, r.text
-    assert "without a repair time above 0 h: “a”, “b” and “c”" in r.json()["detail"]
+    assert (
+        "“a”, “b” and “c” have an outage rate but no repair time above 0 h"
+        in r.json()["detail"]
+    )
 
 
 @pytest.mark.parametrize("side", ["hub", "grid"])
@@ -124,7 +139,9 @@ def test_a_hub_study_is_not_established_and_names_the_unit(side):
     n.generators.at[name, "mttr_hours"] = NAN
     frozen = _freeze(n)
     assert frozen.mc_inputs is None
-    assert f"without a repair time above 0 h: “{name}”" in frozen.mc_error
+    assert (
+        f"“{name}” has an outage rate but no repair time above 0 h" in frozen.mc_error
+    )
 
 
 def test_the_chain_refuses_what_reaches_it_and_keeps_its_floor():

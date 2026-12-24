@@ -112,4 +112,4 @@ def test_fmea_top_ranks_the_link_when_the_hub_has_no_sampled_unit():
     assert top[0]["name"] == "import_poc"
     class_a = sec.payload["class_a"]
     assert class_a["status"] == "not_established" and class_a["rows"] == []
-    assert "without a repair time above 0 h: “import_poc”" in class_a["reason"]
+    assert "The import link “import_poc” has an outage rate but no repair time" in class_a["reason"]

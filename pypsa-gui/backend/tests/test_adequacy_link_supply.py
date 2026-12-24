@@ -475,7 +475,7 @@ def test_an_import_link_without_capacity_is_kept_only_for_stable_membership():
     # E4-12: a rate without a repair time is refused before a loop builds the Link.
     for hours in (float("inf"), 0.0):
         m = _net(import_mw=0.0, import_data=(0.01, hours))
-        with pytest.raises(OutageRateError, match="without a repair time.*“grid_import”"):
+        with pytest.raises(OutageRateError, match="The import link “grid_import” has an outage rate but no repair time"):
             sampled_fleet(m, keep_zero_capacity=True)
         assert "link:grid_import" not in _names(sampled_fleet(m))
 
@@ -1000,7 +1000,7 @@ def test_the_firm_block_comparison_says_why_its_import_never_fails():
         "grid import taken as never failing: Link sampling disabled "
         "(firm-block comparison) for grid_import",
     )
-    with pytest.raises(OutageRateError, match="without a repair time.*“grid_import”"):
+    with pytest.raises(OutageRateError, match="The import link “grid_import” has an outage rate but no repair time"):
         sampled_fleet(_net(import_data=(0.01, float("inf"))))
 
 

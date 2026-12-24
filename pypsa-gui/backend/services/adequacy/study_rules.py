@@ -103,9 +103,9 @@ RULES: tuple[Rule, ...] = (
     Rule(
         NO_REPAIR_TIME,
         rate_without_repair_time,
-        "An app update now asks for a repair time beside every outage rate. This study ran before it "
-        "and took outages without a repair time as one hour long, or an import as never failing, so "
-        "it can show too few hours of unserved load. Enter the repair times and run the study again.",
+        "An app update now asks for a repair time beside every outage rate. This study ran before it. "
+        "Where the repair time was missing, it took each outage as one hour long, or an import as never "
+        "failing, so it can show too few hours of unserved load. Enter the repair times and run the study again.",
     ),
 )
 

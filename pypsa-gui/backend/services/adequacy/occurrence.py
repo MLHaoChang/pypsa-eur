@@ -427,19 +427,21 @@ def missing_repair_time(rate, mttr_hours) -> bool:
     return _as_float(rate) > 0.0 and not is_repair_time(mttr_hours)
 
 
-def refuse_missing_repair_time(names, what: str) -> None:
-    """Raise ``MissingRepairTimeError`` over ``names`` when there is any; ``what`` names the
-    kind, e.g. ``"unit(s)"``."""
+def refuse_missing_repair_time(names, kind: str = "") -> None:
+    """Raise ``MissingRepairTimeError`` over ``names`` when there is any. ``kind`` is a noun put
+    before the names, in the singular, e.g. ``"import link"``; none for a unit."""
     from services.adequacy.rare_outages import quoted
 
     names = list(names)
     if names:
+        one = len(names) == 1
+        noun = f"The {kind}{'' if one else 's'} " if kind else ""
         raise MissingRepairTimeError(
-            f"{len(names)} {what} with an outage rate, but without a repair time above 0 h: {quoted(names)}. "
-            "The simulation needs how long one outage lasts. Without it, outages would last one hour, "
-            "which a battery bridges, and the result would be too good. Enter a repair time in hours. "
-            "If you clear the outage rate instead, the library's values apply where it has the "
-            "carrier; without them its outages are not simulated.")
+            f"{noun}{quoted(names)} {'has' if one else 'have'} an outage rate but no repair time above 0 h. "
+            "The simulation needs to know how long one outage lasts. Without that, each outage would last "
+            "one hour, which a battery can bridge, and the result would look too good. Enter a repair time "
+            "in hours. If you clear the outage rate instead, the library's values are used. If the library "
+            "has none for the carrier, the asset's outages are not simulated.")
 
 
 def refused_basis_text(name, basis) -> str:
