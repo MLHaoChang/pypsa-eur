@@ -51,6 +51,7 @@ RULE_MODULES = {
     "services.adequacy.link_supply",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
+    "services.adequacy.rare_outages",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",

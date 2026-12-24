@@ -7,7 +7,7 @@ handed in is never changed (GK A F9).
   (``ram_exchange.apply_derates``), reading the project's sidecars from ``storage_dir`` when given, its sizing cuts seeded (``initial_cuts``) and its firm floor carried as the
   RAM row ``run_sizing`` already takes (``SizingInputs.ram_rows``, which raises ``firm_power_k``). The plan's
   cost is the inner loop's ``final`` row LP cost (the full-year row when a full-year pass ran; GK A F7). Its
-  capacities are read from the last solved copy the inner loop made.
+  capacities are read from the last solved copy the inner loop made: every asset the project leaves free.
 * **RAM check**: ``ram_exchange.constraints_out`` on the reliability diagram of a copy with the planned
   capacities fixed (``n_fixed``). It passes when the diagram meets the availability target, and hands on the
   N-k firm floor and the per-generator derates. The exchange is analytic (no random draws), so two runs on the
@@ -36,27 +36,45 @@ _CAPACITY = (
     ("storage_units", "p_nom"),
     ("links", "p_nom"),
     ("stores", "e_nom"),
+    ("lines", "s_nom"),
+    ("transformers", "s_nom"),
 )
 
 
-def capacities(n) -> dict:
-    """``{(component, name): optimal capacity}`` of every extendable asset of a solved network."""
-    out = {}
+def capacities(solved, base) -> dict:
+    """``{(component, name): capacity in ``solved``}`` of every asset that is extendable in ``base``, the project's
+    own network. The sizing loop's solve can hold one at a fixed size (the grid transformer, in a full-year pass or
+    once it is frozen); that is a size the plan chose too (E8-25). Raises ``ValueError`` naming an asset that only
+    one of the two networks has."""
+    out, missing, added = {}, [], []
     for comp, col in _CAPACITY:
-        df = getattr(n, comp)
+        df, own = getattr(solved, comp), getattr(base, comp)
         # Every component frame carries its `*_extendable` column, empty or not.
-        for name in df.index[df[f"{col}_extendable"].astype(bool)]:
-            out[(comp, str(name))] = float(df.at[name, f"{col}_opt"])
+        free = f"{col}_extendable"
+        for name in own.index[own[free].astype(bool)]:
+            if name in df.index:
+                out[(comp, str(name))] = slr._nominal(df, col, name)
+            else:
+                missing.append(str(name))
+        added += map(str, df.index[df[free].astype(bool)].difference(own.index))
+    said = []
+    if missing:
+        said.append(f"{', '.join(missing)}: in the project, not in the solve")
+    if added:
+        said.append(f"{', '.join(added)}: sized by the solve, not in the project")
+    if said:
+        raise ValueError(f"the planned sizes cannot be read ({'; '.join(said)})")
     return out
 
 
 def fixed(n, caps: Mapping) -> object:
-    """A copy of ``n`` with each planned capacity fixed (``n_fixed``)."""
+    """A copy of ``n`` with each planned capacity fixed (``n_fixed``). The solved size goes with it: readers take
+    ``*_opt`` first, and there the project's last solve left another one (E8-25)."""
     m = n.copy()
     for (comp, name), value in caps.items():
         col = dict(_CAPACITY)[comp]
         df = getattr(m, comp)
-        df.at[name, col] = value
+        df.at[name, col] = df.at[name, f"{col}_opt"] = value
         df.at[name, f"{col}_extendable"] = False
     return m
 
@@ -77,16 +95,53 @@ def firm_row(firm: Mapping | None, run: str) -> tuple:
     return (row,)
 
 
-def _assumed(model) -> str:
-    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or ""."""
-    a = getattr(model, "assumptions", None) or {}
+def _assumed(models: Mapping) -> str:
+    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or "".
+
+    ``models`` is an ``rbd.period_rbds``. Every period counts, not only the
+    worst: the floor and the derates can come from another one, so a unit
+    assumed failed is named with its periods."""
+    from services.reports.evidence import _and
+
+    failed: dict[str, list[str]] = {}
+    library = False
+    for period, model in models.items():
+        a = getattr(model, "assumptions", None) or {}
+        for name in a.get("assumed_failed") or []:
+            failed.setdefault(name, []).append(str(period))
+        library = library or bool(a.get("balance_of_plant"))
     params = [
-        f"{name} failed for want of outage data"
-        for name in a.get("assumed_failed") or []
+        f"{name} failed{'' if periods == ['ALL'] else f' in {_and(periods)}'}"
+        " for want of outage data"
+        for name, periods in failed.items()
     ]
-    if a.get("balance_of_plant"):
+    if library:
         params.append("balance-of-plant and protection library values")
     return f" (assumed {'; '.join(params)})" if params else ""
+
+
+def _periods(ex: Mapping) -> str:
+    """A staged network's worst period, every period's availability and the
+    period each handed-on value came from, or ""."""
+    from services.adequacy.ram_exchange import by_period
+
+    check, got = ex["check"], by_period(ex)
+    if got is None:
+        return ""
+    each = ", ".join(
+        f"{p['period']} {p.get('reason') or format(p['availability'], '.4%')}"
+        for p in check["periods"]
+    )
+    said = [f"worst period {check['period']}", f"availability {each}"]
+    if got["cover_period"] is not None:
+        said.append(f"firm cover from {got['cover_period']}")
+        said.append(f"units assumed out from {got['k_period']}")
+    if got["derate_periods"]:
+        rows = ", ".join(f"{g} {p}" for g, p in got["derate_periods"].items())
+        said.append(f"derates from {rows}")
+    if got["not_derated"]:
+        said.append(f"no derate for {', '.join(got['not_derated'])}")
+    return " · " + " · ".join(said)
 
 
 def _skip_reason(check: Mapping) -> str:
@@ -154,7 +209,14 @@ class Template:
         def solve(base, config, inp, st, **kw):
             res = slr.solve_once(base, config, inp, st, **kw)
             if res.get("network") is not None:
-                last["caps"] = capacities(res["network"])
+                try:
+                    last["caps"] = capacities(res["network"], self.network)
+                except ValueError as exc:
+                    return {
+                        "status": "error",
+                        "condition": str(exc),
+                        "info": res.get("info") or {},
+                    }
             return res
 
         inp = dataclasses.replace(
@@ -186,12 +248,12 @@ class Template:
     # ── checks ──────────────────────────────────────────────────────────────
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
-        from services.adequacy.rbd import template_rbd
+        from services.adequacy.rbd import period_rbds
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
         try:
-            model = template_rbd(n_fixed)
+            models = period_rbds(n_fixed)
         except ValueError as exc:
             return {
                 "ok": False,
@@ -199,12 +261,12 @@ class Template:
                 "skipped": f"no reliability diagram ({exc})",
                 "source": run,
             }
-        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run)
+        ex = X.constraints_out_by_period(n_fixed, models, self.target, run)
         check = ex["check"]
         out = {
             "ok": bool(check.get("meets_target")),
             "evaluated": 1,
-            "source": f"RAM run {run}{_assumed(model)}",
+            "source": f"RAM run {run}{_periods(ex)}{_assumed(models)}",
             "derates": {
                 r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE
             },

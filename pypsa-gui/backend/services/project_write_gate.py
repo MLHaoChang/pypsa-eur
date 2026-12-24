@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, User
@@ -253,15 +254,19 @@ def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> 
     rule = rule_for(method, route_path(request))
     if rule.kind != "write" or rule.detail == "handler":
         return
-    from deps import optional_user
+    from deps import ProjectLookupUnavailable, optional_user
 
     user = optional_user(request, db)
     if user is None:
         return
-    if rule.detail == "active":
-        projects = [p for p in [_active_project(db)] if p is not None]
-    else:
-        value = request.path_params.get(rule.detail.split(":", 1)[1])
-        projects = _path_projects(db, user, str(value)) if value is not None else []
-    for project in projects:
-        require_writable(db, user, project)
+    try:
+        if rule.detail == "active":
+            projects = [p for p in [_active_project(db)] if p is not None]
+        else:
+            value = request.path_params.get(rule.detail.split(":", 1)[1])
+            projects = _path_projects(db, user, str(value)) if value is not None else []
+        for project in projects:
+            require_writable(db, user, project)
+    except SQLAlchemyError as exc:
+        logger.exception("could not read the caller's role; refusing the write")
+        raise ProjectLookupUnavailable from exc

@@ -69,9 +69,17 @@ import local_mode
 import security
 import static_gate
 from db import session as db_session_module
-from deps import bind_active_project, resolve_request_session, resolve_request_user
+from deps import (
+    ProjectLookupUnavailable,
+    bind_active_project,
+    is_logout,
+    project_lookup_refusal,
+    resolve_request_session,
+    resolve_request_user,
+)
 from services import app_workers
 from services import project_write_gate
+from services import request_text
 from services import active_project
 from services.app_version import APP_VERSION
 from services import fs_permission
@@ -97,6 +105,7 @@ from routers import (
     product_cost,
     party_scenarios,
     flow,
+    integrated_design,
     study_chain,
     time_base_fidelity,
     site_scene,
@@ -150,6 +159,16 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety).
 _UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+
+
+def _authentication_required() -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Authentication required"},
+        # Nudge stale Cursor preview sessions to drop cached SPA modules
+        # so the next real navigation picks up the login gate.
+        headers={"Clear-Site-Data": '"cache"'},
+    )
 
 
 def _bump_request_inputs() -> None:
@@ -771,7 +790,12 @@ app = FastAPI(
     # its active project so the ~110 routes that name no project resolve
     # per-user instead of through a process global (Step 0b). Then refuses a
     # project viewer's write, after the binding it reads (project-viewer-role 01).
-    dependencies=[Depends(bind_active_project), Depends(project_write_gate.require_project_write)],
+    # Last, a JSON body with an invalid character (services/request_text.py).
+    dependencies=[
+        Depends(bind_active_project),
+        Depends(project_write_gate.require_project_write),
+        Depends(request_text.refuse_invalid_characters),
+    ],
 )
 
 # The Tariff model's defaults-pack stamp lookup (gridspine-library-eu 05, GK A G5-1):
@@ -801,11 +825,18 @@ async def _request_validation_as_422(request: Request, exc: RequestValidationErr
     Same body FastAPI's default handler builds, with non-finite inputs
     rendered as their repr. A tariff stamp refusal keeps its own kind
     (gridspine-library-eu 05, GK A G5-1): pydantic reports any ValueError as
-    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here."""
-    return JSONResponse(
-        status_code=422,
-        content={"detail": _json_safe(jsonable_encoder(
-            [_typed_tariff_stamp_error(e) for e in exc.errors()]))})
+    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here.
+    An ``input`` nested too deep to write is left out."""
+    errors = [_typed_tariff_stamp_error(e) for e in exc.errors()]
+    try:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
+    except RecursionError:
+        errors = [{k: v for k, v in e.items() if k != "input"} for e in errors]
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
 
 
 def _typed_tariff_stamp_error(err: dict) -> dict:
@@ -825,6 +856,12 @@ async def _scene_error_as_its_status(request: Request, exc: SceneError):
     ``{detail: {error_kind, message, …}}`` body the scene routes raise,
     never an unclassified 500."""
     return JSONResponse(status_code=exc.status, content=exc.to_body())
+
+
+@app.exception_handler(ProjectLookupUnavailable)
+async def _project_lookup_unavailable(request: Request, exc: ProjectLookupUnavailable):
+    return project_lookup_refusal()
+
 
 def _csrf_rejection(request: Request) -> JSONResponse | None:
     """
@@ -978,27 +1015,19 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 )
             return JSONResponse(status_code=503, content={"detail": detail})
         if request.state.auth_user is None:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required"},
-                # Nudge stale Cursor preview sessions to drop cached SPA modules
-                # so the next real navigation picks up the login gate.
-                headers={"Clear-Site-Data": '"cache"'},
-            )
+            return _authentication_required()
 
-        # ── Session-bound active project, MIDDLEWARE-LOCAL half (Step 0b) ──
-        # The binding the ENDPOINT sees is made in `deps.bind_active_project`,
-        # an app-level dependency: `BaseHTTPMiddleware` runs the downstream app
-        # in a task spawned by its own task group, and that task does not
-        # inherit contextvars set here.
+        # ── Session-bound active project (Step 0b) ─────────────────────────
+        # Bound here for the whole request: for this middleware's own code (the
+        # gates, the undo snapshot push, the dispatch-invalidation probe) and
+        # for the endpoint, which runs in a task that starts with a copy of
+        # this context. `deps.bind_active_project` binds the same project again
+        # and refuses if this binding did not arrive.
         #
-        # But this middleware ALSO runs code of its own against "the active
-        # network" — the undo snapshot push and the dispatch-invalidation probe
-        # below — and that code executes in THIS context. Without the binding
-        # here, both silently operated on the process foreground: undo stopped
-        # recording, and a topology edit no longer cleared stale solver
-        # dispatch, so the Results tab kept showing numbers for a network that
-        # had changed. Hence both bindings; they are not redundant.
+        # No binding, no request: a signed-in request whose project cannot be
+        # looked up is refused here, before any gate, undo snapshot or route.
+        # The one exemption is signing out (`deps.LOGOUT`): it needs no project
+        # and must work while lookups fail, so nothing is looked up for it.
         try:
             # Local re-import, deliberately. Later in THIS function several
             # blocks do `from services.pypsa_service import PyPSAService`, which
@@ -1010,18 +1039,24 @@ async def undo_snapshot_middleware(request: Request, call_next):
             # to prevent. Keep this import, or hoist every other one.
             from services.pypsa_service import PyPSAService
 
-            with db_session_module.SessionLocal() as db:
-                session_row = resolve_request_session(request, db)
-                if session_row is not None:
-                    ctx, slot = active_project.resolve_for_session(db, session_row)
-                    # Context, P33b box (shared with the handler's context
-                    # copy, so the edit-counter bump below lands on the ctx
-                    # the request ENDED on), registry slot and scratch slot.
-                    PyPSAService.bind_request_scope(
-                        ctx, slot, active_project.scratch_key(session_row)
-                    )
+            if not is_logout(request):
+                with db_session_module.SessionLocal() as db:
+                    session_row = resolve_request_session(request, db)
+                    if session_row is not None:
+                        ctx, slot = active_project.resolve_for_session(db, session_row)
+                        # Context, P33b box (shared with the handler's context
+                        # copy, so the edit-counter bump below lands on the ctx
+                        # the request ENDED on), registry slot and scratch slot.
+                        PyPSAService.bind_request_scope(
+                            ctx, slot, active_project.scratch_key(session_row)
+                        )
+                    elif not local_mode.is_local_mode():
+                        # The session ended between the two lookups. The desktop
+                        # app has no session and works on the process network.
+                        return _authentication_required()
         except Exception:  # noqa: BLE001
             logger.exception("could not bind the session's active project")
+            return project_lookup_refusal()
 
     # ── Shutting-down gate (workstream H, step 1) ─────────────────────
     # Set before the quit confirmation is even shown, and cleared again if the
@@ -1430,7 +1465,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The results pages read which solve they show and whether it is out of date (template-e2e 58).
-    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State"],
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State", io.NOT_CARRIED_HEADER,
+                    io.SNAPSHOT_HEADER],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -1575,6 +1611,12 @@ app.include_router(
 # and their freshness, read only. Same guard; before the catch-all.
 app.include_router(
     study_chain.router, prefix="/api/projects", tags=["study-chain"],
+    dependencies=_projects_router_guard,
+)
+# The integrated design (P0): `/{name}/integrated-design`, the stored result in
+# words, read only. Same guard; before the catch-all.
+app.include_router(
+    integrated_design.router, prefix="/api/projects", tags=["integrated-design"],
     dependencies=_projects_router_guard,
 )
 # Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.

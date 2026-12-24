@@ -367,15 +367,24 @@ def _rich_billing_site():
     return n, _cfg(grid_cfe_share_ref=REF, contracts=ppas)
 
 
+def _before_converters(payload: dict) -> dict:
+    """``payload`` without the converters' figures, which these all-electric sites leave at 0."""
+    assert payload.pop("words") == []
+    for v in payload["per_period"].values():
+        for k in ("converter_draw_mwh", "returned_mwh", "not_used_mwh"):
+            assert v.pop(k) == 0.0
+    return payload
+
+
 def test_the_refactored_score_is_master_s_payload():
     """C2: the digests are master's (c1cd86cb) `compute_cfe_score` on the
     same fixtures, floats rounded to 1e-9."""
     from tests.test_results_billing import _cfe_site, _cfg
 
-    assert _digest(compute_cfe_score(_cfe_site()[0], _cfg())) == (
+    assert _digest(_before_converters(compute_cfe_score(_cfe_site()[0], _cfg()))) == (
         "710d4f9f3afa0f996ed60d254564c0cbeeac9e8c305ebd97bcc750cd62f4a7ce"
     )
-    assert _digest(compute_cfe_score(*_rich_billing_site())) == (
+    assert _digest(_before_converters(compute_cfe_score(*_rich_billing_site()))) == (
         "b366008e6afd91e67ab8edcbf94cc08c8cf5c2b58c139a9a673cdf26506053ef"
     )
 
@@ -802,6 +811,26 @@ def test_the_reach_counts_import_capacity_times_the_grid_share():
     cfg = SolverConfig(commercial={**COMMERCIAL, "grid_cfe_share_ref": REF})
     # 500 MW of import × 10 % = 50 MW clean each hour, of a 100 MW load.
     assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 * HOURS)}
+
+
+def test_the_reach_counts_an_import_within_its_connection_schedule():
+    """E8-12: a fixed link too. An hour without a value keeps the 500 MW."""
+    n = _site()
+    n.remove("Generator", "pv")
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.full(HOURS, 0.1), REF)}, frame=SI.CFE_ATTR
+    )
+    mw = np.full(HOURS, 30.0)
+    mw[0] = np.nan
+    links = [x for x in n.links.index if n.links.at[x, "p_nom"] == 500.0]
+    n.links_t["eh_energization_mw"] = pd.DataFrame(
+        {x: mw for x in links}, index=n.snapshots
+    )
+    cfg = SolverConfig(commercial={**COMMERCIAL, "grid_cfe_share_ref": REF})
+    assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 + 3.0 * (HOURS - 1))}
+    # Its own limit counts where it is lower: 20 MW.
+    n.links.loc[links, "p_max_pu"] = 0.04
+    assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(2.0 * HOURS)}
 
 
 def test_a_hint_before_the_rows_were_built_still_names_the_target():

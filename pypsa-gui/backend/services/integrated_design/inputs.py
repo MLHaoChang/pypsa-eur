@@ -67,6 +67,7 @@ RULE_MODULES = (
             "link_supply",
             "lole_verdict",
             "occurrence",
+            "rare_outages",
             "common_cause",
             "maintenance",
             "eh_stages",
@@ -95,10 +96,12 @@ RULE_HELPERS = {
         "_LOAD_HYDROGEN_TOKENS",
     ),
     "services.adequacy.eh_study": ("critical_buses",),
+    "services.adequacy.scr_gate": ("_solved",),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.process_uc": ("_fallback_truthy",),
     "services.solver.split_storage": ("_tagged",),
+    "services.vintage_service": ("get_all_bounds",),
 }
 
 
