@@ -383,6 +383,10 @@ def test_hours_without_critical_load_are_none_of_its_interruptions():
     got = most_by_one_outage(x, critical=_critical(night, other))["ALL"]
     assert got[of.ALL_LOAD] == pytest.approx(3 * 365.0)
     assert got[of.CUT_FIRST] == got[of.CUT_LAST] == pytest.approx(365.0)
+    # The same load behind a feeder: once by the feeder and once by the hub.
+    x = replace(x, pockets=(_pocket(night + other),))
+    got = most_by_one_outage(x, critical=_critical(it=(night, other)))["ALL"]
+    assert got[of.CUT_FIRST] == got[of.CUT_LAST] == pytest.approx(2 * 365.0)
 
 
 @pytest.mark.parametrize("battery", [0, 4])
