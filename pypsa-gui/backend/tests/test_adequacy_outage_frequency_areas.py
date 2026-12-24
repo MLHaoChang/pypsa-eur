@@ -187,6 +187,36 @@ def test_a_shortfall_behind_a_grid_reaches_the_critical_load():
     assert [got[s]["per_year"] for s in EVERY] == pytest.approx([WEEK_W, 0, WEEK_W])
 
 
+@pytest.mark.parametrize("base, short", [(5.0, 0), (5.1, 1)])
+def test_a_pocket_beside_a_grid_helps_the_hub_by_what_gets_there(base, short):
+    """5 MW may leave the pocket: 2 MW of its battery and 3 MW of its load."""
+    up = np.ones(168)
+    up[10:20] = 0.0
+    full = np.full(168, 20.0)
+    pocket = PocketSpec(
+        "it",
+        (("feeder", 0.0, 1.0),),
+        np.full(168, 5.0),
+        units=("own",),
+        stores=("bat",),
+        feeder_mw=(full,),
+        back_mw=(full / 4,),
+    )
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 40.0, profile=up)],
+        hub_units=[_unit("own", 5.0)],
+        storage=[_battery(40, 2.0)],
+        load=base + 5.0,
+        link=30.0,
+    )
+    hub = replace(hub, pockets=(pocket,))
+    critical = _critical(base, 0.0, it=(0.0, 5.0))
+    got = of.interruptions(hub, areas=areas, draws=1, critical=critical)
+    row = got["by_period"]["ALL"]
+    assert row[of.CUT_LAST]["per_year"] == pytest.approx(short * WEEK_W)
+    assert row[of.ALL_LOAD]["per_year"] == pytest.approx(WEEK_W)
+
+
 # -- feeders in closed form --
 
 FULL = np.full(168, 10.0)

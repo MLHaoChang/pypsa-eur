@@ -499,6 +499,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                                        periods=hub.periods,
                                        **_step_kw(hub))
         run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
+        run.asked = count is not None and count.critical is not None
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
              for a in z.areas]
