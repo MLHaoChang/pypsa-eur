@@ -490,7 +490,7 @@ def test_process_modelling_is_unit_commitment_only():
     from models.schemas import SolverConfigSchema
 
     mode = SolverConfigSchema.model_fields["process_uc"].annotation
-    assert set(typing.get_args(mode)) == {"auto", "linearised", "binary"}
+    assert set(typing.get_args(mode)) == {"auto", "relaxed", "linearised", "binary"}
 
 
 def test_flipping_sizing_off_is_refused_by_preflight(client, site, edit):
