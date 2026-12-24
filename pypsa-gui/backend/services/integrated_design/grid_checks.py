@@ -11,6 +11,7 @@ equipment, so a check says what the design does as it is, and its ``remedy`` wha
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import logging
 import math
@@ -51,7 +52,8 @@ FROM_THE_OPERATOR = {
 _BRANCH = {"transformers": "*", "cables": "*"}
 _FLOW = {"pcc": ("vm_pu",), **_BRANCH, "load": ("pf",)}
 _FAULT = {"pcc": ("sk_max_mva", "sk_min_mva", "rx_max", "rx_min"), **_BRANCH, "unit": ("s_mva", "xd_pp", "rx_sc", "k_sc")}  # fmt: skip
-_ALONE = {**_BRANCH, "unit": "*", "load": "*"}
+_ALONE = {**_BRANCH, "unit": "*", "load": ("pf",)}
+ISLAND, N_1, UNIT_Q = "island", "n_1", "unit_q_curve"
 LABELS = {
     "pcc_reactive": "Reactive power at the grid connection",
     "pcc_voltage": "Voltage at the grid connection",
@@ -61,11 +63,14 @@ LABELS = {
     "cable_loading": "Cable loading",
     "pcc_q_band": "Reactive power band at the grid connection",
     "pcc_power_factor": "Power factor at the grid connection",
+    UNIT_Q: "Reactive power of the inverters",
 }
-ISLAND, N_1 = "island", "n_1"
-#: The screens of the study: what each found, in the words the study uses.
-_PROBLEM = {"flag", "fail", "reject", "very_weak", "weak"}
-_FINE = {"clear", "pass", "strong", "moderate"}
+#: The questions that a grid code can leave out, and what it has in its profile where it asks them.
+ASKED_BY = {
+    "pcc_q_band": ("q_capability_pq",),
+    "pcc_power_factor": ("pf_min_lagging", "pf_min_leading"),
+    UNIT_Q: ("q_capability_unit",),
+}
 
 
 def available() -> bool:
@@ -124,22 +129,30 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
         campus = spec["campus"]
         rows = study.get("compliance") or []
-        checks = [_check(x, study, campus, code) for x in rows if not _no_limit(x)]
+        checks = [
+            _check(x, study, campus, code)
+            for x in rows
+            if not _no_limit(x["check"], code)
+        ]
         if not rows:
             checks = [_made(C.OPEN, id="load_flow", label="Load flow and fault level", detail="The study gave no result", engine=NAME, source=_SOURCE, assumed=None)]  # fmt: skip
         alone = None
         if island is not None:
             alone = _island(own / ce.SUBDIR / "run", campus)
             checks.append(alone)
+        if (curve := _unit_q(study, campus, code)) is not None:
+            checks.append(curve)
+        checks = _other_power_factors(checks, study.get("load_pf"))
         planning = dict(study.get("planning") or {})
         if planning.get("error"):
             planning["error"] = _no_path(planning["error"], own)
         checks.append(_n_1(planning, campus, alone))
-    free = [LABELS.get(x["check"], "Grid check") for x in rows if _no_limit(x)]
+    free = [LABELS[x] for x in ASKED_BY if _no_limit(x, code)]
     screens = _screens(study)
     told = [OWN_FILE]
-    if free and code:
+    if free:
         told.append(f"No limit in the grid code {code['id']}: {', '.join(free)}")
+    told += [x for x in (_with_other_loads(checks, study.get("load_pf")),) if x]
     told.append(_overall(checks, screens))
     return C.Compliance(
         design,
@@ -171,6 +184,8 @@ class Typed:
         try:
             campus = load_yaml(path.read_bytes())["campus"]
             pcc, units = campus["pcc"], campus["units"]
+            if campus.get("f_hz") is not None:
+                _is_number(campus["f_hz"])
             return cls(
                 campus.get("f_hz"),
                 {k: pcc[k] for k in FROM_THE_OPERATOR if _stated(pcc.get(k))},
@@ -186,17 +201,19 @@ class Typed:
             raise Unreadable("The campus file of the project cannot be read") from exc
 
     def into(self, campus: dict) -> None:
+        from gridspine.schema.sources import is_assumed
+
         pcc = campus["pcc"]
         low, high = pcc["sk_min_mva"], pcc["sk_max_mva"]
         share = low["value"] / high["value"]
         pcc.update(copy.deepcopy(dict(self.pcc)))
         low, high = pcc["sk_min_mva"], pcc["sk_max_mva"]
         if low["value"] > high["value"]:
-            # One end is from the operator and the assumed other one contradicts it: it keeps its distance, and stays
-            # assumed. Two stated ends that contradict each other are refused by the study.
-            if "sk_max_mva" not in self.pcc:
+            # An assumed end that contradicts the stated one keeps its distance from it, and stays assumed. Two stated
+            # ends that contradict each other, one of them perhaps by the project, are refused by the study.
+            if is_assumed(high["source"]):
                 high["value"] = low["value"] / share
-            elif "sk_min_mva" not in self.pcc:
+            elif is_assumed(low["source"]):
                 low["value"] = high["value"] * share
         for u in campus["units"].values():
             if u.get("kind") == "load" and u.get("pypsa_name") in self.pf:
@@ -218,7 +235,15 @@ def _stated(x) -> bool:
     if not isinstance(x, Mapping) or x.get("value") is None:
         return False
     # What a draft wrote from the project is in the new draft too, as the project is now.
-    return not is_assumed(x.get("source")) and x["source"] not in WRITTEN_BY_DRAFT
+    if is_assumed(x.get("source")) or x["source"] in WRITTEN_BY_DRAFT:
+        return False
+    _is_number(x["value"])
+    return True
+
+
+def _is_number(x) -> None:
+    if isinstance(x, bool) or not isinstance(x, int | float) or not math.isfinite(x):
+        raise ValueError("a value of the campus file is not a number")
 
 
 def _of_units(n, island: Mapping) -> dict:
@@ -266,11 +291,12 @@ def _assumed(campus: Mapping, reads: Mapping) -> tuple[str, ...]:
 
 
 def _any_assumed(x) -> bool:
+    from gridspine.schema.sources import is_assumed
+
     if isinstance(x, Mapping):
-        # "calculated" has an assumed factor in it (gridspine.schema.sources).
-        return x.get("source") in ("assumed", "calculated") or any(
-            map(_any_assumed, x.values())
-        )
+        if "value" in x:
+            return is_assumed(x.get("source"))
+        return any(map(_any_assumed, x.values()))
     return isinstance(x, list) and any(map(_any_assumed, x))
 
 
@@ -278,10 +304,10 @@ def _number(x) -> float | None:
     return None if x is None or not math.isfinite(float(x)) else float(x)
 
 
-def _no_limit(row: Mapping) -> bool:
-    """A question the grid code does not ask: the study could not judge it and has no limit for it."""
-    limits = (row.get(k) for k in ("limit", "limit_min", "limit_max"))
-    return row["status_as_is"] == "unknown" and all(_number(x) is None for x in limits) and _number(row.get("value")) is None  # fmt: skip
+def _no_limit(check: str, code: Mapping | None) -> bool:
+    """Whether the grid code does not ask this question. The study's row alone does not say it: one that could not be
+    judged looks the same."""
+    return code is not None and check in ASKED_BY and not any(k in code["profile"] for k in ASKED_BY[check])  # fmt: skip
 
 
 def _made(status: str, **given) -> C.Check:
@@ -305,7 +331,8 @@ def _check(row: Mapping, study: Mapping, campus: Mapping, code: Mapping | None) 
         row = {**row, "value": None, "limit": None, "limit_min": None, "limit_max": None}  # fmt: skip
     if row["check"] == "switchgear" and status == C.OPEN:
         bare = [x["bus"] for x in study["short_circuit"] if x["rated_ka"] is None]
-        told = f"No rating is entered for the switchgear at {', '.join(bare)}"
+        if bare:
+            told = f"No rating is entered for the switchgear at {', '.join(bare)}"
     remedy = None
     if status == C.FAIL and row["status_with_measures"] == "pass":
         remedy = f"Proposal, not in the design's cost: {told}"
@@ -355,7 +382,9 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     if not planning or planning.get("error") or not planning.get("rows"):
         why = (planning or {}).get("error")
         open_.append(f"The study gave no result{f': {why}' if why else ''}")
-    else:
+    for x in _named(planning or {}, "not_converged"):
+        open_.append(f"{x[:1].upper()}{x[1:]}: the load flow has no solution with everything in service")  # fmt: skip
+    if planning and planning.get("rows"):
         for r in planning["rows"]:
             lost = _name(campus, r["contingency_id"])
             when = f"Loss of {lost} at hour {r['hour']}"
@@ -382,13 +411,11 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
                 open_.append(f"{when}: {_first(r)}")
         open_ += [f"{x} was not judged" for x in _named(planning, "excluded", "unscreened")]  # fmt: skip
     status = C.FAIL if failed else C.OPEN if open_ else C.PASS
-    told = list(dict.fromkeys(failed + open_))
-    more = [f"{len(told) - SHOWN} more"] if len(told) > SHOWN else []
     return _made(
         status,
         id=N_1,
         label="Loss of one unit or branch",
-        detail=". ".join([*told[:SHOWN], *more, CHOSEN_HOURS]),
+        detail=". ".join([x for x in (_shown(failed + open_), CHOSEN_HOURS) if x]),
         engine=NAME,
         source=_SOURCE,
         value=max(loading) if loading and len(loading) == len(failed) else None,
@@ -398,7 +425,78 @@ def _n_1(planning: Mapping | None, campus: Mapping, alone: C.Check | None) -> C.
     )
 
 
+def _unit_q(study: Mapping, campus: Mapping, code: Mapping | None) -> C.Check | None:
+    """Each inverter against the curve that the grid code asks of it. None where nobody asks, or no inverter is there."""
+    if code is None or _no_limit(UNIT_Q, code):
+        return None
+    rows = study.get("ibr_q_curve") or ()
+    if not rows and not study.get("ibr_q_curve_not_computed"):
+        return None
+    by = {
+        k: [str(r["detail"]).replace(str(r["unit"]), _name(campus, r["unit"])) for r in rows if r["status"] == k]
+        for k in ("fail", "reported", "pass")
+    }  # fmt: skip
+    status = C.FAIL if by["fail"] else C.PASS if by["pass"] and len(by["pass"]) == len(rows) else C.OPEN  # fmt: skip
+    told = by["fail"] + by["reported"]
+    if not told:
+        told = [f"{len(rows)} points of the curve"] if rows else ["The study gave no result"]  # fmt: skip
+    units = {str(r["unit"]) for r in rows}
+    own = {**campus, "units": {k: v for k, v in campus["units"].items() if k in units}}
+    return _made(status, id=UNIT_Q, label=LABELS[UNIT_Q], detail=_shown(told), engine=NAME, source=_SOURCE, assumed=_assumed(own, {"unit": ("s_mva",)}))  # fmt: skip
+
+
+_CASES = {
+    "lower": "with a lower power factor of the loads than assumed",
+    "unity": "with a power factor of 1 at the loads",
+}
+
+
+def _turned(load_pf: Mapping | None) -> dict[str, list[tuple[str, Mapping]]]:
+    """By check, each case of another power factor of the loads in which it does not pass."""
+    out: dict[str, list[tuple[str, Mapping]]] = {}
+    for r in (load_pf or {}).get("rows") or ():
+        if r["status"] != "pass":
+            out.setdefault(r["check"], []).append((_CASES.get(r["case"], "with another power factor of the loads"), r))  # fmt: skip
+    return out
+
+
+def _other_power_factors(checks: list[C.Check], load_pf: Mapping | None) -> list[C.Check]:  # fmt: skip
+    """A check that passes only with the assumed power factor of the loads says so."""
+    turned = _turned(load_pf)
+    out = []
+    for x in checks:
+        told = [
+            f"{'Fails' if r['status'] == 'fail' else 'Not decided'} {when}" + (f": {_number(r['value']):.4g} {r['unit'] or ''}".rstrip() if _number(r["value"]) is not None else "")
+            for when, r in turned.get(x.id, ())
+        ]  # fmt: skip
+        if told and x.status == C.PASS:
+            x = dataclasses.replace(x, detail=". ".join([*told, *([x.detail] if x.detail else [])]))  # fmt: skip
+        out.append(x)
+    return out
+
+
+def _with_other_loads(checks: list[C.Check], load_pf: Mapping | None) -> str | None:
+    """One sentence on the cases with another power factor of the loads. None where every power factor is stated."""
+    if not load_pf or load_pf.get("error"):
+        return "Whether the checks hold with another power factor of the loads was not judged"  # fmt: skip
+    if not load_pf.get("rows"):
+        return None
+    turned, passed = _turned(load_pf), [x for x in checks if x.status == C.PASS]
+    fail = [x.label for x in passed if any(r["status"] == "fail" for _, r in turned.get(x.id, ()))]  # fmt: skip
+    open_ = [x.label for x in passed if x.id in turned and x.label not in fail]
+    if not fail and not open_:
+        return "No check that passes fails with another power factor of the loads"
+    words = (("fail", fail), ("are not decided", open_))
+    return "With another power factor of the loads, of the checks that pass, " + " and ".join(f"these {w}: {', '.join(names)}" for w, names in words if names)  # fmt: skip
+
+
 SHOWN = 4
+
+
+def _shown(told: list[str]) -> str:
+    told = list(dict.fromkeys(told))
+    more = [f"{len(told) - SHOWN} more"] if len(told) > SHOWN else []
+    return ". ".join([*told[:SHOWN], *more])
 
 
 def _first(row: Mapping) -> str:
@@ -448,36 +546,66 @@ def _only_the_grid(campus: Mapping, element) -> bool:
     return seen == rest
 
 
-def _screens(study: Mapping) -> dict[str, tuple[bool | None, str]]:
-    """What each screen found: whether it shows a problem, None where it gave no answer."""
+@dataclass(frozen=True)
+class _Words:
+    """What one screen can say. ``closer``: it needs a closer study. ``open``: it had nothing to judge."""
+
+    problem: frozenset[str]
+    fine: frozenset[str]
+    closer: frozenset[str] = frozenset()
+    open: frozenset[str] = frozenset()
+
+
+def _w(*sets) -> _Words:
+    return _Words(*(frozenset(x) for x in sets))
+
+
+SCREENS = {
+    "Voltage stability": _w({"no_operating_point", "nose_below_planned"}, {"solved"}, (), {"not_solved"}),
+    "Torsional interaction with converters": _w({"flag"}, {"clear"}, {"check"}, {"not evaluated", "error"}),
+    "System strength": _w({"very_weak", "weak"}, {"moderate", "strong"}),
+    "Harmonics": _w({"flag", "fail"}, {"clear", "pass"}, (), {"unknown"}),
+    "Voltage dips": _w({"trips"}, {"rides"}, (), {"unknown"}),
+    "Restart": _w({"fail"}, {"pass"}, (), {"unknown"}),
+}  # fmt: skip
+
+
+def _found(study: Mapping) -> dict[str, list]:
+    """The words of each screen, None where a row has none."""
 
     def rows(part: str, *tables: str):
         found = study.get(part) or {}
         return [r for t in tables for r in found.get(t) or ()]
 
     ssti = study.get("ssti_screens") or {}
-    found = {
-        "Voltage stability": [
-            "flag" if r.get("nose_below_planned") else "clear" if r.get("verdict") == "solved" else None
-            for r in rows("voltage_stability", "rows")
-        ],
-        "Torsional interaction with converters": [
-            (ssti.get("uif") or {}).get("verdict"),
-            (ssti.get("uif") or {}).get("island_verdict"),
-            (ssti.get("subsync") or {}).get("verdict"),
-        ],
+    uif, subsync = ssti.get("uif") or {}, ssti.get("subsync") or {}
+    return {
+        "Voltage stability": ["nose_below_planned" if r.get("nose_below_planned") else r.get("verdict") for r in rows("voltage_stability", "rows")],
+        "Torsional interaction with converters": [uif.get("verdict"), uif.get("island_verdict"), subsync.get("verdict")],
         "System strength": [r.get("band_worst") for r in rows("strength", "rows", "groups")],
         "Harmonics": [r.get("verdict") for r in [*rows("harmonic_scan", "resonance"), *rows("harmonic_emission", "rows")]],
         "Voltage dips": [r.get("verdict") for r in rows("dips_restart", "dip_trips")],
         "Restart": [r.get("start_verdict") for r in rows("dips_restart", "restart")],
     }  # fmt: skip
+
+
+def _screens(study: Mapping) -> dict[str, tuple[bool | None, str]]:
+    """What each screen found: whether it shows a problem, None where it gave no whole answer."""
     out = {}
-    for name, words in found.items():
-        if _PROBLEM & set(words):
+    for name, found in _found(study).items():
+        words, known = {x for x in found if x is not None}, SCREENS[name]
+        new = words - known.problem - known.fine - known.closer - known.open
+        if new:
+            logger.warning("grid checks: %s says %s, which is not known here", name, new)  # fmt: skip
+        if words & known.problem:
             out[name] = (True, "shows a problem")
-        elif words and set(words) <= _FINE:
+        elif new:
+            out[name] = (None, "gave an answer that this version does not know")
+        elif words & known.closer:
+            out[name] = (None, "needs a closer study")
+        elif words and words <= known.fine and None not in found:
             out[name] = (False, "shows no problem")
-        elif _FINE & set(words):
+        elif words & known.fine:
             out[name] = (None, "shows no problem in what it could judge, and could not judge all")  # fmt: skip
         else:
             out[name] = (None, "gave no answer")

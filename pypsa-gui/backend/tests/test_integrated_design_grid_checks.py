@@ -73,13 +73,28 @@ def test_what_the_study_does_not_decide_is_open(status):
     assert check(row(status=status, value=None, limit=None)).status == C.OPEN
 
 
-@pytest.mark.parametrize("detail", ["The grid code sets no limit for this.", "Other words"])  # fmt: skip
-def test_a_question_without_a_limit_is_told_by_the_row_and_not_by_its_words(detail):
-    none = {**row(status="unknown", value=None, limit=None), "detail": detail}
-    assert G._no_limit(none) and G._no_limit({**none, "limit": float("nan")})
-    assert not G._no_limit({**none, "limit": 2.0})
-    assert not G._no_limit({**none, "value": 1.0})
-    assert not G._no_limit({**none, "status_as_is": "not_rated"})
+def test_no_limit_is_what_the_grid_code_leaves_out():
+    asks = {"id": "x", "profile": {"q_capability_pq": {}, "pf_min_leading": {}}}
+    assert [k for k in G.ASKED_BY if G._no_limit(k, CODE)] == list(G.ASKED_BY)
+    assert [k for k in G.ASKED_BY if G._no_limit(k, asks)] == [G.UNIT_Q]
+    assert not G._no_limit("pcc_q_band", None)
+
+
+@pytest.mark.parametrize("name,why", [
+    ("transformer_loading", "Not judged: no transformer has a calculated loading"),
+    ("campus_voltage", "Not judged: no studied hour has a load flow result."),
+    ("pcc_q_band", "connection capacity (P_ref) unknown: the per-unit limit cannot be scaled"),
+])  # fmt: skip
+def test_a_check_that_was_not_judged_stays_as_not_decided(name, why):
+    code = {"id": "x", "profile": {"q_capability_pq": {}}}
+    x = {**row(name, status="unknown", value=None, limit=None), "detail": why}
+    assert not G._no_limit(name, code)
+    assert (check(x, code).status, check(x, code).detail) == (C.OPEN, why)
+
+
+def test_a_rating_that_no_bus_lacks_keeps_the_words_of_the_study():
+    x = {**row("switchgear", status="unknown", value=None, limit=None), "detail": "why not"}  # fmt: skip
+    assert check(x).detail == "why not"
 
 
 def test_switchgear_without_a_rating_is_named():
@@ -115,7 +130,7 @@ def test_a_check_names_only_the_assumed_values_it_reads():
         "units": {
             "G1": {"kind": "genset", "s_mva": said, "island": {"H_s": guess}},
             "G2": {"kind": "genset", "xd_pp": guess},
-            "L1": {"kind": "load", "pypsa_name": "press", "pf": guess},
+            "L1": {"kind": "load", "pypsa_name": "press", "pf": {"value": 1}},  # no source at all
         },
     }  # fmt: skip
     of = {k: G._assumed(campus, v) for k, v in {"flow": G._FLOW, "fault": G._FAULT, "alone": G._ALONE}.items()}  # fmt: skip
@@ -201,6 +216,13 @@ def test_a_stage_without_a_result_is_not_decided(planning):
     assert got.status == C.OPEN and "gave no result" in got.detail
 
 
+@pytest.mark.parametrize("rows", [(), (case(),)])
+def test_a_period_without_a_load_flow_at_all_is_not_decided(rows):
+    got = n_1(*rows, not_converged=["period 2035"])
+    assert got.status == C.OPEN
+    assert "Period 2035: the load flow has no solution with everything" in got.detail
+
+
 def test_a_case_that_was_left_out_is_named():
     assert "SPARE was not judged" in n_1(case(), unscreened=["SPARE"]).detail
 
@@ -213,7 +235,7 @@ QUIET = {
     "strength": {"rows": [{"band_worst": "strong"}], "groups": [{"band_worst": "moderate"}]},
     "harmonic_scan": {"resonance": [{"verdict": "clear"}]},
     "harmonic_emission": {"rows": [{"verdict": "pass"}]},
-    "dips_restart": {"dip_trips": [{"verdict": "pass"}], "restart": [{"start_verdict": "pass"}]},
+    "dips_restart": {"dip_trips": [{"verdict": "rides"}], "restart": [{"start_verdict": "pass"}]},
 }  # fmt: skip
 
 
@@ -238,6 +260,74 @@ def test_a_screen_without_an_answer_does_not_read_as_no_problem():
     assert problem is None and "could not judge all" in told
 
 
+PROBLEM, CLOSER = (True, "shows a problem"), (None, "needs a closer study")
+
+
+@pytest.mark.parametrize("part,name,found", [
+    ({"dips_restart": {"dip_trips": [{"verdict": "rides"}, {"verdict": "trips"}]}}, "Voltage dips", PROBLEM),
+    ({"voltage_stability": {"rows": [{"verdict": "no_operating_point"}]}}, "Voltage stability", PROBLEM),
+    ({"voltage_stability": {"rows": [{"verdict": "solved", "nose_below_planned": True}]}}, "Voltage stability", PROBLEM),
+    ({"ssti_screens": {"uif": {"verdict": "clear"}, "subsync": {"verdict": "check"}}}, "Torsional interaction with converters", CLOSER),
+    ({"dips_restart": {"dip_trips": [{"verdict": "rides"}, {"verdict": "unknown"}]}}, "Voltage dips",
+     (None, "shows no problem in what it could judge, and could not judge all")),
+])  # fmt: skip
+def test_each_screen_is_read_in_its_own_words(part, name, found):
+    assert G._screens({**QUIET, **part})[name] == found
+
+
+@pytest.mark.parametrize("name", list(G.SCREENS))
+def test_a_word_that_no_list_has_is_noticed(name, monkeypatch, caplog):
+    monkeypatch.setattr(G, "_found", lambda _s: {name: ["a new word"]})
+    problem, told = G._screens({})[name]
+    assert problem is None and "does not know" in told and "a new word" in caplog.text
+
+
+# --- another power factor of the loads, and the curve of the inverters ---
+
+
+def other(status, name="campus_voltage", kind="lower"):
+    return {"check": name, "case": kind, "status": status, "value": 0.88, "unit": "pu"}
+
+
+def test_a_check_that_turns_with_the_power_factor_of_the_loads_says_so():
+    checks = [check(row("campus_voltage")), check(row("transformer_loading"))]
+    load_pf = {"rows": [other("fail"), other("unknown", "transformer_loading", "unity"), other("fail", "pcc_q_band")]}  # fmt: skip
+    first, second = G._other_power_factors(checks, load_pf)
+    assert (first.status, second.status) == (C.PASS, C.PASS)
+    assert first.detail == "Fails with a lower power factor of the loads than assumed: 0.88 pu. as told"  # fmt: skip
+    assert second.detail.startswith("Not decided with a power factor of 1 at the loads")
+    told = G._with_other_loads(checks, load_pf)
+    assert "these fail: Voltages inside the site and these are not decided: Transformer loading" in told  # fmt: skip
+
+
+def test_other_power_factors_that_change_nothing():
+    checks = [check(row("campus_voltage")), check(row("transformer_loading", status="fail", value=3.0))]  # fmt: skip
+    fine = {"rows": [other("pass"), other("fail", "transformer_loading")]}
+    assert G._other_power_factors(checks, fine) == checks
+    assert G._with_other_loads(checks, fine).startswith("No check that passes fails")
+    assert G._with_other_loads(checks, {"rows": []}) is None
+    for none in (None, {"error": "x"}):
+        assert "was not judged" in G._with_other_loads(checks, none)
+
+
+CURVE = {"id": "x", "profile": {"q_capability_unit": {}}}
+
+
+def curve(*status, code=CURVE, **study):
+    rows = [{"unit": "G1", "status": x, "detail": f"G1 at P {k} pu"} for k, x in enumerate(status)]  # fmt: skip
+    return G._unit_q({"ibr_q_curve": rows or None, **study}, CAMPUS, code)
+
+
+def test_the_curve_of_the_inverters_is_a_check_of_its_own():
+    got = curve("pass", "fail", "reported")
+    assert (got.status, got.detail) == (C.FAIL, "engine at P 1 pu. engine at P 2 pu")
+    assert curve("pass", "reported").status == C.OPEN
+    assert curve("pass", "pass").status == C.PASS
+    assert curve(ibr_q_curve_not_computed=True).status == C.OPEN
+    assert curve() is None and curve("fail", code=CODE) is None
+    assert curve("fail", code=None) is None
+
+
 def test_the_moment_the_grid_is_lost_is_named_as_not_covered():
     assert "grid_loss" in {x.id for x in G.not_covered({})}
 
@@ -252,7 +342,7 @@ def theirs(folder, text):
 
 
 def by_hand():
-    said = {"value": 480.0, "source": "datasheet"}
+    said = {"value": 200.0, "source": "datasheet"}
     return {
         "f_hz": 60,
         "pcc": {"bus": "X", "sk_min_mva": said, "sk_max_mva": {"value": 9.0, "source": "assumed"}, "vm_pu": {"value": 1.0, "source": "project"}},
@@ -269,6 +359,23 @@ def test_only_values_with_a_stated_source_are_taken_over(tmp_path):
     typed = G.Typed.of(tmp_path)
     assert (typed.f_hz, set(typed.pcc), set(typed.pf)) == (60, {"sk_min_mva"}, {"it_load"})  # fmt: skip
     assert G.Typed.of(tmp_path / "none") == G.Typed()
+
+
+def test_a_fault_level_that_the_project_states_is_not_changed():
+    theirs_ = {"value": 250, "source": "project"}
+    campus = {"pcc": {"sk_min_mva": {"value": 150, "source": "assumed"}, "sk_max_mva": theirs_}, "units": {}}  # fmt: skip
+    G.Typed(pcc={"sk_min_mva": {"value": 300, "source": "datasheet"}}).into(campus)
+    assert campus["pcc"]["sk_max_mva"] == {"value": 250, "source": "project"}
+    assert campus["pcc"]["sk_min_mva"]["value"] == 300
+
+
+@pytest.mark.parametrize("value", ["480 MVA", True, [1], float("nan")])
+def test_a_stated_value_that_is_no_number_cannot_be_read(tmp_path, value):
+    campus = by_hand()
+    campus["pcc"]["sk_min_mva"] = {"value": value, "source": "datasheet"}
+    theirs(tmp_path, campus)
+    with pytest.raises(G.Unreadable):
+        G.Typed.of(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -353,7 +460,7 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
     assert "No limit in the grid code eu_rfg_dcc_ce: Reactive power band" in got.reason
     assert len(left_out) == 7
     # What the operator gave is in the model, and what nobody entered is the draft's.
-    assert used["f_hz"] == 60 and used["pcc"]["sk_min_mva"]["value"] == 480
+    assert used["f_hz"] == 60 and used["pcc"]["sk_min_mva"]["value"] == 200
     assert used["pcc"]["sk_max_mva"]["value"] != 9
     pf = {u["pypsa_name"]: u["pf"]["value"] for u in used["units"].values() if u["kind"] == "load"}  # fmt: skip
     assert pf["it_load"] == 0.91 and pf["cooling"] != 0.5
