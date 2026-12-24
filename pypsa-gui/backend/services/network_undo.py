@@ -154,7 +154,7 @@ def apply_undo():
                 candidate_plan.rollback()
             keep_the_step()
             raise HTTPException(409, str(exc)) from exc
-        except (OSError, ValueError) as exc:
+        except Exception as exc:  # whatever it is, the step stays
             if candidate_plan is not None:
                 candidate_plan.rollback()
             keep_the_step()

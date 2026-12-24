@@ -1016,6 +1016,97 @@ def test_a_file_that_cannot_be_read_is_told(client, opened, which, content):
         assert same(before, everything(project(name))) == []
 
 
+def test_the_new_units_have_the_whole_uploaded_series(client, opened):
+    """The network has only the part inside today's time span; a save after the click would make that all there is."""
+    name, ctx, _ = opened("eh_h2_hub", {"wind_new": 2})
+    n = ctx.network
+    hours = pd.date_range(n.snapshots[0], periods=4 * len(n.snapshots), freq="h")
+    whole = pd.Series([(i % 10) / 10 for i in range(len(hours))], index=hours)
+    key = ("generators", "p_max_pu", "wind_new")
+    for x in ("wind_new", "wind_farm"):
+        ctx.user_ts[(*key[:2], x)] = whole.copy()
+    ctx.user_ts_meta[key] = {"kind": "measured"}
+    n.generators_t.p_max_pu["wind_new"] = whole.loc[n.snapshots].to_numpy()
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    ctx = project(name)
+    assert key not in ctx.user_ts and key not in ctx.user_ts_meta
+    for x in ("wind_new (unit 1)", "wind_new (unit 2)"):
+        pd.testing.assert_series_equal(ctx.user_ts[(*key[:2], x)], whole)
+        assert ctx.user_ts_meta[(*key[:2], x)] == {"kind": "measured"}
+    r = client.post("/api/network/snapshots", json={"start": str(hours[0]), "end": str(hours[-1]), "freq": "h"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    shown = project(name).network.generators_t.p_max_pu
+    assert len(shown) == len(hours)
+    assert shown["wind_new (unit 1)"].to_numpy() == pytest.approx(whole.to_numpy())
+    while key not in project(name).user_ts:
+        assert client.post("/api/network/undo").status_code == 200
+    ctx = project(name)
+    pd.testing.assert_series_equal(ctx.user_ts[key], whole, check_names=False, check_freq=False)  # fmt: skip
+    assert ctx.user_ts_meta[key] == {"kind": "measured"}
+    assert not [x for x in ctx.user_ts if "(unit" in x[2]]
+
+
+def test_a_second_transformer_has_the_uploads_of_the_first():
+    ctx = types.SimpleNamespace(user_ts={("links", "p_max_pu", "t"): [1.0], ("links", "p_max_pu", "u"): [2.0]}, user_ts_meta={})  # fmt: skip
+    take._copy_uploads(ctx, types.SimpleNamespace(copies={"links": {"t (2)": "t"}}))
+    assert ctx.user_ts == {("links", "p_max_pu", "t"): [1.0], ("links", "p_max_pu", "u"): [2.0], ("links", "p_max_pu", "t (2)"): [1.0]}  # fmt: skip
+
+
+def test_a_unit_bought_in_a_later_year_keeps_its_price(client, opened):
+    """It has a size already, and is still to be paid."""
+    name, ctx, _ = opened("eh_datacenter_staged", {"bess_new_2027": 1}, genset_new_2030=(10.0, 10.0))  # fmt: skip
+    own = ctx.network.generators.loc["genset_new_2030", "overnight_cost"]
+    told = listed(client, name)
+    assert "genset_new_2030 stays at 10 MW." in told["holds"]["rows"]
+    assert use(client, name, told["seen"]).status_code == 200
+    row = project(name).network.generators.loc["genset_new_2030"]
+    assert own > 0 and row.overnight_cost == own and row.p_nom == 10.0
+
+
+def test_the_study_without_the_grid_goes_with_the_old_settings(client, opened):
+    from services import campus_electrical_service as ce
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    study = pathlib.Path(ctx.storage_dir) / ce.SUBDIR / ce.ISLAND_STUDY_FILE
+    study.parent.mkdir(exist_ok=True)
+    study.write_text("{}")
+    seen = listed(client, name)["seen"]
+    assert study.exists()
+    assert use(client, name, seen).status_code == 200
+    assert not study.exists()
+
+
+@pytest.mark.parametrize("content", ["[]", "3", '{"units": 4}', '{"units": {"a": []}}', "[" * 600 + "]" * 600, "[" * 100_000])  # fmt: skip
+@pytest.mark.parametrize("which", ["settings", "causes", "sites"])
+def test_a_file_with_odd_contents_never_ends_in_an_error(client, opened, which, content):  # fmt: skip
+    from services import site_service
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    file = {"settings": SIDECAR_NAME, "causes": "adequacy_common_cause.json", "sites": site_service.SITES_FILE}[which]  # fmt: skip
+    (pathlib.Path(ctx.storage_dir) / file).write_text(content)
+    told = listed(client, name)
+    if which == "settings":
+        assert not told["ready"]
+        assert "The settings for running without the grid" in told["reason"]
+
+
+def test_an_undo_that_fails_in_any_way_keeps_its_step(client, opened, monkeypatch):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1})
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    taken = everything(project(name))
+
+    def broken(*a):
+        raise RecursionError
+
+    with monkeypatch.context() as m:
+        m.setattr(take.Undoing, "_file_back", broken)
+        assert client.post("/api/network/undo").status_code == 500
+    assert same(taken, everything(project(name))) == []
+    assert client.post("/api/network/undo").status_code == 200
+    assert "genset_new" in project(name).network.generators.index
+
+
 def test_undo_keeps_what_was_changed_since():
     before = {"x_by_asset": {"a": 1, "c": 2}}
     now = {"x_by_asset": {"a1": 7, "a2": 1, "c": 3, "d": 4}}
