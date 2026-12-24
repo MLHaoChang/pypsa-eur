@@ -10,9 +10,11 @@ PyPSA 1.1.2 counts some parts with ``active=False`` (e2e-2026-12-22 grid audit):
 - ``optimize`` builds the energy balance of the stores when there is a store,
   switched on or not, and raises ``IndexError`` when none is on (issue 30).
 
-``install`` corrects both for every network in the process, copies included.
-gridspine calls it wherever it solves or reads the topology, so a driver run on
-its own is right too; the app calls the same one (``services.solver.inactive_parts``).
+``install`` corrects both for every network in the process, copies included, once.
+
+The app has the same code in ``services/solver/inactive_parts.py``: its desktop
+build ships without gridspine, and gridspine runs without the app. The app's
+``tests/test_inactive_parts_copies.py`` keeps the two the same.
 """
 
 from __future__ import annotations

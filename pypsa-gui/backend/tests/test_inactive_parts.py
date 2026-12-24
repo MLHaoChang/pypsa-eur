@@ -418,6 +418,8 @@ SOLVE_FUNCTIONS = {
     ("services/adequacy/island_survival.py", "_solve"),
     ("services/adequacy/sizing_loop_runner.py", "solve_once"),
     ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
+    ("services/solver/inactive_parts.py", "install"),
+    ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
     ("services/solver/operational.py", "run_windows"),
@@ -475,7 +477,7 @@ def test_every_solve_function_is_listed_and_its_module_installs():
     found = _solve_functions([*_app_sources(), *templates])
     assert found == SOLVE_FUNCTIONS
     modules = {rel.removesuffix(".py").replace("/", ".") for rel, _ in found}
-    assert modules <= set(SOLVE_SITES)
+    assert modules - {inactive_parts.__name__} <= set(SOLVE_SITES)
 
 
 # ── the power flow (issue 02) ─────────────────────────────────────
