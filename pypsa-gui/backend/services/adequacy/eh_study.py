@@ -799,6 +799,10 @@ def _stage_mc_certify(st: _Study) -> None:
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    store_order = verdict == "fail" and getattr(inputs, "stores_differ", False)
+    if store_order:
+        from services.adequacy.connected import STORE_ORDER
+        note = f"{note + '; ' if note else ''}missed {STORE_ORDER}"
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -845,6 +849,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"store_order": STORE_ORDER} if store_order else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.
         **({"critical_parts": dict(scope["critical_parts"])}
