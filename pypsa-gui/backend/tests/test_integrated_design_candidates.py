@@ -4,6 +4,7 @@
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import pytest
@@ -439,3 +440,14 @@ def test_every_unit_has_the_hourly_profile_of_its_plant():
     assert len(units) > 1 and n.generators_t.p_max_pu["wind_new"].nunique() > 1
     for unit in units:
         assert have[unit].tolist() == n.generators_t.p_max_pu["wind_new"].tolist()
+
+
+def test_a_build_without_the_asset_library_says_that_it_offers_no_transformer(
+    monkeypatch, dc
+):
+    monkeypatch.setitem(sys.modules, "gridspine.templates.campus_assets", None)
+    got = offer(T.BUILDERS[DC](), SolverConfig(), island(DC))
+    assert {c.id for c in got.candidates} == {c.id for c in dc.candidates} - {TR2}
+    more = {x.id: x.text for x in got.left_out if x not in dc.left_out}
+    assert list(more) == ["not_offered:a second transformer"]
+    assert "no asset library" in more["not_offered:a second transformer"]
