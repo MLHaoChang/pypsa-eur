@@ -69,6 +69,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 3 Connection & grid: buses, branches, topology.
     "buses_empty": "connection",
     "bus_v_nom_invalid": "connection",
+    "bus_carrier_missing": BY_COMPONENT,
+    "bus_carrier_unknown": BY_COMPONENT,
     "bus_ref_missing": BY_COMPONENT,
     "bus_ref_unknown": BY_COMPONENT,
     "pf_no_slack": "connection",
