@@ -819,9 +819,10 @@ import json, sys
 from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
-from tests.test_energy_hub_template_staged import _without_technology
-# DC 21 M1: without the `eh_technology` label, master's export.
+from tests.test_energy_hub_template_staged import _without_technology, before_the_smoothing_mark
+# DC 21 M1: without the `eh_technology` label, master's export. E6-18: nor the smoothing mark.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
+before_the_smoothing_mark(n)
 print(json.dumps([_h(_heads(X.template_bytes())),
                   _h(_heads(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
