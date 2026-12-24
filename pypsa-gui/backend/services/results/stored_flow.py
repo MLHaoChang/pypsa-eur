@@ -135,16 +135,28 @@ def notes(value) -> dict | None:
 
 
 def _reactive(value) -> dict | None:
-    if not isinstance(value, dict) or not all(isinstance(value.get(k), list) for k in ("beyond", "not_stated")):
+    if not isinstance(value, dict) or not all(
+        isinstance(value.get(k), list) for k in ("beyond", "not_stated")
+    ):
         return None
-    form = {"bus": text, "hours": _count, "worst_mvar": number, "limit_mvar": number, "side": text}
+    form = {
+        "bus": text,
+        "hours": _count,
+        "worst_mvar": number,
+        "limit_mvar": number,
+        "side": text,
+    }
     beyond = [_record(r, form) for r in value["beyond"]]
     if None in beyond:
         return None
     for row, stored in zip(beyond, value["beyond"]):
         names = stored.get("generators")
         row["generators"] = [text(g) for g in names] if isinstance(names, list) else []
-        if not row["generators"] or None in row["generators"] or row["side"] not in ("max", "min"):
+        if (
+            not row["generators"]
+            or None in row["generators"]
+            or row["side"] not in ("max", "min")
+        ):
             return None
     names = [text(g) for g in value["not_stated"]]
     return None if None in names else {"beyond": beyond, "not_stated": names}
