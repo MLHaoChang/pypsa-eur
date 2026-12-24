@@ -155,6 +155,7 @@ def sampled_fleet(
     cfg=None,
     demand_scaled_in_place: bool = False,
     vre_assets=(),
+    island=None,
 ):
     """``MCInputs`` for the loops and the MC study: ``snapshot_inputs`` plus
     the supplying Links (module docstring). Call under the PyPSAService lock."""
@@ -165,6 +166,7 @@ def sampled_fleet(
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
         vre_assets=vre_assets,
+        island=island,
     )
 
 
@@ -177,6 +179,7 @@ def assemble_fleet(
     demand_scaled_in_place: bool = False,
     vre_assets=(),
     side=None,
+    island=None,
 ):
     """``MCInputs`` for ``scope`` (a ``hub_fleet_scope`` result): the units in
     AL-4 order, the residual net of the firm-block imports, and the notes.
@@ -227,9 +230,10 @@ def assemble_fleet(
         keep_zero_capacity=keep_zero_capacity,
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
+        island=island,
     )
     firm_units, firm_notes, firm_cands = firm_backup_units(
-        side, keep_zero_capacity=keep_zero_capacity
+        side, keep_zero_capacity=keep_zero_capacity, cfg=cfg, island=island
     )
     if firm is None and not candidates and not firm_cands and not notes:
         return inputs  # AL-5: byte-equal
@@ -390,10 +394,10 @@ def _fuel_exclusions(
     return why, fuel
 
 
-def firm_backup_units(n, *, keep_zero_capacity: bool = False):
+def firm_backup_units(n, *, keep_zero_capacity: bool = False, cfg=None, island=None):
     """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3)."""
     from services.adequacy.activity import ActivityContext, period_blocks
-    from services.adequacy.copt import CoptUnit
+    from services.adequacy.copt import CoptUnit, split_plants
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
     from services.carrier_kind import electric_buses
@@ -439,6 +443,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     notes: list[str] = []
     bad: list[str] = []
     bad_basis: list[str] = []
+    rated: dict[str, float] = {}
     for lk in cands:
         ports = _input_ports(n, lk)
         why: list[str] = []
@@ -505,8 +510,12 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
                 mttr_hours=mttr,
                 source=src,
                 capacity_series=None if constant else delivered.copy(),
+                # Its size over the periods is the only thing that changes.
+                builds_up=series is not None
+                and np.allclose(delivered * cap_max, c_max * series),
             )
         )
+        rated[lk] = float(cap_max)
     refuse_bases(bad_basis, "firm Link(s)")
     if bad:
         raise OutageRateError(
@@ -515,7 +524,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
             "value (or clear it) before running an adequacy engine on this "
             "network."
         )
-    return units, notes, cands
+    return split_plants(units, n, "Link", rated, cfg, island), notes, cands
 
 
 def nothing_to_sample(inputs) -> str | None:

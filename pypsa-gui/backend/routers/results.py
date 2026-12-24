@@ -2059,11 +2059,14 @@ def get_mc_elcc_candidates():
     client's "never fetched" case and leave an empty box on screen.
     """
     from services.adequacy.elcc import MAX_ELCC_ASSETS, elcc_candidates
+    from services.adequacy.island_config import project_island
+    from services.network_lengths import active_project_dir
 
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         try:
-            assets = elcc_candidates(n, cfg=_state.get("solver_config"))
+            assets = elcc_candidates(
+                n, cfg=_state.get("solver_config"), island=project_island(active_project_dir()))
         except ValueError as exc:
             # The same walk `/copt` and `/mc` refuse through (S1's
             # `OutageRateError`); the fix review found this route letting it

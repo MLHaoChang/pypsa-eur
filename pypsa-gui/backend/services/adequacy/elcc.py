@@ -136,7 +136,7 @@ def unit_nameplate_mw(u) -> float:
     return nameplate if math.isfinite(nameplate) else 0.0
 
 
-def elcc_candidates(n, cfg=None) -> list[dict]:
+def elcc_candidates(n, cfg=None, island=None) -> list[dict]:
     """
     Every asset in ``n`` whose capacity credit this module can price, as
     ``[{kind, name, nameplate_mw}, …]`` sorted by nameplate DESCENDING with
@@ -187,7 +187,8 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     scope = loop_scope(n)
     side = fleet_side(n, scope)
     must_take = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg)
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg,
+                            island=island)
 
     # Phase 12c-pre: a profiled unit's nameplate for the bracket is its
     # best hour, max_h(a_{i,h}) — the firm block then dominates the unit

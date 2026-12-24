@@ -379,13 +379,16 @@ def _fixed_plan(st: _Study):
     same fleet. ``st.network`` is the study's private copy and every stage
     before this one left its plan untouched (frontier runs on its own copy).
     """
+    from services.adequacy.island_config import project_island
+
     cached = getattr(st, "fixed_plan", None)
     if cached is not None:
         return cached
     _mc_net, boundary = arch.hub_boundary_copy(st.network, st.pack)
     frozen = stages_mod.freeze_fixed_plan(
         st.network, st.cfg, st.lock, overlay=st.pack.import_overlay,
-        boundary=boundary)
+        boundary=boundary,
+        island=project_island(getattr(st, "storage_dir", None)))
     st.fixed_plan = (boundary, frozen)
     return st.fixed_plan
 

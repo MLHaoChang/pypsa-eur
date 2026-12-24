@@ -35,7 +35,7 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
-def screened_scope(n, cfg):
+def screened_scope(n, cfg, island=None):
     """What the COPT screens on ``n`` → ``(scope, inputs, zonal)``.
 
     E7-02: the same boundary as the Monte Carlo tab and the loops
@@ -48,7 +48,7 @@ def screened_scope(n, cfg):
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg))
+    return (scope, *scope_fleet(n, scope, cfg=cfg, island=island))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -73,6 +73,7 @@ def build_copt_payload(
     router maps that to HTTP 422, matching ``/mc`` and both planning loops.
     """
     from services.adequacy.activity import activity_summary as _activity_summary
+    from services.adequacy.island_config import project_island
     from services.adequacy.activity import period_blocks as _period_blocks
     from services.adequacy.copt import (
         K_EXACT,
@@ -101,7 +102,7 @@ def build_copt_payload(
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
         refuse_no_load(n)
-        scope, inputs, zonal = screened_scope(n, cfg)
+        scope, inputs, zonal = screened_scope(n, cfg, project_island(project_dir))
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(set(must_take_generators(n))
@@ -289,16 +290,16 @@ def build_fmea_modes_payload(
                               study_edited_since)
     if study is not None:
         return {**study, **mw_note_field(study_maintenance_note)}
-    out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
+    out = _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir)
     if out is None:
         return None
     return {**out, **mw_note_field(maintenance_note(project_dir))}
 
 
-def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
+def _live_fmea_modes(n, cfg, sweep_record, get_lock, project_dir=None) -> dict | None:
     """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
-    copt = build_copt_payload(n, cfg, get_lock=get_lock)
+    copt = build_copt_payload(n, cfg, get_lock=get_lock, project_dir=project_dir)
     scope: dict | None = None
     if isinstance(copt, dict):
         per_mode.extend(copt["per_mode"])

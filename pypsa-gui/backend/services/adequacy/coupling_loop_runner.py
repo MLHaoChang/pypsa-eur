@@ -19,6 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -34,6 +35,7 @@ from services.adequacy.range_text import (
     without_data,
 )
 from services.adequacy.rare_outages import against_goal
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -323,7 +325,8 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            island = project_island(active_project_dir())
+            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
@@ -378,7 +381,7 @@ def start_coupling_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg, island=island)
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted

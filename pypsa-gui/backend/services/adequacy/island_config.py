@@ -108,6 +108,11 @@ def load_island_config(path: str | pathlib.Path) -> dict | None:
     return validate(raw)
 
 
+def project_island(project_dir) -> dict | None:
+    """The island settings of the project in ``project_dir``; None without a folder or a sidecar."""
+    return load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME) if project_dir else None
+
+
 def island_warnings(cfg: dict) -> list[dict]:
     """Typed warnings ``{code, message}`` on a validated sidecar: today, an
     island with no grid former (a bess on a GFM control, or a genset), which

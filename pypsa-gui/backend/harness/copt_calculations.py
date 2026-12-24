@@ -150,20 +150,25 @@ def _basis_detail(refused):
 
 def source(ctx, entity, profile=PROFILE):
     from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
+    from services.adequacy.island_config import project_island
     from services.adequacy.link_supply import fleet_side
     from services.adequacy.scope_statements import statement_texts
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
+    from services.network_lengths import active_project_dir
     from services.pypsa_service import PyPSAService
 
     if entity != "network":
         raise ValueError("network_scope_required")
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
+    project_dir = active_project_dir()
     try:
         with PyPSAService.get_lock():
-            scope, inputs, zonal = screened_scope(n, cfg)
+            scope, inputs, zonal = screened_scope(n, cfg, project_island(project_dir))
             side = fleet_side(n, scope)
         units = inputs.units
-        payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
+        payload = build_copt_payload(
+            n, cfg, get_lock=PyPSAService.get_lock, project_dir=project_dir
+        )
     # Order matters (GK B (94), (106)): OutageBasisError is a subclass of
     # OutageRateError, so it must come first or every basis refusal reads as
     # a rate problem. With both causes on one network the basis wins:

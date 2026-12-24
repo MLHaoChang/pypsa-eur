@@ -124,6 +124,10 @@ class CoptUnit:
     shares: tuple[float, ...] = ()
     joint: str = ""
     builds_up: bool = False
+    # Where the size of its units comes from, and whether it is only assumed
+    # (``unit_sizes.UnitSplit``): for the reader, not for the math.
+    size_source: str = field(default="", compare=False)
+    size_assumed: bool = field(default=False, compare=False)
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -770,8 +774,32 @@ def fleet_weights(n):
     return _period_utils.snapshot_weights(n, "generators", sns=n.snapshots)
 
 
+def split_plants(units, n, component: str, mw: dict, cfg, island) -> list[CoptUnit]:
+    """``units`` with those that stand for several split into them (E4-56):
+    ``mw`` gives each asset's capacity in the MW its unit size is stated in (a
+    Link's are those it takes in). A size that cannot be used is refused as a
+    rate is."""
+    from services.adequacy.occurrence import OutageRateError
+    from services.adequacy.unit_sizes import UnitSizeError, unit_sizes
+
+    try:
+        sizes = unit_sizes(n, component, list(mw), mw, cfg, island)
+    except UnitSizeError as exc:
+        raise OutageRateError(str(exc)) from exc
+    out = []
+    for u in units:
+        split = sizes[u.name.removeprefix("link:")]
+        several = len(split.sizes_mw) > 1 and not rate_is_zero(u)
+        whole = math.fsum(split.sizes_mw)
+        out.append(replace(
+            u, shares=tuple(x / whole for x in split.sizes_mw) if several else (),
+            joint="mean" if several else "", size_source=split.source,
+            size_assumed=split.assumed))
+    return out
+
+
 def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
-                       demand_scaled_in_place: bool = False,
+                       demand_scaled_in_place: bool = False, island=None,
                        ) -> tuple[list[CoptUnit], pd.Series, pd.Series]:
     """
     Apply the membership rule to a network: returns (COPT units, residual
@@ -793,6 +821,9 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     applied through ``services.adequacy.demand`` — unless the caller says the
     transforms are already in place. ``cfg=None`` reads the raw frame, which
     is the LP's basis whenever no scaler is configured.
+
+    ``cfg`` and ``island`` (the project's island settings, or None) also name
+    the size of a plant's units (``split_plants``).
     """
     from services.carrier_kind import electric_buses, electric_loads
 
@@ -850,6 +881,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 profile=_occurrence_profile(p_max_pu_t, g, snapshots),
                 capacity_series=(series if cf is None or series is None
                                  else series * cf),
+                builds_up=series is not None,
                 folded_constant=cf,
                 outages_in_availability=bool(row.get("outages_in_availability", False)),
             ))
@@ -907,6 +939,9 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                     continue
 
     residual = demand - must_take
+    # The size counts on the asset's own MW, before a constant availability.
+    mw = {u.name: u.capacity_mw / (u.folded_constant or 1.0) for u in units}
+    units = split_plants(units, n, "Generator", mw, cfg, island)
     return units, residual, w
 
 

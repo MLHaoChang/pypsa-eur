@@ -603,7 +603,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
 
 
 def _mc_point(
-    work, cfg, lock, pack, draws: int, seed, cov_target: float = FRONT_COV_TARGET
+    work, cfg, lock, pack, draws: int, seed, cov_target: float = FRONT_COV_TARGET, island=None
 ) -> tuple[dict | None, str | None]:
     """Sampled-outage LOLE/EUE of the fleet ``work`` built, pinned draws."""
     from services.adequacy import eh_stages
@@ -617,7 +617,7 @@ def _mc_point(
 
             _mc_net, boundary = arch.hub_boundary_copy(work, pack)
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=pack.import_overlay, boundary=boundary
+                work, cfg, lock, overlay=pack.import_overlay, boundary=boundary, island=island
             )
             hub_buses = set(boundary["hub_buses"])
         else:
@@ -626,7 +626,7 @@ def _mc_point(
             from models.energy_hub import ImportOverlaySpec
 
             frozen = eh_stages.freeze_fixed_plan(
-                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[])
+                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[]), island=island
             )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
@@ -1239,6 +1239,10 @@ def _sweep(
     """Every grid point, then the uncapped reference when no column is
     uncapped. Runs inside the study's solving context, so the solver's
     transient marks land on the private base, never the foreground."""
+    from services.adequacy.island_config import project_island
+    from services.pypsa_service import PyPSAService
+
+    island = project_island(PyPSAService.solve_target_context().storage_dir)
     for idx, (lv, cap) in enumerate(itertools.product(lvls, caps)):
         if stop_event is not None and stop_event.is_set():
             result["aborted"] = True
@@ -1249,7 +1253,7 @@ def _sweep(
         rec["mc"], rec["mc_error"] = (None, "point not solved")
         if work is not None:
             rec["mc"], rec["mc_error"] = _mc_point(
-                work, cfg, lock, pack, int(mc_draws), seed
+                work, cfg, lock, pack, int(mc_draws), seed, island=island
             )
         points.append(rec)
 
