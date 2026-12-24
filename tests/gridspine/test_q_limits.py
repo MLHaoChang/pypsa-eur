@@ -171,6 +171,70 @@ def test_of_every_combination_of_machines_at_a_limit_it_finds_the_one_that_is_co
     assert good == [solved.fixed] and len(solved.fixed) == 4
 
 
+def _tight(share, v_set, limits):
+    """The 14-bus grid with narrow limits at its four generators, out of a search over random ones."""
+    net = _grid("case14", share)
+    net.gen["vm_pu"] = v_set
+    net.gen[["min_q_mvar", "max_q_mvar"]] = np.array(limits, dtype=float)
+    return net
+
+
+def test_a_base_case_is_solved_when_fixing_every_machine_at_once_goes_too_far():
+    """All four are beyond a limit at first, and with all four fixed there is no solution."""
+    net = _tight(
+        1.54,
+        [0.972, 1.078, 1.05, 1.03],
+        [[-6.2, 23.5], [3.7, 22.1], [-22.6, -4.1], [22.5, 45.2]],
+    )
+    assert QL._settle(net, QL.machine_nodes(net), {}, None, {}) is None
+    solved = QL.solve(net)
+    assert solved is not None and set(solved.fixed.values()) == {"max"}
+    assert _breaks(net) == [] and net.res_bus["vm_pu"].min() == pytest.approx(
+        0.780, abs=1e-3
+    )
+
+
+@pytest.mark.parametrize(
+    "share, v_set, limits, lowest",
+    [
+        (
+            1.12,
+            [1.049, 1.001, 0.979, 1.077],
+            [[20.1, 26.5], [13.0, 21.1], [-15.2, 0.1], [33.9, 47.6]],
+            0.7272,
+        ),
+        (
+            1.35,
+            [1.028, 1.054, 1.059, 1.026],
+            [[37.3, 38.7], [7.7, 22.6], [25.2, 28.7], [32.9, 42.2]],
+            0.7379,
+        ),
+    ],
+)
+def test_an_outage_is_solved_when_changing_every_machine_at_once_goes_too_far(
+    share, v_set, limits, lowest
+):
+    net = _tight(share, v_set, limits)
+    solved = QL.solve(net)
+    row = _unit(net, "B4-B5-1")
+    converged, _isl, _loading, vm = CON.limited_outcomes(net, solved, _set(net))[
+        "B4-B5-1"
+    ]
+    assert converged and vm.min() == pytest.approx(lowest, abs=1e-3)
+    alone = _without(net, row)
+    assert QL.solve(alone) is not None and _breaks(alone) == []
+    assert vm == pytest.approx(alone.res_bus["vm_pu"].to_numpy(), abs=2e-6)
+
+
+def test_the_one_change_is_the_machine_furthest_beyond_a_limit_then_the_voltage_furthest_off():
+    nodes = {k: QL.Node([k], [k], 1.0, -10.0, 20.0) for k in ("a", "b", "c", "d")}
+    q = {"a": 25.0, "b": -40.0, "c": 20.0, "d": 20.0}
+    v = {"a": 1.0, "b": 1.0, "c": 1.2, "d": 0.7}
+    wrong = {"a": "max", "b": "min", "c": None, "d": None}
+    assert QL.worst(nodes, wrong, q, v) == {"b": "min"}
+    assert QL.worst(nodes, {"c": None, "d": None}, q, v) == {"d": None}
+
+
 def _night():
     """An hour of the 39-bus year study: few units on, and two of them must give 140 and 150 Mvar at least."""
     net = load_case39_res()

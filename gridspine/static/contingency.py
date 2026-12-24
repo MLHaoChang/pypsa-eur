@@ -548,14 +548,15 @@ def _within_limits(work, solved, jobs, batch) -> dict:
     The first set is the base case's. An outage whose voltages obey both rules of
     ``q_limits`` is done; for the others the set changes as the rules ask, and
     those with the same set go through the batch together again. One that does not
-    converge starts once more with every machine free; then it has no solution.
+    converge starts again with every machine free, and then once more with one change
+    a round (``q_limits.worst``); then it has no solution.
     What does not settle is solved by ``q_limits.solve``. An outage that cuts the
     grid in two keeps its row. In one that leaves the slack beyond a limit
     ``q_limits.hold_slack`` finds its voltage, with the same model."""
     check = QL.OutageCheck(solved)
     if not check.plain:
         gridmodel_for(solved.net)          # refuses what the screen does not judge, whoever solves it
-    out, left, slack, without, seen, afresh = {}, [], [], {}, {}, set()
+    out, left, slack, without, seen, starts = {}, [], [], {}, {}, {}
     at_bus = {b: k for k, n in {**solved.nodes, **check.slacks}.items() for b in n.buses}
     gave = {}                              # key -> (node, Mvar) of a static generator lost beside its machines
     todo: dict = {}
@@ -584,9 +585,9 @@ def _within_limits(work, solved, jobs, batch) -> dict:
                     out[key] = got[key]
                     continue
                 if key not in volts:
-                    # no solution from there: once more with every machine free, then it has none
-                    if fixed and key not in afresh:
-                        afresh.add(key)
+                    # no solution from there: again with every machine free, then one change a round
+                    if starts.get(key, 0) < 2:
+                        starts[key] = 2 if not solved.fixed else starts.get(key, 0) + 1
                         seen[key] = set()
                         again.setdefault(frozenset(), []).append(key)
                     else:
@@ -601,6 +602,8 @@ def _within_limits(work, solved, jobs, batch) -> dict:
                     else:
                         out[key] = got[key]
                     continue
+                if starts.get(key) == 2:
+                    wrong = QL.worst(solved.nodes, wrong, q, check.vm(volts[key]))
                 then = frozenset(QL.changed(dict(fixed), wrong).items())
                 if then in seen[key]:
                     left.append(key)

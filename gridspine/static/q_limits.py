@@ -317,6 +317,24 @@ def changed(fixed, wrong) -> dict:
     return out
 
 
+def worst(nodes, wrong, q, v) -> dict:
+    """
+    The one change of ``wrong`` to make when all of them together lead to no solution: the machine furthest
+    beyond a limit, or, with none beyond one, the voltage furthest off.
+    """
+    over = {
+        k: q[k] - nodes[k].q_max if side == "max" else nodes[k].q_min - q[k]
+        for k, side in wrong.items()
+        if side is not None
+    }
+    k = (
+        max(over, key=over.get)
+        if over
+        else max(wrong, key=lambda k: abs(v[k] - nodes[k].v_set))
+    )
+    return {k: wrong[k]}
+
+
 def _run(w, last, options) -> bool:
     """
     One load flow of ``w``, from the voltages ``last`` of the round before when there are any.
@@ -345,10 +363,11 @@ def _run(w, last, options) -> bool:
     return False
 
 
-def _settle(net, nodes, start, last, options):
+def _settle(net, nodes, start, last, options, single=False):
     """
     Solve, fix or release, solve again. A state seen before means the changes chase each other
-    and nothing is solved; in 805 outages of the 14, 39 and 118-bus grids none did.
+    and nothing is solved; in 805 outages of the 14, 39 and 118-bus grids none did. ``single``:
+    one change a round (``worst``), not all together, which can go too far.
     """
     fixed, seen = dict(start), set()
     for _ in range(MAX_ROUNDS):
@@ -368,14 +387,14 @@ def _settle(net, nodes, start, last, options):
         if state in seen:
             return None
         seen.add(state)
-        fixed = changed(fixed, wrong)
+        fixed = changed(fixed, worst(nodes, wrong, q, v) if single else wrong)
     return None
 
 
-def _with_slack(net, nodes, slacks, fixed, last, options):
+def _with_slack(net, nodes, slacks, fixed, last, options, single=False):
     """``_settle`` with the slack within its limits too."""
     if not slacks:
-        return _settle(net, nodes, fixed, last, options)
+        return _settle(net, nodes, fixed, last, options, single)
 
     def at(v, near):
         w = net
@@ -384,7 +403,7 @@ def _with_slack(net, nodes, slacks, fixed, last, options):
             w.ext_grid, w.gen = net.ext_grid.copy(), net.gen.copy()
             w.ext_grid.loc[w.ext_grid["bus"].isin(slack.buses), "vm_pu"] = v
             w.gen.loc[slack.gens, "vm_pu"] = v
-        got = _settle(w, nodes, *near, options)
+        got = _settle(w, nodes, *near, options, single)
         return None if got is None else (_slack_q(got.net, slack), got)
 
     slack = next(iter(slacks.values()))
@@ -447,15 +466,16 @@ def solve(net, near: Solved | None = None, **options) -> Solved | None:
 
     ``near``: a similar case already solved (the base case of an outage). Its
     fixed machines and voltages are the start; when that leads nowhere all
-    machines begin free. ``options`` go to pandapower's ``runpp``.
+    machines begin free, and at last they are fixed one a round. ``options`` go to pandapower's ``runpp``.
     """
     nodes, slacks = machine_nodes(net), slack_nodes(net)
     done = None
     if near is not None:
         fixed = {k: s for k, s in near.fixed.items() if k in nodes}
         done = _with_slack(net, nodes, slacks, fixed, near.net.res_bus, options)
-    if done is None:
-        done = _with_slack(net, nodes, slacks, {}, None, options)
+    for single in (False, True):
+        if done is None:
+            done = _with_slack(net, nodes, slacks, {}, None, options, single)
     if done is not None:
         _write_back(net, done)
     return done
@@ -542,7 +562,11 @@ class OutageCheck:
         holds no voltage, so it is not judged.
         """
         nodes = {k: n for k, n in self.nodes.items() if k != without}
-        return _wrong(nodes, fixed, q, {k: abs(v[self.at[k]]) for k in nodes})
+        return _wrong(nodes, fixed, q, self.vm(v))
+
+    def vm(self, v) -> dict:
+        """``{node: pu}`` of the machines at the bus voltages ``v``."""
+        return {k: abs(v[self.at[k]]) for k in self.nodes}
 
 
 def no_solution_note(net) -> str:
