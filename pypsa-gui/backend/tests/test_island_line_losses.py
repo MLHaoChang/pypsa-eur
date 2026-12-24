@@ -88,6 +88,8 @@ def test_a_study_from_before_the_losses_reads_as_not_checked(project):
     assert seen()[0]["status"] == "ok"
     _settings(project, transmission_losses=False)
     assert "was run with line losses" in seen()[0]["reason"]
+    _settings(project, transmission_losses=True, sclopf=True)
+    assert "without them (N-1 security leaves them out); run" in seen()[0]["reason"]
 
 
 def test_a_site_without_a_loss_keeps_its_study(project):
