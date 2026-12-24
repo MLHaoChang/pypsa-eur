@@ -135,6 +135,8 @@ class RunSettings(BaseModel):
     #: Who moves the PCC transformer's on-load taps (plan C15): the campus, or
     #: the grid operator (they then stay at the campus file's position).
     pcc_tap_control: Literal["campus", "grid_operator"] = "campus"
+    #: The share of its rated current a library cable may carry as laid, in the investment and the schedule.
+    cable_derating: float = Field(ce.DEFAULTS["cable_derating"], gt=0, le=1)
 
 
 class ExtractRequest(BaseModel):
@@ -450,6 +452,7 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. 422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
+    ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
     from services.dc_candidates import KEYS as CANDIDATE_KEYS
@@ -521,7 +524,13 @@ def save_dc_load(
     except DcLoadUpdateError as exc:
         status = (
             409
-            if exc.kind in ("project_not_open", "dc_series_edited", "dc_candidate_pack")
+            if exc.kind
+            in (
+                "project_not_open",
+                "dc_series_edited",
+                "dc_range_shortened",
+                "dc_candidate_pack",
+            )
             else 422
         )
         raise HTTPException(
@@ -562,11 +571,10 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
 
     ctx = PyPSAService.get_active_context()
     net = ctx.network if ctx.loaded_project == proj.name else None
+    tpl = _eh_templates()  # slow to build: not under the lock, or other reads are refused as busy
     try:
         with PyPSAService.get_lock():
-            return read_inputs(
-                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
-            )
+            return read_inputs(project_registry.project_dir(_row(proj, db)), tpl, net)
     except DcBackupError as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc

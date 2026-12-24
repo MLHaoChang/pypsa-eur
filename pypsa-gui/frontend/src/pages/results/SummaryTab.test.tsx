@@ -123,6 +123,13 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).getByText(/binding · €85\.00\/t/)).toBeTruthy()
   })
 
+  it('says beside the CO₂ total that it is too low (E5-34)', async () => {
+    api.getEmissions.mockResolvedValue({ ...EMISSIONS, efficiency_note: 'diesel_1 has no efficiency.' })
+    renderTab()
+    const card = await screen.findByTestId('summary-emissions')
+    expect((await within(card).findByRole('note')).textContent).toBe('diesel_1 has no efficiency.')
+  })
+
   it('shows unserved energy, its cost at VoLL and the shed hours', async () => {
     renderTab()
     const card = await screen.findByTestId('summary-adequacy')
@@ -139,6 +146,17 @@ describe('the Summary tab (M3)', () => {
     expect(await within(card).findByText(/not modelled/)).toBeTruthy()
     expect(within(card).queryByText(/MWh/)).toBeNull()
     expect(within(card).queryByText('Reserve margin')).toBeNull()
+  })
+
+  it('dispatch without its solve settings says so, never "not modelled"', async () => {
+    api.getLostLoad.mockResolvedValue(null)
+    api.getStatus.mockResolvedValue({ running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept: false })
+    renderTab()
+    const card = await screen.findByTestId('summary-adequacy')
+    expect(await within(card).findByText(
+      "The settings of this network's last solve are not known. Run the solve again to see this result.")).toBeTruthy()
+    expect(within(card).queryByText(/not modelled/)).toBeNull()
+    expect(within(card).queryByText(/MWh/)).toBeNull()
   })
 
   it('a reserve margin the solve enforced says whether it was met', async () => {
@@ -701,6 +719,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(cost.textContent).toContain('(before any shortfall costs)')
     // The study's objective (with its shortfall cost) is not shown beside it as a second figure.
     expect(screen.queryByTestId('summary-objective')).toBeNull()
+  })
+
+  it('says why the cost of an older study\'s solve is not shown', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_out_of_date: true, served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-old')).textContent)
+      .toBe('Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
   })
 
   it('names no solve until the read that says which one answered has settled (walkthrough)', async () => {

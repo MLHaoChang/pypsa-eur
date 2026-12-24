@@ -488,7 +488,8 @@ class Site:
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty.
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``not_judged``: why no
+    filter can be designed on this network, else empty.
     """
 
     units: object
@@ -507,6 +508,7 @@ class Site:
     limit_assumed: bool = False
     scan_notes: tuple = ()
     background_pct: dict = dataclasses.field(default_factory=dict)
+    not_judged: str = ""
 
 
 @dataclasses.dataclass
@@ -667,6 +669,8 @@ def design(site: Site) -> Design:
             ),
         )
 
+    if site.not_judged:
+        return status(NOT_EVALUATED, site.not_judged)
     tdd_unknown = before["verdict"] == "unknown"
     if not triggers:
         if tdd_unknown:

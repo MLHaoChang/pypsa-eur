@@ -603,6 +603,8 @@ def _screens(tmp_path, monkeypatch, spec):
 
     campus = build_campus(spec)
     monkeypatch.setattr(cs, "load_run_campus", lambda run_dir: campus)
+    # no prepared run here to record it: this campus has no links that may be one connection
+    monkeypatch.setattr(cs, "run_unstated", lambda run_dir: {})
     return cs.ssti_screens_campus(tmp_path)
 
 
@@ -1432,16 +1434,14 @@ def _row_of(net, outage=None, **pf):
 
     ``pf`` goes to ``runpp`` (a tight ``tolerance_mva`` for a lightsim reference).
     """
-    from gridspine.static.contingency import branch_loading_pct
+    from gridspine.static.contingency import solved_loading_pct
 
     work = copy.deepcopy(net)
     if outage is not None:
         table, idx = outage
         work[table].at[idx, "in_service"] = False
     pp.runpp(work, **pf)
-    ld = branch_loading_pct(
-        work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values
-    )
+    ld = solved_loading_pct(work)
     return True, False, ld, work.res_bus["vm_pu"].to_numpy(dtype=float)
 
 
@@ -1621,7 +1621,14 @@ def test_an_n2_pair_on_a_capacitor_net_is_read_in_key_order():
     want = _row_of(hand, ("trafo", 1))
     assert bool(conn[0])
     _same_row(
-        (True, False, CON._keyed_loading(net, amps[0]), np.abs(volts[0])), want, 1e-6
+        (
+            True,
+            False,
+            CON._keyed_loading(net, amps[0], volts[0], (a, b)),
+            np.abs(volts[0]),
+        ),
+        want,
+        1e-6,
     )
 
 
@@ -1714,7 +1721,7 @@ def test_cap_free_lightsim_outcomes_are_master_s_byte_for_byte():
             "pair",
             i,
             bool(conn[i]),
-            r(CON._keyed_loading(net, amps[i])),
+            r(CON._keyed_loading(net, amps[i], volts[i], ((0, 2), (3, 7))[i])),
             r(np.abs(volts[i])),
         )
         for i in range(2)
@@ -1722,17 +1729,17 @@ def test_cap_free_lightsim_outcomes_are_master_s_byte_for_byte():
     assert tuple(got) == _CAP_FREE_MASTER
 
 
-_CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_planning_criteria._net, 12 significant digits
+_CAP_FREE_MASTER = (  # loading at the larger of both ends (E2-09); the rest is master's output with GC-01j, 12 significant digits
     (
         "BUS_A-BUS_B-1",
         True,
         False,
         [
             0.0,
-            59.3570351424,
+            59.4789577488,
             18.087081736,
-            19.060640519,
-            5.56452856368,
+            19.5306618429,
+            5.59597823298,
             16.8841440263,
             24.7061097856,
             58.5750411802,
@@ -1744,11 +1751,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            59.3570351424,
+            59.4789577488,
             0.0,
             18.087081736,
-            19.060640519,
-            5.56452856368,
+            19.5306618429,
+            5.59597823298,
             16.8841440263,
             24.7061097856,
             58.5750411802,
@@ -1760,11 +1767,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            38.1024797094,
-            38.1024797094,
+            38.204243004,
+            38.204243004,
             0.0,
-            5.94078719612,
-            5.46094370817,
+            6.95880256627,
+            5.49287295691,
             5.18970189994,
             36.3315584806,
             46.5583482493,
@@ -1776,11 +1783,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            31.7459911716,
-            31.7459911716,
+            31.8570782992,
+            31.8570782992,
             13.0334004001,
-            8.15743558527,
-            5.44365213159,
+            8.73527055005,
+            5.47566265929,
             49.2051043223,
             0.0,
             87.4124146735,
@@ -1793,11 +1800,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            38.6734541211,
-            38.6734541211,
+            38.8223545651,
+            38.8223545651,
             0.934263057353,
             0.0,
-            5.49918929171,
+            5.53094001492,
             16.3899836649,
             25.3204730932,
             57.775760096,
@@ -1809,12 +1816,12 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            37.4120875786,
-            37.4120875786,
+            37.5701659019,
+            37.5701659019,
             4.48464340267,
-            15.9854508012,
-            5.50013261024,
-            60.483300223,
+            16.3794064513,
+            5.53187895179,
+            60.4907272281,
             92.8065598935,
             0.0,
         ],
@@ -1825,11 +1832,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            33.9927197812,
-            33.9927197812,
+            34.1207286804,
+            34.1207286804,
             8.81768533017,
-            11.6852686932,
-            5.46351864543,
+            12.1273351402,
+            5.49543582081,
             0.0,
             38.8329399594,
             43.6446710617,
@@ -1841,11 +1848,11 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         False,
         [
-            36.1078692643,
-            36.1078692643,
-            16.6816726827,
-            6.79063799669,
-            5.48464332966,
+            36.2530928551,
+            36.2530928551,
+            16.8928251764,
+            7.03765661486,
+            5.51646174967,
             4.86798459172,
             34.9825416034,
             48.5522903994,
@@ -1865,10 +1872,10 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         True,
         [
             0.0,
-            77.2387255385,
+            77.3209495069,
             0.0,
-            11.0832286907,
-            5.5766425006,
+            12.1251974694,
+            5.60803689614,
             10.1785984573,
             35.4622368324,
             49.4127191814,
@@ -1880,12 +1887,12 @@ _CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_
         1,
         True,
         [
-            46.0266594503,
-            46.0266594503,
-            10.5421322975,
+            46.1984326503,
+            46.1984326503,
+            10.648658616,
             0.0,
-            5.55505142555,
-            61.3891162846,
+            5.58654445502,
+            61.3964693782,
             94.0499340894,
             0.0,
         ],

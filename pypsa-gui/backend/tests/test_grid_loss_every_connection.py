@@ -552,8 +552,9 @@ def test_the_data_centre_s_proof_and_stress_do_not_see_a_split_connection():
         )["contingencies"]
         years.append(row["critical_unserved_mwh"])
         assert len(single) == (0 if connections == 1 else 2)
-    # by hand at the site bus: 183.3 MWh of critical load and 1.4 of transformer losses, less 120 of gensets and 9.6 of PV
-    assert proofs[0] == ("fail", pytest.approx(54.6, abs=0.1))
+    # by hand: 183.3 MWh of critical load, less what four of the five 6 MW gensets (one is the spare that is out) and
+    # the PV give in 4 h, 96 + 9.6 MWh, of which the transformers lose 0.6
+    assert proofs[0] == ("fail", pytest.approx(78.3, abs=0.1))
     assert proofs[1] == ("fail", pytest.approx(proofs[0][1]))
     assert years[1] == pytest.approx(years[0]) and years[0] > 1000
 

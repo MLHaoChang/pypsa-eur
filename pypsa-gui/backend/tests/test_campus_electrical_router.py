@@ -59,19 +59,19 @@ def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeyp
     ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": None,
                                                     "margin": 0.2, "n_minus_1": True, "invest": True,
                                                     "pcc_switchgear_by_operator": False,
-                                                    "pcc_tap_control": "campus"}),
+                                                    "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"invest": False}, {"k": 3, "pf": None, "profile": None,
                                                   "margin": 0.2, "n_minus_1": True, "invest": False,
                                                   "pcc_switchgear_by_operator": False,
-                                                  "pcc_tap_control": "campus"}),
+                                                  "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": None,
                                                                    "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                    "pcc_switchgear_by_operator": True,
-                                                                   "pcc_tap_control": "campus"}),
+                                                                   "pcc_tap_control": "campus", "cable_derating": 0.8}),
     ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": None,
                                                                      "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                      "pcc_switchgear_by_operator": False,
-                                                                     "pcc_tap_control": "grid_operator"}),
+                                                                     "pcc_tap_control": "grid_operator", "cable_derating": 0.8}),
 ])
 def test_run_queues_the_study_with_the_settings_and_answers_202(client, hub, monkeypatch, payload, expected):
     """The run is a solve-queue job (E2E demo plan 2026-10-14, D1): the route
@@ -180,7 +180,7 @@ def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions
     assert resp.status_code == 200 and resp.json() == {"state": "running", "cancelling": True}
     assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": None, "margin": 0.2,
                                               "n_minus_1": True, "invest": True, "pcc_switchgear_by_operator": False,
-                                              "pcc_tap_control": "campus"}),
+                                              "pcc_tap_control": "campus", "cable_derating": 0.8}),
                      ("status", "Router Hub"), ("cancel", "Router Hub")]
 
 

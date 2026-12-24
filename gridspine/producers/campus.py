@@ -79,7 +79,7 @@ Translation, in the order the draft is built:
   results find it (plan C2).
 
 Duck-typed on the network object: only ``buses``, ``generators``,
-``storage_units``, ``loads``, ``links``, ``lines``, ``loads_t.p_set`` and
+``storage_units``, ``loads``, ``links``, ``lines``, ``loads_t`` and
 ``meta`` are read, and pypsa is never imported here.
 ``producers/pypsa_nodal.py`` stays the only module that loads a network file.
 """
@@ -377,15 +377,22 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if "s_mva" in u:
             u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
     req = island["requirements"]
-    out = _retag(req)
-    out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],
-               gfl_min_case=req["gfl_min_case"],
-               frequency_limits={k: _retag(v) for k, v in req["frequency_limits"].items()})
+    out = draft_requirements(req)
     if req["ride_through_storage"]:
         rts = _translate(req["ride_through_storage"], pypsa_ids, "ride_through_storage", skipped, known)
         if rts:
             out["ride_through_storage"] = rts
     spec["island"] = out
+
+
+def draft_requirements(req) -> dict:
+    """The campus file's block of the island requirements ``req`` (validated), without
+    ``ride_through_storage``, which needs the drafted units."""
+    out = _retag(req)
+    out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],
+               gfl_min_case=req["gfl_min_case"],
+               frequency_limits={k: _retag(v) for k, v in req["frequency_limits"].items()})
+    return out
 
 
 def _translate(names, pypsa_ids, what, skipped, known):
@@ -576,6 +583,19 @@ def _claim(eid, taken, what):
     return eid
 
 
+def _peak_load(n, lname, skipped) -> float:
+    """A load's highest power, from the series the hourly results take (``_injection``): the served power of a solve,
+    which has the plan's load growth in it, else the set point. A served power that is no number leaves the set point,
+    and ``skipped`` says so."""
+    try:
+        return -float(_injection(n, "loads", "loads_t", lname, lname, solved=False).min())
+    except (TypeError, ValueError):
+        p_set = n.loads_t.p_set
+        peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
+        return peak
+
+
 def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
     → one MV cable per unit → unit MV bus → one transformer per class
@@ -585,10 +605,9 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     kv = float(n.buses.at[tree.mv, "v_nom"])
     mv_id = bus_ids[tree.mv]
     bus_taken = set(bus_ids.values())
-    p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     peaks = {}
     for src, lname in tree.loads.items():
-        peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(n.loads.at[lname, "p_set"])
+        peak = _peak_load(n, lname, skipped)
         if peak <= 0:
             skipped.append(f"load {lname}: never draws power")
         else:
@@ -842,9 +861,11 @@ def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -860,14 +881,23 @@ def _branches(n, campus) -> dict:
         if x not in named:
             between.setdefault(frozenset(ends), []).append(x)
     between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
             if ends <= set(n.buses.index):
                 out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(pair, []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
@@ -1208,7 +1238,6 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         pypsa_ids[sname] = [eid]
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
-    p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():
@@ -1217,7 +1246,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if bus not in bus_ids:
             skipped.append(f"load {lname}: {where(bus)}")
             continue
-        peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(loads.at[lname, "p_set"])
+        peak = _peak_load(n, lname, skipped)
         if peak <= 0:
             skipped.append(f"load {lname}: never draws power")
             continue

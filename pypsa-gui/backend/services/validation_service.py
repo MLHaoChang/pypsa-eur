@@ -239,6 +239,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
     return out
 
 
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
+
+
 def _check_bus_v_nom(n) -> list[Issue]:
     out: list[Issue] = []
     for name in n.buses.index:
@@ -626,6 +634,24 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
             out.append(_warn("multi_period_no_extendable", "", "",
                 "investment_periods configured but no asset is extendable. "
                 "Multi-period LP has no investment decision to make."))
+
+    # An asset's own rate that the inflation leaves without a usable real rate: refused here, by asset, not from
+    # inside the solve's cost fill.
+    from services.asset_schema.derive import number
+    from services.solver.periodized_costs import rates_in_force
+    rates = rates_in_force(cfg)
+    if rates.inflation:
+        for cls, df in (("Generator", n.generators), ("Link", n.links), ("StorageUnit", n.storage_units),
+                        ("Store", n.stores), ("Line", n.lines), ("Transformer", n.transformers)):
+            for name in df.index if "discount_rate" in df.columns else ():
+                try:
+                    rates.real(number(df.at[name, "discount_rate"]))
+                except ValueError as exc:
+                    out.append(_err("real_rate_unusable", cls, str(name), f"{exc}."))
+        try:
+            rates.real()
+        except ValueError as exc:
+            out.append(_err("real_rate_unusable", "", "", f"{exc}."))
 
     # Discount-rate recompute relies on overnight_cost being set on assets.
     # If no asset has it, the annuity calc touches nothing (the user-typed
@@ -2377,6 +2403,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2482,6 +2528,12 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
         ))
+
+    not_counted = dict(facts.get("not_counted") or {})
+    if not_counted:
+        from services.solver.adequacy import not_counted_message
+        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
+                            not_counted_message(not_counted)))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2811,6 +2863,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)
@@ -2886,6 +2939,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

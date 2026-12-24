@@ -1149,6 +1149,67 @@ _FLICKER_SCREENING = ("a screening estimate (IEC 61000-3-7 analytic method, d = 
                       "by up to 1.1; above the limit a flicker-meter study is needed")
 
 
+def _quoted(names) -> str:
+    """Asset ids as the app reads them, each in quotes: “a”, “b” and “c”."""
+    *most, last = (f"“{_display(n)}”" for n in names)
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _smoothing_words(phase: dict, env_unit: dict) -> str | None:
+    """What the battery or UPS takes off the swing in the phase that decides the flicker row; None without one."""
+    units = phase.get("units")
+    if not units:
+        return None
+    many = len(units) > 1
+    takes, its = f"{_quoted(units)} {'take' if many else 'takes'}", "their" if many else "its"
+    off = env_unit["p_sm_mw"]
+    if off > 0:
+        return f"{takes} {off:.3g} MW off the swing of {off + env_unit['p_res_mw']:.3g} MW"
+    left = "no energy is" if phase.get("reserve_mwh", 0.0) <= 0 else "too little power or energy is"
+    return f"{takes} nothing off the swing: {left} left after {its} backup duty"
+
+
+def _taken_off(phase: dict, after: dict | None) -> float:
+    """What the battery or UPS takes off the swing of one screened phase, MW. The screen gives the oscillation it
+    covers for all units together, so it is left out when one of them is a UPS that isn't counted."""
+    if after is None:
+        return 0.0
+    smoothed = after["amplitude_mw"] - after["residual_amplitude_mw"]
+    return after["covered_step_mw"] + (0.0 if _not_counted(phase, after) else smoothed)
+
+
+def _not_counted(phase: dict, after: dict | None) -> tuple[list[str], bool] | None:
+    """``(units, for want of a walk-in time)`` that the flicker row leaves out of one screened phase, else None.
+    A phase that is short of power or energy still counts its batteries, but not a UPS without its walk-in."""
+    units, missing = phase.get("units") or [], bool(phase.get("missing"))
+    if after is not None:
+        units = [x["unit"] for x in phase["latency"] if x["kind"] == "ups" and x["unit"] in units] if missing else []
+    return (units, missing) if units else None
+
+
+def _not_counted_words(units: list[str], no_walk_in: bool, above: bool | None, complete: bool) -> str:
+    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do.
+    ``above``: the figure without it is over the limit, None with no figure; ``complete``: the figure holds every
+    unit."""
+    many = len(units) > 1
+    if no_walk_in:
+        why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
+        fix = "Set the walk-in time in the island settings"
+    else:
+        why = "the ramp limit of the connection can't be read"
+        fix = "Correct the ramp limit in the study basis"
+    without = "them" if many else "it"
+    said = f"{_quoted(units)} {'are' if many else 'is'} not counted, because {why}"
+    if above is None:
+        return f"{said}. {fix}, then check again"
+    if above:
+        return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
+                f"{fix}, then check again")
+    if complete:
+        return f"{said}; the flicker is below the limit without {without}"
+    return f"{said}. Without {without} the flicker of the units that could be calculated is below the limit"
+
+
 def _flicker_row(inp: _Inputs) -> dict:
     """The flicker severity the process units cause at the PoC (grid-to-process issue 17,
     ``gridspine.static.flicker``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
@@ -1175,17 +1236,19 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
-    env_unit = None
+    env_unit = not_counted = smoothing = None
     if units is not None and inp.envelope is not None:
         import pandas as pd
         from services.adequacy import flicker_inputs as fi
-        from services.adequacy.smoothing import _reserve, _year
 
-        p_sm = 0.0
-        if inp.island_raw is not None:
-            p_sm = float(_reserve(inp.n, inp.island_raw, _year((inp.envelope["phases"][-1] or {}).get("cod")))["mw"])
+        # What the smoothing screen covers with the power AND the energy left after the backup duty.
+        screened = _screened_phases(inp, _ramp_limit(inp)[0], None)
+        p_sm = [_taken_off(ph, after) for ph, after in screened] or [0.0] * len(inp.envelope["phases"])
+        not_counted = next((words for words in (_not_counted(ph, after) for ph, after in screened) if words), None)
         env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
-        cycles = env_unit.pop("cycles_per_min")
+        cycles, deciding = env_unit.pop("cycles_per_min"), env_unit.pop("phase")
+        if screened and not_counted is None:
+            smoothing = _smoothing_words(screened[deciding][0], env_unit)
         env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
         units = pd.concat([units, pd.DataFrame([{"unit": env_unit["unit"], "poc": "PoC",
                                                  "step_mva": env_unit["step_mva"],
@@ -1248,6 +1311,14 @@ def _flicker_row(inp: _Inputs) -> dict:
         notes.append("a unit without its inputs or outside the method blocks a pass")
     notes.append(f"S_k {sk:g} MVA; {_FLICKER_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_FLICKER["otherwise"]}.get(poc["verdict"], "unknown")
+    if not_counted is not None:
+        # Without it the row can still pass; above the limit it is not known whether the battery would help.
+        verdict = "pass" if verdict == "pass" else "unknown"
+        shown = p if by_pst else plt
+        above = None if shown is None else _judge(shown, limit, RULE_FLICKER) != "pass"
+        smoothing = _not_counted_words(*not_counted, above, verdict == "pass")
+    if smoothing is not None:
+        notes.insert(0 if p is None else 1, smoothing)          # it is what moves the result: right after the figures
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
                project_value=p if by_pst else plt, verdict=verdict, assumed=lim_assumed or fault_assumed,
                note="; ".join(notes), section="assets", target=target)
@@ -1386,6 +1457,16 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
             field = "motor_kw" if d is None and _num(rec["motor_kw"]) is None else "start_method"
             target = _target("assets", "Link", name, field)
         notes = [r["note"]]
+        own_k = _num(rec["i_start_pu"])
+        # What a computed value rests on, and what would help a failed start (integrated design, issue 28).
+        rests_on = [] if d is None else ms.assumed_inputs(own_k, limit is not None and lim_assumed, fault_assumed)
+        options = ms.start_method_options(rec, sources["PoC"], q_gfm, limit) if r["verdict"] == "fail" else []
+        remedy = ms.remedy_text(options, limit, own_k)
+        if remedy:
+            # Directly after the result: the table's note goes on with the short-circuit level it used.
+            basis = ms.short_circuit_power(sources["PoC"])[-1]
+            head, _, tail = r["note"].partition(f"; {basis}")
+            notes = [head, remedy, f"Assumed data behind this result: {', '.join(rests_on)}.", basis + tail]
         if d is not None:
             notes += [q_note] if q_note else []
             notes.append(_MOTOR_START_SCREENING)
@@ -1398,6 +1479,7 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
         row["motor_start"] = {k: (r[k] if isinstance(r[k], str) or r[k] is None else _num(r[k]))
                               for k in ("motor_kw", "start_method", "start_multiple", "start_pf", "s_start_mva",
                                         "q_gfm_mvar", "sk_mva", "sk_case", "c", "s_sc_mva", "du_pct")}
+        row["motor_start"].update(options=options, remedy=remedy, assumed_inputs=rests_on)
         rows.append(row)
     return rows
 
@@ -1465,6 +1547,38 @@ def judge_bounded(periods: list[tuple], limit: float, rule: dict) -> tuple[str, 
     raise ValueError("no period to judge")
 
 
+#: What a screening row says before the reason, when it stays below its limit on links that may be one connection.
+SPLIT_SCREEN_NOTE = "Links that may be one connection count as two here, which may be the only cause: "
+
+#: What the run writes on a screen it did not evaluate for that reason (``campus_study.SCREEN_UNJUDGED_NOTE``).
+SPLIT_SCREEN_OPEN = "links that may be one connection count as two"
+
+
+def _links_not_stated(rows: list[dict], ce, run: pathlib.Path, meta: dict) -> list[dict]:
+    """The rows of a screen on a run that does not say whether two links are one connection (``meta``'s
+    ``unstated_connections``, or a run from before it was recorded): a pass reads unknown without its value, a
+    row over its limit stays, each with the reason and the way to the field that settles it."""
+    said = meta.get("unstated_connections")
+    said = said if isinstance(said, dict) else {}
+    why = said.get("reason")
+    if not why and any(r["verdict"] == "pass" for r in rows) and ce.unstated_not_recorded(run):
+        why = ce.UNSTATED_NOT_RECORDED
+    links = said.get("links")
+    for row in rows if why else ():
+        if row["verdict"] == "pass":
+            row.update(verdict="unknown", project_value=None, note=f"Not judged: {why}")
+            row.pop("project_value_is_lower_bound", None)
+        elif row["verdict"] in ("warn", "fail"):
+            row["note"] = f"{SPLIT_SCREEN_NOTE}{why} {row['note']}"
+        elif SPLIT_SCREEN_OPEN in row["note"]:           # the run already kept its "clear" from counting
+            row["note"] = f"Not judged: {why}"
+        else:
+            continue
+        if links:
+            row["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
+    return rows
+
+
 def _vs_rows(inp: _Inputs) -> list[dict]:
     """The P–V and Q–V margins at the PoC (study harness issue 18, ``campus_study.voltage_stability_campus``),
     worst over the campus run's periods, each against its least margin: screening, so below warns."""
@@ -1529,7 +1643,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
         row["project_value_is_lower_bound"] = bound
         row["period"] = period
         rows.append(row)
-    return rows
+    return _links_not_stated(rows, ce, run, _read_json(run / ce.VOLTAGE_STABILITY_META) or {})
 
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
@@ -2144,8 +2258,11 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
         return _row(rid, _SSTI_REQ[rid], project_value=None, verdict="unknown",
                     note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
 
-    case = grid_case(inp)
-    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
+    case, (ce, run) = grid_case(inp), _gc03_run(inp)
+    screen = ssti_record(meta, "uif")
+    if screen is not None and isinstance(meta.get("unstated_connections"), dict):
+        screen = _uif_as_drawn(screen, read["uif"])
+    uif = (_uif_row(inp, screen, read["uif"], common, case) if ssti_record(meta, "uif") is not None
            else unreadable(SSTI_UIF))
     # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
     if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
@@ -2155,7 +2272,21 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
            if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
     ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
                 note=_ssti_say(SSCI_REASON), **common)
-    return [uif, sub, ssci]
+    return [*_links_not_stated([uif, sub], ce, run, meta), ssci]
+
+
+def _uif_as_drawn(screen: dict, table) -> dict:
+    """The run's UIF record with the verdicts its own figures give, where links that may be one connection kept
+    a clear from counting (``campus_study.ssti_screens_campus``): the row is then read as on any other run, so a
+    flag of one state is not lost behind the other, and ``_links_not_stated`` turns a pass into unknown."""
+    limit = _finite_number(screen.get("threshold"))
+    unfed = table is not None and "uif" in table and bool(table.loc[uif_island(table), "uif"].isna().any())
+    out = dict(screen)
+    for verdict, worst, blank in (("verdict", "worst_uif", False), ("island_verdict", "island_worst_uif", unfed)):
+        value = _finite_number(screen.get(worst))
+        if screen.get(verdict) == "not evaluated" and not blank and None not in (limit, value) and value <= limit:
+            out[verdict] = "clear"
+    return out
 
 
 def readiness_fact(card: dict, row_id: str):
@@ -2577,6 +2708,16 @@ def _lole_row(inp: _Inputs) -> dict:
 _AFTER_IDS = ("ramp_rate", "oscillation", "rapid_voltage_change")
 
 
+def _screened_phases(inp: _Inputs, ramp_limit: float | None, oscillation_limit: float | None) -> list[tuple]:
+    """``[(phase, after_mitigation(phase))]`` of the smoothing screen; [] without an envelope or an island sidecar."""
+    from services.adequacy.smoothing import after_mitigation, smoothing_screen
+
+    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope, ramp_limit_mw_per_min=ramp_limit,
+                              oscillation_limit_pct=oscillation_limit, connection_mw=inp.connection_mw,
+                              band_hz=OSCILLATION_BAND_HZ)
+    return [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
+
+
 def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     """Add ``after_battery: {value, verdict, rule, units, note}`` to the
     ramp, oscillation and voltage-change rows: the value the point of
@@ -2585,18 +2726,12 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     declared rule. The row's own verdict stays before mitigation. Nothing is
     added without an AI-training envelope, an island sidecar or a committed
     battery/UPS; "not known yet" where the row itself has no value."""
-    from services.adequacy.smoothing import after_mitigation, smoothing_screen
-
     by_id = {r["id"]: r for r in rows if r["id"] in _AFTER_IDS}
     ramp, osc = by_id.get("ramp_rate"), by_id.get("oscillation")
     if inp.envelope is None or inp.n is None or inp.island_raw is None or ramp is None:
         return
-    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope,
-                              ramp_limit_mw_per_min=ramp["limit"],
-                              oscillation_limit_pct=(osc or {}).get("limit"),
-                              connection_mw=inp.connection_mw, band_hz=OSCILLATION_BAND_HZ)
-    screened = [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
-    screened = [(ph, after) for ph, after in screened if after is not None]
+    screened = [(ph, after) for ph, after in _screened_phases(inp, ramp["limit"], (osc or {}).get("limit"))
+                if after is not None]
     if not screened:
         return
     units = sorted({u for ph, _ in screened for u in ph["units"]})
@@ -2776,11 +2911,14 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # Both are written only while the project does not say whether two links are one connection: the cases that
-    # would have passed, and why they do not count.
+    # The cases that were not judged, and why while the project does not say whether two links are one connection:
+    # then they are the cases that would have passed.
     open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
     why = said.get("reason", "") if isinstance(said, dict) else None
+    # Written for a connection that is normally open: no case is judged, whatever the links say.
+    open_reason = meta.get("not_judged_reason")
     if (None in (cases, failures, open_) or not isinstance(why, str)
+            or not (open_reason is None or (isinstance(open_reason, str) and open_reason.strip()))
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -2795,37 +2933,47 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures
                 and int((frame["verdict"].astype(str) == "not_judged").sum()) == open_) if cases else True
-    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not why)
-            or (why and expect == "pass")):
+    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not (why or open_reason))
+            or (why and expect == "pass") or (open_reason and (open_ != cases or failures or nc))):
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
-    if open_:
+    if open_reason:
+        words = [f"Not judged: {open_reason}"]
+    elif open_:
         words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
     elif why and failures:
         words.append(f"The split of the flow over two links may be the only cause: {why}")
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
-    if un:
+    if un and not open_reason:
         words.append(f"{un} hour{'s' if un != 1 else ''} had no contingency to screen.")
     if ex:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
-                     f"left out, so the screen cannot pass "
+                     f"left out{'' if open_reason else ', so the screen cannot pass'} "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
     return planning_verdict(expect), " ".join(words)
 
 
 def _planning_rows(inp: _Inputs) -> list[dict]:
     """The planning-criteria row (``_planning_judged``); off-grid its note says the campus's own N-1 is
-    screened and the TSO's code does not apply."""
+    screened and the TSO's code does not apply, unless the connection is normally open (``_run_not_screened``)."""
     rows = _planning_judged(inp)
-    if grid_case(inp) != "grid":
+    if grid_case(inp) != "grid" and not _run_not_screened(inp):
         for r in rows:
             r["note"] = f"{r['note'].rstrip('.')}. {PLANNING_OFF_GRID}"
     return rows
+
+
+def _run_not_screened(inp: _Inputs) -> bool:
+    """The campus run's own N-1 is not screened: its connection is normally open, or its campus file cannot be
+    read. False without a run."""
+    ce, run = _gc03_run(inp)
+    kept = (ce.cs.CAMPUS_YAML, ce.PLANNING_META, ce.PLANNING_ERROR)
+    return any((run / f).is_file() for f in kept) and ce.planning_not_judged(run, {}) is not None
 
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
@@ -2857,6 +3005,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     if not isinstance(meta, dict):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=_gc03_missing(run, "planning screen", CAMPUS_YAML), **common)]
+    why = ce.planning_not_judged(run, meta)
+    if why:
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=why, **common)]
     try:
         frame = pd.read_csv(run / PLANNING_CSV)
     except (OSError, ValueError):
@@ -2868,13 +3020,13 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
-    if not violations and meta.get("not_judged"):
+    if not violations and (meta.get("not_judged") or meta.get("not_judged_reason")):
         violations = None                              # the other cases were not judged: a zero would read as a result
     if verdict == "pass" and ce.unstated_not_recorded(run):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=ce.UNSTATED_NOT_RECORDED, **common)]
     links = (meta.get("unstated_connections") or {}).get("links")
-    if links:                                          # the way to the field that settles it
+    if links and not meta.get("not_judged_reason"):    # the way to the field that settles it
         common["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
@@ -3290,17 +3442,21 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
-    late = {"not_run": "grid checks fill in after the run",
+    said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if after["judged"] and after["not_checked"]:
+        said += f", {after['not_checked']} not judged"
+    late = {"not_run": "grid study not run yet",
             "unreadable": "grid checks could not be read: run the study again",
-            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
-            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+            "stale": f"grid checks after the run (out of date): {said}",
+            "ready": f"grid checks after the run: {said}"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
         "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
-        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+        "headline": (f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else "")
+                     + f" · {late}"),
     }
     return {"before_run": before, "after_run": after, "text": text}
 

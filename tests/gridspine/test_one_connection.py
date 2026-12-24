@@ -371,6 +371,50 @@ def test_no_check_passes_on_two_halves_of_a_file_without_any_name(tmp_path, kv, 
     pd.testing.assert_series_equal(*status)
 
 
+@pytest.mark.parametrize("kept", ["grid_import", "grid_export"])
+@pytest.mark.parametrize("named", [(), ("poi",)])
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_a_named_half_beside_a_nameless_one_is_a_pair(tmp_path, kv, named, kept):
+    """One link drawn with its project name, the other by hand between the same two campus buses."""
+    n = import_plant(None, kv)
+    section = "cables" if kv == 110.0 else "transformers"
+    whole = draft_campus(n).spec["campus"][section]
+    name = next(eid for eid, e in whole.items() if e["pypsa_name"] == kept)
+
+    def half(texts=None):
+        spec = by_hand(import_plant(texts, kv), *named)
+        spec["campus"][section][name]["pypsa_name"] = kept
+        return spec
+
+    pair = ["grid_export", "grid_import"]
+    assert unstated_connections(n, half()) == dict.fromkeys(whole, pair)
+    out = run(tmp_path, n, spec=half())
+    assert run_unstated(out) == dict.fromkeys(whole, pair)
+    assert planning_campus(out)["not_judged"] and "pass" not in str(verdicts(out))
+    two = import_plant(("a", "b"), kv)
+    assert unstated_connections(two, half(("a", "b"))) == {}
+    check_connections(two, half(("a", "b")))
+    with pytest.raises(ContractError, match="draws them as separate connections"):
+        check_connections(import_plant((ONE, ONE), kv), half())
+
+
+def test_a_nameless_cable_beside_a_named_one_stands_for_links_between_the_same_buses_only():
+    n = plant(texts=None)
+    spec = by_hand(n)
+    first = next(iter(spec["campus"]["cables"]))
+    spec["campus"]["cables"][first]["pypsa_name"] = "grid_import"
+    n.add("Bus", "far", v_nom=110.0)
+    n.links.loc["grid_export", "bus0"] = "far"  # the export now starts elsewhere
+    n.links.loc["grid_export", "bus1"] = "grid"
+    assert unstated_connections(n, spec) == {}
+    # two cables that both draw power in are no pair
+    n = plant(texts=None)
+    n.links.loc["grid_export", ["bus0", "bus1"]] = n.links.loc[
+        "grid_import", ["bus0", "bus1"]
+    ].tolist()
+    assert unstated_connections(n, spec) == {}
+
+
 @pytest.mark.parametrize("kv", [110.0, 20.0])
 def test_a_file_without_any_name_is_held_against_the_texts(tmp_path, kv):
     n = import_plant(("a", "b"), kv)
@@ -808,9 +852,10 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
         and "Physical connection" in row["detail_with_measures"]
     )
     assert rest.at["pcc_voltage", "status_with_measures"] == "pass"
-    assert "pass" not in set(
-        rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"]
-    )
+    # no cable is a possible half here, so the cables are judged
+    assert rest.at["cable_loading", "status_with_measures"] == "pass"
+    rests = rest.index.intersection(SPLIT_CHECKS).drop("cable_loading")
+    assert "pass" not in set(rest.loc[rests, "status_with_measures"])
 
 
 def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):

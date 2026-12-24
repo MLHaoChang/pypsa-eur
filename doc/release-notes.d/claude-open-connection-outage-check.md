@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): On a site whose grid connection is normally open, the outage check no longer reports passes or failures: it used the load flow with the connection closed, which is not how the site runs. Every case now reads "not judged" with the reason, and results of earlier runs ask for a new campus study.

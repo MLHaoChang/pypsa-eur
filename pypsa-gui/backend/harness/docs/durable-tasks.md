@@ -822,8 +822,9 @@ this network.
   - `process.motor_start` (warn, `eq pass`): the scorecard's own rows
     (`grid_readiness._motor_start_rows`) on the live network and the project's
     campus grid code (settings or a grid code it cannot read are no evidence,
-    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU and the limit; an unknown
-    row with no fail is no evidence;
+    `grid_code_unreadable`, never the default); a FAIL names the unit, its ΔU, the limit and the ΔU of
+    each start method the screen knows; an unknown
+    row with no fail is no evidence, and its reason names the units with no motor data and the computed starts;
   - `process.restart` (warn, `eq 0`): the units that fail to restart after a
     grid trip (`gridspine` restart sequence on the units the dip classes trip,
     each start on the motor-start rows' PoC source);
@@ -1108,7 +1109,10 @@ else.
     the edit counter. It also copies, byte for byte, every other file the
     queued solve reads, plus the template sidecars (`solve_capture.sidecars()`:
     the island config, cuts and campus input; `eh_template.json` and
-    `grid_readiness_limits.json`). The directory is written under a temporary
+    `grid_readiness_limits.json`) and the common-cause groups
+    (`solve_capture.captured_only()`: a contingency rule reads them, but they
+    are no sidecar, so only a rule that uses them puts them in the compare,
+    through the exact fingerprint). The directory is written under a temporary
     name, `manifest.json` (each file's sha256, the exact fingerprint, the
     edit counter) last, then renamed. The manifest's sha256 is the identity on
     the job row (`solve_jobs.capture`, migration 0011).
@@ -1129,7 +1133,9 @@ else.
     runs with user code off. A file the manifest names that is missing from
     the capture is `capture_mismatch`; the loaders never fall back to the
     project's copy. `results_state.pkl` is not captured: the write-back saves
-    the new solve's own results, never an older state.
+    the new solve's own results. Of the older state it carries over only the
+    finished Energy Hub study record; while a study runs, the finished one on
+    disk stays.
   - **Write-back.** Under the project's locks, the result is saved to the
     project only when the full identity (exact fingerprint, edit counter,
     sidecar sha256) still equals the capture's. Otherwise nothing is written,
@@ -1137,12 +1143,16 @@ else.
     Sidecar writers (campus and island routes, the island-cuts apply loop,
     grid limits) hold no context lock, so the compare and the save are not
     atomic for sidecars: after the save, still under the locks, the sidecars
-    are hashed again, and any change also records `applied: false,
+    (and, with a contingency rule, the common-cause groups) are hashed again, and any change also records `applied: false,
     inputs_changed` (the saved network then sits beside the newer sidecar,
     and is not the run's evidence). Only `applied: true` counts: the
     `solve.*` gate facts read anything else on a captured job as no
     evidence, so the run stops for the user, and the run evidence's summary
-    names the capture.
+    names the capture. The config saved is the project's own at that moment,
+    not the job's: the compare showed they agree on everything the solve
+    reads, so a finance or business-case edit made meanwhile is kept. A
+    pending market-pack pin is written beside it; if that write fails, it
+    stays pending.
   - **Refusals and cleanup.** A run's enqueue is refused
     `solve_already_queued` while another job of the project is active: it is
     never merged into one. One naming another project is refused

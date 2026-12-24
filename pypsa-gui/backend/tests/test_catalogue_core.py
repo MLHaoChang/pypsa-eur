@@ -39,11 +39,11 @@ def _mentions(text: str, names: set[str]) -> list[str]:
 
 
 def test_one_entry_per_field_row():
-    """One entry per asset-form row plus the 58 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role;
+    """One entry per asset-form row plus the 59 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role;
     DC chain 22 the three SCUC settings; DC 13 the 13 cooling-plant rows; DC chain 23 the five reserve-product settings;
-    DC chain 26 the normal and emergency events)."""
+    DC chain 26 the normal and emergency events; E2-10 the usable cable current)."""
     rows = sum(len(fields_for(c)) for c in known_components())
-    assert len(ENTRIES) == rows + 58
+    assert len(ENTRIES) == rows + 59
 
 
 @pytest.mark.parametrize("e", ENTRIES, ids=lambda e: e.id)
@@ -247,6 +247,7 @@ def test_asset_types_complete():
             for pattern in (
                 m.carrier,
                 m.generic_unless,
+                m.name,
                 m.far_carrier and m.far_carrier[1],
             ):
                 if pattern:

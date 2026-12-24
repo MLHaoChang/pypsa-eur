@@ -248,7 +248,17 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     # placeholder this pin held ("not sized yet: filter sizing is not part of this study").
     # LG-05 PR2 (GK A R3): the one further change is the assumption row naming the cable resistance
     # the voltage drop used (cable_r_basis); every other byte is master 8c8610df's.
-    assert hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest() == (
+    # E2-10: two assumptions are shown in percent, as the study settings take them; nothing else changed.
+    then = {"derating": ("Derating", 0.8), "margin": ("Margin", 0.2)}
+    shown = {a["name"]: (a["label"], a["value"], a["unit"]) for a in out["assumptions"]}
+    assert shown["derating"] == ("Usable cable current", 80.0, "% of rated")
+    assert shown["margin"] == ("Design margin", 20.0, "%")
+    for a in out["assumptions"]:
+        if a["name"] in then:
+            a["label"], a["value"] = then[a["name"]]
+            a["unit"] = ""
+    text = json.dumps(out, sort_keys=True)
+    assert hashlib.sha256(text.encode()).hexdigest() == (
         "daf433695dd74c30efc6de9c2f9d90a0ebb62fe296a66f6a24ce728f58f7f183"
     )
     # openpyxl stamps the file's creation time, so the bytes differ run to run:

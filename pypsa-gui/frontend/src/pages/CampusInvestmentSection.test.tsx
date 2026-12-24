@@ -201,6 +201,13 @@ describe('investment: the cost basis', () => {
     renderPanel()
     expect((await screen.findByTestId('invest-cost-basis')).textContent)
       .toBe('Annualised at 3.5 % (from project solver config); costs in 2026 money (from project finance inputs).')
+    cleanup()
+    api.state.mockResolvedValue(stateWith(results({ cost_basis: basis({
+      discount_rate: 0.049, inflation_rate: 0.02, discount_rate_from: 'project solver config',
+    }) })))
+    renderPanel()
+    expect((await screen.findByTestId('invest-cost-basis')).textContent)
+      .toContain('Annualised at 4.9 % after 2 % inflation (from project solver config);')
   })
 
   it('warns when the project states another money year, and says no escalation is applied', async () => {
@@ -243,6 +250,30 @@ describe('investment: unresolved needs and history', () => {
     expect(screen.getByTestId('invest-transformer GRID_IMPORT').className).not.toMatch(/err|danger|red/)
   })
 
+  it('a need that is open because two links may be one connection is not the library\'s fault, and has no price', async () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    const open = { reason: `Not judged: ${why}`, not_judged: why }
+    const none = { library_id: null, kind: 'none', units: 0, capex_eur: 0, annualised_eur_per_a: 0, status: 'unresolved' as const }
+    api.state.mockResolvedValue(stateWith(results({
+      investment: [row({ need: 'cable A', ...none, ...open }), row({ need: 'cable B', ...none, ...open }),
+        row({ need: 'switchgear GRID', reason: `Bays: ${why}`, bays_as_drawn: 'Bays are counted for the links as drawn.' })],
+      unresolved: [{ need: 'cable A', ...open }, { need: 'cable B', ...open }],
+    })))
+    renderPanel()
+    const box = await screen.findByTestId('needs-not-judged')
+    expect(box.textContent).toBe('2 needs are not judged: nothing is bought and no price is given'
+      + 'cable A, cable B: The project does not say whether the links “a” and “b” are one connection.')
+    expect(screen.queryByTestId('unresolved')).toBeNull()
+    expect(document.body.textContent).toContain(
+      'Without the 2 needs that are not judged. Switchgear bays are counted for the links as drawn.')
+    // the reason stands once, in the box
+    expect(screen.getByTestId('invest-switchgear GRID').textContent).toContain('Bays are counted for the links as drawn.')
+    expect(screen.getByTestId('invest-switchgear GRID').textContent).not.toContain(why)
+    const line = screen.getByTestId('invest-cable A')
+    expect(line.textContent).toMatch(/——no\s*not judged$/)
+    expect(line.className).not.toMatch(/danger/)
+  })
+
   it('shows no unresolved box when every need is met', async () => {
     renderPanel()
     await screen.findByTestId('campus-investment')
@@ -263,6 +294,17 @@ describe('investment: unresolved needs and history', () => {
     expect(details.textContent).toContain('TR_110_20_40')
     expect(details.textContent).toContain('TR_110_20_63')
     expect(details.textContent).toContain('104 % at h158')
+  })
+
+  it('shows the sentence of the cable rule without the name of the check', async () => {
+    const detail = 'the chosen cable no longer passes: CB1, 2 x C400, uses 104.3 % of its usable current'
+    api.state.mockResolvedValue(stateWith(results({
+      history: [{ iteration: 1, need: 'cable CB1', from: 'A', to: 'B', check: 'cable_rule', detail }],
+    })))
+    renderPanel()
+    const details = await screen.findByTestId('invest-history')
+    expect(details.textContent).toContain(`— ${detail}`)
+    expect(details.textContent).not.toContain('cable_rule')
   })
 
   it('says there was no escalation when the history is empty', async () => {
@@ -876,6 +918,17 @@ describe('unresolved needs passed to the investment case', () => {
     renderPanel()
     expect((await screen.findByTestId('invest-ic-unresolved')).textContent)
       .toBe('1 unresolved need is passed to the investment case as a flag: the case is not compliant without it.')
+  })
+
+  it.each([
+    [3, 2, '1 unresolved need and 2 needs that are not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+    [3, 1, '2 unresolved needs and 1 need that is not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+    [1, 1, '1 need that is not judged is passed to the investment case as a flag: without it the case is not shown to be compliant.'],
+    [2, 2, '2 needs that are not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+  ])('tells needs that are not judged from the unresolved ones (%i, %i)', async (all, open, says) => {
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_unresolved: all, owner_assets_not_judged: open }))
+    renderPanel()
+    expect((await screen.findByTestId('invest-ic-unresolved')).textContent).toBe(says)
   })
 
   it('says it when the run bought nothing for the case', async () => {

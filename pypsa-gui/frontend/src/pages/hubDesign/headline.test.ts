@@ -115,6 +115,16 @@ describe('headline (§5.5)', () => {
       'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
   })
 
+  it('inconclusive held by an outage too rare for the runs says so in the study\'s own sentence', () => {
+    const held = { text: 'An outage of “grid_import” is so rare that few runs hold one.',
+      names: ['grid_import'], draws_needed: 3585 }
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 18,
+      lole_ci: [15, 39], horizon_years: 1, target_lole_h: 25 }) })
+    const text = headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 18,
+      target_lole_h: 25, rare_outages_held: held }), r)
+    expect(text).toBe(`Not decided: ${held.text}`)
+  })
+
   it('inconclusive held by a feeder bound names the feeder, not more runs (GK A F6\')', () => {
     // The interval (≈ 10–21 h/yr) sits under the 25 h/yr goal: it does not straddle.
     const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 15,
@@ -195,6 +205,16 @@ describe('headline (§5.5)', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
       feeder_bound: { pockets: [], chained: ['crit_feeder'] } })
     expect(headline(rv, report())).toMatch(/^Not decided: about 1\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. The Crit feeder reaches .* cannot bound\. A feeder straight from a supplied bus would settle it\.$/)
+  })
+
+  it('inconclusive held by feeders that can fail together says so, not a chain', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(rv, report())).toBe(
+      'Not decided: about 1.0 h/yr of shortfall expected, under the 3 h/yr goal. fa and fb can fail together.')
+    const both = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['f'], bound_h_per_year: 9, no_data: [] }], chained: [], unbounded: ['fa and fb can fail together'] } })
+    expect(headline(both, report())).toMatch(/would settle it\. fa and fb can fail together\.$/)
   })
 
   it('pass: one decimal, under the goal', () => {

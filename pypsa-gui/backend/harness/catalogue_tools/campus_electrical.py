@@ -77,6 +77,8 @@ TOOLS = [
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
         "they stay at the campus file's position. "
+        "cable_derating (default 0.8, assumed) is the share of its rated current "
+        "a library cable may carry as laid. "
         "422 without a campus file or a saved network, or for a bad "
         "setting. Safety: execution_long_running.",
         {
@@ -89,6 +91,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),
