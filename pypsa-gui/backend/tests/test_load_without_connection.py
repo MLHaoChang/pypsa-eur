@@ -133,7 +133,7 @@ def test_a_part_with_an_import_of_its_own_is_refused_and_named(grid, way):
     """It was taken for the grid side, and its load dropped out (GK A2's review of E4-52)."""
     n = _with_hall(grid, **way)
     one_way = way in (dict(), dict(reverse=True, p_min_pu=-1.0, p_max_pu=0.0))
-    words = HALL if grid == "grid" or one_way else HALL + MARK
+    words = HALL if one_way else HALL + MARK
     assert A.unconnected_refusal(n) == words
     with pytest.raises(A.HubBoundaryError, match="part of the site"):
         A.hub_boundary_copy(n, _pack())
@@ -156,6 +156,39 @@ def test_the_customers_of_another_grid_are_not_part_of_the_site():
     report = _run(n, _pack())
     assert _cert(report).status == "ok"
     assert any("village" in x and "on the grid side" in x for x in report.notes)
+
+
+def _with_upstream(**way):
+    """A town on a grid that only feeds the hub's grid."""
+    n = _cert_network(units=6)
+    n.add("Bus", "upstream", carrier="AC")
+    n.add("Load", "town", bus="upstream", p_set=9.0)
+    _link(n, "up", "upstream", "grid", **way)
+    n.links.at["up", "eh_role"] = "grid_import"
+    return n
+
+
+def test_a_town_behind_the_hubs_grid_is_the_grids_customer():
+    n = _with_upstream()
+    assert A.unconnected_refusal(n) is None
+    report = _run(n, _pack())
+    assert _cert(report).status == "ok"
+    assert [x for x in report.notes if "town" in x] == [
+        "Load “town” on bus “upstream” is on the grid side of the connection and isn't counted."
+    ]
+
+
+@pytest.mark.parametrize("marked", [["upstream"], ["upstream", "grid"]])
+@pytest.mark.parametrize(
+    "way", [dict(p_min_pu=-1.0), dict(p_max_pu=0.0)], ids=["both ways", "shut"]
+)
+def test_the_mark_settles_a_town_that_may_be_a_part_of_the_site(way, marked):
+    n = _with_upstream(**way)
+    n.buses.loc["grid", "eh_poc"] = True  # says nothing about the other end
+    assert A.unconnected_refusal(n).endswith(MARK)
+    n.buses["eh_poc"] = n.buses.index.isin(marked)
+    assert A.unconnected_refusal(n) is None
+    assert _cert(_run(n, _pack())).status == "ok"
 
 
 def test_the_pack_leaves_no_trace_when_it_is_undone():

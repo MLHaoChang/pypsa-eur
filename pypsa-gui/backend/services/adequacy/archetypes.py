@@ -741,17 +741,18 @@ def loads_on_other_parts(n) -> tuple[list[tuple[str, str]], bool]:
     for link, (a, b) in ends.items():
         if hub in (a, b) or a == b:
             continue
-        if {a, b} & grid:  # on the hub's own grid: the other end is a site
-            parts |= {a, b} - grid
+        # The site is the end without the point of connection (``eh_poc``), else the
+        # end the Link can bring power to, as it was before the pack. Open both ways
+        # or shut, it may be either. The hub's own grid is never one.
+        ends_of = [c for c in (a, b) if c not in grid and not comps[c] & marked]
+        if len(ends_of) == 1 and not {a, b} & grid:
+            parts.add(ends_of[0])
             continue
-        # A grid of its own: the site is the end without the point of connection
-        # (``eh_poc``), else the end the Link can bring power to, as it was before
-        # the pack. Open both ways or shut, it may be either.
-        poc = [bool(comps[c] & marked) for c in (a, b)]
-        to_a, to_b = (not p for p in poc) if poc[0] != poc[1] else drawn.get(link) or _brings_power(n, link)
+        to_a, to_b = drawn.get(link) or _brings_power(n, link)
+        found = {c for c, brings in ((a, to_a), (b, to_b)) if c in ends_of and (brings or to_a == to_b)}
+        parts |= found
         if to_a == to_b:
-            either |= {a, b}
-        parts |= {a, b} if to_a == to_b else {a} if to_a else {b}
+            either |= found
     power = set(electrical_columns(n, buses))
     out = [(str(x), bus) for x in loads_in_service(n)
            if (bus := str(n.loads.at[x, "bus"])) in power and comp_of[bus] in parts and _draws(n, x)]
