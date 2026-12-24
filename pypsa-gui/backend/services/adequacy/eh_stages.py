@@ -872,7 +872,6 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     counted; otherwise the certification stays on v1 and the reasons go into
     the note.
     """
-    from services.adequacy.copt import must_take_generators
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.occurrence import OutageRateError
     from services.adequacy.mc_zonal import (
