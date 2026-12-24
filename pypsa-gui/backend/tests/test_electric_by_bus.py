@@ -284,3 +284,11 @@ def test_the_stress_days_are_drawn_from_the_same_load(bus, load):
         return year.load.sum(), year.renew.sum()
 
     assert month(bus, load) == month("AC", "") == (7440.0, 2232.0)
+
+
+def test_a_battery_on_an_unknown_bus_is_no_supply():
+    from services.adequacy.mc import snapshot_inputs
+
+    n = _brine()
+    n.add("StorageUnit", ["here", "there"], bus=["site", "well"], carrier="battery", p_nom=4.0, max_hours=2.0)
+    assert [s.name for s in snapshot_inputs(n).storage] == ["here"]
