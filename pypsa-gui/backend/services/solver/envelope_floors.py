@@ -169,8 +169,9 @@ def smoothing_reach(n: pypsa.Network) -> tuple[float, float]:
         if charger is None:
             continue
         p = _upper(n.links, "p_nom", charger)
+        on = n.components["Store"].get_activity_mask()[s].to_numpy()
         window = float((n.get_switchable_as_dense("Store", "e_max_pu")[s]
-                        - n.get_switchable_as_dense("Store", "e_min_pu")[s]).min())
+                        - n.get_switchable_as_dense("Store", "e_min_pu")[s])[on].min())
         hours = math.nan
         if "max_hours" in n.stores.columns:
             hours = pd.to_numeric(n.stores["max_hours"], errors="coerce").get(s, math.nan)
@@ -341,6 +342,12 @@ def _pu(n, attr: str, name: str, var, component: str = "Store"):
     return float(s.iloc[0]) if s.nunique() <= 1 else _per_t(var, s.values)
 
 
+def _in_service(n, component: str, name: str, var):
+    """The snapshots of `var` in which the asset is in service: outside them it has no hour of its own to hold."""
+    mask = n.components[component].get_activity_mask(var.indexes["snapshot"])[name].to_numpy()
+    return xr.DataArray(mask, coords=[var.indexes["snapshot"]], dims=["snapshot"])
+
+
 def _power_floor(m, ctx) -> int:
     if ctx["floors"].get("power_floor_mw") is None:
         return 0
@@ -356,7 +363,7 @@ def _energy_floor(m, ctx) -> int:
 
 
 def _headroom(m, ctx) -> int:
-    """Power in use plus the smoothing slice stays within what is available in every hour."""
+    """Power in use plus the smoothing slice stays within what is available in every hour in service."""
     n, added = ctx["n"], 0
     for k, t in ctx["tier"].items():
         psm = ctx["p_sm"].sel(name=k)
@@ -364,13 +371,15 @@ def _headroom(m, ctx) -> int:
             for way, attr, sign in (("dispatch", "p_max_pu", 1.0), ("store", "p_min_pu", -1.0)):
                 p = m[f"StorageUnit-p_{way}"].sel(name=k)
                 m.add_constraints(p + psm - sign * _pu(n, attr, k, p, "StorageUnit") * t["P"] <= 0,
-                                  name=f"envelope_floors_headroom_{way[:3]}-{k}")
+                                  name=f"envelope_floors_headroom_{way[:3]}-{k}", mask=_in_service(n, "StorageUnit", k, p))
             added += 2
             continue
         dis, ch = m["Link-p"].sel(name=t["discharger"]), m["Link-p"].sel(name=t["charger"])
         eta = float(n.links.at[t["discharger"], "efficiency"])
-        m.add_constraints(eta * dis + psm - _pu(n, "p_max_pu", t["discharger"], dis, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_dis-{k}")
-        m.add_constraints(ch + psm - _pu(n, "p_max_pu", t["charger"], ch, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_ch-{k}")
+        m.add_constraints(eta * dis + psm - _pu(n, "p_max_pu", t["discharger"], dis, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_dis-{k}",
+                          mask=_in_service(n, "Link", t["discharger"], dis))
+        m.add_constraints(ch + psm - _pu(n, "p_max_pu", t["charger"], ch, "Link") * t["P"] <= 0, name=f"envelope_floors_headroom_ch-{k}",
+                          mask=_in_service(n, "Link", t["charger"], ch))
         added += 2
     return added
 
@@ -381,8 +390,9 @@ def _soc_band(m, ctx) -> int:
         esm = ctx["e_sm"].sel(name=k)
         e = m["StorageUnit-state_of_charge" if t["unit"] else "Store-e"].sel(name=k)
         lo, hi = (0.0, 1.0) if t["unit"] else (_pu(n, "e_min_pu", k, e), _pu(n, "e_max_pu", k, e))
-        m.add_constraints(e - lo * t["E"] - 0.5 * esm >= 0, name=f"envelope_floors_soc_low-{k}")
-        m.add_constraints(e + 0.5 * esm - hi * t["E"] <= 0, name=f"envelope_floors_soc_high-{k}")
+        on = _in_service(n, "StorageUnit" if t["unit"] else "Store", k, e)
+        m.add_constraints(e - lo * t["E"] - 0.5 * esm >= 0, name=f"envelope_floors_soc_low-{k}", mask=on)
+        m.add_constraints(e + 0.5 * esm - hi * t["E"] <= 0, name=f"envelope_floors_soc_high-{k}", mask=on)
         added += 2
     return added
 
