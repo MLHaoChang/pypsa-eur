@@ -409,7 +409,9 @@ def test_the_form_offers_the_statement_and_only_the_connections_that_can_be_save
     from services.asset_schema import fields as F
 
     for component in ("StorageUnit", "Store"):
-        specs = {f.key: f for f in F.fields_for(component) if f.key.startswith("relief_")}
+        specs = {
+            f.key: f for f in F.fields_for(component) if f.key.startswith("relief_")
+        }
         assert set(specs) == set(RELIEF_COLUMNS)
         assert specs["relief_control"].reveal_when is None
         assert all(

@@ -116,4 +116,5 @@ def test_the_docs_stay_compact():
     # 5000 (owner DGS-EXTRAS-DOCCAP): room for the PowerFactory DGS Generator and Load extras
     # (short-circuit power, R/X ratios, rated MVA, harmonic source and spectrum; DGS-EXTRAS-1).
     # 5200 (owner EC10-DOCCAP, expert-catalogue 10): room for the load-flow inputs of Bus, Line and Transformer.
-    assert len(attrs_doc()) < 5200
+    # 6000 (owner DOCCAP-6000): room for a battery's automatic control (relief_*) and the changes beside it.
+    assert len(attrs_doc()) < 6000

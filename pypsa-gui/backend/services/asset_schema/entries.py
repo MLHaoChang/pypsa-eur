@@ -413,7 +413,10 @@ SHORT_HELP: dict[Any, str] = {
         "physical_connection",
     ): "Links with the same text are one cable or transformer: an outage takes them all.",
     **{
-        (c, "relief_control"): "Whether a control starts the battery by itself within seconds "
+        (
+            c,
+            "relief_control",
+        ): "Whether a control starts the battery by itself within seconds "
         "when a grid connection is overloaded."
         for c in ("StorageUnit", "Store")
     },
