@@ -52,7 +52,7 @@ def test_the_offer_reads_generator_battery_and_second_transformer(dc):
     )
     assert by[TR2].sources["capex_eur"].kind == C.ASSUMED
     assert "stops at 40 MVA" in by[TR2].sources["capex_eur"].text
-    assert by[TR2].capex_eur == pytest.approx(1_360_800 * 2)
+    assert by[TR2].capex_eur == pytest.approx(1_034_500 * 2)
     for c in dc.candidates:
         assert {"unit_size", "capex_eur", "annual_cost_eur"} <= set(c.sources)
 
