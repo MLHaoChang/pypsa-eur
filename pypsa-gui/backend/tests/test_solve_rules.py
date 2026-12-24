@@ -157,4 +157,5 @@ def test_no_merge_drops_a_rule():
         "margin_counts_reach",
         "margin_branch_limits",
         "margin_rings",
+        "margin_battery_control",
     ]
