@@ -643,7 +643,7 @@ def _peak_load(n, lname, skipped) -> float:
     except (TypeError, ValueError):
         p_set = n.loads_t.p_set
         peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
-        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
         return peak
 
 
@@ -915,9 +915,11 @@ def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -933,14 +935,23 @@ def _branches(n, campus) -> dict:
         if x not in named:
             between.setdefault(frozenset(ends), []).append(x)
     between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
             if ends <= set(n.buses.index):
                 out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(pair, []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW

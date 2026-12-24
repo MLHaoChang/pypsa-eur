@@ -455,12 +455,13 @@ SETTING_WORDS = {
     "margin": "Sizing margin",
     "pcc_switchgear_by_operator": "PCC switchgear owned by the operator",
     "pcc_tap_control": "PCC transformer taps moved by",
+    "cable_derating": "Usable cable current, of rated",
 }
 
 
 def _setting(key, value) -> str:
     if (
-        key == "margin"
+        key in ("margin", "cable_derating")
         and isinstance(value, (int, float))
         and not isinstance(value, bool)
     ):

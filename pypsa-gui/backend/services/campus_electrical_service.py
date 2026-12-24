@@ -187,7 +187,7 @@ SOLVER_CONFIG_FILE = "solver_config.json"
 MAX_CAMPUS_BYTES = 1_000_000
 MAX_LIBRARY_BYTES = 1_000_000
 DEFAULTS = {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce", "margin": 0.2, "n_minus_1": True, "invest": True,
-            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus"}
+            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus", "cable_derating": 0.8}
 #: Who moves the PCC transformer's on-load taps (plan C15; the engine's ``PCC_TAP_CONTROL``).
 PCC_TAP_CONTROL = ("campus", "grid_operator")
 
@@ -574,7 +574,7 @@ def _ssti_screens(run: Path, profile: str, profile_dirs) -> None:
             "subsync": {"verdict": out.subsync_verdict,
                         "clearance_hz": out.clearance_hz,
                         **cited(out.subsync_clearance), "notes": list(out.subsync.notes)},
-            "label": ss.LABEL}
+            "label": ss.LABEL, **out.unstated}
     if out.bands:  # DC study-chain 08: only with torsional modes, so a campus without them keeps its bytes
         meta["bands"] = out.bands
     (run / SSTI_SCREENS_META).write_text(json.dumps(meta))
@@ -780,6 +780,13 @@ def _scan_note(note: str) -> str:
     return note[:1].upper() + note[1:]
 
 
+def _no_repeat(row: dict) -> dict:
+    """A resonance row without the note that no normal case was given: the scan's own notes say it once."""
+    if isinstance(row.get("note"), str) and hs.NO_NORMAL in row["note"]:
+        row["note"] = "; ".join(x for x in row["note"].split("; ") if x != hs.NO_NORMAL) or None
+    return row
+
+
 def _harmonic_scan_results(run: Path) -> dict | None:
     """The scan for ``get_state``: ``{error}`` when it could not run, else its
     meta with the resonance rows and the envelope (h, |Z| max, X min and max);
@@ -793,7 +800,7 @@ def _harmonic_scan_results(run: Path) -> dict | None:
     env = pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
     meta = json.loads(meta.read_text())
     return {**meta, "notes": [_scan_note(n) for n in meta.get("notes") or []],
-            "resonance": _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or [],
+            "resonance": [_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []],
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
@@ -1219,7 +1226,9 @@ def _split_says(as_is: str, with_measures: str, second: str) -> str:
 def _links_reason(run: Path, results: dict) -> dict:
     """``results`` with what the app shows where two links may be one connection (``cs.UNSTATED``):
     ``links_reason``, the reason once, and on each compliance row that rests on them ``links_note``, the row's
-    own short sentence, and ``as_drawn``, its figures. The tables keep their full sentences; a run without such
+    own short sentence, and ``as_drawn``, its figures. ``not_judged`` is the bare reason on a compliance, sizing,
+    investment or unresolved row, ``open_links`` the pairs, on the filter design; ``bays_as_drawn``, the short
+    note of switchgear with a bay per link. The tables keep their full sentences; a run without such
     links is unchanged."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
@@ -1233,6 +1242,21 @@ def _links_reason(run: Path, results: dict) -> dict:
             if any(x.startswith((cs.UNJUDGED_NOTE, cs.SPLIT_FAIL_NOTE)) for x in said):
                 r["links_note"] = _split_says(r["status_as_is"], r["status_with_measures"], second)
                 r["as_drawn"] = said[1].partition(cs.AS_DRAWN)[2]
+    for table, column in (("compliance", "detail"), ("compliance_invested", "detail_with_measures"),
+                          ("transformers", "note"), ("investment", "reason"), ("unresolved", "reason")):
+        for r in results.get(table) or []:
+            said = str(r.get(column) or "")
+            if said.startswith(cs.UNJUDGED_NOTE):          # a compliance detail goes on with the row's own figures
+                why = cs.unstated_reason(unstated) if column.startswith("detail") else said.removeprefix(cs.UNJUDGED_NOTE)
+                # with switches a transformer can have a reason of its own there
+                r["not_judged"] = " ".join(x for x in (r.get("not_judged"), why) if x)
+    for r in results.get("investment") or []:
+        note = f"{cs.SPLIT_BAYS_NOTE}{results['links_reason']}"
+        if str(r.get("reason") or "").startswith(note):    # the reason itself stands once, below the table
+            r["bays_as_drawn"] = f"{cs.SPLIT_BAYS_NOTE.rstrip(': ')}{r['reason'].removeprefix(note)}."
+    design = results.get("harmonic_filter") or {}
+    if any(str(r.get("note") or "").startswith(cs.UNJUDGED_NOTE) for r in design.get("rows") or []):
+        design["open_links"] = [list(p) for p in dict.fromkeys(map(tuple, unstated.values()))]
     return results
 
 
@@ -1610,6 +1634,7 @@ RUN_INPUTS_CHANGED = "inputs"
 RUN_CHOSEN_HOURS = "chosen_hours"
 RUN_LINKS_UNCHECKED = "links_unchecked"
 RUN_UNIT_NOT_BUILT = "unit_not_built"
+RUN_CABLE_FULL_CURRENT = "cable_full_current"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
@@ -1650,7 +1675,8 @@ def _older_checks(d: Path) -> list[str]:
     run = d / "run"
     return [name for name, applies in ((RUN_CHOSEN_HOURS, _judged_chosen_hours_only(d)),
                                        (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
-                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run))) if applies]
+                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
+                                       (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d))) if applies]
 
 
 def _stale(project, d: Path) -> bool:
@@ -1686,6 +1712,13 @@ def _inputs_changed(project, d: Path) -> bool:
         *_fault_rule_pins(d / "run"),
         *_low_voltage_pins(d / "run"),
     ])
+
+
+def _cable_bought_at_full_current(d: Path) -> bool:
+    """The run bought a library cable before ``cable_derating`` was a setting, so at 100 % of its rated current."""
+    saved = d / SETTINGS_FILE
+    return saved.is_file() and "cable_derating" not in json.loads(saved.read_text()) and any(
+        r.get("kind") == "cable" and r.get("status") == "chosen" for r in _read_csv(d / "run" / cs.INVESTMENT_CSV) or [])
 
 
 def _harmonic_rule_pins(run: Path) -> list[Pin]:
@@ -1875,9 +1908,13 @@ def get_state(project) -> dict:
     hfilter = (results or {}).get("harmonic_filter")
     if hfilter and not (d / "run" / HARMONIC_FILTER_ERROR).is_file():  # a design that ran: its record's freshness
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
+    owed = _owner_unresolved(source)
+    not_judged = sum(str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
         "owner_assets_count": len(owner_assets),
-        "owner_assets_unresolved": len(_owner_unresolved(source)),
+        "owner_assets_unresolved": len(owed),
+        # Those of them that are open only because two links may be one connection.
+        **({"owner_assets_not_judged": not_judged} if not_judged else {}),
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
@@ -2541,6 +2578,9 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
     if s["pcc_tap_control"] not in PCC_TAP_CONTROL:
         raise HTTPException(status_code=422, detail=f"pcc_tap_control must be one of {list(PCC_TAP_CONTROL)}, "
                                                     f"got {s['pcc_tap_control']!r}")
+    share = s["cable_derating"]
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
+        raise HTTPException(status_code=422, detail=f"cable_derating must be above 0 and at most 1, got {share}")
     return s
 
 
@@ -3453,6 +3493,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
+    cables = cs.CableAssumptions(derating=float(s["cable_derating"]))
     profile_dirs = (grid_codes_dir(project),)
     total = len(RUN_STAGES) if s["invest"] else len(RUN_STAGES) - 1
 
@@ -3492,7 +3533,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria)
+                cs.rate_campus(work, kept, criteria=criteria, cables=cables)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
@@ -3530,7 +3571,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                     cs.invest_campus(published, used if overridden or (d / LIBRARY_FILE).is_file() else None,
                                      criteria=criteria, profile=s["profile"], pf=s["pf"],
                                      profile_dirs=profile_dirs, pcc_switchgear=not s["pcc_switchgear_by_operator"],
-                                     pcc_tap_control=s["pcc_tap_control"])
+                                     pcc_tap_control=s["pcc_tap_control"], cables=cables)
                     (published / COST_BASIS_FILE).write_text(json.dumps(basis))
                 except ContractError as exc:
                     _clear_investment(published)       # never half a purchase beside the new sizing
@@ -3720,7 +3761,7 @@ def _milp_results(milp_dir: Path):
     if not summary.is_file():
         return None
     meta = json.loads(summary.read_text())
-    return {
+    return _links_reason(milp_dir, {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
         "taps": _read_csv(milp_dir / cs.INVEST_TAPS_CSV),
         "cost": _read_csv(milp_dir / cs.COST_CSV),
@@ -3730,7 +3771,7 @@ def _milp_results(milp_dir: Path):
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
-    }
+    })
 
 
 def _milp_solve_rules() -> dict[str, int]:
@@ -3920,7 +3961,8 @@ def start_milp_job(project, settings: dict) -> dict:
         record["message"] = "starting: the least-cost pick is re-solved as the warm start"
         kw = {"criteria": SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"]), "profile": s["profile"],
               "pf": s["pf"], "profile_dirs": (grid_codes_dir(project),),
-              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"]}
+              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"],
+              "cables": cs.CableAssumptions(derating=float(s["cable_derating"]))}
         ctx = contextvars.copy_context()
         thread = threading.Thread(target=lambda: ctx.run(_run_milp_job, record, milp_dir, kw), daemon=True,
                                   name=THREAD_NAME)

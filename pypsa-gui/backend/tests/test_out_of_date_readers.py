@@ -600,10 +600,13 @@ def _older(project, monkeypatch, what):
     """Leave the run without a check the app makes now, its inputs as they are."""
     if what == "chosen_hours":
         (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
-    elif what == "links_unchecked":
-        monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
     else:
-        monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: True)
+        check = {
+            "links_unchecked": "unstated_not_recorded",
+            "unit_not_built": "_counted_unbuilt",
+            "cable_full_current": "_cable_bought_at_full_current",
+        }[what]
+        monkeypatch.setattr(ce, check, lambda _: True)
 
 
 @pytest.mark.parametrize("what", sorted(sources.OLDER_THAN))

@@ -61,6 +61,7 @@ OLDER_THAN = {
     "links_unchecked": "Out of date: this campus run is from before the app checked whether two links are one "
     "connection.",
     "unit_not_built": "Out of date: this campus run counts a unit that the solve did not build.",
+    "cable_full_current": "Out of date: this campus run is from before cables were chosen by their usable current.",
 }
 
 

@@ -274,7 +274,7 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', {
       k: 2, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true,
-      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+      invest: true, pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
     }))
   })
 
@@ -298,6 +298,36 @@ describe('CampusElectricalPanel', () => {
     await userEvent.click(box)
     await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ invest: false })))
+  })
+
+  it('takes 80 % of a library cable\'s rated current unless the user types another share', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    api.run.mockResolvedValue(sized())
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.value).toBe('80')
+    await userEvent.clear(share)
+    await userEvent.type(share, '72.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Run study' }))
+    await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ cable_derating: 0.725 })))
+  })
+
+  it.each(['0', '', '120', 'abc'])('does not start a run with "%s" as the usable cable current, and says why at the field', async typed => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+    renderPanel()
+    const share = (await screen.findByLabelText('Usable cable current (% of rated)')) as HTMLInputElement
+    expect(share.getAttribute('aria-invalid')).toBeNull()
+    await userEvent.clear(share)
+    if (typed) await userEvent.type(share, typed)
+    const why = document.getElementById(share.getAttribute('aria-describedby')!)!
+    expect(why.textContent).toBe('Usable cable current must be above 0 and at most 100 %.')
+    expect(share.getAttribute('aria-invalid')).toBe('true')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    await userEvent.clear(share)
+    await userEvent.type(share, '100')
+    expect(screen.queryByText(/must be above 0/)).toBeNull()
+    expect(run.disabled).toBe(false)
   })
 
   it('leaves the PCC switchgear to the campus by default, and sends the operator setting when it is ticked', async () => {
@@ -492,6 +522,21 @@ describe('CampusElectricalPanel', () => {
     renderPanel()
     await screen.findByTestId('compliance-pcc_reactive')
     expect(screen.queryByTestId('compliance-rms')).toBeNull()
+  })
+
+  it('a transformer that may be half of one connection reads not judged with the reason, and an undersized one keeps its verdict', async () => {
+    const s = sized()
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    const half = { ...s.results!.transformers[0], recommended_unit_mva: null }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, links_reason: why, transformers: [
+      { ...half, group: 'A', adequate: null, note: `Not judged: ${why}`, not_judged: why },
+      { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
+    renderPanel()
+    const a = await screen.findByTestId('trafo-verdict-A')
+    expect(a.textContent).toBe('not judged Two links may be one connection.')
+    expect(a.closest('tr')!.textContent).toContain('51.78 MVA—not judged')
+    expect(screen.getByTestId('trafo-verdict-B').textContent).toBe('undersized The split of the flow over two links may be the only cause.')
+    expect(screen.getByTestId('trafo-links-reason').textContent).toBe('The project does not say whether the links “a” and “b” are one connection.')
   })
 
   it('labels a transformer group the investment buys as planned, not as a bare verdict', async () => {
@@ -810,7 +855,7 @@ describe('CampusElectricalPanel', () => {
   describe('a run that gets no answer (it timed out or the connection dropped)', () => {
     const TIMEOUT = { code: 'ECONNABORTED', message: 'timeout of 900000ms exceeded' }
     const asked = { k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const }
+                    pcc_switchgear_by_operator: false, pcc_tap_control: 'campus' as const, cable_derating: 0.8 }
 
     it('re-reads the state and never shows the previous results as the new run while the backend runs it', async () => {
       api.state.mockResolvedValue(sized())
@@ -863,7 +908,7 @@ describe('CampusElectricalPanel', () => {
       expect(screen.getByTestId('campus-run-pending')).toBeTruthy()
       api.state.mockResolvedValue({ ...sized(), settings: asked })
       expect((await screen.findByTestId('campus-run-outcome', {}, { timeout: 5000 })).textContent).toMatch(/finished the run/)
-    })
+    }, 15000)  // it waits for three real reads, 4.5 s
 
     it('keeps a refusal the backend answered as a refusal, without re-reading', async () => {
       api.state.mockResolvedValue(sized())
@@ -921,7 +966,7 @@ describe('CampusElectricalPanel', () => {
       await userEvent.click(btn)
       await waitFor(() => expect(api.startMilp).toHaveBeenCalledWith('Hub A', {
         k: 3, pf: 0.95, profile: 'eu_rfg_dcc_ce', margin: 0.2, n_minus_1: true, invest: false,
-        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus',
+        pcc_switchgear_by_operator: false, pcc_tap_control: 'campus', cable_derating: 0.8,
       }))
       const line = await screen.findByTestId('milp-progress')
       await waitFor(() => expect(line.textContent).toContain('Iteration 2 of 20 · best €80,000/a vs least cost €95,000/a'))
@@ -949,6 +994,17 @@ describe('CampusElectricalPanel', () => {
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }
+    })
+
+    it('does not start with a usable cable current that is not a share', async () => {
+      api.state.mockResolvedValue(leastCost())
+      renderPanel()
+      const start = (await screen.findByRole('button', { name: MILP })) as HTMLButtonElement
+      await waitFor(() => expect(start.disabled).toBe(false))
+      const share = screen.getByLabelText('Usable cable current (% of rated)')
+      await userEvent.clear(share)
+      await userEvent.type(share, '120')
+      expect(start.disabled).toBe(true)
     })
 
     it('says where a fresh result is shown', async () => {
