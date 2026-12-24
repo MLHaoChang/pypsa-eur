@@ -99,6 +99,7 @@ from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
     _wrap_with_ens_cap,
@@ -141,6 +142,7 @@ from services.solver import linked_periods as _linked_periods
 from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
+from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
@@ -336,7 +338,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.
@@ -568,6 +570,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
@@ -732,7 +737,10 @@ def build_lp_chain(network, config, log_queue):
     # component has a plain extendable generator; write those rows with the status. No-op when none is ramped.
     from services.solver import committable_ramp
 
-    extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
+    # An island's generators are committed later, around the solve (`full_solve_uc`).
+    extra_fn = committable_ramp.wrap_lp(
+        network, extra_fn, log_queue, island=bool(getattr(config, "island_constraints", False))
+    )
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable
@@ -795,6 +803,9 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
+    # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
+    extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.
@@ -1279,7 +1290,12 @@ def run_simulation(
                 merged_solver_options = _resolve_presolve_kwargs(
                     config.solver_name, config.presolve_enabled, config.solver_options
                 )
-                if merged_solver_options != (config.solver_options or {}):
+                pinned = merged_solver_options == (config.solver_options or {})
+                if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
+                    phase("Presolve: on, but off wherever decisions are whole numbers (on/off units, modules), because "
+                          "HiGHS can report a wrong optimum with it"
+                          + ("; your solver option for it doesn't change that." if pinned else "."))
+                elif not pinned:
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one
@@ -1634,6 +1650,7 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
                         # Inside the finally: a failure here is reported, never hides the solve's own error
                         # or skips the restores below.

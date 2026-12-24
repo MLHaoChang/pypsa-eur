@@ -260,6 +260,26 @@ def _check_bus_v_nom(n) -> list[Issue]:
     return out
 
 
+def _check_bus_carriers(n) -> list[Issue]:
+    """A bus carrier the app doesn't know (`carrier_kind`), by name."""
+    from services.adequacy.rare_outages import quoted
+    from services.carrier_kind import blank_buses_not_electric, unknown_bus_carriers
+
+    out = [_warn("bus_carrier_missing", "Bus", bus,
+        f"Bus “{bus}” has no carrier, and all its loads name another energy, such as {kind}. So nothing there counts "
+        f"as electric, neither the loads nor the generators. If the bus carries electricity, set its carrier to AC. "
+        f"If not, set it to what the bus carries, for example {kind}.")
+        for bus, kind in blank_buses_not_electric(n).items()]
+    for carrier, buses in unknown_bus_carriers(n).items():
+        one = len(buses) == 1
+        out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
+            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
+            "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
+            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
+    return out
+
+
 def _check_bus_references(n) -> list[Issue]:
     """Every component bus reference must point at an existing bus."""
     out: list[Issue] = []
@@ -1438,6 +1458,25 @@ def _check_storage_cyclic_initial(n) -> list[Issue]:
     return out
 
 
+def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
+    """A battery whose cell wear the sizing charges, with a running cost of its own that may stand for the same wear
+    (projects made from older examples, owner decision WEAR-OLD-1). Named with a button, never changed unasked."""
+    from services.solver.battery_wear import batteries, out_of_range, unreadable
+
+    out = [_warn("battery_wear_not_counted", "StorageUnit", name,
+                 f"Sizing can't count the wear of the cells of “{name}”: {found['rule']}.")
+           for name, found in out_of_range(n, solver_config).items()]
+    if unreadable(n):
+        out.append(_warn("battery_wear_unreadable", "", "",
+                         "The saved record of battery wear can't be read, so the results leave the wear out. "
+                         "Solve again to count it."))
+    return out + [_warn("battery_wear_counted_twice", "StorageUnit", name,
+                  f"“{name}” has a running cost of {b['own_cost']:g} EUR/MWh. Sizing already counts the wear of its "
+                  "cells. If this cost stands for wear, wear is counted twice: set it to 0. If it stands for "
+                  "something else, keep it.")
+            for name, b in batteries(n, solver_config).items() if b["own_cost"] > 0]
+
+
 def _check_p_max_pu_bounds(n) -> list[Issue]:
     """
     p_max_pu values should lie in [0, 1] — values above 1 mean "dispatch
@@ -1993,6 +2032,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_snapshot_weights_nyears(n)
     out += _check_loss_magnitude(n, solver_config)
     out += _check_storage_cyclic_initial(n)
+    out += _check_battery_own_running_cost(n, solver_config)
     out += _check_inventory_cadence(n)
     out += _check_heat_levels(n)
     out += _check_p_max_pu_bounds(n)
@@ -2532,11 +2572,9 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    not_counted = dict(facts.get("not_counted") or {})
-    if not_counted:
-        from services.solver.adequacy import not_counted_message
-        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
-                            not_counted_message(not_counted)))
+    from services.solver.adequacy import left_out_messages
+    issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
+                  for text in left_out_messages(facts))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2633,7 +2671,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     try:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses
         from services.adequacy.occurrence import FLAG_COL, flag_is_set
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
@@ -2724,8 +2762,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     if flags is not None and any(flag_is_set(v) for v in flags):
         try:
             buses = getattr(n, "buses", None)
-            elec = set(electrical_columns(n, list(buses.index))) \
-                if buses is not None else set()
+            elec = electric_buses(n) if buses is not None else set()
             for g, _cap, _series, mrow in _membership_walk(n, elec):
                 if str(g) in seen or not _flagged(g):
                     continue
@@ -2881,6 +2918,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     if any(i.code in ("snapshots_empty", "buses_empty") for i in issues):
         return issues
     issues += _check_bus_v_nom(n)
+    issues += _check_bus_carriers(n)
     issues += _check_bus_references(n)
     # Ungated on purpose — see _check_carrier_emissions docstring. Not
     # conditioned on co2_price or a global constraint, unlike the

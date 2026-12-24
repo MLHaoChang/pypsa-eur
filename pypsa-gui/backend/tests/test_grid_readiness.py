@@ -777,7 +777,9 @@ def test_ride_through_reads_the_stored_island_study(tmp_path, status, verdict):
     if status is not None:
         (d / "campus_electrical").mkdir()
         (d / "campus_electrical" / "island_study.json").write_text(json.dumps(
-            {"variants": {"baseline": {"status": "ok"}, "ups_bridged": {"status": status}}}))
+            {"variants": {"baseline": {"status": "ok", "condition": "optimal"}, "ups_bridged": {
+                "status": status, "condition": "optimal" if status == "ok" else status,
+                "facts": {"critical_loads": ["it_load"], "missing": {}} if status == "ok" else None}}}))
     row = _rows(G.grid_readiness(d, n, PROFILE))["ride_through:ups_bridged"]
     assert row["verdict"] == verdict and row["assumed"]
     assert "600" in row["limit"]

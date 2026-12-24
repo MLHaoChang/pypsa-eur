@@ -4,8 +4,9 @@
 import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
-import { ISLAND_SOURCE_WORDS } from './islandWords'
-import { kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
+import { CAMPUS_SOURCE_WORDS, ONLY_THE_APP, WRITTEN_BY_DRAFT } from './islandWords'
+import type { SiteLoadDemand, SiteMissing, SiteValues } from '../api/campusElectrical'
+import { samePf, defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -58,24 +59,100 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 }
 
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
+  const source = String(value.source)
+  const words: Record<string, string> = source in ONLY_THE_APP
+    ? { [source]: ONLY_THE_APP[source], ...CAMPUS_SOURCE_WORDS } : CAMPUS_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
       <div className="flex gap-1">
         <NumField label={label} value={value.value} className={`${INPUT} w-[110px]`}
-                  onValue={n => onSet([...path, 'value'], n)} />
-        <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
+                  // a typed number is the user's own: no check varies it as assumed and no load kind replaces it
+                  onValue={n => (WRITTEN_BY_DRAFT.has(source) ? onSet(path, { ...value, value: n, source: 'user' })
+                    : onSet([...path, 'value'], n))} />
+        <select aria-label={`${label}: source`} className={INPUT} value={source}
                 onChange={e => onSet([...path, 'source'], e.target.value)}>
-          {!(String(value.source) in ISLAND_SOURCE_WORDS) && <option value={String(value.source)}>Unrecognised source</option>}
-          {Object.entries(ISLAND_SOURCE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+          {!(source in words) && <option value={source}>Unrecognised source</option>}
+          {Object.entries(words).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
         </select>
       </div>
+      {source === 'project' && path[path.length - 1] === 'sk_max_mva' && <p>The project’s fault level, taken as the highest.</p>}
+      <BehindNote path={path} value={value} />
     </div>
+  )
+}
+
+const UNITS: [string, string][] = [
+  ['_ohm_per_km', 'Ω/km'], ['_nf_per_km', 'nF/km'], ['_mwh', 'MWh'], ['_mw', 'MW'], ['_mva', 'MVA'], ['_km', 'km'], ['_ka', 'kA'],
+]
+
+/** What the project and its solve give now for the element at the path of a value, by field. */
+const SiteItem = createContext<SiteValues[string][string] | undefined>(undefined)
+const SiteGone = createContext<SiteMissing[string] | undefined>(undefined)
+const SiteMissingNow = createContext<SiteMissing>({})
+const SiteValuesNow = createContext<SiteValues>({})
+
+/** A value the draft took over that the project or its last solve now gives otherwise. */
+function BehindNote({ path, value }: { path: Path; value: { value: unknown; source: unknown } }) {
+  const field = String(path[path.length - 1])
+  const now = useContext(SiteItem)?.[field]
+  const gone = useContext(SiteGone)
+  const inFile = Number(value.value)
+  if (!(String(value.source) in ONLY_THE_APP)) return null
+  if (gone && field === 'p_mw' && inFile > 0) {
+    return (
+      <p data-testid={`campus-behind-${keyOf(path)}`} className="text-warn max-w-[340px]">
+        {gone === 'unbuilt' ? 'The last solve no longer builds this.' : 'This is no longer in the project.'} The study still
+        uses {Number(inFile.toPrecision(4))} MW from this file. {gone === 'unbuilt' ? 'To follow the solve' : 'To take it out'}, choose
+        “Draft again”. This replaces your edits.
+      </p>
+    )
+  }
+  if (!now) return null
+  if (Math.abs(now.value - inFile) <= 1e-3 * Math.abs(now.value)) return null  // rounding, not another value
+  const unit = UNITS.find(([end]) => field.endsWith(end))?.[1]
+  const n = (v: number) => `${Number(v.toPrecision(4))}${unit ? ` ${unit}` : ''}`
+  return (
+    <p data-testid={`campus-behind-${keyOf(path)}`} className="text-warn max-w-[340px]">
+      {now.source === 'calculated' ? `Calculated from the project as it is now, this is ${n(now.value)}.`
+        : `${now.source === 'result' ? 'The last solve' : 'The project'} now gives ${n(now.value)}.`} The study still uses {n(inFile)} from this
+      file. To use the new value, enter it above.
+    </p>
   )
 }
 
 /** What the project knows of each load, `{element name: load kind}`, for a file that does not state it. */
 const SiteLoadKinds = createContext<Record<string, string>>({})
+/** What the project states of each load's reactive demand now, `{element name: demand}`. */
+const SiteLoadDemands = createContext<Record<string, SiteLoadDemand>>({})
+
+/** Where a load's stated power factor comes from, or that the project's own demand is another one now. A measured
+ *  power factor stands on its own, but no number in the file can say "leading". */
+function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
+  if (!demand || !isTagged(pf)) return null
+  const n = (v: number) => String(Number(v.toPrecision(3)))
+  const inFile = Number(pf.value)
+  const from = `${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
+  if (demand.q_leading_mvar > 0) {
+    return (
+      <p data-testid="load-demand-note" className="text-warn">
+        In the project this load supplies {n(demand.q_leading_mvar)} Mvar (leading). This file can’t hold that, so the
+        study {inFile === 1 ? 'counts no reactive power for it' : `uses a power factor of ${n(inFile)} for it`}.
+      </p>
+    )
+  }
+  if (pf.source === 'measured') return null
+  if (samePf(inFile, demand.pf)) {
+    return <p data-testid="load-demand-note">Power factor {n(demand.pf)}, from {from}.</p>
+  }
+  return (
+    <p data-testid="load-demand-note" className="text-warn">
+      The project now gives a power factor of {n(demand.pf)} ({from}). The study still uses {n(inFile)} from this file.
+      To use the new value, enter it above.
+    </p>
+  )
+}
+
 /** gridspine's word for a kind the user leaves open: an answer, which a file without the key is not. */
 const OPEN = 'not_stated'
 
@@ -86,6 +163,7 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const markId = useId()
   const inFile = unit.load_kind
   const known: unknown = site[String(unit.pypsa_name)]
+  const demand = useContext(SiteLoadDemands)[String(unit.pypsa_name)]
   const { value, source } = isTagged(inFile) ? inFile
     : inFile !== undefined ? { value: inFile, source: 'user' }
       : typeof known === 'string' ? { value: known, source: 'template' } : { value: OPEN, source: 'user' }
@@ -94,7 +172,14 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const moved = fromProject && typeof known === 'string' && known !== shown  // the study uses neither kind
   const unanswered = inFile === undefined && !fromProject  // "Not stated" shows, but the user has not said it
   const word = shown === OPEN ? `“${NOT_STATED}”` : kindOption(shown)
-  const pick = (kind: string) => onSet([...path, 'load_kind'], { value: kind, source: 'user' })
+  const pf = unit.pf
+  // Only the default of the kind shown until now follows the pick: any other number may be somebody's own.
+  const onDefault = isTagged(pf) && pf.source === 'assumed' && pf.value === defaultLoadPf(shown)
+  const pick = (kind: string) => {
+    const load_kind = { value: kind, source: 'user' }
+    if (onDefault && defaultLoadPf(kind) !== pf.value) onSet(path, { ...unit, pf: { ...pf, value: defaultLoadPf(kind) }, load_kind })
+    else onSet([...path, 'load_kind'], load_kind)
+  }
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       Load kind
@@ -115,6 +200,13 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
                   className="text-link underline" onClick={() => pick(shown)}>Keep {word}</button>
         )}
       </div>
+      {onDefault && shown === 'it' && (
+        <p data-testid="load-pf-note">Power factor {defaultLoadPf('it')} is typical of IT alone. Choose another kind for a load that includes its cooling.</p>
+      )}
+      {onDefault && shown === 'electrolysis' && (
+        <p data-testid="load-pf-note">A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.</p>
+      )}
+      <DemandNote pf={pf} demand={demand} />
     </div>
   )
 }
@@ -124,8 +216,14 @@ const isLoadUnit = (path: Path, value: Record<string, unknown>) =>
   path.length === 3 && path[0] === 'campus' && path[1] === 'units' && value.kind === 'load'
 
 function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
+  const site = useContext(SiteValuesNow)
+  const missing = useContext(SiteMissingNow)
   const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
+  // Set by the draft from the links' Physical connection, so shown here and not edited.
+  if (name === 'pypsa_names' && Array.isArray(value)) {
+    return <p className="w-full text-[11.5px] text-muted">{label}: <span className="text-text">{value.join(', ')}</span></p>
+  }
   if (Array.isArray(value)) {
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
@@ -143,7 +241,12 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   }
   if (isObj(value)) {
     const load = isLoadUnit(path, value)
+    // a share of an element is the layout's: the project gives the whole, so there is nothing to compare
+    const item = path[0] === 'campus' && value.pypsa_share === undefined && typeof value.pypsa_name === 'string'
+      ? site[String(path[1])]?.[value.pypsa_name] : undefined
+    const gone = path[0] === 'campus' && path[1] === 'units' && path.length === 3 ? missing[String(value.pypsa_name)] : undefined
     return (
+      <SiteItem.Provider value={item}><SiteGone.Provider value={gone}>
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
@@ -153,26 +256,31 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
           {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
         </div>
       </fieldset>
+      </SiteGone.Provider></SiteItem.Provider>
     )
   }
   return <Scalar label={label} path={path} value={value} onSet={onSet} />
 }
 
 const NO_KINDS: Record<string, string> = {}
+const NO_DEMANDS: Record<string, SiteLoadDemand> = {}
+const NO_VALUES: SiteValues = {}
+const NONE_MISSING: SiteMissing = {}
 
-/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds` is the state's `site_load_kinds`. */
-export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, onSet, onRemove }: FormEdits & {
-  tree: Tree; siteLoadKinds?: Record<string, string>
+/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds`, `siteLoadDemands`,
+ *  `siteValues` and `siteMissing` are the state's `site_…` fields. */
+export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteValues?: SiteValues; siteMissing?: SiteMissing
 }) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <SiteLoadKinds.Provider value={siteLoadKinds}>
+    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
         {Object.entries(campus).map(([k, v]) => (
           <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
         ))}
       </div>
-    </SiteLoadKinds.Provider>
+    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
   )
 }

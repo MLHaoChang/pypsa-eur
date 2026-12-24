@@ -153,6 +153,9 @@ class MCInputs:
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
     supply_links: tuple = ()
+    # E4-14: ``FleetScope.site_assumed`` rows, for the screens that let the
+    # user settle which side of a grid Link is the site.
+    site_assumed: tuple = ()
     # The loads that are switched off and so not in ``residual``
     # (``demand.loads_off``); every result built on this fleet names them.
     loads_off: tuple = ()
@@ -586,7 +589,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     depth: the day a slack store appears it must not be counted as a resource.
     """
     from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.metrics import electrical_columns, horizon_years
+    from services.adequacy.metrics import horizon_years
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
@@ -618,7 +622,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             refuse_bases,
             resolve_outage_params,
         )
-        elec_buses = set(electrical_columns(n, list(n.buses.index)))
+        elec_buses = electric_buses(n)
         # AS-11: a split storage (Store + charger/discharger Links) is read
         # like the equal StorageUnit: power is the charger's row, so its
         # activity and vintages come from the links frame; its outage rate
@@ -980,23 +984,25 @@ def _certain_outage_chain(stream, u, H, draws, blocks, out,  # noqa: N803
 
 def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
                  step_h=None):
-    """Each common-cause event's up path ``(H, draws)`` and the event index of
-    each member unit. The events' streams are spawned from ``rng`` AFTER the
+    """Each common-cause event's up path ``(H, draws)`` and the event indices of
+    each member unit (one that several events take out is up only while none of
+    them is on). The events' streams are spawned from ``rng`` AFTER the
     units', so every unit keeps its own stream (the CRN contract) and a fleet
     without events draws exactly what it drew before."""
     common_cause = tuple(common_cause)
     if not common_cause:
         return [], {}
-    member_of: dict[int, int] = {}
+    member_of: dict[int, list[int]] = {}
     for j, ev in enumerate(common_cause):
         for i in ev.members:
             if not 0 <= int(i) < len(units):
                 raise ValueError(f"common-cause event {ev.name}: member index "
                                  f"{i} is not a unit of the fleet")
-            if int(i) in member_of:
-                raise ValueError(f"unit {units[int(i)].name} is in more than "
-                                 "one common-cause event")
-            member_of[int(i)] = j
+            events = member_of.setdefault(int(i), [])
+            if j in events:
+                raise ValueError(f"common-cause event {ev.name}: unit "
+                                 f"{units[int(i)].name} is a member twice")
+            events.append(j)
     paths = []
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
@@ -1120,11 +1126,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             cap = cs[:, None]
         q = float(u.q)
         included = i not in exclude
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         # Read only under ``included`` below: an excluded unit adds nothing.
         mine = [k for k, g in enumerate(groups) if i in g]
         out_mask = planned.get(i)
-        if q <= 0.0 and event is None and out_mask is None:
+        if q <= 0.0 and not events and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
                 acc += cap
@@ -1138,9 +1144,9 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
-        if event is not None:
-            # Down whenever its common-cause event is (issue 15).
-            state_path &= shock[event]
+        for j in events:
+            # Down whenever one of its common-cause events is (issue 15).
+            state_path &= shock[j]
         if out_mask is not None:
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
@@ -1176,15 +1182,15 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
                                     step_h)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         if float(u.q) > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
-        elif event is None:
+        elif not events:
             continue
         else:
             state_path.fill(True)
-        if event is not None:
-            state_path &= shock[event]
+        for j in events:
+            state_path &= shock[j]
         out[i] = state_path.T
     return out
 
@@ -2061,6 +2067,19 @@ def _cov(mean: float, sem: float) -> float:
     return 0.0 if sem == 0.0 else float("inf")
 
 
+def fleet_disclosures(inputs: MCInputs) -> dict:
+    """What a result sampled on ``inputs`` says about its fleet; empty when
+    there is nothing to say."""
+    out: dict = {}
+    if inputs.fleet_notes:
+        out["fleet_notes"] = list(inputs.fleet_notes)
+    if inputs.site_assumed:
+        out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
+    if inputs.loads_off:
+        out["loads_off"] = list(inputs.loads_off)
+    return out
+
+
 def _states_drawn(drawn: dict) -> dict:
     out: dict = {}
     for k, v in drawn.items():
@@ -2284,6 +2303,5 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
-        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
+        **fleet_disclosures(inputs),
     }

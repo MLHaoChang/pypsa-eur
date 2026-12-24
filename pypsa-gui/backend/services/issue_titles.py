@@ -25,6 +25,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Buses and connections
     "bus_v_nom_invalid": "Bus voltage must be positive",
     "bus_ref_missing": "Connection to a bus is missing",
+    "bus_carrier_missing": "Bus has no carrier and doesn't count as electric",
+    "bus_carrier_unknown": "Bus carrier isn't known to the app",
     "bus_ref_unknown": "Connected bus does not exist",
 
     # Loads
@@ -55,6 +57,9 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "battery_wear_counted_twice": "Battery wear may be counted twice",
+    "battery_wear_not_counted": "Battery wear can't be counted",
+    "battery_wear_unreadable": "Saved battery wear can't be read",
     "storage_initial_ignored": "Initial state of charge is ignored (cyclic storage)",
 
     # Links, lines and transformers

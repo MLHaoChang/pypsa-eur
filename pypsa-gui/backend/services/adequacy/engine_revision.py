@@ -28,6 +28,10 @@ have no outage data gives no more than they have left after its own loads. The
 hours themselves change, so an older study is marked, whatever it says, unless
 its report or its network shows that no such grid stood behind its Links.
 
+Also (E1-46): a load counts by its bus, and a bus named DC, LV or low voltage is
+electric. An older study is marked when its network has a bus or a load that
+reads differently now.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 
@@ -35,7 +39,7 @@ Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 
-Revision 7 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
 """
@@ -46,7 +50,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 7
+ENGINE_REVISION = 9
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -85,10 +89,9 @@ def cause_text(record, n=None) -> str:
     if ends_changed(record) and not _calculation_corrected(record, n):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
-    made_with = record.get(ENGINE_KEY) if isinstance(record, dict) else None
     if (
         isinstance(report, dict)
-        and not (isinstance(made_with, int) and made_with >= 6)
+        and _made_with(record) < 6
         and _may_have_passed(report)
         and _stage_count(report) != 1
     ):
@@ -96,18 +99,34 @@ def cause_text(record, n=None) -> str:
     return CORRECTED_TEXT
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _made_with(record: dict) -> int:
+    """The revision the study was made with; 0 when the record does not say."""
     made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+    return made_with if isinstance(made_with, int) else 0
+
+
+def _calculation_corrected(record: dict, n) -> bool:
+    made = _made_with(record)
+    if made >= ENGINE_REVISION:
         return False
-    made = made_with if isinstance(made_with, int) else 0
-    if made < 7 and (
+    if made < 5 and n is not None and _loads_read_differently(n):
+        return True
+    if made < 9 and (
         _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
     ):
         return True
     if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True
     return made < 2 and not _unaffected(n)
+
+
+def _loads_read_differently(n) -> bool:
+    from services.carrier_kind import reads_differently
+
+    try:
+        return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def corrected_fields(payload) -> dict:

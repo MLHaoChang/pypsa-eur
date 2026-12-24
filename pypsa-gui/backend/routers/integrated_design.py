@@ -9,6 +9,10 @@ nothing, opens nothing and waits for no lock: a project that is not open, or is 
 
 A stored file that is damaged is no error. The answer is then a fixed sentence, and the log has the kind of the
 failure without anything from the file.
+
+``GET /{name}/integrated-design/goal`` is the page where the goal is set, and ``POST /{name}/integrated-design/goal/check``
+the same page with what the user changed on it. Neither stores anything: the answer has the body for
+``PUT /simulation/solver_config``, which has the checks and locks of every other setting.
 """
 
 from __future__ import annotations
@@ -17,11 +21,20 @@ import json
 import logging
 import traceback
 
+from typing import Annotated, Literal
+
 from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from routers.deps import AuthorizedProject, ProjectAccessDep
-from services import project_meta, study_chain
-from services.integrated_design import inputs, store, words
+from services import (
+    flow_scope,
+    flow_service,
+    project_meta,
+    reliability_goal,
+    study_chain,
+)
+from services.integrated_design import contracts, goal, goal_page, inputs, store, words
 
 logger = logging.getLogger(__name__)
 
@@ -56,3 +69,66 @@ def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -
 @router.get("/{name}/integrated-design")
 def get_integrated_design(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     return stored_design(proj)
+
+
+_Typed = Annotated[str, StringConstraints(max_length=40)]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class GoalRowEdit(_Strict):
+    on: bool | None = None
+    value: _Typed | None = None
+    confirmed: bool | None = None
+
+
+class MakeUpEdit(_Strict):
+    value: _Typed | None = None
+    confirmed: bool | None = None
+
+
+class GoalEdits(_Strict):
+    """What the user changed on the goal page since it was read (``goal_page.Edits``)."""
+
+    minimise: Literal[contracts.MINIMISE] | None = None
+    rows: dict[str, GoalRowEdit] = Field(default_factory=dict, max_length=200)
+    make_up: dict[str, MakeUpEdit] = Field(
+        default_factory=dict, max_length=contracts.MAX_PRODUCTS
+    )
+
+
+def _offer(proj: AuthorizedProject, template: dict | None) -> goal.Offer:
+    """What the site can be judged on. Until ``site_facts`` says it (G1), that is its load alone, where it has one."""
+    load = (
+        set()
+        if flow_scope.project_no_load(proj.directory, template)
+        else {contracts.ALL_LOAD}
+    )
+    return goal.Offer(frozenset(load | {contracts.WHOLE_SITE}))
+
+
+def _goal_page(
+    proj: AuthorizedProject, edits: goal_page.Edits = goal_page.Edits()
+) -> dict:
+    config = reliability_goal.stored_config(proj.directory) or {}
+    template = flow_service.read_template(proj.directory)
+    if template and not isinstance(template.get("pack_overrides") or {}, dict):
+        template = {**template, "pack_overrides": None}
+    periods, _ = goal_page.planning_years(config)
+    return goal_page.view(config, template, _offer(proj, template), periods, edits)
+
+
+@router.get("/{name}/integrated-design/goal")
+def get_integrated_design_goal(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    return _goal_page(proj)
+
+
+@router.post("/{name}/integrated-design/goal/check")
+def check_integrated_design_goal(
+    body: GoalEdits, proj: AuthorizedProject = ProjectAccessDep
+) -> dict:
+    rows = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.rows.items()}
+    days = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.make_up.items()}
+    return _goal_page(proj, goal_page.Edits(body.minimise, rows, days))

@@ -69,6 +69,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 3 Connection & grid: buses, branches, topology.
     "buses_empty": "connection",
     "bus_v_nom_invalid": "connection",
+    "bus_carrier_missing": BY_COMPONENT,
+    "bus_carrier_unknown": BY_COMPONENT,
     "bus_ref_missing": BY_COMPONENT,
     "bus_ref_unknown": BY_COMPONENT,
     "pf_no_slack": "connection",
@@ -105,6 +107,9 @@ CODE_SECTION: Final[dict[str, str]] = {
     "outages_folded_into_availability_ignored": "assets",
     "p_max_pu_above_one": "assets",
     "profile_and_outage_modelled": "assets",
+    "battery_wear_counted_twice": "assets",
+    "battery_wear_not_counted": "assets",
+    "battery_wear_unreadable": "assets",
     "storage_initial_ignored": "assets",
     "inventory_cadence_needs_year": "assets",
     "heat_level_above_reach": "assets",

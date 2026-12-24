@@ -105,6 +105,16 @@ describe('createResumableProgressStream', () => {
     expect(ends).toEqual(['monitor_ended'])
   })
 
+  it('does not reconnect after the server ends the stream as closed', async () => {
+    fetchMock().mockResolvedValue(
+      body([progress('e.1:1'), sse('progress_end', null, { reason: 'closed' })], 'end'))
+    const { frames, ends } = open()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+    expect(shownIds(frames)).toEqual(['e.1:1'])
+    expect(ends).toEqual(['monitor_ended'])
+  })
+
   it('C2: shows a replayed overlap once across a reconnect', async () => {
     fetchMock()
       .mockResolvedValueOnce(body([progress('e.1:1'), progress('e.1:2')], 'drop'))
