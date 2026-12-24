@@ -467,41 +467,29 @@ def test_A5_sampled_availability_matches_its_expectation_pooled_and_per_hour():
 
 # ── the cap, the split, and the refusal ──────────────────────────────────
 
-def test_split_fleet_mixes_the_largest_and_nets_the_rest_and_says_so():
-    """Beyond `K_EXACT` the smallest-mean profiled units are netted at
-    expected output (plan v2.1 C4: per-hour convolution rejected on the 99 s
-    case), their rows carry `note`, and the sentence names them."""
+def test_more_profiled_units_than_the_mixture_takes_are_added_up_per_hour(monkeypatch):
+    """Beyond `K_EXACT` no unit is netted at expected output any more
+    (E4-56): the totals and every row agree with the mixture over all states."""
     H = 24
     hrs = np.arange(H)
-    load = np.full(H, 300.0)
+    load = np.full(H, 500.0)
     table = [C.CoptUnit(f"t{i}", 100.0, 0.05, "FOR", 50.0, "x") for i in range(3)]
     prof = [C.CoptUnit(f"p{i}", 50.0, 0.1, "FOR", 24.0, "x",
-                       profile=np.clip(0.9 - 0.1 * i + 0.05 * np.sin(hrs + i), 0, 1))
-            for i in range(4)]
+                       profile=np.clip(0.9 - 0.04 * i + 0.05 * np.sin(hrs + i), 0, 1))
+            for i in range(C.K_EXACT + 1)]
     res, w = _series(load)
-    an = C.screening_analysis(table + prof, res, weights=w, voll=0.0, k_exact=2)
-    split = an["split"]
-    assert [u.name for u in split.mixed] == ["p0", "p1"]
-    assert [u.name for u in split.netted] == ["p2", "p3"]
-    # Hand: table over t*, residual − Σ_netted (1−q)·a, mixture over p0, p1.
-    dist = C.build_copt(table, 1.0)
-    netted = sum(0.9 * u.profile * 50.0 for u in split.netted)
-    lolp, eue = C.mixture_hourly(dist, load - netted, split.mixed)
-    assert an["metrics"]["lole_hours"] == pytest.approx(float(lolp.sum()), rel=1e-12)
-    assert an["metrics"]["eue_mwh"] == pytest.approx(float(eue.sum()), rel=1e-12)
-    notes = {r["name"]: r.get("note") for r in an["rows"]}
-    assert notes["p2"] and notes["p3"] and "understates" in notes["p2"]
-    assert notes["p0"] is None and notes["t0"] is None
-    assert "2 more beyond the exact cap of 2 (p2, p3)" in an["fidelity_note"]
-    # Every row is non-negative and the netted rows are still attributed.
-    # Not the clamped row value (which is >= 0 by construction) but the
-    # unclamped counterfactual: perfect availability can only lower EUE
-    # (shipped-code review, finding 8 — the old line was vacuous).
-    for u in an["split"].netted:
-        r = an["residual"].to_numpy(dtype=float)
-        _l, perfect = C.mixture_hourly(an["dist"], r - u.q * C._availability_mw(u, len(r)),
-                                       an["split"].mixed)
-        assert float(perfect.sum()) <= an["metrics"]["eue_mwh"] + 1e-9
+    an = C.screening_analysis(table + prof, res, weights=w, voll=0.0)
+    assert [u.name for u in an["split"].mixed] == [u.name for u in prof]
+    assert "adds them up hour by hour" in an["fidelity_note"]
+    monkeypatch.setattr(C, "K_EXACT", len(prof))
+    exact = C.screening_analysis(table + prof, res, weights=w, voll=0.0)
+    assert "mixes them exactly" in exact["fidelity_note"]
+    for key in ("lole_hours", "eue_mwh"):
+        assert an["metrics"][key] == pytest.approx(exact["metrics"][key], rel=2e-3)
+    want = {r["name"]: r["delta_eue_mwh"] for r in exact["rows"]}
+    for row in an["rows"]:
+        assert "note" not in row
+        assert row["delta_eue_mwh"] == pytest.approx(want[row["name"]], rel=2e-3)
 
 
 def test_build_copt_refuses_a_profiled_unit():
@@ -522,7 +510,7 @@ def test_an_unprofiled_fleet_is_unchanged_through_screening_analysis():
     plain = C.hourly_adequacy(dist, res, weights=w)
     assert an["metrics"]["lole_hours"] == plain["lole_hours"]
     assert an["fidelity_note"] is None
-    assert not an["split"].mixed and not an["split"].netted
+    assert not an["split"].mixed
     assert not any("note" in r for r in an["rows"])
 
 
@@ -596,8 +584,6 @@ def test_the_copt_route_discloses_profile_units_and_counts_must_take_from_the_wa
                    + 0.9 * (1.0 - surv(100.0 - 200.0 * p)) for p in prof)
     assert out["metrics"]["lole_hours"] == pytest.approx(expected, abs=1e-9)
     assert out["fleet"]["profile_units"] == ["wind_with_for"]
-    assert out["fleet"]["netted_beyond_cap"] == []
-    assert out["fleet"]["k_exact"] == C.K_EXACT
     assert out["fleet"]["must_take"] == 1
     assert out["fleet"]["units"] == 2
     assert "wind_with_for" in out["fidelity_note"]

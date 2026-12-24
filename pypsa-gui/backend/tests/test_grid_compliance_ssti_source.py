@@ -63,6 +63,8 @@ def _project(monkeypatch, d, n=None, profile=PROFILE, dirs=()):
         "_project_inputs",
         lambda project, p, source: (d, net, profile, codes, "saved"),
     )
+    # The files under ``d`` are set by hand: whether they are current is test_out_of_date_readers' subject.
+    monkeypatch.setattr(S, "judged_against_run", lambda project, tables: tables)
     return object()
 
 

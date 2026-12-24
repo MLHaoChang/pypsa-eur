@@ -31,6 +31,7 @@ import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
 import { networkApi } from '../api/network'
 import ControlsBlock from './properties/ControlsBlock'
+import UnitSizeBlock from './properties/UnitSizeBlock'
 import { simulationApi } from '../api/simulation'
 import type { Bus, Carrier, Generator, Line, Link, LinkProfileMeta, Load, StorageUnit, Store, Transformer, LoadProfileMeta, GeneratorProfileMeta } from '../api/types'
 import { safeMax } from '../utils/numeric'
@@ -935,6 +936,10 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
 
   const { data: carriers = [] } = useQuery({ queryKey: nk(currentProject, 'carriers'), queryFn: networkApi.getCarriers, staleTime: 60_000 })
   const { data: buses = [] }    = useQuery({ queryKey: nk(currentProject, 'buses'),    queryFn: networkApi.getBuses,    staleTime: 30_000 })
+  const { data: links = [] } = useQuery({ queryKey: nk(currentProject, 'links'), queryFn: networkApi.getLinks })
+  // The other links' Physical connection texts: the same text on two links makes them one connection.
+  const connections = [...new Set((links as Link[]).filter(l => l.name !== link.name)
+    .map(l => (l.physical_connection ?? '').trim()).filter(Boolean))].sort()
   // template-e2e 02: the import links as the server selects them for the connection limit (any rule).
   const importLinkNames = new Set(useConnectionLimit()?.links ?? [])
   // S1c: the fields come from the asset schema (services/asset_schema/fields.py).
@@ -1126,7 +1131,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           focusField={focusField}
-          carriers={carriers as Carrier[]} buses={buses as Bus[]}
+          carriers={carriers as Carrier[]} buses={buses as Bus[]} suggest={{ physical_connection: connections }}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             // template-e2e 02: one value, two views.
@@ -1972,6 +1977,7 @@ export function LinkPanel({ name }: { name: string }) {
       {/* From and To bus lead LinkCard's own read-out: not repeated here. */}
       <LinkCard key={link.name} link={link} mode="detail" onRename={n => setSelectedComponent({ type: 'Link', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${link.name}`} component="Link" name={link.name} />
       <ControlsBlock key={`controls:${link.name}`} name={link.name} />
       {currentProject && (
         <Section title="Availability">
@@ -2015,6 +2021,7 @@ function GeneratorPanel({ name }: { name: string }) {
       </Section>
       <GeneratorCard key={gen.name} gen={gen} mode="detail" onRename={n => setSelectedComponent({ type: 'Generator', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${gen.name}`} component="Generator" name={gen.name} />
       <ControlsBlock key={`controls:${gen.name}`} name={gen.name} />
       {currentProject && editors && !editors.availability && (
         <Section title="Profile">

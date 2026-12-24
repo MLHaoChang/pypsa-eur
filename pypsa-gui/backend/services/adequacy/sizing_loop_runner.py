@@ -59,10 +59,11 @@ import pandas as pd
 
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
+from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -78,6 +79,7 @@ from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
 inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 
@@ -600,14 +602,10 @@ def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
-    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
-        try:
-            if 0 < float(v) < math.inf:
-                return True
-        except (TypeError, ValueError):
-            continue
-    return False
+    """Whether the project sets a capex budget, read as the solve reads it, also when the sizes are fixed."""
+    from services.solver import capex_budget
+
+    return bool(capex_budget.budgets(config)) or capex_budget.not_applied(config)
 
 
 def _freeze(n, link: str, size_mva: float) -> None:
@@ -623,9 +621,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -644,7 +641,7 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
         kw["transmission_losses"] = ss._compute_loss_atol(n)
@@ -798,11 +795,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
@@ -875,7 +868,8 @@ def _check(name, ok, *, lever="cut", cut=None, value=None, limit=None, note="", 
 
 def _bus1_load(n, link, col) -> pd.Series:
     frame = n.get_switchable_as_dense("Load", col)
-    return frame[n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
+    on = n.loads.loc[loads_in_service(n)]
+    return frame[on.index[on["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
 
 
 def _assumed(inp: SizingInputs) -> str:
@@ -1233,6 +1227,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     if built is not None:
         out["fixed_transformer_mva"] = built
     out["notes"] = _size_notes(base, inp, out["final"] or {})   # facts, not warnings: the table shows them apart
+    if off := loads_off(base):
+        out["notes"].append(f"{(note := loads_off_note(off))[0].upper()}{note[1:]}.")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:
