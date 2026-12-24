@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from gridspine.ingest import campus as ingest_campus
 from gridspine.static import campus_invest
 from gridspine.static.campus_bays import (
     GRID_FEEDER,
@@ -496,3 +497,51 @@ def test_an_earthing_transformer_is_named_only_at_its_bus():
         "the earthing transformer “ET1” has no bay of its own in this count"
     )
     assert rule.note(campus, "PCC", entry, currents) == ""
+
+
+def test_equipment_the_library_has_no_kind_for_has_a_row_and_is_counted(tmp_path):
+    spec = wide_cable_spec()
+    spec["campus"]["buses"]["MV9"] = {"vn_kv": 20.0}
+    spec["campus"]["earthing_transformers"] = {"ET1": {"bus": "MV1", "x0_ohm": t(10.0)}}
+    spec["campus"]["series_capacitors"] = {
+        "SC1": {"from_bus": "MV1", "to_bus": "MV9", "xc_ohm": t(0.1)}
+    }
+    out, before = _run(tmp_path, spec), _run(tmp_path)
+    for need, kind in (
+        ("earthing transformer ET1", "earthing transformers"),
+        ("series capacitor SC1", "series capacitors"),
+    ):
+        r = row(out, need)
+        assert (r["status"], r["existing"], r["units"], _empty(r)) == (
+            "not_costed",
+            False,
+            0,
+            True,
+        )
+        assert r["reason"] == (
+            f"no price: the equipment library has no {kind}, and the campus file does not say whether it exists"
+        )
+    assert out["scope"]["not_costed"] == before["scope"]["not_costed"] + 2
+    pd.testing.assert_frame_equal(out["cost"], before["cost"])
+
+
+def test_every_block_of_the_campus_file_is_known_to_the_investment_table():
+    """A new block of equipment needs a row of its own, or a place in this list with the reason it has none."""
+    a_need_or_a_row = {
+        "transformers",
+        "cables",
+        "buses",  # its switchgear
+        "compensation",
+        "earthing_transformers",
+        "series_capacitors",
+    }
+    no_equipment_of_the_grid = {
+        "name",
+        "f_hz",
+        "pcc",
+        "island",
+        "vendor_models",
+        "units",  # costed with the project itself
+        "relays",  # part of the switchgear
+    }
+    assert ingest_campus._TOP == a_need_or_a_row | no_equipment_of_the_grid
