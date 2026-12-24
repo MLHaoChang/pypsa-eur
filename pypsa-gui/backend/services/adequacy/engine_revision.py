@@ -73,7 +73,7 @@ def outdated(record, n=None) -> bool:
         return False
     report = record["report"]
     return (
-        (made_with < 10 and _has_verdict(report))
+        (made_with < 11 and _has_verdict(report))
         or (made_with < 2 and not _proved(_unaffected, n))
         or (made_with < 7 and _has_critical_feeders(report))
         or (made_with < 8 and not _proved(_no_run_up, n))

@@ -117,7 +117,7 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (10, True), (11, False)])
 def test_an_older_verdict_is_old_on_any_network(made_with, old):
     # Revision 11 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
