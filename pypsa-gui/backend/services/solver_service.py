@@ -1692,6 +1692,7 @@ def run_simulation(
                         except Exception as exc:
                             phase(f"Myopic restore: skipped one entry ({exc})")
                     restore_modelling()
+                    put_back(network, typed)  # before anything below records what this solve ran on
                     release_inputs()  # restored: the live inputs are the solve's inputs again
                 # Every LOPF path (full incl. the island's linearised UC,
                 # SCLOPF, rolling, myopic) passed `merged_solver_options` and

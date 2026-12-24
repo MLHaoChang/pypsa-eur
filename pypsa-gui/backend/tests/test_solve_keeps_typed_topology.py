@@ -11,6 +11,7 @@ import pytest
 from routers.clustering import ClusterRequest, _build_busmap
 from routers.io import _matpower_text
 from services.ac_pf_service import _pick_ac_pf_slack_bus
+from services.process_products import capture_key
 from services.solver import typed_topology as T
 from services.solver_service import SolverConfig, run_simulation
 from services.validation_service import _check_pf
@@ -73,6 +74,16 @@ def test_a_second_solve_gives_the_same_figures(solved):
     again = _solve(solved.copy())
     assert again.objective == pytest.approx(solved.objective)
     assert again.buses.equals(solved.buses)
+
+
+def test_the_solvers_answer_is_no_input_of_the_lost_production_record(solved):
+    before = capture_key(solved, "a", 1.0)
+    n = solved.copy()
+    n.buses["control_solved"], n.generators["control_solved"] = "PV", "PV"
+    n.buses["sub_network_solved"] = "7"
+    assert capture_key(n, "a", 1.0) == before
+    n.generators.loc["dear", "control"] = "PV"
+    assert capture_key(n, "a", 1.0) != before
 
 
 def test_a_saved_and_opened_project_keeps_both(solved, tmp_path):
