@@ -79,6 +79,7 @@ def study_chain_gate(stage: str = "") -> dict:
             stage,
             draws_diagram(proj) if stage == marking.DIAGRAM_STAGE else None,
         ),
+        "covers": marking.covers(row),
         "status": row["status"],
         "freshness": row["freshness"],
         "stale_because": row["stale_because"],

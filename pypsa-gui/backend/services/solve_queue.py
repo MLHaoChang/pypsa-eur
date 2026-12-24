@@ -1973,9 +1973,14 @@ class SolveQueue:
             #    registry to THIS ctx so the VOLL-slack / vintage-clone marks (and
             #    the restore-time clear) land on the solving ctx, not the
             #    foreground — the core B4.3 isolation guarantee.
+            from services.study_chain.run_record import RunRecord
+
+            # A captured input is not the project as it stands: it marks nothing.
+            study_record = RunRecord(job.storage_dir if manifest is None else None, config, log_queue)
             with PyPSAService.solving_context(ctx):
                 status, condition = run_simulation(
-                    config, n, lock, stop_event, log_queue, state_update=ctx_state_update
+                    config, n, lock, stop_event, log_queue,
+                    state_update=study_record.through(ctx_state_update),
                 )
             solve_time = round(time.time() - t0, 2)
             # Price with THIS job's config, not the foreground's — the myopic
@@ -2051,6 +2056,7 @@ class SolveQueue:
                                 pathlib.Path(job.storage_dir) if job.storage_dir else None
                             ),
                         )
+                        study_record.write()
         except Exception as exc:  # noqa: BLE001 — record + continue draining
             final_status = "failed"
             error = f"{type(exc).__name__}: {exc}"

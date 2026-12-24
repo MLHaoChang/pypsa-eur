@@ -53,6 +53,7 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     stages = [
         {
             **s,
+            "covers": marking.covers(s),
             "marking": None
             if s["status"] == study_chain.R.DONE
             else marking.of(proj.directory, s["stage"], diagram),

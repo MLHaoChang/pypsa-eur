@@ -745,6 +745,7 @@ def record_stage(
     group: R.StageGroup = R.STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
+    all_rows: list | None = None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -768,9 +769,14 @@ def record_stage(
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all). A step of the integrated design
     (``group``) is written to its own part, with the ``files`` and ``pins``
-    it read."""
+    it read. ``all_rows`` is the whole ledger as a run read it at its start:
+    every row is pinned from it and not from the ledger as it is now, and a
+    stored record that already says the same stays as it is, its time
+    included, so the stages after it stay current."""
     ledger_keys = list(ledger_keys)
-    ledger, ledger_problem = _ledger(project_dir)
+    ledger, ledger_problem = (
+        _ledger(project_dir) if all_rows is None else (all_rows, None)
+    )
     if ledger is None and ledger_keys:
         raise StudyChainStoreError(f"{ledger_problem}; nothing recorded")
     artefacts, assumptions, constraints_out, criteria = (
@@ -803,7 +809,7 @@ def record_stage(
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
             if judged is not None:
                 _same_as_read(basis, judged)
-        records[stage] = R.build_record(
+        built = R.build_record(
             stage,
             status=status,
             ledger=ledger,
@@ -820,7 +826,11 @@ def record_stage(
             group=group,
             files=files,
             pins=pins,
+            all_rows=all_rows is not None,
         )
+        held = _valid_records(records, group).get(stage)
+        if all_rows is None or not R.same_content(held, built):
+            records[stage] = built
         attempts.pop(stage, None)
 
     return _write(project_dir, stage, change, also, group)["records"][stage]

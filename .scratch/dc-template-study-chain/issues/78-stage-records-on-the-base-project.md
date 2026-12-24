@@ -38,3 +38,15 @@ Design first: which existing study writes which stage record on the base project
 ## Since G3 (the study is offered on every project)
 
 The app now says which stages it cannot mark as done and why (`services/study_chain/marking.py`, read from the writers). A new writer changes that by itself; one outside `bundle_chain.STAGE_RUNNERS` and `feedback_store` must be named in `marking.writers`, and a test asks for it.
+
+## Decided 24 Dec 2026 (planning lead, coordinator, gatekeeper of the app)
+
+- One PR per stage, in this order: inputs, reliability, load, time base, planning, dispatch, dynamics, report. The connection's bus is a small PR of its own.
+- A stage is done only through a finished, stored result that matches its inputs now. The same holds for every template and for an own network.
+- Reliability pins the unit sizes it studied, with the rounding of an existing fingerprint, and is out of date when they differ from the plan. Planning pins the firm floor it was built with, not the reliability record: only a higher floor makes it out of date, beside its own inputs (project data, prices, time base).
+- A missing, stopped or out-of-date reliability result asks planning for nothing. Planning then says that no floor from reliability was used, and the chain does not read as finished.
+- "Does not apply" is worked out on every read, with its reason, and never stored. "Can't tell" keeps the stage open.
+
+### 1. Inputs
+
+The user's own optimisation (`services/study_chain/run_record.py`) marks it, in the solve queue and in the direct run: full, rolling, year by year and with fixed sizes. A load flow alone, a captured input, the solves inside a study and a "Three futures" copy do not. The assumption rows are read at the start of the run, under the lock on its network.

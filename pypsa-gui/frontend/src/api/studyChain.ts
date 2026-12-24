@@ -151,13 +151,17 @@ export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
+  /** What moved since the record: `ledger:<key>`, `ledger_new:<the row's name>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null, at?: string | null } | null
   /** The stage's stored record; `ran_at` is when it ran. */
   record?: { ran_at?: string | null } | null
+  /** What a done stage does and does not say, where its name leaves that open. */
+  covers?: string | null
+  /** `line`: the sentence that the app cannot mark the stage as done on this project; null where it can. */
+  marking?: { line: string | null } | null
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

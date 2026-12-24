@@ -24,6 +24,8 @@ from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
+from services.study_chain import marking
+from services.study_chain.record import NEW_ROW
 
 INVESTMENT = "investment_case"
 ISLAND = "island"
@@ -900,11 +902,22 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     return "an input it read has changed"
 
 
+def _added_words(names: list[str]) -> list[str]:
+    """The assumptions added since the stage ran, as the stepper names them (``addedWords``)."""
+    if len(names) < 2:
+        return [f"the assumption “{n}” was added after it ran" for n in names]
+    shown, more = [f"“{n}”" for n in names[:3]], len(names) - 3
+    listed = f"{', '.join(shown)} and {more} more" if more > 0 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return [f"these assumptions were added after it ran: {listed}"]
+
+
 def _stage_note(row: dict, label: dict[str, str]) -> str:
     status = row.get("status")
     if status == "out_of_date":
+        added = [c.removeprefix(NEW_ROW) for c in row.get("stale_because") or [] if c.startswith(NEW_ROW)]
         causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))))
+                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))
+                                    and not c.startswith(NEW_ROW))) + _added_words(added)
         waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
                                      if c.startswith("upstream:") and not c.endswith(":changed")))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
@@ -918,7 +931,7 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return ""
+    return marking.covers(row) or ""
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:

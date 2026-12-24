@@ -59,10 +59,33 @@ describe('StudyChainStepper', () => {
     expect(outOfDateLines(row([]), label)).toEqual([])
     expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
     expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
+    const added = (...names: string[]) => outOfDateLines(row(names.map(n => `ledger_new:${n}`)), label)
+    expect(added('PUE')).toEqual(['The assumption “PUE” was added after it ran.'])
+    expect(added('A', 'B')).toEqual(['These assumptions were added after it ran: “A” and “B”.'])
+    expect(added('A', 'B', 'C', 'D', 'E')).toEqual(['These assumptions were added after it ran: “A”, “B”, “C” and 2 more.'])
     expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
     expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
     expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
     expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
+  })
+
+  it('says what a done stage covers, and which stages the app cannot finish yet', async () => {
+    const data = chain({ inputs: 'done' })
+    data.stages[0].covers = 'Covers the assumption rows.'
+    data.stages[1].marking = { line: 'Not yet.' }
+    data.stages[2].marking = { line: null }
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('Covers the assumption rows.')
+    expect(screen.getByTestId('stage-load-why').textContent).toBe('Not yet.')
+    expect(screen.queryByTestId('stage-time_base-why')).toBeNull()
+  })
+
+  it('never names a stage the app cannot finish as the next one', () => {
+    const data = chain({ inputs: 'done' })
+    data.stages[1].marking = { line: 'Not yet.' }
+    expect(nextStage(data.stages)).toBe('time_base')
+    for (const s of data.stages.slice(1)) s.marking = { line: 'Not yet.' }
+    expect(nextStage(data.stages)).toBeNull()
   })
 
   it('splits the cause from the stages it waits on', async () => {

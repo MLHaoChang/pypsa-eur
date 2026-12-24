@@ -1692,8 +1692,11 @@ def run():
         # writes lost-load / AC-PF results into THIS (foreground) project's
         # state without importing the module global. A future multi-project
         # dispatcher passes the solving project's own state_update instead.
+        from services.study_chain.run_record import RunRecord
+
+        study_record = RunRecord(PyPSAService.get_active_context().storage_dir, config, log_queue)
         status, condition = run_simulation(
-            config, n, lock, stop_event, log_queue, state_update=_state_update
+            config, n, lock, stop_event, log_queue, state_update=study_record.through(_state_update)
         )
         # Results now live in the in-memory network and are NOT on disk: this
         # path, unlike the queue's, does not persist. They are unsaved work,
@@ -1729,6 +1732,7 @@ def run():
             final_status = "aborted"
         elif status in ("ok", "optimal"):
             final_status = "completed"
+            study_record.write()  # before the status: the log stream ends with it
         else:
             final_status = "failed"
         _state_update(

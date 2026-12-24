@@ -1299,6 +1299,7 @@ def study_chain_items(project_dir, *, name: str | None = None,
     status and freshness. A project with nothing stored, or a store that
     cannot be read, is never probed (the flow is polled). They never block."""
     from services import study_chain
+    from services.study_chain import marking
 
     stored = study_chain.stored_state(project_dir)
     if stored == "none":
@@ -1322,7 +1323,10 @@ def study_chain_items(project_dir, *, name: str | None = None,
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
-        message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if status == "not_run":  # a step the app cannot finish yet is not one the user forgot
+            words = marking.of(project_dir, row["stage"])["line"] or words
+        words = words.format(reason=reason)
+        message = f"Study step {i}, {row['label']}: {words[0].lower()}{words[1:]}"
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."

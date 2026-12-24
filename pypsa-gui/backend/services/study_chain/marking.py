@@ -4,7 +4,8 @@
 Whether the app can mark a study stage as done on a project, read from the stage writers themselves.
 
 A stage is done only by its record, and few stages have a writer (issue 78 of ``dc-template-study-chain``): the runners
-of ``bundle_chain`` write on scenario copies, and the feedback run writes one stage on the project. Where there is none
+of ``bundle_chain`` write on scenario copies, and the user's own optimisation (``run_record``) and the feedback run
+each write one stage on the project. Where there is none
 the limit is the app's and not the user's, so the gate and the chain say it in words.
 
 A page starts the scenario copies ("Three futures") for the templates that ship a data-centre load only, and none starts
@@ -24,8 +25,10 @@ logger = logging.getLogger(__name__)
 #: The app marks the stage on this project; only in the copies that a page makes from it; or not at all yet.
 HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
 FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
+OPTIMISATION = "optimisation"
 _IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
 _NOT_YET = "not possible yet"
+_MARKED = {"reason": None, "note": None, "line": None}
 #: The copies leave the reliability stage out where they cannot draw its diagram (``bundle_chain``).
 DIAGRAM_STAGE = "ram"
 _NO_DIAGRAM = (
@@ -35,10 +38,25 @@ _NO_DIAGRAM = (
 
 def writers(stage: str) -> list[str]:
     """What writes ``stage``'s record today."""
-    from services.study_chain import bundle_chain, feedback_store
+    from services.study_chain import bundle_chain, feedback_store, run_record
 
-    return [FEEDBACK_RUN] * (stage == feedback_store.STAGE) + [SCENARIO_COPY] * (
-        stage in bundle_chain.STAGE_RUNNERS
+    return (
+        [OPTIMISATION] * (stage in run_record.STAGES)
+        + [FEEDBACK_RUN] * (stage == feedback_store.STAGE)
+        + [SCENARIO_COPY] * (stage in bundle_chain.STAGE_RUNNERS)
+    )
+
+
+def covers(row: dict) -> str | None:
+    """What a done stage does and does not say, for the page, the chat and the report alike; None where the stage's
+    name says it. ``row`` is the stage's row of ``chain_state``."""
+    if row.get("stage") != "inputs" or row.get("status") != R.DONE:
+        return None
+    if not ((row.get("record") or {}).get("inputs") or {}).get("ledger"):
+        return "This project had no assumption rows to check."
+    return (
+        "Covers the assumption rows that the last optimisation used. "
+        "It does not say whether the network has changed since."
     )
 
 
@@ -61,14 +79,17 @@ def draws_diagram(n) -> bool:
 
 
 def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
-    """``{"where", "by", "reason", "note"}`` of ``stage`` on the project: the reason as a clause, the note as the
-    whole statement; both None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
+    """``{"where", "by", "reason", "note", "line"}`` of ``stage`` on the project: the reason as a clause, the note as
+    the whole statement, the line as the short sentence under the stage on a page (the study itself may well run, so it
+    is the mark that is not possible); all None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
     cannot be read now."""
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
     held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
     if SCENARIO_COPY in by and (held is not None or problem):
-        return {"where": HERE, "by": by, "reason": None, "note": None}
+        return {"where": HERE, "by": [SCENARIO_COPY], **_MARKED}
+    if OPTIMISATION in by:
+        return {"where": HERE, "by": [OPTIMISATION], **_MARKED}
     copies = SCENARIO_COPY in by and site_facts.ships_data_centre(
         template_marker.read_marker(project_dir)
     )
@@ -86,4 +107,7 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
         "reason": reason,
         "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet{more}. "
         f"{whose}Until then the report lists the stage as not done.",
+        "line": f"The app marks this step as done {_IN_COPIES}."
+        if copies
+        else f"The app can't mark this step as done yet{reason.removeprefix(_NOT_YET)}.",
     }

@@ -107,6 +107,10 @@ class StageGroup(NamedTuple):
     pins_inputs: bool = False
 
 
+#: In a record's ``inputs``: the stage read every ledger row there was.
+ALL_ROWS = "all_ledger_rows"
+#: Before the name of a ledger row that was added since, in a stage's ``stale_because``.
+NEW_ROW = "ledger_new:"
 #: The eight, and what every function below is about unless it is told otherwise.
 STUDY = StageGroup(STAGES, UPSTREAM, READS_NETWORK, STAGE_LABELS)
 #: The integrated design (P0). No stage name is in both groups.
@@ -177,6 +181,15 @@ def ledger_key(row: Mapping) -> str | None:
     if row.get("item"):
         return f"item:{row['item']}"
     return None
+
+
+def same_content(a: Mapping | None, b: Mapping | None) -> bool:
+    """Whether two valid records say the same, apart from when they ran."""
+    return (
+        a is not None
+        and b is not None
+        and {**a, "ran_at": None} == {**b, "ran_at": None}
+    )
 
 
 def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
@@ -387,6 +400,9 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
+    if inputs.get(ALL_ROWS) is not None:
+        _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
+        more[ALL_ROWS] = True
     out = {
         "stage": stage,
         "status": status,
@@ -467,6 +483,7 @@ def build_record(
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
+    all_rows: bool = False,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -474,7 +491,8 @@ def build_record(
     it judged, as they are in ``basis``. ``solve_rules`` are the rules that
     reached a stage that solves; a record that none reached has no such key. A
     step of the integrated design also pins the ``files`` it read and its other
-    inputs (``pins``)."""
+    inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
+    row is pinned and a row added later marks it out of date too."""
     _in_group(stage, group)
     _need(
         group.pins_inputs or not (files or pins),
@@ -486,6 +504,8 @@ def build_record(
         _need(all(c in B.CRITERIA for c in criteria), "an unknown criterion id")
         judged = B.validate(basis)["criteria"]
     rows = ledger_index(ledger)
+    if all_rows:
+        ledger_keys = list(rows)
     return validate(
         {
             "stage": stage,
@@ -506,6 +526,7 @@ def build_record(
                 "solve_rules": solve_rules,
                 "files": files,
                 "pins": pins,
+                **({ALL_ROWS: True} if all_rows else {}),
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
@@ -576,7 +597,8 @@ def evaluate(
       validate: ``unreadable``, with the problem named.
     - An attempt (running or failed) is the status; the last record stays.
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
-      read fingerprints differently or is gone, a study-basis criterion it
+      read fingerprints differently or is gone, a row was added since it read
+      them all (``ALL_ROWS``), a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, a stage that solves (``SOLVES``) ran before a rule
       that reaches the network today (``solve_rules``; ``floor_rules`` too when
@@ -651,6 +673,14 @@ def evaluate(
                 unknown = True
             elif ledger_fingerprint(rows.get(key)) != fp:
                 because.append(f"ledger:{key}")
+        if rec["inputs"].get(ALL_ROWS):
+            if rows is None:
+                unknown = True
+            because += [
+                f"{NEW_ROW}{row.get('item') or k}"
+                for k, row in (rows or {}).items()
+                if k not in rec["inputs"]["ledger"]
+            ]
         for cid, fp in rec["inputs"].get("basis", {}).items():
             if criteria is None:
                 unknown = True

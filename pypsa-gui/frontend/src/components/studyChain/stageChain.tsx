@@ -85,9 +85,22 @@ function waitingOn(code: string): string | null {
   return m && m[2] !== 'changed' ? m[1] : null
 }
 
+const NEW_ROW = 'ledger_new:'
+/** The assumptions added since the stage ran, by name: the first three and how many more. */
+function addedWords(names: string[]): string[] {
+  if (names.length === 0) return []
+  if (names.length === 1) return [`the assumption “${names[0]}” was added after it ran`]
+  const more = names.length - 3
+  const shown = names.slice(0, 3).map(n => `“${n}”`)
+  const list = more > 0 ? `${shown.join(', ')} and ${more} more` : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`
+  return [`these assumptions were added after it ran: ${list}`]
+}
+
 /** The cause line and, when upstream stages are out of date, the "Waiting on" line. */
 export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
-  const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
+  const added = row.stale_because.filter(c => c.startsWith(NEW_ROW)).map(c => c.slice(NEW_ROW.length))
+  const known = row.stale_because.filter(c => waitingOn(c) === null && !c.startsWith(NEW_ROW))
+  const causes = [...new Set(known.map(c => becauseWords(c, label))), ...addedWords(added)]
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
   const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
@@ -135,9 +148,13 @@ export function failedWords(reason: string): string {
   return 'Failed: the run did not finish.'
 }
 
-/** The first stage still to do: the one the stepper points at as "Next". Skipped counts as settled. */
+/** Whether the app has no way yet to finish this stage on this project. */
+const cannotFinish = (row: StageRow) => !!row.marking?.line
+
+/** The first stage still to do: the one the stepper points at as "Next". Skipped counts as settled, and
+ *  a stage the app cannot finish yet is not the user's next step. */
 export function nextStage(rows: StageRow[]): string | null {
-  return rows.find(r => r.status !== 'done' && r.status !== 'skipped')?.stage ?? null
+  return rows.find(r => r.status !== 'done' && r.status !== 'skipped' && !cannotFinish(r))?.stage ?? null
 }
 
 /** How many assumptions each stage still stands on. A `check:*` row is the PQ check's, which reads
@@ -168,13 +185,16 @@ export function StagePill({ row }: { row: StageRow }) {
   return pill ? <StatePill state={pill} /> : null
 }
 
-/** The sentence under a stage that is out of date, failed or unreadable. */
+/** The sentence under a stage: why it is out of date, failed or unreadable, what a done one covers, or that
+ *  the app cannot finish it yet. */
 export function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
   if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
   if (row.status === 'failed' && row.attempt?.reason) {
     return [failedWords(row.attempt.reason)]
   }
   if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
+  if (row.status === 'done' && row.covers) return [row.covers]
+  if (row.status === 'not_run' && row.marking?.line) return [row.marking.line]
   return null
 }
 
