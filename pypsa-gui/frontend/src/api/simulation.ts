@@ -286,9 +286,24 @@ export interface ActivitySummary {
   note: string | null
 }
 
+/** E4-11: one period of a staged plan against the goal, per year. */
+export interface EhStage {
+  period: string
+  years: number
+  lole_h_per_year: number
+  lole_ci_h_per_year: [number, number]
+  /** The certification's words or `lole_verdict`'s; null without a goal. */
+  verdict: string | null
+  resolution_floor_h_per_year?: number | null
+}
+
 /** The MC run judged against the project's goal (`lole_verdict`, the one
  *  LOLE-vs-goal rule); `null` when no goal applies. */
 export interface McGoalVerdict {
+  /** E4-11: every period of a staged plan against the goal; absent with one period. */
+  stages?: EhStage[]
+  /** The period the verdict comes from. */
+  worst_stage?: EhStage
   /** The goal in h/yr. */
   target_lole_h: number
   /** `default`: nobody set it; it is the site type's assumed goal. */
@@ -560,6 +575,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -693,6 +710,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -838,6 +857,8 @@ export type EhImportFirmness =
   | 'planning_limit_only' | 'outage_sampled' | 'partially_outage_sampled'
   | 'grid_sampled' | 'outage_and_grid_sampled' | 'common_mode_sampled'
   | 'outage_and_common_mode_sampled' | 'not_counted'
+  /** A grid without outage data: it never fails, but gives no more than its size. */
+  | 'grid_limited' | 'outage_and_grid_limited'
 
 /** One import Link in `fleet_scope.import_link_models`. */
 export interface EhImportLinkModel {
@@ -857,6 +878,8 @@ export interface EhGridArea {
   links: string[]
   buses?: string[]
   sampled: boolean
+  /** Without outage data, held to what its generators have left. */
+  limited?: boolean
   reason?: string | null
   units: string[]
   n_units: number
@@ -922,9 +945,18 @@ export interface EhAssumedRanges {
   /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
   good_h_per_year?: number | null
   bad_h_per_year?: number | null
+  /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
+  period?: string
+  good_period?: string
+  /** Which case the hours in the list of periods are for. */
+  stages_note?: string
 }
 /** Supply without failure data, counted as never failing. */
-export interface NoFailureData { names: string[]; text: string }
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
+}
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
@@ -989,6 +1021,9 @@ export interface EhCertificationPayload {
   /** LOLE per YEAR (the report headline). */
   mc_lole_h?: number | null
   lole_h_per_year?: number | null
+  /** E4-11: every period, and the one the verdict comes from; null with one period. The two above are averages. */
+  stages?: EhStage[] | null
+  worst_stage?: EhStage | null
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
@@ -1068,6 +1103,8 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1254,7 +1291,11 @@ export type EhReview =
         rare_outages_held?: EhRareOutagesHeld | null
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
+        /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
+        worst_stage?: EhStage | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
@@ -1327,6 +1368,8 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

@@ -3,6 +3,7 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import type { EhStage } from '../../api/simulation'
 import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
 import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
@@ -14,7 +15,6 @@ import { failureLine, runningLine } from '../campusRunProgress'
 import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
-import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { FROM_EARLIER_SOLVE } from './flow'
 
 export type ChapterId = Exclude<ResultsGroup, 'summary'>
@@ -56,7 +56,11 @@ export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
   grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
-  reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
+  reliability: { /** The period of a staged plan the hours are for, and all of them (E4-11). */
+                 period?: string | null; stages?: EhStage[] | null; worstStage?: EhStage | null
+                 /** Whose hours the list of periods shows, on assumed failure data. */
+                 stagesNote?: string | null
+                 hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
                  solved?: boolean
@@ -64,8 +68,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
-                 /** It is out of date because an app update corrected its calculation, not only because of an edit. */
-                 corrected?: boolean
+                 /** The cause in words when it is out of date because of an app update, not only because of an edit. */
+                 corrected?: string | null
                  /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
@@ -75,6 +79,8 @@ export interface ChapterInputs {
                  feederBound?: boolean
                  /** The goal is under the run's resolution floor (template-e2e 21). */
                  belowFloor?: boolean
+                 /** Supply without failure data holds back a reached goal. */
+                 noFailureData?: boolean
                  /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */
                  assumed?: AssumedCases | null }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
@@ -242,8 +248,11 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   }
   const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
     : r.verdict === 'inconclusive' ? 'Not decided' : null
+  // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
+  const period = r.assumed?.missedIn?.[0] ?? r.period
   const basis = r.target == null ? 'No goal set'
-    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr`
+    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
+      ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
@@ -256,7 +265,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const sampled = `${which}${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
   return { label, hint, value: figure, unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
-    reason: r.stale ? (r.corrected ? CORRECTED_REASON : STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
+    reason: r.stale ? (r.corrected || STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
 /** Why a "capacity is needed" verdict will not show in a hub solve (UX review N7). */

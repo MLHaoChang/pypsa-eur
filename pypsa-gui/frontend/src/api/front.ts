@@ -97,6 +97,7 @@ export interface FrontRecord {
   edited_since_study?: boolean | null
   /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
   corrected_since_study?: boolean
+  corrected_since_text?: string
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null

@@ -1268,8 +1268,15 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
+    #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``
+    #: is then that period's, not the average.
+    worst_period: str | None = None
+    #: A period of the stored study cannot be read: no hours and no verdict.
+    periods_unreadable: bool = False
 
 
 class CompareState(BaseModel):
