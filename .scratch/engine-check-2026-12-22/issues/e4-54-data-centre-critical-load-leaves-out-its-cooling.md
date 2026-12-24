@@ -17,3 +17,5 @@ One-year data centre, interruptions a year: servers alone 0.18-0.66 (cut last) o
 4. Revision and rule for older results.
 
 **Answer to 1 (2026-12-24; both templates read, the one-year one run):** certified hours, goal search and issue 38 count every load, cooling included (37.06 h/yr): they stand. Leaving out the cooling: the interruptions and hours of the critical load beside them (no page yet; 18.8 against 37.06 h, cut last); **the grid-outage test shown today** (315,605 MWh reads as critical, the cooling's is in the other 91,165); by reading: grid-outage planning, the finance break-even of the island supply (mean 36 against about 47 MW), and `critical_state`'s mismatch note. `dc_backup` has it in.
+
+**GK A2 (2026-12-24): plan GO with changes, rank A.** One more reader, shown today: the block diagram behind the failure-mode table asks the supply only for the servers: one-year data centre, without balance of plant, 45.8 h/yr down as shown, 62.2 with the cooling. The break-even divides by the servers' load alone.
