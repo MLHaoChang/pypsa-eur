@@ -166,7 +166,9 @@ def test_failed_starts_alone_above_the_stated_rate_are_said():
 
 def test_a_cut_off_bus_with_a_battery_can_be_measured():
     load = np.full(48, 1.0)
-    pocket = PocketSpec("hall", (("f", 0.05, 10.0),), load, units=("own",), stores=("bat",))
+    pocket = PocketSpec(
+        "hall", (("f", 0.05, 10.0),), load, units=("own",), stores=("bat",)
+    )
     battery = StorageSpec("bat", 1.0, 4.0, 1.0, 1.0)
     units = [_set("own", 1.0, 0.1, 4.0), _set("hub", 5.0)]
     site = _site(units, load, 0.1, storage=(battery,), pockets=(pocket,))
@@ -310,6 +312,16 @@ def test_of_four_sets_out_together_the_first_is_back_after_a_quarter_of_the_repa
     lole, _ = simulate(site, draws=6000, seed=4)
     events = 0.9 * mc.transition_probs(0.002, 40.0).p_fail * 4000
     assert lole.mean() / events == pytest.approx(40.0 / 4, rel=0.12)
+
+
+def test_a_cause_that_takes_two_of_four_running_sets_comes_twice_as_often_as_one_set_meets_it():
+    units = [_set(x, 10.0, 0.002, 40.0) for x in "abcd"]
+    group = starts.Group((0, 1, 2, 3), running=((2, 0.9),))
+    # Three of four are needed: short from the event until the first of the two is back.
+    site = _site(units, np.full(4000, 30.0), 0.0, groups=[group])
+    lole, _ = simulate(site, draws=6000, seed=4)
+    events = 4 / 2 * 0.9 * mc.transition_probs(0.002, 40.0).p_fail * 4000
+    assert lole.mean() / events == pytest.approx(40.0 / 2, rel=0.12)
 
 
 @pytest.mark.parametrize("size", [2, 3, 4, 6, 9])

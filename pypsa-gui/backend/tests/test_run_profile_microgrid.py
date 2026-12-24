@@ -1785,14 +1785,19 @@ def test_a_goal_that_failed_starts_leave_open_stops_the_run(
     gate = run["stages"]["result_gate"]["gate"]
     assert gate["passed"] is False
     [lole] = [r for r in gate["rules"] if r["rule"] == "eh.adequacy.lole"]
-    assert (lole["verdict"], lole["facts"][0]["value"]) == ("not_evaluated", "not_confident")
+    assert (lole["verdict"], lole["facts"][0]["value"]) == (
+        "not_evaluated",
+        "not_confident",
+    )
     assert "it never counts as met" in lole["reason"]
 
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
 @pytest.mark.parametrize(
-    "template, goal_h", [("eh_microgrid", 4.0), ("eh_microgrid_staged", 2.0)], indirect=True
+    "template, goal_h",
+    [("eh_microgrid", 4.0), ("eh_microgrid_staged", 2.0)],
+    indirect=True,
 )
 def test_the_hand_off_run_on_each_template(
     goal_granted, rated, fake_report, template, seeded, goal_h
