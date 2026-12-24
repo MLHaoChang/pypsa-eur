@@ -336,5 +336,5 @@ def test_the_import_cap_refusal_is_one_plain_sentence(n):
 def test_a_tag_out_of_range_names_the_value_given(n):
     inputs, _ = _resolve(n, {"pq": {"pf": 1.5}})
     assert _refused(ii.apply_pq, n, inputs) == (
-        "Point of connection: power factor at the grid transformer out of range. Given: load power factor = 1.5."
+        "Point of connection: power factor at the grid transformer out of range. Given: power factor at the grid transformer = 1.5."
     )
