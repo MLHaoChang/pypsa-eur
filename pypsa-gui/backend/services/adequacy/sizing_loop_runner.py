@@ -61,7 +61,8 @@ from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, smoothing_reach)
+from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, marked_out_of_service,
+                                             smoothing_reach)
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
@@ -969,10 +970,16 @@ def _smoothing_floors(inp) -> tuple[dict, dict]:
 
 
 def _no_smoothing_battery(n) -> str:
-    """Why no battery counts as smoothing, naming the load-side ones that are not marked (never guessed)."""
+    """Why no battery counts as smoothing: the marked ones out of service, else the load-side ones in service that are
+    not marked (never guessed)."""
     from services.solver import bess_roles
 
-    unmarked = [f"“{u}”" for u in n.storage_units.index if bess_roles.role_of(n.storage_units, u) == "load_side"]
+    off = [f"“{b}”" for b in marked_out_of_service(n)]
+    if off:
+        return (f"the smoothing battery {off[0]} is out of service" if len(off) == 1
+                else f"the smoothing batteries {', '.join(off)} are out of service")
+    unmarked = [f"“{u}”" for u in n.storage_units.index[n.components["StorageUnit"].get_active_assets()]
+                if bess_roles.role_of(n.storage_units, u) == "load_side"]
     if not unmarked:
         return "no battery is marked as a smoothing battery"
     return ("no battery is marked as a smoothing battery; "

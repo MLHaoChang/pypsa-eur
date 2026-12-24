@@ -8,6 +8,7 @@ import logging
 import math
 import pathlib
 
+import pandas as pd
 import pytest
 
 from project_templates import eh_templates as T
@@ -210,10 +211,82 @@ def test_either_floor_alone_needs_a_marked_battery_that_is_in_service(floor):
     assert "no battery is marked" in said
     n = _flat()
     _unit(n, active=False)
-    with pytest.raises(
-        EF.EnvelopeFloorsError, match="no smoothing_tier battery is active"
-    ):
+    with pytest.raises(EF.EnvelopeFloorsError, match="out of service .“fast”"):
         _solve(n, **{floor: 5.0})
+
+
+def _split_battery(n, name="split", **kw):
+    add_split_storage(n, name, "ac", "high_c_bess", hours=(0.5, 1.0), **kw)
+    EF.tag_store(n, name, smoothing_tier=True)
+
+
+def test_a_marked_battery_out_of_service_counts_for_nothing():
+    n = _flat()
+    _unit(
+        n, "off", role="generation_side", active=False
+    )  # its role would be refused in service
+    for part in ("Store", "charger", "discharger"):
+        _split_battery(n, f"no {part}", p_nom_max=30.0)
+        if part == "Store":
+            n.stores.at["no Store", "active"] = False
+        else:
+            n.links.at[f"no {part} {part}", "active"] = False
+    assert EF.smoothing_reach(n) == (0.0, 0.0) and not EF.has_smoothing_battery(n)
+    assert EF.marked_out_of_service(n) == [
+        "no Store",
+        "no charger",
+        "no discharger",
+        "off",
+    ]
+    _unit(n, "on")
+    assert EF.has_smoothing_battery(n) and EF.refusals(n, {"power_floor_mw": 5.0}) == []
+
+
+@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize("way", ["out", "in"])
+@pytest.mark.parametrize("hourly", [False, True])
+def test_a_battery_at_half_its_availability_smooths_with_half_its_power(
+    split, way, hourly
+):
+    """27 MW of smoothing need 54 MW, whether every hour or a single one has half the power."""
+    n = _flat()
+    if split:
+        _split_battery(n)
+        frame, series, attr, half = (
+            n.links,
+            n.links_t,
+            "p_max_pu",
+            0.5,
+        )
+        name = "split discharger" if way == "out" else "split charger"
+    else:
+        _unit(n)
+        frame, series, name = n.storage_units, n.storage_units_t, "fast"
+        attr, half = ("p_max_pu", 0.5) if way == "out" else ("p_min_pu", -0.5)
+    if hourly:
+        full = pd.Series(half * 2, index=n.snapshots)
+        full.iloc[3] = half
+        series[attr][name] = full
+    else:
+        frame.at[name, attr] = half
+    _solve(n, power_floor_mw=27.0)
+    size = (
+        n.links.at["split charger", "p_nom_opt"]
+        if split
+        else n.storage_units.at["fast", "p_nom_opt"]
+    )
+    assert size == pytest.approx(54.0)
+    if split:
+        n.links.at["split charger", "p_nom_max"] = 40.0
+    else:
+        n.storage_units.at["fast", "p_nom_max"] = 40.0
+    assert EF.smoothing_reach(n)[0] == pytest.approx(20.0)
+
+
+def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
+    n = _flat()
+    _unit(n, p_max_pu=0.0)
+    assert EF.smoothing_reach(n)[0] == 0.0
 
 
 def test_a_marked_store_without_its_charger_adds_no_reach():
@@ -414,6 +487,48 @@ def test_flicker_hands_on_a_cut_only_when_the_batteries_can_reach_it(largest, re
         in smoothing["note"]
     )
     assert out["status"] == "unresolved"
+
+
+def _more(n, **kw):
+    n.add(
+        "StorageUnit",
+        "big",
+        bus=n.storage_units.at["bess_smoothing_new", "bus"],
+        carrier="battery",
+        p_nom_extendable=True,
+        p_nom_max=100.0,
+        max_hours=1.0,
+        cyclic_state_of_charge=True,
+        **kw,
+    )
+    n.storage_units.loc["big", ["eh_bess_role", "smoothing_tier"]] = ["load_side", 1.0]
+
+
+def test_a_larger_battery_out_of_service_does_not_help_the_sizing():
+    n, cfg, inp = _template(p_nom_max=19.0)
+    _more(n, active=False)
+    out = run_sizing(
+        n, cfg, inp, storage_dir=pathlib.Path(T.__file__).parent / "eh_datacenter"
+    )
+    assert out["status"] == "unresolved" and len(out["rounds"]) == 1
+    assert "reach 19 MW at most" in _check(out, "smoothing")["note"]
+
+
+def test_the_only_battery_out_of_service_is_named_as_such():
+    out = _size(active=False)
+    for name in ("smoothing", "pst"):
+        assert "“bess_smoothing_new” is out of service" in _check(out, name)["note"]
+
+
+@pytest.mark.parametrize("largest, converges", [(60.0, True), (27.0, False)])
+def test_the_sizing_reads_the_availability_of_the_battery(largest, converges):
+    out = _size(p_nom_max=largest, p_max_pu=0.5)
+    if converges:
+        assert out["status"] == "converged", out["verdict"]
+        assert out["final"]["sizes"]["p_sm"] == pytest.approx(27.0, abs=1e-6)
+    else:
+        assert "reach 13.5 MW at most" in _check(out, "smoothing", 0)["note"]
+        assert out["status"] == "unresolved" and len(out["rounds"]) == 1
 
 
 def test_an_energy_floor_out_of_reach_is_named_too():
