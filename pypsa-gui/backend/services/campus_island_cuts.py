@@ -311,9 +311,9 @@ def refresh_ratings(project) -> list[dict]:
                 if field == "s_mva":     # the MW just written over the power factor this file keeps
                     new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    # a derived MVA is never a datasheet value, whatever the old one was
-                    target[field] = ({"value": new, "source": "assumed"} if field == "s_mva"
-                                     else {**(target.get(field) or {}), "value": new})
+                    # with its source: the new number is the solve's, not the old one's, and a derived MVA is never a
+                    # datasheet value
+                    target[field] = {**unit[field], "value": new}
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,

@@ -34,6 +34,9 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
+import { setInDocument } from './campusFileForm'
+import { num } from './campusNumbers'
+import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
@@ -100,10 +103,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
-}
-
-function num(v: number | null | undefined, digits = 2): string {
-  return v == null || !isFinite(v) ? '—' : v.toFixed(digits).replace(/\.?0+$/, m => (m.startsWith('.') ? '' : m))
 }
 
 /** A figure and its unit; a missing figure is "—" alone, with no unit after it. */
@@ -409,8 +408,8 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds}
-          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+          onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
         <textarea
@@ -1023,6 +1022,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{c.links_note ? [c.links_note, c.as_drawn && `As drawn: ${c.as_drawn}`].filter(Boolean).join(' ') : detail}</div>
+                      {/* the cases are solved with the bought equipment when there is any, else with the campus as it is */}
+                      <LoadPfLines check={c.check} results={r.load_pf}
+                                   base={invested ? c.status_with_measures : c.status_as_is} withMeasures={c.status_with_measures} />
                       {/* a row without a limit has no clause, and so no source to tag */}
                       {c.clause && (
                         <div className="text-[11px] text-muted flex items-start gap-1.5 mt-0.5">
@@ -1052,6 +1054,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
+        <LoadPfSummary results={r.load_pf} joint={!!state.milp?.results} />
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}

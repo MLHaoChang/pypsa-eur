@@ -240,6 +240,7 @@ from gridspine.schema.island import (
 )
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.refusal import is_finite_number, load_yaml, short, text_name
+from gridspine.schema.sources import SOURCES
 from gridspine.schema.switches import (
     BLOCKS,
     INTERRUPTION_FIELDS,
@@ -254,11 +255,12 @@ from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
-SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 #: What a load can be (``load_kind``). The app's site facts use the same list.
 LOAD_KIND = "load_kind"
 LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
+#: The kind that is IT alone; a load that also holds the cooling is not.
+IT_LOAD = "it"
 NOT_STATED = "not_stated"
 LOAD_KIND_SOURCES = ("template", "user")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")

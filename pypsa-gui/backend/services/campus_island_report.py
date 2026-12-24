@@ -81,18 +81,20 @@ def _table(tid, title, model, columns, rows, assumed_rows=(), group="inputs"):
 
 
 def _requirements(island) -> dict:
+    from gridspine.schema.sources import is_assumed
+
     req = island["requirements"]
     rows, assumed = [], []
     for field in sorted(req["values"]):
         source = req["sources"].get(field, "assumed")
-        if source == "assumed":
+        if is_assumed(source):
             assumed.append(len(rows))
         rows.append([field, req["values"][field], source])
     for name in sorted(req["frequency_limits"]):
         lim = req["frequency_limits"][name]
         for field in sorted(lim["values"]):
             source = lim["sources"][field]
-            if source == "assumed":
+            if is_assumed(source):
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
     for field in ("scenarios", "linearised_uc", "ride_through_storage"):
@@ -102,11 +104,13 @@ def _requirements(island) -> dict:
 
 
 def _units(island) -> dict:
+    from gridspine.schema.sources import is_assumed
+
     rows, assumed = [], []
     for name in sorted(island["units"]):
         unit = island["units"][name]
         mode = unit.get("control") or unit.get("governor") or ""
-        guessed = sorted(f for f, s in unit.get("sources", {}).items() if s == "assumed")
+        guessed = sorted(f for f, s in unit.get("sources", {}).items() if is_assumed(s))
         if guessed:
             assumed.append(len(rows))
         rows.append([name, unit["kind"], mode, ", ".join(guessed)])

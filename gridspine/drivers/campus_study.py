@@ -185,6 +185,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.load_pf import stated_demands
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built and the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, check_connections, draft_campus, is_solved, not_built, period_weightings,
@@ -196,6 +197,7 @@ from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
+from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -205,9 +207,11 @@ from gridspine.static.campus_flow import (
     size_transformers,
     solve_cases,
 )
-from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
+from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
+                                              size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
+from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
     CableAssumptions,
@@ -276,6 +280,10 @@ SIZING_COMP_CSV = "campus_sizing_compensation.csv"
 REQUIREMENT_JSON = "campus_requirement.json"
 SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
 COMPLIANCE_CSV = "campus_compliance.csv"
+#: The reactive demands the project states on the campus loads, beside the file's power factors.
+LOAD_DEMANDS_CSV = "campus_load_demands.csv"
+#: In the manifest of a run whose ``prepare_campus`` wrote that table.
+LOAD_DEMANDS_KEY = "load_demands"
 #: IEEE 2800's IBR reactive capability, when the profile states it.
 IBR_CAPABILITY_CSV = "campus_ibr_capability.csv"
 IBR_Q_CURVE_CSV = "campus_ibr_q_curve.csv"
@@ -409,6 +417,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_years": {str(p): w for p, w in spans.items()},
         "period_years_source": {str(p): src for p, src in span_source.items()},
         **({UNSTATED: unstated} if unstated else {}),
+        LOAD_DEMANDS_KEY: True,
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -416,6 +425,8 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / HOURLY_CSV, hourly.to_csv(index=False))
     _write_text_atomic(run_dir / PCC_CSV, pcc.to_csv(index=False))
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
+    # always written, only the header when no load states a demand: a table that is missing is then a mistake
+    _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demand_table(campus, stated_demands(n)).to_csv(index=False))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
     from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
@@ -1135,9 +1146,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         sizing=sizing, compensation=comp, short_circuit=short_circuit, requirement=requirement,
         profile=code, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), **with_switches,
+        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), rating=supplier_rating(campus),
+        **with_switches,
     )
-    compliance = _compliance_not_judged(run_dir, compliance)
+    compliance = withhold_leading(_compliance_not_judged(run_dir, compliance), _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1295,6 +1307,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
+    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -1303,6 +1316,52 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     if method == "milp":
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
         _write_text_atomic(run_dir / MILP_COMPARISON_CSV, out["comparison"].to_csv(index=False))
+    return out
+
+
+# --- the verdicts at another load power factor (LOAD-PF-1) --------------------
+
+LOAD_PF_CSV = "campus_load_pf.csv"
+LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
+
+
+def _load_demands(run_dir):
+    """The run's ``LOAD_DEMANDS_CSV``, or None for a run prepared before there was one. A table that should be there
+    and is not is refused: without it a leading demand would pass unseen."""
+    path = Path(run_dir) / LOAD_DEMANDS_CSV
+    if not path.is_file():
+        if json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text()).get(LOAD_DEMANDS_KEY):
+            raise ContractError(f"{path.name} is missing, so a reactive demand the project states could go unseen; run the study again")
+        return None
+    return pd.read_csv(path, dtype={"unit": str, "load": str})
+
+
+def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
+                   pf: float | None = None, profile_dirs=(), k: int = DEFAULT_K, pcc_tap_control: str = "campus",
+                   load_kinds: dict | None = None) -> dict:
+    """The checks a load's assumed power factor can turn, at a lower value and at 1.0 (``static/campus_load_pf``), on
+    the campus with its bought equipment, or as described when the run bought none. Takes the settings of the run.
+    ``load_kinds`` (``{unit: kind}``) is what the project says now: where it contradicts a template's kind in the file
+    (``kinds_of_loads``), the file's number stays and the lower value goes by the project's kind.
+    Writes ``campus_load_pf.csv`` (one row per case and check) and ``campus_load_pf_loads.csv`` (the loads that moved);
+    both are empty when every load's power factor was given. Returns ``{"checks", "loads"}``."""
+    from gridspine.handoff.campus_bundle import kinds_of_loads
+
+    run_dir = Path(run_dir)
+    hourly, pcc = campus_tables(run_dir)
+    code = load_grid_code(profile, extra_dirs=profile_dirs)
+    campus = load_run_campus(run_dir)
+    req, _, _ = _requirement(code, campus, pcc, pf)
+    now = {u: k.contradicts[1] for u, k in kinds_of_loads(campus, load_kinds).items() if k.contradicts}
+    invested = run_dir / INVESTED_YAML
+    spec = load_yaml(invested.read_bytes()) if invested.is_file() else _run_campus_spec(run_dir)
+    links = _unchanged_project(run_dir).links
+    fronts = links.index[links["harmonic_source"] == "active-front-end"] if "harmonic_source" in links else ()
+    out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
+                        criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)),
+                        project_kinds=now, demands=_load_demands(run_dir))
+    _write_text_atomic(run_dir / LOAD_PF_CSV, out["checks"].to_csv(index=False))
+    _write_text_atomic(run_dir / LOAD_PF_LOADS_CSV, out["loads"].to_csv(index=False))
     return out
 
 
@@ -1935,17 +1994,17 @@ def _mode_coverage(campus, resonance):
     out["assumed_modes"] = None  # the clause ASSUMED_MODES names, on a clear row resting on assumed modes
     gensets = campus.units.index[campus.units["kind"] == "genset"]
     missing = sorted(g for g in gensets if g not in modes)
-    assumed = {g: [f for f, src in zip(modes[g], sources[g]) if src == "assumed"] for g in modes}
+    assumed = {g: [f for f, src in zip(modes[g], sources[g]) if is_assumed(src)] for g in modes}
     assumed = {g: fl for g, fl in assumed.items() if fl}
     judged = (out["kind"] == ss.SERIES) & out["machine"].notna()
 
     def source(row):
         # an equal frequency given twice under different sources counts as assumed if either is
         given = [src for f, src in zip(modes[row.machine], sources[row.machine]) if f == row.mode_hz]
-        return "assumed" if "assumed" in given else given[0]
+        return next((src for src in given if is_assumed(src)), given[0])
 
     out.loc[judged, "mode_source"] = [source(r) for r in out[judged].itertuples()]
-    out.loc[judged & (out["mode_source"] == "assumed"), "assumed"] = True
+    out.loc[judged & out["mode_source"].map(is_assumed), "assumed"] = True
     clear = judged & (out["verdict"] == "clear")
     # a judged row the scan already holds at check (a mode outside its band, GC-08d) still names the
     # gensets without modes: reasons are joined, never one hiding another (GK A2 M1)
@@ -2560,8 +2619,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
 
 def _gc03_source(campus, element, param) -> str:
     """The template source tag of a value taken from the campus spec: the
-    spec's own tag when it is a template tag, "datasheet" for another entered
-    value, "assumed" when the spec does not give it."""
+    spec's own tag when it is a template tag, else "assumed". The templates have
+    no word for a value without a document that somebody gave, so it reads as the
+    weaker one, never as a datasheet."""
     from gridspine.templates.unit_params import SOURCES
 
     p = campus.params
@@ -2569,7 +2629,7 @@ def _gc03_source(campus, element, param) -> str:
     if hit.empty:
         return "assumed"
     src = str(hit["source"].iloc[0])
-    return src if src in SOURCES else "datasheet"
+    return src if src in SOURCES else "assumed"
 
 
 def _gc03_templates(campus, net):
