@@ -14,7 +14,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 28 | 71 | 876567d1 | #3313 #3332 #3220 | #3370: all green, waits for master's run |
+| - | #3044 | 2c016e44 | #3044 alone | all green, waits for master's run 51637618159 |
 | 29 | 73 | 46d3e4f9 | #3325 #3298 #3321 #3380 | nothing |
 | 30 | 74 | 0cef9af5 | #3213 #3340 #3341 #3348 #3257 | nothing |
 | 31 | 75 | 1c55750b | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
@@ -30,11 +30,12 @@ A PR goes into the next batch as soon as its reviews are in on its last version;
 4. Batch 36 = claude/batch-1222-80 @567fd9ae (#3280 #3308 #3319)
 4. Batch 37 = claude/batch-1222-81 @ec65ac00 (#3126 #3305)
 4. Batch 38 = claude/batch-1222-82 @7353f698 (#3361 #3248 #3346 #3333; next #3367 #3369)
-4. Batch 39 = claude/batch-1222-83 @bfe3770b (#3345 #3362 #3358), one fix being read
-4. Batch 40 = claude/batch-1222-84 @87073374 (#3363 #3360 #3375 #3309 #3376 #3372), complete
-4. Batch 41 = claude/batch-1222-85 @50024c21 (#3177 #3294 #3310 #3227), complete
-4. Batch 42 = claude/batch-1222-86 @497b122e (#3099 #3131 #3133 #3159), complete
-4. Batch 43: the island changes #3215 with #3197 #3199 #3212 #3204 #3142, then #3219 #3261
+4. Batch 39 = claude/batch-1222-83 @4ac026b2 (#3345 #3362 #3358 #3342), complete
+4. Batch 40 = claude/batch-1222-84 @2c8e7e52 (#3363 #3360 #3375 #3309 #3376 #3372), complete
+4. Batch 41 = claude/batch-1222-85 @ffb7ad1a (#3177 #3294 #3310 #3227), complete
+4. Batch 42 = claude/batch-1222-86 @cf418365 (#3099 #3131 #3133 #3159), one join being read
+4. Batch 43 (being built): #3371 #3128 #3158 #3239
+4. After it: the island changes #3215 with #3197 #3199 #3212 #3204 #3142, then #3219 #3261
 4. Then: #3158 #3239 #3115 #3243 #3276
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
 5. #3177 → #3294 → #3310 → #3312 → #3320; #3344 → #3353 → #3359; #3334; #3230
