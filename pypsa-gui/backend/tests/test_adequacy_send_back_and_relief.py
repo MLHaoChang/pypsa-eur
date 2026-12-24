@@ -8,6 +8,8 @@ written for this test."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -25,7 +27,7 @@ def _bat(mw, mwh, name="bat", control=None, eff=(1.0, 1.0)):
     return StorageSpec(name, mw, mwh, *eff, control=control)
 
 
-def _hours(spec, load, units, stores, step=None, soc=1.0):
+def _hours(spec, load, units, stores, step=None, soc=1.0, others=()):
     """Hours and MWh short; ``load``: hub and bus together. ``a`` and ``b`` are the grid connections."""
     inputs = MCInputs(
         units=tuple(units),
@@ -34,7 +36,7 @@ def _hours(spec, load, units, stores, step=None, soc=1.0):
         periods=(("ALL", 0, H),),
         storage=tuple(stores),
         nyears=H / 8760.0,
-        pockets=(spec,),
+        pockets=(spec, *others),
         step_h=None if step is None else np.full(H, step),
         import_idx=tuple(i for i, u in enumerate(units) if u.name in "ab"),
     )
@@ -123,8 +125,47 @@ def test_the_way_back_limits_a_battery_with_and_without_a_control(
     assert got == pytest.approx((2.0, 2 * mwh))
 
 
-def _reference(up, own, load, into, back, residual, link, bat, control, soc):
-    """One hour by hand: ``(bus short, hub short, battery MWh after)``. The battery is at the bus."""
+def _second_bus(load, **kw):
+    """Fed by ``g``, 20 MW, large enough at any time."""
+    bus = _pocket(load, 20.0, [0.0], **kw)
+    return replace(bus, name="second", feeders=(("g", 0.1, 10.0),))
+
+
+@STEPS
+@pytest.mark.parametrize("back, hub", [(2.0, 14.0), (20.0, 17.0)])
+def test_a_surplus_held_back_at_one_bus_does_not_hide_another_cut_off(
+    out_hours, step, back, hub
+):
+    """The first bus has 5 MW to spare, of which ``back`` may leave. For 2 h connection ``a`` and the second bus's
+    feeder are out: 2 MW are missing at the hub (14 - 2 - 10, 17 - 5 - 10). Without ``a`` being out nothing would be
+    (14 - 2 - 20), so the hub's battery is held. The second bus lives on its own battery."""
+    out_hours(a=range(2), g=range(2))
+    first = _pocket(3.0, 20.0, [back], units=("own",))
+    second = _second_bus(10.0, stores=("ups",))
+    units = [_unit("own", 8.0, 0.1), _unit("a", 10.0, 0.1), _unit("b", 10.0, 0.1)]
+    load = np.where(np.arange(H) < 2, hub, 0.0) + 13.0
+    stores = [_bat(50.0, 500.0), _bat(10.0, 500.0, "ups")]
+    got = _hours(first, load, units, stores, step, others=(second,))
+    assert got == pytest.approx((2.0, 4.0))
+
+
+@STEPS
+def test_a_bus_that_lost_its_set_does_not_hide_another_cut_off(out_hours, step):
+    """As built the first bus sends 13 - 8 = 5 MW. Its set out, it takes the 6 MW its feeder carries and lacks 2. The
+    second bus is cut off, so 17 - 5 - 20 < 0 is planned and all of 17 + 6 - 10 = 13 MW at the hub are held."""
+    out_hours(own=range(2), a=range(2), g=range(2))
+    first = _pocket(8.0, 6.0, [20.0], units=("own",))
+    second = _second_bus(10.0, stores=("ups",))
+    units = [_unit("own", 13.0, 0.1), _unit("a", 10.0, 0.1), _unit("b", 10.0, 0.1)]
+    load = np.where(np.arange(H) < 2, 17.0, 0.0) + 18.0
+    stores = [_bat(50.0, 500.0), _bat(10.0, 500.0, "ups")]
+    got = _hours(first, load, units, stores, step, others=(second,))
+    assert got == pytest.approx((2.0, 2 * (13.0 + 2.0)))
+
+
+def _reference(up, own, load, into, back, residual, link, bat, control, soc, other):
+    """One hour by hand: ``(bus short, hub short, battery MWh after)``. The battery is at the bus.
+    ``other``: MW at a second bus that has nothing of its own."""
     power, energy, eff_in, eff_out = bat
 
     def way(feeder, outlet):
@@ -147,7 +188,7 @@ def _reference(up, own, load, into, back, residual, link, bat, control, soc):
     out, arrives = way(1, 1)
     gap = load - own
     net = gap if gap > 0 else -min(-gap, out) * arrives
-    planned = residual - load + net - 2 * link
+    planned = residual - load + net - 2 * link + other * up["g"]
 
     carried = into * up["f"]
     out, arrives = way(up["f"], up["away"])
@@ -161,17 +202,25 @@ def _reference(up, own, load, into, back, residual, link, bat, control, soc):
         brought = max(gap, 0.0)
         sent = min(max(-gap, 0.0), out)
         charge(max(-gap, 0.0) - sent)
-    need = residual - load + brought - sent * arrives - link * (up["a"] + up["b"])
+    need = (
+        other * up["g"]
+        + residual
+        - load
+        + brought
+        - sent * arrives
+        - link * (up["a"] + up["b"])
+    )
+    cut = other * (not up["g"])
     if need <= 0:
         charge(min(-need, carried - brought + sent))
-        return bus, 0.0, soc
+        return bus + cut, 0.0, soc
     may = need
     if (up["a"] or up["b"]) and not control:
         may = min(need, max(planned, 0.0))
     held = need - may
     may -= give(min(may, brought))
     may -= arrives * give(min(may / arrives, out - sent))
-    return bus, may + held, soc
+    return bus + cut, may + held, soc
 
 
 @STEPS
@@ -181,13 +230,14 @@ def test_against_an_hourly_dispatch_written_for_this_test(
     out_hours, case, control, step
 ):
     rng = np.random.default_rng(1000 + case)
-    names = ("f", "away", "own", "a", "b")
+    names = ("f", "away", "own", "a", "b", "g")
     gone = {x: np.flatnonzero(rng.random(H) < 0.3) for x in names}
     out_hours(**gone)
     load, into, b0, b1 = (rng.integers(0, 15, H).astype(float) for _ in range(4))
     rest = rng.integers(0, 16, H).astype(float)
     own, link = float(rng.integers(0, 20)), float(rng.integers(3, 12))
     bat = (float(rng.integers(1, 12)), float(rng.integers(5, 60)), 0.9, 0.8)
+    other = float(rng.integers(0, 12))
     spec = _pocket(
         load,
         into,
@@ -199,11 +249,12 @@ def test_against_an_hourly_dispatch_written_for_this_test(
     )
     got = _hours(
         spec,
-        load + rest,
+        load + rest + other,
         [_unit("own", own, 0.1), _unit("a", link, 0.1), _unit("b", link, 0.1)],
         [_bat(*bat[:2], control=control, eff=bat[2:])],
         step,
         soc=0.5,
+        others=(_second_bus(other),),
     )
     # The continuous step against 400 short ones, which it is the limit of.
     parts = 1 if step is None else 400
@@ -220,6 +271,7 @@ def test_against_an_hourly_dispatch_written_for_this_test(
             (bat[0] / parts, *bat[1:]),
             control,
             soc,
+            other / parts,
         )
         hours += (bus > 1e-9 or hub > 1e-9) / parts
         mwh += bus + hub
