@@ -795,7 +795,10 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     from project_templates import eh_templates as T
     from services import workflow_tools
     from services.project_context import ProjectContext
-    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+    from tests.test_energy_hub_template_staged import (
+        at_the_nominal_rate,
+        before_the_smoothing_mark,
+    )
 
     build = {
         "eh_datacenter": T.build_eh_datacenter,
@@ -804,7 +807,7 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     d = tmp_path / tid
     T.write_sidecars(d, tid)
     _without_inflation(d)
-    n = at_the_nominal_rate(build())
+    n = before_the_smoothing_mark(at_the_nominal_rate(build()))
     ctx = ProjectContext(network=n, storage_dir=str(d))
     assert (
         workflow_tools._network_input_fingerprint(ctx, exact=True)

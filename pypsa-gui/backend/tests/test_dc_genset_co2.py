@@ -177,11 +177,16 @@ def test_the_pinned_digests_move_only_by_the_gas_efficiency(monkeypatch):
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     from tests.test_energization_per_period import _fps
-    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+    from tests.test_energy_hub_template_staged import (
+        at_the_nominal_rate,
+        before_the_smoothing_mark,
+    )
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
-    assert _fps(at_the_nominal_rate(T.build_eh_datacenter())) == (
+    assert _fps(
+        before_the_smoothing_mark(at_the_nominal_rate(T.build_eh_datacenter()))
+    ) == (
         "261a43a33485960fb15d3d7d4656975cb9e3e5267a6cf1c83f54da2b4333a404",
         "98d060e8464324caef6d637b4b90e7514ed7783ba9708c4970b788797fb2813a",
     )
@@ -399,6 +404,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         _digest,
         _without_technology,
         at_the_nominal_rate,
+        before_the_smoothing_mark,
     )
 
     for m in (T, P):
@@ -418,7 +424,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     )
     import numpy as np
 
-    n = at_the_nominal_rate(T.build_eh_datacenter())
+    n = before_the_smoothing_mark(at_the_nominal_rate(T.build_eh_datacenter()))
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         rows = [a for a in T.DC_EXISTING if a in df.index]
