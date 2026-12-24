@@ -48,7 +48,7 @@ def taken(monkeypatch):
 def engine(proj, result=NEXT, at=None, do=lambda _run: None, **more):
     """Walks through the steps, and calls ``do`` in the step ``at``."""
 
-    def design(taken, goal, run):
+    def design(taken, folder, goal, run):
         for step in STEPS:
             run.begin(step)
             if step == at:

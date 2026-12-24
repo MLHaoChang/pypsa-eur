@@ -100,8 +100,10 @@ class Finished:
 
 
 class Engine(Protocol):
-    def __call__(self, taken: inputs.Taken, goal: C.Goal, run: Run) -> Finished:
-        """The design. It begins each step, asks ``run`` often whether it is stopped, and writes nothing."""
+    def __call__(
+        self, taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: Run
+    ) -> Finished:
+        """The design. ``folder`` holds the run's own copies of the project's files. It begins each step, asks ``run`` often whether it is stopped, and writes nothing."""
 
 
 def refuse(goal: C.Goal) -> None:
@@ -136,7 +138,7 @@ def execute(
             goal = goal_of(taken, pathlib.Path(into))
             refuse(goal)
             limits = _limits(project_dir)
-            done = engine(taken, goal, run)
+            done = engine(taken, pathlib.Path(into), goal, run)
         run.check()
         if not may_write():
             raise Refused(NO_WRITE)

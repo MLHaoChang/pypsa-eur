@@ -78,4 +78,3 @@ def test_the_data_centre_with_two_more_generators_as_worked_out_before():
     found = E.of(n, outside={"grid"}, loads_mwh=dict.fromkeys(n.loads.index, 1.0))
     hours = sum(x.adds for x in found["lole"])
     assert hours == pytest.approx(5.48 - 0.30 - 0.20, abs=0.03)
-

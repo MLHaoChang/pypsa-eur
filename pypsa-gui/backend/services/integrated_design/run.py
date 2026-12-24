@@ -228,5 +228,5 @@ def run_queued(
     return ended, next(reasons, None) if ended == job.FAILED else None
 
 
-def _none_yet(taken, goal, run):
+def _none_yet(taken, folder, goal, run):
     raise job.Refused("This version of the app cannot run a design yet.")
