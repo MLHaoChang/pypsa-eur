@@ -1,12 +1,15 @@
 """A compared solve that found no plan with real starts in time is "not compared" in every place that ranks (E1-30):
 never the worst, never left out unseen. A plan without a record of its method is not compared at all."""
 
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from harness import solve_validity as V
+from services import ic_sensitivity as ics
 from services.adequacy import eh_review, front, frontier, redundancy
+from services.finance import sensitivity as S
 from services.results import baseline as B
 from services.solver import process_uc as U
 from services.solver import real_starts as RS
@@ -139,3 +142,62 @@ def test_the_investment_case_names_the_reason_and_the_way_out(condition, says):
     assert refused.value.code == f"baseline_not_established:{condition}"
     assert says in refused.value.detail and "for the plan and this comparison together" in refused.value.detail
     assert (RS.MORE_TIME in refused.value.detail) is (condition == "time_limit")
+
+
+def _step(monkeypatch, n, solve):
+    state = {"solver_config": SolverConfig(finance={"wacc_nominal": 0.08})}
+    ctx = SimpleNamespace(network=n, solver_state=state)
+    monkeypatch.setattr(ics, "_load_saved", lambda storage, name: ctx)
+    monkeypatch.setattr(ics, "_saved_key", lambda ctx, digest: ("h", {}, "f"))
+    base = {"fingerprint": "f", "assumptions_hash": "h"}
+    with pytest.raises(S.StepRefused) as refused:
+        ics.evaluate("/x", "P", base, "discount_rate:low", threading.Event(), solve=solve)
+    return refused.value
+
+
+def test_a_sensitivity_step_asks_for_the_plans_method_and_says_why_it_failed(monkeypatch):
+    asked = []
+    got = _step(monkeypatch, _sealed(RS.REAL),
+                lambda cfg, *a, **k: asked.append(cfg.process_uc) or ("warning", "time_limit"))
+    assert asked == [U.REAL_ONLY]
+    assert got.code == "not_solved" and "found in time" in got.reason and RS.MORE_TIME in got.reason
+
+
+def test_a_sensitivity_of_a_plan_without_a_record_solves_nothing(monkeypatch):
+    got = _step(monkeypatch, _process_net(), lambda *a, **k: pytest.fail("solved"))
+    assert got.code == "plan_method_unknown" and "run the simulation again" in got.reason
+
+
+@pytest.mark.parametrize("solved, fails", [(_sealed(RS.RELAXED, "time_limit", "linearised"), True),
+                                           (_sealed(RS.REAL), False)])
+def test_a_variant_that_fell_back_fails_and_its_fork_goes(monkeypatch, solved, fails):
+    """The one path of the tornado, the supply systems and the design map."""
+    from services import project_registry, project_write_gate, validation_service
+    from services.adequacy import campaign
+    from services.solve_queue import solve_queue
+    from services.study import findings as F
+    from services.study import tornado_runner as T
+
+    row, gone = SimpleNamespace(name="fork", id="fork"), []
+    monkeypatch.setattr(campaign, "check", lambda *a, **k: None)
+    monkeypatch.setattr(campaign, "record", lambda *a, **k: None)
+    monkeypatch.setattr(validation_service, "validate_for_run", lambda net, cfg: [])
+    monkeypatch.setattr(project_write_gate, "check_requester", lambda *a: None)
+    monkeypatch.setattr(project_registry, "registry_key", lambda row: "k")
+    monkeypatch.setattr(project_registry, "project_dir", lambda row: "/x")
+    monkeypatch.setattr(T.study_forks, "create_variant_fork", lambda *a, **k: row)
+    monkeypatch.setattr(T.study_forks, "delete_fork", lambda db, row, **k: gone.append(row.name))
+    monkeypatch.setattr(solve_queue, "enqueue_unique",
+                        lambda *a, **k: (SimpleNamespace(status="completed"), True))
+    monkeypatch.setattr(T, "_wait_variant", lambda job, stop: None)
+    monkeypatch.setattr(T.R, "fork_network_from_disk", lambda row: (solved, "hash"))
+    ctx = SimpleNamespace(solver_state_lock=threading.Lock())
+    record = {"variants": [], "solves_charged": 0}
+    run = T.ForkSolver(None, "u", SimpleNamespace(id="base"), "s", threading.Event(), record, ctx)
+    if fails:
+        with pytest.raises(F.VariantFailed) as failed:
+            run(None, SolverConfig(), "v")
+        assert (failed.value.code, failed.value.condition) == ("no_real_starts", "time_limit")
+    else:
+        assert run(None, SolverConfig(), "v") is solved
+    assert gone == ["fork"]
