@@ -584,9 +584,10 @@ def test_the_staged_data_centre_samples_its_site_transformer():
 
 
 def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
-    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer.
+    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer, here in
+    # the good case of its assumed failure data (1/65 a year, 1,178.5 h).
     # With nothing behind it and a supply that never fails, the drawn hours
-    # are the closed form 8,760 × u = 18.09 h/yr. A repair (1178.5 h) outlasts
+    # are the closed form 1/65 × 1,178.5 = 18.13 h/yr. A repair (1178.5 h) outlasts
     # a modelled week, so one draw resolves little: 40,000 draws hold about
     # 280 outages, a standard error near 6 %.
     import numpy as np
@@ -594,7 +595,9 @@ def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
     from services.adequacy import mc
 
     n = build_eh_datacenter_staged()
-    q, mttr = n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]]
+    good = ["failures_per_year_good", "repair_hours_good"]
+    failures, mttr = n.links.loc["site_transformer", good]
+    q = failures * mttr / 8760.0
     hours = len(n.snapshots)
     weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
     years = n.snapshots.get_level_values(0)
@@ -623,7 +626,7 @@ def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
     error = per_year.std(ddof=1) / draws**0.5
     assert error < 0.08 * per_year.mean()  # else the next line resolves nothing
     assert abs(per_year.mean() - 8760.0 * q) < 3.0 * error
-    assert 8760.0 * q == pytest.approx(18.09, abs=5e-3)
+    assert 8760.0 * q == pytest.approx(18.13, abs=5e-3)
 
 
 def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed():
