@@ -175,11 +175,16 @@ def freeze_kwargs(n, mode: str) -> dict:
 
 def run_label(n, cfg) -> dict:
     """``_state["sizing"]`` for this run: ``{"mode": "optimised"}`` or the
-    fixed source (with the capacity run's revision and time)."""
+    fixed source (with the capacity run's revision and time, and a word on an
+    investment budget it leaves out)."""
     mode = getattr(cfg, "fixed_sizes", "off")
     if mode == "off":
         return {"mode": "optimised"}
     out = {"mode": "fixed", "source": mode}
+    from services.solver import capex_budget
+
+    if capex_budget.not_applied(cfg):
+        out["capex_budget"] = capex_budget.NOT_APPLIED
     if mode == "capacity_run":
         rec = n.meta.get(META_RECORD) or {}
         out.update(source_revision=rec.get("revision"), source_solved_at=rec.get("solved_at"))

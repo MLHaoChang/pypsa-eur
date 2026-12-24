@@ -376,7 +376,7 @@ export function MarginLoopPanel() {
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
                   data-testid="margin-loop-ceiling"
-                  title="The largest margin this candidate set can reach — above it no plan exists at all, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
+                  title="The largest margin this candidate set can reach — above it no plan exists with the supply and connections you allow, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
                 >
                   {ceilingLabel(payload.margin_ceiling,
                                 payload.search_ceiling ?? null, leverUnit)}

@@ -151,16 +151,17 @@ def test_cable_r_is_the_iec60228_dc20_value_and_load_flow_converts_it():
 
 #: Electrical fields per kind (entries x fields), every one tagged assumed.
 ELECTRICAL_ASSUMED = {
-    "transformers": 238,
+    "transformers": 287,  # 238 + seven 110/33 kV units x 7 (integrated design 27)
     "cables": 72,
     "capacitor_banks": 27,
     "shunt_reactors": 18,
     "statcoms": 27,
     "switchgear": 39,
 }
-#: Every literature-tagged field per kind, as on master 8628de3d.
+#: Every literature-tagged field per kind, as on master 8628de3d plus the seven 110/33 kV units'
+#: cost, lifetime and fixed O&M (integrated design 27).
 LITERATURE = {
-    "transformers": 97,
+    "transformers": 118,
     "cables": 35,
     "capacitor_banks": 18,
     "shunt_reactors": 9,

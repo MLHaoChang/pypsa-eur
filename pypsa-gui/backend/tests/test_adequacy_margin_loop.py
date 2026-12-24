@@ -338,7 +338,9 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS,
         "eue_mwh": lole * 10.0,
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0,
+                      "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                      "eue_ci": (0.0, lole * 20.0)}},
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",
@@ -1256,8 +1258,9 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         time.sleep(0.1)
     assert st.get("condition") in ("ok", "optimal"), st
 
+    # 64 draws: 32 hold under ten outages of a unit, too few to call it met.
     # ── the target, derived from the incumbent plan's own MC ──
-    r = client.post("/api/results/mc", json={"draws": 32, "seed": SEED})
+    r = client.post("/api/results/mc", json={"draws": 64, "seed": SEED})
     assert r.status_code == 200, r.text
     deadline = time.time() + 300
     while time.time() < deadline:
@@ -1269,11 +1272,11 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     base_lole = float(mc["result"]["metrics"]["lole_hours"])
     assert base_lole > 0, "the incumbent plan already loses no load — no study"
     target = base_lole / 4.0
-    assert target > 1.0 / 32, "the derived target is under the resolution floor"
+    assert target > 1.0 / 64, "the derived target is under the resolution floor"
 
     # ── the cap loop: unreachable ──
     r = client.post("/api/results/coupling_loop",
-                    json={"target_lole_h": target, "draws": 32, "seed": SEED,
+                    json={"target_lole_h": target, "draws": 64, "seed": SEED,
                           "max_solves": 3, "eps0": 100.0})
     assert r.status_code == 200, r.text
     deadline = time.time() + 900
@@ -1287,7 +1290,7 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         "the cap DID bind on this fixture — it is not S17-shaped")
 
     # ── the margin loop: met ──
-    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 32,
+    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 64,
                                     "seed": SEED, "max_solves": 3})
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=900.0)
@@ -1548,3 +1551,71 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     assert body["error"] == (
         "reserve margin: cannot read which generators are active in period ALL: stub")
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body
+
+
+def test_stop_reaches_the_extra_runs_for_rare_outages(
+    client, install_network, monkeypatch
+):
+    """The replay itself never gets the flag; the runs `against_goal` adds do,
+    so Stop does not wait for all of them (Security (15))."""
+    from services.adequacy import margin_loop_runner as runner
+
+    given = []
+    real = runner.against_goal
+    monkeypatch.setattr(
+        runner,
+        "against_goal",
+        lambda *a, **kw: given.append(kw["stop_event"]) or real(*a, **kw),
+    )
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    _poll(client)
+    assert len(given) == 1 and isinstance(given[0], threading.Event)
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 500 h once in a long time: 200 draws of a week hold no such outage,
+    so the simulation alone sees no shortfall, while the outage is worth 0.3 h."""
+    n = _network()
+    n.remove("Generator", "firm")
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.002,
+        outage_rate_basis="FOR",
+        mttr_hours=500.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch
+):
+    """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
+    A merge that drops any of the three would say "met" again (second pass (18))."""
+    stubs = _Stubs(firm_base=130.0)
+    import services.adequacy.mc as mc
+
+    real = mc.mc_adequacy
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection(), reserve_margin=0.10)
+    goal = {"target_lole_h": 0.15, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["nearest"], body
+    nearest = body["nearest"]["mc"]
+    assert nearest["lole_hours"] == 0.0  # no draw holds the outage
+    assert nearest["lole_ci"][1] > 0.15
+    assert [r["name"] for r in nearest["rare_outages"]] == ["connection"]
+    assert nearest["goal"]["held_by"] == ["connection"]
+    assert body["status"] == "not_confident" and body["confident"] is False
+    assert "too few outages of “connection”" in body["verdict"]

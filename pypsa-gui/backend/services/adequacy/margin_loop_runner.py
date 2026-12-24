@@ -21,6 +21,7 @@ from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -622,7 +623,9 @@ def start_margin_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
+        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target,
+                                              seed=seed, stop_event=stop_event)
 
     def _plan_hash():
         return _hash(_snapshot())
@@ -936,7 +939,8 @@ def start_margin_loop(
                 "No reserve margin this search could reach produced a plan "
                 f"that met {target:g} h on the MC's own LOLE. The search is "
                 f"bounded above by {ceiling} — {reason} — and beyond it no "
-                "plan exists at all: the margin is refused by the same "
+                "plan exists with the supply and connections you allow: the "
+                "margin is refused by the same "
                 "blocking preflight the solver runs, rather than by an "
                 "infeasible LP. Under that ceiling, three mechanisms produce "
                 "a miss and they call for different responses: (a) the added "

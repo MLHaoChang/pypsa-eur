@@ -101,6 +101,11 @@ def _export(n: pypsa.Network, template_id: str) -> None:
           f"{len(n.generators)} generators, {len(n.snapshots)} snapshots)")
 
 
+def _ohm(per_unit: float, v_nom: float) -> float:
+    """An impedance in per unit on 100 MVA as PyPSA's ``Line.r`` and ``Line.x`` hold it, in ohm."""
+    return per_unit * v_nom**2 / 100.0
+
+
 # ── Template 1: 3-Bus Tutorial ───────────────────────────────────────────────
 # Minimal AC network — a triangle of 3 buses, 1 generator, 2 loads. The
 # smallest network that still has a meaningful power-flow / LOPF result.
@@ -135,13 +140,15 @@ def build_3bus() -> pypsa.Network:
     )
 
     # Triangle of identical lines. x > 0 is required for the LOPF's linearised
-    # power flow; r and s_nom are sized so nothing binds.
+    # power flow; s_nom is sized so nothing binds. 0.1 p.u. is about 150 km of
+    # a 220 kV line.
     for ln, (b0, b1) in {
         "Line 0-1": ("Bus 0", "Bus 1"),
         "Line 1-2": ("Bus 1", "Bus 2"),
         "Line 0-2": ("Bus 0", "Bus 2"),
     }.items():
-        n.add("Line", ln, bus0=b0, bus1=b1, x=0.1, r=0.01, s_nom=250.0)
+        n.add("Line", ln, bus0=b0, bus1=b1,
+              x=_ohm(0.1, 220.0), r=_ohm(0.01, 220.0), s_nom=250.0)
 
     return n
 
@@ -152,7 +159,9 @@ def build_3bus() -> pypsa.Network:
 # synchronous condensers (no real-power output). For a usable LOPF template
 # they are modelled here as real (higher-cost) generators so the case is a
 # meaningful economic-dispatch problem rather than a single-generator trivial
-# solve. Buses 1 and 2 keep their real generating units.
+# solve. Buses 1 and 2 keep their real generating units. Everything the AC power
+# flow reads is the case's own, so its published operating point comes out of it
+# (losses 13.39 MW).
 def build_ieee14() -> pypsa.Network:
     n = pypsa.Network()
     n.name = "IEEE 14-Bus"
@@ -172,8 +181,11 @@ def build_ieee14() -> pypsa.Network:
         10: (2.8, 6.0), 11: (1.8, 5.0), 12: (-0.4, 5.2),
         13: (0.8, 6.4), 14: (3.0, 7.2),
     }
+    # The voltages that case14's machines hold.
+    v_set = {1: 1.06, 2: 1.045, 3: 1.01, 6: 1.07, 8: 1.09}
     for b, (x, y) in bus_xy.items():
-        n.add("Bus", f"Bus {b}", v_nom=132.0, x=x, y=y, carrier="AC")
+        n.add("Bus", f"Bus {b}", v_nom=132.0, x=x, y=y, carrier="AC",
+              v_mag_pu_set=v_set.get(b, 1.0))
 
     # Five generators. Buses 1 & 2 are the real units; 3/6/8 stand in for the
     # condensers as mid/peaker plants. Capacities comfortably exceed the
@@ -187,24 +199,32 @@ def build_ieee14() -> pypsa.Network:
         "Oil 8":  dict(bus="Bus 8",  carrier="oil",  p_nom=100.0, marginal_cost=56.0),
     }
     for name, kw in gens.items():
-        n.add("Generator", name, **kw)
+        n.add("Generator", name, control="Slack" if name == "Coal 1" else "PV", **kw)
 
-    # Standard case14 nominal loads (MW). 11 load buses.
+    # Standard case14 nominal loads (MW, and Mvar below). 11 load buses. The
+    # reactive load follows the active load's daily shape.
     base_loads = {
         2: 21.7, 3: 94.2, 4: 47.8, 5: 7.6, 6: 11.2, 9: 29.5,
         10: 9.0, 11: 3.5, 12: 6.1, 13: 13.5, 14: 14.9,
     }
-    load_cols = {}
+    base_mvar = {
+        2: 12.7, 3: 19.0, 4: -3.9, 5: 1.6, 6: 7.5, 9: 16.6,
+        10: 5.8, 11: 1.8, 12: 1.6, 13: 5.8, 14: 5.0,
+    }
+    load_cols, load_mvar = {}, {}
     for b, mw in base_loads.items():
         lname = f"Load {b}"
         n.add("Load", lname, bus=f"Bus {b}", carrier="AC")
         load_cols[lname] = mw * LOAD_SHAPE
+        load_mvar[lname] = base_mvar[b] * LOAD_SHAPE
     n.loads_t.p_set = pd.DataFrame(load_cols, index=n.snapshots)
+    n.loads_t.q_set = pd.DataFrame(load_mvar, index=n.snapshots)
+    # The case's 19 Mvar capacitor (siemens at 132 kV).
+    n.add("ShuntImpedance", "Capacitor 9", bus="Bus 9", b=19.0 / 132.0**2)
 
-    # Standard case14 branch impedances (r, x in p.u. on 100 MVA base). The
-    # three original tap-changing transformers (4-7, 4-9, 5-6) are modelled as
-    # plain lines here — the template targets the LOPF, which ignores tap
-    # ratios. s_nom is set uniformly high so no corridor binds.
+    # Standard case14 branch impedances (r, x in p.u. on 100 MVA base), and
+    # below them the line charging and the three transformers' tap ratios.
+    # s_nom is set uniformly high so no corridor binds.
     branches = [
         (1, 2,  0.01938, 0.05917), (1, 5,  0.05403, 0.22304),
         (2, 3,  0.04699, 0.19797), (2, 4,  0.05811, 0.17632),
@@ -217,13 +237,23 @@ def build_ieee14() -> pypsa.Network:
         (9, 14, 0.12711, 0.27038), (10, 11, 0.08205, 0.19207),
         (12, 13, 0.22092, 0.19988), (13, 14, 0.17093, 0.34802),
     ]
-    # The three original transformer branches have r = 0 in case14. A line
+    charging = {(1, 2): 0.0528, (1, 5): 0.0492, (2, 3): 0.0438,
+                (2, 4): 0.0340, (2, 5): 0.0346, (3, 4): 0.0128}
+    taps = {(4, 7): 0.978, (4, 9): 0.969, (5, 6): 0.932}
+    # Branches 7-8 and 7-9 have r = 0 in case14. A line
     # with exactly zero resistance trips PyPSA's consistency check ("could
     # break the linear load flow"), so floor r at a tiny epsilon — negligible
     # electrically, but keeps the template warning-free on import.
     for b0, b1, r, x in branches:
-        n.add("Line", f"Line {b0}-{b1}", bus0=f"Bus {b0}", bus1=f"Bus {b1}",
-              r=max(r, 1e-4), x=x, s_nom=300.0)
+        ends = dict(bus0=f"Bus {b0}", bus1=f"Bus {b1}", s_nom=300.0)
+        if (b0, b1) in taps:
+            # A transformer's impedance is per unit on its own rating.
+            n.add("Transformer", f"Transformer {b0}-{b1}", **ends, model="pi",
+                  r=r * 3.0, x=x * 3.0, tap_ratio=taps[b0, b1])
+        else:
+            n.add("Line", f"Line {b0}-{b1}", **ends,
+                  r=_ohm(max(r, 1e-4), 132.0), x=_ohm(x, 132.0),
+                  b=charging.get((b0, b1), 0.0) / _ohm(1.0, 132.0))
 
     return n
 
@@ -270,13 +300,15 @@ def build_ieee39() -> pypsa.Network | None:
     try:
         from gridspine.drivers.year_study import res_cf_for
         from gridspine.ingest.pandapower_source import load_case39_res
-        from gridspine.producers.pypsa_nodal import to_pypsa
+        from gridspine.producers.pypsa_nodal import add_ac_data, to_pypsa
     except ImportError as exc:
         print(f"[ieee39] SKIP — gridspine is not importable here ({exc})")
         return None
 
     net = load_case39_res()
     n = to_pypsa(net, snapshots=SNAPSHOTS.copy(), res_cf=res_cf_for(net, len(SNAPSHOTS)))
+    # The dispatch alone gives the AC power flow nothing that holds the voltage.
+    add_ac_data(n, net)
     n.name = "IEEE 39-Bus (New England)"
     # Carriers are cosmetic for the study (the identity map is by unit id) but
     # the GUI's asset views and icons key off them.
