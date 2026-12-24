@@ -239,6 +239,18 @@ describe('IntegratedDesignTab', () => {
     }
   })
 
+  it('without a run the result is not called an earlier one, and is read once', async () => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'stopped', steps, sets_done: null, sets: null, reason: 'It was stopped.' } : all.reached,
+    }))
+    withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('design-answer')
+    await screen.findByTestId('integrated-run-ended')
+    expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+    expect(get.mock.calls.filter(c => c[0] === '/projects/My%20site/integrated-design')).toHaveLength(1)
+  })
+
   it('reads the design of the open project', async () => {
     get.mockResolvedValue({ data: all.reached })
     withClient(<IntegratedDesignTab />)
