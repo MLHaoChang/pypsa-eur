@@ -147,14 +147,21 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     assert set(where) == set(R.STAGES) and "here" not in where.values()
     err, _, told = _call(site, "get_study_chain", {})
     assert err is None, err
-    # The model reads the beginning of a long answer: both facts are in it, each stage by name.
+    # The model gets a long answer cut to its beginning: both facts are in it, each stage by name.
+    assert '"spill"' in told
     assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace(
         "\\", ""
     )
     assert all(label in told for label in R.STAGE_LABELS.values())
-    err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
-    assert err is None and '"passed": false' in gate
-    assert "a limit of the app, not of your inputs" in gate
+    # A thread that is already past the first step hears it from its own stage's gate.
+    for stage in R.STAGES:
+        err, _, gate = _call(site, "study_chain_gate", {"stage": stage})
+        assert err is None and '"passed": false' in gate
+        assert (
+            R.STAGE_LABELS[stage] in gate
+            and "can't be finished on this project" in gate
+        )
+        assert "a limit of the app, not of your inputs" in gate
 
 
 @pytest.mark.parametrize("site", SITES, indirect=True)

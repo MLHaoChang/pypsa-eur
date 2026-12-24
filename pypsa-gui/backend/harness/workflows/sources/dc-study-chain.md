@@ -127,8 +127,8 @@ the app, not through chat.
 ## Step: dynamics
 
 "Checks in PSS/E and PSCAD." These run outside the app. The campus study
-(`campus_get_study`, run with `campus_run_study`) writes the PSS/E,
-PowerFactory and EMT cases; point the user to the campus electrical page
+(`campus_get_study`) writes the PSS/E, PowerFactory and EMT cases; when
+there is none yet, offer `campus_run_study` (a card follows). Point the user to the campus electrical page
 to download them and to upload the EMT result files, and say the verdict
 from `campus_get_emt_judgment`. When the user does not run them now, the stage
 is skipped with that reason and shown as not run yet; never estimate a
