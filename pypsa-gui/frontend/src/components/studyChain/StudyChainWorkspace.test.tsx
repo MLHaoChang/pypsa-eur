@@ -55,6 +55,18 @@ describe('StudyChainWorkspace', () => {
     expect(screen.getAllByTestId(/^stage-[a-z_]+$/).map(li => li.querySelector('span span')!.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
   })
 
+  it('keeps the untracked steps behind one line, their cards whole', async () => {
+    const data = chain({ inputs: 'done' })
+    data.stages.slice(1).forEach(s => Object.assign(s, { state: 'Not tracked yet', marking: { where: 'not_yet', line: null } }))
+    mount(data)
+    const more = await screen.findByTestId('study-chain-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    expect(within(more).getAllByTestId(/^stage-[a-z_]+$/)).toHaveLength(7)
+    expect(more.contains(screen.getByTestId('stage-inputs'))).toBe(false)
+    expect(within(more).getByTestId('stage-time_base-settings')).toBeTruthy()
+    expect(within(more).getAllByTestId('study-chain-untracked')).toHaveLength(1)
+  })
+
   it('shows every Guided sentence, state, why-line and the single opener', async () => {
     mount(chain({ inputs: 'done', ram: 'out_of_date' }, { ram: ['ledger:x'] }))
     await screen.findByTestId('study-chain-workspace')

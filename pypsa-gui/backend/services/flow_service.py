@@ -1319,15 +1319,14 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(state["stages"], start=1):
+    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
-        if status == "not_run":  # a step the app cannot finish yet is not one the user forgot
-            words = marking.of(project_dir, row["stage"])["line"] or words
-        words = words.format(reason=reason)
-        message = f"Study step {i}, {row['label']}: {words[0].lower()}{words[1:]}"
+        if row["state"]:  # a step the app does not track is not one the user forgot
+            words = f"{row['state'][0].lower()}{row['state'][1:]}."
+        message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."

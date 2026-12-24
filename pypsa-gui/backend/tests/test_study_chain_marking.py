@@ -143,13 +143,11 @@ def test_the_users_own_optimisation_marks_its_stages_on_every_project(tmp_path):
         }  # fmt: skip
 
 
-def test_the_line_on_the_page_is_about_the_mark_and_not_about_the_study(tmp_path):
+def test_the_line_on_the_page_says_only_what_the_state_does_not(tmp_path):
     line = lambda stage, *drawn: marking.of(tmp_path, stage, *drawn)["line"]  # noqa: E731
     (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
-    assert line("load") == "The app can't mark this step as done yet."
-    assert line("ram").startswith(
-        "The app marks this step as done only in the copies that"
-    )
+    assert line("load") is None
+    assert line("ram").startswith("The app tracks this step only in the copies that")
     assert line("ram", False) == (
-        "The app can't mark this step as done yet: its diagram needs one bus marked “Critical bus”, with one source."
+        "The app can't track this step yet: its diagram needs one bus marked “Critical bus”, with one source."
     )

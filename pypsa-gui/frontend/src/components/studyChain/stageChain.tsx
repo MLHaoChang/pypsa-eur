@@ -1,7 +1,7 @@
 // What the study chain's two views share (DC 37 PR1): the stage records, the assumed counts, whether a
 // stage's Results tab holds its result, and the words for a stage's state. Guided's stepper and Expert's
 // workspace both read this, so neither forks the other's status, readiness or opener rules.
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useInScope } from '../flowScope/useFlowScope'
 import { StatePill, type NonValueState } from '../ResultState'
@@ -150,13 +150,41 @@ export function failedWords(reason: string): string {
   return 'Failed: the run did not finish.'
 }
 
-/** Whether the app has no way yet to finish this stage on this project. */
-const cannotFinish = (row: StageRow) => !!row.marking?.line
+/** Whether the app has no way yet to mark this stage as done on this project. The study itself may have run. */
+export const untracked = (row: StageRow) => row.status === 'not_run' && !!row.marking && row.marking.where !== 'here'
+
+/** The rows shown, and the ones behind "N more steps": the untracked ones, while a single step is tracked. */
+export function foldStages(rows: StageRow[]): { shown: StageRow[], folded: StageRow[] } {
+  const tracked = rows.filter(r => !untracked(r))
+  return tracked.length === 1 ? { shown: tracked, folded: rows.filter(untracked) } : { shown: rows, folded: [] }
+}
+
+export const UNTRACKED_SENTENCE =
+  'The app does not track these steps yet, so they stay open here even when you have run them on their own pages.'
+
+/** Why the untracked steps stay open, once for all of them; nothing without one. */
+export function UntrackedLine({ rows }: { rows: StageRow[] }) {
+  return rows.some(untracked)
+    ? <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-untracked">{UNTRACKED_SENTENCE}</p> : null
+}
+
+/** The untracked steps behind one closed line, with why they stay open. */
+export function MoreSteps({ count, children }: { count: number, children: ReactNode }) {
+  if (count === 0) return null
+  return (
+    <details data-testid="study-chain-more">
+      <summary className="cursor-pointer text-[11px] text-muted">
+        {count} more steps, not tracked yet
+      </summary>
+      <div className="mt-1 flex flex-col gap-1">{children}</div>
+    </details>
+  )
+}
 
 /** The first stage still to do: the one the stepper points at as "Next". Skipped counts as settled, and
  *  a stage the app cannot finish yet is not the user's next step. */
 export function nextStage(rows: StageRow[]): string | null {
-  return rows.find(r => r.status !== 'done' && r.status !== 'skipped' && !cannotFinish(r))?.stage ?? null
+  return rows.find(r => r.status !== 'done' && r.status !== 'skipped' && !untracked(r))?.stage ?? null
 }
 
 /** How many assumptions each stage still stands on. A `check:*` row is the PQ check's, which reads
@@ -177,8 +205,9 @@ export function showsAssumed(row: StageRow, counts: Record<string, number>): boo
 
 export function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
+  if (untracked(row)) return <span className="text-[11px] text-muted whitespace-nowrap">{row.state}</span>
   if (row.status === 'done') {
-    return <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-semibold text-success whitespace-nowrap">Done</span>
+    return <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-semibold text-success whitespace-nowrap">{row.state ?? 'Done'}</span>
   }
   if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
   if (row.status === 'failed') {
@@ -187,8 +216,8 @@ export function StagePill({ row }: { row: StageRow }) {
   return pill ? <StatePill state={pill} /> : null
 }
 
-/** The sentence under a stage: why it is out of date, failed or unreadable, what a done one covers, or that
- *  the app cannot finish it yet. */
+/** The sentence under a stage: why it is out of date, failed or unreadable, what a done one covers, or
+ *  what more there is to say about an untracked one. */
 export function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
   if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
   if (row.status === 'failed' && row.attempt?.reason) {

@@ -131,8 +131,10 @@ def test_a_finished_run_marks_the_stage_and_an_edited_row_undoes_it(case, way):
     case.run(way)
     row = case.stage()
     assert (row["status"], row["freshness"], row["marking"]) == ("done", "fresh", None)
-    assert "assumption rows that the last optimisation used" in row["covers"]
-    assert "whether the network has changed" in row["covers"]
+    assert row["covers"] == (
+        "Covers the assumption rows the last optimisation used, not later changes to the network."
+    )
+    assert row["state"] is None
     assert run_record.NOT_WRITTEN not in case.log()
     case.rows({**ROW, "value": 1.3})
     row = case.stage()
@@ -147,6 +149,7 @@ def test_the_other_stages_stay_open_and_say_that_the_app_cannot_finish_them(case
     for stage in R.STAGES[1:]:
         row = case.stage(stage)
         assert row["status"] == "not_run" and row["marking"]["reason"]
+        assert row["state"] == "Not tracked yet"
 
 
 @pytest.mark.parametrize(
@@ -395,7 +398,10 @@ def test_a_project_without_rows_says_that_there_was_nothing_to_check(case):
     case.run("direct")
     row = case.stage()
     assert row["status"] == "done"
-    assert row["covers"] == "This project had no assumption rows to check."
+    assert row["state"] == "Done, nothing to check"
+    assert row["covers"] == (
+        "This project has no assumption rows, so there was nothing to check."
+    )
     case.rows(ROW)  # rows that came later were not read
     assert case.stage()["stale_because"] == ["ledger_new:PUE"]
 
@@ -485,5 +491,24 @@ def test_a_project_that_is_solved_and_nothing_else_reads_as_no_fault(case):
     assert set(items) == {f"study_chain_{s}" for s in R.STAGES}
     assert {i["severity"] for i in items.values()} == {"info"}
     for stage in R.STAGES[1:]:
-        line = marking.of(case.folder, stage)["line"]
-        assert items[f"study_chain_{stage}"]["message"].endswith(line[1:])
+        assert items[f"study_chain_{stage}"]["message"].endswith(": not tracked yet.")
+
+
+def test_the_report_says_that_the_app_does_not_track_a_stage_and_not_to_run_it(case):
+    """The study may have run on its own page: neither "Not run yet" nor "Run" is known."""
+    case.run("direct")
+    chain = study_chain.chain_state(case.folder)
+    chain["stages"] = marking.shown(case.folder, chain["stages"])
+    stages = chapters.study_stages_payload(chain)
+    table = chapters.study_method_table(stages, "/x")
+    assert [r[1] for r in table.rows] == ["Done"] + ["Not tracked yet"] * 7
+    assert (
+        sum(
+            "on their own pages" in d for d in chapters.study_method_disclosures(stages)
+        )
+        == 1
+    )
+    limits = chapters.study_limitations_payload(stages)
+    advice = json.dumps(chapters.study_recommendations_payload(stages, limits, []))
+    assert "Not run yet" not in advice and "Run " not in advice
+    assert "Not tracked yet" in advice

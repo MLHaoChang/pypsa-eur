@@ -912,6 +912,11 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     return "an input it read has changed"
 
 
+def _status_words(st: dict) -> str:
+    """A stage's state as the page words it."""
+    return st.get("state") or STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+
+
 def _added_words(names: list[str]) -> list[str]:
     """The assumptions added since the stage ran, as the stepper names them (``addedWords``)."""
     if len(names) < 2:
@@ -941,7 +946,7 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return marking.covers(row) or ""
+    return marking.covers(row) or (row.get("marking") or {}).get("line") or ""
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:
@@ -956,7 +961,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
@@ -973,7 +978,7 @@ def study_method_table(payload: dict, source_path: str):
 
     rows = []
     for st in payload["stages"]:
-        status = STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+        status = _status_words(st)
         ran = str(st["ran_at"])[:10] if st.get("ran_at") else ""
         rows.append([st["label"], status, ran, st["note"]])
     return EvidenceTable(table_id=STUDY_METHOD, columns=["Stage", "Status", "Ran", "Note"], rows=rows,
@@ -985,6 +990,9 @@ def study_method_disclosures(payload: dict) -> list[str]:
     out = []
     if not payload["started"]:
         out.append("No study stage has run for this project yet.")
+    if any(st.get("state") == marking.UNTRACKED for st in payload["stages"]):
+        out.append(f"The app does not track the stages marked “{marking.UNTRACKED}”, so they stay open here even when "
+                   "they were run on their own pages.")
     out += [f"Study chain: {p}" for p in payload["problems"]]
     return out
 
@@ -995,7 +1003,7 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     freshness could not be compared (the network not open or busy); ``problems`` says the chain reported one."""
     if chain_payload is None:
         return None
-    gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
+    gaps = [{"stage": st["label"], "status": _status_words(st),
              "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
@@ -1653,9 +1661,9 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
         findings.append("Recorded as done: " + ", ".join(done) + ".")
     for st in stages["stages"]:
         if st["status"] != "done":
-            findings.append(f"{st['label']}: {STAGE_STATUS_WORDS.get(st['status'], 'not available for this run')}"
+            findings.append(f"{st['label']}: {_status_words(st)}"
                             + (f" ({st['note']})" if st.get("note") else "") + ".")
-    ranked = sorted((st for st in stages["stages"] if st["status"] != "done"),
+    ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
     actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "

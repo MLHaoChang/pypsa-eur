@@ -28,6 +28,8 @@ FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
 OPTIMISATION = "optimisation"
 _IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
 _NOT_YET = "not possible yet"
+UNTRACKED = "Not tracked yet"
+NO_ROWS = "This project has no assumption rows, so there was nothing to check."
 _MARKED = {"reason": None, "note": None, "line": None}
 #: The copies leave the reliability stage out where they cannot draw its diagram (``bundle_chain``).
 DIAGRAM_STAGE = "ram"
@@ -47,17 +49,36 @@ def writers(stage: str) -> list[str]:
     )
 
 
+def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[dict]:
+    """The rows of ``chain_state`` as the page, the open items and the report show them, each with its ``marking``
+    (None once done), what it ``covers`` and the ``state`` to read in place of its status, or None."""
+    out = []
+    for row in rows:
+        mark = (
+            None if row["status"] == R.DONE else of(project_dir, row["stage"], diagram)
+        )
+        out.append(
+            {**row, "covers": covers(row), "marking": mark, "state": _state(row, mark)}
+        )
+    return out
+
+
+def _state(row: dict, mark: dict | None) -> str | None:
+    if row["status"] == R.NOT_RUN and mark["where"] != HERE:
+        return UNTRACKED  # the study itself may have run, on its own page
+    if row["status"] == R.DONE and covers(row) == NO_ROWS:
+        return "Done, nothing to check"
+    return None
+
+
 def covers(row: dict) -> str | None:
     """What a done stage does and does not say, for the page, the chat and the report alike; None where the stage's
     name says it. ``row`` is the stage's row of ``chain_state``."""
     if row.get("stage") != "inputs" or row.get("status") != R.DONE:
         return None
     if not ((row.get("record") or {}).get("inputs") or {}).get("ledger"):
-        return "This project had no assumption rows to check."
-    return (
-        "Covers the assumption rows that the last optimisation used. "
-        "It does not say whether the network has changed since."
-    )
+        return NO_ROWS
+    return "Covers the assumption rows the last optimisation used, not later changes to the network."
 
 
 def draws_diagram(n) -> bool:
@@ -80,8 +101,8 @@ def draws_diagram(n) -> bool:
 
 def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     """``{"where", "by", "reason", "note", "line"}`` of ``stage`` on the project: the reason as a clause, the note as
-    the whole statement, the line as the short sentence under the stage on a page (the study itself may well run, so it
-    is the mark that is not possible); all None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
+    the whole statement, the line as the short sentence under the stage on a page where there is more to say than that the
+    app does not track it; all None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
     cannot be read now."""
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
@@ -107,7 +128,9 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
         "reason": reason,
         "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet{more}. "
         f"{whose}Until then the report lists the stage as not done.",
-        "line": f"The app marks this step as done {_IN_COPIES}."
+        "line": f"The app tracks this step {_IN_COPIES}."
         if copies
-        else f"The app can't mark this step as done yet{reason.removeprefix(_NOT_YET)}.",
+        else f"The app can't track this step yet{more}."
+        if more
+        else None,
     }

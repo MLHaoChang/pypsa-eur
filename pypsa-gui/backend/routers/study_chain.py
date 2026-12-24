@@ -51,16 +51,7 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     out = study_chain.chain_state(proj.directory, probe)
     diagram = draws_diagram(proj)
-    stages = [
-        {
-            **s,
-            "covers": marking.covers(s),
-            "marking": None
-            if s["status"] == study_chain.R.DONE
-            else marking.of(proj.directory, s["stage"], diagram),
-        }
-        for s in out["stages"]
-    ]
+    stages = marking.shown(proj.directory, out["stages"], diagram)
     # These two first: a long answer reaches the assistant as its beginning only.
     return {
         "data_centre_load": _data_centre_load(proj),

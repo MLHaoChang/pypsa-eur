@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StudyChainStepper, { assumedCounts, outOfDateLines, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
+import { UNTRACKED_SENTENCE } from './stageChain'
 import * as nav from '../../layout/flowNavigation'
 import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -71,23 +72,54 @@ describe('StudyChainStepper', () => {
     expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
   })
 
-  it('says what a done stage covers, and which stages the app cannot finish yet', async () => {
+  const notHere = (line: string | null = null) => ({ state: 'Not tracked yet', marking: { where: 'not_yet', line } })
+  const first = () => {
     const data = chain({ inputs: 'done' })
+    data.stages.slice(1).forEach(s => Object.assign(s, notHere()))
+    return data
+  }
+
+  it('keeps the steps the app does not track behind one line, and says once why they stay open', async () => {
+    const data = first()
     data.stages[0].covers = 'Covers the assumption rows.'
-    data.stages[1].marking = { line: 'Not yet.' }
-    data.stages[2].marking = { line: null }
+    data.stages[3].marking = { where: 'elsewhere', line: 'Only in the copies.' }
     mount(data)
-    expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('Covers the assumption rows.')
-    expect(screen.getByTestId('stage-load-why').textContent).toBe('Not yet.')
-    expect(screen.queryByTestId('stage-time_base-why')).toBeNull()
+    const more = await screen.findByTestId('study-chain-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    expect(more.querySelector('summary')?.textContent).toBe('7 more steps, not tracked yet')
+    expect(within(more).getAllByRole('listitem', { hidden: true })).toHaveLength(7)
+    expect(more.contains(screen.getByTestId('stage-inputs'))).toBe(false)
+    expect(screen.getByTestId('stage-inputs-why').textContent).toBe('Covers the assumption rows.')
+    expect(within(more).getByTestId('stage-load').textContent).toContain('Not tracked yet')
+    expect(more.textContent).not.toContain('Not run')
+    expect(screen.queryByTestId('stage-load-why')).toBeNull()
+    expect(screen.getByTestId('stage-ram-why').textContent).toBe('Only in the copies.')
+    expect(screen.getAllByText(UNTRACKED_SENTENCE)).toHaveLength(1)
+    expect(screen.queryByText('Next')).toBeNull()
   })
 
-  it('never names a stage the app cannot finish as the next one', () => {
-    const data = chain({ inputs: 'done' })
-    data.stages[1].marking = { line: 'Not yet.' }
-    expect(nextStage(data.stages)).toBe('time_base')
-    for (const s of data.stages.slice(1)) s.marking = { line: 'Not yet.' }
+  it('opens the list again once a second step is tracked, and keeps the reason', async () => {
+    const data = first()
+    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', line: null } }
+    mount(data)
+    await screen.findByTestId('study-chain-stepper')
+    expect(screen.queryByTestId('study-chain-more')).toBeNull()
+    expect(screen.getAllByText(UNTRACKED_SENTENCE)).toHaveLength(1)
+    expect(screen.getByTestId('stage-ram').textContent).toContain('Not run yet')
+  })
+
+  it('does not call a project without assumptions simply done', async () => {
+    const data = first()
+    data.stages[0].state = 'Done, nothing to check'
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs')).textContent).toContain('Done, nothing to check')
+  })
+
+  it('never names an untracked step as the next one', () => {
+    const data = first()
     expect(nextStage(data.stages)).toBeNull()
+    data.stages[2].marking = { where: 'here', line: null }
+    expect(nextStage(data.stages)).toBe('time_base')
   })
 
   it('splits the cause from the stages it waits on', async () => {
