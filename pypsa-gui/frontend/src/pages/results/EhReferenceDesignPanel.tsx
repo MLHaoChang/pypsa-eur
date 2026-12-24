@@ -418,7 +418,7 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
     case 'zonal':
       if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
         return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
-          + `the grid gives no more than its units have left, and has no outage data${capText}`
+          + `the grid gives no more than its generators have left, and has no outage data${capText}`
       }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
@@ -451,16 +451,15 @@ export interface EhImportExact {
 export function gridAreasSummary(scope: EhFleetScope | null | undefined): string | null {
   const areas = scope?.grid_areas ?? []
   if (areas.length === 0) return null
-  // Counted with no units to sample: a grid without outage data, held to its size (E4-51).
-  const limited = areas.filter(a => a.sampled && a.n_units === 0)
   const sampled = areas.filter(a => a.sampled)
-  const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length - limited.length} sampled`]
+  const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
+  const limited = areas.filter(a => a.limited)
   for (const a of limited) {
-    parts.push(`${a.links.join(', ')}: no more than the grid's units have left (no outage data, so they never fail)`)
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left (no outage data, so none fails)`)
   }
-  const stores = sampled.flatMap(a => (a.storage_dispatched ? a.storage : []))
+  const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
-  for (const a of areas.filter(x => !x.sampled)) {
+  for (const a of areas.filter(x => !x.sampled && !x.limited)) {
     parts.push(`${a.links.join(', ')}: unbounded (v1)${a.reason ? ` — ${a.reason}` : ''}`)
   }
   return parts.join('; ')

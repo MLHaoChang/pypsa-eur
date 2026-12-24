@@ -140,36 +140,55 @@ def _has_critical_feeders(report) -> bool:
 
 
 def _firm_grid_may_bind(report, n) -> bool:
-    """Whether the study's Links may have brought more than the grid behind them has; only asked where the certification's
-    payload was readable (``_may_have_passed``)."""
+    """Whether the study's Links may have brought more than a grid without outage data has. False only when the report, or
+    the open network beside it, proves otherwise. Only asked where the certification's payload was readable
+    (``_may_have_passed``). It reads no solved size from the network: a study solves a copy of its own."""
     part = report
     for key in ("sections", "certification", "payload", "fleet_scope"):
         part = (part or {}).get(key)
     try:
-        if part is not None:
-            if part["mode"] != "hub_side":
-                return False
-            areas = part.get("grid_areas") or ()
-            own = {lk for a in areas if a["sampled"] for lk in a["links"]}
-            live = [m["name"] for m in part["import_link_models"]
-                    if m["model"] not in ("islanded", "excluded") and m["name"] not in own]  # fmt: skip
-        elif n is not None:  # an exploration alone stores no scope
-            from models.energy_hub import ImportOverlaySpec
-            from services.adequacy.eh_stages import _hub_fleet_scope
-
-            live = [m.name for m in _hub_fleet_scope(n, ImportOverlaySpec()).link_models
-                    if m.model != "islanded"]  # fmt: skip
-        else:
-            return True
-        if not live:
+        if part is None:  # an exploration alone stores no scope
+            return n is None or len(n.links) > 0
+        if part["mode"] != "hub_side":
             return False
-        if n is None:
-            return True
-        from services.adequacy.eh_stages import firm_grid_may_bind
-
-        return firm_grid_may_bind(n, live)
+        own = {lk for a in part.get("grid_areas") or () if a["sampled"] for lk in a["links"]}
+        caps = {m["name"]: float(m["cap_mw_max"]) for m in part["import_link_models"]
+                if m["model"] not in ("islanded", "excluded") and m["name"] not in own}  # fmt: skip
+        return bool(caps) and not (
+            n is not None and _grid_has_enough(n, caps, {str(b) for b in part["excluded_buses"]})
+        )
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return True
+
+
+def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
+    """Whether fixed generators on each grid side give, in every hour, at least what all its import Links bring
+    together (``caps``, MW at the site). A load there proves nothing: the study may have scaled it."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.eh_stages import _branch_edges, _components
+    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.slack import slack_generator_mask
+
+    if set(n.loads["bus"].astype(str)) & grid_buses:
+        return False
+    side = _components([str(b) for b in n.buses.index], _branch_edges(n, set(caps)))
+    need: dict[int, float] = {}
+    eff = n.get_switchable_as_dense("Link", "efficiency")
+    for lk, cap in caps.items():
+        (end,) = {str(n.links.at[lk, c]) for c in ("bus0", "bus1")} & grid_buses
+        need[side[end]] = need.get(side[end], 0.0) + cap / min(float(eff[lk].min()), 1.0)
+    gens = n.generators
+    gens = gens[~slack_generator_mask(gens) & ~gens["p_nom_extendable"].astype(bool)]
+    electric = set(electrical_columns(n, list(n.buses.index)))
+    ctx = ActivityContext(n, "generators", period_blocks(n.snapshots))
+    pu = n.get_switchable_as_dense("Generator", "p_max_pu")
+    have = dict.fromkeys(need, 0.0)
+    for g, bus in gens["bus"].astype(str).items():
+        if bus in electric and side[bus] in have:
+            size, series = ctx.capacity_series(g, gens.loc[g])
+            mw = pu[g].to_numpy(dtype=float) * (size if series is None else series)
+            have[side[bus]] = have[side[bus]] + np.maximum(mw, 0.0)
+    return all(bool(np.all(have[c] >= need[c] - 1e-9)) for c in need)
 
 
 def _unaffected(n) -> bool:

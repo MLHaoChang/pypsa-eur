@@ -831,6 +831,8 @@ export interface EhGridArea {
   links: string[]
   buses?: string[]
   sampled: boolean
+  /** Without outage data, held to what its generators have left. */
+  limited?: boolean
   reason?: string | null
   units: string[]
   n_units: number

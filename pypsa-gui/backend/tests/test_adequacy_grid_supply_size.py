@@ -106,8 +106,10 @@ def test_the_study_counts_what_the_grid_has_left(case):
         "grid_limited" if tie is None else "outage_and_grid_limited"
     )
     (area,) = scope["grid_areas"]
-    assert area["n_units"] == 0 and "never fail" in area["note"]
-    assert "behind tie the grid's units have no outage data" in scope["note"]
+    assert area["n_units"] == 0 and "none fails" in area["note"]
+    assert area["limited"] is True and area["sampled"] is False
+    assert "0 of 1 grid area(s) sampled (0 unit(s))" in scope["note"]
+    assert "Behind tie no generator has outage data" in scope["note"]
 
 
 def test_a_grid_that_almost_never_fails_reads_the_same():
@@ -123,8 +125,8 @@ def test_what_is_left_is_measured_behind_the_links_losses():
     assert _freeze(_site(59.0, eff=0.9)).zonal_inputs is not None
 
 
-@pytest.mark.parametrize("supply", [60.0, 500.0, None])
-def test_a_grid_with_enough_or_without_supply_changes_nothing(supply):
+@pytest.mark.parametrize("supply", [60.0, 500.0])
+def test_a_grid_with_enough_changes_nothing(supply):
     frozen = _freeze(_site(supply))
     assert frozen.zonal_inputs is None
     assert frozen.scope["import_model"] == "sampled_unit"
@@ -151,6 +153,34 @@ def test_a_grid_fed_by_a_converter_is_not_taken_for_its_generators_alone():
     assert _freeze(n).zonal_inputs is None
 
 
+def test_a_battery_beside_the_supply_does_not_lift_the_limit():
+    from services.solver.split_storage import migrate_storage_unit
+
+    for split in (False, True):
+        n = _site(10.0)
+        n.add(
+            "StorageUnit",
+            "bat",
+            bus="grid",
+            carrier="battery",
+            p_nom=1.0,
+            max_hours=2.0,
+        )
+        if split:
+            migrate_storage_unit(n, "bat")
+        frozen = _freeze(n)
+        assert frozen.scope["import_firmness"] == "outage_and_grid_limited"
+        # The analytic figure leaves storage out: that of the 10 MW alone.
+        exact = frozen.copt_metrics["import_exact"]["lole_hours"]
+        assert exact == pytest.approx(_counted(np.full(6, 10.0))[0])
+
+
+def test_a_grid_with_no_supply_at_all_brings_nothing():
+    # As in the solve: there is nothing there to import.
+    exact = _freeze(_site(None)).copt_metrics["import_exact"]
+    assert exact["lole_hours"] == pytest.approx(_counted(np.zeros(6))[0])
+
+
 def test_a_site_where_nothing_can_fail_is_still_refused():
     frozen = _freeze(_site(10.0, tie=None, engine=None))
     assert frozen.mc_inputs is None and frozen.mc_error
@@ -175,6 +205,8 @@ def _record(n, made_with=4, verdict="fail", **payload):
 def _old_scope(n):
     """The scope a study from before the correction stored for ``n``."""
     big = n.copy()
+    if "grid_supply" not in big.generators.index:
+        big.add("Generator", "grid_supply", bus="grid", carrier="x")
     big.generators.loc["grid_supply", "p_nom"] = 1e4
     big.generators_t.p_max_pu = big.generators_t.p_max_pu.drop(
         columns="grid_supply", errors="ignore"
@@ -190,14 +222,14 @@ def _old_scope(n):
         (dict(supply=60.0, avail=SHUT), True),
         (dict(supply=500.0, town=30.0), True),  # its load may have been scaled up
         (dict(supply=500.0), False),
-        (dict(supply=None), False),
+        (dict(supply=None), True),
     ],
 )
 def test_a_study_with_such_a_grid_is_out_of_date_and_one_without_stays(
     site, old, verdict
 ):
     n = _site(**site)
-    scope = _freeze(n).scope if site["supply"] is None else _old_scope(n)
+    scope = _old_scope(n)
     assert scope["import_model"] == "sampled_unit"
     rec = _record(None, verdict=verdict, fleet_scope=scope)
     assert R.outdated(rec, n) is old
@@ -222,12 +254,58 @@ def test_a_scope_it_cannot_read_is_marked_and_raises_nothing(scope):
     assert R.outdated(_record(None, fleet_scope=scope), _site(500.0)) is True
 
 
-def test_a_study_without_a_stored_scope_is_judged_by_its_network():
+def test_a_study_without_a_stored_scope_is_spared_only_without_links():
     rec = {"study": "eh_study", R.ENGINE_KEY: 4,
            "report": {"pipeline": {"stages": [{"stage": "front", "status": "run"}]}}}  # fmt: skip
-    assert R.outdated(rec, _site(10.0)) is True
-    assert R.outdated(rec, _site(500.0)) is False
-    assert R.outdated(rec, None) is True
+    n = _site(500.0)
+    assert R.outdated(rec, n) is R.outdated(rec, None) is True
+    n.remove("Link", "tie")
+    assert R.outdated(rec, n) is False
+
+
+def _reversed(supply):
+    """The Link drawn from the site to the grid, importing backwards."""
+    n = _site(supply)
+    n.links.loc["tie", ["bus0", "bus1", "p_min_pu"]] = ["hub", "grid", -1.0]
+    n.buses["eh_critical"] = [True, False]
+    return n
+
+
+def test_a_link_drawn_the_other_way_is_read_the_same():
+    rec = _record(None, fleet_scope=_freeze(_reversed(500.0)).scope)
+    assert R.outdated(rec, _reversed(500.0)) is False
+    assert R.outdated(rec, _reversed(10.0)) is True
+
+
+def test_a_supply_the_study_sized_itself_is_a_doubt():
+    # The study solves a copy: the open network does not hold the size it built.
+    n = _site(500.0)
+    rec = _record(None, fleet_scope=_freeze(n).scope)
+    n.generators.loc["grid_supply", "p_nom_extendable"] = True
+    assert R.outdated(rec, n) is True
+
+
+def test_two_links_need_the_supply_for_both():
+    n = _site(100.0)
+    n.add("Link", "tie_2", bus0="grid", bus1="hub", p_nom=60.0)
+    n.links.loc["tie_2", "eh_role"] = "grid_import"
+    rec = _record(None, fleet_scope=_old_scope(n))
+    assert R.outdated(rec, n) is True
+    n.generators.loc["grid_supply", "p_nom"] = 120.0
+    assert R.outdated(rec, n) is False
+    n.links.loc["tie", "efficiency"] = 0.9  # 60 MW at the site take more from the grid
+    assert R.outdated(rec, n) is True
+
+
+def test_reading_the_mark_leaves_the_open_network_alone(monkeypatch):
+    n = _site(500.0)
+    rec = _record(None, fleet_scope=_freeze(n).scope)
+
+    def no_copy(*_a, **_k):
+        raise AssertionError("copied the open network")
+
+    monkeypatch.setattr(type(n), "copy", no_copy)
+    assert R.outdated(rec, n) is False
 
 
 def test_a_link_the_network_no_longer_has_is_a_doubt():

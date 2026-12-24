@@ -3,7 +3,7 @@
 
 # E4-51 A grid supply without outage data counts as unlimited, up to the size of the link
 
-Status: done (this PR)
+Status: ready-for-human
 Rank: A (GK A2)
 Found by: GK A2 (14) in #3305, 2026-12-23; the hub study on master has the same fault
 

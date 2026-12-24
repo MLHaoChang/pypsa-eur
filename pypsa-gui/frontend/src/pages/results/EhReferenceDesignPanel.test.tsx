@@ -1827,7 +1827,7 @@ describe('import model in the certification (2026-09-27)', () => {
     // A grid without outage data is held to its size, not sampled (E4-51).
     expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'outage_and_grid_limited',
       fleet_scope: scope() })))
-      .toBe('Link outages sampled; the grid gives no more than its units have left, and has no outage data (cap 50 MW)')
+      .toBe('Link outages sampled; the grid gives no more than its generators have left, and has no outage data (cap 50 MW)')
     expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'grid_limited', fleet_scope: scope() })))
       .toMatch(/^Links firm; the grid gives no more/)
     expect(importModelLabel(cert({ import_model: 'sampled_unit', fleet_scope: scope() })))
@@ -1900,8 +1900,8 @@ describe('zonal open items: grid areas, COPT import, common mode (2026-09-28)', 
     expect(two).toMatch(/grid storage dispatched: grid_bat/)
     expect(two).toMatch(/poc_b.*unbounded.*no occurrence data/)
     // Held to its size, with no unit to sample (E4-51).
-    expect(gridAreasSummary({ mode: 'hub_side', grid_areas: [area({ units: [], n_units: 0 })] }))
-      .toBe('1 grid area, 0 sampled; poc_a: no more than the grid\'s units have left (no outage data, so they never fail)')
+    expect(gridAreasSummary({ mode: 'hub_side', grid_areas: [area({ units: [], n_units: 0, sampled: false, limited: true })] }))
+      .toBe('1 grid area, 0 sampled; poc_a: no more than the grid\'s generators have left (no outage data, so none fails)')
   })
 
   it('lists common-mode events, applied or with the reason they are not', () => {

@@ -189,7 +189,7 @@ class FleetScope:
 
     @property
     def zonal(self) -> bool:
-        return any(a.get("sampled") for a in self.grid_areas)
+        return any(a.get("sampled") or a.get("limited") for a in self.grid_areas)
 
     @property
     def common_mode_sampled(self) -> bool:
@@ -224,8 +224,7 @@ class FleetScope:
         sampled = base in ("sampled_unit", "mixed")
         if self.zonal:
             # A grid without outage data is limited by its size, not sampled.
-            grid = ("grid_sampled" if any(a.get("sampled") and a["n_units"]
-                                          for a in self.grid_areas)
+            grid = ("grid_sampled" if any(a.get("sampled") for a in self.grid_areas)
                     else "grid_limited")
             return f"outage_and_{grid}" if sampled else grid
         if base == "firm_block" and self.common_mode_sampled:
@@ -772,9 +771,9 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
         note += (f"; {len(sampled)} of {len(scope.grid_areas)} grid area(s) "
                  f"sampled ({sum(a['n_units'] for a in sampled)} unit(s)): the "
                  "hub receives Σ min(Link availability, area surplus) each hour")
-        if firm := [lk for a in sampled if not a["n_units"] for lk in a["links"]]:
-            note += (f"; behind {', '.join(firm)} the grid's units have no outage "
-                     "data: they never fail, but give no more than their size")
+        if firm := [lk for a in scope.grid_areas if a["limited"] for lk in a["links"]]:
+            note += (f". Behind {', '.join(firm)} no generator has outage data: "
+                     "none fails, but the Links bring no more than they have left")
     if extra:
         note += f"; {extra}"
     return note
@@ -826,24 +825,25 @@ def _link_series(scope: FleetScope, links, horizon: int):
 
 
 def _supply_size_known(side, solved: bool) -> bool:
-    """Whether the generators of a grid ``side`` say what it can supply. Not
-    when it has none, when one still waits for its size from a solve, or when
-    power also comes in through a converter, which the engines do not count."""
+    """Whether the generators and storage of a grid ``side`` say what it can
+    supply: none at all is 0 MW, which is also all a solve can import. Not when
+    a generator still waits for its size from a solve, or when power also comes
+    in through a converter, which the engines do not count."""
     from services.adequacy.copt import _membership_walk
     from services.adequacy.metrics import electrical_columns
+    from services.solver.storage_inventory import SPLIT, list_storages
 
     elec = set(electrical_columns(side, list(side.buses.index)))
-    supply = {str(g): cap for g, cap, _series, _row
-              in _membership_walk(side, elec, keep_zero_capacity=True)}
-    if not supply:
-        return False
     links = side.links
+    own = {lk for e in list_storages(side) if e.layout == SPLIT
+           for lk in (e.charger, e.discharger)}
     into = [c for c in links.columns if c[:3] == "bus" and c[3:].isdigit() and c != "bus0"]
-    if any(str(links.at[lk, "bus0"]) not in elec
+    if any(lk not in own and str(links.at[lk, "bus0"]) not in elec
            and any(str(links.at[lk, c]) in elec for c in into) for lk in links.index):
         return False
-    extendable = side.generators["p_nom_extendable"].astype(bool)
-    return solved or not any(cap <= 0 and extendable[g] for g, cap in supply.items())
+    return solved or not any(
+        cap <= 0 and bool(side.generators.at[g, "p_nom_extendable"])
+        for g, cap, _series, _row in _membership_walk(side, elec, keep_zero_capacity=True))
 
 
 def _grid_binds(network, side, residual, deliv, ratio) -> bool:
@@ -852,31 +852,6 @@ def _grid_binds(network, side, residual, deliv, ratio) -> bool:
     left = np.maximum(-np.asarray(residual, dtype=np.float64), 0.0) * ratio
     solved = network.generators_t.p.shape[1] > 0
     return bool((left < deliv - 1e-9).any()) and _supply_size_known(side, solved)
-
-
-def firm_grid_may_bind(network, links) -> bool:
-    """Whether a grid behind the import ``links`` of a study without outage
-    data on that side may have less left than they bring, so that a study from
-    before E4-51 counted too much. Anything it cannot tell reads True: the
-    loads are read unscaled, so a side with loads of its own always does."""
-    from models.energy_hub import ImportOverlaySpec
-    from services.adequacy.mc import snapshot_inputs
-
-    scope = _hub_fleet_scope(network, ImportOverlaySpec())
-    if scope.mode != "hub_side" or not set(links) <= set(scope.link_grid):
-        return True
-    for comp in {scope.link_grid[lk]["comp"] for lk in links}:
-        keep = set(scope.grid_components[comp])
-        side = _hub_side_copy(
-            network, [b for b in map(str, network.buses.index) if b not in keep])
-        g = snapshot_inputs(side)
-        if g.units:
-            continue
-        behind = [lk for lk in links if scope.link_grid[lk]["comp"] == comp]
-        if len(side.loads) or _grid_binds(
-                network, side, g.residual, *_link_series(scope, behind, len(g.residual))):
-            return True
-    return False
 
 
 def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
@@ -889,7 +864,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     substream ``GRID_STREAM_KEY − k``. An area whose snapshot has no sampled
     unit never fails: where it has less left in some hour than its Links
     bring, it is counted at its size and its own demand (E4-51). Where it
-    always has enough, has no supply of a known size, or refuses, it keeps
+    always has enough, its supply's size is not known, or it refuses, it keeps
     ``grid=None``: its Links see an unbounded surplus, i.e. v1 for those
     Links, and the payload says why. Zonal applies when at least one area is
     counted; otherwise the certification stays on v1 and the reasons go into
@@ -970,7 +945,9 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             delivery_ratio=np.ascontiguousarray(ratio),
             stream=k))
         entry = {"area": k, "links": links, "buses": sorted(keep),
-                 "sampled": grid is not None, "reason": why,
+                 "sampled": grid is not None and bool(grid.units), "reason": why,
+                 # Without outage data, held to what it has left (E4-51).
+                 "limited": grid is not None and not grid.units,
                  "copt_surplus_fraction_min": None}
         if grid is not None:
             try:
@@ -999,8 +976,8 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                 "storage_dispatched": bool(stores),
                 "note": (("sampled as its own area: its fleet and demand "
                           "(residual after its must-take)" if grid.units else
-                          "counted as its own area: its units have no outage "
-                          "data, so they never fail, but the Links bring no "
+                          "counted as its own area: its generators have no "
+                          "outage data, so none fails, but the Links bring no "
                           "more than they have left after its own demand")
                          + ("; storage dispatched grid-first, then as remote "
                             "support bounded by the Link headroom, charging "
