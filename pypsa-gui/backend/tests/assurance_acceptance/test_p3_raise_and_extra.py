@@ -1310,7 +1310,11 @@ def _assumed_transformer(marker="assumed"):
 
 def test_a_rating_write_owns_the_impedance_that_follows_it(baseline, monkeypatch):
     _assumed_transformer()
-    args = {"component_class": "Transformer", "names": ["T"], "updates": {"s_nom": 50.0}}
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
     block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
     assert block["outcome"] == "completed", block
     row = _net().transformers.loc["T"]
@@ -1324,7 +1328,11 @@ def test_a_stated_ratings_write_does_not_own_the_impedance(baseline, monkeypatch
         _net().transformers.at["T", "x"] = 0.05
 
     _wrap(monkeypatch, "bulk_update_components", after=move)
-    args = {"component_class": "Transformer", "names": ["T"], "updates": {"s_nom": 50.0}}
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
     block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
     assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/Transformer/T/x"]

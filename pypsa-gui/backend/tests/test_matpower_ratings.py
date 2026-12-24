@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import pypsa
 import pytest
-from fastapi import HTTPException
 
 from gridspine.ingest import ratings
 from routers import io as io_router
@@ -25,11 +24,18 @@ def _read(text):
 
 
 def _sources(n):
-    return [source for t in (n.lines, n.transformers) if len(t) for source in t["s_nom_source"]]
+    return [
+        source
+        for t in (n.lines, n.transformers)
+        if len(t)
+        for source in t["s_nom_source"]
+    ]
 
 
 def _import(client, text):
-    return client.post("/api/io/import/matpower", files={"file": ("case.m", text.encode())})
+    return client.post(
+        "/api/io/import/matpower", files={"file": ("case.m", text.encode())}
+    )
 
 
 def _admittances(n):
@@ -57,11 +63,15 @@ def test_a_case_with_and_without_ratings_costs_what_is_published():
     assert _sources(n) == ["file", *["assumed"] * 4, "file"]
     assert n.lines["s_nom"].iloc[[0, 5]].tolist() == [400, 240]
     # Ten times the load of 1000 MW and 328.69 Mvar.
-    assert set(n.lines["s_nom"].iloc[1:5]) == {np.ceil(10 * sum(np.hypot(p, p * 0.3287) for p in (300, 300, 400)))}
+    assert set(n.lines["s_nom"].iloc[1:5]) == {
+        np.ceil(10 * sum(np.hypot(p, p * 0.3287) for p in (300, 300, 400)))
+    }
     status = n.optimize(solver_name="highs", log_to_console=False)
     assert status[0] == "ok"
     assert n.objective == pytest.approx(17479.90, abs=0.01)
-    assert n.lines_t.p0.abs().iloc[0].iloc[5] == pytest.approx(240)  # the stated limit is the one that binds
+    assert n.lines_t.p0.abs().iloc[0].iloc[5] == pytest.approx(
+        240
+    )  # the stated limit is the one that binds
 
 
 def test_no_branch_of_the_14_bus_case_is_a_limit():
@@ -132,13 +142,17 @@ def test_the_import_says_how_many_ratings_it_assumed(client):
     entries = client.get("/api/changelog/").json()
     assert any("4 assumed ratings" in e["description"] for e in entries)
     one = _import(client, _case("0")).json()
-    assert "for 1 branch. The app assumes a rating too high to limit it" in one["notes"][0]
+    assert (
+        "for 1 branch. The app assumes a rating too high to limit it" in one["notes"][0]
+    )
     none = _import(client, _case("40")).json()
     assert (none["assumed_ratings"], none["notes"]) == (0, [])
 
 
 def test_the_import_flags_no_assumed_rating_as_out_of_range(client):
-    assert not [f for f in _import(client, CASE5).json()["range_flags"] if "s_nom" in str(f)]
+    assert not [
+        f for f in _import(client, CASE5).json()["range_flags"] if "s_nom" in str(f)
+    ]
 
 
 def test_a_build_without_gridspine_assumes_the_same(monkeypatch):
@@ -152,17 +166,37 @@ def test_a_build_without_gridspine_assumes_the_same(monkeypatch):
             raise ImportError(name)
         return real(name, *a, **k)
 
-    spec = importlib.util.spec_from_file_location("assumed_rating_alone", assumed_rating.__file__)
+    spec = importlib.util.spec_from_file_location(
+        "assumed_rating_alone", assumed_rating.__file__
+    )
     alone = importlib.util.module_from_spec(spec)
     with monkeypatch.context() as m:
         m.setattr(builtins, "__import__", without)
         spec.loader.exec_module(alone)
     assert alone.assumed_rating_mva is not ratings.assumed_rating_mva
-    edges = [v for kv in (1.0, 36.0, 150.0, 300.0) for v in (np.nextafter(kv, 0), kv, np.nextafter(kv, 999))]
+    edges = [
+        v
+        for kv in (1.0, 36.0, 150.0, 300.0)
+        for v in (np.nextafter(kv, 0), kv, np.nextafter(kv, 999))
+    ]
     for load in (0.0, 0.01, 33.33, 5000.0):
-        for kv in [(v,) for v in edges] + [(), (0.0,), (float("nan"),), (0.4, 110.0), (float("nan"), 20.0)]:
-            assert alone.assumed_rating_mva(load, *kv) == ratings.assumed_rating_mva(load, *kv), (load, kv)
-    loads = pd.DataFrame({"p_set": [3.0, 5.0, 100.0], "q_set": [4.0, 0.0, 0.0], "active": [True, True, False]})
+        for kv in [(v,) for v in edges] + [
+            (),
+            (0.0,),
+            (float("nan"),),
+            (0.4, 110.0),
+            (float("nan"), 20.0),
+        ]:
+            assert alone.assumed_rating_mva(load, *kv) == ratings.assumed_rating_mva(
+                load, *kv
+            ), (load, kv)
+    loads = pd.DataFrame(
+        {
+            "p_set": [3.0, 5.0, 100.0],
+            "q_set": [4.0, 0.0, 0.0],
+            "active": [True, True, False],
+        }
+    )
     assert alone.total_load_mva(loads) == ratings.total_load_mva(loads) == 10
 
 
@@ -208,7 +242,11 @@ def _chat(client, attrs):
 def test_an_entered_rating_keeps_the_impedance_and_the_flow(client, opened, edit):
     n, before = opened, opened.copy()
     edit(client, {"s_nom": 60.0})
-    assert n.transformers["s_nom_source"].sort_index().tolist() == ["assumed", "file", "assumed"]
+    assert n.transformers["s_nom_source"].sort_index().tolist() == [
+        "assumed",
+        "file",
+        "assumed",
+    ]
     assert n.transformers.at["transformer_2", "s_nom"] == 60
     # 0.55618 on 100 MVA is 0.333708 on 60 MVA.
     assert n.transformers.at["transformer_2", "x"] == pytest.approx(0.333708)
@@ -248,7 +286,9 @@ def test_a_rating_that_no_impedance_can_be_put_on_leaves_it(s_nom):
     n = _read(_case("0"))
     before = n.transformers.iloc[0].copy()
     n.transformers["s_nom"] = s_nom
-    assumed_rating.mark_entered(n, "Transformer", "transformer_1", {"s_nom": before["s_nom"]})
+    assumed_rating.mark_entered(
+        n, "Transformer", "transformer_1", {"s_nom": before["s_nom"]}
+    )
     after = n.transformers.iloc[0]
     assert after["s_nom_source"] == "file" and after["x"] == before["x"]
 
@@ -265,7 +305,12 @@ def test_a_transformer_with_a_type_keeps_its_stored_values():
 def test_a_line_keeps_its_ohms(client, opened):
     x = opened.lines.at["line_1", "x"]
     ends = {"name": "line_1", "bus0": "bus_1", "bus1": "bus_2"}
-    assert client.put("/api/network/lines/line_1", json={**ends, "s_nom": 150.0}).status_code == 200
+    assert (
+        client.put(
+            "/api/network/lines/line_1", json={**ends, "s_nom": 150.0}
+        ).status_code
+        == 200
+    )
     row = opened.lines.loc["line_1"]
     assert (row["s_nom"], row["s_nom_source"], row["x"]) == (150, "file", x)
 
@@ -274,7 +319,9 @@ def test_undo_brings_the_assumed_rating_and_its_impedance_back(client, opened):
     before = opened.transformers.copy()
     _single(client, {"s_nom": 60.0})
     assert client.post("/api/network/undo").status_code == 200
-    back = pd.DataFrame(client.get("/api/network/transformers").json()).set_index("name")
+    back = pd.DataFrame(client.get("/api/network/transformers").json()).set_index(
+        "name"
+    )
     columns = ["s_nom", "r", "x", "g", "b"]
     pd.testing.assert_frame_equal(back[columns], before[columns], check_names=False)
     assert back["s_nom_source"].tolist() == ["assumed"] * 3
@@ -283,8 +330,14 @@ def test_undo_brings_the_assumed_rating_and_its_impedance_back(client, opened):
 def test_the_chats_edit_card_shows_the_impedance_that_follows(opened):
     from harness import edit_card
 
-    card = edit_card.preview("update_component", {
-        "component_class": "Transformer", "name": "transformer_2", "attrs": ENDS | {"s_nom": 60.0}})
+    card = edit_card.preview(
+        "update_component",
+        {
+            "component_class": "Transformer",
+            "name": "transformer_2",
+            "attrs": ENDS | {"s_nom": 60.0},
+        },
+    )
     shown = {r["field"]: (r["role"], r["new"]) for r in card["rows"]}
     assert shown["s_nom"][0] == "typed" and shown["s_nom_source"] == ("follows", "file")
     assert shown["x"][0] == "follows" and shown["x"][1] == pytest.approx(0.333708)
@@ -293,7 +346,8 @@ def test_the_chats_edit_card_shows_the_impedance_that_follows(opened):
 def test_an_experiments_rating_is_stated_too(opened):
     ctx = PyPSAService.get_active_context()
     change = workflow_tools.SensitivityChange(
-        component_class="Line", names=["line_1"], attribute="s_nom", value=150.0)
+        component_class="Line", names=["line_1"], attribute="s_nom", value=150.0
+    )
     candidate, _, _ = assistant_tools._candidate(ctx, [change])
     assert candidate.network.lines["s_nom_source"].tolist()[:2] == ["file", "assumed"]
 
@@ -302,8 +356,13 @@ def test_an_experiments_rating_is_stated_too(opened):
 
 
 def _rate_a(text):
-    return [row[5] for row in (line.split() for line in
-            text.split("mpc.branch = [\n")[1].split("];")[0].splitlines())]
+    return [
+        row[5]
+        for row in (
+            line.split()
+            for line in text.split("mpc.branch = [\n")[1].split("];")[0].splitlines()
+        )
+    ]
 
 
 def _export(client):
@@ -318,13 +377,20 @@ def test_a_case_goes_out_with_the_limits_it_came_with(client):
     text, said = _export(client)
     assert [float(v) for v in _rate_a(text)] == [400, 0, 0, 0, 0, 240]
     assert (said["assumed_ratings"], said["unrated"]) == (4, 0)
-    assert "%% Branches whose rating the app assumed, written as no limit (rateA 0): 4\n" in text
+    assert (
+        "%% Branches whose rating the app assumed, written as no limit (rateA 0): 4\n"
+        in text
+    )
     back = _read(text)
     assert _sources(back) == ["file", *["assumed"] * 4, "file"]
 
 
 def test_a_transformer_goes_out_without_a_limit_and_with_its_impedance():
-    back = _read(io_router._matpower_text(n := _read(CASE14.replace(" 0 1 1.06 0.94;", " 132 1 1.06 0.94;"))))
+    back = _read(
+        io_router._matpower_text(
+            n := _read(CASE14.replace(" 0 1 1.06 0.94;", " 132 1 1.06 0.94;"))
+        )
+    )
     assert _sources(back) == ["assumed"] * 20
     np.testing.assert_allclose(_admittances(back), _admittances(n))
 
@@ -340,7 +406,9 @@ def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(clie
     names = "“line_1”, “line_2”, “line_6”"
     assert f"so they are not limited: {names}\n" in text
     entries = client.get("/api/changelog/").json()
-    assert any(e["description"].endswith(f"since their rating is 0: {names}") for e in entries)
+    assert any(
+        e["description"].endswith(f"since their rating is 0: {names}") for e in entries
+    )
     n.lines["s_nom"] = 0.0
     assert "“line_5” and 1 more\n" in _export(client)[0]
 
@@ -371,7 +439,9 @@ def test_the_chats_check_of_the_file_reads_0_as_no_limit():
         return _matpower_holds(n, m, text)
 
     assert holds() is True
-    assert holds(lines__line_1__s_nom_source="file") is False  # a limit that the network does not have
+    assert (
+        holds(lines__line_1__s_nom_source="file") is False
+    )  # a limit that the network does not have
     assert holds(lines__line_2__s_nom_source="assumed") is False  # a limit that is lost
     assert holds(lines__line_2__s_nom=91.0) is False
     assert holds(transformers__transformer_1__s_nom_source="assumed") is False
@@ -390,6 +460,10 @@ def test_a_tap_and_a_phase_shift_have_the_formats_admittances():
     sub = n.sub_networks.obj.iloc[0]
     sub.calculate_Y()
     y, half, t = 1 / (0.01 + 0.1j), 0.01j, 0.95 * np.exp(1j * np.pi / 6)
-    by_hand = np.array([[(y + half) / 0.95**2, -y / np.conj(t)], [-y / t, y + half]]) * 100
+    by_hand = (
+        np.array([[(y + half) / 0.95**2, -y / np.conj(t)], [-y / t, y + half]]) * 100
+    )
     order = [list(sub.buses_o).index(b) for b in ("bus_1", "bus_2")]
-    np.testing.assert_allclose(sub.Y.toarray()[np.ix_(order, order)], by_hand, rtol=1e-9)
+    np.testing.assert_allclose(
+        sub.Y.toarray()[np.ix_(order, order)], by_hand, rtol=1e-9
+    )

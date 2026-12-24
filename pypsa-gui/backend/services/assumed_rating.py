@@ -72,6 +72,11 @@ def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> No
             if component_class == "Transformer" and not frame.at[name, "type"]:
                 old, new = float(before[nom]), float(frame.at[name, nom])
                 if min(old, new) > 0 and math.isfinite(new / old):
-                    for field, k in (("r", new / old), ("x", new / old), ("g", old / new), ("b", old / new)):
+                    for field, k in (
+                        ("r", new / old),
+                        ("x", new / old),
+                        ("g", old / new),
+                        ("b", old / new),
+                    ):
                         if field not in before:
                             frame.at[name, field] *= k

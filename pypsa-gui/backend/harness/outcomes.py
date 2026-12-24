@@ -1282,7 +1282,8 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     return [
         p
         for p in diff
-        if not _allowed(note, p, carriers, diff) and not _output_emptied(p, before, after)
+        if not _allowed(note, p, carriers, diff)
+        and not _output_emptied(p, before, after)
     ]
 
 
