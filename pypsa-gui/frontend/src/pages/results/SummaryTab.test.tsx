@@ -714,6 +714,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(screen.queryByTestId('summary-objective')).toBeNull()
   })
 
+  it('says why the cost of an older study\'s solve is not shown', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_out_of_date: true, served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-old')).textContent)
+      .toBe('Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
+
   it('names no solve until the read that says which one answered has settled (walkthrough)', async () => {
     studyDone()
     api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4,
