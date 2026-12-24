@@ -491,3 +491,120 @@ def test_the_solve_keeps_the_balances_where_an_hour_is_not_on_its_own(
     units |= {name: dict(_BESS) for name in more}
     _solve(n, _island(units=units, rt=["bess", *more], k=0))
     assert "Site-balance-hall" in n.model.constraints
+
+
+def test_branches_with_the_same_name_do_not_meet():
+    """A link and a line both called "1", and a link called as the way back of another one."""
+    n = _behind(p_nom=None, max_hours=8.0)
+    n.buses["v_nom"] = 20.0
+    n.add("Bus", "yard", v_nom=20.0)
+    for name in ("1", "back-1", "on-1"):
+        n.add("Link", name, bus0="site", bus1="yard", p_nom=4.0, p_min_pu=-1.0)
+    n.add("Line", "1", bus0="yard", bus1="hall", x=1.0, s_nom=20.0)
+    n.add("Transformer", "1", bus0="yard", bus1="hall", x=1.0, s_nom=20.0)
+    assert _p_nom(_solve(n, _island())) == pytest.approx(10.0, abs=TOL)
+
+
+def test_power_does_not_vanish_to_relieve_a_full_line_in_a_ring():
+    """Ring a-b-c-d of equal lines, the one from d to c with 4 MW. 10 MW in c: all from a puts 5 MW on each side. Of
+    x MW from b, 3/4 take the short way, so 5 - x/4 MW come over d and 4 MW are needed in b."""
+    n = _net(gensets=[("ga", 50.0)], bess=False)
+    n.buses["v_nom"] = 20.0
+    n.add("Bus", ["b", "c", "d"], v_nom=20.0)
+    ring = {
+        "ab": ("site", "b"),
+        "bc": ("b", "c"),
+        "cd": ("d", "c"),
+        "da": ("site", "d"),
+    }
+    for name, (a, b) in ring.items():
+        n.add("Line", name, bus0=a, bus1=b, x=1.0, s_nom=4.0 if name == "cd" else 50.0)
+    n.loads.loc["crit", "bus"] = "c"
+    n.generators.loc["grid", "bus"] = "c"
+    n.add("Generator", "gb", bus="b", p_nom=3.0, marginal_cost=1000.0)
+    n.optimize(solver_name="highs")
+    units = {"crit": dict(CRIT), "ga": _genset(), "gb": _genset()}
+    for size, state in ((3.9, "FAILS"), (4.1, "SURVIVES")):
+        n.generators.loc["gb", ["p_nom", "p_nom_opt"]] = size
+        out = island_survival.survival(n, _island(units=units, k=0))
+        assert out["state"] == getattr(island_survival, state), out["reason"]
+
+
+def test_a_plan_with_sized_gensets_on_the_only_genset_bus_says_what_it_does_not_count():
+    said = []
+    n = _behind(p_nom=1.0, gensets=[("a", 2.0), ("b", 0.0)])
+    n.loads.loc["crit", "bus"] = "site"
+    n.storage_units.loc["bess", "bus"] = "hall"
+    n.links.loc["feeder", ["bus0", "bus1"]] = ["hall", "site"]
+    n.generators.loc["b", ["p_nom_extendable", "capital_cost", "p_nom_max"]] = [
+        True,
+        10.0,
+        50.0,
+    ]
+    units = {"bess": dict(_BESS), "crit": dict(CRIT), "a": _genset()}
+    island = _island(units=units | {"b": _genset(unit_mw=_a(10.0))}, k=1)
+    _solve(n, island, emit=said.append)
+    assert n._island_facts["only_in_the_sum"] == ["site"]
+    assert "not at bus “site”" in said[-1]
+
+
+@pytest.mark.parametrize("eta, mw", [(0.5, 20.0), (0.8, 12.5)])
+def test_a_link_serves_its_further_buses(eta, mw):
+    """The feeder gives nothing to a load at its first bus, and ``eta`` of its power to the hall."""
+    n = _behind(p_nom=None, max_hours=8.0)
+    n.add("Bus", "yard")
+    n.add(
+        "Link",
+        "feeder",
+        bus0="site",
+        bus1="yard",
+        bus2="hall",
+        efficiency=0.3,
+        efficiency2=eta,
+        p_nom=100.0,
+    )
+    n = _solve(n, _island())
+    assert _p_nom(n) == pytest.approx(mw, abs=TOL)
+    n.links["p_nom"] = 9.0 / eta
+    with pytest.raises(IslandRefusal, match="at most 9 MW can reach bus “hall”"):
+        _solve(n, _island())
+
+
+def test_a_link_that_draws_at_a_further_bus_takes_it_from_the_battery_there():
+    """A chiller of 10 MW that also draws 0.2 MW of pumping power per MW at the site: 12 MW."""
+    n = _behind(p_nom=None, max_hours=8.0)
+    n.add("Bus", "pumps")
+    n.add("Link", "to-pumps", bus0="site", bus1="pumps", p_nom=50.0)
+    n.add(
+        "Link",
+        "feeder",
+        bus0="site",
+        bus1="hall",
+        bus2="pumps",
+        efficiency2=-0.2,
+        p_nom=50.0,
+    )
+    assert _p_nom(_solve(n, _island())) == pytest.approx(12.0, abs=TOL)
+
+
+def test_a_genset_that_is_a_link_or_a_load_on_another_kind_of_bus_reads_out_of_date():
+    n = _net(bess=False)
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "supply", bus="gas", p_nom=100.0)
+    n.add("Link", "engine", bus0="gas", bus1="site", p_nom=20.0, efficiency=0.4)
+    assert not island_site.reaches(n)
+    hall = n.copy()
+    hall.add("Bus", "hall")
+    hall.loads["bus"] = "hall"
+    hall.generators.loc["grid", "bus"] = "hall"
+    assert island_site.reaches(hall)
+    n.add("Bus", "cold", carrier="cooling")
+    n.add("Load", "cold", bus="cold", p_set=1.0)
+    assert island_site.reaches(n)
+
+
+@pytest.mark.parametrize("facts, fits", [(5, False), ([1], False), (["hall"], True)])
+def test_a_damaged_study_reads_as_unreadable(facts, fits):
+    from services.solver.island import _facts_readable
+
+    assert _facts_readable({"only_in_the_sum": facts}) is fits

@@ -3,7 +3,8 @@
 The ride-through rows (``island``) compared the sum of the critical loads with the sum of the sources. Where these stand
 on more than one bus, every hour now has a balance per bus: what the sources there give and what comes in covers the
 critical loads there and what goes out. A link counts with its efficiency and rating; a line or transformer with its
-rating, its impedance and, where the solve counts them, its losses (the rows of ``line_losses``).
+rating, its impedance and, where the solve counts them, its losses (the rows of ``line_losses``). A link that gives to
+several buses serves each of them (``bus2`` and up with ``efficiency2`` and up).
 
 ``Case``: which units are lost. The first one takes the k lost units from the sum of all gensets. Where gensets stand on
 more than one bus there is one more per way to lose the k units over those buses. A lost unit stays lost for the whole
@@ -28,6 +29,8 @@ from services.solver import line_losses, open_branches, run_deadline
 from services.solver.open_branches import LINES
 
 Branch = tuple[str, str]
+#: The buses of a branch. A link's: where it draws, then where it gives, which may be several (``bus2`` and up).
+Ends = tuple[str, ...]
 
 
 #: What a stored result names when it was made with these balances (``reaches``).
@@ -36,18 +39,21 @@ RULE, VERSION = "island_serves_over_its_own_network", 1
 
 def reaches(n) -> bool:
     """Whether these balances can change an island result of this network. The island settings aren't at hand here, so
-    any generator, storage or load counts: on one bus, or on a network without an inner link or line and with one
-    electric bus, the old sums were right."""
-    from services.carrier_kind import electric_buses
+    any load counts, and any generator, storage or link (it may be a fuel cell) that gives power: to an electric bus,
+    or to one whose kind the app doesn't know. On one bus the old sums were right."""
+    from services.carrier_kind import BATTERY, ELECTRICITY, _bus_kinds
     from services.solver.island import _pcc_links
 
-    grid = {str(n.links.at[x, "bus0"]) for x in _pcc_links(n)["import"]}
-    loads = set(n.loads["bus"].astype(str))
-    there = {*n.generators["bus"].astype(str), *n.storage_units["bus"].astype(str)}
-    there = (there | loads) - grid
-    if len(there & electric_buses(n)) > 1:
-        return True
-    return bool(branches(n, None, (), there, loads - grid))
+    pcc = _pcc_links(n)
+    grid = {
+        *n.links.loc[pcc["import"], "bus0"].astype(str),
+        *n.links.loc[pcc["export"], "bus1"].astype(str),
+    }
+    gives = {*n.generators["bus"].astype(str), *n.storage_units["bus"].astype(str)}
+    gives |= {bus for name in n.links.index for _port, bus in _outputs(n, name)}
+    kinds = _bus_kinds(n)
+    gives = {bus for bus in gives if kinds.get(bus) in (ELECTRICITY, BATTERY, None)}
+    return len((gives | set(n.loads["bus"].astype(str))) - grid) > 1
 
 
 @dataclass
@@ -85,9 +91,15 @@ def buses_of(n, critical, gensets, storages) -> set[str]:
     }
 
 
-def branches(
-    n, period, units, starts: set[str], loads: set[str]
-) -> dict[Branch, tuple[str, str]]:
+def _outputs(n, name: str) -> list[tuple[str, str]]:
+    """Where a link gives: the column of its efficiency and the bus, for ``bus1`` and up."""
+    ports = [("efficiency", "bus1")]
+    ports += [(f"efficiency{i}", f"bus{i}") for i in n.c.links.additional_ports]
+    buses = [(port, n.links.at[name, column]) for port, column in ports]
+    return [(port, str(bus)) for port, bus in buses if bus and bus == bus]
+
+
+def branches(n, period, units, starts: set[str], loads: set[str]) -> dict[Branch, Ends]:
     """The links, lines and transformers inside the site that are in service, with their buses. Left out are the links
     of the grid connection, the units of the island settings (a genset or fuel cell is a source, not a way) and the
     process units; a dead end carries nothing, so it is left out as well. A link counts between electric buses. It
@@ -102,9 +114,12 @@ def branches(
     process = process_mask(n.links)
     on = active_mask(n, "Link", "ALL" if period is None else period)
     role = n.links["eh_role"].astype(str).str.strip() if "eh_role" in n.links else None
-    out: dict[Branch, tuple[str, str]] = {}
-    for name, a, b in n.links[["bus0", "bus1"]].itertuples():
-        a, b = str(a), str(b)
+    out: dict[Branch, Ends] = {}
+    for name, a in n.links["bus0"].astype(str).items():
+        to = [
+            bus for _port, bus in _outputs(n, name) if bus in electric or bus in loads
+        ]
+        to = [bus for bus in dict.fromkeys(to) if bus != a]
         if (
             name in units
             or name in pcc["import"]
@@ -113,10 +128,10 @@ def branches(
             or (role is not None and role.at[name] == "electrolyser")
             or not bool(on.get(name, True))
             or a not in electric
-            or not (b in electric or b in loads)
+            or not to
         ):
             continue
-        out["Link", name] = (a, b)
+        out["Link", name] = (a, *to)
     for cls, names in open_branches._there(n, period).items():
         for name in names:
             row = n.c[cls].static.loc[name]
@@ -125,9 +140,9 @@ def branches(
     # Only the parts of the network with a source or a critical load.
     seen, todo = set(here), list(here)
     next_to: dict[str, set[str]] = {}
-    for a, b in out.values():
-        next_to.setdefault(a, set()).add(b)
-        next_to.setdefault(b, set()).add(a)
+    for ends in out.values():
+        for bus in ends:
+            next_to.setdefault(bus, set()).update(ends)
     while todo:
         for bus in next_to.get(todo.pop(), set()) - seen:
             seen.add(bus)
@@ -135,32 +150,60 @@ def branches(
     out = {way: ends for way, ends in out.items() if ends[0] in seen}
     while True:
         count: dict[str, int] = {}
-        for a, b in out.values():
-            for bus in {a, b}:
+        for ends in out.values():
+            for bus in set(ends):
                 count[bus] = count.get(bus, 0) + 1
-        dead = [
-            way
-            for way, (a, b) in out.items()
-            if a == b or any(count[bus] == 1 and bus not in here for bus in (a, b))
-        ]
-        if not dead:
+        dead = {bus for bus, many in count.items() if many == 1} - here
+        kept: dict[Branch, Ends] = {}
+        for way, (a, *to) in out.items():
+            # What a link draws at a further bus isn't dropped there: nothing serves it, so the link can't run.
+            to = [b for b in to if b not in dead or _draws(n, way, b)]
+            if a not in dead and any(b != a and b not in dead for b in to):
+                kept[way] = (a, *to)
+        if kept == out:
             return out
-        for way in dead:
-            del out[way]
+        out = kept
+
+
+def _draws(n, way: Branch, bus: str) -> bool:
+    """Whether a link takes power at one of the buses it could give to (an efficiency below zero)."""
+    cls, name = way
+    return cls == "Link" and any(
+        to == bus
+        and float(
+            n.c.links.dynamic[port][name].min()
+            if name in n.c.links.dynamic[port]
+            else n.links.at[name, port]
+        )
+        < 0
+        for port, to in _outputs(n, name)
+    )
 
 
 class _Ways:
     """The ratings and efficiencies of ``ends`` over the hours ``sns``."""
 
-    def __init__(self, n, sns, ends: dict[Branch, tuple[str, str]]):
+    def __init__(self, n, sns, ends: dict[Branch, Ends]):
         from services.solver.island import _dense
 
         self.n, self.sns, self.ends = n, sns, ends
         self.links = [name for cls, name in ends if cls == "Link"]
         self.most = _dense(n, "Link", "p_max_pu", sns, self.links).clip(lower=0.0)
-        # Set back to front, a link takes power at bus1 and loses on the way as well.
+        # Set back to front, a link takes power at bus1 and loses on the way as well. One that gives to several
+        # buses counts forwards only.
         self.back = (-_dense(n, "Link", "p_min_pu", sns, self.links)).clip(lower=0.0)
-        self.efficiency = _dense(n, "Link", "efficiency", sns, self.links)
+        self.back.loc[:, [len(ends["Link", x]) > 2 for x in self.links]] = 0.0
+        #: Per link, the share of its power that arrives at each bus.
+        self.kept: dict[str, dict[str, pd.Series]] = {x: {} for x in self.links}
+        ports: dict[str, list[tuple[str, str]]] = {}
+        for x in self.links:
+            for port, bus in _outputs(n, x):
+                if bus in ends["Link", x][1:]:
+                    ports.setdefault(port, []).append((x, bus))
+        for port, at in ports.items():
+            share = _dense(n, "Link", port, sns, [x for x, _bus in at])
+            for x, bus in at:
+                self.kept[x][bus] = self.kept[x].get(bus, 0.0) + share[x]
         self.lines = {
             cls: [name for c, name in ends if c == cls]
             for cls in LINES
@@ -187,23 +230,28 @@ class _Ways:
     def into(self, way: Branch, bus: str) -> pd.Series:
         """At most this many MW arrive at ``bus``, per hour, before any line loss."""
         cls, name = way
-        size, (_a, b) = self.size(way), self.ends[way]
+        size = self.size(way)
         if not size > 0:
             return pd.Series(0.0, index=self.sns)
         if cls != "Link":
             share = self.share[cls][name]
-        elif bus == b:
-            share = self.most[name] * self.efficiency[name].clip(lower=0.0)
+        elif bus in self.kept[name]:
+            share = self.most[name] * self.kept[name][bus].clip(lower=0.0)
         else:
-            share = self.back[name] * self.efficiency[name].clip(0.0, 1.0)
+            share = self.back[name] * self._first(name).clip(0.0, 1.0)
         return (share * size).where(share > 0, 0.0)
+
+    def _first(self, name: str) -> pd.Series:
+        return self.kept[name][self.ends["Link", name][1]]
 
     def reached(self, starts: set[str]) -> set[str]:
         """Every bus that power from ``starts`` can get to in some hour."""
         onward: dict[str, set[str]] = {}
-        for way, (a, b) in self.ends.items():
-            if (self.into(way, b) > 0).any():
-                onward.setdefault(a, set()).add(b)
+        for way, (a, *to) in self.ends.items():
+            for b in to:
+                if (self.into(way, b) > 0).any():
+                    onward.setdefault(a, set()).add(b)
+            b = to[0]
             if (self.into(way, a) > 0).any():
                 onward.setdefault(b, set()).add(a)
         seen, todo = set(starts), list(starts)
@@ -251,7 +299,7 @@ class _Hours:
 def _case(n, m, hours: _Hours, case, end: str, units, power, k: int):
     """The balances of one case, in the model ``m``: the storage output they need, in all and per bus. ``units``: the
     largest genset per bus. ``power``: per bus what the storages can give, as sizes the solve chooses and a sum."""
-    from services.solver.island import _Lin, _row
+    from services.solver.island import _Lin, _row, _total, xr_series
 
     sns = hours.ways.sns
     deficit = m.add_variables(
@@ -313,7 +361,13 @@ def _case(n, m, hours: _Hours, case, end: str, units, power, k: int):
         if bus in hours.need:
             need.plus(hours.need[bus])
         have = inflow.get(bus, _Lin(sns))
-        _row(m, have, need, f"Site-balance-{bus}{end}", hours.coord)
+        name = f"Site-balance-{bus}{end}"
+        if have.terms:
+            # Exact: power that could vanish at a bus would relieve a full line in a ring.
+            exact = xr_series(need.const - have.const, hours.coord)
+            m.add_constraints(_total(have.terms) == exact, name=name)
+        else:
+            _row(m, have, need, name, hours.coord)
     return deficit, stored
 
 
@@ -371,7 +425,8 @@ def _alike(n, sns, ways, load, gensets) -> tuple[Any, np.ndarray]:
         _dense(n, comp, "p_max_pu", sns, [g]) * efficiency
         for g, (comp, efficiency) in zip(gensets, out, strict=True)
     ]
-    seen = [load, *given, ways.most, ways.back, ways.efficiency, *ways.share.values()]
+    kept = [share.to_frame() for to in ways.kept.values() for share in to.values()]
+    seen = [load, *given, ways.most, ways.back, *kept, *ways.share.values()]
     values = np.hstack([frame.to_numpy(dtype=float) for frame in seen])
     _rows, first, which = np.unique(
         values, axis=0, return_index=True, return_inverse=True
@@ -504,7 +559,7 @@ def add_rows(
     #: Units lost per bus; None: k of the largest unit from the sum.
     lost: list[dict[str, int] | None] = [None]
     only_in_the_sum: list[str] = []
-    if k and len(at_genset) > 1:
+    if k:
         covered = lambda bus, j: (  # noqa: E731
             not chosen[bus] or bool((fixed[bus] >= j * unit[bus] - 1e-9).all())
         )
@@ -514,6 +569,8 @@ def add_rows(
             if open_:
                 only_in_the_sum += [b for b in open_ if b not in only_in_the_sum]
                 continue
+            if len(at_genset) == 1:
+                break  # the sum is this bus
             left = {
                 bus
                 for bus in starts
@@ -611,17 +668,17 @@ def _flows(
         return inflow.setdefault(bus, _Lin(sns))
 
     for name in ways.links:
-        a, b = ways.ends["Link", name]
+        a, b, *_further = ways.ends["Link", name]
         var, size = _nominal(n, "Link", name)
-        efficiency = ways.efficiency[name]
-        for word, share, source, sink, kept in (
-            ("", ways.most[name], a, b, efficiency),
-            ("-back", ways.back[name], b, a, efficiency.clip(upper=1.0)),
+        kept = ways.kept[name]
+        for word, share, source, sinks in (
+            ("on", ways.most[name], a, kept),
+            ("back", ways.back[name], b, {a: kept[b].clip(upper=1.0)}),
         ):
             if not (share > 0).any():
                 continue
             flow = m.add_variables(
-                lower=0.0, coords=[coord], name=f"Island-link{word}-{name}{end}"
+                lower=0.0, coords=[coord], name=f"Island-link-{word}-{name}{end}"
             )
             if var is not None:
                 most = _Lin(sns).var(var, share, coord)
@@ -632,11 +689,12 @@ def _flows(
                     m,
                     most,
                     _Lin(sns).var(flow),
-                    f"Island-rating{word}-{name}{end}",
+                    f"Island-rating-link-{word}-{name}{end}",
                     coord,
                 )
             at(source).var(flow, -1.0)
-            at(sink).var(flow, kept, coord)
+            for sink, arrives in sinks.items():
+                at(sink).var(flow, arrives, coord)
 
     flows = {}
     for cls, names in ways.lines.items():
@@ -657,11 +715,12 @@ def _flows(
                 most.var(m[f"{cls}-s_nom"].sel(name=name), share, coord)
             else:
                 most.plus(share * float(row["s_nom"]))
-            for word, sign in (("", 1.0), ("-back", -1.0)):
+            for word, sign in (("on", 1.0), ("back", -1.0)):
                 used = _Lin(sns).var(flow.sel(name=name), sign)
                 if loss is not None:
                     used.var(loss.sel(name=name))
-                _row(m, most, used, f"Island-rating{word}-{name}{end}", coord)
+                rating = f"Island-rating-{cls.lower()}-{word}-{name}{end}"
+                _row(m, most, used, rating, coord)
             for bus, sign in zip(ways.ends[cls, name], (-1.0, 1.0), strict=True):
                 at(bus).var(flow.sel(name=name), sign)
                 if loss is not None:
@@ -689,7 +748,7 @@ def supply_at_the_gensets(n, sns_p, period, units, critical, gensets) -> float:
     ways = _Ways(n, sns_p[hour : hour + 1], ends)
     there = ways.reached(starts)
     alone = sum(need[x] for x in critical if str(n.loads.at[x, "bus"]) not in there)
-    ends = {way: e for way, e in ends.items() if e[0] in there and e[1] in there}
+    ends = {way: e for way, e in ends.items() if there.issuperset(e)}
     buses = {bus: i for i, bus in enumerate(sorted(there))}
     columns: list[dict[int, float]] = []
     lossy: list[tuple[int, int, np.ndarray, np.ndarray]] = []
@@ -699,16 +758,16 @@ def supply_at_the_gensets(n, sns_p, period, units, critical, gensets) -> float:
         for cls in ways.lines
         if model is not None and f"{cls}-loss" in model.variables
     }
-    for (cls, name), (a, b) in ends.items():
-        a, b = buses[a], buses[b]
+    for (cls, name), (one, other, *more) in ends.items():
+        a, b = buses[one], buses[other]
         if cls == "Link":
-            kept = float(ways.efficiency[name].iloc[0])
-            if (ways.into((cls, name), ways.ends[cls, name][1]) > 0).any():
-                columns.append({a: -1.0, b: kept})
-            if (ways.into((cls, name), ways.ends[cls, name][0]) > 0).any():
-                columns.append({b: -1.0, a: min(kept, 1.0)})
+            kept = {bus: float(ways.kept[name][bus].iloc[0]) for bus in (other, *more)}
+            if any((ways.into((cls, name), bus) > 0).any() for bus in kept):
+                columns.append({a: -1.0} | {buses[bus]: v for bus, v in kept.items()})
+            if (ways.into((cls, name), one) > 0).any():
+                columns.append({b: -1.0, a: min(kept[other], 1.0)})
             continue
-        if not (ways.into((cls, name), ways.ends[cls, name][1]) > 0).any():
+        if not (ways.into((cls, name), other) > 0).any():
             continue
         columns += [{a: -1.0, b: 1.0}, {b: -1.0, a: 1.0}]
         slope, less = counted.get(cls, {}).get(name, (np.zeros(0), np.zeros(0)))

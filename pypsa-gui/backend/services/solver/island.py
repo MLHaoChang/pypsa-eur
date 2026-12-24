@@ -947,6 +947,7 @@ def _fuel_readable(fuel) -> bool:
 def _facts_readable(facts) -> bool:
     return (isinstance(facts, dict)
             and _optional(facts, "skipped", _is_text) and _optional(facts, "fixed", _texts)
+            and _optional(facts, "only_in_the_sum", _texts)
             and _optional(facts, "missing", lambda m: isinstance(m, dict) and all(map(_texts, m.values())))
             and _optional(facts, "periods", lambda ps: isinstance(ps, dict) and all(
                 isinstance(p, dict) and _optional(p, "critical_peak_mw", _number) for p in ps.values()))
