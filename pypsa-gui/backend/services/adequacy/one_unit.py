@@ -28,11 +28,10 @@ def assumed_rows(units: Iterable) -> list[dict]:
 
 
 def _sizes(u) -> str:
-    """The MW of a split plant's units: "3 x 10 MW and 6.67 MW"; "" for one unit."""
+    """The MW of a split plant's units: "3 × 10 MW and 1 × 6.67 MW"; "" for one unit."""
     parts = []
     for mw, same in groupby(f"{x * u.capacity_mw:.4g}" for x in u.shares):
-        count = len(list(same))
-        parts.append(f"{count} x {mw} MW" if count > 1 else f"{mw} MW")
+        parts.append(f"{len(list(same))} × {mw} MW")
     return " and ".join(parts)
 
 
@@ -52,7 +51,7 @@ def assumed_text(rows: list[dict]) -> str:
         each = " each" if len(same) > 1 else ""
         parts.append(
             f"{_which(same)} are {'one unit' if count == 1 else f'{count} units'}{each}"
-            + (f", {sizes}" if sizes else "")
+            + (f": {sizes}" if sizes else "")
         )
     return f", if {' and '.join(parts)} (assumed)" if parts else ""
 

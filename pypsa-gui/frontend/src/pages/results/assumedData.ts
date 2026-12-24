@@ -9,6 +9,8 @@ export interface AssumedCases {
   good: number; bad: number | null; verdict: string | null
   /** The figure to show when it is neither case's: the average of a plant's joint failures (E4-56). */
   average?: number
+  /** Whether the two cases differ in assumed failure data too, not only in how often units fail together. */
+  failureData?: boolean
   /** Both cases miss the goal, in these two periods: the good case's first. */
   missedIn?: [string, string]
 }
@@ -16,7 +18,7 @@ export function assumedCases(said: EhAssumedRanges | null | undefined, verdict: 
   const good = said?.good_h_per_year
   const bad = said?.bad_h_per_year
   if (typeof good !== 'number') return null
-  const average = typeof said?.average_h_per_year === 'number' ? { average: said.average_h_per_year } : {}
+  const average = typeof said?.average_h_per_year === 'number' ? { average: said.average_h_per_year, failureData: said.failure_data === true } : {}
   if (typeof bad === 'number') {
     return { good, bad, verdict: verdict ?? null, ...average,
       ...(said?.good_period && said.period ? { missedIn: [said.good_period, said.period] as [string, string] } : {}) }

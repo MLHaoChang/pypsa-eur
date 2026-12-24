@@ -1271,7 +1271,14 @@ def _sweep(
     from services.adequacy.island_config import project_island
     from services.pypsa_service import PyPSAService
 
-    island = project_island(PyPSAService.solve_target_context().storage_dir)
+    # Unreadable settings stop no solve, only the count of a plant's units.
+    island, unread = None, None
+    try:
+        island = project_island(PyPSAService.solve_target_context().storage_dir)
+    except ValueError as exc:
+        unread = (
+            f"the island settings, which can name unit sizes, could not be read: {exc}"
+        )
     for idx, (lv, cap) in enumerate(itertools.product(lvls, caps)):
         if stop_event is not None and stop_event.is_set():
             result["aborted"] = True
@@ -1280,7 +1287,9 @@ def _sweep(
         result["solves"] += 1
         rec["index"] = idx
         rec["mc"], rec["mc_error"] = (None, "point not solved")
-        if work is not None:
+        if work is not None and unread:
+            rec["mc_error"] = unread
+        elif work is not None:
             rec["mc"], rec["mc_error"] = _mc_point(
                 work, cfg, lock, pack, int(mc_draws), seed, island=island
             )

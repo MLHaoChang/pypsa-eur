@@ -1982,3 +1982,18 @@ def test_the_front_names_no_machine_of_the_grid_side(monkeypatch):
     assert err is None and rec["no_failure_data"] == ["Solar 1"]
     rec, _err = fr._mc_point(n, _cfg(), None, None, 40, 3)
     assert rec["no_failure_data"] == ["Solar 1", "Far plant"]
+
+
+def test_unreadable_island_settings_stop_the_outage_hours_but_no_solve(monkeypatch):
+    """They can name unit sizes, so the hours of a point cannot be told without them (E4-56)."""
+    from services.adequacy import island_config
+
+    def broken(_dir):
+        raise island_config.ContractError("island.json is not valid")
+
+    monkeypatch.setattr(island_config, "project_island", broken)
+    (point,) = _run(_hand(), lever="ens_cap", levels=[100.0])["points"]
+    assert point["status"] == "ok" and point["mc"] is None
+    assert point["mc_error"] == (
+        "the island settings, which can name unit sizes, could not be read: island.json is not valid"
+    )

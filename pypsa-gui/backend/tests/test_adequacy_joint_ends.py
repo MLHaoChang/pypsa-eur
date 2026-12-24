@@ -9,7 +9,7 @@ import numpy as np
 import pypsa
 import pytest
 
-from services.adequacy import joint_ends, mc, range_certificate, range_text
+from services.adequacy import eh_review, joint_ends, mc, range_certificate, range_text
 from services.adequacy.copt import CoptUnit
 from services.adequacy.link_supply import assemble_fleet, loop_scope, sampled_fleet
 
@@ -123,6 +123,11 @@ def test_the_hours_shown_are_the_averages_and_the_ends_decide():
     assert plain[0]["lole_hours"] == pytest.approx(high, rel=0.05)
     assert metrics["lole_ci"][0] <= low <= high <= metrics["lole_ci"][1]
     assert said["average_case"]["lole_h_per_year"] == metrics["lole_hours"]
+    # The caption names failure data as an assumption only where there is some.
+    for units, named in (([], False), ([{"name": "gas"}], True)):
+        read = eh_review._assumed({"assumed_ranges": {**said, "units": units}})
+        assert read["average_h_per_year"] == metrics["lole_hours"]
+        assert read["failure_data"] is named
     good, bad = (said[k]["lole_h_per_year"] for k in ("good_case", "bad_case"))
     assert said["figure"] == (
         f"{mean_words(metrics['lole_hours'])} h a year ({mean_words(good)} in the good case, "

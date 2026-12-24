@@ -2,6 +2,7 @@
 // studies. It is kept in the solver settings, not in the network, so it has its own Save.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { Save } from 'lucide-react'
 import { unitSizeApi, type UnitSizeClass, type UnitSizeEntry } from '../../api/unitSize'
 import { AssumedChip } from '../../components/AssumedChip'
@@ -36,7 +37,7 @@ export default function UnitSizeBlock({ component, name }: { component: UnitSize
   const qc = useQueryClient()
   // Under the assets' own key, so an edit of the asset reads it again.
   const key = nk(project, component === 'Link' ? 'links' : 'generators', 'unitSize', name)
-  const { data } = useQuery({ queryKey: key, queryFn: () => unitSizeApi.read(component, name), retry: false })
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: key, queryFn: () => unitSizeApi.read(component, name), retry: false })
   const [draft, setDraft] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: (text: string) =>
@@ -47,6 +48,19 @@ export default function UnitSizeBlock({ component, name }: { component: UnitSize
       void qc.invalidateQueries({ queryKey: nk(project, 'solverConfig') })
     },
   })
+  if (!data && error) {
+    const reason = errorText(error, '')
+    return (
+      <div data-testid="unit-size-block">
+        <Section title="Units">
+          <p role="alert" className="text-[12px] text-danger flex flex-wrap gap-2 items-center" data-testid="unit-size-unread">
+            {reason ? `The unit size could not be read: ${reason}` : 'The unit size could not be read.'}
+            <Btn onClick={() => void refetch()} disabled={isFetching}>Try again</Btn>
+          </p>
+        </Section>
+      </div>
+    )
+  }
   // An asset the studies draw no outages for has no units to count, unless a size is still kept for it.
   if (!data || (!data.counted && data.unit_mw === null)) return null
 
@@ -85,7 +99,9 @@ export default function UnitSizeBlock({ component, name }: { component: UnitSize
         {save.isError && (
           <p role="alert" className="text-[12px] text-danger mt-1 flex flex-wrap gap-2 items-center" data-testid="unit-size-refusal">
             {errorText(save.error, 'The size was not saved.')}
-            <Btn onClick={() => { save.reset(); setDraft(null); void qc.invalidateQueries({ queryKey: key }) }}>Reload</Btn>
+            {isAxiosError(save.error) && save.error.response?.status === 409
+              ? <Btn onClick={() => { save.reset(); setDraft(null); void qc.invalidateQueries({ queryKey: key }) }}>Reload</Btn>
+              : <Btn onClick={() => save.mutate(text)}>Try again</Btn>}
           </p>
         )}
       </Section>

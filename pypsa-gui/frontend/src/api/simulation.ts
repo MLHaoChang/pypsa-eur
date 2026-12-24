@@ -950,6 +950,8 @@ export interface EhAssumedRanges {
   bad_h_per_year?: number | null
   /** The hours at the average of how often a plant's units fail together: shown, while the two cases decide. */
   average_h_per_year?: number | null
+  /** With an average: the two cases differ in assumed failure data too. */
+  failure_data?: boolean
   /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
   period?: string
   good_period?: string

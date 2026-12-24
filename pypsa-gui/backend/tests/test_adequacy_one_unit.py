@@ -81,7 +81,7 @@ def test_a_size_the_app_assumed_itself_is_said_as_it_is():
     n = _net(big={}, sized={"p_nom": 36.67})
     island = {"units": {"sized": {"unit_mw": {"value": 10.0, "source": "assumed"}}}}
     assert _result(n, island=island)["one_unit"]["text"] == (
-        ", if the 40 MW of “big” are one unit and the 36.67 MW of “sized” are 4 units, 3 x 10 MW and 6.67 MW (assumed)"
+        ", if the 40 MW of “big” are one unit and the 36.67 MW of “sized” are 4 units: 3 × 10 MW and 1 × 6.67 MW (assumed)"
     )
     rows = [
         r

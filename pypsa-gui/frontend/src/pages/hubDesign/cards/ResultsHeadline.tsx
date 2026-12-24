@@ -263,7 +263,9 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
         </div>
         {ci && (
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">
-            {assumed ? `The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])})${assumed.average == null ? ' of the assumed failure data' : ''}.`
+            {assumed ? `${assumed.average == null ? '' : 'The bar is the average. '}The line runs from the good case (${words(ci[0])}) to the bad case (${words(ci[1])}) of ${
+              [(assumed.average == null || assumed.failureData) && 'the assumed failure data',
+                assumed.average != null && 'how often several units fail at the same time'].filter(Boolean).join(' and of ')}.`
               : `The line marks the likely range: ${words(ci[0])} to ${words(ci[1])}.`}
           </p>
         )}

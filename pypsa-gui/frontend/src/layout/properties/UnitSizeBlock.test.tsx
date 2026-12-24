@@ -84,9 +84,31 @@ describe('the block', () => {
     expect(await screen.findByText('Not used: 10 MW, assumed in the island settings.')).toBeTruthy()
   })
 
+  it('stays there when the size cannot be read, with the reason and another try', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    api.read.mockRejectedValueOnce({ response: { status: 422, data: { detail: 'island.json is not valid JSON.' } } })
+    render(<QueryClientProvider client={qc}><UnitSizeBlock component="Generator" name="gas 1" /></QueryClientProvider>)
+    expect((await screen.findByTestId('unit-size-unread')).textContent).toContain('The unit size could not be read: island.json is not valid JSON.')
+    api.read.mockResolvedValue(entry())
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByLabelText('Unit size (MW)')).toBeTruthy()
+  })
+
+  it('keeps what was typed when a save fails for another reason, and tries it again', async () => {
+    api.save.mockRejectedValueOnce(new Error('Network Error'))
+    show(entry())
+    await userEvent.type(await screen.findByLabelText('Unit size (MW)'), '10')
+    await userEvent.click(saveButton())
+    expect((await screen.findByTestId('unit-size-refusal')).textContent).toContain('Network Error')
+    api.save.mockResolvedValue(entry({ unit_mw: 10, units: 4, assumed: false }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByTestId('unit-size-count').textContent).toContain('Counts as 4 units.'))
+    expect(api.save).toHaveBeenLastCalledWith('Generator', 'gas 1', 10, null)
+  })
+
   it('says a refused save and reads the size again', async () => {
     const message = 'The unit size was changed elsewhere. Reload to see it before saving.'
-    api.save.mockRejectedValue({ response: { status: 409, data: { detail: { code: 'unit_size_changed', message } } } })
+    api.save.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { detail: { code: 'unit_size_changed', message } } } })
     show(entry())
     await userEvent.type(await screen.findByLabelText('Unit size (MW)'), '10')
     await userEvent.click(screen.getByRole('button', { name: /Save size/ }))

@@ -363,7 +363,14 @@ describe('ReliabilityBullet', () => {
     expect(chart).toContain('Expected shortfall 2')
     expect(chart).not.toContain('Expected shortfall 1')
     expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
-    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).not.toContain('assumed failure data')
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent!.replace(/\.0/g, '')).toBe(
+      'The bar is the average. The line runs from the good case (1 h/yr) to the bad case (5 h/yr) of how often several units fail at the same time.')
+  })
+  it('names both assumptions where the cases differ in both', () => {
+    const assumed = assumedCases({ text: null, figure: 'x', notes: [], good_h_per_year: 1, bad_h_per_year: 5, average_h_per_year: 2, failure_data: true }, 'inconclusive')
+    render(<ReliabilityBullet lole={2} target={3} ci={[1, 5]} stale={false} assumed={assumed} />)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toContain(
+      'of the assumed failure data and of how often several units fail at the same time.')
   })
 
   it('assumed failure data without a bad case: under the goal is not a reached goal', () => {
