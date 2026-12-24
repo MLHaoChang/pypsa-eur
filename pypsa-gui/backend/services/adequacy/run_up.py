@@ -199,16 +199,16 @@ def before_alone(inputs, *, stores: bool) -> tuple[float, bool]:
 def copies(inputs, repeats: int, alone: float = 0.0) -> list:
     """``[(share, inputs)]``: each copy of the hours in the year with
     ``repeats`` repeats before it, those before it in the year where the
-    maintenance windows make them differ (E4-10). ``alone``: as ``extend``'s."""
-    longer = bool(repeats or alone)
+    maintenance windows make them differ (E4-10). ``alone``: as ``extend``'s,
+    with at least one repeat."""
     if not inputs.planned_states:
-        return [(1.0, extend(inputs, repeats, alone=alone) if longer else inputs)]
+        return [(1.0, extend(inputs, repeats, alone=alone) if repeats else inputs)]
     if not repeats or not inputs.planned_year:
         runs = [(s, out, None) for s, out in inputs.planned_states]
     else:
         runs = histories(inputs.planned_states, inputs.planned_year, repeats)
     return [
-        (s, extend(x, repeats, earlier=past, alone=alone) if longer else x)
+        (s, extend(x, repeats, earlier=past, alone=alone) if repeats else x)
         for s, out, past in runs
         for x in (replace(inputs, planned_states=(), planned_out=out),)
     ]

@@ -304,6 +304,33 @@ def test_the_hours_before_a_period_on_its_own():
     assert longer.weights.tolist() == [0, 0, 1, 1, 1, 1, 1]
 
 
+def test_a_period_on_its_own_beside_one_that_is_repeated():
+    """A full year, then a week for the year: each has its own kind of run-up."""
+    x = _inputs([_unit("gen", 10.0)], hours=8760 + 168, weight=1.0,
+                periods=((2030, 0, 8760), (2035, 8760, 8928)))
+    x = replace(x, weights=np.repeat([1.0, WEEK_W], [8760, 168]))
+    assert run_up.behind(x, 2, run_up.SPAN).tolist() == [
+        8759, *range(8760), *[*range(8760, 8928)] * 3]
+    longer = run_up.extend(x, 2, alone=run_up.SPAN)
+    assert longer.run_up == ((0, 1), (8761, 8761 + 336))
+    assert longer.periods == ((2030, 0, 8761), (2035, 8761, 8761 + 504))
+    # Without ``alone`` the year has none, as before.
+    assert run_up.extend(x, 2).run_up == ((8760, 8760 + 336),)
+
+
+def test_a_shortfall_of_the_hub_in_long_steps_beside_a_pocket_that_is_supplied():
+    up = np.ones(56)
+    up[10:12] = 0.0
+    full = np.full(56, 20.0)
+    p = PocketSpec("it", (("feeder", 0.0, 1.0),), np.full(56, 5.0), units=("own",),
+                   feeder_mw=(full,), back_mw=(full,))
+    x = _inputs([_unit("own", 5.0), _unit("base", 10.0, profile=up)], load=15.0,
+                hours=56, weight=3 * WEEK_W, step_h=np.full(56, 3.0), pockets=(p,))
+    row = _count(x)[of.ALL_LOAD]
+    assert row["per_year"] == pytest.approx(WEEK_W)
+    assert row["hours_per_year"] == pytest.approx(6 * WEEK_W)
+
+
 # -- the critical load --
 
 
