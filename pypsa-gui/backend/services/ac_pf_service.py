@@ -575,6 +575,14 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # lives in *_t.p / *_t.q / buses_t.v_mag_pu etc.
         _restore_dispatch_fix_state(network, dispatch_fix_snapshot)
 
+    # The slack bus the flow used on the picked bus's island. PyPSA takes it from
+    # the generators, not from the bus picked above, and never from a unit that
+    # is switched off.
+    used = network.sub_networks.at[network.buses.at[slack_bus, "sub_network"], "slack_bus"]
+    if used != slack_bus:
+        phase(f"Stage 2: The flow used slack bus '{used}'.")
+        slack_bus = str(used)
+
     # PyPSA's pf() return value: a Dict with 'converged' (DataFrame:
     # snapshots × sub_networks of bool); `_convergence_rows` reads it strictly
     # (missing evidence is unknown, AA-12). Keys are emitted in ISO-T format

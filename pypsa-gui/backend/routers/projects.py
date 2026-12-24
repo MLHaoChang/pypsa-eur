@@ -96,8 +96,8 @@ _BUNDLE_FILES = PC.names(PC.BUNDLE, group=PC.SIDECAR)
 _FORK_SKIPPED_FILES = frozenset(f for f in _BUNDLE_FILES if PC.FORK not in PC.entry(f).carried_by)
 
 # The campus electrical study's files under `campus_electrical/` (plan C9):
-# exported and imported with the bundle, each only when it exists; not copied
-# by Save-As, snapshots or forks.
+# exported and imported with the bundle, each only when it exists. Save-As and
+# a scenario copy the study through `services.campus_copy`; saved snapshots do not.
 _BUNDLE_CAMPUS_FILES = PC.names(PC.BUNDLE, group=PC.CAMPUS)
 
 # Per-project folders every project-to-project transition carries (Save-As,
@@ -3004,6 +3004,8 @@ def _carry_sidecars_on_move(
       only chat and uploads travelled, so Save-As, Save-a-Copy and the Clone
       wizard silently lost `layout.json`.
 
+    The grid study under `campus_electrical/` travels in `_carry_grid_study`.
+
     Callers: `_save_context` only. `create_scenario` copies the bundle tuples
     directly and never calls this.
 
@@ -3050,9 +3052,9 @@ def _carry_sidecars_on_move(
             src_dir = None  # not accessible; the save itself is already on disk
         if src_dir is None:  # or the source project no longer exists
             return (
-                f"{name} was saved, but the chat, uploads, layout and other side files of "
-                "the project it was saved from were not copied, because that project is no "
-                "longer available to you."
+                f"“{name}” was saved, but without the chat, uploads, layout, reports, studies "
+                "and run history, because the project it was saved from is no longer available "
+                "to you."
             )
 
         try:
@@ -3108,6 +3110,41 @@ def _carry_sidecars_on_move(
                 logger.exception("save: sidecar copy %s (%s → %s) failed", fname, loaded, name)
     return None
 
+
+def _carry_grid_study(*, loaded: str | None, name: str, dest: pathlib.Path, db=None, user=None,
+                      source_uuid: str | None = None, replaces: bool = False) -> str | None:
+    """Make the saved project's grid study (`campus_electrical/`) the one of the project the save started from:
+    copied as one set (`services.campus_copy`). When that project is no longer available, or `replaces` says that a
+    network of no project was saved over this one, the study of the replaced project is taken out. Returns a
+    sentence for the user when that failed, else None; the network is on disk before this runs."""
+    from services.campus_copy import (
+        NOT_REMOVED,
+        GridStudyNotCopied,
+        clear_grid_study,
+        copy_grid_study,
+    )
+
+    src_dir = source = None
+    if loaded is not None and loaded != name:
+        try:
+            src_dir = _save_source_dir(loaded, db, user, project_uuid=source_uuid)
+            if db is not None and user is not None:
+                from services import project_registry
+
+                source = (_source_project(source_uuid, db, user) if source_uuid
+                          else project_registry.find_project(db, user, loaded))
+        except HTTPException:
+            src_dir = None  # not accessible; `_carry_sidecars_on_move` tells the user
+    elif not replaces:
+        return None
+    try:
+        if src_dir is None:
+            clear_grid_study(dest, op=PC.SAVE_AS)
+        else:
+            copy_grid_study(src_dir, dest, op=PC.SAVE_AS, source=source)
+    except GridStudyNotCopied as exc:
+        return NOT_REMOVED if src_dir is None else str(exc)
+    return None
 
 
 def _saves_its_own_directory(bound_dir, loaded: str | None, name: str,
@@ -3797,6 +3834,10 @@ def _write_context(
         ctx, loaded=loaded, name=name, rebind=rebind,
         dest=dest, db=db, user=user, force=force, source_uuid=source_uuid,
     )
+    grid_study_warning = _carry_grid_study(
+        loaded=loaded, name=name, dest=dest, db=db, user=user, source_uuid=source_uuid,
+        replaces=loaded is None and force and expect != name,  # as the chat above: the replaced project's own
+    )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
     # failed pin write cannot cut the save short. It is written only for the
@@ -3833,6 +3874,7 @@ def _write_context(
         "snapshot_count": len(n.snapshots),
         **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
         **({"side_files_warning": side_files_warning} if side_files_warning else {}),
+        **({"grid_study_warning": grid_study_warning} if grid_study_warning else {}),
     }
 
 
@@ -4699,7 +4741,13 @@ def load_project(
         # study, during the disk read. Their context stays the registered one.
         # So can someone whose context was registered during the read.
         mark = kept_mark if resident is displaced else fresh_mark
-        if nc_path.stat().st_mtime_ns != read_from or (
+        try:
+            on_disk = nc_path.stat().st_mtime_ns
+        except FileNotFoundError:  # deleted during the read
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(404, f"Project '{name}' not found") from None
+        if on_disk != read_from or (
             resident is not None and mark is not None and _moved_since(resident, mark)
         ):
             with PyPSAService.get_lock():
@@ -4806,6 +4854,17 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         _copy_bundle_dirs(base_dir, child_dir)
         from services import gridspine_service
         gridspine_service.clear_dispatch_source_in_dir(child_dir)
+        from services.campus_copy import GridStudyNotCopied, copy_grid_study
+
+        try:
+            copy_grid_study(base_dir, child_dir, op=PC.FORK, source=base_project)
+        except GridStudyNotCopied as exc:
+            raise HTTPException(409, {
+                "error_kind": "grid_study_not_copied",
+                "message": "The scenario was not created: this project's grid study is running or being copied. "
+                           "Create it again when that has finished." if exc.busy else
+                           "The scenario was not created: the project's grid study could not be copied. Try again.",
+            }) from exc
         # The conversation travels with the branch, which is what
         # `SAVE_LINEAGE_SCENARIO_COPY` documents for the legacy path — this
         # one carried the bundle and left the history behind, so a scenario

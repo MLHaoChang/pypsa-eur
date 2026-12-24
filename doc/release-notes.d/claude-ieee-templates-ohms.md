@@ -2,4 +2,4 @@
 
 * Fix(pypsa-gui): The AC power flow finds a solution for every hour of the "IEEE 39-Bus" template (before: none), because its machines now hold their voltage. Its published solution comes out too (43.64 MW lost).
 
-* Fix(pypsa-gui): A new project from a template always comes from this version's code. Before, an installation updated by `git pull` kept using the template files that an older version had built, so a corrected template did not reach new projects. Nothing has to be rebuilt by hand. Projects made before from these templates keep their old values. The "Belgium Grid" template still comes from its file.
+* Fix(pypsa-gui): A new project from a template always comes from this version's code. Before, an installation updated by `git pull` kept using the template files that an older version had built, so a corrected template did not reach new projects. Nothing has to be rebuilt by hand. Projects made before from these templates keep their old values: make them again from the template. The "Belgium Grid" template still comes from its file.
