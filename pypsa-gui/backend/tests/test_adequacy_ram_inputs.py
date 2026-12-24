@@ -1240,7 +1240,7 @@ def test_copt_names_stored_groups_in_its_assumptions(
     assert before.status_code == 200, before.text
     # E4-38: the 500 MW grid supply behind the 40 MW import Link is named.
     others = before.json()["assumptions"]
-    assert [r["key"] for r in others] == ["supply_reach"]
+    assert [r["key"] for r in others] == ["supply_reach", "site_losses"]
     _save(ram_dir, [_g()])
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
