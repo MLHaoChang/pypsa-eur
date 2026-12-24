@@ -52,6 +52,14 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _electric_by_bus(n, cfg) -> bool:
+    """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
+    adds its own, and the hours of unserved energy are counted at the solve."""
+    from services.carrier_kind import reads_differently
+
+    return reads_differently(n)
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
 #: with it (E1-23).
@@ -64,6 +72,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "electric_by_bus": (1, _electric_by_bus),
 }
 
 

@@ -21,13 +21,17 @@ whatever its network, and any other verdict stands.
 Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
+
+Revision 17 (E1-46): a load counts by its bus, and a bus named DC, LV or low
+voltage is electric. An older study is marked when its network has a bus or a
+load that reads differently now.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+ENGINE_REVISION = 17
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -55,9 +59,25 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if _may_have_passed(record["report"]) or _has_critical_feeders(record["report"]):
+    if n is not None and _loads_read_differently(n):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    if _older_than(made_with, 4) and (
+            _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])):
+        return True
+    return _older_than(made_with, 2) and not _unaffected(n)
+
+
+def _older_than(made_with, revision: int) -> bool:
+    return not (isinstance(made_with, int) and made_with >= revision)
+
+
+def _loads_read_differently(n) -> bool:
+    from services.carrier_kind import reads_differently
+
+    try:
+        return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def corrected_fields(payload) -> dict:

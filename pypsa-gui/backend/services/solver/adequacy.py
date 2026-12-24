@@ -8,10 +8,8 @@ Carved out of ``services/solver_service.py`` in the same spirit as the
 backend decomposition (spec `2026-09-04-backend-god-file-decomposition-design`):
 this is solver-layer code, it is imported back into ``solver_service`` as a
 re-export so every existing caller and test keeps its import path, and it
-never imports back from there. What it does import from the solver layer is
-``_canonical_load_carrier_key`` — the load-carrier canonicalisation the
-scalers and this module must agree on — which lives in
-``services/solver/assumptions.py``.
+never imports back from there. Which buses and loads are electric comes from
+``services/carrier_kind.py``, as for the certification.
 
 These four are the FMEA/adequacy phases' contribution to the solver layer:
 
@@ -35,7 +33,7 @@ import pypsa  # noqa: F401  (string annotations below)
 
 from services import period_utils as _period_utils
 from services.adequacy.window import snapshot_label as _snapshot_label
-from services.solver.assumptions import _canonical_load_carrier_key
+from services.carrier_kind import demand_buses, electric_buses, electric_loads
 from services.solver.runtime import _safe_log
 
 logger = logging.getLogger(__name__)
@@ -248,8 +246,8 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
     after the modelling-assumption transforms, so load scalers are already
     applied and the cap is a fraction of the demand the LP actually serves.
     Slack membership via services/adequacy/slack (never name literals);
-    "electrical" via the same _canonical_load_carrier_key the load views
-    use, so the target and the Results tab can never disagree on scope.
+    "electrical" via ``carrier_kind``, as the certification and the Results
+    tab read it, so they can never disagree on scope.
 
     The cap sums the INVOLUNTARY tier only (spec §4.4): demand response is a
     resource, not unserved energy — the DSR tests assert it stays
@@ -291,14 +289,7 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         if gens is None or gens.empty or buses is None or loads is None:
             return
 
-        # Electrical bus set — canonical classifier, blank counts electrical.
-        elec_buses: set[str] = set()
-        if "carrier" in buses.columns:
-            for b in buses.index:
-                if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical":
-                    elec_buses.add(str(b))
-        else:
-            elec_buses = set(map(str, buses.index))
+        elec_buses = demand_buses(n)
 
         mask = involuntary_slack_mask(gens)
         slack_names = [
@@ -320,11 +311,9 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         w = _period_utils.snapshot_weights(n, "generators", sns=snapshots)
 
         # Electrical demand per snapshot: static p_set overridden per-column
-        # by loads_t.p_set where present, restricted to electrical buses.
-        elec_loads = [
-            str(l) for l in loads.index
-            if str(loads.at[l, "bus"]) in elec_buses
-        ]
+        # by loads_t.p_set where present. A load that counts only because the
+        # app doesn't know its bus must be served, but buys no allowance.
+        elec_loads = electric_loads(n, certain=True)
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
         for l in elec_loads:
@@ -1111,24 +1100,13 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
     if snapshots is None:
         snapshots = n.snapshots
 
-    # Electrical bus set — the SAME canonical classifier the ENS cap and
-    # the load views use, so the standard and the Results tab can never
-    # disagree on scope. Blank counts electrical.
-    elec_buses: set[str] = set()
-    if "carrier" in buses.columns:
-        for b in buses.index:
-            if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical":
-                elec_buses.add(str(b))
-    else:
-        elec_buses = set(map(str, buses.index))
+    # The supply side: the buses whose units the margin may credit.
+    elec_buses = electric_buses(n)
 
-    # ── the demand series, built EXACTLY as _wrap_with_ens_cap builds it
-    #    (electrical buses; loads_t.p_set overriding the static value per
-    #    column) — the two standards must read the same demand.
-    elec_loads = [
-        str(l) for l in loads.index
-        if str(loads.at[l, "bus"]) in elec_buses
-    ]
+    # ── the demand series, built as _wrap_with_ens_cap builds it
+    #    (loads_t.p_set overriding the static value per column), with the
+    #    loads on a bus the app doesn't know: the margin must cover them.
+    elec_loads = electric_loads(n)
     demand = pd.Series(0.0, index=snapshots)
     # Phase 12c-0: the LP's demand basis. From a route (preflight, the
     # margin loop, the payload comparison) the frame is scaled through the
