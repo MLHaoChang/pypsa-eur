@@ -16,7 +16,9 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
-from services.finance.added_energy import not_established_words
+from services.finance.irr_note import early_income_irr, flag
+from services.finance.irr_note import notes as irr_notes
+from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
@@ -45,6 +47,32 @@ def ic_report_http_payload(store: dict) -> tuple[dict[str, Any] | None, int]:
     if report is None:
         return None, 204
     return export_investment_case(report), 200
+
+
+def add_irr_notes(stored: Any) -> None:
+    """Notes on a stored report from before IRR-NOTE-1, in place: its yearly cash and capex lines say all
+    that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is."""
+    try:
+        payload = stored["sections"]["project"]["payload"]
+        if payload.get("irr_notes"):
+            return
+        years = [int(y) for y in payload["years"]]
+        lines = [(x["provenance"]["source"], int(x["year"]), float(x["amount"])) for x in stored["cashflow_lines"]]
+
+        def paid(*sources):
+            return [-sum(v for source, y, v in lines if y == year and source in sources) for year in years]
+
+        flags = []
+        for series, cash in payload["cash"].items():
+            if cash is None or None in cash or not series.startswith(("project_", "equity_")):
+                continue
+            own = paid("capex", "stage_capex", *(["debt_draws"] if series.startswith("equity_") else []))
+            if found := early_income_irr(cash, own, payload.get(f"{series}_irr")):
+                flags.append(flag(series, found))
+        if said := irr_notes(flags, payload):
+            payload["irr_notes"] = said
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return
 
 
 # ── billing frames and commercial terms (review WP0.5 #1) ────────────────────
@@ -312,6 +340,14 @@ def _lifecycle_cost_block(result) -> dict[str, Any]:
         return {"not_established": f"error: {type(e).__name__}: {e}"}
 
 
+def _lcoe_reason(result) -> str | None:
+    """Why there is no LCOE, in words; beside an IRR with a note it names the NPV alone, if there is one."""
+    m, words = result.metrics, not_established_words(result.flags)
+    if marked := irr_notes(result.flags, m):
+        return without_irr(words, npv_established=any(m.get(f"{s}_npv") is not None for s in marked))
+    return words
+
+
 def _project_payload(result, case) -> dict[str, Any]:
     from services.finance.revenue_streams import revenue_by_stream
 
@@ -336,6 +372,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
+        # Beside an IRR that hangs on its early income (IRR-NOTE-1); left out where there is none.
+        **({"irr_notes": notes} if (notes := irr_notes(result.flags, m)) else {}),
         "equity_pre_tax_npv": _num(m.get("equity_pre_tax_npv")),
         "equity_post_tax_npv": _num(m.get("equity_post_tax_npv")),
         # The owner's total cash with the investment (C13), always reported.
@@ -344,7 +382,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         "lcoe_nominal_per_mwh": _num(m.get("lcoe_nominal_per_mwh")),
         "lcoe_real_per_mwh": _num(m.get("lcoe_real_per_mwh")),
         # Why there is no LCOE, in words (E5-02); None with one, and in older reports.
-        "lcoe_not_established": not_established_words(result.flags),
+        "lcoe_not_established": _lcoe_reason(result),
         # Storage LCOS (owner decision 6): the totals and the per-asset block.
         "lcos_nominal_per_mwh": _num(m.get("lcos_nominal_per_mwh")),
         "lcos_real_per_mwh": _num(m.get("lcos_real_per_mwh")),
