@@ -4,12 +4,11 @@
 """
 E4-56: what the hub study says of each template when a plant counts as its units.
 
-Usage, from pypsa-gui/backend of the tree to look at: ``study_units.py [--one-unit] <template> ...`` (the template's
-recommended archetype and goal). ``--one-unit`` takes the unit sizes out of the island settings first.
+Usage, from pypsa-gui/backend of the tree to look at: ``study_units.py <template> ...`` (the template's recommended
+archetype and goal). A tree from before E4-56 gives the hours with every plant as one unit.
 """
 
 import argparse
-import copy
 import json
 import logging
 import sys
@@ -35,7 +34,6 @@ PACKS = {
     "off_grid": H.default_off_grid_pack,
 }
 ask = argparse.ArgumentParser()
-ask.add_argument("--one-unit", action="store_true")
 ask.add_argument("templates", nargs="*", default=list(T.BUILDERS))
 args = ask.parse_args()
 
@@ -44,11 +42,9 @@ for tid in args.templates:
     live = PyPSAService.get_active_context()
     live.storage_dir = tempfile.mkdtemp()
     if tid in T.ISLAND_CONFIG:
-        island = copy.deepcopy(T.ISLAND_CONFIG[tid])
-        if args.one_unit:
-            for unit in island["units"].values():
-                unit.pop("unit_mw", None)
-        Path(live.storage_dir, SIDECAR_NAME).write_text(json.dumps(island))
+        Path(live.storage_dir, SIDECAR_NAME).write_text(
+            json.dumps(T.ISLAND_CONFIG[tid])
+        )
     archetype = T.TEMPLATE_META[tid]["recommended_archetype"]
     try:
         report = run_eh_study(
