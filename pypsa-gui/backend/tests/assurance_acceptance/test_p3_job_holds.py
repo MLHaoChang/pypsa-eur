@@ -21,7 +21,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 
-from harness import guards, job_holds
+from harness import guards, job_holds, restrictions
 from harness.session import ChatSession
 from services import chat_tools
 from tests.assurance_acceptance.test_p3_required_guards import spies  # noqa: F401
@@ -591,6 +591,8 @@ def store(monkeypatch):
             return False
 
     monkeypatch.setattr(chat_tools, "_acting", lambda: _Acting())
+    # `_acting` has no user here, so no role or saved rule to read.
+    monkeypatch.setattr(restrictions, "capture", lambda *a, **k: None)
     rows: list = []
     seen: dict = {}
 
