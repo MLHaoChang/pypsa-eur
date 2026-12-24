@@ -54,7 +54,8 @@ def test_a_draft_through_the_app_marks_what_the_plan_gave(hub):  # noqa: F811
 
 def test_an_old_file_and_its_run_stay_as_they_are(hub):  # noqa: F811
     """A file drafted before the marks says "assumed" everywhere: the marks alone make nothing out of date, and the
-    study's figures and verdicts are the same with either file."""
+    study's figures and verdicts are the same with either file. The one difference is in words: the old file does not
+    state the highest fault level, so its switchgear passes say they rest on it (E6-24)."""
     new = ce.draft(hub)["campus_yaml"]
     old = _all_assumed(new)
     ce.save_campus(hub, old)
@@ -65,6 +66,8 @@ def test_an_old_file_and_its_run_stay_as_they_are(hub):  # noqa: F811
     ce.save_campus(hub, new)
     ce.run(hub, {**SETTINGS, "invest": True})
     after = ce.get_state(hub)["results"]
+    assert before["requirement"].pop("assumed_fault_rule") == "assumed-fault-level-1"
+    assert "assumed_fault_rule" not in after["requirement"]
     for table in (
         "selection",
         "transformers",
@@ -72,14 +75,30 @@ def test_an_old_file_and_its_run_stay_as_they_are(hub):  # noqa: F811
         "short_circuit",
         "investment",
         "cost",
+        "compliance",
+        "compliance_invested",
     ):
-        assert json.dumps(after[table], default=str) == json.dumps(
-            before[table], default=str
+        assert json.dumps(_no_condition(after[table]), default=str) == json.dumps(
+            _no_condition(before[table]), default=str
         ), table
-    for table in ("compliance", "compliance_invested"):
-        assert json.dumps(after[table], default=str) == json.dumps(
-            before[table], default=str
-        ), table
+
+
+def _no_condition(rows):
+    """``rows`` without the words about an assumed highest fault level: the column beside a verdict, and the same
+    sentence first in its detail."""
+    keys = ("on_assumed", "holds_to_mva", "on_assumed_with_measures")
+    out = []
+    for row in rows:
+        row = dict(row)
+        for said, detail in (
+            (row.get("on_assumed"), "detail"),
+            (row.get("on_assumed_with_measures"), "detail_with_measures"),
+            (row.get("on_assumed"), "detail_with_measures"),
+        ):
+            if isinstance(said, str) and isinstance(row.get(detail), str):
+                row[detail] = row[detail].removeprefix(said).lstrip()
+        out.append({k: v for k, v in row.items() if k not in keys})
+    return out
 
 
 def test_the_state_says_what_the_project_gives_now(hub):  # noqa: F811
