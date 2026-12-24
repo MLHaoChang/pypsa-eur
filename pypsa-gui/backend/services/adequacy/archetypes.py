@@ -741,10 +741,12 @@ def _draws(n, load) -> bool:
 
 
 def unconnected_refusal(n) -> str | None:
-    """Why a site with a load apart from the hub can't be certified, naming all of them:
+    """Why a site with a load apart from the hub can't be certified, naming up to five of each kind:
     those with no connection at all, and those on a part with an import of its own."""
     def named(loads):
         said = [f"“{load}” on bus “{bus}”" for load, bus in loads]
+        if len(said) > 5:
+            said[5:] = [f"{len(said) - 5} more"]
         return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
 
     out = []

@@ -61,6 +61,23 @@ def test_all_of_them_are_named_at_once():
     )
 
 
+@pytest.mark.parametrize("more", [0, 2])
+def test_five_are_named_and_the_others_counted(more):
+    n = _with_camp()
+    for i in range(4 + more):
+        n.add("Load", f"hut {i}", bus="camp", p_set=1.0)
+    said = A.unconnected_refusal(n)
+    if more:
+        assert (
+            "“hut 3” on bus “camp” and 2 more have no connection" in said
+            and "hut 4" not in said
+        )
+    else:
+        assert (
+            "“hut 2” on bus “camp” and “hut 3” on bus “camp” have no connection" in said
+        )
+
+
 def test_a_camp_with_a_diesel_of_its_own_is_refused_too():
     n = _with_camp()
     n.add("Generator", "diesel", bus="camp", carrier="gas", p_nom=50.0)
