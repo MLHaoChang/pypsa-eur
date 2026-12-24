@@ -165,6 +165,19 @@ def test_charging_stays_within_the_link():
     assert gained.max() == pytest.approx(MAKES - CONTRACT, abs=1e-3)
 
 
+def test_a_connection_gives_no_more_than_its_schedule():
+    """4 MW in the first half of every day; an hour without a value has the whole Link."""
+    n = _hub(store=0.0)
+    n.add("Bus", "grid", carrier="AC")
+    n.generators.loc["supply", "bus"] = "grid"
+    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=60.0)
+    schedule = np.where(np.arange(24) < 12, 4.0, np.nan)
+    n.links_t["eh_energization_mw"] = pd.DataFrame({"import": schedule}, n.snapshots)
+    short = _run(n, {}, hours=48).short["h2"].reshape(2, 24)
+    np.testing.assert_allclose(short[:, :12], CONTRACT - 4.0 * 0.68, atol=1e-3)
+    np.testing.assert_allclose(short[:, 12:], 0.0, atol=1e-3)
+
+
 # ── late delivery ─────────────────────────────────────────────────────────
 
 
