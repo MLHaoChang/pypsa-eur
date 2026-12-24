@@ -316,14 +316,14 @@ def test_an_assumed_rating_cannot_become_0(client, opened):
         "/api/network/transformers/transformer_2", json=ENDS | {"s_nom": 0.0}
     )
     assert got.status_code == 422
-    assert "Enter the real rating, above 0" in got.text
+    assert "Enter the real rating, or keep" in got.text
     pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
 
 
 @pytest.mark.parametrize("edit", [_bulk, _chat])
 def test_nor_through_the_table_or_the_chat(client, opened, edit):
     before = opened.transformers.loc["transformer_2"].copy()
-    with pytest.raises(Exception, match="Enter the real rating, above 0"):
+    with pytest.raises(Exception, match="Enter the real rating, or keep"):
         edit(client, {"s_nom": 0.0})
     pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
 

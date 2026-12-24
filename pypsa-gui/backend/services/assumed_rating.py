@@ -73,7 +73,10 @@ def no_rating_problem(
         return None
     if value is not None and value > 0:
         return None
-    return "The transformer's impedance is stated on its rating. Enter the real rating, above 0, or leave the assumed one."
+    return (
+        "The rating must be above 0, because the transformer's impedance is per unit of it. Enter the real rating, "
+        "or keep the assumed one."
+    )
 
 
 def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> None:
@@ -142,8 +145,10 @@ def _same_number(text: str, value: Any) -> bool:
 
 
 def _some(names: list[str]) -> str:
-    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
-    return ", ".join(f"“{name}”" for name in names[:5]) + more
+    if len(names) == 1:
+        return names[0]
+    last = f"{len(names) - 5} more" if len(names) > 5 else names[-1]
+    return f"{', '.join(names[:-1][:5])} and {last}"
 
 
 def keep_unchanged(n: Any) -> list[str]:
@@ -168,19 +173,25 @@ def keep_unchanged(n: Any) -> list[str]:
             for name, text in frame[column].items():
                 if text.strip() == ASSUMED:
                     frame.at[name, column] = "file"
-                    bare.append(name)
+                    bare.append(f"{cls.lower()} “{name}”")
                     continue
                 if not text.startswith(f"{ASSUMED} "):
                     continue
                 same = _same_number(text.removeprefix(ASSUMED), frame.at[name, nom])
                 frame.at[name, column] = ASSUMED if same else "file"
                 if not same and cls == "Transformer" and not frame.at[name, "type"]:
-                    changed.append(name)
+                    changed.append(f"“{name}”")
     said = []
     if bare:
+        one = len(bare) == 1
         said.append(
-            f"The sheet marks these ratings as assumed, but not for which number: {_some(bare)}. They are read as "
-            "stated, so check them."
+            f"The sheet marks the {'rating' if one else 'ratings'} of {_some(bare)} as assumed, but does not say "
+            "which number was assumed. "
+            + (
+                "It now counts as a stated rating, so check it."
+                if one
+                else "They now count as stated ratings, so check them."
+            )
         )
     if changed:
         one = len(changed) == 1

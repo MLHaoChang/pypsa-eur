@@ -268,7 +268,13 @@ def test_a_mark_without_its_number_reads_as_stated(mark):
     n = _network()
     got = _sheet(n, "Transformers", "full", {"s_nom_source": mark})
     assert got.network.transformers.at["full", "s_nom_source"] == "file"
-    said = [w for w in got.report.warnings if "but not for which number: “full”. " in w]
+    said = [
+        w
+        for w in got.report.warnings
+        if w
+        == "The sheet marks the rating of transformer “full” as assumed, but does not say which number was assumed. "
+        "It now counts as a stated rating, so check it."
+    ]
     assert len(said) == (mark.strip() == "assumed")
 
 
@@ -352,7 +358,7 @@ def test_another_circuit_in_a_sheet_is_refused_by_name(client, cell):
         assert got.status_code == 422, got.text
         message = got.json()["detail"]["message"]
         assert "Transformers · model: “full”: " in message
-        assert "must be t or pi; got “" in message
+        assert "must be “t” or “pi”; got “" in message
         assert message.endswith("Nothing was imported.")
 
 
@@ -366,7 +372,7 @@ def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
     url = "/api/network/transformers/full"
     got = client.put(url, json={**row, "model": cell})
     assert got.status_code == 422, got.text
-    assert "must be t or pi" in got.text
+    assert "must be “t” or “pi”" in got.text
     body = {"component_class": "Transformer"}
     for part in (
         {"names": ["full", "plain"], "updates": {"model": cell}},
@@ -374,7 +380,7 @@ def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
     ):
         got = client.patch("/api/network/_bulk", json={**body, **part})
         assert got.status_code == 422, got.text
-        assert "must be t or pi" in got.text
+        assert "must be “t” or “pi”" in got.text
     assert client.put(url, json={**row, "model": "t"}).status_code == 200
     n = session_ctx(client).network
     assert n.transformers["model"].tolist() == ["t", "t", "t"]
@@ -383,8 +389,8 @@ def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
 @pytest.mark.parametrize(
     "count, said",
     [
-        (2, "“t0”, “t1”"),
-        (5, "“t0”, “t1”, “t2”, “t3”, “t4”"),
+        (2, "“t0” and “t1”"),
+        (5, "“t0”, “t1”, “t2”, “t3” and “t4”"),
         (7, "“t0”, “t1”, “t2”, “t3”, “t4” and 2 more"),
     ],
 )
@@ -422,3 +428,21 @@ def test_a_rating_that_a_type_gives_may_be_left_out(kind, refused):
     row = {"type": kind, "s_nom_source": "assumed"}
     said = assumed_rating.no_rating_problem("Transformer", "s_nom", 0, row)
     assert (said is not None) == refused
+
+
+def test_marks_without_a_number_are_named_with_their_kind():
+    n = _marked()
+    (said,) = assumed_rating.keep_unchanged(n)
+    assert said == (
+        "The sheet marks the ratings of line “l1”, transformer “full” and generator “grid” as assumed, but does not "
+        "say which number was assumed. They now count as stated ratings, so check them."
+    )
+
+
+@pytest.mark.parametrize("value", [0, -1, None])
+def test_an_assumed_rating_is_not_cleared(value):
+    row = {"type": "", "s_nom_source": "assumed"}
+    assert assumed_rating.no_rating_problem("Transformer", "s_nom", value, row) == (
+        "The rating must be above 0, because the transformer's impedance is per unit of it. Enter the real rating, "
+        "or keep the assumed one."
+    )

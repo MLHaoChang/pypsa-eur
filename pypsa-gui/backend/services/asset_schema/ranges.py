@@ -232,7 +232,7 @@ def _extra_problem(
         return None
     if key == "model" and component_class == "Transformer" and value not in ("t", "pi"):
         # PyPSA power_flow.py: every text but "t" is calculated as a pi circuit.
-        return f"Equivalent circuit must be t or pi; got \u201c{value}\u201d."
+        return f"Equivalent circuit must be “t” or “pi”; got “{value}”."
     v = _as_number(value)
     if v is None or math.isnan(v) or math.isinf(v):
         return None
