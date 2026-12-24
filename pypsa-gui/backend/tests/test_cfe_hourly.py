@@ -19,6 +19,14 @@ from services.results.cfe_score import (
     compute_cfe_score,
     hour_keys,
 )
+from services.solver_service import SolverConfig
+from tests.test_cfe_constraint import COMMERCIAL
+from tests.test_cfe_converters import (
+    _dispatch,
+    _electrolyser,
+    _fuel_cell,
+    _site,
+)
 from tests.test_results_billing import _cfe_site, _cfg, _commercial, _solved
 
 
@@ -119,8 +127,6 @@ def _fall_back_site():
 
 
 def test_the_two_repeated_hours_of_the_clock_change_are_two_rows():
-    from services.solver_service import SolverConfig
-
     cfg = SolverConfig(commercial={"poc_link": "import", "timezone": "Europe/Berlin"})
     rows = _hourly_of(_fall_back_site(), cfg)["hourly"]["rows"]
     assert [r["snapshot"] for r in rows] == [
@@ -448,4 +454,130 @@ def test_no_hours_with_a_missing_source_is_not_cut():
         0,
         False,
         "why",
+    )
+
+
+# ── converters: what they draw and what they give back ────────────────────────
+
+
+def _assert_rows_add_up(per):
+    rows = per["hourly"]["rows"]
+    assert per["hourly"]["truncated"] is False
+    for k in ("load_mwh", "clean_mwh", "matched_mwh"):
+        assert sum(r[k] for r in rows) == pytest.approx(per[k], rel=1e-9, abs=1e-9)
+    for r in rows:
+        assert -1e-9 <= r["matched_mwh"] <= min(r["load_mwh"], r["clean_mwh"]) + 1e-9
+
+
+def _converter_rows(n, **commercial):
+    cfg = SolverConfig(commercial={**COMMERCIAL, **commercial})
+    return compute_cfe_score(n, cfg, hourly=True)["per_period"]
+
+
+def _h2_site(*, gives_back=True, pv=(30.0, 0.0, 0.0, 0.0)):
+    """10 MW of mill in four hours and 20 MW of electrolyser in the first two; a fuel cell burns 8 MW of the
+    hydrogen in the last two, each 8/0.7 MWh of the electricity drawn."""
+    n = _site(4)
+    _electrolyser(n)
+    if gives_back:
+        _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    links = {"electrolyser": [20.0, 20.0, 0.0, 0.0]}
+    if gives_back:
+        links["fuel_cell"] = [0.0, 0.0, 8.0, 8.0]
+    return _dispatch(n, gen={"pv": list(pv)}, links=links, loads={"mill": 10.0})
+
+
+def test_rows_hold_what_a_converter_draws_in_the_hour_it_draws_it():
+    per = _converter_rows(_h2_site(gives_back=False))["_"]
+    rows = per["hourly"]["rows"]
+    assert [r["load_mwh"] for r in rows] == pytest.approx([30.0, 30.0, 10.0, 10.0])
+    assert [r["matched_mwh"] for r in rows] == pytest.approx([30.0, 0.0, 0.0, 0.0])
+    _assert_rows_add_up(per)
+
+
+def test_what_comes_back_is_taken_off_the_hours_that_drew_it():
+    per = _converter_rows(_h2_site())["_"]
+    back = 16.0 / 0.7
+    assert per["returned_mwh"] == pytest.approx(back)
+    rows = per["hourly"]["rows"]
+    # Both draw hours drew the same, so each gives up half; the fuel cell's hours keep their load.
+    assert [r["load_mwh"] for r in rows] == pytest.approx(
+        [30.0 - back / 2, 30.0 - back / 2, 10.0, 10.0]
+    )
+    assert [r["matched_mwh"] for r in rows] == pytest.approx(
+        [30.0 - back, 0.0, 0.0, 0.0]
+    )
+    _assert_rows_add_up(per)
+
+
+def test_matched_rows_are_all_0_when_more_came_back_than_was_matched():
+    per = _converter_rows(_h2_site(pv=(12.0, 5.0, 0.0, 0.0)))["_"]
+    assert per["matched_mwh"] == 0.0 < per["returned_mwh"]
+    assert [r["matched_mwh"] for r in per["hourly"]["rows"]] == [0.0] * 4
+    _assert_rows_add_up(per)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_rows_add_up_in_every_period_with_uneven_weights(seed):
+    # Half-hourly snapshots, so two rows of the run merge into one hour; two investment periods.
+    rng = np.random.default_rng(seed)
+    n = _site()
+    n.set_snapshots(pd.date_range("2030-06-01", periods=12, freq="30min"))
+    n.set_investment_periods([2030, 2040])
+    _electrolyser(n)
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    size = len(n.snapshots)
+    n.snapshot_weightings.loc[:, "objective"] = rng.uniform(0.25, 30.0, size)
+
+    def some(top):
+        return np.where(rng.random(size) < 0.5, rng.uniform(0.0, top, size), 0.0)
+
+    _dispatch(
+        n,
+        gen={"pv": some(60.0), "grid_supply": some(30.0)},
+        links={
+            "electrolyser": some(40.0),
+            "fuel_cell": some(30.0),
+            "import": some(30.0),
+            "export": some(10.0),
+        },
+        loads={"mill": rng.uniform(0.0, 20.0, size)},
+    )
+    got = _converter_rows(n)
+    assert sorted(got) == ["2030", "2040"]
+    assert all(per["returned_mwh"] > 0 for per in got.values())
+    for per in got.values():
+        _assert_rows_add_up(per)
+
+
+@pytest.mark.parametrize("gives_back", [False, True])
+def test_an_unknown_converter_flow(gives_back):
+    """Without a way back only its own hour is unknown. With one, what came back is unknown, and with it what
+    every hour keeps."""
+    n = _h2_site(gives_back=gives_back)
+    n.links_t.p0.loc[n.snapshots[1], "electrolyser"] = np.nan
+    rows = _converter_rows(n)["_"]["hourly"]["rows"]
+    null = [False, True, False, False] if not gives_back else [True] * 4
+    for k in ("load_mwh", "clean_mwh", "matched_mwh"):
+        assert [r[k] is None for r in rows] == null
+
+
+def test_an_unknown_clean_hour_leaves_every_matched_row_open_when_power_came_back():
+    n = _h2_site()
+    n.generators_t.p.loc[n.snapshots[3], "pv"] = np.nan
+    rows = _converter_rows(n)["_"]["hourly"]["rows"]
+    assert [r["matched_mwh"] for r in rows] == [None] * 4
+    assert [r["clean_mwh"] is None for r in rows] == [False, False, False, True]
+    assert None not in [r["load_mwh"] for r in rows]
+
+
+def test_a_converter_without_a_dispatch_column_serves_no_rows():
+    n = _h2_site()
+    n.links_t.p0 = n.links_t.p0.drop(columns="fuel_cell")
+    h = _converter_rows(n)["_"]["hourly"]
+    assert (h["rows"], h["reason"]) == (
+        [],
+        cfe_score.HOURLY_MISSING.format(what="converter 'fuel_cell'"),
     )
