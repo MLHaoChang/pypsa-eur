@@ -903,8 +903,10 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
-    # So is what a pass rests on where fuel is taken as endless (E4-43).
-    assert got["payload"].pop("fuel_if") == "if the fuel lasts through every outage"
+    # So is what a pass rests on where fuel is taken as endless (E4-43); a goal that is
+    # missed even so does not rest on it.
+    rests = {"pass": "if the fuel lasts through every outage", "fail": None}
+    assert got["payload"].pop("fuel_if", None) == rests[got["payload"]["verdict"]]
     assert got["payload"]["warning"].endswith(f" {ENDLESS}")
     got["payload"]["warning"] = got["payload"]["warning"].removesuffix(f" {ENDLESS}")
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
