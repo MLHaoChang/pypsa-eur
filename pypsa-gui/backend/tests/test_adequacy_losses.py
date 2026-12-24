@@ -6,6 +6,7 @@ import pypsa
 import pytest
 
 from services.adequacy.losses import resistance, site_losses
+from services.adequacy.lossy_run import crossed
 
 HOURS = 24
 
@@ -45,8 +46,9 @@ def test_two_feeders_in_a_row_multiply():
         ("b", "it", "far", {"efficiency": 0.9}),
         loads=(("it", 4.0), ("far", 2.0)),
     )
-    into = {min(p.buses): p.into[0] for p in _losses(n).parts}
-    assert into == pytest.approx({"it": 0.95, "far": 0.855})
+    far, it = _losses(n).parts
+    assert (far.buses, far.into[0], far.parent) == ({"far"}, 0.9, 1)
+    assert (it.buses, it.into[0], it.parent) == ({"it"}, 0.95, None)
 
 
 def test_what_loses_nothing_leaves_the_study_as_it_is():
@@ -82,12 +84,16 @@ def test_a_cable_loses_what_the_demand_behind_it_needs_not_its_rating():
     assert _losses(n).resistive == ("cable",)
 
 
-def test_a_cable_back_loses_what_can_be_given_there():
-    n = _site(loads=(("it", 2.0), ("mv", 30.0)))
+@pytest.mark.parametrize("beside, most", [(10.0, 10.0), (4.0, 4.0), (1.0, 2.0)])
+def test_a_cable_counts_at_the_larger_of_what_goes_in_and_out(beside, most):
+    """12 MW of sets with 2 MW of load behind a cable send out what the rest of the site can use."""
+    n = _site(loads=(("it", 2.0), ("mv", beside)))
     n.add("Line", "cable", bus0="mv", bus1="it", s_nom=50.0, r=0.5, x=0.1)
-    [part] = _losses(n, {"mv": 20.0, "it": 6.0}, {"it": 2.0}).parts
-    assert part.into[0] == pytest.approx(1 - 0.005 * 2)
-    assert part.back[0] == pytest.approx(1 - 0.005 * 8)
+    [part] = _losses(n, {"mv": 20.0, "it": 12.0}).parts
+    assert part.into[0] == part.back[0] == pytest.approx(1 - 0.005 * most)
+    # A store behind it is charged over the cable, on top of the load.
+    [part] = _losses(n, {"mv": 20.0}, {"it": 3.0}).parts
+    assert part.into[0] == pytest.approx(1 - 0.005 * 5)
 
 
 def test_resistances_of_types_and_transformers():
@@ -137,16 +143,48 @@ def test_a_ring_of_three_goes_the_long_way_round_at_worst():
         assert np.allclose(part.worst[1], 0.95**2)
 
 
-def test_a_large_mesh_is_one_part_and_says_so():
+def test_a_large_mesh_has_two_ends():
+    """No loss at the lower end; at the upper one the best way with any one line out."""
     n = _site(("feeder", "mv", "it", {"efficiency": 0.95}))
     ring = [f"r{k}" for k in range(10)]
     n.add("Bus", ring, carrier="AC", v_nom=10.0)
     n.add("Load", "r5", bus="r5", p_set=1.0)
     for k in range(10):
-        n.add("Line", f"l{k}", bus0=ring[k], bus1=ring[k - 1], s_nom=50, r=0.5, x=0.1)
-    n.add("Line", "tie", bus0="mv", bus1="r0", s_nom=50, r=0.0, x=0.1)
+        n.add("Line", f"l{k}", bus0=ring[k], bus1=ring[k - 1], s_nom=50, r=2.0, x=0.1)
+    n.add("Line", "tie", bus0="mv", bus1="r3", s_nom=50, r=0.0, x=0.1)
     found = site_losses(
         n, ["mv", "it", "far", *ring], {"mv": 20.0}, {"it": 10.0, "r5": 1.0}
     )
-    assert found.meshes == (10,) and [p.buses for p in found.parts] == [{"it"}]
-    assert np.allclose(found.parts[0].into, 0.95) and found.parts[0].worst is None
+    assert found.meshes == (11,)  # with the bus that is joined to it without loss
+    parts = {min(p.buses): p for p in found.parts}
+    assert set(parts) == {"it", "r5"}
+    assert np.all(parts["r5"].into == 1.0) and np.all(parts["it"].into == 0.95)
+    # Two lines the short way, eight the long one; each loses 2 % of 1 MW.
+    assert np.allclose(parts["r5"].worst[0], 0.98**8) and parts["it"].worst is None
+
+
+@pytest.mark.parametrize("hub", [1.0, 50.0])
+def test_two_buses_behind_one_transformer_help_each_other_past_it(hub):
+    """GK A2 (14): 10 MW of sets on one bus, 10 MW of load on another, whichever part is the reference."""
+    for eff, need in ((1.0, 10.0), (0.98, 10 / 0.98**2)):
+        n = _site(loads=(("far", 10.0),))
+        n.add("Bus", ["below", "sets"], carrier="AC", v_nom=10.0)
+        for name, a, b, e in (
+            ("transformer", "mv", "below", 0.98),
+            ("to sets", "below", "sets", eff),
+            ("to load", "below", "far", eff),
+        ):
+            n.add("Link", name, bus0=a, bus1=b, p_nom=50.0, efficiency=e, p_min_pu=-1.0)
+        buses = ["mv", "below", "sets", "far", "it"]
+        for sets, short in ((need + 0.001, 0.0), (need - 0.01, 0.01)):
+            found = site_losses(n, buses, {"mv": hub, "sets": sets}, {"far": 10.0})
+            own = {"sets": -sets, "far": 10.0}
+            nets = [sum(own.get(b, 0.0) for b in p.buses) for p in found.parts]
+            left = sum(own.get(b, 0.0) for b in found.reference)
+            for k, p in enumerate(found.parts):
+                here = float(crossed(nets[k], p.into[0], p.back[0]))
+                if p.parent is None:
+                    left += here
+                else:
+                    nets[p.parent] += here
+            assert max(left, 0.0) == pytest.approx(short, abs=1e-3)

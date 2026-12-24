@@ -472,9 +472,9 @@ def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
     assert R.outdated(rec, n) is False
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (19, True), (20, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (24, True), (25, False)])
 def test_an_older_study_with_a_loss_inside_the_site_is_old(made_with, old):
-    # Revision 20 (E4-41): a feeder of 98 %.
+    # Revision 25 (E4-41): a feeder of 98 %.
     n = _net()
     n.generators["start_failure_rate"] = 0.0
     rec = _record(**{R.ENGINE_KEY: made_with})

@@ -136,3 +136,86 @@ def test_the_loss_never_makes_a_site_better():
         lossy = _simulate_blocks(x, draws=200, seed=3)["ALL"][1]
         plain = _simulate_blocks(replace(x, parts=()), draws=200, seed=3)["ALL"][1]
         assert np.all(lossy.sum() >= plain.sum() - 1e-9)
+
+
+def _best_case(parents, load, own, store, into, back):
+    """MW short at least, by a linear program: per part what it takes and sends."""
+    from scipy.optimize import linprog
+
+    k = len(parents)
+    # take (at the outer end), send (at the inner end), stores, short
+    cost = np.r_[np.zeros(3 * k + 1), 1.0]
+    rows, right = [], []
+    for j in range(k + 1):  # the last: the reference
+        row = np.zeros(3 * k + 2)
+        if j < k:
+            row[j], row[k + j], row[2 * k + j] = -into[j], 1.0, -1.0
+        else:
+            row[3 * k], row[3 * k + 1] = -1.0, -1.0
+        for c, up in enumerate(parents):
+            if (k if up is None else up) == j:
+                row[c], row[k + c] = 1.0, -back[c]
+        rows.append(row)
+        right.append(own[j] - load[j])
+    bounds = [(0, None)] * 2 * k + [(0, s) for s in store] + [(0, None)]
+    got = linprog(cost, A_ub=rows, b_ub=right, bounds=bounds)
+    assert got.status == 0
+    return got.fun
+
+
+@pytest.mark.parametrize("step", [None, 2.0])
+def test_nested_parts_are_never_short_of_more_than_the_best_run_would_be(step):
+    """Random sites up to three feeders deep, with stores in every part, against a linear program."""
+    rng = np.random.default_rng(5)
+    short = 0
+    for _ in range(120):
+        k = int(rng.integers(2, 6))
+        parents = [
+            None if j == k - 1 or rng.random() < 0.3 else int(rng.integers(j + 1, k))
+            for j in range(k)
+        ]
+        load, own = rng.uniform(0, 10, k + 1), rng.uniform(0, 9, k + 1)
+        store = np.where(rng.random(k + 1) < 0.6, rng.uniform(0.1, 4, k + 1), 0.0)
+        into = rng.uniform(0.8, 1.0, k)
+        back = np.where(rng.random(k) < 0.3, 0.0, rng.uniform(0.8, 1.0, k))
+        x = MCInputs(
+            units=tuple(_unit(f"u{j}", own[j]) for j in range(k + 1)),
+            residual=np.full(1, load.sum()),
+            weights=np.full(1, step or 1.0),
+            periods=(("ALL", 0, 1),),
+            storage=tuple(_store(f"s{j}", store[j], 100.0) for j in range(k + 1) if store[j]),
+            parts=tuple(
+                LossyPart(
+                    f"p{j}", load[j : j + 1], (f"u{j}",), (f"s{j}",) if store[j] else (),
+                    into[j : j + 1], back[j : j + 1], parent=parents[j],
+                )
+                for j in range(k)
+            ),
+            step_h=None if step is None else np.full(1, step),
+        )  # fmt: skip
+        least = _best_case(parents, load, own, store, into, back)
+        _hours, mwh = _lacks(x)
+        assert mwh == pytest.approx(least * (step or 1.0), abs=1e-3)
+        short += least > 1e-6
+    assert 20 < short < 110
+
+
+def test_the_store_of_a_must_stay_on_section_waits_for_the_others():
+    """The hub lacks power for two hours, then the section's feeder is out for two: its battery must still be full."""
+    from services.adequacy.mc import PocketSpec, with_pockets
+
+    load = np.r_[np.full(4, 4.0), 0.0, 0.0]
+    x = _inputs(
+        load, np.r_[1.0, 1.0, np.zeros(4)], units=[], inside=["ups"],
+        stores=[_store("ups", 5.0, 8.0), _store("hub", 6.0, 60.0)],
+    )  # fmt: skip
+    x = replace(x, parts=(replace(x.parts[0], buses=frozenset({"it"})),))
+    pocket = PocketSpec(
+        name="ward", feeders=(("feeder", 0.0, 1.0),), load=load, stores=("ups",),
+        buses=("it",), feeder_mw=(np.r_[30.0, 30.0, np.zeros(4)],), back_mw=(np.zeros(6),),
+    )  # fmt: skip
+    x = with_pockets(x, (pocket,))
+    assert x.parts[0].pockets == ("ward",)
+    assert _lacks(x)[0] == 0.0
+    # Without the hub's battery nothing else can give in the first two hours.
+    assert _lacks(replace(x, storage=x.storage[:1]))[0] > 0.0

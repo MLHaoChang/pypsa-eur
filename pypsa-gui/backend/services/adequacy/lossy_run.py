@@ -61,6 +61,9 @@ class LossyPart:
     netted: tuple[str, ...] = ()
     #: ``losses.Part``'s: the shares over the open way that loses most, or None.
     worst: tuple | None = None
+    #: Position in ``MCInputs.parts`` of the part it hangs on, which stands
+    #: after it; None: the reference.
+    parent: int | None = None
 
     def __post_init__(self):
         for x in (self.into, self.back):
@@ -72,7 +75,12 @@ class LossyPart:
     def key(self) -> bytes:
         """What a study's fingerprint reads of it."""
         names = "\x1f".join((self.name, *self.units, "\x1e", *self.stores)).encode()
-        return names + b"".join(x.tobytes() for x in (self.load, self.into, self.back))
+        series = (self.load, self.into, self.back, *(self.worst or ()))
+        return (
+            names
+            + f"\x1f{self.parent}".encode()
+            + b"".join(x.tobytes() for x in series)
+        )
 
     def at(self, index) -> LossyPart:
         """The same on the steps ``index`` (``run_up.extend``)."""
@@ -148,6 +156,7 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
                 buses=p.buses,
                 netted=tuple(mine),
                 worst=p.worst,
+                parent=p.parent,
             )
         )
     return tuple(out), loss_notes(found, cfg)
@@ -190,7 +199,9 @@ def loss_notes(found, cfg) -> list[str]:
     if found.meshes:
         grids = " and ".join(f"a grid of {k} buses" for k in found.meshes)
         out.append(
-            f"The losses inside {grids} are not counted, so the hours short can be higher than shown."
+            f"The losses inside {grids} depend on the way the power takes. The expected hours count none of them. The "
+            "upper end of the range counts them with any one cable or transformer out; two that are out there at once "
+            "can lose more."
         )
     if found.resistive and not getattr(cfg, "transmission_losses", 0):
         out.append(
@@ -198,6 +209,18 @@ def loss_notes(found, cfg) -> list[str]:
             "“transmission losses” to size for them."
         )
     return out
+
+
+def crossed(net, into, back):
+    """MW that a part's ``net`` need asks of the part it hangs on; below 0, what
+    it brings there. No open way in: nothing there can help, the need stays."""
+    return np.where(net > 0.0, net / np.where(into > 0.0, into, 1.0), net * back)
+
+
+def uncrossed(mw, into, back):
+    """The ``net`` that ``crossed`` turns into ``mw``; 0 where nothing gets back."""
+    given = np.divide(mw, back, out=np.zeros(np.shape(mw)), where=back > 0.0)
+    return np.where(mw > 0.0, mw * np.where(into > 0.0, into, 1.0), given)
 
 
 def in_reference(units, residual, parts) -> tuple:
@@ -214,23 +237,29 @@ def in_reference(units, residual, parts) -> tuple:
     units, residual = list(units), np.array(residual, dtype=np.float64)
     steps = residual.size
     room = K_EXACT - sum(u.profile is not None and not rate_is_zero(u) for u in units)
-
-    def cost(net, into, back):
-        # No open way in: nothing outside can help, so the need stays.
-        return np.where(net > 0.0, net / np.where(into > 0.0, into, 1.0), net * back)
-
-    shares: dict = {}
-    for part in parts:
+    # Per part what it needs with none of the sets behind it running and with
+    # all; what arrives grows with that, so the line between the two is never
+    # below it.
+    none = [np.array(p.load, dtype=np.float64) for p in parts]
+    every, slope, own = [x.copy() for x in none], [], []
+    for j, part in enumerate(parts):
         into, back = part.worst or (part.into, part.back)
-        need = cost(part.load, into, back)
-        residual += need - part.load
         mine = [i for i, u in enumerate(units) if u.name in part.units]
-        if not mine:
-            continue
-        most = np.sum([_availability_mw(units[i], steps) for i in mine], axis=0)
-        saved = need - cost(part.load - most, into, back)
-        share = np.divide(saved, most, out=np.zeros(steps), where=most > 0.0)
-        shares.update({i: (share, most > 0.0) for i in mine})
+        most = sum((_availability_mw(units[i], steps) for i in mine), np.zeros(steps))
+        every[j] -= most
+        high, low = (crossed(x[j], into, back) for x in (none, every))
+        residual += high - none[j]
+        if part.parent is not None:
+            none[part.parent] += high
+            every[part.parent] += low
+        gap = none[j] - every[j]
+        slope.append(np.divide(high - low, gap, out=np.zeros(steps), where=gap > 0.0))
+        own.append((mine, most > 0.0))
+    shares: dict = {}
+    for j in reversed(range(len(parts))):
+        if parts[j].parent is not None:
+            slope[j] = slope[j] * slope[parts[j].parent]
+        shares.update({i: (slope[j], own[j][1]) for i in own[j][0]})
     # The largest get the profiles.
     for i in sorted(shares, key=lambda i: (-units[i].capacity_mw, units[i].name)):
         u, (share, on) = units[i], shares[i]
@@ -270,15 +299,23 @@ def with_losses_in_limits(n, inputs, seen):
 
     if not inputs.parts or not any(s.limits for s in inputs.storage):
         return inputs
-    of = {bus: p for p in inputs.parts for bus in p.buses}
+    of = {bus: j for j, p in enumerate(inputs.parts) for bus in p.buses}
+
+    def way(j) -> list:
+        """Part ``j`` and those it hangs on."""
+        out = []
+        while j is not None:
+            out.append(j)
+            j = inputs.parts[j].parent
+        return out
 
     def costs(at, to):
-        a, b, out = of.get(at), of.get(to), 1.0
-        if a is b:
-            return out
-        for share in (a and a.back, b and b.into):
-            if share is not None:
-                out = out / np.where(share > 0.0, share, 1.0)
+        up, down = way(of.get(at)), way(of.get(to))
+        shares = [inputs.parts[j].back for j in up if j not in down]
+        shares += [inputs.parts[j].into for j in down if j not in up]
+        out = 1.0
+        for share in shares:
+            out = out / np.where(share > 0.0, share, 1.0)
         return out
 
     place = {str(e.name): str(e.bus) for e in list_storages(n)}
@@ -335,6 +372,14 @@ class PartRun(_PocketRun):
         ]
         #: MW that arrive in a part from a grid simulated beside the site.
         self.arrives: dict = {}
+        #: Per part those that hang on it, directly or not, with the way there.
+        self.behind = [[] for _ in parts]
+        for j, p in enumerate(parts):
+            up, way = p.parent, [j]
+            while up is not None:
+                self.behind[up].append((j, tuple(way)))
+                way.append(up)
+                up = parts[up].parent
 
     def start_block(
         self, stores, start: int, end: int, *, any_series: bool, by_time: bool = False
@@ -353,28 +398,62 @@ class PartRun(_PocketRun):
             net = net - own + self.net[k]
         return net - self.arrives.get(j, 0.0)
 
+    def _through(self, h: int, nets) -> tuple:
+        """``(nets, lost)``: ``nets`` with what the parts behind each bring or
+        need, and the MW all of it costs the reference on top of its own."""
+        lost = 0.0
+        nets = list(nets)
+        for j, p in enumerate(self.parts):
+            here = crossed(nets[j], self.into[j], self.back[j])
+            lost = lost + here - nets[j]
+            if p.parent is not None:
+                nets[p.parent] = nets[p.parent] + here
+        return nets, lost
+
     def split(self, h: int, deficit):
         deficit = super().split(h, deficit)
-        self.nets = [self._net(j, h) for j in range(len(self.parts))]
         self.into = [float(p.into[h]) for p in self.parts]
         self.back = [float(p.back[h]) for p in self.parts]
-        for net, into, back in zip(self.nets, self.into, self.back):
-            # Without a way in nothing is lost on it.
-            lost = np.where(net > 0.0, net * (1.0 / (into or 1.0) - 1.0), 0.0)
-            deficit = deficit + lost + np.maximum(-net, 0.0) * (1.0 - back)
-        return deficit
+        self.nets, lost = self._through(
+            h, [self._net(j, h) for j in range(len(self.parts))]
+        )
+        return deficit + lost
 
     def lost_without(self, h: int, mw):
         """MW lost in step ``h`` when the units give ``mw[j]`` less in each part:
         what the generators that still have to start must cover as well."""
-        out = 0.0
-        for j, (p, less) in enumerate(zip(self.parts, mw)):
-            net = float(p.load[h]) - self.part_t[j][h] + less - self.arrives.get(j, 0.0)
-            into, back = float(p.into[h]) or 1.0, float(p.back[h])
-            out = out + np.where(
-                net > 0.0, net * (1.0 / into - 1.0), -net * (1.0 - back)
-            )
-        return out
+        self.into = [float(p.into[h]) for p in self.parts]
+        self.back = [float(p.back[h]) for p in self.parts]
+        nets = [
+            float(p.load[h]) - self.part_t[j][h] + less - self.arrives.get(j, 0.0)
+            for j, (p, less) in enumerate(zip(self.parts, mw))
+        ]
+        return self._through(h, nets)[1]
+
+    def _allowed(self, j: int, deficit, lack: bool):
+        """MW that part ``j``'s need may fall (``lack``) or else rise before the
+        reference is even, or no more is gained there."""
+        room = np.maximum(deficit if lack else -deficit, 0.0)
+        for x in reversed(self._up(j)):
+            net, into, back = self.nets[x], self.into[x], self.back[x]
+            here = crossed(net, into, back)
+            if lack:
+                room = np.maximum(net - uncrossed(here - room, into, back), 0.0)
+            else:
+                # What can't get out is free to use.
+                room = np.maximum(uncrossed(here + room, into, back) - net, 0.0)
+        return room
+
+    def _settle(self, j: int, net, deficit):
+        """``deficit`` once part ``j`` has ``net`` left to cover."""
+        while True:
+            into, back = self.into[j], self.back[j]
+            change = crossed(net, into, back) - crossed(self.nets[j], into, back)
+            self.nets[j] = net
+            j = self.parts[j].parent
+            if j is None:
+                return deficit + change
+            net = self.nets[j] + change
 
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, order):
         left = np.repeat(p_nom[:, None], deficit.size, axis=1)
@@ -454,29 +533,77 @@ class PartRun(_PocketRun):
             return rest
 
         one = np.ones(inside.size)
-        for net, into, back, mine in zip(self.nets, self.into, self.back, self.in_part):
-            if not mine.any():
-                continue
-            into = into or 1.0
-            need = np.minimum(np.maximum(deficit, 0.0), np.maximum(net, 0.0) / into)
-            if (need > 0.0).any():
-                rest = run(need, mine[:, None], np.where(mine, 1.0 / into, 1.0))
-                deficit = deficit - (need - rest)
-            over = np.maximum(-net, 0.0)
-            if back > 0.0:
-                over = np.minimum(over, np.maximum(-deficit, 0.0) / back)
-            if (over > 0.0).any():
-                rest = run(-over, mine[:, None], one)
-                deficit = deficit + (over + rest) * back
-        into, back = one.copy(), one.copy()
-        for i, b, mine in zip(self.into, self.back, self.in_part):
-            into[mine], back[mine] = i, b
+        # The stores of a must-stay-on section wait until all others have given:
+        # they are what it lives on when its feeder fails.
+        kept = self.in_pocket.any(axis=0)
+        reach = [self._shares(j) for j in range(len(self.parts))]
+
+        def serve(j: int, mine, share, deficit, *, lack: bool):
+            """Stores ``mine`` for what part ``j`` lacks or has left."""
+            net = self.nets[j]
+            need = np.minimum(
+                np.maximum(net if lack else -net, 0.0), self._allowed(j, deficit, lack)
+            )
+            if not (mine.any() and (need > 0.0).any()):
+                return deficit
+            if lack:
+                rest = run(need, mine[:, None], share)
+                return self._settle(j, net - (need - rest), deficit)
+            rest = run(-need, mine[:, None], share)
+            return self._settle(j, net + (need + rest), deficit)
+
+        for lack, which in ((True, ~kept), (False, one > 0.0)):
+            for j, mine in enumerate(self.in_part):
+                deficit = serve(j, mine & which, one, deficit, lack=lack)
+                into, back = reach[j]
+                share = (
+                    back
+                    if lack
+                    else np.divide(1.0, into, out=one.copy(), where=into > 0.0)
+                )
+                behind = (back if lack else into) > 0.0
+                share = np.where(behind, share, 1.0)
+                deficit = serve(j, behind & which, share, deficit, lack=lack)
+        into, back = self._shares(None)
+        into[~inside] = back[~inside] = 1.0
         # A shortfall: the reference's stores. A surplus: every store it reaches.
-        which = np.where(deficit > 0.0, ~inside[:, None], into[:, None] > 0.0)
+        which = np.where(deficit > 0.0, (~inside & ~kept)[:, None], into[:, None] > 0.0)
         deficit = run(deficit, which, 1.0 / np.where(into > 0.0, into, 1.0))
-        which = inside & (back > 0.0)
-        need = np.maximum(deficit, 0.0)
-        if which.any() and need.any():
+
+        def last(which, deficit):
+            need = np.maximum(deficit, 0.0)
+            if not (which.any() and need.any()):
+                return deficit
             rest = run(need, which[:, None], np.where(back > 0.0, back, 1.0))
-            deficit = np.where(deficit > 0.0, rest, deficit)
+            return np.where(deficit > 0.0, rest, deficit)
+
+        deficit = last(inside & ~kept & (back > 0.0), deficit)
+        if kept.any():
+            for j, mine in enumerate(self.in_part):
+                deficit = serve(j, mine & kept, one, deficit, lack=True)
+                there = reach[j][1]
+                share = np.where(there > 0.0, there, 1.0)
+                deficit = serve(j, (there > 0.0) & kept, share, deficit, lack=True)
+            deficit = last(kept & (back > 0.0), deficit)
         return deficit, total
+
+    def _shares(self, j) -> tuple:
+        """``(into, back)`` per store on the way between part ``j`` (None: the
+        reference) and the parts behind it; 0 for every other store."""
+        size = self.in_part.shape[1]
+        into, back = np.zeros(size), np.zeros(size)
+        found = (
+            self.behind[j]
+            if j is not None
+            else [(k, self._up(k)) for k in range(len(self.parts))]
+        )
+        for k, way in found:
+            into[self.in_part[k]] = np.prod([self.into[x] for x in way])
+            back[self.in_part[k]] = np.prod([self.back[x] for x in way])
+        return into, back
+
+    def _up(self, k: int) -> list:
+        way = [k]
+        while self.parts[way[-1]].parent is not None:
+            way.append(self.parts[way[-1]].parent)
+        return way

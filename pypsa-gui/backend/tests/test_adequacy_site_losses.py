@@ -163,18 +163,28 @@ def test_a_set_behind_the_feeder_saves_its_loss_in_the_table_too():
     assert _table(n)[0] == pytest.approx((1 - 0.9 * 0.8) * HOURS)
 
 
-def test_the_table_is_never_below_the_truth():
-    """Every state of random sites, counted out, against the table's fleet."""
+@pytest.mark.parametrize("parents", [(None, None), (1, None)])
+def test_the_table_is_never_below_the_truth(parents):
+    """Every state of random sites, counted out, against the table's fleet: two parts side by side, or one behind
+    the other."""
     from itertools import product
 
-    from services.adequacy.lossy_run import LossyPart, in_reference
+    from services.adequacy.lossy_run import LossyPart, crossed, in_reference
 
     rng = np.random.default_rng(1)
     for _ in range(60):
         load = rng.integers(-5, 20, size=(2, 6)).astype(float)
         into, back = rng.uniform(0.8, 1.0, (2, 6)), rng.uniform(0.0, 1.0, (2, 6))
         parts = [
-            LossyPart(str(k), load[k], (f"{k}a", f"{k}b"), (), into[k], back[k])
+            LossyPart(
+                str(k),
+                load[k],
+                (f"{k}a", f"{k}b"),
+                (),
+                into[k],
+                back[k],
+                parent=parents[k],
+            )
             for k in (0, 1)
         ]
         units = [
@@ -189,12 +199,20 @@ def test_the_table_is_never_below_the_truth():
         ]
         table, need = in_reference(units, load.sum(axis=0) + 3.0, parts)
         for up in product((0, 1), repeat=4):
-            true = np.full(6, 3.0)
-            for k in (0, 1):
-                net = load[k] - sum(
+            nets = [
+                load[k]
+                - sum(
                     s * u.capacity_mw for s, u in zip(up, units) if u.name[0] == str(k)
                 )
-                true += np.where(net > 0, net / into[k], net * back[k])
+                for k in (0, 1)
+            ]
+            true = np.full(6, 3.0)
+            for k, parent in enumerate(parents):
+                here = crossed(nets[k], into[k], back[k])
+                if parent is None:
+                    true += here
+                else:
+                    nets[parent] = nets[parent] + here
             says = need - sum(s * _availability_mw(u, 6) for s, u in zip(up, table))
             assert np.all(says >= true - 1e-9)
             if all(up):
