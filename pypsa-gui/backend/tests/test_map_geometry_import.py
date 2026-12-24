@@ -17,6 +17,7 @@ from services import map_geometry_import as mgi
 from services import map_layout_service as ml
 from services import site_service as ss
 from services.network_geometry import route_length_km
+from services.request_text import MESSAGE
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
 A = (6.0, 53.0)
@@ -285,6 +286,61 @@ def test_multipart_without_a_file_part_is_422(client, geo_project):
 def test_malformed_geojson_or_kml_is_422(client, geo_project, body):
     r = client.post(URL.format(geo_project), content=body, headers={"content-type": "application/json"})
     assert r.status_code == 422, r.text
+
+
+BAD = json.loads('"\\ud800"')   # half of a surrogate pair
+
+
+@pytest.mark.parametrize("feature", [
+    line([[4, 52], [6, 53]], name=BAD),
+    polygon(SQUARE, name=BAD),
+    polygon(SQUARE, **{BAD: 1}),
+], ids=["route", "site", "key"])
+@pytest.mark.parametrize("multipart", [False, True], ids=["body", "multipart"])
+def test_an_invalid_character_is_refused_and_nothing_is_written(client, geo_project, project_storage_dir, feature, multipart):
+    folder = project_storage_dir(geo_project)
+    ss.write_sites(folder, {"version": 1, "sites": []})
+    ml.write_map_layout(folder, {"version": 1, "routes": {}, "bubbles": {}})
+    before = {f.name: f.read_bytes() for f in folder.iterdir() if f.is_file()}
+    data = json.dumps(fc(feature)).encode()
+    sent = {"files": {"file": ("a.geojson", data)}} if multipart else {"content": data}
+    for apply in (False, True):
+        r = client.post(URL.format(geo_project), params={"apply": apply}, **sent)
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"].startswith("features.0.properties") and MESSAGE in r.json()["detail"]
+    assert {f.name: f.read_bytes() for f in folder.iterdir() if f.is_file()} == before
+
+
+def test_a_kml_with_an_invalid_character_is_refused(client, geo_project):
+    r = client.post(URL.format(geo_project), content=KML.replace("L1", "&#xD800;"))
+    assert r.status_code == 422, r.text
+
+
+def test_a_very_deep_geojson_is_refused_without_its_text(client, geo_project):
+    r = client.post(URL.format(geo_project), content="[" * 100_000)
+    assert r.status_code == 422, r.text
+    assert "[[" not in r.text
+
+
+def test_sites_with_an_invalid_character_are_not_valid():
+    """Also for a caller with no request body, such as the assistant's tools."""
+    site = {"id": "s", "name": "Plot", "buses": [BAD], "boundary": SQUARE, "origin": {"lng": 6, "lat": 53}, "placements": {}}
+    with pytest.raises(ss.SitesInvalid, match="sites.0.buses.0: The text has an invalid character"):
+        ss.validate_sites({"version": 1, "sites": [site]})
+
+
+def test_stored_sites_are_read_as_valid_text_and_can_be_saved(client, geo_project, project_storage_dir):
+    site = {"id": "s", "name": f"Plot {BAD}", "buses": [], "boundary": SQUARE, "origin": {"lng": 6, "lat": 53}, "placements": {}}
+    folder = project_storage_dir(geo_project)
+    ss.write_sites(folder, {"version": 1, "sites": [site]})
+    before = (folder / ss.SITES_FILE).read_bytes()
+    r = client.get(f"/api/projects/{geo_project}/sites")
+    assert r.status_code == 200, r.text
+    assert r.json()["sites"] == [{**site, "name": "Plot ?"}]
+    assert (folder / ss.SITES_FILE).read_bytes() == before
+    r = client.put(f"/api/projects/{geo_project}/sites", json=r.json())
+    assert r.status_code == 200, r.text
+    assert ss.read_sites(folder)["sites"][0]["name"] == "Plot ?"
 
 
 def test_over_the_cap_is_413(client, geo_project, monkeypatch):
