@@ -439,7 +439,7 @@ def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, o
     assert R.outdated(rec, net(1095.0)) is old
     assert R.outdated(rec, net(1095.0, store=False)) is False
     assert R.outdated(rec, net(1.0)) is False
-    assert R.outdated(rec, None)  # revision 12 wants to see the network too
+    assert R.outdated(rec, None)  # revision 13 wants to see the network too
 
 
 def test_a_store_alone_is_storage_too():
@@ -449,9 +449,9 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (11, True), (12, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (12, True), (13, False)])
 def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
-    # Revision 12 (E4-38): the network behind a shut Link no longer feeds the load.
+    # Revision 13 (E4-38): the network behind a shut Link no longer feeds the load.
     n = _net()
     rec = _record(**{R.ENGINE_KEY: made_with})
     assert made_with is None or R.outdated(rec, n) is False
@@ -461,9 +461,9 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     assert R.outdated(rec, n) is old
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (17, True), (18, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (18, True), (19, False)])
 def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
-    # Revision 18 (E4-40): a generator with a fuel may fail to start.
+    # Revision 19 (E4-40): a generator with a fuel may fail to start.
     n = _net()
     rec = _record(**{R.ENGINE_KEY: made_with})
     n.generators.loc["g", "carrier"] = "diesel"

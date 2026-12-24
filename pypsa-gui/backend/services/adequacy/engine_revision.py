@@ -30,16 +30,17 @@ Revision 8 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
 
-Revision 12 (E4-38): a supply counts only while an open branch path joins it to
+Revision 13 (E4-38): a supply counts only while an open branch path joins it to
 a load, loads that nothing open joins hold a pass back, and stores that reach
 only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
 
-Revision 17 (E4-52): a load that no branch joins to the site or to the grid
+Revision 18 (E4-52): a load that no branch joins to the site or to the grid
 used to drop out of the certification. An older study is marked when its
 network has one (``archetypes.unconnected_loads``) or is not at hand.
-Revision 18 (E4-40): a generator that burns a fuel has to start when it is
+
+Revision 19 (E4-40): a generator that burns a fuel has to start when it is
 called, and may fail to, alone or with others. An older study is spared only
 when its network has none that can.
 """
@@ -48,7 +49,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 18
+ENGINE_REVISION = 19
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -84,9 +85,9 @@ def outdated(record, n=None) -> bool:
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         or (made_with < 8 and not _proved(_no_run_up, n))
-        or (made_with < 12 and not _proved(_reach_does_not_matter, n))
-        or (made_with < 17 and not _proved(_every_load_is_connected, n))
-        or not _proved(_every_set_starts, n)
+        or (made_with < 13 and not _proved(_reach_does_not_matter, n))
+        or (made_with < 18 and not _proved(_every_load_is_connected, n))
+        or (made_with < 19 and not _proved(_every_set_starts, n))
     )
 
 
