@@ -233,8 +233,9 @@ def _fleet(**kw):
     replace(_fleet(storage=[_battery(6)]),
             planned_states=((0.25, ((0, np.arange(168) < 48),)), (0.75, ())),
             planned_year=(0, 1, 1, 1)),
-    replace(_fleet(), planned_states=((0.25, ((0, np.arange(168) < 48),)), (0.75, ())),
-            planned_year=(0, 1, 1, 1)),
+    # The count splits the copies by their past: thirds of 0.7 round.
+    replace(_fleet(), planned_states=((0.3, ((0, np.arange(168) < 48),)), (0.7, ())),
+            planned_year=(0, 1, 1, 0, 1, 1, 1, 0, 1, 1)),
 ], ids=["week", "battery", "pocket", "steps of 2 h", "year", "year, battery", "windows",
         "windows, no battery"])
 def test_the_count_changes_no_figure(inputs):
