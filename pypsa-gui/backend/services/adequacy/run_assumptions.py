@@ -399,6 +399,8 @@ def start_rows(n) -> list[dict]:
                     "US nuclear plants (Idaho National Laboratory, 2020); a "
                     "common-cause group of your own replaces it",
                     ASSET_SECTION,
+                    component="Generator",
+                    entity=", ".join(names),
                 )
             )
     return out
