@@ -248,6 +248,15 @@ def test_a_dynamic_floor_counts_per_period():
         pytest.approx(3.0, abs=1e-9),
     )
 
+    # The flicker check gets the Mvar free in the worst period: what the loss chord leaves over the exact loss,
+    # 3.75 Mvar at 60 MW, and 1.84 at 105 MW with the 3 Mvar on top.
+    def spare(mw):
+        return flat.K_LOSS * mw - flat.X_TR * (mw / flat.PF_TR) ** 2 / flat.S_N
+
+    _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
+    assert spare(60) < spare(105) + 3.0
+    assert free == pytest.approx(spare(60), rel=1e-6)
+
 
 def test_freed_steady_mvar_serve_as_dynamic_mvar():
     """100 MW in both periods, a converter from 2035 and a dynamic floor of 5 Mvar then: 2035 needs 18.174 steady
@@ -367,6 +376,12 @@ def test_the_largest_size_so_far_is_held_only_while_it_stands():
     }
     n.links.loc["trafo", ["build_year", "lifetime"]] = (EARLY, 5.0)
     assert ps._held_record(n, readings)["statcom"] == [[EARLY, 7.0], [LATE, 0.0]]
+    # A converter that stands on keeps the 2 MVA it was bought with when 2035 needs only 1.
+    for c, name in ((n.stores, "small"), (n.links, "small charger")):
+        c.loc[name, "lifetime"] = 25.0
+    readings[-1] = (LATE, lp(3.0, 0.0, 1.0))
+    held = ps._held_record(n, readings)["stores"]
+    assert held == {"small": [[EARLY, 2.0], [LATE, 2.0]]}
 
 
 @pytest.mark.parametrize("flag, recorded", [(False, True), (True, False)])
