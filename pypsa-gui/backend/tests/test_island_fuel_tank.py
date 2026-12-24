@@ -417,12 +417,8 @@ def _planned(n, island):
             "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h",
         ),
         ("gas", {"holds": True}, "row", None),
-        (
-            "gas",
-            {},
-            "pipeline",
-            None,
-        ),  # nobody said that the pipeline holds: not checked, and sized all the same
+        # Nobody said that the pipeline holds: not checked, and the gensets are sized all the same.
+        ("gas", {}, "not checked", None),
     ],
 )
 def test_the_gensets_are_sized_for_the_load_whatever_their_fuel(
