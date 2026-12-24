@@ -17,7 +17,7 @@ import pytest
 from services.adequacy import mc, mc_zonal
 from services.adequacy import outage_frequency as of
 from services.adequacy.mc import PocketSpec, StorageSpec
-from services.adequacy.unseen_outage import _most, most_by_one_outage
+from services.adequacy.unseen_outage import _most, most_by_one_outage, too_many_sets
 from tests.test_adequacy_outage_frequency import (
     WEEK_W,
     _battery,
@@ -106,7 +106,7 @@ def test_supply_is_never_below_nothing():
 
 
 def _simulated(inputs, out):
-    """The interruptions of a year with the unit or units ``out`` gone throughout."""
+    """The interruptions of a year with the units in ``out`` gone throughout."""
     gone = replace(inputs, units=tuple(u for u in inputs.units if u.name not in out))
     return of.interruptions(gone, draws=1)["by_period"]["ALL"][of.ALL_LOAD]["per_year"]
 
@@ -123,13 +123,45 @@ def test_one_changing_unit_gone_while_the_others_stay():
     assert _one(hub, areas=areas) >= 365
 
 
+def _shifts(n):
+    """``n`` supplies, one after the other through the day."""
+    turn = HOUR * n // 24
+    return [_unit(f"u{k}", 10.0, profile=1.0 * (turn == k)) for k in range(n)]
+
+
+def test_two_of_three_changing_units_gone():
+    """GK A2: one supply has two gaps a day, and either of two others fills both."""
+    gap = np.isin(HOUR, [3, 4, 15, 16])
+    fills = np.where(gap, 1.0, 0.5)
+    profiles = {"a": fills, "b": fills, "c": 1.0 * ~gap}
+    units = [_unit(k, 10.0, profile=x) for k, x in profiles.items()]
+    x = _inputs(units, **YEAR)
+    assert [_simulated(x, k) for k in ("a", "b", "c", "abc")] == [0] * 4
+    assert _simulated(x, "ab") == 730
+    assert _one(x) == 731  # with the one that begins in the first gap
+    hub, areas = _behind_a_grid(units, **YEAR)
+    assert _one(hub, areas=areas) >= 730
+    load = np.full(8760, 10.0)
+    feeders = (("feeder", 0.0, 50.0),)
+    pocket = PocketSpec("it", feeders, load, units=("a", "b", "c"))
+    # The hub has no load of its own.
+    assert _one(replace(x, pockets=(pocket,))) >= 2 * 730
+
+
+def test_with_many_changing_units_the_result_says_not_every_set_was_tried():
+    five, six = (_inputs(_shifts(n), load=0.0, **YEAR) for n in (5, 6))
+    assert of.NOT_EVERY_SET not in of.interruptions(five, draws=1)["notes"]
+    assert of.NOT_EVERY_SET in of.interruptions(six, draws=1)["notes"]
+    assert too_many_sets(*_behind_a_grid(_shifts(6), **YEAR))
+    assert not too_many_sets(*_behind_a_grid(_shifts(5), **YEAR))
+    # Of five every set: two that don't follow each other gone.
+    assert _one(_inputs(_shifts(5), **YEAR)) >= 730
+
+
 def test_changing_units_a_shared_event_takes_down_together():
-    """Four supplies of six hours each: with the first and the third gone a flat load is
+    """Six supplies of four hours each: with the first and the third gone a flat load is
     short twice a day, with one or all of them gone once at most."""
-    units = [
-        _unit(f"u{k}", 10.0, profile=np.where(HOUR // 6 == k, 1.0, 0.0))
-        for k in range(4)
-    ]
+    units = _shifts(6)
     event = SimpleNamespace(name="both", q=0.001, mttr_hours=50.0, members=(0, 2))
     x = _inputs(units, **YEAR)
     assert _simulated(x, {"u0", "u2"}) == 730
@@ -197,6 +229,22 @@ def test_batteries_that_may_give_less_or_are_many_count_at_every_level():
     assert _most(load, w, [0], [5.0]) == 3 + 2
     assert _most(load, w, [0], [5.0], limited=True) == 3 + 4
     assert _most(load, w, [0], [5.0] * 4) == 4 * (3 + 4)
+    # Up to three are told apart: with one battery left two peaks are short, whichever
+    # of the equal ones it is, and with two left none.
+    assert _most(load, w, [0], [5.0] * 3) == 3 * 3 + 2
+
+
+def test_a_battery_behind_a_link_or_a_feeder_may_give_less():
+    """Two peaks a day of 10 MW on 5 MW: a battery of 6 MW in the hub carries the peaks
+    or splits the day, one behind something else can do both."""
+    load = np.where((HOUR == 8) | (HOUR == 19), 10.0, 5.0)
+    battery = _battery(4, mw=6.0)
+    assert _one(_inputs([], [battery], load=load, **YEAR)) == 731
+    hub, areas = _behind_a_grid([], [battery], load=load, **YEAR)
+    assert _one(hub, areas=areas) == 2 * 730
+    inside = replace(_pocket(np.zeros(8760)), stores=(battery.name,))
+    x = _inputs([], [battery], load=load, pockets=(inside,), **YEAR)
+    assert _one(x) == 2 * 730
 
 
 def _blocks(r, high):
