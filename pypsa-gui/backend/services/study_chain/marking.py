@@ -51,8 +51,11 @@ def draws_diagram(n) -> bool | None:
         template_rbd(n)
     except ValueError:
         return False
-    except Exception:  # noqa: BLE001 - e.g. a link to a bus that is not there
-        logger.warning("the reliability diagram cannot be checked", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - e.g. a link to a bus that is not there
+        # one line without a traceback: the Guided pages poll this read
+        logger.warning(
+            "the reliability diagram cannot be checked: %s", type(exc).__name__
+        )
         return None
     return True
 
