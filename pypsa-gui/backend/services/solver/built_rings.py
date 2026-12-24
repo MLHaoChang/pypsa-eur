@@ -43,6 +43,8 @@ WIDE = 1e-2
 FLOW_TOL = 1e-3
 
 
+#: How much closer the search looks after a step that didn't pay, and where it stops, as a share of the largest size.
+CLOSER, CLOSEST = 4.0, 1e-3
 #: How often the search corrects sizes with which no plan serves the loads before it tries larger ones.
 STEPS_TO_WORK = 6
 
@@ -386,10 +388,10 @@ class Search:
             return None
         sizes = here.sizes
         box = self.scale / 2
-        while box > 2e-4 * self.scale and sizes and not self.late:
+        while box > CLOSEST * self.scale and sizes and not self.late:
             ahead = self.step(here, box)
             if ahead is None:
-                box /= 3
+                box /= CLOSER
                 continue
             if ahead.cost >= here.cost - self.worth * abs(here.cost) / 10:
                 break
@@ -399,7 +401,7 @@ class Search:
             ):
                 here, box = there, box * 1.5
             else:
-                box /= 3
+                box /= CLOSER
         return here
 
     # ── all sets ─────────────────────────────────────────────────
