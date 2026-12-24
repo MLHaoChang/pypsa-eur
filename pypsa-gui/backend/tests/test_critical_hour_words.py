@@ -15,4 +15,9 @@ WORDS = Path(__file__).parents[2] / "frontend/src/pages/criticalHourWords.ts"
 def test_every_reason_the_study_picks_an_hour_for_has_words():
     named = re.findall(r"^  (\w+): '", WORDS.read_text(encoding="utf-8"), re.M)
     supply = "max_no_supply_mw"  # only with switches
-    assert set(named) == {supply, *REASONS, *dict(BASE_CRITERIA), *dict(ISLAND_CRITERIA)}
+    assert set(named) == {
+        supply,
+        *REASONS,
+        *dict(BASE_CRITERIA),
+        *dict(ISLAND_CRITERIA),
+    }
