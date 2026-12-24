@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -8,12 +8,16 @@ import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { simulationApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { financeApi } from '../../api/finance'
 import { displayedResultsApi } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import FuelRunHours from './FuelRunHours'
 import OperatingReserve from './OperatingReserve'
-import type { Generator, Line as LineT, Link as LinkT, StorageUnit, Store, Transformer } from '../../api/types'
+import { BatteryCellRows, UnbuiltBatteryNotes } from './investment/cellLife'
+import { getObjectiveDecomposition, type ObjectiveDecomposition } from '../../api/results'
+import { studyStale } from './investment/financeModel'
+import type { Generator, Line as LineT, Link as LinkT, ShortLivedCells, StorageUnit, Store, Transformer } from '../../api/types'
 import { fmtCurrency, fmtPower, fmtEnergy, downloadCSV, KPI, isRenewableCarrier, ChartActions,
   Seg, CHART_GRID, CHART_AXIS, CHART_TOOLTIP, CHART_LEGEND, yAxisLabel,
   COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, ChartFrame, CHART_HEIGHT, carrierColour, chartFigure } from './shared'
@@ -147,8 +151,16 @@ export default function CapacityExpansion() {
   // row per (asset, build_year) tuple, so a battery built across 2026 / 2027 /
   // 2028 reports those three rows individually instead of collapsing to the
   // parent's single (pre-expansion) build_year.
+  // The cells' wear comes from the investment case: no note without one that is up to date.
+  const { data: investmentCase } = useQuery({
+    queryKey: nk(currentProject, 'results', 'investment_case'), queryFn: financeApi.getInvestmentCase, enabled: !!currentProject,
+  })
+  const shortCells = studyStale(investmentCase).stale ? undefined : investmentCase?.short_lived_cells
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+  })
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
   const vintagesFor = (componentClass: string, name: string) => {
@@ -184,6 +196,8 @@ export default function CapacityExpansion() {
   const { data: assetCosts = {} } = useQuery({
     queryKey: nk(currentProject, 'asset_costs'),
     queryFn: simulationApi.getAssetCosts,
+    // Solver Settings' discount rate moves these too: read again whenever the tab opens.
+    staleTime: 0,
   })
   // ── CAPEX display mode ──────────────────────────────────────────────────
   // "Annualised"        — €/MW/yr from PyPSA's periodized cost (LP value).
@@ -1332,6 +1346,7 @@ export default function CapacityExpansion() {
           <CarrierFilter {...bindCarrierFilter(carrierFilter, availableCarriers)} label="Carrier" />
         </div>
 
+        <UnbuiltBatteryNotes wear={decomposition?.battery_wear} />
         {totalSized === 0 ? (
           <div className="border border-border rounded p-4 text-center text-xs text-muted">
             {carrierFilter.isFiltered
@@ -1350,10 +1365,10 @@ export default function CapacityExpansion() {
               <TransformersTable rows={visibleTransformers} />
             )}
             {visibleStorage.length > 0 && (
-              <StorageTable rows={visibleStorage} />
+              <StorageTable rows={visibleStorage} cells={shortCells} wear={decomposition} />
             )}
             {visibleStores.length > 0 && (
-              <StoresTable rows={visibleStores} />
+              <StoresTable rows={visibleStores} cells={shortCells} wear={decomposition} />
             )}
             {visibleLinks.length > 0 && (
               <LinksTable rows={visibleLinks} />
@@ -1606,7 +1621,7 @@ function TransformersTable({ rows }: { rows: SizedRowBase[] }) {
 // StorageUnit's "size" is power (p_nom MW); the energy rating MWh is derived
 // as p_nom × max_hours. Both shown so the user can spot if max_hours was set
 // inconsistently across the storage fleet.
-function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
+function StorageTable({ rows, cells, wear }: { rows: SizedStorageRow[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   type SKey = 'name' | 'carrier' | 'initial' | 'delta' | 'optimal' | 'max_hours' | 'optimal_energy' | 'build_year' | 'capex'
   const ft = useFilterableTable<SizedStorageRow, SKey>({
     rows,
@@ -1646,7 +1661,8 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
       </thead>
       <tbody>
         {ft.rows.map((r, i) => (
-          <RowBg i={i} key={`${r.name}@${r.build_year}`}>
+          <Fragment key={`${r.name}@${r.build_year}`}>
+          <RowBg i={i}>
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
@@ -1657,6 +1673,9 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged}
+            outOfRange={wear?.battery_wear_out_of_range} columns={9} />
+          </Fragment>
         ))}
       </tbody>
     </SubTable>
@@ -1666,7 +1685,7 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
 // ── Stores ─────────────────────────────────────────────────────────────────
 // Store's primary capacity is energy (e_nom MWh) — they have no separate
 // power rating in PyPSA (that's the connected Link's job).
-function StoresTable({ rows }: { rows: SizedRowBase[] }) {
+function StoresTable({ rows, cells, wear }: { rows: SizedRowBase[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   const exportCSV = () => downloadCSV(
     'results_stores_expansion.csv',
     ['name', 'carrier', 'initial_MWh', 'optimal_MWh', 'delta_MWh',
@@ -1685,7 +1704,8 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <RowBg i={i} key={`${r.name}@${r.build_year}`}>
+          <Fragment key={`${r.name}@${r.build_year}`}>
+          <RowBg i={i}>
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtEnergy(r.initial, 1)}</Td>
@@ -1694,6 +1714,8 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
+          <BatteryCellRows name={r.name} cells={cells} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={7} store />
+          </Fragment>
         ))}
       </tbody>
     </SubTable>

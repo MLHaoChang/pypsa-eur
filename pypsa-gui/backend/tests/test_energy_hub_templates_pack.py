@@ -79,15 +79,17 @@ def test_each_candidate_is_priced_from_the_pack(key, nets, pack):
     rate = pack.finance.discount_rate.value
     assert row["discount_rate"] == pytest.approx(rate)
     if tech == "battery":
+        from project_templates.eh_templates import INFLATION
         from services.solver.periodized_costs import _annuity
 
+        real = (1 + rate) / (1 + INFLATION) - 1    # REAL-RATE-1: costs are in constant money
         power, energy = _v(pack, "battery.power.overnight"), _v(pack, "battery.energy.overnight")
         assert row["inv_power_overnight"] == pytest.approx(power)
         assert row["inv_energy_overnight"] == pytest.approx(energy)
         assert row["inv_power_lifetime"] == _v(pack, "battery.power.lifetime")
         assert row["inv_energy_lifetime"] == _v(pack, "battery.energy.lifetime")
-        want = (power * _annuity(rate, row["inv_power_lifetime"])
-                + energy * row["max_hours"] * _annuity(rate, row["inv_energy_lifetime"]))
+        want = (power * _annuity(real, row["inv_power_lifetime"])
+                + energy * row["max_hours"] * _annuity(real, row["inv_energy_lifetime"]))
         assert row["capital_cost"] == pytest.approx(want, rel=1e-12)
         assert row["fom_cost"] == pytest.approx(power * _v(pack, "battery.power.fom_share"))
         assert math.isnan(row["overnight_cost"])

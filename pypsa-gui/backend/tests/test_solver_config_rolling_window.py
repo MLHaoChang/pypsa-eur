@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from routers import simulation as sim_router
+from services.pypsa_service import PyPSAService
 from services.validation_service import rolling_window_problems
 
 URL = "/api/simulation/solver_config"
@@ -60,6 +61,7 @@ def test_valid_window_is_stored(client):
 def test_unrelated_put_is_not_blocked_by_a_stored_bad_pair(client):
     """A legacy stored pair is the pre-flight check's to refuse, not an unrelated edit's."""
     sim_router._state["solver_config"].rolling_overlap = 500
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     assert _stored(client) == (168, 500)
     r = client.put(URL, json={"voll": 9000})
     assert r.status_code == 200, r.text
@@ -69,6 +71,7 @@ def test_the_settings_form_echo_of_a_stored_bad_pair_is_not_refused(client):
     """A full-form PUT re-sends the rolling values unchanged: only the edit it carries is judged."""
     sim_router._state["solver_config"].solve_strategy = "rolling"
     sim_router._state["solver_config"].rolling_overlap = 500
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.put(URL, json={**client.get(URL).json(), "voll": 9000})
     assert r.status_code == 200, r.text
     assert client.get(URL).json()["voll"] == 9000
@@ -77,6 +80,7 @@ def test_the_settings_form_echo_of_a_stored_bad_pair_is_not_refused(client):
 def test_changing_the_window_over_a_stored_bad_pair_is_judged(client):
     sim_router._state["solver_config"].solve_strategy = "rolling"
     sim_router._state["solver_config"].rolling_overlap = 500
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.put(URL, json={**client.get(URL).json(), "rolling_horizon": 200})
     assert r.status_code == 422, r.text
     assert client.put(URL, json={"rolling_overlap": 24}).status_code == 200
@@ -84,6 +88,7 @@ def test_changing_the_window_over_a_stored_bad_pair_is_judged(client):
 
 def test_switching_to_rolling_over_a_stored_bad_pair_is_refused(client):
     sim_router._state["solver_config"].rolling_overlap = 500
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.put(URL, json=ROLLING)
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "rolling_overlap_exceeds_horizon"
@@ -97,6 +102,7 @@ def test_switching_to_rolling_over_a_stored_bad_pair_is_refused(client):
 def test_turning_rolling_off_is_never_refused(client, body):
     sim_router._state["solver_config"].solve_strategy = "rolling"
     sim_router._state["solver_config"].rolling_overlap = 500
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.put(URL, json=body)
     assert r.status_code == 200, r.text
     assert client.get(URL).json()["solve_strategy"] == "full"

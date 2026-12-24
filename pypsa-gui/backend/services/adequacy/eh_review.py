@@ -14,7 +14,6 @@ Rules are deliberately conservative: a finding needs evidence in the report,
 and an action is emitted only when its arguments are fully determined (a
 tag whose value only the user knows gets a recommendation, not a guess).
 """
-
 from __future__ import annotations
 
 import copy
@@ -35,6 +34,45 @@ def _num(v) -> float | None:
     return f if math.isfinite(f) else None
 
 
+
+def _stored_text(v, most: int) -> str:
+    """A text of a stored study, at most ``most`` characters; "" when it is none or cannot be written as UTF-8."""
+    if not isinstance(v, str):
+        return ""
+    v = " ".join(v[: 4 * most].split())
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return v if len(v) <= most else v[: most - 1] + "…"
+
+
+def _rare_held(cert: dict) -> dict | None:
+    """The certification's ``rare_outages_held`` as far as it can be read; None without its sentence. A study can
+    come from an imported project."""
+    held = cert.get("rare_outages_held")
+    text = _stored_text(held.get("text"), 2000) if isinstance(held, dict) else ""
+    if not text:
+        return None
+    names = held.get("names")
+    names = [_stored_text(x, 80) for x in names[:200]] if isinstance(names, list) else []
+    need = _num(held.get("draws_needed"))
+    return {"text": text, "names": [x for x in names if x],
+            "draws_needed": int(need) if need is not None and need >= 1 else None}
+
+
+def _rare_lines(cert: dict) -> list[dict]:
+    """The certification's ``rare_outages`` as far as they can be read: the names, and the numbers that are finite."""
+    out = []
+    rows = cert.get("rare_outages")
+    for r in rows[:200] if isinstance(rows, list) else []:
+        name = _stored_text(r.get("name"), 80) if isinstance(r, dict) else ""
+        if name:
+            out.append({"name": name, "kind": _stored_text(r.get("kind"), 80), **{
+                k: _num(r.get(k)) for k in ("expected_draws", "draws_needed", "upper_h_per_year", "upper_h")}})
+    return out
+
+
 def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
     """``c`` over the criticality of every ranked row: the class-B rows plus
     the class-A rows (``fmea_top.class_a.rows`` when its status is ``ok``).
@@ -42,10 +80,8 @@ def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
     total is not positive — never a guess."""
     if not isinstance(class_a, dict) or class_a.get("status") != "ok":
         return None
-    vals = [
-        _num(r.get("criticality_eur_per_year"))
-        for r in list(class_b) + list(class_a.get("rows") or [])
-    ]
+    vals = [_num(r.get("criticality_eur_per_year"))
+            for r in list(class_b) + list(class_a.get("rows") or [])]
     if any(v is None for v in vals):
         return None
     total = sum(vals)
@@ -57,16 +93,14 @@ def _critical_feeder(sections: dict, name) -> dict | None:
     outages were composed into the LOLE (``model == "composed"``), sampled
     in it (``"sampled"``, DC COH 28) or bound it
     from above (``upper_bound``, GK A F6')."""
-    scope = ((sections.get("certification") or {}).get("payload") or {}).get(
-        "fleet_scope"
-    ) or {}
+    scope = (((sections.get("certification") or {}).get("payload") or {})
+             .get("fleet_scope") or {})
     for f in scope.get("critical_feeders") or []:
-        if f.get("name") == name and (
-            f.get("model") in ("composed", "sampled") or f.get("upper_bound")
-        ):
+        if f.get("name") == name and (f.get("model") in ("composed",
+                                                         "sampled")
+                                      or f.get("upper_bound")):
             return f
     return None
-
 
 def _fmt(v, unit: str = "", digits: int = 2) -> str:
     f = _num(v)
@@ -96,14 +130,8 @@ class _Rerun:
             if rec.get(key):
                 self.base[key] = copy.deepcopy(rec[key])
 
-    def with_(
-        self,
-        *,
-        pack: dict | None = None,
-        levers: dict | None = None,
-        add_stages: list[str] | None = None,
-        **top,
-    ) -> dict:
+    def with_(self, *, pack: dict | None = None, levers: dict | None = None,
+              add_stages: list[str] | None = None, **top) -> dict:
         args = copy.deepcopy(self.base)
         if pack or levers:
             po = args.setdefault("pack_overrides", {})
@@ -112,11 +140,9 @@ class _Rerun:
                 po.setdefault("levers", {}).update(levers)
         if add_stages:
             from models.energy_hub import EH_PIPELINE_STAGES
-
-            wanted = set(
-                args.get("stages")
-                or ("apply_pack", "ens_solve", "mc_certify", "assemble")
-            ) | set(add_stages)
+            wanted = (set(args.get("stages") or
+                          ("apply_pack", "ens_solve", "mc_certify", "assemble"))
+                      | set(add_stages))
             args["stages"] = [s for s in EH_PIPELINE_STAGES if s in wanted]
         if "mc" in top:
             top = {**top, "mc": {**(args.get("mc") or {}), **top["mc"]}}
@@ -133,9 +159,8 @@ def _action(tool: str, args: dict, effect: str) -> dict:
     return {"tool": tool, "args": args, "effect": effect}
 
 
-def review_report(
-    report: dict, record: dict | None = None, template: dict | None = None
-) -> dict[str, Any]:
+def review_report(report: dict, record: dict | None = None,
+                  template: dict | None = None) -> dict[str, Any]:
     """Findings + next steps for one stored EH report (see module doc)."""
     sections = report.get("sections") or {}
     completeness = report.get("completeness") or {}
@@ -143,24 +168,12 @@ def review_report(
     rerun = _Rerun(record, report)
     findings: list[dict] = []
 
-    def add(
-        fid: str,
-        severity: str,
-        title: str,
-        evidence: dict,
-        recommendation: str,
-        actions: list[dict] | None = None,
-    ) -> None:
-        findings.append(
-            {
-                "id": fid,
-                "severity": severity,
-                "title": title,
-                "evidence": evidence,
-                "recommendation": recommendation,
-                "actions": actions or [],
-            }
-        )
+    def add(fid: str, severity: str, title: str, evidence: dict,
+            recommendation: str, actions: list[dict] | None = None) -> None:
+        findings.append({"id": fid, "severity": severity, "title": title,
+                         "evidence": evidence,
+                         "recommendation": recommendation,
+                         "actions": actions or []})
 
     pack_ens = _num(report.get("ens_cap_permyriad"))
     budget = int(pipeline.get("budget_solves") or 0)
@@ -169,56 +182,39 @@ def review_report(
     # ── certification ──────────────────────────────────────────────────
     cert = (sections.get("certification") or {}).get("payload") or {}
     verdict = cert.get("verdict")
-    lole = _num(
-        report.get("mc_lole_h")
-        if report.get("mc_lole_h") is not None
-        else cert.get("lole_h_per_year")
-    )
+    rare_held = _rare_held(cert)
+    lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
+                else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
-    ev = {
-        "verdict": verdict,
-        "lole_h_per_year": lole,
-        "target_lole_h": target,
-        "lole_ci_per_horizon": ci,
-        "horizon_years": cert.get("horizon_years"),
-        "draws": cert.get("draws"),
-        "converged": cert.get("converged"),
-    }
+    ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
+          "lole_ci_per_horizon": ci, "horizon_years": cert.get("horizon_years"),
+          "draws": cert.get("draws"),
+          "converged": cert.get("converged")}
     if verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
-        energy_limited = (
-            achieved0 is not None and pack_ens and achieved0 >= 0.5 * pack_ens
-        )
+        energy_limited = (achieved0 is not None and pack_ens
+                          and achieved0 >= 0.5 * pack_ens)
         ev["achieved_ens_permyriad"] = achieved0
         if energy_limited:
             tighter = max(round((pack_ens or 10.0) / 4.0, 4), 0.01)
-            add(
-                "certification_fail",
-                "high",
+            add("certification_fail", "high",
                 f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
                 f"{_fmt(target, 'h/yr')} target",
                 ev,
                 "The plan sits near its ENS limit, so it sheds energy by design "
                 "and the sampled LOLE follows. Tighten the ENS target so the "
                 "expansion buys more capacity, then re-certify.",
-                [
-                    _action(
-                        "run_eh_study",
-                        rerun.with_(pack={"ens_cap_permyriad": tighter}),
-                        f"re-plan at ENS {tighter:g} ‱ (was "
-                        f"{_fmt(pack_ens, '‱')}), then re-certify",
-                    )
-                ],
-            )
+                [_action("run_eh_study",
+                         rerun.with_(pack={"ens_cap_permyriad": tighter}),
+                         f"re-plan at ENS {tighter:g} ‱ (was "
+                         f"{_fmt(pack_ens, '‱')}), then re-certify")])
         else:
             # P19–P22 gate: the plan already serves (nearly) all demand, so a
             # tighter ENS target changes nothing — the LOLE is OUTAGE-driven
             # (unit / import unavailability the deterministic solve never
             # sees). Only the user can choose which firm capacity to add.
-            add(
-                "certification_fail",
-                "high",
+            add("certification_fail", "high",
                 f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
                 f"{_fmt(target, 'h/yr')} target — outage-driven",
                 ev,
@@ -231,15 +227,10 @@ def review_report(
                 "for the outage duration — or reduce the dominant outage "
                 "rate. Sizing islanded operation (dtc_planning) shows how "
                 "much local capacity keeps the critical demand on.",
-                [
-                    _action(
-                        "run_eh_study",
-                        rerun.with_(add_stages=["dtc_stress", "dtc_planning"]),
-                        "size the local capacity that islanded operation "
-                        "needs (dtc_stress + dtc_planning)",
-                    )
-                ],
-            )
+                [_action("run_eh_study",
+                         rerun.with_(add_stages=["dtc_stress", "dtc_planning"]),
+                         "size the local capacity that islanded operation "
+                         "needs (dtc_stress + dtc_planning)")])
     elif verdict == "inconclusive" and isinstance(cert.get("feeder_bound"), dict):
         # GK A F6': the interval may sit under the goal; what withholds the
         # pass is a must-stay-on bus behind one feeder whose own units the
@@ -261,63 +252,68 @@ def review_report(
         lead = "Certification not decided."
         if lole is not None and goal is not None:
             shown = round(lole, 1)
-            lead = (
-                "Certification not decided: "
-                + (
-                    "no shortfall expected"
-                    if lole < 0.05
-                    else f"about {lole:.1f} h/yr of shortfall expected"
-                )
-                + f", {'under' if shown <= goal else 'over'} the "
-                f"{goal:g} h/yr goal."
-            )
+            lead = ("Certification not decided: "
+                    + ("no shortfall expected" if lole < 0.05 else
+                       f"about {lole:.1f} h/yr of shortfall expected")
+                    + f", {'under' if shown <= goal else 'over'} the "
+                    f"{goal:g} h/yr goal.")
 
         def _unresolved(p: dict) -> str:
             pb = _num(p.get("bound_h_per_year"))
-            buses = ", ".join(map(str, p.get("buses") or [])) or "A must-stay-on bus"
+            buses = (", ".join(map(str, p.get("buses") or []))
+                     or "A must-stay-on bus")
             fs = [str(f) for f in p.get("feeders") or []]
-            out = (
-                f"{', '.join(fs)} {'is' if len(fs) == 1 else 'are'}"
-                if fs
-                else "its feeder is"
-            )
-            return (
-                f"{buses} could add up to {_fmt(pb, 'h/yr', 1)} while {out} out."
-                if pb is not None
-                else f"{buses} could add more hours while {out} out. The "
-                "study did not record a bound."
-            )
+            out = (f"{', '.join(fs)} {'is' if len(fs) == 1 else 'are'}"
+                   if fs else "its feeder is")
+            return (f"{buses} could add up to {_fmt(pb, 'h/yr', 1)} while "
+                    f"{out} out."
+                    if pb is not None else
+                    f"{buses} could add more hours while {out} out. The "
+                    "study did not record a bound.")
 
         # UX (51): the "not resolved" sentence once, after the last pocket.
-        resolved = [_unresolved(p) for p in pk] + (
-            ["The study did not resolve these hours."]
-            if any(_num(p.get("bound_h_per_year")) is not None for p in pk)
-            else []
-        )
-        title = " ".join(
-            [lead] + (resolved if pk else [f"{', '.join(feeders)} cannot be bounded."])
-        )
+        resolved = ([_unresolved(p) for p in pk]
+                    + (["The study did not resolve these hours."]
+                       if any(_num(p.get("bound_h_per_year")) is not None
+                              for p in pk) else []))
+        title = " ".join([lead] + (resolved if pk else
+                                   [f"{', '.join(feeders)} cannot be bounded."]))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.
         unread = sorted({str(f) for p in pk for f in (p.get("no_data") or [])})
-        why = (
-            "Not a failure: this upper bound takes the outage rate of "
-            f"{', '.join(unread)}, which is not known, as certain. Outage "
-            f"data for {', '.join(unread)}, a"
-            if unread
-            else "Not a failure: this upper bound leaves out the bus's own "
-            "units, which the certification does not simulate behind its "
-            "feeder. A"
-        )
-        add(
-            "certification_inconclusive",
-            "medium",
-            title,
-            {**ev, "feeder_bound": fb},
-            why + " second feeder, a lower outage rate on the feeder or "
-            "simulating the bus as its own area (the two-area treatment, "
-            "issue 09) settles it; more simulation draws do not.",
-        )
+        why = ("Not a failure: this upper bound takes the outage rate of "
+               f"{', '.join(unread)}, which is not known, as certain. Outage "
+               f"data for {', '.join(unread)}, a"
+               if unread else
+               "Not a failure: this upper bound leaves out the bus's own "
+               "units, which the certification does not simulate behind its "
+               "feeder. A")
+        if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                "Not a failure: " + ". ".join(map(str, fb["unbounded"])) + ".")
+        else:
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                why + " second feeder, a lower outage rate on the feeder or "
+                "simulating the bus as its own area (the two-area treatment, "
+                "issue 09) settles it; more simulation draws do not."
+                + "".join(f" {x}." for x in fb.get("unbounded") or []))
+    elif verdict == "inconclusive" and rare_held:
+        # An outage the runs hardly hold: only enough runs, or none within
+        # the cap, settle it; doubling them blindly does not.
+        from services.adequacy.rare_outages import quoted
+
+        need = rare_held["draws_needed"]
+        draws = int(cert.get("draws") or 500)
+        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
+                         f"set simulation runs per check to {need} (was {draws})")]
+                if need and need <= _MC_MAX_DRAWS else [])
+        add("certification_inconclusive", "medium",
+            "Certification not decided: the runs hold too few outages"
+            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            {**ev, "rare_outages": _rare_lines(cert)},
+            "Not a failure. " + rare_held["text"], acts)
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -326,109 +322,78 @@ def review_report(
         need = cert.get("min_draws")
         years = _num(cert.get("horizon_years")) or 1.0
         floor = (_num(cert.get("resolution_floor_h")) or 0.0) / years
+        # E4-03: on steps other than 1 h a part of a step can count, so the
+        # floor is one whole step without supply, not the least it can show.
+        clock = cert.get("clock")
+        steps = clock.get("step_hours") if isinstance(clock, dict) else None
+        parts = isinstance(steps, list) and any(s != 1 for s in steps)
         acts = []
-        if (
-            isinstance(need, int)
-            and not isinstance(need, bool)
-            and need <= _MC_MAX_DRAWS
-        ):
+        if isinstance(need, int) and not isinstance(need, bool) \
+                and need <= _MC_MAX_DRAWS:
             more = min(_MC_MAX_DRAWS, max(need, draws * 2))
-            acts.append(
-                _action(
-                    "run_eh_study",
-                    rerun.with_(mc={"draws": more}),
-                    f"set simulation runs per check to {more} (was {draws})",
-                )
-            )
-            why = (
-                f"Not a failure: {_draws(draws)} cannot show a shortfall "
-                f"as small as the goal: at least {need} draws can."
-            )
+            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
+                                f"set simulation runs per check to {more} "
+                                f"(was {draws})"))
+            why = (f"Not a failure: with {_draws(draws)}, one full time step "
+                   f"without supply is more than the goal. With at least {need} "
+                   "draws it is not." if parts else
+                   f"Not a failure: {_draws(draws)} cannot show a shortfall "
+                   f"as small as the goal: at least {need} draws can.")
         else:
-            why = (
-                "Not a failure: no draw count within the "
-                f"{_MC_MAX_DRAWS}-draw cap resolves this target, so more "
-                "draws do not settle it; a larger target does."
-            )
-        add(
-            "certification_inconclusive",
-            "medium",
+            why = ("Not a failure: no draw count within the "
+                   f"{_MC_MAX_DRAWS}-draw cap resolves this target, so more "
+                   "draws do not settle it; a larger target does.")
+        add("certification_inconclusive", "medium",
             f"Certification inconclusive: with "
-            f"{_draws(cert.get('n_samples') or draws)} the smallest shortfall "
-            f"it can show is {_fmt(floor, 'h/yr')}, more than the "
+            f"{_draws(cert.get('n_samples') or draws)}"
+            + (", one full time step without supply already counts as "
+               if parts else " the smallest shortfall it can show is ")
+            + f"{_fmt(floor, 'h/yr')}, more than the "
             f"{_fmt(target, 'h/yr')} goal",
-            {
-                **ev,
-                "resolution_floor_h": cert.get("resolution_floor_h"),
-                "min_draws": need,
-            },
-            why,
-            acts,
-        )
+            {**ev, "resolution_floor_h": cert.get("resolution_floor_h"),
+             "min_draws": need},
+            why, acts)
     elif verdict == "inconclusive":
         draws = int(cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
         acts = []
         if more > draws:
-            acts.append(
-                _action(
-                    "run_eh_study",
-                    rerun.with_(mc={"draws": more}),
-                    f"re-run the MC with {more} draws (was {draws}) "
-                    "to narrow the confidence interval",
-                )
-            )
-        add(
-            "certification_inconclusive",
-            "medium",
+            acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
+                                f"re-run the MC with {more} draws (was {draws}) "
+                                "to narrow the confidence interval"))
+        add("certification_inconclusive", "medium",
             f"Certification inconclusive: the LOLE interval straddles "
             f"{_fmt(target, 'h/yr')}",
             ev,
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
             "draws narrow the interval; a slightly tighter plan moves it clear.",
-            acts,
-        )
+            acts)
     elif verdict == "pass":
-        add(
-            "certification_pass",
-            "info",
+        add("certification_pass", "info",
             f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
-            f"{_fmt(target, 'h/yr')} target with 95 % confidence",
-            ev,
+            f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
-            "a looser (cheaper) ENS target would still pass.",
-        )
+            "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
-        add(
-            "certification_no_target",
-            "info",
+        add("certification_no_target", "info",
             f"LOLE {_fmt(lole, 'h/yr')} reported but not certified (no target)",
             ev,
             "Set a LOLE target to get a pass / fail verdict (3 h/yr is a "
             "common planning standard).",
-            [
-                _action(
-                    "run_eh_study",
-                    rerun.with_(
-                        pack={"target_lole_h": 3.0, "certification_metric": "mc_lole"}
-                    ),
-                    "certify the plan against 3 h/yr",
-                )
-            ],
-        )
+            [_action("run_eh_study",
+                     rerun.with_(pack={"target_lole_h": 3.0,
+                                       "certification_metric": "mc_lole"}),
+                     "certify the plan against 3 h/yr")])
 
     # ── ENS target ─────────────────────────────────────────────────────
     achieved = _num(report.get("achieved_ens_permyriad"))
     if achieved is not None and pack_ens is not None and achieved > pack_ens * 1.0001:
-        add(
-            "ens_target_missed",
-            "high",
+        add("ens_target_missed", "high",
             f"ENS target missed: {_fmt(achieved, '‱')} vs {_fmt(pack_ens, '‱')}",
             {"achieved_ens_permyriad": achieved, "ens_cap_permyriad": pack_ens},
             "The expansion could not reach the energy target with the "
             "candidate set: raise candidates' p_nom_max or add firm / storage "
-            "candidates.",
-        )
+            "candidates.")
 
     # ── not-established sections ───────────────────────────────────────
     for sec, status in completeness.items():
@@ -441,61 +406,39 @@ def review_report(
         if "budget" in low and budget:
             more = min(MAX_EH_BUDGET_SOLVES, max(budget * 2, consumed + 10))
             if more > budget:
-                acts.append(
-                    _action(
-                        "run_eh_study",
-                        rerun.with_(budget_solves=more),
-                        f"re-run with budget {more} (was {budget})",
-                    )
-                )
+                acts.append(_action("run_eh_study",
+                                    rerun.with_(budget_solves=more),
+                                    f"re-run with budget {more} (was {budget})"))
             rec = "The solve budget ran out before this stage could finish."
         elif "voll" in low:
-            acts.append(
-                _action(
-                    "update_solver_config",
-                    {"partial": {"voll": 5000.0}},
-                    "set VOLL to 5000 €/MWh (frontier and fmea_top need VOLL > 0)",
-                )
-            )
+            acts.append(_action("update_solver_config",
+                                {"partial": {"voll": 5000.0}},
+                                "set VOLL to 5000 €/MWh (frontier and fmea_top "
+                                "need VOLL > 0)"))
             rec = "This stage needs a value of lost load (VOLL) > 0."
         elif "eh_critical" in low or "critical bus" in low or "no critical" in low:
-            rec = (
-                "Tag the bus(es) whose demand must survive islanding as "
-                "critical (Properties → Energy Hub → Critical bus, or "
-                "update_component Bus attrs {eh_critical: true})."
-            )
+            rec = ("Tag the bus(es) whose demand must survive islanding as "
+                   "critical (Properties → Energy Hub → Critical bus, or "
+                   "update_component Bus attrs {eh_critical: true}).")
         elif "eh_sk_mva" in low or "scr" in low:
-            rec = (
-                "Enter the grid short-circuit level (eh_sk_mva) and the "
-                "inverter capacity (eh_ibr_mva) on the PoC bus(es) named in "
-                "the note — values from the grid operator's connection "
-                "study."
-            )
+            rec = ("Enter the grid short-circuit level (eh_sk_mva) and the "
+                   "inverter capacity (eh_ibr_mva) on the PoC bus(es) named in "
+                   "the note — values from the grid operator's connection "
+                   "study.")
         elif "outage data" in low or "occurrence" in low:
-            rec = (
-                "Add outage data (outage_rate_value, mttr_hours) to the "
-                "Links whose failure matters — without it they cannot be "
-                "ranked."
-            )
+            rec = ("Add outage data (outage_rate_value, mttr_hours) to the "
+                   "Links whose failure matters — without it they cannot be "
+                   "ranked.")
         elif "infeasible" in low:
-            rec = (
-                "Islanded, the candidate set cannot meet the target: raise "
-                "candidates' p_nom_max, add firm or storage candidates, or "
-                "relax the ENS target."
-            )
+            rec = ("Islanded, the candidate set cannot meet the target: raise "
+                   "candidates' p_nom_max, add firm or storage candidates, or "
+                   "relax the ENS target.")
         elif "storageunit" in low or "inapplicable" in low:
-            rec = (
-                "No applicable lever: add a StorageUnit (for "
-                "storage_duration) or tag an import Link (for import_cap)."
-            )
-        add(
-            f"not_established_{sec}",
-            "medium",
-            f"{sec}: not established",
-            {"section": sec, "note": note},
-            rec,
-            acts,
-        )
+            rec = ("No applicable lever: add a StorageUnit (for "
+                   "storage_duration) or tag an import Link (for import_cap).")
+        add(f"not_established_{sec}", "medium",
+            f"{sec}: not established", {"section": sec, "note": note},
+            rec, acts)
 
     # ── frontier knee ──────────────────────────────────────────────────
     fr = (sections.get("frontier") or {}).get("payload") or {}
@@ -503,42 +446,24 @@ def review_report(
     knee = fr.get("knee_index")
     # Owner's Q3 rule: a knee needs three solved points — a report stored
     # before the rule may carry one from two, and must not yield a finding.
-    if (
-        isinstance(knee, int)
-        and 0 <= knee < len(ok_points)
-        and len(ok_points) >= 3
-        and pack_ens
-    ):
+    if isinstance(knee, int) and 0 <= knee < len(ok_points) \
+            and len(ok_points) >= 3 and pack_ens:
         kp = ok_points[knee]
         kt = _num(kp.get("target_permyriad"))
         if kt is not None and abs(kt - pack_ens) > 1e-9:
             cheaper = kt > pack_ens
-            add(
-                "frontier_knee",
-                "info",
-                f"Frontier knee at {_fmt(kt, '‱')} (pack target {_fmt(pack_ens, '‱')})",
-                {
-                    "knee_target_permyriad": kt,
-                    "knee_cost_eur": kp.get("total_system_cost_eur"),
-                    "ens_cap_permyriad": pack_ens,
-                },
-                (
-                    "At your VOLL, reliability beyond the knee costs more than the "
-                    "shed energy it avoids — the pack target is stricter than the "
-                    "economic optimum. Keep it if it is a requirement."
-                )
-                if cheaper
+            add("frontier_knee", "info",
+                f"Frontier knee at {_fmt(kt, '‱')} (pack target "
+                f"{_fmt(pack_ens, '‱')})",
+                {"knee_target_permyriad": kt, "knee_cost_eur":
+                 kp.get("total_system_cost_eur"), "ens_cap_permyriad": pack_ens},
+                ("At your VOLL, reliability beyond the knee costs more than the "
+                 "shed energy it avoids — the pack target is stricter than the "
+                 "economic optimum. Keep it if it is a requirement.") if cheaper
                 else ("Tightening towards the knee still pays at your VOLL."),
-                []
-                if cheaper
-                else [
-                    _action(
-                        "run_eh_study",
-                        rerun.with_(pack={"ens_cap_permyriad": kt}),
-                        f"re-plan at the knee target {kt:g} ‱",
-                    )
-                ],
-            )
+                [] if cheaper else [_action(
+                    "run_eh_study", rerun.with_(pack={"ens_cap_permyriad": kt}),
+                    f"re-plan at the knee target {kt:g} ‱")])
 
     # ── fmea_top concentration ─────────────────────────────────────────
     fmea = (sections.get("fmea_top") or {}).get("payload") or {}
@@ -558,69 +483,45 @@ def review_report(
             title = f"{name} carries {share:.0%} of ranked Link risk"
             if share_all is not None:
                 title += f" ({share_all:.0%} of all ranked risk)"
-            evidence = {
-                "mode": name,
-                "criticality_eur_per_year": c,
-                "share": round(share, 3),
-                "share_of_all_ranked": (
-                    None if share_all is None else round(share_all, 3)
-                ),
-                "occurrence_per_year": top.get("occurrence_per_year"),
-                "severity_eur": top.get("severity_eur"),
-            }
+            evidence = {"mode": name, "criticality_eur_per_year": c,
+                        "share": round(share, 3),
+                        "share_of_all_ranked": (None if share_all is None
+                                                else round(share_all, 3)),
+                        "occurrence_per_year": top.get("occurrence_per_year"),
+                        "severity_eur": top.get("severity_eur")}
             feeder = _critical_feeder(sections, name)
             if feeder is not None:
                 # Spare generation or storage in the hub cannot serve a
                 # must-stay-on bus while its only path is out.
                 buses = ", ".join(str(b) for b in feeder.get("buses") or [])
                 evidence["feeds_critical_buses"] = feeder.get("buses") or []
-                add(
-                    "fmea_dominant_mode",
-                    "medium",
-                    title,
-                    evidence,
+                add("fmea_dominant_mode", "medium", title, evidence,
                     f"{name} is the only path to the must-stay-on bus "
                     f"{buses}: add a second feeder or backup supply at "
                     f"{buses}, or reduce its outage rate / repair time. A "
                     "spare unit or storage elsewhere in the hub cannot serve "
                     f"{buses} while {name} is out.",
-                    [],
-                )
+                    [])
             else:
-                add(
-                    "fmea_dominant_mode",
-                    "medium",
-                    title,
-                    evidence,
+                add("fmea_dominant_mode", "medium", title, evidence,
                     f"One failure mode dominates: consider a redundant path or a "
                     f"spare for {name}, or reduce its outage rate / "
                     "repair time. The redundancy stage prices GENERIC N+1 "
                     "generation / conversion / storage options (indicative "
                     f"costs), not a spare {name} itself — use it as "
                     "an order of magnitude.",
-                    [
-                        _action(
-                            "run_eh_study",
-                            rerun.with_(
-                                levers={"redundancy": True}, add_stages=["redundancy"]
-                            ),
-                            "price generic N / N+1 / storage scenarios (indicative)",
-                        )
-                    ],
-                )
+                    [_action("run_eh_study",
+                             rerun.with_(levers={"redundancy": True},
+                                         add_stages=["redundancy"]),
+                             "price generic N / N+1 / storage scenarios "
+                             "(indicative)")])
 
     # ── DtC ────────────────────────────────────────────────────────────
     dtc = (sections.get("dtc") or {}).get("payload") or {}
-    stress = (
-        dtc.get("stress")
-        if dtc.get("mode") == "stress+planning"
-        else (dtc if dtc.get("mode") == "stress_fixed_plan" else None)
-    )
-    planning = (
-        dtc.get("planning")
-        if dtc.get("mode") == "stress+planning"
-        else (dtc if dtc.get("mode") == "planning" else None)
-    )
+    stress = dtc.get("stress") if dtc.get("mode") == "stress+planning" else (
+        dtc if dtc.get("mode") == "stress_fixed_plan" else None)
+    planning = dtc.get("planning") if dtc.get("mode") == "stress+planning" else (
+        dtc if dtc.get("mode") == "planning" else None)
     if stress:
         worst = None
         for row in stress.get("contingencies") or []:
@@ -631,164 +532,99 @@ def review_report(
             row, cu = worst
             acts = []
             if not planning:
-                acts.append(
-                    _action(
-                        "run_eh_study",
-                        rerun.with_(add_stages=["dtc_planning"])
-                        if rerun.base.get("stages")
-                        else rerun.with_(
-                            stages=[
-                                "apply_pack",
-                                "ens_solve",
-                                "dtc_stress",
-                                "dtc_planning",
-                                "assemble",
-                            ]
-                        ),
-                        "size what islanded operation needs (dtc_planning)",
-                    )
-                )
-            add(
-                "dtc_critical_unserved",
-                "high",
+                acts.append(_action(
+                    "run_eh_study", rerun.with_(add_stages=["dtc_planning"])
+                    if rerun.base.get("stages") else rerun.with_(
+                        stages=["apply_pack", "ens_solve", "dtc_stress",
+                                "dtc_planning", "assemble"]),
+                    "size what islanded operation needs (dtc_planning)"))
+            add("dtc_critical_unserved", "high",
                 f"Critical demand unserved when {row.get('contingency')} is lost: "
                 f"{_fmt(cu, 'MWh')}",
-                {
-                    "contingency": row.get("contingency"),
-                    "critical_unserved_mwh": cu,
-                    "noncritical_unserved_mwh": row.get("noncritical_unserved_mwh"),
-                    "critical_unserved_by_load": row.get("critical_unserved_by_load"),
-                },
+                {"contingency": row.get("contingency"),
+                 "critical_unserved_mwh": cu,
+                 "noncritical_unserved_mwh": row.get("noncritical_unserved_mwh"),
+                 "critical_unserved_by_load": row.get("critical_unserved_by_load")},
                 "The plan cannot keep critical demand on when islanded. "
                 "DtC planning sizes the extra local capacity (and its cost) "
-                "that would.",
-                acts,
-            )
+                "that would.", acts)
         if stress.get("priority_exact") is False:
-            add(
-                "dtc_priority_caveat",
-                "low",
+            add("dtc_priority_caveat", "low",
                 "Per-Load priority may invert on lossy paths",
-                {
-                    "lossy_links": stress.get("priority_caveat_links"),
-                    "line_losses": stress.get("priority_caveat_line_losses"),
-                },
+                {"lossy_links": stress.get("priority_caveat_links"),
+                 "line_losses": stress.get("priority_caveat_line_losses")},
                 "Critical Loads behind the named lossy Links may be shed first; "
-                "read their per-Load numbers with that caveat.",
-            )
+                "read their per-Load numbers with that caveat.")
     if planning:
-        solved = [
-            c
-            for c in planning.get("contingencies") or []
-            if c.get("status") in ("ok", "optimal")
-        ]
+        solved = [c for c in planning.get("contingencies") or []
+                  if c.get("status") in ("ok", "optimal")]
         for c in solved:
             built = _num(c.get("built_p_nom_mw"))
             if built and built > 1e-6:
-                add(
-                    f"dtc_planning_{c.get('contingency')}",
-                    "info",
+                add(f"dtc_planning_{c.get('contingency')}", "info",
                     f"Islanded operation needs +{_fmt(built, 'MW')} local "
                     f"capacity ({c.get('contingency')} lost)",
-                    {
-                        "contingency": c.get("contingency"),
-                        "built_p_nom_mw": built,
-                        "cost_at_target_eur": c.get("cost_at_target_eur"),
-                    },
+                    {"contingency": c.get("contingency"), "built_p_nom_mw": built,
+                     "cost_at_target_eur": c.get("cost_at_target_eur")},
                     "This is the extra capacity the islanded, critical-only "
                     "plan builds — compare its cost with the value of keeping "
-                    "critical demand on.",
-                )
+                    "critical demand on.")
 
     # ── levers ─────────────────────────────────────────────────────────
     lev = (sections.get("levers") or {}).get("payload") or {}
     # Options looser than the pack / connection permits are not candidates.
-    opts = [
-        o
-        for o in lev.get("options") or []
-        if o.get("status") in ("ok", "optimal")
-        and not o.get("ineffective")
-        and o.get("meets_target") is not False
-        and not o.get("exceeds_pack_cap")
-        and _num(o.get("cost_at_target_eur")) is not None
-    ]
+    opts = [o for o in lev.get("options") or []
+            if o.get("status") in ("ok", "optimal") and not o.get("ineffective")
+            and o.get("meets_target") is not False
+            and not o.get("exceeds_pack_cap")
+            and _num(o.get("cost_at_target_eur")) is not None]
     if len(opts) >= 2:
         best = min(opts, key=lambda o: _num(o["cost_at_target_eur"]))
         worst_cost = max(_num(o["cost_at_target_eur"]) for o in opts)
-        add(
-            "levers_best_option",
-            "info",
+        add("levers_best_option", "info",
             f"Cheapest lever option: {best.get('kind')} = "
             f"{_fmt(best.get('value'), best.get('unit') or '')}",
-            {
-                "kind": best.get("kind"),
-                "value": best.get("value"),
-                "cost_at_target_eur": best.get("cost_at_target_eur"),
-                "spread_eur": worst_cost - _num(best["cost_at_target_eur"]),
-            },
+            {"kind": best.get("kind"), "value": best.get("value"),
+             "cost_at_target_eur": best.get("cost_at_target_eur"),
+             "spread_eur": worst_cost - _num(best["cost_at_target_eur"])},
             "Of the compared options meeting the target within the pack's "
-            "limits, this one is cheapest.",
-        )
+            "limits, this one is cheapest.")
     for o in lev.get("options") or []:
         if o.get("ineffective"):
-            add(
-                f"lever_ineffective_{o.get('kind')}_{o.get('value')}",
-                "low",
+            add(f"lever_ineffective_{o.get('kind')}_{o.get('value')}", "low",
                 f"Lever option {o.get('kind')}={o.get('value')} had no effect",
                 {"reason": o.get("ineffective_reason")},
                 "This option changed nothing in the solve (e.g. the Link was "
-                "already islanded) and is excluded from the comparison.",
-            )
+                "already islanded) and is excluded from the comparison.")
 
     # ── gates ──────────────────────────────────────────────────────────
     gates = sections.get("gates") or {}
-    if (
-        gates.get("status") == "ok"
-        and (gates.get("payload") or {}).get("scr") == "warn"
-    ):
-        add(
-            "scr_warn",
-            "medium",
-            "Weak grid: SCR below the warning threshold",
+    if gates.get("status") == "ok" and (gates.get("payload") or {}).get("scr") == "warn":
+        add("scr_warn", "medium", "Weak grid: SCR below the warning threshold",
             {"note": gates.get("note")},
             "The hub's inverter share is large for the grid strength at the "
             "PoC: plan grid-forming capability or an EMT study before relying "
-            "on this connection.",
-        )
+            "on this connection.")
 
     # ── budget headroom ────────────────────────────────────────────────
     if budget and consumed >= 0.9 * budget:
         more = min(MAX_EH_BUDGET_SOLVES, budget * 2)
-        add(
-            "budget_tight",
-            "low",
+        add("budget_tight", "low",
             f"Budget nearly spent ({consumed}/{budget} solves)",
             {"solves_consumed": consumed, "budget_solves": budget},
             "Stages may have been truncated; a larger budget lets every "
             "requested stage finish.",
-            [
-                _action(
-                    "run_eh_study",
-                    rerun.with_(budget_solves=more),
-                    f"re-run with budget {more}",
-                )
-            ]
-            if more > budget
-            else [],
-        )
+            [_action("run_eh_study", rerun.with_(budget_solves=more),
+                     f"re-run with budget {more}")] if more > budget else [])
 
     # ── study notes (disclosures) ──────────────────────────────────────
     for note in report.get("notes") or []:
         low = str(note).lower()
         if "dsr_buses" in low or "dsr stays off" in low:
-            add(
-                "dsr_off",
-                "low",
-                "DSR opted in by the pack but not applied",
+            add("dsr_off", "low", "DSR opted in by the pack but not applied",
                 {"note": note},
                 "Name the buses whose demand may be curtailed (e.g. cooling, "
-                "offices) as dsr_buses — never a critical bus.",
-            )
+                "offices) as dsr_buses — never a critical bus.")
 
     findings.sort(key=lambda f: SEVERITY_ORDER.get(f["severity"], 9))
     summary = {
@@ -796,11 +632,9 @@ def review_report(
         "certified": report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
-        "feeder_bound": (
-            cert.get("feeder_bound")
-            if isinstance(cert.get("feeder_bound"), dict)
-            else None
-        ),
+        "feeder_bound": (cert.get("feeder_bound")
+                         if isinstance(cert.get("feeder_bound"), dict) else None),
+        **({"rare_outages_held": rare_held} if rare_held else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
@@ -809,9 +643,8 @@ def review_report(
         "solves": f"{consumed}/{budget}" if budget else None,
         "completeness": completeness,
     }
-    next_steps = [f["title"] for f in findings if f["severity"] in ("high", "medium")][
-        :5
-    ]
+    next_steps = [f["title"] for f in findings
+                  if f["severity"] in ("high", "medium")][:5]
     if template and template.get("study_notes"):
         summary["template"] = template.get("name")
     return {
@@ -821,23 +654,18 @@ def review_report(
         "how_to_apply": (
             "Each action names an existing tool and its exact arguments. "
             "Offer it; run it only if the user agrees — write and execution "
-            "tools ask for confirmation."
-        ),
+            "tools ask for confirmation."),
     }
 
 
 _STALE_SOURCE = "study record (the stored report was cleared by a later solve)"
-_RUNNING_MESSAGE = (
-    "the EH study is still running — poll get_adequacy_results('eh_study') first"
-)
+_RUNNING_MESSAGE = ("the EH study is still running — poll "
+                    "get_adequacy_results('eh_study') first")
 
 
-def review_latest(
-    store: dict,
-    record: dict | None,
-    *,
-    no_data_message: str = "no Energy Hub study has been run in this session",
-) -> dict[str, Any]:
+def review_latest(store: dict, record: dict | None, *,
+                  no_data_message: str = "no Energy Hub study has been run "
+                                         "in this session") -> dict[str, Any]:
     """Review the latest EH study — the ONE source for the chat tool
     ``review_eh_study`` and ``GET /api/results/eh_review`` (P24).
 
@@ -847,6 +675,7 @@ def review_latest(
     a later solve cleared the store — ``stale`` is then true (a boolean, so
     no client parses the ``source`` prose); ``no_data`` when neither exists.
     """
+    from services.adequacy.engine_revision import corrected_fields
     from services.adequacy.ram_inputs import mw_note_field, recorded_maintenance_note
     from services.adequacy.eh_report import (
         eh_reference_design_http_payload,
@@ -862,7 +691,7 @@ def review_latest(
     if status == 204 or not isinstance(body, dict):
         body = record_report(record)
         if isinstance(body, dict):
-            body = mark_legacy_report(body)  # LC-30, as the route does
+            body = mark_legacy_report(body)          # LC-30, as the route does
         source, stale = _STALE_SOURCE, True
     if not isinstance(body, dict):
         return {"status": "no_data", "message": no_data_message}
@@ -876,5 +705,6 @@ def review_latest(
     # wire record (`GET /eh_study` derives it), so the route and the chat
     # tool carry the same value; null when the record cannot say.
     out["edited_since_study"] = (record or {}).get("edited_since_study")
+    out.update(corrected_fields(record))
     out["status"] = "ok"
     return out

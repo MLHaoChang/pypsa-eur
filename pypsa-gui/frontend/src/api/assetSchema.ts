@@ -106,6 +106,8 @@ export interface AssetCostRow {
   parts: AssetCostPart[]            // empty: not priced
   upfront_per_unit: number | null
   upfront_total: number | null
+  /** Why an asset with a yearly cost has no upfront cost: its own rate is below the inflation. */
+  upfront_error?: string | null
   capital_cost: number | null       // annual, as stored (derived where priced by parts)
   fom_cost: number | null
   provenance: Record<string, ProvenanceEntry>

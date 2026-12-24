@@ -732,6 +732,7 @@ def test_owners_contract_lines_and_overnight_costs(reset_backend):
         (CONTRACT_CLASS, 0.02, 10, "ppa1")
     assert ln.price == pytest.approx(20.0 * 1.02 ** 2) and ln.changes_dispatch is False
     assert ln.degrades_with == "pv" and ln.amount > 0
+    assert ln.sale is True and not lines["export_price:export_price:pv"].sale
     assert lines["export_price:export_price:pv"].degrades_with == "pv"
     assert [a.name for a in dev.assets] == ["pv"]
     assert dev.assets[0].overnight_cost is None           # capital_cost only: never back-calculated
@@ -744,6 +745,9 @@ def test_owners_contract_lines_and_overnight_costs(reset_backend):
     (t,), (cf,) = site.templates, site.counterfactual
     lease = _lines(t)["contract:lease1:lease_payment"]
     assert (lease.indexation, lease.tenor_years, lease.amount < 0) == (None, 10, True)
+    # The same PPA, bought: the site's cost, never a sale (E5-01).
+    bought = _lines(t)["contract:ppa1:ppa_energy"]
+    assert bought.amount < 0 and not bought.sale and not lease.sale
     assert "contract:lease1:lease_payment" not in _lines(cf)       # on the owner's asset
     assert _lines(cf)["contract:ppa1:ppa_energy"].amount == _lines(t)["contract:ppa1:ppa_energy"].amount
     assert "counterfactual_keeps_contract:ppa1" in site.flags
@@ -1028,6 +1032,8 @@ def test_a_financial_ppa_line_carries_its_price_and_owner_signed_volume(reset_ba
     dev = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}), owner="developer")
     ln = _lines(dev.templates[0])["contract:ppa1:ppa_energy"]
     assert ln.price == pytest.approx(PPA["price"]) and ln.price_qty_mwh > 0
+    # The year loses money, and it is still the owner's sale (E5-01): never read from the sign.
+    assert ln.amount < 0 and ln.sale is True
     assert ln.amount is not None
     # The reference leg per MWh is a generation-weighted average of the reference.
     per_mwh = (ln.price * ln.price_qty_mwh - ln.amount) / ln.price_qty_mwh
@@ -1073,3 +1079,32 @@ def test_a_difference_line_without_its_volume_is_disclosed(reset_backend, monkey
     monkeypatch.setattr(FC, "_settled_qty", lambda *a, **k: None)
     gap = _case(n, cfg, fin, owner="developer")
     assert "difference_line_single_class:contract:ppa1:ppa_energy" in gap.flags
+
+
+@pytest.mark.parametrize("contract,stream,sale", [
+    (dict(type="ppa", seller=" Developer", buyer="Site"), "ppa_energy", True),
+    (dict(type="ppa", kind="baseload", seller="developer", buyer="Site"), "ppa_energy", True),
+    (dict(type="ppa", seller="Site", buyer="developer"), "ppa_energy", False),
+    (dict(type="ppa", seller="developer", buyer="Site"), "ppa_sleeving_fee", False),
+    (dict(type="cfd", generator_owner="developer", counterparty="State"), "cfd_difference", True),
+    (dict(type="cfd", generator_owner="State", counterparty="developer"), "cfd_difference", False),
+    (dict(type="cfd", generator_owner=None, counterparty="State"), "cfd_difference", False),
+    (dict(type="lease", lessor="developer", lessee="Site"), "lease_payment", False),
+    (None, "ppa_energy", False),
+])
+def test_a_line_is_a_sale_only_when_the_contract_names_the_owner_as_its_seller(contract, stream, sale):
+    """E5-01: the side comes from the contract's parties, never from the amount's sign."""
+    from types import SimpleNamespace
+
+    from services.results.finance_case import _is_sale
+
+    assert _is_sale(contract and SimpleNamespace(**contract), stream, "developer") is sale
+
+
+def test_only_a_sale_enters_the_case_hash():
+    from services.finance.case import TemplateLine
+    from services.results.finance_case import _canon
+
+    line = TemplateLine("k", "ppa_settlement", -1.0, CONTRACT_CLASS)
+    assert "sale" not in _canon(line)
+    assert _canon(dataclasses.replace(line, sale=True))["sale"] is True

@@ -85,7 +85,7 @@ export type RunAction = 'pause' | 'resume' | 'stop'
 export interface RunMonitorView {
   task_id: string; title: string; status: string
   run: {
-    profile: string; mode: string; status: string; stage: string; reason?: string
+    profile: string; mode: string; status: string; stage: string; reason?: string; model_problem?: string
     gate_due?: boolean; next_stage?: string | null; stages: RunStage[]
     waiting?: { kind: string; ref: string }
     /** LC-48e: the answered run's resume was refused; it waits for the chat's active task, named as the 409 names it. */
@@ -147,9 +147,10 @@ export async function pauseRun(taskId: string): Promise<RunMonitorView> {
   return (await client.post<RunMonitorView>(`${base(taskId)}/pause`)).data
 }
 
-export async function resumeRun(taskId: string, sessionId: string | null): Promise<RunMonitorView> {
+/** `profileId`: the model the card named, for a run that stopped because its own can't be used. */
+export async function resumeRun(taskId: string, sessionId: string | null, profileId?: string | null): Promise<RunMonitorView> {
   return (await client.post<RunMonitorView>(`${base(taskId)}/resume`,
-    sessionId ? { session_id: sessionId } : {})).data
+    { ...(sessionId ? { session_id: sessionId } : {}), ...(profileId ? { profile_id: profileId } : {}) })).data
 }
 
 /** The research card's Use this value or Reject: settles one source row. */

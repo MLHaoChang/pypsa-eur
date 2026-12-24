@@ -28,6 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
@@ -323,7 +324,8 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     study solves, with the project's template. A failure leaves the key
     absent ("not recorded"), never an empty list ("none assumed")."""
     from services import network_lengths
-    from services.adequacy.run_assumptions import run_assumptions, study_assumptions
+    from services.adequacy.run_assumptions import (
+        fuel_supply_rows, run_assumptions, study_assumptions)
     from services.flow_service import read_template
 
     project_dir = network_lengths.active_project_dir()
@@ -333,7 +335,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 
     def record_from(network) -> None:
         try:
-            rows = study_assumptions(
+            rows = fuel_supply_rows(network) + study_assumptions(
                 run_assumptions(network, cfg, template), goal_sources, requested)
         except Exception:
             logger.exception("eh_study: the run's assumed inputs could not be read")
@@ -578,6 +580,8 @@ def start_eh_study(
     record: dict = {
         "status": "running",
         "study": "eh_study",
+        # E4-02 / E4-03: which correction of the Monte Carlo made its figures.
+        ENGINE_KEY: ENGINE_REVISION,
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
