@@ -187,6 +187,36 @@ def test_a_shortfall_behind_a_grid_reaches_the_critical_load():
     assert [got[s]["per_year"] for s in EVERY] == pytest.approx([WEEK_W, 0, WEEK_W])
 
 
+def test_an_area_without_a_grid_of_its_own_has_no_battery():
+    """Its Link alone fails; with no store there is one figure for the hours."""
+    up = np.ones(8760)
+    up[:5] = up[-10:] = 0.0
+    hub = _inputs([_unit("link:poc", 12.0, profile=up)], hours=8760, weight=1.0)
+    area = mc_zonal.GridArea(
+        grid=None,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(8760),
+        delivery_ratio=np.ones(8760),
+    )
+    got = of.interruptions(hub, areas=(area,), draws=1)
+    row = got["by_period"]["ALL"][of.ALL_LOAD]
+    assert row == {"per_year": 1, "hours_per_year": 15, "draws_with_one": 1}
+    assert of.AS_THE_YEAR_BEFORE not in got["notes"]
+
+
+@pytest.mark.parametrize("on, hours", [(True, 6), (False, 10)])
+def test_a_battery_of_the_grid_that_is_switched_off_does_not_count(on, hours):
+    hub, areas = _behind_a_grid(
+        [replace(_outage((10, 20)), capacity_mw=20.0)], [_battery(4)]
+    )
+    count = of.Count()
+    kw = dict(draws=1, seed=0, grid_storage_enabled=on)
+    z = mc_zonal.ZonalInputs(hub, areas)
+    got = mc_zonal.simulate_zonal_blocks(z, count=count, **kw)
+    assert count.draws("ALL", "hours")[of.ALL_LOAD] == pytest.approx(hours * WEEK_W)
+    assert got["ALL"][0] == pytest.approx(hours * WEEK_W)
+
+
 @pytest.mark.parametrize("base, short", [(5.0, 0), (5.1, 1)])
 def test_a_pocket_beside_a_grid_helps_the_hub_by_what_gets_there(base, short):
     """5 MW may leave the pocket: 2 MW of its battery and 3 MW of its load."""
@@ -373,6 +403,39 @@ def test_a_bus_without_a_repair_time_is_named_and_a_sampled_one_is_not_here():
     pockets, rows = _pockets(sampled=True)
     feeders, left = fi.closed_form(pockets, rows)
     assert [x.name for x in feeders] == ["or"] and left == []
+
+
+def test_a_feeder_keeps_its_repair_time():
+    """One feeder of 1 % unavailability, out for 50 h: ends as often as it begins."""
+    pockets, rows = _pockets()
+    feeders, _ = fi.closed_form(pockets, rows)
+    assert feeders[1].links[0][:3] == ("g", 0.01, 50.0)
+    got = _count(_site(), feeders[1])["ALL"][of.ALL_LOAD]
+    assert got == pytest.approx((8760 * 0.01 / 50, 87.6))
+
+
+def test_a_feeder_that_never_fails_needs_no_repair_time():
+    pockets, rows = _pockets(q={"f0": 0.02, "f1": 0.0})
+    rows[1]["mttr_hours"] = None
+    feeders, left = fi.closed_form(pockets, rows)
+    assert left == []
+    assert _count(_site(), feeders[0])["ALL"][of.ALL_LOAD] == (0, 0)
+
+
+def test_a_feeder_that_carries_nothing_is_out():
+    none = {"f0": np.full(168, 20.0), "f1": np.zeros(168)}
+    pockets, rows = _pockets(feeder_mw=none)
+    rows[1]["mttr_hours"] = None
+    feeders, left = fi.closed_form(pockets, rows)
+    assert left == [] and [x[0] for x in feeders[0].links] == ["f0"]
+
+
+@pytest.mark.parametrize("many, left", [(12, []), (13, ["it"])])
+def test_a_bus_with_too_many_feeders_is_named(many, left):
+    names = [f"f{j}" for j in range(many)]
+    pockets, rows = _pockets(feeders=names, q=dict.fromkeys(names, 0.01))
+    rows += [{"name": x, "mttr_hours": 50.0} for x in names]
+    assert fi.closed_form(pockets, rows)[1] == left
 
 
 def test_the_critical_load_behind_feeders():
