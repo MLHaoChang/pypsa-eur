@@ -258,11 +258,11 @@ def test_a_plant_that_burns_fuel_behind_the_feeder_moves_the_boundary_too(
     assert lp.boundary_moved(n, PARSED) is moved
 
 
-def test_a_plant_whose_fuel_is_partly_made_at_the_site_is_unknown_only_where_it_delivers_to_the_site():
+def test_a_plant_whose_fuel_is_partly_made_from_electricity_is_unknown_only_where_it_delivers_to_the_site():
     n = _staged()
     n.add("Bus", "fuel", carrier="gas")
     n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=100.0)
-    n.add("Link", "electrolyser", bus0="site", bus1="fuel", p_nom=10.0)
+    n.add("Link", "electrolyser", bus0="far", bus1="fuel", p_nom=10.0)
     n.add("Link", "chp", bus0="fuel", bus1="far", p_nom=50.0, efficiency=0.4)
     made = pd.DataFrame({"chp": 0.0}, index=n.snapshots)
     made.loc[[(2030, n.snapshots[0][1]), (2035, n.snapshots[0][1])], "chp"] = -10.0
