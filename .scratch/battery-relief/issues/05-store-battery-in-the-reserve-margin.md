@@ -1,6 +1,6 @@
 # The reserve margin page names a battery that is drawn as a store
 
-Status: ready-for-agent
+Status: ready-for-human
 Follows: #3402. Asked by UX and GK A2 in its review.
 
 A battery drawn as a store with its own charge and discharge links gets no

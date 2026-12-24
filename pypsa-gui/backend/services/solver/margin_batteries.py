@@ -161,10 +161,45 @@ def not_counted_text(stash: dict, period=None) -> str:
         return ""
     names = quoted(dict.fromkeys(r["battery"] for r in rows))
     more = f" And {len(why) - 3} more." if len(why) > 3 else ""
+    left_out = {r["battery"] for r in rows}
+    uses = (stash.get("batteries") or {}).get("uses") or []
+    settle = any(u["use"] == HELD and u["battery"] in left_out for u in uses)
     return (
         f"The reserve margin counts {names} as 0 MW, because a reserve has to start by itself after a failure. "
-        f"{' '.join(why[:3])}{more}"
+        f"{' '.join(why[:3])}{more}{' State an automatic control, or add other supply.' if settle else ''}"
     )
+
+
+def drawn_as_stores(n, periods) -> list[str]:
+    """The batteries drawn as a store with a charger and a discharger that could deliver in ``periods``. The margin
+    reads storage units only, so it leaves them out."""
+    from services.carrier_kind import electric_buses
+    from services.solver import bess_roles
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    def shifts(name) -> bool:
+        try:
+            return bess_roles.hourly_credit(bess_roles.store_role(n.stores, name))
+        except ValueError:  # the solve refuses such a role by name
+            return True
+
+    entries = [e for e in list_storages(n) if e.layout == SPLIT]
+    if not entries:
+        return []
+    electric = electric_buses(n)
+    stages = _stages(n, "Link", n.links.index)
+    _size, active = _planned(n, "Link", "links", stages)
+    by_period = [
+        {stages.get(str(x), str(x)) for x in active[P].index[active[P]]}
+        for P in periods
+    ]
+    return [
+        e.name
+        for e in entries
+        if e.bus in electric
+        and shifts(e.name)
+        and any({e.charger, e.discharger} <= on for on in by_period)
+    ]
 
 
 class _Planned:
