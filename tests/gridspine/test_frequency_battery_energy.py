@@ -20,7 +20,12 @@ from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import validate_island_unit_hourly
 from gridspine.static import frequency as F
-from tests.gridspine.test_frequency_events import hourly, ups_campus, ups_rows
+from tests.gridspine.test_frequency_events import (
+    hourly,
+    island_tables,
+    ups_campus,
+    ups_rows,
+)
 from tests.gridspine.test_frequency_ups_verdict import LIMITS, battery, genset
 from tests.gridspine.test_island_schema import t
 from tests.gridspine.test_open_tie_running import HOUR, driver_run, rows_, spec_
