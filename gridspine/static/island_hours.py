@@ -62,7 +62,8 @@ EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_i
 EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
                        "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
-                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours")
+                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
+                "fault_rule")
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -307,6 +308,9 @@ def summary(study: IslandStatic, hours) -> dict:
         "not_determinable_hours": sorted(
             [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
                                      lambda d: d["verdict"] == NOT_DETERMINABLE)]
+            + [list(x) for x in _pairs(study.relays, (*_CASE_KEY, "relay"),
+                                       lambda d: d["verdict"] == SC.NOT_CALCULATED)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
+        "fault_rule": SC.FAULT_RULE,
     }

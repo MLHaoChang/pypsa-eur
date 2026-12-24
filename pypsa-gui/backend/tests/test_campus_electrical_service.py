@@ -226,6 +226,19 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    from gridspine.static.island_sc import FAULT_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(text.replace("%s", FAULT_RULE))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
 @pytest.mark.parametrize("settings, match", [
     ({"k": 0}, "k"),
     ({"pf": 1.5}, "pf"),

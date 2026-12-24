@@ -185,7 +185,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     other values as they are, then one ``ledger`` row per ledger line."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models") or key not in summary:
+        if key in ("label", "ledger", "models", "fault_rule") or key not in summary:
             continue
         value = summary[key]
         if isinstance(value, list) and all(isinstance(e, list) for e in value):
