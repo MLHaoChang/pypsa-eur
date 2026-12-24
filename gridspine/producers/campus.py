@@ -881,20 +881,25 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         given = float(ln.at[lname, "length"]) > 0
         length = float(ln.at[lname, "length"]) if given else 1.0
 
-        def per_km(col, ln=ln, lname=lname, given=given):
-            """0 is PyPSA's default for "not given"."""
-            return ASSUMED if not float(ln.at[lname, col]) else PROJECT if given else CALCULATED
-
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
+        # The project's r, x and b belong to the size it is entered with. The solve gives the size it chose its own.
+        entered = float(ln.at[lname, "s_nom"])
+        times = s_nom / entered if _solved_size(ln, lname, "s_nom") and entered > 0 and s_nom > 0 else 1.0
+
+        def per_km(col, ln=ln, lname=lname, given=given, times=times):
+            """0 is PyPSA's default for "not given"."""
+            own = PROJECT if times == 1.0 else RESULT
+            return ASSUMED if not float(ln.at[lname, col]) else own if given else CALCULATED
+
         if s_nom <= 0:
             raise ContractError(f"line {lname} has no rating (s_nom); a cable needs one")
         (eid,) = ids([lname])
         spec["cables"][eid] = {
             "from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
             "length_km": _t(length, PROJECT if given else ASSUMED),
-            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / length, per_km("r")),
-            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
-            "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
+            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / times / length, per_km("r")),
+            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / times / length, per_km("x")),
+            "c_nf_per_km": _t(float(ln.at[lname, "b"]) * times / (2 * math.pi * f0) / length * 1e9, per_km("b")),
             "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
         }
 

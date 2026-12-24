@@ -534,6 +534,40 @@ def forget(n) -> None:
     n.meta.pop(META_KEY, None)
 
 
+def notes(n) -> list[str]:
+    """What the results say about the sizes in rings, one text each; none for a plan without them."""
+    from services.solver.margin_flow import quoted
+
+    kept = (getattr(n, "meta", None) or {}).get(META_KEY) or {}
+    out = []
+    for period, facts in kept.items():
+        names = [name for _cls, name in facts["sized"]]
+        one = len(names) == 1
+        start = "" if len(kept) == 1 else f"{period}: "
+        text = (
+            f"{start}{quoted(names)} {'is' if one else 'are'} in a ring, where power splits by impedance. The plan "
+            f"counts the impedance of the {'size' if one else 'sizes'} it builds."
+        )
+        if facts["gap"] >= 1e-3:
+            text += f" No other sizes can make it more than {facts['gap']:.1%} cheaper."
+        more = facts["more_as_entered"]
+        if more is None:
+            text += " With the entered impedances as the basis, the network as built couldn't serve its loads."
+        elif more >= 1e-3:
+            text += f" With the entered impedances as the basis, the network as built would cost {more:.1%} more."
+        if facts["not_tried"]:
+            text += " The search reached its time limit, so it did not try every combination of these."
+        out.append(text)
+        if held := facts["keeps_impedance"]:
+            one = len(held) == 1
+            out.append(
+                f"{start}{quoted(held)} {'has' if one else 'have'} no size today, so {'it keeps its' if one else 'they keep their'} "
+                f"entered impedance at every size. Enter the size that the impedance belongs to, and the plan counts "
+                "the one of the size it builds."
+            )
+    return out
+
+
 def rounding(n, cfg, options: dict) -> float:
     """The solver's gap where decisions are whole numbers, else 0."""
     whole = whole_numbers.touches(n, cfg) or any(

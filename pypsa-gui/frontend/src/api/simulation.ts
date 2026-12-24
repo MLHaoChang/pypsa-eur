@@ -90,6 +90,8 @@ export interface CostBreakdown {
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
   capex_lifetime_available?: boolean
+  /** What the plan counts for lines it sized in a ring (E1-42), one text each. */
+  ring_notes?: string[]
   // Σ curtailment_t × curtailment_cost over renewables that opted in.
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.

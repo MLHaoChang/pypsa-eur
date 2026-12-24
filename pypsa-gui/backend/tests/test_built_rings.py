@@ -285,3 +285,35 @@ def test_the_check_of_the_flows_finds_a_wrong_one():
     assert built_rings.misses(n, n.snapshots, sizes) == []
     n.lines_t.p0["ab"] += 1.0
     assert built_rings.misses(n, n.snapshots, sizes) != []
+
+
+def test_the_results_say_what_the_plan_counts():
+    n = pypsa.Network()
+    assert built_rings.notes(n) == []
+    facts = {
+        "sized": [["Line", "ab"]],
+        "gap": 0.034,
+        "more_as_entered": 0.017,
+        "not_tried": 0,
+        "keeps_impedance": [],
+    }
+    n.meta[built_rings.META_KEY] = {"ALL": facts}
+    assert built_rings.notes(n) == [
+        "“ab” is in a ring, where power splits by impedance. The plan counts the impedance of the size it builds. No "
+        "other sizes can make it more than 3.4% cheaper. With the entered impedances as the basis, the network as "
+        "built would cost 1.7% more."
+    ]
+    facts |= {"more_as_entered": None, "not_tried": 3, "keeps_impedance": ["cd"]}
+    n.meta[built_rings.META_KEY] = {"2030": facts, "2040": {**facts, "gap": 0.0}}
+    first, held, second, _held = built_rings.notes(n)
+    assert first.startswith("2030: “ab”") and "couldn't serve its loads" in first
+    assert "time limit" in first and "cheaper" not in second
+    assert held.startswith("2030: “cd” has no size today, so it keeps its entered")
+
+
+def test_a_line_without_a_size_today_keeps_its_impedance():
+    n = _ring(s_nom=0.0)
+    report = Search(n, n.snapshots, _solver(n)).run()
+    assert report.facts()["keeps_impedance"] == ["ab"]
+    p = n.lines_t.p0
+    assert p["ab"].tolist() == pytest.approx((2 * p["ac"]).tolist(), abs=1e-3)
