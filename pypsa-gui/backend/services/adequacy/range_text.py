@@ -35,9 +35,10 @@ def figure(verdict: str | None, said: dict) -> str:
 
 def stages_note(said: dict) -> str:
     """Which case the hours in the list of a staged plan's periods are for (UX (68))."""
-    out = "These hours are for the bad case of the assumed failure data."
-    if not said.get("good_period"):
-        out += " The ranges in brackets run from the good case to the bad case."
+    out = (
+        "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case "
+        "to the bad case."
+    )
     if any(u["bad"] is None for u in said["units"]):
         out += " Where there is no bad case, the good case is used."
     return out

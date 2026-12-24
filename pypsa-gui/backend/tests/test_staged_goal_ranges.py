@@ -80,10 +80,31 @@ def test_no_period_is_decided_where_the_ends_do_not_settle_it():
     assert set(_words(_both(*ends, "pass", ends_settle=False)).values()) == {"pass"}
 
 
-def test_ends_that_miss_in_different_periods_keep_the_bad_ends_words():
+def test_ends_that_miss_in_different_periods_leave_none_decided():
     bad = _case(y2030=9.0, y2035=1.0)
     out = _both(bad, _case(y2030=1.0, y2035=9.0), "fail")
-    assert out == {"stages": bad["stages"], "worst_stage": bad["worst_stage"]}
+    assert set(_words(out).values()) == {"inconclusive"}
+    worst = out["worst_stage"]
+    assert (worst["period"], worst["lole_h_per_year"]) == ("2030", 9.0)
+    assert worst["lole_ci_h_per_year"] == [0.5, 9.5]
+    assert read_stages(out) is not None
+
+
+def test_a_unit_without_a_bad_end_leaves_no_period_reached(monkeypatch):
+    case = _case(y2030=0.6, y2035=1.0)
+    p = _certified(monkeypatch, case, case, "inconclusive", "no_bad_end")
+    assert set(_words(p).values()) == {"inconclusive"}
+    assert _words(case)["2035"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "floor, reads",
+    [(0.1, True), (None, True), (-1.0, False), ("0", False), (float("inf"), False)],
+)
+def test_a_stored_resolution_floor_is_a_number(floor, reads):
+    case = _case(y2030=0.6, y2035=1.0)
+    case["stages"][0]["resolution_floor_h_per_year"] = floor
+    assert (read_stages(case) is not None) is reads
 
 
 def test_the_period_the_note_is_about_stays_the_worst():
@@ -197,7 +218,7 @@ def test_both_cases_miss_in_different_periods(monkeypatch, study):
         said["figure"]
         == "8 h a year in 2035 in the good case, 9 in 2030 in the bad case"
     )
-    assert said["stages_note"] == BOTH.split(" The ranges")[0]
+    assert said["stages_note"] == BOTH
 
 
 def test_the_list_of_periods_says_whose_hours_it_shows(monkeypatch):

@@ -391,7 +391,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         certified=certified if isinstance(certified, bool) else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
-        verdict=verdict if isinstance(verdict, str) else None,
+        verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,
     )
 
 

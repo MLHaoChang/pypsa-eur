@@ -15,11 +15,12 @@ function readable(s: unknown): s is EhStage {
   if (!s || typeof s !== 'object') return false
   const {
     period, years, lole_h_per_year: hours, lole_ci_h_per_year: ci, verdict, critical_pocket_bound_h_per_year: bound,
-  } = s as Partial<Record<keyof EhStage | 'critical_pocket_bound_h_per_year', unknown>>
+    resolution_floor_h_per_year: floor,
+  } = s as Partial<Record<keyof EhStage | 'critical_pocket_bound_h_per_year' | 'resolution_floor_h_per_year', unknown>>
   return typeof period === 'string' && PRINTABLE.test(period) && period.length <= 40 && isNumber(years) && years > 0
     && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && ci.every(isNumber)
     && ci[0] <= ci[1] && (verdict == null || VERDICTS.includes(verdict as string))
-    && (bound == null || (isNumber(bound) && bound >= 0))
+    && [bound, floor].every(v => v == null || (isNumber(v) && v >= 0))
 }
 
 /** The periods of a stored study: [] with one period, null when any of them cannot be read. A study travels with an

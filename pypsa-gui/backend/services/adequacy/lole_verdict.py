@@ -242,8 +242,12 @@ def stages_at_both_ends(
 
     worst = max(stages, key=rank)
     if _RANK[worst["verdict"]] != _RANK[verdict]:
-        # The ends miss it in different periods: the bad end's own words stand.
-        return {"stages": bad["stages"], "worst_stage": bad["worst_stage"]}
+        if verdict not in ("fail", "miss"):
+            return {"stages": bad["stages"], "worst_stage": bad["worst_stage"]}
+        # The ends miss it in different periods: no period is missed whatever
+        # the data, and the bad end's worst one gives the hours.
+        name = bad["worst_stage"]["period"]
+        worst = next(s for s in stages if s["period"] == name)
     return {"stages": stages, "worst_stage": worst}
 
 
@@ -292,9 +296,10 @@ def _readable_stage(s) -> bool:
     years, hours, lo, hi = map(finite, (s.get("years"), s.get("lole_h_per_year"), *ci))
     if None in (years, hours, lo, hi) or years <= 0 or hours < 0 or lo > hi:
         return False
-    bound = s.get("critical_pocket_bound_h_per_year")
-    if bound is not None and (finite(bound) is None or finite(bound) < 0):
-        return False
+    for key in ("critical_pocket_bound_h_per_year", "resolution_floor_h_per_year"):
+        v = s.get(key)
+        if v is not None and (finite(v) is None or finite(v) < 0):
+            return False
     return word is None or (isinstance(word, str) and word in _RANK)
 
 

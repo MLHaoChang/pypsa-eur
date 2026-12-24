@@ -128,6 +128,18 @@ def test_the_studys_own_verdict_is_passed_on(client, eh_base, verdict):
     assert _study(client, "Tool Baseline")["verdict"] == verdict
 
 
+@pytest.mark.parametrize("stored", ["certified", 1, ["pass"]])
+def test_a_verdict_the_app_does_not_know_is_not_passed_on(client, eh_base, stored):
+    report = {
+        **REPORT,
+        "certified": False,
+        "sections": {"certification": {"payload": {"verdict": stored}}},
+    }
+    eh_base.ctx.solver_state["eh_study"] = {"status": "done", "report": report}
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    assert _study(client, "Tool Baseline")["verdict"] is None
+
+
 def test_a_project_without_a_study_has_none(client, eh_base):
     assert client.post("/api/projects/Tool Baseline").status_code == 200
     assert _study(client, "Tool Baseline") is None
