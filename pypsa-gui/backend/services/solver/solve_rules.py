@@ -70,6 +70,27 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
     return bool(in_a_ring(n, n.snapshots))
 
 
+def _margin_counts_reach(n, cfg) -> bool:
+    """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
+    from services.solver.adequacy import reach_changes_the_margin
+
+    return reach_changes_the_margin(n, cfg)
+
+
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
@@ -87,6 +108,9 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

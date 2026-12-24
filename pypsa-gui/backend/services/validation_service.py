@@ -2410,6 +2410,9 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+_MARGIN_CHECK_SECONDS = 10.0
+
+
 def _check_capex_budget(n, solver_config) -> list[Issue]:
     """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
     from services.solver import capex_budget
@@ -2509,7 +2512,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     from services.solver.adequacy import ReserveMarginError
 
     try:
-        facts = reserve_margin_facts(n, solver_config)
+        facts = reserve_margin_facts(n, solver_config, seconds=_MARGIN_CHECK_SECONDS)
     except ReserveMarginError as exc:
         # Not a crashed diagnosis: the margin cannot read the network, and the
         # solve would refuse the same way. Say so here, by name (DC 20 b).
@@ -2536,11 +2539,35 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    not_counted = dict(facts.get("not_counted") or {})
-    if not_counted:
-        from services.solver.adequacy import not_counted_message
-        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
-                            not_counted_message(not_counted)))
+    from services.solver.adequacy import left_out_messages, unreachable_text
+    issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
+                  for text in left_out_messages(facts))
+
+    if facts.get("too_slow"):
+        issues.append(_warn(
+            "reserve_margin_left_to_the_solve", "", "",
+            f"This check stopped after {_MARGIN_CHECK_SECONDS:.0f} s: with this many connections and "
+            "different hours, what reaches every load takes longer to work out. The solve works it out "
+            "in full. If the reserve margin can't be reached, the solve fails or the results show the "
+            "margin as not met.",
+        ))
+
+    if facts.get("longer_solve"):
+        issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
+
+    if facts.get("warning"):
+        issues.append(_warn("reserve_margin_ring", "", "", facts["warning"]))
+
+    no_rate = list(facts.get("imports_without_data") or [])
+    if no_rate:
+        from services.solver.margin_flow import quoted
+
+        issues.append(_warn(
+            "reserve_margin_import_without_outage_data", "", "",
+            f"The reserve margin takes these grid imports as always available, because they have no "
+            f"outage data: {quoted(no_rate)}. Enter an outage rate if they "
+            "can fail.",
+        ))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2572,15 +2599,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                f"No plan built from your candidate set can reach the "
-                f"{margin:.1%} reserve margin{where}: it requires "
-                f"{required:,.1f} MW of derated firm capacity against a "
-                f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
-                f"whole fleet — every extendable at its p_nom_max, derated — "
-                f"tops out at {reachable:,.1f} MW. Raise a p_nom_max, add "
-                "candidate capacity, or lower the margin. (This is a "
-                "preflight error rather than an infeasible LP because every "
-                "term of it is a constant before the solve.)",
+                unreachable_text(n, margin, where, per),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
