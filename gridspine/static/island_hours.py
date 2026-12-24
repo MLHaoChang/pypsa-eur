@@ -254,7 +254,7 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
             assumed="; ".join(assumed_inputs(campus, online, "sc"))), ck, SC_COLUMNS)
         relays = tables["relay_check"]
         out["relays"] += _tagged(_with_pickup(campus, relays, assumed_inputs(campus, online, "relays"),
-                                              "i_pickup_ka"), ck, RELAY_COLUMNS)
+                                              "i_pickup_ka"), ck, (*RELAY_COLUMNS, "cleared_ka"))
         for r in relays.to_dict("records"):
             for col, v in r.items():
                 if col.startswith("relay_ka_at_"):
@@ -265,7 +265,7 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
         out["earth"] += _tagged(tables["earth_reference"], ck, EARTH_COLUMNS)
         out["earth_relays"] += _tagged(_with_pickup(campus, tables["earth_fault_relay_check"],
                                                     assumed_inputs(campus, online, "earth_relays"), "i_pickup_e_ka"),
-                                       ck, EARTH_RELAY_COLUMNS)
+                                       ck, (*EARTH_RELAY_COLUMNS, "cleared_ka"))
     return out
 
 
@@ -278,10 +278,12 @@ def _with_pickup(campus, df, base, pickup):
                               for r in df["relay"]])
 
 
-def _two_values(rows, unclear, current, pickup, sees) -> list:
+def _two_values(rows, unclear, pickup, sees) -> list:
     """The relay ``rows`` with the verdicts that rest on a requirement with two values not judged
     (``unclear``, ``frequency.two_values``): one that the two sensitivities decide differently, and a relay
-    that ``sees`` the fault when the fault's own sources have two values. One that is blind stays blind."""
+    that ``sees`` the fault when the fault's own sources have two values. One that is blind stays blind.
+    A relay's current falls once it is blind (nothing clears the fault, so its cables get hotter): what decides at
+    either sensitivity is ``cleared_ka``."""
     sensitivity, sources = unclear.get("relay_sensitivity"), unclear.get("gfl_min_case")
     out = []
     for r in rows:
@@ -289,7 +291,7 @@ def _two_values(rows, unclear, current, pickup, sees) -> list:
         if sensitivity is not None and r["verdict"] != NOT_DETERMINABLE:
             low, high = sorted(REQ_DEFAULTS["relay_sensitivity"] if v is None else float(v)
                                for v in (sensitivity.settings, sensitivity.campus))
-            if low * r[pickup] <= r[current] < high * r[pickup]:
+            if low * r[pickup] <= r["cleared_ka"] < high * r[pickup]:
                 why.append(str(sensitivity))
         if sources is not None and r["verdict"] == sees:
             why.append(str(sources))
@@ -321,8 +323,8 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
         for name, part in island_static_hour(campus, rows, urows, key, kept).items():
             acc[name] += part
     if unclear:
-        acc["relays"] = _two_values(acc["relays"], unclear, "relay_ka", "pickup_ka", SC.SEES)
-        acc["earth_relays"] = _two_values(acc["earth_relays"], unclear, "relay_e_ka", "i_pickup_e_ka", SEQ.SEES_E)
+        acc["relays"] = _two_values(acc["relays"], unclear, "pickup_ka", SC.SEES)
+        acc["earth_relays"] = _two_values(acc["earth_relays"], unclear, "i_pickup_e_ka", SEQ.SEES_E)
     return IslandStatic(**{name: pd.DataFrame(acc[name], columns=list(cols)) for name, cols in TABLES})
 
 

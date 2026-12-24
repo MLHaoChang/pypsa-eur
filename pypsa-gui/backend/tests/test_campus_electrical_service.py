@@ -296,30 +296,37 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+def _summary(text):
+    """A run's summary with ``text``'s rule and the other one as it is now; any other ``text`` as it stands."""
+    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
+
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
 @pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
 @pytest.mark.parametrize("text, stale", [
     ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
 def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import RUNNING_RULE
-
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace("%s", RUNNING_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
 
 
 @pytest.mark.parametrize("text, stale", [
     ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
 def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
-    from gridspine.static.island_sc import FAULT_RULE
-
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
-    path.write_text(text.replace("%s", FAULT_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
 
 

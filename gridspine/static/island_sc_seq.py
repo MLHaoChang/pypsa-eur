@@ -874,17 +874,20 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         need = s * float(pickup)
 
         def seen(site, units, island, cache):
-            """``(Fault, the relay's 3 I0, settled)``; a relay that does not see
-            the fault does not clear it, so its cables reach their limit."""
+            """``(Fault, the relay's 3 I0, settled, cleared_ka)``; a relay that does
+            not see the fault does not clear it, so its cables reach their limit.
+            ``cleared_ka``: as in ``ISC.relay_check``."""
+            cleared = None
             for t_s in (relay_clearing_s(r), math.inf):
                 sn, _, settled = hot_net(site, units, island, gfl, r["fault_bus"], "1ph", t_s, cache)
                 res = solve_fault(sn, r["fault_bus"], "1ph")
                 i_e = float(res.branch.set_index("branch").at[r["branch"], "i_e_ka"])
+                cleared = i_e if cleared is None else cleared
                 if not i_e < need:
                     break
-            return res, i_e, settled
+            return res, i_e, settled, cleared
 
-        fi, relay_ka, settled = seen(campus, sources, True, nets)
+        fi, relay_ka, settled, cleared_ka = seen(campus, sources, True, nets)
         grid_ka = seen(as_built, every, False, grid)[1]
         if not fi.determinable:
             verdict, detail = "not determinable", fi.note
@@ -897,6 +900,7 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
             detail = "; ".join(filter(None, [detail, NOT_SETTLED]))
         rows.append({"relay": r["relay"], "branch": r["branch"], "fault_bus": r["fault_bus"],
                      "i_pickup_e_ka": float(pickup), "relay_e_ka": relay_ka, "fault_e_ka": fi.earth_ka,
-                     "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail})
+                     "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail,
+                     "cleared_ka": cleared_ka})
     return pd.DataFrame(rows, columns=["relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
-                                       "grid_e_ka", "sensitivity", "verdict", "detail"])
+                                       "grid_e_ka", "sensitivity", "verdict", "detail", "cleared_ka"])

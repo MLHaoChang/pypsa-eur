@@ -488,7 +488,9 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
     current with the largest source out (``relay_n1_ka``, reported only: a
     feeder whose only source is out carries no fault to clear), and the
     current at each GFM current limit in ``sensitivity`` (default: the
-    requirements' ``i_max_sensitivity_pu``). ``as_built``: the campus of the
+    requirements' ``i_max_sensitivity_pu``). ``cleared_ka`` decides the verdict
+    at any s: the current with the cables as hot as when the relay clears the
+    fault (``island_hours._two_values``). ``as_built``: the campus of the
     grid-connected figures, where ``campus`` holds only running units. A
     screening, not a protection study."""
     refuse_built(campus)
@@ -516,17 +518,20 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
         need = s * float(r["i_pickup_ka"])
 
         def seen(units, override=None):
-            """``(RelayFault, its SeqNet, settled)`` with the cables as hot as the
-            fault leaves them; a relay that does not see the fault does not
-            clear it, so its cables reach their limit."""
+            """``(RelayFault, its SeqNet, settled, cleared_ka)`` with the cables as hot
+            as the fault leaves them; a relay that does not see the fault does not
+            clear it, so its cables reach their limit. ``cleared_ka``: its current
+            with the cables as hot as they are when it clears the fault."""
+            cleared = None
             for t_s in (SEQ.relay_clearing_s(r), math.inf):
                 sn, _, settled = SEQ.hot_net(campus, units, True, gfl_min_case, bus, "3ph", t_s, nets, override)
                 res = SEQ.relay_fault(sn, bus, r["branch"], decay)
+                cleared = res.relay_ka if cleared is None else cleared
                 if not res.relay_ka < need:
                     break
-            return res, sn, settled
+            return res, sn, settled, cleared
 
-        now, hot, settled = seen(sources)
+        now, hot, settled, cleared_ka = seen(sources)
         initial = SEQ.relay_fault(hot, bus, r["branch"])
         relay_ka, whole = now.relay_ka, now.total_at_relay_ka
         at_relay = f" (at the relay's {now.vn_relay_kv:g} kV)" if now.vn_relay_kv != vn[bus] else ""
@@ -559,5 +564,6 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
                "largest_out": largest, "relay_n1_ka": seen(rest)[0].relay_ka if largest else 0.0}
         for v in sensitivity:
             out[f"relay_ka_at_{v:g}"] = seen(sources, v)[0].relay_ka
+        out["cleared_ka"] = cleared_ka
         rows.append(out)
     return pd.DataFrame(rows)
