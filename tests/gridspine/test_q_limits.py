@@ -22,7 +22,7 @@ from gridspine.ingest.pandapower_source import load_case39_res, registry_from_ne
 from gridspine.schema.contracts import ContractError
 from gridspine.static import contingency as CON
 from gridspine.static import q_limits as QL
-from gridspine.static.capacity import capacity_ac
+from gridspine.static.capacity import capacity_ac, grid_holds
 from gridspine.static.connection import Facility, assess_connection
 from gridspine.static.contingency_set import branch_contingencies, take_out
 from gridspine.static.loadflow import branch_keys, run_lf
@@ -625,6 +625,39 @@ def test_a_grid_with_a_bus_out_of_service_is_screened_one_outage_at_a_time():
         assert (converged, islanded) == same[cid][:2], cid
         if converged:
             assert vm[:-1] == pytest.approx(same[cid][3], abs=2e-6), cid
+
+
+@pytest.mark.parametrize(
+    "name, share", [("case39", 1.05), ("case14", 1.2), ("case14", 1.5)]
+)
+def test_how_far_the_grid_holds_is_the_same_from_the_fast_model(name, share):
+    """``grid_holds`` with the solved base case, against ``q_limits.solve`` for every share."""
+    net = _grid(name, share, slack_limits=name == "case39")
+    pp.create_sgen(net, 12, p_mw=5.0, q_mvar=8.0, name="S1", scaling=0.9)
+    pp.create_sgen(net, 1, p_mw=5.0, q_mvar=8.0, name="S2")
+    solved = QL.solve(net)
+    assert solved is not None
+    rows = _set(net)
+    s1 = rows.iloc[-1:].assign(contingency_id="S1", element_ids=[["S1"]])
+    s2 = rows.iloc[-1:].assign(contingency_id="S2", element_ids=[["S2"]])
+    rows = pd.concat([rows.iloc[::3], s1, s2], ignore_index=True)
+    outcomes = CON.limited_outcomes(net, solved, rows)
+    before = net.load.copy(), net.gen.copy(), net.sgen.copy()
+    shares = []
+    for r in rows.itertuples(index=False):
+        converged, islanded, _ld, _vm = outcomes[r.contingency_id]
+        if islanded:
+            continue
+        slow, fast = grid_holds(net, r), grid_holds(net, r, (net, solved))
+        assert (slow is None) == (fast is None), r.contingency_id
+        if slow is not None:
+            assert fast[0] == slow[0] and fast[2] == slow[2], r.contingency_id
+            assert fast[1] == pytest.approx(slow[1], abs=1e-5)
+            assert (slow[0] == 100) == converged
+            shares.append(slow[0])
+    assert len(shares) > 5 and min(shares) < 100
+    for table, was in zip((net.load, net.gen, net.sgen), before):
+        assert table.equals(was)
 
 
 def test_a_unit_the_grid_does_not_have_is_refused_by_name():

@@ -224,7 +224,7 @@ def state_oracle(phase, frames, state, *, check_text=True):
                 else:
                     requested = {c["args"].get("hour") for c in calls
                                  if c["tool_name"] == "gridspine_get_connection_assessments"}
-                    assert {r["hour"] for r in rows} <= requested
+                    assert {r["hour"] for r in rows} <= requested, str(sorted(r["hour"] for r in rows))
                     connection = [r for r in assessments if r["check"] == "connection"]
                     passed = sum(r["status"] == "pass" for r in connection)
                     failed = sum(r["status"] == "fail" for r in connection)

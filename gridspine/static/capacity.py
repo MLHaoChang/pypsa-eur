@@ -55,6 +55,7 @@ from gridspine.static.contingency import (
     V_MAX_PU,
     V_MIN_PU,
     limited_outcomes,
+    outage_at_shares,
     solved_loading_pct,
 )
 from gridspine.static.contingency_set import take_out
@@ -170,6 +171,7 @@ class _State:
     loading: np.ndarray        # per branch, branch_keys order
     vm: np.ndarray             # per bus, bus-table order
     n1: dict                   # contingency_id -> (converged, islanded, loading, vm)
+    solved: tuple | None = None  # (the solved net, its ``q_limits.Solved``)
 
 
 def _evaluate(work, cset):
@@ -183,7 +185,7 @@ def _evaluate(work, cset):
     loading = solved_loading_pct(work)
     vm = work.res_bus["vm_pu"].to_numpy(dtype=float)
     n1 = limited_outcomes(work, solved, cset)
-    return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1)
+    return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1, solved=(work, solved))
 
 
 def _excess(loading, vm, crit):
@@ -237,11 +239,8 @@ def _named(ids: list) -> str:
     return ", ".join(ids[:NAMED]) + (f" and {len(ids) - NAMED} more" if len(ids) > NAMED else "")
 
 
-def grid_holds(net, outage):
-    """``(share, vm_pu, bus)``: the largest share in percent of the load and
-    generation ``net`` carries that solves with ``outage`` (a row of a
-    contingency set) taken out and every machine within its reactive power
-    limits, and the lowest voltage there; None when none does. ``net`` is left as it is."""
+def _outage_at_shares(net, outage):
+    """``contingency.outage_at_shares`` with ``q_limits.solve`` alone, for the grids that one does not take."""
     work = copy.deepcopy(net)
     unit = outage.element_ids[0]
     if outage.kind == "unit":
@@ -254,14 +253,32 @@ def grid_holds(net, outage):
     full = [(work[t], c, work[t][c].astype(float).copy())
             for t, cols in (("load", ("p_mw", "q_mvar")), ("sgen", ("p_mw", "q_mvar")), ("gen", ("p_mw",))) for c in cols]
 
+    def at_share(share):
+        for table, column, value in full:
+            table[column] = value * share
+        return None if QL.solve(work) is None else work.res_bus["vm_pu"].to_numpy(dtype=float)
+
+    return at_share
+
+
+def grid_holds(net, outage, solved=None):
+    """``(share, vm_pu, bus)``: the largest share in percent of the load and
+    generation ``net`` carries that solves with ``outage`` (a row of a
+    contingency set) taken out and every machine within its reactive power
+    limits, and the lowest voltage there; None when none does. ``net`` is left
+    as it is. ``solved``: ``(work, q_limits.solve(work))`` of a copy of ``net``,
+    which saves most of the time."""
+    at_share = outage_at_shares(*solved, outage) if solved else None
+    if at_share is None:
+        at_share = _outage_at_shares(net, outage)
+
     def lowest(percent):
         """The bus of the lowest voltage at ``percent``, None without a solution."""
-        for table, column, value in full:
-            table[column] = value * percent / 100.0
-        if QL.solve(work) is None:
+        vm = at_share(percent / 100.0)
+        if vm is None:
             return None
-        low = work.res_bus["vm_pu"].idxmin()
-        return percent, float(work.res_bus.at[low, "vm_pu"]), str(work.bus.at[low, "name"])
+        low = int(np.argmin(np.where(np.isnan(vm), np.inf, vm)))
+        return percent, float(vm[low]), str(net.bus["name"].iloc[low])
 
     # from the top: with little load a machine's lowest reactive power can be too much again
     best, tried = None, 101
@@ -292,7 +309,7 @@ def _left_out(net, cset, base: _State, before: str) -> tuple:
     unsolved = None
     if none:
         rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
-        holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
+        holds = {cid: grid_holds(net, rows[cid], base.solved) for cid in none[:NAMED]}
         far = [f"up to {h[0]} % with {cid} out (lowest voltage then {h[1]:.2f} pu, at {h[2]})"
                for cid, h in holds.items() if h and h[0] < 100]
         near = [f"with {cid} out (lowest voltage {h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h and h[0] == 100]

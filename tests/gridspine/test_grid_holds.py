@@ -131,7 +131,7 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
 
 def test_a_calculation_without_a_solution_at_any_load_says_that_instead(monkeypatch):
     net = _weak()
-    monkeypatch.setattr(capacity, "grid_holds", lambda net, outage: None)
+    monkeypatch.setattr(capacity, "grid_holds", lambda *_a: None)
     unsolved = _left_out(
         net, _branch_set(net), _evaluate(net, _branch_set(net)), "now"
     )[0]
@@ -149,7 +149,7 @@ def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fa
     monkeypatch.setattr(
         capacity,
         "grid_holds",
-        lambda net, o: (100 if both or o.contingency_id == "A-B-1" else 94, 0.81, "B"),
+        lambda net, o, _s: (100 if both or o.contingency_id == "A-B-1" else 94, 0.81, "B"),
     )
     text = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
     start = "At full load and generation a solution was found only from another starting point: with A-B-1 out "
@@ -171,7 +171,7 @@ def test_an_outage_that_solves_at_full_load_from_another_start_is_not_said_to_fa
 def test_only_the_named_outages_are_looked_at(monkeypatch):
     net, asked = _weak(), []
     monkeypatch.setattr(
-        capacity, "grid_holds", lambda n, o: asked.append(o.contingency_id)
+        capacity, "grid_holds", lambda n, o, _s: asked.append(o.contingency_id)
     )
     state = _State(None, None, {str(i): (False, False, None, None) for i in range(5)})
     cset = _branch_set(net).iloc[[0] * 5].assign(contingency_id=[*"01234"])
