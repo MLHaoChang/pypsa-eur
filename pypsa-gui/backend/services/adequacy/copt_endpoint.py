@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from services.adequacy.demand import refuse_no_load
 from services.adequacy.run_assumptions import (
     common_cause_row,
+    loads_off_rows,
     maintenance_row,
     voll_is_set,
     voll_missing_row,
@@ -67,6 +69,7 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
+        refuse_no_load(n)
         units, residual, w = fleet_and_residual(n, cfg=cfg)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
@@ -76,6 +79,7 @@ def build_copt_payload(
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
         activity = _activity_summary(n, _period_blocks(residual.index))
+        off_rows = loads_off_rows(n)
     if not units:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
@@ -121,7 +125,7 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir),
+        "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
@@ -192,6 +196,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
+    study_out_of_date_note: str | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -221,7 +226,7 @@ def build_fmea_modes_payload(
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
-                              study_edited_since)
+                              study_edited_since, study_out_of_date_note)
     if study is not None:
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
@@ -289,6 +294,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_out_of_date(sweep),
             **_sweep_refused(sweep)}
 
 
@@ -302,6 +308,17 @@ def _edited_since_sweep(sweep: dict | None) -> bool | None:
     from services.study_state import edited_since
 
     return edited_since(sweep)
+
+
+def _sweep_out_of_date(sweep: dict | None) -> dict:
+    """Why a finished sweep reads out of date with no edit (``out_of_date_note``),
+    as ``sweep_out_of_date_note``; empty when it does not."""
+    if not sweep or sweep.get("status") not in ("done", "aborted"):
+        return {}
+    from services.study_state import out_of_date_note
+
+    found = out_of_date_note(sweep)
+    return {"sweep_out_of_date_note": found} if found else {}
 
 
 def _sweep_refused(sweep: dict | None) -> dict:
@@ -321,6 +338,7 @@ def _sweep_fields(sweep: dict | None) -> dict:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_out_of_date(sweep),
             **_sweep_refused(sweep)}
 
 
@@ -329,6 +347,7 @@ def _study_fmea_modes(
     finished_at: float | None,
     sweep: dict | None,
     edited_since: bool | None = None,
+    out_of_date_note: str | None = None,
 ) -> dict | None:
     """The ``/fmea_modes`` body from the study's ``fmea_top`` rows, or None
     when the live path answers (no rows, or a sweep finished after it).
@@ -354,7 +373,8 @@ def _study_fmea_modes(
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
             "study_finished_at": finished_at,
-            "edited_since_study": edited_since}
+            "edited_since_study": edited_since,
+            **({"out_of_date_note": out_of_date_note} if out_of_date_note else {})}
 
 
 #: The finished statuses whose record can hold the report it stored.
@@ -368,7 +388,7 @@ def study_fmea_args(state: dict) -> dict:
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import edited_since
+    from services.study_state import edited_since, out_of_date_note
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -388,5 +408,6 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
+            "study_out_of_date_note": out_of_date_note(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

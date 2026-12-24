@@ -182,8 +182,12 @@ def _gate(n: Any, solve: dict, source: str, state: dict | None = None) -> dict |
     if source == "ac_pf":
         st = solver_state()
         if st.get("ac_pf_results") is None or st.get("ac_pf_convergence") is None:
+            from services.run_grid_pf import failure_reason
+
+            why = failure_reason(st)
             return _unavailable("ac_pf_not_available",
-                                "No AC power-flow result exists; run the AC PF stage or use source='lopf'.",
+                                "No AC power flow has run yet. Switch it on in the solver settings and run again."
+                                if why is None else f"The AC power flow failed: {why}. There are no AC results.",
                                 solve=solve)
     elif solver_state().get("ac_pf_results") is not None:
         if not isinstance(solver_state().get("lopf_results"), dict):

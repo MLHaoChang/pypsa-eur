@@ -48,6 +48,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from services.adequacy.demand import loads_in_service
 from services.adequacy.stress import StressValidationError, _multipliers
 
 METHODS = ("quantile", "sample_average")
@@ -252,7 +253,7 @@ def _year(n, period) -> BundleYear:
     load = np.zeros(len(snaps))
     loads = n.loads
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
-    for name in loads.index:
+    for name in loads_in_service(n):
         if str(loads.at[name, "bus"]) not in elec:
             continue
         if p_set_t is not None and name in getattr(p_set_t, "columns", []):

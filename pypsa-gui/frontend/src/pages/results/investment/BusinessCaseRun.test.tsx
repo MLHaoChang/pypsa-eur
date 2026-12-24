@@ -181,6 +181,13 @@ describe('the served row reason (BC 17)', () => {
 })
 
 describe('the KPI row (UX 6)', () => {
+  it('says beside an IRR that it hangs on its early income (IRR-NOTE-1)', () => {
+    mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, project_irr: { value: 0.24, status: 'ok', reason: 'Why.', unit: null, basis: null } } } })
+    expect(screen.getByTestId('bc-kpi-project_irr').textContent).toContain('24.00 %')
+    expect(screen.getByTestId('bc-kpi-note-project_irr').textContent).toBe('Why.')
+    expect(screen.queryByTestId('bc-kpi-note-project_npv')).toBeNull()
+  })
+
   it('reads ok values, and n/a or not established with the reason in words, never 0', () => {
     mount(DONE)
     expect(screen.getByTestId('bc-kpi-project_npv').textContent ?? '').toContain('EUR')
@@ -268,6 +275,13 @@ describe('the run', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByTestId('bc-out-of-date').textContent)
       .toContain('Out of date: the business-case lines and the investment case changed')
+  })
+
+  it('names an app update as the cause when nothing in the project changed', () => {
+    mount({ ...DONE, staleness: { stale: true, changed: ['app_update'] } })
+    const text = screen.getByTestId('bc-out-of-date').textContent
+    expect(text).toContain('Out of date: an app update now counts links built in stages from their own build year')
+    expect(text).toContain('Run the business case again')
   })
 
   it('the break-even select stores through the caller', () => {

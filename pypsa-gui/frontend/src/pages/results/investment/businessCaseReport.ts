@@ -189,7 +189,10 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   rate_list_length: () => 'one debt rate per tenor year',
   replacement_outside_axis: () => 'replacements inside the analysis period',
   tax_basis_invalid: () => 'a valid tax basis',
-  tax_input_missing: a => plain(a[0]) || 'a tax input',
+  // A write-off names its asset, and why its class cannot be applied (`tax_layers._class_at`).
+  tax_input_missing: a => a[0] === 'depreciation_class' && a[1]
+    ? `a depreciation class for “${displayName(a[1])}”${a[2] ? ` (${a.slice(2).join(':')})` : ''}`
+    : plain(a[0]) || 'a tax input',
   tax_layers_missing: () => 'the tax layers',
   tax_not_established: () => 'the tax section',
   tax_pack_missing: () => 'a tax pack',
@@ -376,7 +379,7 @@ export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'y
   { key: 'project_irr', label: 'Project IRR', fmt: 'pct' },
   { key: 'equity_npv', label: 'Equity NPV', fmt: 'amount' },
   { key: 'equity_irr', label: 'Equity IRR', fmt: 'pct' },
-  { key: 'payback_years', label: 'Payback', fmt: 'years' },
+  { key: 'payback_years', label: 'Payback from financial close', fmt: 'years' },
   { key: 'min_dscr', label: 'Minimum DSCR', fmt: 'ratio' },
   { key: 'avg_dscr', label: 'Average DSCR', fmt: 'ratio' },
   { key: 'ebitda_margin_gross', label: 'EBITDA margin (gross)', fmt: 'pct' },
@@ -492,7 +495,12 @@ export function staleText(s: BusinessCaseStudy | null): string | null {
   if (!s?.report || !st) return null
   if (st.stale === null) return `Unconfirmed: ${reasonWords(st.reason ?? null)}.`
   if (!st.stale) return null
-  const parts = (st.changed ?? []).map(c => STALE_PART[c] ?? words(c).toLowerCase())
+  const changed = (st.changed ?? []).filter(c => c !== 'app_update')
+  if (!changed.length && st.changed?.length) {
+    return 'Out of date: an app update now counts links built in stages from their own build year, and a line'
+      + ' of this case uses the size of such a link. Run the business case again for current figures.'
+  }
+  const parts = changed.map(c => STALE_PART[c] ?? words(c).toLowerCase())
   return `Out of date: ${parts.length ? `${parts.join(' and ')} changed` : reasonWords(st.reason ?? null)}`
     + ' since this report was computed. Run the business case again for current figures.'
 }

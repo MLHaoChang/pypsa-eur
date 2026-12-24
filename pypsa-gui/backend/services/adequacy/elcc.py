@@ -309,6 +309,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
                  f"{float(st.eff_store)!r}\x1f{float(st.eff_dispatch)!r}\x1f"
                  f"{float(getattr(st, 'q', 0.0))!r}\x1e".encode())
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        es = getattr(st, "energy_series", None)
+        h.update(b"" if es is None else b"\x1f" + np.asarray(es, dtype=np.float64).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
@@ -326,6 +328,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
                  f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
+        for mw in p.feeder_mw:  # E4-06
+            h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
     # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
     # are any, so a key without windows is the key it always was.
     for i, m in getattr(inputs, "planned_out", ()) or ():
@@ -338,6 +342,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     if step_h is not None:
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    # E4-10: and where the hours stand for the year, each set of units out.
+    for share, out in getattr(inputs, "planned_states", ()) or ():
+        h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material
+        for i, m in out:
+            h.update(f"\x1a{int(i)}\x1f{len(m)}\x1f".encode())
+            h.update(np.packbits(np.asarray(m, dtype=bool)).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):

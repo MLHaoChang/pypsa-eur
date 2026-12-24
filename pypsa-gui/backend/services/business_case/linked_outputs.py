@@ -716,6 +716,12 @@ def read(
     )
 
 
+def linked_id(quantity_source: str | None) -> str | None:
+    """The output id of a `linked:<id>@<version>` source; None for a typed or shared quantity."""
+    kind, _, rest = (quantity_source or "").partition(":")
+    return rest.rpartition("@")[0] if kind == "linked" else None
+
+
 def resolve(line, n, solve: LinkedSolve, **params) -> Series | NotEvaluated:
     """The series a `linked:<id>@<version>` line reads, in the line's unit."""
     output_id, _, version = line.quantity_source.split(":", 1)[1].rpartition("@")
