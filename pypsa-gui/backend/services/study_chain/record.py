@@ -678,7 +678,8 @@ def evaluate(
                 **((floor_rules or {}) if has_floor else {}),
             }
             if stage != "planning":  # the only stage that keeps a cost (`COST_RULES`)
-                from services.solver.solve_rules import COST_RULES  # not at import: the solve stack
+                # Imported here: at import time it would load the solve stack.
+                from services.solver.solve_rules import COST_RULES
 
                 reached = {k: v for k, v in reached.items() if k not in COST_RULES}
             if any(held.get(k) != v for k, v in reached.items()):
