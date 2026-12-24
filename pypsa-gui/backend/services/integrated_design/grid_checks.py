@@ -437,8 +437,7 @@ def _name(campus: Mapping, element) -> str:
 def _only_the_grid(campus: Mapping, element) -> bool:
     """Whether the loss of this branch leaves the site in one piece, without the grid."""
     grid = campus["pcc"]["bus"]
-    at_grid = [x for x in _pairs(campus) if grid in x[:2]]
-    if len(at_grid) != 1 or at_grid[0][2] != _name(campus, element):
+    if _name(campus, element) not in {n for a, b, n in _pairs(campus) if grid in (a, b)}:  # fmt: skip
         return False
     rest = {b for b in campus["buses"] if b != grid}
     seen, ahead = set(), [next(iter(rest))] if rest else []
