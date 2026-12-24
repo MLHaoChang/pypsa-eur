@@ -717,6 +717,11 @@ export function McPanel() {
                   {result.maintenance.summary}.
                 </span>
               )}
+              {m.worst_starts && (
+                <span data-testid="mc-worst-starts" className="text-[10px] text-muted self-end">
+                  {m.worst_starts.text}
+                </span>
+              )}
               {m.converged === false && (
                 <span className="text-[10px] text-warn self-end">
                   draw cap reached before the target coefficient of variation
@@ -800,6 +805,11 @@ export function McPanel() {
               {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
                   Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
+                </p>
+              )}
+              {m?.worst_starts && (
+                <p className="text-[10px] text-muted" data-testid="elcc-worst-starts">
+                  These credits use the assumed chance that a generator fails to start, not the worst one measured.
                 </p>
               )}
               <p className="text-[10px] text-muted" data-testid="elcc-non-additivity">

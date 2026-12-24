@@ -1878,6 +1878,11 @@ export function EhReferenceDesignPanel() {
                           {plainIds(certification.critical_feeder_note)}
                         </span>
                       )}
+                      {certification.worst_starts && (
+                        <span data-testid="eh-certification-starts" className="text-muted">
+                          {certification.worst_starts.text}
+                        </span>
+                      )}
                       {certification.repair_note && (
                         <span data-testid="eh-certification-repair" className="text-muted">
                           {certification.repair_note}

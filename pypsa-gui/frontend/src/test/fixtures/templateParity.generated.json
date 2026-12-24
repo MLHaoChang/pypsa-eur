@@ -3614,6 +3614,40 @@
    },
    {
     "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": null,
+    "id": "generator.chance_to_fail_at_a_start",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "start_failure_rate",
+    "options": [],
+    "options_plain": [],
+    "order": 47,
+    "part": null,
+    "plain_name": "Chance to fail at a start",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 100.0,
+    "scope": "Generator",
+    "short_help": "How often the generator does not start when it is called, e.g. 1 %.",
+    "unit_display": "%",
+    "unit_storage": "fraction"
+   },
+   {
+    "aliases": [],
     "blank": "keep",
     "default": {
      "source": "none",
@@ -10106,7 +10140,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "48a8d78024d5ad65d0abf9cd9a2d0b12ca7b4797de76234eb9e71a54a1ddd819"
+  "version": "678a54254970ea07269993f168149f6b26c731869c9a7e8fe93cb70e5e1c5ae5"
  },
  "schemas": {
   "Bus": {
@@ -11373,6 +11407,24 @@
        "technical_name": "p_max_pu_includes_outages",
        "unit_display": "",
        "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often the generator does not start when it is called, e.g. 1 %. It is part of the outage rate, not on top of it. Empty assumes 0.13 % for generators that burn a fuel, and checks the goal at 1.88 % as well. 0 leaves failed starts out. Read by the adequacy analysis only.",
+       "key": "start_failure_rate",
+       "key_param": false,
+       "kind": "number",
+       "label": "Chance to fail at a start",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 100.0,
+       "technical_name": "start_failure_rate",
+       "unit_display": "%",
+       "unit_storage": "fraction"
       }
      ],
      "id": "performance",

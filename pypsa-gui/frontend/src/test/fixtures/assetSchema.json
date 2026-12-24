@@ -1372,6 +1372,24 @@
       "part": null,
       "blank": "clear",
       "technical_name": "p_max_pu_includes_outages"
+     },
+     {
+      "key": "start_failure_rate",
+      "group": "performance",
+      "label": "Chance to fail at a start",
+      "help": "How often the generator does not start when it is called, e.g. 1 %. It is part of the outage rate, not on top of it. Empty assumes 0.13 % for generators that burn a fuel, and checks the goal at 1.88 % as well. 0 leaves failed starts out. Read by the adequacy analysis only.",
+      "unit_display": "%",
+      "unit_storage": "fraction",
+      "scale": 100.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "start_failure_rate"
      }
     ]
    }

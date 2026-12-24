@@ -194,6 +194,12 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
     expect(line.textContent).toBe(note)
   })
 
+  it('says what the worst chance of a failed start would mean, also on a pass', async () => {
+    const text = 'With generators that fail to start as often as the worst ones measured, 1.2 h/yr are expected.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, worst_starts: { lole_h_per_year: 1.2, text } })
+    expect(screen.getByTestId('eh-certification-starts').textContent).toBe(text)
+  })
+
   it('shows no line without that note', async () => {
     await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
     expect(screen.queryByTestId('eh-certification-repair')).toBeNull()

@@ -76,6 +76,7 @@
     "sk_max_mva": "Maximum short-circuit power",
     "sk_min_mva": "Minimum short-circuit power",
     "stand_by_cost": "Stand-by cost",
+    "start_failure_rate": "Chance to fail at a start",
     "start_up_cost": "Start-up cost"
   },
   "GlobalConstraint": {
