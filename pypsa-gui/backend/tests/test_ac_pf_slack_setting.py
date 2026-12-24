@@ -101,3 +101,11 @@ def test_a_bus_without_a_generator_in_service_is_refused(switched_off):
     with pytest.raises(ValueError, match="no generator in service"):
         ac_pf_service.run_ac_pf_stage(n, cfg, queue.Queue())
     assert n.generators.control.equals(before[0]) and n.generators_t.p_set.equals(before[1])
+
+
+def test_the_automatic_pick_counts_only_units_that_are_on():
+    """A large unit that is off on another island must not name that island's bus."""
+    n = _net()
+    n.add("Generator", "off", bus="c", p_nom=9000.0, active=False)
+    n.buses["control"] = "PQ"
+    assert ac_pf_service._pick_ac_pf_slack_bus(n, SolverConfig()) == "b"

@@ -195,7 +195,7 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     Order of precedence:
       1. User-specified `cfg.ac_pf_slack_bus` (must exist as a bus).
       2. Bus already marked with `control='Slack'` (smallest index, deterministic).
-      3. Auto-pick: bus with the largest aggregate p_nom across generators.
+      3. Auto-pick: bus with the largest aggregate p_nom across the generators that are on.
       4. Bus with the largest mean dispatch (sum of |generators_t.p|).
       5. Fallback: the first bus in n.buses.
 
@@ -219,7 +219,8 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
             chosen = str(already.index[0])
     # (3) largest aggregate p_nom
     if not chosen and not n.generators.empty:
-        gen_by_bus = n.generators.groupby("bus")["p_nom"].sum()
+        on = n.generators[n.generators["active"].fillna(True).astype(bool)]
+        gen_by_bus = on.groupby("bus")["p_nom"].sum()
         if not gen_by_bus.empty:
             chosen = str(gen_by_bus.idxmax())
     # (4) largest mean dispatch
