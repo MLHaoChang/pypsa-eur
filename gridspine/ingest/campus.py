@@ -208,6 +208,13 @@ the shares must sum to 1 within ``SHARE_TOL``, so a share set never loses
 or doubles load. Units sharing a name with no share at all are read as
 before.
 
+A load may carry ``load_kind``: ``{value, source}``, what the load is and
+who said so. ``value`` is one of ``LOAD_KINDS`` or ``not_stated``; ``source``
+is ``template`` (drafted from what the project's template states) or ``user``.
+Plain text is read as the user's. It decides which load model a hand-off gives
+the load; without the key nobody was asked, and nothing guesses it. A user's
+``not_stated`` is an answer: a caller's own knowledge does not replace it.
+
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
 """
@@ -215,10 +222,10 @@ import dataclasses
 import math
 from collections import deque
 from pathlib import Path
+from typing import NamedTuple
 
 import pandapower as pp
 import pandas as pd
-import yaml
 
 from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
 from gridspine.schema.contracts import ContractError
@@ -230,6 +237,8 @@ from gridspine.schema.island import (
     validate_unit_island,
 )
 from gridspine.schema.network import validate_canonical
+from gridspine.schema.refusal import is_finite_number, load_yaml, short, text_name
+from gridspine.schema.sources import SOURCES
 from gridspine.schema.switches import (
     BLOCKS,
     INTERRUPTION_FIELDS,
@@ -244,8 +253,14 @@ from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
-SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
+#: What a load can be (``load_kind``). The app's site facts use the same list.
+LOAD_KIND = "load_kind"
+LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
+#: The kind that is IT alone; a load that also holds the cooling is not.
+IT_LOAD = "it"
+NOT_STATED = "not_stated"
+LOAD_KIND_SOURCES = ("template", "user")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")
 #: The unit kinds a vendor model may be given for (GC-01): every kind that
 #: is plant, not a load.
@@ -408,6 +423,8 @@ class Campus:
     #: The declared plant (``pcc.plant``, GC-04e): a ``psse_pack.Plant`` on
     #: its PoC transformer, or None when the campus does not declare one.
     plant: object = None
+    #: What each load is, ``{load unit: LoadKind}``; only loads that state ``load_kind`` appear.
+    load_kinds: dict = dataclasses.field(default_factory=dict)
     #: The switches, ``{name: row}``, and their interlocks, as
     #: ``schema/switches.check_switching`` gives them; empty when there are none.
     switches: dict = dataclasses.field(default_factory=dict)
@@ -451,7 +468,7 @@ def _series_capacitors(caps, buses, idx, net, rows, edges):
     for cname, cs in caps.items():
         where = f"series_capacitors.{cname}"
         _fields(where, cs, _SERIES_CAP_VALUES, _SERIES_CAP_STRUCTURAL)
-        a, b = str(cs.get("from_bus")), str(cs.get("to_bus"))
+        a, b = (text_name(where, f, cs.get(f)) for f in ("from_bus", "to_bus"))
         if a == b:
             raise ContractError(f"{where}: from_bus and to_bus are the same bus {a!r}")
         if _bus_kv(f"{where}.from_bus", buses, a) != _bus_kv(f"{where}.to_bus", buses, b):
@@ -471,7 +488,7 @@ def _series_capacitors(caps, buses, idx, net, rows, edges):
             source = cs["k"]["source"]
         protection = cs.get("protection", "bypassed")
         if protection not in SERIES_CAP_PROTECTIONS:
-            raise ContractError(f"{where}.protection must be one of {list(SERIES_CAP_PROTECTIONS)}, got {protection!r}")
+            raise ContractError(f"{where}.protection must be one of {list(SERIES_CAP_PROTECTIONS)}, got {short(protection)}")
         x_pu = -xc / (buses[a] ** 2 / NET_BASE_MVA)
         i = pp.create_impedance(net, idx[a], idx[b], rft_pu=0.0, xft_pu=x_pu, rtf_pu=0.0, xtf_pu=x_pu,
                                 sn_mva=NET_BASE_MVA, name=str(cname))
@@ -491,15 +508,15 @@ def _line_x(where, line, cap_buses, net):
         raise ContractError(f"{where}.line: a k entry needs the name of the cable it compensates")
     hit = net.line[net.line["name"] == line]
     if hit.empty:
-        raise ContractError(f"{where}.line: {line!r} is not a cable of the campus")
+        raise ContractError(f"{where}.line: {short(line)} is not a cable of the campus")
     ln = hit.iloc[0]
     ends = {net.bus.at[ln.from_bus, "name"], net.bus.at[ln.to_bus, "name"]}
     if len(ends & set(cap_buses)) != 1:
-        raise ContractError(f"{where}.line: cable {line!r} ({sorted(ends)}) is not in series with the capacitor "
+        raise ContractError(f"{where}.line: cable {short(line)} ({sorted(ends)}) is not in series with the capacitor "
                             f"({sorted(cap_buses)}); it must share exactly one of its buses")
     x = float(ln.x_ohm_per_km) * float(ln.length_km) / float(ln.parallel)
     if not math.isfinite(x) or x <= 0:
-        raise ContractError(f"{where}.line: cable {line!r} has no positive reactance to compensate, got {x}")
+        raise ContractError(f"{where}.line: cable {short(line)} has no positive reactance to compensate, got {x}")
     return x
 
 
@@ -518,15 +535,15 @@ def _relays(c, buses, trafos, cables, rows):
             raise ContractError(f"{where}: needs a mapping with a string 'name'")
         where = f"relays.{r['name']}"
         _fields(where, r, ("i_pickup_ka", "i_pickup_e_ka", "t_min_s"), ("name", "branch", "fault_bus", "timing"))
-        branch = str(r.get("branch"))
+        branch = text_name(where, "branch", r.get("branch"))
         kind = "line" if branch in cables else "trafo" if branch in trafos else None
         if kind is None:
-            raise ContractError(f"{where}: branch {branch!r} is not a cable or transformer of the campus")
-        if str(r.get("fault_bus")) not in buses:
-            raise ContractError(f"{where}: fault_bus {r.get('fault_bus')!r} is not a campus bus")
+            raise ContractError(f"{where}: branch {short(branch)} is not a cable or transformer of the campus")
+        if text_name(where, "fault_bus", r.get("fault_bus")) not in buses:
+            raise ContractError(f"{where}: fault_bus {short(r.get('fault_bus'))} is not a campus bus")
         timing = r.get("timing")
         if timing not in _RELAY_TIMINGS:
-            raise ContractError(f"{where}.timing is {timing!r}; allowed {list(_RELAY_TIMINGS)}")
+            raise ContractError(f"{where}.timing is {short(timing)}; allowed {list(_RELAY_TIMINGS)}")
         if "i_pickup_ka" not in r and "i_pickup_e_ka" not in r:
             raise ContractError(f"{where}: needs a pickup, i_pickup_ka (phase) or i_pickup_e_ka (earth fault)")
         pickup = _tagged(where, "i_pickup_ka", r, rows) if "i_pickup_ka" in r else math.nan
@@ -554,7 +571,7 @@ def _windings(where, tname, ts, earth, assumptions):
         assumptions.append(f"{tname}: no vector_group; taken as {group} (assumed)")
     m = _VECTOR_GROUP.fullmatch(group) if isinstance(group, str) else None
     if m is None:
-        raise ContractError(f"{where}.vector_group {group!r} is not a vector group such as 'Dyn11' or 'YNd5' "
+        raise ContractError(f"{where}.vector_group {short(group)} is not a vector group such as 'Dyn11' or 'YNd5' "
                             "(HV D/Y/YN, LV d/y/yn, clock 0-11)")
     out = {}
     for side, code in (("hv", m.group(1)), ("lv", m.group(2))):
@@ -587,12 +604,12 @@ def _tagged(where, field, spec, rows):
         raise ContractError(f"{where}: missing {field}")
     entry = spec[field]
     if not isinstance(entry, dict) or "value" not in entry or "source" not in entry:
-        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {entry!r}")
-    if entry["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {entry['source']!r}; allowed {sorted(SOURCES)}")
+        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(entry)}")
+    if not isinstance(entry["source"], str) or entry["source"] not in SOURCES:
+        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(SOURCES)}")
     v = entry["value"]
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise ContractError(f"{where}.{field} value must be a finite number, got {v!r}")
+    if not is_finite_number(v):
+        raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")
     if v < 0 or (v == 0 and field not in _MAY_BE_ZERO):
         raise ContractError(f"{where}.{field} must be {'non-negative' if field in _MAY_BE_ZERO else 'positive'}, got {v}")
     rows.append({"element": where.split(".")[-1], "param": field, "value": float(v), "source": entry["source"]})
@@ -602,9 +619,10 @@ def _tagged(where, field, spec, rows):
 def _fields(where, spec, required, structural=()):
     if not isinstance(spec, dict):
         raise ContractError(f"{where}: expected a mapping, got {type(spec).__name__}")
-    unknown = sorted(set(spec) - set(required) - set(structural))
+    unknown = sorted(set(spec) - set(required) - set(structural), key=str)
     if unknown:
-        raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(set(required) | set(structural))}")
+        raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(set(required) | set(structural))}")
+    text_name(where, "pypsa_name", spec.get("pypsa_name"))
 
 
 def _share(where, us):
@@ -612,8 +630,8 @@ def _share(where, us):
     if PYPSA_SHARE not in us:
         return
     s = us[PYPSA_SHARE]
-    if isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s) or not 0 < s <= 1:
-        raise ContractError(f"{where}.{PYPSA_SHARE} must be a number in (0, 1], got {s!r}")
+    if not is_finite_number(s) or not 0 < s <= 1:
+        raise ContractError(f"{where}.{PYPSA_SHARE} must be a number in (0, 1], got {short(s)}")
 
 
 def _shares_sum(units):
@@ -635,12 +653,44 @@ def _shares_sum(units):
             raise ContractError(f"units sharing pypsa_name {pname!r}: their {PYPSA_SHARE} sum to {total!r}, not 1")
 
 
+class LoadKind(NamedTuple):
+    """What a load is (one of ``LOAD_KINDS``, None: not stated) and who said so (None: nobody was asked).
+    ``contradicts``, only set by a hand-off: the template's kind in the file and the site's kind that differs from it;
+    ``kind`` is then None."""
+
+    kind: str | None
+    source: str | None
+    contradicts: tuple | None = None
+
+
+def check_load_kind(where, kind, allowed=LOAD_KINDS) -> str:
+    """``kind``, refused unless it is one of ``allowed``."""
+    if kind not in allowed:
+        raise ContractError(f"{where}: unknown load kind {short(kind)}; allowed {list(allowed)}")
+    return kind
+
+
+def _load_kind(where, stated) -> LoadKind:
+    """A load's ``load_kind``: ``{value, source}``, or plain text, which is the user's."""
+    if not isinstance(stated, dict):
+        stated = {"value": stated, "source": "user"}
+    if set(stated) != {"value", "source"}:
+        got = [short(k) for k in list(stated)[:4]] + ([f"{len(stated) - 4} more"] if len(stated) > 4 else [])
+        raise ContractError(f"{where}: needs a value and a source and nothing else, got {', '.join(got) or 'neither'}")
+    kind, source = check_load_kind(where, stated["value"], (*LOAD_KINDS, NOT_STATED)), stated["source"]
+    if source not in LOAD_KIND_SOURCES:
+        raise ContractError(f"{where}: unknown source {short(source)}; allowed {list(LOAD_KIND_SOURCES)}")
+    if kind == NOT_STATED and source != "user":
+        raise ContractError(f"{where}: only the user can state {NOT_STATED!r}; a template leaves the key out")
+    return LoadKind(None if kind == NOT_STATED else kind, source)
+
+
 def _flags(where, spec):
     """Check the untagged asset flags (``existing``, ``library_id``)."""
     if "existing" in spec and not isinstance(spec["existing"], bool):
-        raise ContractError(f"{where}.existing must be true or false, got {spec['existing']!r}")
+        raise ContractError(f"{where}.existing must be true or false, got {short(spec['existing'])}")
     if "library_id" in spec and not (isinstance(spec["library_id"], str) and spec["library_id"]):
-        raise ContractError(f"{where}.library_id must be a non-empty string, got {spec['library_id']!r}")
+        raise ContractError(f"{where}.library_id must be a non-empty string, got {short(spec['library_id'])}")
 
 
 def _commissioned(where, spec, rows):
@@ -652,14 +702,14 @@ def _commissioned(where, spec, rows):
 
 
 def _whole(where, field, v):
-    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
-        raise ContractError(f"{where}.{field} must be a whole number of at least 1, got {v!r}")
+    if not is_finite_number(v) or not isinstance(v, int) or v < 1:
+        raise ContractError(f"{where}.{field} must be a whole number of at least 1, got {short(v)}")
     return v
 
 
 def _bus_kv(where, buses, name):
     if name not in buses:
-        raise ContractError(f"{where}: unknown bus {name!r}; the campus buses are {sorted(buses)}")
+        raise ContractError(f"{where}: unknown bus {short(name)}; the campus buses are {sorted(buses)}")
     return buses[name]
 
 
@@ -680,7 +730,7 @@ def campus_f_hz(c) -> int:
     """The campus's nominal frequency: ``campus.f_hz``, 50 or 60, 50 when unstated."""
     f_hz = c.get("f_hz", 50)
     if f_hz not in (50, 60):
-        raise ContractError(f"campus.f_hz must be 50 or 60, got {f_hz!r}")
+        raise ContractError(f"campus.f_hz must be 50 or 60, got {short(f_hz)}")
     return f_hz
 
 
@@ -692,13 +742,13 @@ def build_campus(spec, reader=None) -> Campus:
     if not isinstance(spec, dict) or not isinstance(spec.get("campus"), dict):
         raise ContractError("a campus description needs a top-level 'campus' mapping")
     c = spec["campus"]
-    unknown = sorted(set(c) - _TOP)
+    unknown = sorted(set(c) - _TOP, key=str)
     if unknown:
-        raise ContractError(f"campus: unknown key(s) {unknown}; allowed {sorted(_TOP)}")
+        raise ContractError(f"campus: unknown key(s) {short(unknown)}; allowed {sorted(_TOP)}")
     for key in ("pcc", "units"):
         if key not in c:
             raise ContractError(f"campus: missing {key!r}")
-    name = str(c.get("name") or "CAMPUS")
+    name = text_name("campus", "name", c.get("name") or "CAMPUS")
     vendor_models = check_vendor_models(c.get("vendor_models"), VENDOR_MODEL_KINDS)
     f_hz = campus_f_hz(c)
     rows = []
@@ -708,13 +758,19 @@ def build_campus(spec, reader=None) -> Campus:
     _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant"))
     tie_open = pcc.get("tie_normally_open", False)
     if not isinstance(tie_open, bool):
-        raise ContractError(f"pcc.tie_normally_open must be true or false, got {tie_open!r}")
+        raise ContractError(f"pcc.tie_normally_open must be true or false, got {short(tie_open)}")
     if tie_open and "p_connection_mw" not in pcc:
         raise ContractError("pcc.tie_normally_open needs pcc.p_connection_mw, the tie's rating the "
                             "grid-connected checks are made at")
     if "bus" not in pcc or "vn_kv" not in pcc:
         raise ContractError("pcc: needs 'bus' and 'vn_kv'")
-    buses = {str(pcc["bus"]): float(pcc["vn_kv"])}
+    try:
+        pcc_kv = float(pcc["vn_kv"])
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ContractError(f"pcc.vn_kv must be a number, got {short(pcc['vn_kv'])}") from exc
+    if not is_finite_number(pcc_kv) or pcc_kv <= 0:
+        raise ContractError(f"pcc.vn_kv must be positive and finite, got {pcc_kv}")
+    buses = {text_name("pcc", "bus", pcc["bus"]): pcc_kv}
     for key in ("buses", "transformers", "cables", "units"):
         if not isinstance(c.get(key) or {}, dict):
             raise ContractError(f"campus.{key} must be a mapping, got {type(c[key]).__name__}")
@@ -724,16 +780,18 @@ def build_campus(spec, reader=None) -> Campus:
             raise ContractError(f"buses: duplicate bus {b!r}")
         try:
             vn = float(bspec["vn_kv"])
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ContractError(f"buses.{b}: needs a numeric vn_kv") from exc
-        if not vn > 0:
-            raise ContractError(f"buses.{b}: vn_kv must be positive, got {vn}")
+        if not is_finite_number(vn) or vn <= 0:
+            raise ContractError(f"buses.{b}: vn_kv must be positive and finite, got {vn}")
         buses[str(b)] = vn
         for f in _BUS_OPTIONAL:
             if f in bspec:
                 _tagged(f"buses.{b}", f, bspec, rows)
 
     trafos, cables, units = c.get("transformers") or {}, c.get("cables") or {}, c["units"] or {}
+    if not units:
+        raise ContractError("campus.units: needs at least one unit")
     comps = c.get("compensation") or []
     if not isinstance(comps, list):
         raise ContractError(f"campus.compensation must be a list of entries, got {type(comps).__name__}")
@@ -783,7 +841,7 @@ def build_campus(spec, reader=None) -> Campus:
                  *(f for pair in _TRAFO_EARTHING.values() for f in pair)))
         _flags(where, ts)
         _commissioned(where, ts, rows)
-        hv, lv = str(ts.get("hv_bus")), str(ts.get("lv_bus"))
+        hv, lv = (text_name(where, f, ts.get(f)) for f in ("hv_bus", "lv_bus"))
         if hv == lv:
             raise ContractError(f"{where}: hv_bus and lv_bus are the same bus {hv!r}")
         hv_kv, lv_kv = _bus_kv(where, buses, hv), _bus_kv(where, buses, lv)
@@ -818,7 +876,7 @@ def build_campus(spec, reader=None) -> Campus:
                 continue
             kind = ts[field]
             if kind not in EARTHINGS:
-                raise ContractError(f"{where}.{field} is {kind!r}; allowed {list(EARTHINGS)}")
+                raise ContractError(f"{where}.{field} is {short(kind)}; allowed {list(EARTHINGS)}")
             if (kind == "resistance") != (r_field in ts):
                 raise ContractError(f"{where}: {r_field} is needed with resistance earthing, and only then")
             if r_field in ts:
@@ -833,7 +891,7 @@ def build_campus(spec, reader=None) -> Campus:
         _flags(where, cs)
         _commissioned(where, cs, rows)
         parallel = _whole(where, "parallel", cs["parallel"]) if "parallel" in cs else 1
-        a, b = str(cs.get("from_bus")), str(cs.get("to_bus"))
+        a, b = (text_name(where, f, cs.get(f)) for f in ("from_bus", "to_bus"))
         if a == b:
             raise ContractError(f"{where}: from_bus and to_bus are the same bus {a!r}")
         if _bus_kv(where, buses, a) != _bus_kv(where, buses, b):
@@ -859,7 +917,7 @@ def build_campus(spec, reader=None) -> Campus:
     for ename, es in ets.items():
         where = f"earthing_transformers.{ename}"
         _fields(where, es, ("x0_ohm", "r_n_ohm"), ("bus",))
-        bus = str(es.get("bus"))
+        bus = text_name(where, "bus", es.get("bus"))
         _bus_kv(where, buses, bus)
         et_rows.append({"name": str(ename), "bus": bus, "x0_ohm": _tagged(where, "x0_ohm", es, rows),
                         "r_n_ohm": _tagged(where, "r_n_ohm", es, rows) if "r_n_ohm" in es else math.nan})
@@ -883,20 +941,24 @@ def build_campus(spec, reader=None) -> Campus:
                             "the switches and interlocks allow")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
-    torsional_modes, torsional_mode_sources, load_interruption = {}, {}, {}
+    torsional_modes, torsional_mode_sources, load_interruption, load_kinds = {}, {}, {}, {}
     for uname, us in units.items():
         where = f"units.{uname}"
         if not isinstance(us, dict):
             raise ContractError(f"{where}: expected a mapping, got {type(us).__name__}")
         kind = us.get("kind")
         if kind not in UNIT_KINDS:
-            raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
+            raise ContractError(f"{where}: unknown kind {short(kind)}; allowed {list(UNIT_KINDS)}")
         required = _UNIT_FIELDS[kind]
+        if LOAD_KIND in us and kind != "load":
+            raise ContractError(f"{where}.{LOAD_KIND}: only a load has a load kind; this is a {kind}")
         _fields(where, us, required,
                 ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island", *INTERRUPTION_FIELDS.get(kind, ()),
-                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ()), *((LOAD_KIND,) if kind == "load" else ())))
         _share(where, us)
-        bus = str(us.get("bus"))
+        if LOAD_KIND in us:
+            load_kinds[str(uname)] = _load_kind(f"{where}.{LOAD_KIND}", us[LOAD_KIND])
+        bus = text_name(where, "bus", us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
         uname = str(uname)
@@ -943,10 +1005,10 @@ def build_campus(spec, reader=None) -> Campus:
         where = f"compensation.{cname}"
         kind = cs.get("kind")
         if kind not in COMP_KINDS:
-            raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(COMP_KINDS)}")
+            raise ContractError(f"{where}: unknown kind {short(kind)}; allowed {list(COMP_KINDS)}")
         _fields(where, cs, ("q_mvar", "steps") if kind == "capacitor_bank" else ("q_mvar",),
                 (*_COMP_STRUCTURAL, _COMMISSIONED))
-        bus = str(cs.get("bus"))
+        bus = text_name(where, "bus", cs.get("bus"))
         _bus_kv(where, buses, bus)
         _flags(where, cs)
         _commissioned(where, cs, rows)
@@ -973,7 +1035,7 @@ def build_campus(spec, reader=None) -> Campus:
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
-                  torsional_mode_sources=torsional_mode_sources, switches=switching.switches,
+                  torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds, switches=switching.switches,
                   interlocks=switching.interlocks, branches=switching.branches, load_interruption=load_interruption)
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)
@@ -1004,21 +1066,21 @@ def _plant(campus, spec, pcc_bus):
     for f in _PLANT_FIELDS:
         if not isinstance(spec.get(f), (str, int)) or isinstance(spec.get(f), bool) or spec[f] == "":
             raise ContractError(f"{where}.{f}: needs a {'unit id' if f == 'unit' else 'transformer name'}, "
-                                f"got {spec.get(f)!r}")
+                                f"got {short(spec.get(f))}")
     unit, trafo = str(spec["unit"]), str(spec["transformer"])
     if unit not in campus.units.index:
-        raise ContractError(f"{where}.unit: {unit!r} is not a unit of this campus")
+        raise ContractError(f"{where}.unit: {short(unit)} is not a unit of this campus")
     if not grid_following(campus, unit):
-        raise ContractError(f"{where}.unit: {unit!r} is not a grid-following converter "
+        raise ContractError(f"{where}.unit: {short(unit)} is not a grid-following converter "
                             "(a genset, a UPS or a grid-forming converter takes no REPCA1)")
     net = campus.net
     rows = net.trafo.index[net.trafo["name"].astype(str) == trafo]
     if len(rows) != 1:
-        raise ContractError(f"{where}.transformer: {trafo!r} is not a transformer of this campus")
+        raise ContractError(f"{where}.transformer: {short(trafo)} is not a transformer of this campus")
     element = int(rows[0])
     grid_bus = int(net.bus.index[net.bus["name"] == pcc_bus][0])
     if grid_bus not in (net.trafo.at[element, "hv_bus"], net.trafo.at[element, "lv_bus"]):
-        raise ContractError(f"{where}.transformer: {trafo!r} does not touch the PCC bus {pcc_bus!r}")
+        raise ContractError(f"{where}.transformer: {short(trafo)} does not touch the PCC bus {pcc_bus!r}")
     return Plant(unit, PocBranch("trafo", element, grid_bus))
 
 
@@ -1051,4 +1113,4 @@ def load_campus(path) -> Campus:
     path = Path(path)
     if not path.is_file():
         raise ContractError(f"campus file not found: {path}")
-    return build_campus(yaml.safe_load(path.read_text()))
+    return build_campus(load_yaml(path.read_bytes()))

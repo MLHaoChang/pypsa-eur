@@ -580,7 +580,8 @@ def _emissions(run) -> ViewData | None:
     e = compute_emissions(n, "lopf", result_df=run.result_df)
     if e is None:
         return None
-    d = ViewData(notes=["Emissions as the Emissions tab reads them."])
+    notes = ["Emissions as the Emissions tab reads them.", e.get("efficiency_note")]
+    d = ViewData(notes=[x for x in notes if x])
     per = {b["period"]: b.get("total_tCO2") for b in e.get("by_period") or []}
     d.keys.append(Key("Total emissions", "tCO2", _by(n, per, e.get("total_tCO2"))))
     for c in e.get("by_carrier") or []:

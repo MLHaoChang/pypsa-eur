@@ -212,7 +212,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
+from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation, supplier_rating
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
@@ -452,7 +452,8 @@ def _compliance(study, req, profile) -> pd.DataFrame:
                                                          "tie_open": study.campus.tie_normally_open},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(study.campus), pcc=_pcc_table(study))
+        held=held_transformers(study.campus), pcc=_pcc_table(study),
+        rating=supplier_rating(study.campus))
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
@@ -942,6 +943,16 @@ def _apply(spec, needs, lib_by_id):
 # --------------------------------------------------------------------------
 # the re-check: which checks fail, and which need each maps to
 # --------------------------------------------------------------------------
+
+def drawn_as(spec) -> dict:
+    """``{need: [pypsa_name, ...]}``: the project's elements that the transformers and cables of a need stand for."""
+    c, groups = spec["campus"], {}
+    for name, t in (c.get("transformers") or {}).items():
+        groups.setdefault(frozenset((str(t["hv_bus"]), str(t["lv_bus"]))), {})[str(name)] = t.get("pypsa_name")
+    out = {f"transformer {'+'.join(sorted(g))}": list(g.values()) for g in groups.values()}
+    out |= {f"cable {name}": [cb.get("pypsa_name")] for name, cb in (c.get("cables") or {}).items()}
+    return {need: sorted({str(x) for x in names if x}) for need, names in out.items()}
+
 
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is

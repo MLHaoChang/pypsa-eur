@@ -22,7 +22,7 @@ import { networkApi } from '../../api/network'
 import { CHART_TICK, carrierColour, seriesDash, useChartFrame, useChartNoteSlot, useChartSource } from '../../components/charts/chartTheme'
 import { REPORT_CHART_LIMIT_TEXT, reportChartErrorMessage } from '../../api/reports'
 import { svgToPngBlob } from '../../utils/chartPng'
-import { csvExportMark, OUT_OF_DATE_EXPORT_LINE } from '../../store/resultsOutOfDate'
+import { csvExportMark, RULES_CHANGED_EXPORT_LINE, OUT_OF_DATE_EXPORT_LINE } from '../../store/resultsOutOfDate'
 import {
   MAX_CELL_CHARS, addChart, findSnapshot, removeChart, sanitizeRows, useReportCharts,
 } from './reportCharts'
@@ -224,6 +224,11 @@ export function listPeriods(ts: TSPayload | null | undefined): Array<number | st
     : arr.map(String).sort()
 }
 
+/** A row without any value: the AC power flow found no solution there. Its sum is NaN (a gap), never 0. */
+export function isUnsolvedRow(row: ReadonlyArray<number | null>): boolean {
+  return row.length > 0 && row.every(v => v == null)
+}
+
 export function aggregateTS(
   ts: TSPayload | null | undefined,
   pickCols: Set<string>,
@@ -246,7 +251,7 @@ export function aggregateTS(
   const out: Array<{ snapshot: string; value: number }> = []
   for (let row = rFrom; row <= rTo; row++) {
     const r = ts.data[row]
-    let s = 0
+    let s = isUnsolvedRow(r) ? NaN : 0
     for (const i of idxs) {
       const v = r[i]
       if (typeof v === 'number' && Number.isFinite(v)) s += v
@@ -803,7 +808,7 @@ export function downloadCSV(filename: string, header: string[], rows: unknown[][
   const lines = [header.map(csvCell).join(',')]
   // A stale run's figures never leave the app unmarked (provenance-graph 14, UX 42).
   if (csvExportMark.outOfDate) {
-    lines.unshift(OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
+    lines.unshift(csvExportMark.rulesOnly ? RULES_CHANGED_EXPORT_LINE : OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
     filename = filename.replace(/(\.csv)?$/i, '_out_of_date$1')
   }
   for (const r of rows) lines.push(r.map(csvCell).join(','))

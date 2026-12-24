@@ -6,6 +6,9 @@ carry shifts too. Newton-Raphson from a flat start (every angle 0) can
 diverge on such a network, while a linear power flow followed by
 ``pf(use_seed=True)`` converges. Networks without an active shifting
 transformer keep the flat-start call exactly as the caller wrote it.
+
+Importing this module also corrects PyPSA for a network whose islands differ in
+their kinds of branches (``install``).
 """
 
 from __future__ import annotations
@@ -13,10 +16,45 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+import pypsa
+from pypsa.components.store import ComponentsStore
 
 from services.solver import inactive_parts
 
 inactive_parts.install()
+
+#: PyPSA's own ``SubNetwork.components``.
+PYPSA_COMPONENTS = pypsa.SubNetwork.components
+#: Its ``passive_branch_components``.
+BRANCHES = frozenset({"Line", "Transformer"})
+
+
+class _IslandComponents(ComponentsStore):
+    """An island's components; walking them leaves out a kind of branch it has none of."""
+
+    def __iter__(self):
+        return iter(
+            c
+            for c in super().__iter__()
+            if c.name not in BRANCHES or c.static["active"].any()
+        )
+
+
+def install() -> None:
+    """Let ``pf`` and ``lpf`` pass over a kind of branch an island has none of.
+
+    PyPSA 1.1.2 walks the lines and the transformers of every island and looks each
+    kind up in a table of the island's own branches, so one island with lines only
+    beside one with a transformer stops the whole flow with ``KeyError``. The canary
+    in ``tests/test_pf_islands.py`` fails once PyPSA fixes it.
+    """
+    pypsa.SubNetwork.components = property(
+        lambda self: _IslandComponents(PYPSA_COMPONENTS.fget(self)),
+        doc=PYPSA_COMPONENTS.__doc__,
+    )
+
+
+install()
 
 
 def phase_shift_transformers(network, snapshots=None) -> list[str]:

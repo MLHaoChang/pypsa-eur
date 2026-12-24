@@ -94,7 +94,7 @@
     "cfe_score": {
       "name": "Carbon-free energy (CFE) score",
       "unit": "%",
-      "basis": "Share of the site's load, hour by hour, met by carbon-free supply in the same hour (24/7 matching); storage-shifted energy is not credited"
+      "basis": "Share of the electricity the site uses, hour by hour, met by carbon-free supply in the same hour (24/7 matching). An electrolyser or a heat pump counts by the electricity it draws. Storage-shifted energy is not credited"
     }
   }
 }

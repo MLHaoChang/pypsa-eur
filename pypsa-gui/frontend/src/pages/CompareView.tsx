@@ -1496,6 +1496,9 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
         <PeriodSelector periods={periods} value={period} onChange={setPeriod} />
         <CarrierFilter {...bindCarrierFilter(filter, availableCarriers)} label="Emitter" />
       </div>
+      {[sa, sb].map(s => s.emissions?.efficiency_note && (
+        <p key={s.project} role="note" className="text-[11px] text-warn">{s.project}: {s.emissions.efficiency_note}</p>
+      ))}
 
       <Section title="Total CO₂ emissions" subtitle={periodLabel(period)}>
         <ABKpiPair

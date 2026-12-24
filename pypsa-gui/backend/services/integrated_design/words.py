@@ -1058,7 +1058,7 @@ def _and_source(text: str, s: C.Source) -> str:
     return f"{_clean(text, 200)} · {_source(s)}"
 
 
-def _assumed(t: _Told) -> dict:
+def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
     """Every input that is assumed, by kind, with its value and its source. One that the user only confirmed counts."""
     # A dict, for the list of inputs can name a value again that a unit already has.
     r, out = t.r, {}
@@ -1155,12 +1155,12 @@ def _assumed(t: _Told) -> dict:
     unknown = not r.inputs or any(x.source is None for x in r.inputs)
     return {
         "kinds": kinds,
-        **_rows(rows),
+        **_rows(rows, most),
         "note": SOURCE_UNKNOWN if unknown else "",
     }
 
 
-def _answer(r: C.Result) -> dict:
+def _answer(r: C.Result, most_inputs: int) -> dict:
     # Here and not above: the tables are made with the names and the notation of this module.
     from services.integrated_design import curve, tables
 
@@ -1180,7 +1180,7 @@ def _answer(r: C.Result) -> dict:
         "missing": _rows(_missing(t)),
         "not_covered": _rows(C.NOT_MODELLED[k] for k in r.not_modelled),
         "added": _rows(_added(t)),
-        "assumed": _assumed(t),
+        "assumed": _assumed(t, most_inputs),
         "tables": tables.tables(t),
         "curve": curve.curve(t),
     }
@@ -1219,8 +1219,9 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design) -> dict:
-    """What the page, the report and the assistant show of a stored design (module docstring)."""
+def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+    """What the page, the report and the assistant show of a stored design (module docstring).
+    The report lists more of the assumed inputs."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1240,7 +1241,7 @@ def view(design: S.Design) -> dict:
         "stored_at": _time(design.stored_at) if shown else None,
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
-        "answer": _answer(shown) if shown else None,
+        "answer": _answer(shown, most_inputs) if shown else None,
     }
 
 

@@ -304,6 +304,8 @@ try {
   // Past-run parity: the Results chrome names the run it shows, in Guided and
   // Expert, and the one Export chooser says the workbook holds the latest run
   // and downloads the past run's kept results, the section on screen.
+  // The run's start time is its own request: until it arrives, the heading names the run by its id.
+  await page.getByTestId('results-ghead-freshness').filter({ hasText: /^From the run of / }).waitFor({ timeout: 30000 })
   const pastWords = await pastHeader(page, runs[0])
   assert.match(pastWords, /^From the run of \d{1,2} \w{3}, \d{2}:\d{2}(:\d{2})?$/)
   await page.screenshot({ path: path.join(artifacts, 'lc03h-past-header-guided.png') })

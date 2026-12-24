@@ -1,0 +1,268 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The stored goal of an integrated design, and the one place that reads it (``read``).
+
+The solver settings hold it in ``design_goal``; None is a project that has not set one. It says what is minimised and
+lists the targets the user chose:
+
+    {"minimise": "capex", "targets": [{"index": "share_delivered", "subject": "product", "product": "h2",
+                                       "share_of": "contract", "limit": 0.99, "make_up_days": 30.0}, ...]}
+
+* A limit with a setting of its own keeps it there (``SETTINGS``), so no goal has two values. The list only says that
+  such a target is part of the goal, and has no limit.
+* A stored list is the whole goal: nothing is added to it. Without a list the limits set elsewhere hold, and what the
+  site proposes stands beside them; a proposed limit never takes the place of one the project has.
+* ``off`` keeps a target with its value and does not count it. ``confirmed`` says that the user looked at an assumed
+  value and agrees; it stays assumed. The make-up days have a source of their own (``make_up_source``).
+* A target that has no meaning for the site is refused by name, never 0. A limit the user set elsewhere that does not
+  count here is named in ``Read.left_out``.
+
+The solver's cap on energy not supplied (``ens_cap_permyriad``) is no target here: it binds the least-cost solve, where
+nothing fails, and a target on ``eens`` is about the outages.
+
+The caller says what the site is (``Offer``); nothing here knows a type of site.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from services import reliability_goal
+from services.integrated_design import contracts as C
+from services.study_chain.record import PROVENANCES
+
+FIELD = "design_goal"
+#: The targets whose limit is a setting of its own, by index and subject, with that setting and its name in the app.
+SETTINGS = {
+    ("lole", C.ALL_LOAD): ("target_lole_h", "allowed shortfall"),
+    ("co2", C.WHOLE_SITE): ("co2_limit_t_per_yr", "CO2 limit"),
+}
+SUBJECTS = {
+    C.ALL_LOAD: "load",
+    C.CRITICAL_LOAD: "critical load",
+    C.HEAT: "heat load",
+    C.PRODUCT: "product",
+    C.EXPORT: "export to the grid",
+    C.WHOLE_SITE: "site",
+}
+_KEYS = frozenset(
+    ("index", "subject", "product", "duration", "share_of", "limit", "source",
+     "make_up_days", "make_up_source", "confirmed", "off")
+)  # fmt: skip
+_MOST_TEXT = 200
+_BY_USER = C.Source("user", "set in the project")
+
+
+class GoalError(ValueError):
+    """A stored goal that breaks the schema, or that this site cannot have. The message is for the user."""
+
+
+@dataclass(frozen=True)
+class Offer:
+    """What the site can be judged on: the ``subjects`` it has, its products, and the targets proposed for it."""
+
+    subjects: frozenset[str]
+    products: tuple[C.Product, ...] = ()
+    proposed: tuple[C.Target, ...] = ()
+
+
+@dataclass(frozen=True)
+class Read:
+    """The goal, and the limits the user set in other settings that are not part of it: each name with the reason."""
+
+    goal: C.Goal
+    left_out: tuple[tuple[str, str], ...] = ()
+
+
+def _need(cond: bool, message: str) -> None:
+    if not cond:
+        raise GoalError(message)
+
+
+def _text(x: Any) -> bool:
+    """A short text that can be sent: half of a surrogate pair cannot."""
+    return (
+        isinstance(x, str)
+        and 0 < len(x.strip()) <= _MOST_TEXT
+        and not any("\ud800" <= c <= "\udfff" for c in x)
+    )
+
+
+def _target(raw: Mapping, limit: float, unit: str, source: C.Source) -> C.Target:
+    """``raw`` as the contract's target; GoalError with the contract's own reason."""
+    if raw.get("confirmed") and source.kind == C.ASSUMED:
+        source = dataclasses.replace(source, text=f"{source.text}, confirmed")
+    days = raw.get("make_up_days")
+    try:
+        return C.Target(
+            index=raw["index"],
+            subject=raw["subject"],
+            rule=C.INDICES[raw["index"]].rule,
+            limit=limit,
+            unit=unit,
+            source=source,
+            product=raw.get("product"),
+            duration=raw.get("duration", C.ANY_LENGTH),
+            share_of=raw.get("share_of"),
+            make_up=None
+            if days is None
+            else C.MakeUp(days, _source(raw.get("make_up_source"))),
+        )
+    except C.ContractError as e:
+        raise GoalError(str(e)) from None
+
+
+def _source(raw: Any) -> C.Source:
+    """Who set a value: the user, unless the entry says otherwise."""
+    if raw is None:
+        return _BY_USER
+    _need(
+        isinstance(raw, Mapping)
+        and set(raw) == {"kind", "text"}
+        and raw["kind"] in PROVENANCES
+        and _text(raw["text"]),
+        f"a target's source has a kind ({', '.join(PROVENANCES)}) and a text of at most {_MOST_TEXT} characters",
+    )
+    return C.Source(raw["kind"], raw["text"])
+
+
+def _entry(raw: Any) -> dict:
+    """One target of the stored list, without the keys that say nothing."""
+    _need(isinstance(raw, Mapping), "a target must be an object")
+    out = {k: v for k, v in raw.items() if v is not None}
+    _need(set(out) <= _KEYS, "a target has a field nobody knows")
+    index, subject = out.get("index"), out.get("subject")
+    _need(isinstance(index, str) and index in C.INDICES, "a target needs an index the app knows")  # fmt: skip
+    _need(isinstance(subject, str) and subject in SUBJECTS, "a target needs a subject the app knows")  # fmt: skip
+    for key in ("product", "duration", "share_of"):
+        _need(_text(out.get(key, "x")), f"a target's {key} must be a text")
+    for key in ("confirmed", "off"):
+        _need(isinstance(out.get(key, False), bool), f"a target's {key} is true or false")  # fmt: skip
+    _need("make_up_days" in out or "make_up_source" not in out, "a source of the make-up days needs the days")  # fmt: skip
+    _need(index not in C.NOT_YET_JUDGED, f"no simulation can judge a target on {index} yet")  # fmt: skip
+    # What is said by leaving it out is left out, so one goal has one form.
+    for key, usual in (("confirmed", False), ("off", False), ("duration", C.ANY_LENGTH)):  # fmt: skip
+        if out.get(key) == usual:
+            del out[key]
+    held = SETTINGS.get((index, subject))
+    if held is not None:
+        _need(
+            not set(out) - {"index", "subject", "confirmed", "off"},
+            f"the {held[1]} has a setting of its own ({held[0]}); the goal only says that it counts",
+        )
+        return out
+    _need("limit" in out, f"a target on {index} needs a limit")
+    _target(out, out["limit"], C.INDICES[index].unit or "-", _source(out.get("source")))  # fmt: skip
+    return out
+
+
+def validate(raw: Any) -> dict:
+    """The stored goal in canonical form; GoalError saying what is wrong."""
+    _need(isinstance(raw, Mapping), "the goal must be an object")
+    _need(set(raw) <= {"minimise", "targets"}, "the goal has a field nobody knows")
+    minimise, targets = raw.get("minimise", C.CAPEX), raw.get("targets")
+    _need(minimise in C.MINIMISE, f"what is minimised is one of {', '.join(C.MINIMISE)}")  # fmt: skip
+    if targets is None:
+        return {"minimise": minimise}
+    _need(
+        isinstance(targets, (list, tuple)) and len(targets) <= C.MAX_TARGETS,
+        f"the targets must be a list of at most {C.MAX_TARGETS}",
+    )
+    entries = [_entry(x) for x in targets]
+    scopes = [
+        (x["index"], x["subject"], x.get("product"), x.get("duration", C.ANY_LENGTH))
+        for x in entries
+    ]
+    _need(len(set(scopes)) == len(scopes), "each target can be in the goal once")
+    return {"minimise": minimise, "targets": entries}
+
+
+def valid(raw: Any) -> bool:
+    try:
+        validate(raw)
+    except GoalError:
+        return False
+    return True
+
+
+def _from_settings(config: Mapping, template: Mapping | None) -> dict[tuple[str, str], tuple[float, C.Source]]:  # fmt: skip
+    """The limits that are a setting, with their source, where there is a value; the site type's own is assumed."""
+    out = {
+        key: (config[field], _BY_USER)
+        for key, (field, _) in SETTINGS.items()
+        if config.get(field) is not None
+    }
+    # The hours have a reader of their own, which also knows the template's and the site type's.
+    hours = "lole", C.ALL_LOAD
+    lole = reliability_goal.effective_goal(dict(config), dict(template or {}))["target_lole_h"]  # fmt: skip
+    if lole["source"] != reliability_goal.STORED:
+        out.pop(hours, None)
+        if lole["value"] is not None:
+            out[hours] = lole["value"], C.Source(C.ASSUMED, "template value")
+        elif lole["assumed"] is not None:
+            out[hours] = lole["assumed"], C.Source(C.ASSUMED, "site type default")
+    return {key: out[key] for key in SETTINGS if key in out}
+
+
+def _of_setting(x: Mapping, settings: Mapping) -> C.Target:
+    key = x["index"], x["subject"]
+    name = SETTINGS[key][1]
+    _need(key in settings, f"the {name} is part of the goal but has no value")
+    limit, source = settings[key]
+    try:
+        return _target(x, limit, C.INDICES[key[0]].unit, source)
+    except GoalError as e:
+        raise GoalError(f"the {name}: {e}") from None
+
+
+def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
+    """The goal of the project with the solver settings ``config``, for the site of ``offer``. GoalError when the
+    stored goal cannot be read, holds a target this site cannot have, or counts a limit that has no value."""
+    raw = config.get(FIELD)
+    stored = {"minimise": C.CAPEX} if raw is None else validate(raw)
+    settings = _from_settings(config, template)
+    if "targets" in stored:
+        targets = [_counted(x, settings, offer) for x in stored["targets"] if not x.get("off")]  # fmt: skip
+    else:
+        own = [{"index": i, "subject": s} for i, s in settings if s in offer.subjects]
+        targets = [_of_setting(x, settings) for x in own]
+        scopes = {t.scope for t in targets}
+        targets += [t for t in offer.proposed if t.scope not in scopes]
+    counted = {(t.index, t.subject) for t in targets}
+    listed = {(x["index"], x["subject"]) for x in stored.get("targets", ())}
+    left_out = [
+        (SETTINGS[key][1], _why_not(key, listed, offer))
+        for key, (_, source) in settings.items()
+        if key not in counted and source == _BY_USER
+    ]
+    try:
+        goal = C.Goal(stored["minimise"], tuple(targets), offer.products)
+    except C.ContractError as e:
+        raise GoalError(str(e)) from None
+    return Read(goal, tuple(left_out))
+
+
+def _why_not(key: tuple[str, str], listed: set, offer: Offer) -> str:
+    """Why a limit does not count. One in the list counts unless it is off."""
+    if key[1] not in offer.subjects:
+        return f"this site has no {SUBJECTS[key[1]]}"
+    return (
+        "it is switched off in the goal" if key in listed else "it is not in the goal"
+    )
+
+
+def _counted(x: Mapping, settings: Mapping, offer: Offer) -> C.Target:
+    """The target of one stored entry; GoalError when this site cannot have it, or its setting is empty."""
+    index, subject, product = x["index"], x["subject"], x.get("product")
+    units = {p.id: p.contract_unit for p in offer.products}
+    _need(subject in offer.subjects, f"this site has no {SUBJECTS[subject]}, so it cannot have a target on it")  # fmt: skip
+    _need(product is None or product in units, f"this site has no product “{product}”")  # fmt: skip
+    if (index, subject) in SETTINGS:
+        return _of_setting(x, settings)
+    # Export is counted in MWh, a product in the unit of its contract.
+    unit = C.INDICES[index].unit or units.get(product, "MWh/yr")
+    return _target(x, x["limit"], unit, _source(x.get("source")))

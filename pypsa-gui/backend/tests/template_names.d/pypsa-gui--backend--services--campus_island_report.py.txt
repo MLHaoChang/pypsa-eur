@@ -1,0 +1,3 @@
+"bridge": "Bridge energy of the UPS and grid-forming units",
+"ups": "UPS ride-through",
+(cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),

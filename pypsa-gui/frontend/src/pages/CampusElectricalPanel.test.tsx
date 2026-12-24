@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
@@ -210,7 +211,7 @@ describe('CampusElectricalPanel', () => {
   })
 
   it('edits the campus file as a form and saves it as YAML text', async () => {
-    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n'
+    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n  units:\n    HALL: {kind: load, load_kind: {value: it, source: template}}\n'
     api.state.mockResolvedValue({ ...empty, campus_yaml: rich })
     api.save.mockResolvedValue({ campus_yaml: rich })
     renderPanel()
@@ -223,6 +224,25 @@ describe('CampusElectricalPanel', () => {
     expect(saved).toMatch(/value: 1234\b/)
     expect(saved).toMatch(/source: datasheet/)
     expect(saved).toContain('# the grid bus') // a form edit keeps the file's comments
+    expect(saved).toContain('load_kind: { value: it, source: template }') // and does not take the draft's kind for the user's
+  })
+
+  it('a load kind the project supplies is no unsaved edit; only the load the user picks for is written', async () => {
+    const loads = 'campus:\n  units:\n    HALL: {kind: load, pypsa_name: hall}\n    COOL: {kind: load, pypsa_name: cool}\n'
+    api.state.mockResolvedValue({ ...empty, campus_yaml: loads, site_load_kinds: { hall: 'it', cool: 'cooling' } })
+    api.save.mockResolvedValue({ campus_yaml: loads })
+    renderPanel()
+    const [hall] = await screen.findAllByLabelText('Load kind')
+    expect(screen.getAllByText('from the project')).toHaveLength(2)
+    expect((screen.getByRole('button', { name: 'Save campus file' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.selectOptions(hall, 'Not stated')
+    expect(screen.getAllByText('from the project')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    expect(parse(String(api.save.mock.calls[0][1])).campus.units).toEqual({
+      HALL: { kind: 'load', pypsa_name: 'hall', load_kind: { value: 'not_stated', source: 'user' } },
+      COOL: { kind: 'load', pypsa_name: 'cool' },
+    })
   })
 
   it('drafting again asks before overwriting the edits', async () => {
