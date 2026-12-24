@@ -212,3 +212,112 @@ def test_only_a_plan_that_can_fall_back_gets_a_time_limit_by_itself(cfg, limit):
     n = _process_net()
     assert PU.plan_time_limit(n, SolverConfig(**cfg)) == limit
     assert plan_uc(n, SolverConfig(**cfg), {})[0].get("time_limit", 0) == limit
+
+
+# ── the other solves use the plan's method ─────────────────────────────────
+
+
+def _planned(mode):
+    n = _process_net()
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    "plan, setting, method",
+    [
+        ("binary", "auto", PU.REAL_ONLY),
+        ("linearised", "auto", PU.RELAXED),
+        ("plain", "auto", PU.RELAXED),
+        ("binary", "linearised", "linearised"),
+        ("linearised", "binary", "binary"),
+    ],
+)
+def test_a_compared_solve_uses_the_plans_method(plan, setting, method):
+    from services.solver_service import SolverConfig
+
+    cfg = SolverConfig(process_uc=setting)
+    assert RS.with_the_plans_method(_planned(plan), cfg).process_uc == method
+    assert cfg.process_uc == setting
+
+
+def test_without_a_record_or_process_units_the_settings_stay():
+    from services.solver_service import SolverConfig
+
+    cfg = SolverConfig()
+    assert RS.with_the_plans_method(_process_net(), cfg) is cfg
+    n = _planned("binary")
+    n.links["eh_process"] = False
+    assert RS.with_the_plans_method(n, cfg) is cfg
+
+
+@pytest.mark.live_solve
+def test_a_compared_solve_without_real_starts_fails_instead_of_changing_the_method(
+    reset_backend, monkeypatch, half_on
+):
+    no = ("warning", "infeasible")
+    _first_solve(monkeypatch, no, no)
+    n, (status, cond), _, lines = _run(half_on.copy(), process_uc=PU.REAL_ONLY)
+    assert (status, cond) == ("warning", "infeasible")
+    assert V.applied_record_of(n) is None
+    assert any("no plan with real starts was found" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_compared_solve_may_still_run_the_relaxed_sizes_for_real(
+    reset_backend, monkeypatch
+):
+    _first_solve(monkeypatch, ("ok", "time_limit"))
+    n, (status, _), _, _ = _run(_process_net(), process_uc=PU.REAL_ONLY)
+    assert status == "ok" and _record(n)["plan_method"] == RS.TODAYS_SIZES
+
+
+_UNIT = [
+    "committable",
+    "p_min_pu",
+    "min_up_time",
+    "min_down_time",
+    "ramp_limit_up",
+    "ramp_limit_down",
+    "ramp_limit_start_up",
+    "ramp_limit_shut_down",
+]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("window", [False, True])
+@pytest.mark.parametrize("fails", [0, 1, 2])
+def test_the_units_own_data_come_through_every_way_a_plan_is_made(
+    reset_backend, monkeypatch, fails, window
+):
+    n = _process_net()
+    n.links.loc["hb", ["ramp_limit_up", "ramp_limit_down"]] = 0.9
+    if window:
+        n.meta["time_base"] = PU.WINDOW_TIME_BASE
+    before = n.links.loc["hb", _UNIT].copy()
+    _first_solve(monkeypatch, *[("ok", "time_limit")] * fails)
+    n, (status, _), _, _ = _run(n)
+    assert status == "ok"
+    assert (
+        _record(n)["plan_method"] == (RS.REAL, RS.TODAYS_SIZES, RS.RELAXED)[fails]
+    )
+    assert _record(n)["process_uc_mode"] == (
+        "binary" if fails < 2 else "plain" if window else "linearised"
+    )
+    assert n.links.loc["hb", _UNIT].equals(before) and "p_nom_opt" in n.links
+
+
+def test_only_plans_with_process_units_read_out_of_date():
+    from services.solver import solve_rules as R
+    from services.solver_service import SolverConfig
+
+    n = _process_net()
+    assert "real_starts" in R.outdated(n, SolverConfig())
+    R.record(n, SolverConfig())
+    assert "real_starts" not in R.outdated(n, SolverConfig())
+    for other in (SolverConfig(process_uc="linearised"), SolverConfig(process_uc="binary")):
+        assert "real_starts" not in R.touching(n, other)
+    n.links["eh_process"] = False
+    assert "real_starts" not in R.touching(n, SolverConfig())

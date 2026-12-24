@@ -295,7 +295,10 @@ def _stage_ens_solve(st: _Study) -> None:
 
     st.mark("ens_solve", "run", solves_charged=1)
     from services import study_solve
+    from services.solver import real_starts
     study_solve.keep(st.store, st.network, st.cfg, sink)  # the workbook and run state read this solve (template-e2e 30)
+    # Every later solve of the study is compared with this one, so it is made by the same method (E1-30).
+    st.cfg = real_starts.with_the_plans_method(st.network, st.cfg)
     adequacy_report = sink.get("adequacy_report")
     st.adequacy_report = adequacy_report
     if not isinstance(adequacy_report, dict):

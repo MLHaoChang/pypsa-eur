@@ -47,6 +47,7 @@ from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
 from services.finance.case import FinanceRefused
 from services.solver.periodized_costs import Rates
+from services.solver.real_starts import with_the_plans_method
 from services.pypsa_service import PyPSAService
 from services.solve_queue import KIND_IC_SENSITIVITY as KIND
 
@@ -371,7 +372,7 @@ def evaluate(
     d, _side = S.split_key(key)
     delta = S.signed_step(key)
     n = n0.copy()
-    cfg = copy.deepcopy(cfg0)
+    cfg = copy.deepcopy(with_the_plans_method(n0, cfg0))  # a step is compared with the case it varies
     detail: dict = {}
     if d.key == "ppa_price":
         owner, _ = owner_assets(

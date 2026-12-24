@@ -315,7 +315,10 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
     from services.pypsa_service import PyPSAService
+    from services.solver import real_starts
+    from services.solver.process_uc import REAL_ONLY
 
+    cfg = real_starts.with_the_plans_method(n, cfg)  # before the key: the method is part of the comparison
     live = PyPSAService.solve_target_context()
     storage = getattr(live, "storage_dir", None) if live is not None else None
     supplies = reference_supplies(n, cfg)
@@ -353,8 +356,11 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         solves = 2
         relaxed = ("baseline_island_rows_relaxed",)
     if status not in ("ok", "optimal"):
-        raise BaselineRefused(f"baseline_not_established:{condition or status}",
-                              "the site without the plan's new builds does not solve", solves=solves)
+        why = "the site without the plan's new builds does not solve"
+        if getattr(cfg, "process_uc", None) == REAL_ONLY:
+            why += (". Its process units run with real starts and stops, as in the plan, and no such operation was "
+                    "found for the site as it stands")
+        raise BaselineRefused(f"baseline_not_established:{condition or status}", why, solves=solves)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
                             flags=plan.flags + relaxed, fixed=plan.fixed)

@@ -65,6 +65,9 @@ inactive_parts.install()
 #: The ``process_uc`` value of a solve that must use the method without real starts, whatever ``auto`` would do:
 #: the comparison site of a relaxed plan, for example. Set by the app, not offered as a setting.
 RELAXED = "relaxed"
+#: The app's own as well: real starts, and no plan at all where none is found. For a solve that is compared with a
+#: plan with real starts.
+REAL_ONLY = "real_only"
 _PLAN_AS: ContextVar[str | None] = ContextVar("process_uc_plan_as", default=None)
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -213,9 +216,9 @@ def planning_uc_mode(n, cfg) -> str | None:
     if (forced := _PLAN_AS.get()) is not None:
         return forced
     mode = _setting(cfg)
-    if mode == "auto" and _one_solve(cfg) and not is_year_base(n):
+    if mode in ("auto", REAL_ONLY) and _one_solve(cfg) and not is_year_base(n):
         return "binary"
-    return relaxed_uc_mode(n) if mode in ("auto", RELAXED) else mode
+    return relaxed_uc_mode(n) if mode in ("auto", RELAXED, REAL_ONLY) else mode
 
 
 #: The relative gap of a plan with process units while the project's own gap is untouched (ruling: 0.1 % or better).
@@ -245,9 +248,9 @@ def plan_time_limit(n, cfg) -> float:
 
 
 def may_fall_back(n, cfg) -> bool:
-    """Whether a plan that finds no real starts may use the relaxed method instead: under ``auto`` only, and
-    never where that would relax a unit that is no process unit."""
-    return _setting(cfg) == "auto" and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
+    """Whether a plan that finds no real starts may solve the relaxed method: for its sizes, and under ``auto``
+    also as the plan. Never where that would relax a unit that is no process unit."""
+    return _setting(cfg) in ("auto", REAL_ONLY) and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
 
 
 def planning_uc_kwargs(n, cfg) -> dict:

@@ -16,6 +16,7 @@ first solve's, nothing on the network changes and the caller keeps withholding t
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from dataclasses import dataclass
@@ -206,6 +207,31 @@ def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
             m.variables[name].lower, m.variables[name].upper = lower, upper
 
 
+def plan_record(n) -> dict:
+    """The record of the solve that made the plan on ``n``, empty where none can be read."""
+    from harness.solve_validity import MALFORMED, applied_record_of
+
+    rec = applied_record_of(n)
+    return rec if rec is not None and rec is not MALFORMED else {}
+
+
+def is_relaxed(n) -> bool:
+    """The plan on ``n`` lets process units run below their minimum load: a fallback, or a plan from before E1-30."""
+    return plan_record(n).get("process_uc_mode") in ("linearised", "plain")
+
+
+def with_the_plans_method(n, cfg):
+    """The settings for a solve that is compared with the plan on ``n``: a difference is only taken between two
+    solves of one method. A plan with real starts asks for real starts, with no way back to the relaxed method; a
+    relaxed one for the relaxed method. Any other setting, or a plan without a record, keeps ``cfg``."""
+    mode = plan_record(n).get("process_uc_mode")
+    if mode is None or not process_uc.may_fall_back(n, cfg):
+        return cfg
+    out = copy.copy(cfg)
+    out.process_uc = process_uc.RELAXED if is_relaxed(n) else process_uc.REAL_ONLY
+    return out
+
+
 def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
     """`solve_plan` with a project's settings. ``solve(process_uc_kwargs, options)`` runs one solve of ``n`` and
     returns ``(status, condition, uc_kwargs)``; the relaxed one is built with its own rows and has no time limit."""
@@ -223,16 +249,18 @@ def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> P
                 undo()
 
     return solve_plan(n, attempt, relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
+                      relaxed_is_a_plan=getattr(cfg, "process_uc", "auto") != process_uc.REAL_ONLY,
                       solver_name=solver_name, options=options, lp_options=lp, phase=phase)
 
 
 def solve_plan(
-    n, attempt, *, relaxed_mode: str | None, solver_name: str, options: dict, lp_options: dict, phase
+    n, attempt, *, relaxed_mode: str | None, relaxed_is_a_plan: bool = True, solver_name: str, options: dict, lp_options: dict, phase
 ) -> Plan:
     """The plan of a network with process units, on ``n`` when it returns.
 
     ``attempt(mode)`` solves ``n`` once with one method and returns ``(status, condition, uc_kwargs)``.
-    ``relaxed_mode`` is the method to fall back to, None where falling back is not allowed. ``options`` are the
+    ``relaxed_mode`` is the method to fall back to, None where falling back is not allowed; without
+    ``relaxed_is_a_plan`` only its sizes are used and the solve fails when they can't run either. ``options`` are the
     solver options of an on/off solve, ``lp_options`` of the solve for the prices. Costs are in the model's own unit."""
     status, condition, kwargs = attempt("binary")
     if kwargs.get("linearized_unit_commitment"):  # the island's own keyword relaxes the whole network
@@ -270,6 +298,9 @@ def solve_plan(
                 gap = Gap(first[1], bound)
             elif second:
                 method, found, gap = TODAYS_SIZES, True, Gap(cost, bound)
+            elif not relaxed_is_a_plan:
+                phase("Process units: no plan with real starts was found")
+                return Plan("warning", why, REAL, "binary", kwargs, None, None, why)
             else:
                 _use(n, relaxed)
                 _assign(n)

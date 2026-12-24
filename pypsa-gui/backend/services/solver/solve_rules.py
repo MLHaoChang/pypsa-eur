@@ -60,6 +60,13 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _real_starts(n, cfg) -> bool:
+    """E1-30: process units are planned with real starts and stops; a plan from before let them run "half on"."""
+    from services.solver.process_uc import may_fall_back
+
+    return may_fall_back(n, cfg)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -84,6 +91,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "battery_wear": (1, _cells_wear),
+    "real_starts": (1, _real_starts),
 }
 
 
