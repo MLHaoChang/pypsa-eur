@@ -43,7 +43,7 @@ def test_the_offer_reads_generator_battery_and_second_transformer(dc):
     assert (by["bess_new"].unit_size, by["bess_new"].max_units) == (5.0, 6)
     assert by[TR2].kind == "transformer" and by[TR2].max_units == 1
     first = T.BUILDERS[DC]().links.loc["site_transformer"]
-    assert by[TR2].unavailability == first.outage_rate_value == 0.005
+    assert by[TR2].unavailability == first.outage_rate_value > 0
     assert by[TR2].repair_h == first.mttr_hours and by[TR2].failures_per_year is None
     assert by[TR2].sources["repair_h"].text == "outage data of the project"
     assert by["genset_new"].unavailability == pytest.approx(
@@ -109,10 +109,13 @@ def test_the_library_gives_the_outage_data_only_when_the_first_transformer_has_n
     link = got.network.links.loc[TR2]
     assert link.outage_rate_value == pytest.approx(0.0020655, rel=1e-3)
     assert link.mttr_hours == 1178.5 and link.outage_rate_basis == "FOR"
+    row = bop.BopDefault("t", 1 / 7, 100.0, "another survey", "the same survey")
     own = offer(T.BUILDERS[DC](), SolverConfig(), island(DC), transformer=row)
     c = next(c for c in own.candidates if c.id == TR2)
-    assert (c.unavailability, c.repair_h, c.failures_per_year) == (0.005, 72.0, None)
-    assert own.network.links.at[TR2, "outage_rate_value"] == 0.005
+    first = T.BUILDERS[DC]().links.loc["site_transformer"]
+    assert (c.unavailability, c.repair_h) == (first.outage_rate_value, first.mttr_hours)
+    assert c.failures_per_year is None
+    assert own.network.links.at[TR2, "outage_rate_value"] == first.outage_rate_value
 
 
 def test_the_shipped_library_row_is_the_default():
@@ -426,3 +429,13 @@ def test_each_purchase_year_is_its_own_stage():
     assert by["genset_new_2030"].stage == "2030" and "genset_new_2035" not in by
     assert any("after the site's last period" in x.text for x in got.left_out)
     assert by_id(T.BUILDERS[DC](), DC)[1]["genset_new"].stage is None
+
+
+def test_every_unit_has_the_hourly_profile_of_its_plant():
+    n = T.BUILDERS["eh_h2_hub"]()
+    got, _ = by_id(n)
+    units = list(got.members["wind_new"])
+    have = got.network.generators_t.p_max_pu
+    assert len(units) > 1 and n.generators_t.p_max_pu["wind_new"].nunique() > 1
+    for unit in units:
+        assert have[unit].tolist() == n.generators_t.p_max_pu["wind_new"].tolist()
