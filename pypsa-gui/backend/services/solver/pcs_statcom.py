@@ -185,8 +185,10 @@ def _check(n: "pypsa.Network") -> tuple[pd.DataFrame, str] | None:
     chargers = n.stores.loc[stores.index, "charger"] if len(stores) else pd.Series(dtype=object)
     shared = chargers[chargers.duplicated(keep=False)]
     if len(shared):
-        raise PcsStatcomRefusal(f"stores {', '.join(shared.index)} share the charger {shared.iloc[0]}; its oversize "
-                                "would count once for each of them")
+        names = [f"“{s}”" for s in shared.index[shared == shared.iloc[0]]]
+        raise PcsStatcomRefusal(f"Stores {', '.join(names[:-1])} and {names[-1]} share the charger "
+                                f"“{shared.iloc[0]}”, so its extra converter size would count once for each of "
+                                "them. Give each store its own charger.")
     return stores, link
 
 
@@ -306,8 +308,10 @@ def _p_nom(n, link: str):
 def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     periods = periods_of(snapshots)
     if len(periods) > 1 and len(snapshots) != len(n.snapshots):
-        raise PcsStatcomRefusal("the PCS/STATCOM rows hold several investment periods only in one solve over the "
-                                "whole horizon; run the periods myopically without a look-ahead")
+        raise PcsStatcomRefusal("The sizing of battery converters and the STATCOM works over several investment "
+                                "periods only when all of them are solved at once, or one at a time. Under Solver "
+                                "settings choose “Full LP”, or “Myopic foresight” with “Limited foresight” switched "
+                                "off.")
     m = n.model
     t = n.links.loc[link]
     # Both costs are typed per year, like every annual capital_cost the GUI asks for; the LP charges them per
@@ -589,7 +593,7 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
                   for name in sized.index[~sized]]
     if (_standing_read(n) or {}).get("unreadable"):
         notes.append("the record of the PCS/STATCOM sizes per period cannot be read; their cost is not counted. "
-                     "Solve again")
+                     "Run again")
     if n.meta.get(BASIS_KEY) == LAST_SOLVE_BASIS:
         notes.append(LAST_SOLVE_NOTE)
     if n.meta.get(BASIS_KEY) == MAX_BASIS:

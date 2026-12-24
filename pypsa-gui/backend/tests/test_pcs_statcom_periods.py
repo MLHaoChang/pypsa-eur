@@ -371,7 +371,9 @@ def test_two_stores_on_one_charger_are_refused():
         "small", ["min_hours", "charger"]
     ]
     tag_pcs(n, "twin", r=0.2, capital_cost=1.0)
-    with pytest.raises(PcsStatcomRefusal, match="share the charger small charger"):
+    with pytest.raises(
+        PcsStatcomRefusal, match="“small”.* and “.*share the charger “small charger”"
+    ):
         ps._wrap_with_pcs_statcom(n, None)
 
 
@@ -498,6 +500,10 @@ def test_the_strength_check_skips_a_period_without_load():
 def test_one_period_shows_no_period_rows():
     n = flat._hand_case()
     flat._solve(n)
+    ps.persist_solution(n)
+    assert (
+        ps.STANDING_KEY not in n.meta
+    )  # a network without periods keeps the record it had
     check, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert "periods" not in check and "periods" not in slr._escr(n, _inputs(), {})
 

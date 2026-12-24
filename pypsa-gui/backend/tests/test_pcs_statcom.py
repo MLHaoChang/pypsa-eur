@@ -418,7 +418,7 @@ def test_a_part_of_the_horizon_over_two_periods_is_refused():
     tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
                 statcom_capital_cost=C_STATCOM)
     fn = _wrap_with_pcs_statcom(n, None)
-    with pytest.raises(PcsStatcomRefusal, match="whole horizon"):
+    with pytest.raises(PcsStatcomRefusal, match="“Full LP”, or “Myopic foresight”"):
         n.optimize(snapshots=n.snapshots[:3], solver_name="highs", extra_functionality=fn,
                    multi_investment_periods=True)
 
