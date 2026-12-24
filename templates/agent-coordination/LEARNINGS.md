@@ -485,3 +485,18 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Every builder ran on the largest model, so tokens went into work a smaller one can do.**
   - Fix: builders start on the mid-size model and reviewers stay on the largest one. A builder gets the largest model only with a named reason. A builder at work finishes its PR first, because a switch in mid-package costs more than it saves.
   - Lives in: coordinator "Opening a session", model table.
+
+## 24 Dec 2026: four ways to use fewer tokens (APPROVAL-CARRY-1, MERGE-ONCE-1, FEW-MESSAGES-1, COMPACT-TRIAL-1)
+
+- **Approvals were renewed without a finding.** 19 of 20 verdicts on one PR were OKs.
+  - Fix: an OK carries over merges without hand work of the base branch or a prepared batch, and over notes and screenshots under `.scratch/`. A script decides and names what to review again.
+  - Lives in: `scripts/coord/carries.py` (premerge and gates.py), steward step 5, review-gk, review-ux.
+- **Batches were merged into branches too often**, and each merge restarted CI and asked for reviews.
+  - Fix: a builder merges a batch only when the merger names it, just before the change lands.
+  - Lives in: steward "Merging master into a PR", coordinator "Merging".
+- **Every message made the coordinator re-read its whole history.**
+  - Fix: the coordinator hears only of decisions, blockers, wrong results found elsewhere and finished packages; one message holds everything.
+  - Lives in: steward "Messages", coordinator "Wakes".
+- **Long histories are paid for again on every turn.**
+  - Fix, as a trial: the builders' model compacts at 200k (`modelSettings` in `.claude/settings.json`); compare how often its changes are sent back and what they cost.
+  - Lives in: `.claude/settings.json`.

@@ -3,7 +3,7 @@ name: steward
 description: How a session drives its PR to merge in this repo. Use when opening a PR, acting on CI or review events, merging {{BASE_BRANCH}} into a PR, reporting a PR green, or asking the owner a question.
 ---
 
-Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`. The coordinator is permanent and its title is always `★ Coordinator`. Your brief names its id. When a `send_message` to it fails (`session_inactive`), look the title up (`send_message` with `session_name`, which returns the id and sends nothing), or run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gk` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules. They take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
+Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Its id is in `docs/agents/coordinator.md` ([Messages](#messages) says what goes to it). The coordinator is permanent and its title is always `★ Coordinator`. Your brief names its id. When a `send_message` to it fails (`session_inactive`), look the title up (`send_message` with `session_name`, which returns the id and sends nothing), or run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gk` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules. They take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
 
 **Blocked steps (owner decision PERM-1).** The owner approves only in the coordinator's window. When auto mode or a permission prompt refuses a step, don't leave it waiting in your window, and don't change your own permission settings. Skip the step and send the coordinator one message: `PERMISSION <short name>: <exact command(s)> | why | what it writes or reaches`. Then carry on with work that doesn't need it. On the owner's yes, the coordinator adds that exact pattern to `.claude/settings.json` on master; merge master and run the step.
 
@@ -22,7 +22,7 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 
 4. **Fix red CI.** See [CI failures](#ci-failures). Loop back to step 3 after each push.
    Done when every check run is success or skipped.
-5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. Nothing else does: after any other commit, also one that changes only tests, docs or release notes, ask every reviewer whose OK the PR needs (GK, UX, second pass, security) for a fresh one on the new head (owner decision OK-FRESH-1). A hand-resolved conflict needs a re-OK too. The message holds:
+5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section prints each OK as `current`, `carries` or `stale`. An OK **carries** (owner decision APPROVAL-CARRY-1; the rule is `scripts/coord/carries.py`) when only these came after it: merges without hand work of {{BASE_BRANCH}} or of a batch the merge lead prepared (`claude/batch-*`), and commits that touch nothing but notes and screenshots under `.scratch/`. A carried OK needs no message to anyone. Under a `stale` OK premerge lists the commits and hand-merged files to review: ask each reviewer whose OK is stale or missing for a fresh one on the new head, naming that list. A PR that changes gate files needs each OK on its exact head (GATE-FILES-1). The message holds:
    - the PR number;
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
@@ -31,9 +31,14 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 6. **When only CI is left**, end your turn or go on with the package's next PR: the PR's events wake you.
 7. **Hold.** The coordinator merges, and runs premerge once more at merge, so leave the merge button alone. Act again only on a new CI or review event, a conflict, or a coordinator request.
 
-## Messages to the coordinator
+## Messages
 
-Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests, `review <pr>: <kinds>` when a PR opens and still needs a reviewer (UX, security, second pass), and the final note of a finished package. End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree. No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
+- **Coordinator** (owner decision FEW-MESSAGES-1): a question the owner or the coordinator must decide; a blocker (a PERMISSION request, `review <pr>: <kinds>` when a PR still lacks a reviewer for UX, security or second pass, a disagreement a reviewer holds its position on); a wrong result found outside your own work; a finished package.
+- **Merge lead, or the coordinator where no merge lead is named**: heads, approvals and requests for a batch.
+- **Reviewer:** plans and review requests.
+- **Progress** goes into the PR text. A new session reports ready by doing its first piece of work.
+
+Send one message that holds everything, in place of several. End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree.
 
 You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (your PR has its own, titled `Review · <kind> — <package>`; your brief names it, and the title lookup gives its id), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
 
@@ -47,7 +52,7 @@ The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and Gi
 
 The latest `GK NOT OK` or `UX NOT OK` verdict comment on the PR must not be newer than that reviewer's last OK; missing and stale OKs are printed, not blocking.
 
-A PR that touches {{GATED_AREAS}} also needs the gatekeeper's OK on that exact head SHA, posted as a PR comment, `GK OK @<full sha>: <what was checked>` (or `GK NOT OK @<sha>: …`). Where the project has a UX reviewer (`docs/agents/roles.md`), a PR that changes UI also needs its OK on that SHA, checked against the project's approved workflow design.
+A PR that touches {{GATED_AREAS}} also needs the gatekeeper's OK on its head (step 5 says when an older one carries), posted as a PR comment, `GK OK @<full sha>: <what was checked>` (or `GK NOT OK @<sha>: …`). Where the project has a UX reviewer (`docs/agents/roles.md`), a PR that changes UI also needs its OK on that SHA, checked against the project's approved workflow design.
 
 ## Gatekeeper checkpoints
 
@@ -62,13 +67,14 @@ The gatekeeper advises; it does not write the code. Plan verdicts go from the ga
 
 ## Merging {{BASE_BRANCH}} into a PR
 
-Merge `{{BASE_BRANCH}}` into a PR only when one of these holds:
+Merge into a PR only when one of these holds:
 
 - GitHub reports a conflict;
 - premerge.sh reports a **code** overlap;
+- the merger names a batch for your change, just before it lands (owner decision MERGE-ONCE-1);
 - the coordinator asks.
 
-"{{BASE_BRANCH}} moved" alone is no reason. A green PR stays green, and a merge push restarts CI. Merge only while no CI runs on the head, as a merge commit, then return to step 3.
+A green PR stays green when `{{BASE_BRANCH}}` moves, and a merge push restarts CI. When your work needs another open change's code, building on it is fine. Merge with `git merge --no-ff` (a fast-forward loses the carried OKs), only while no CI runs on the head, then return to step 3.
 
 ## CI failures
 

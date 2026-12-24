@@ -38,8 +38,9 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `docs/agents/session-brief.md` | The first message the coordinator sends each new session |
 | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` | Local markdown issues under `.scratch/`, triage roles, glossary layout |
 | `scripts/coord/premerge.sh` | The whole merge gate: conflicts, overlap, optional semantic tests, reviewer verdict comments, every check run, every workflow run on the head |
+| `scripts/coord/carries.py` | The one rule for which later commits keep a reviewer's OK; `premerge.sh` runs it and `gates.py` imports it |
 | `scripts/coord/gates.py` | The reviews and checks each open PR still needs on its current head; an overview, not the gate |
-| `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used and a `ROTATE` flag past 200k |
+| `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used |
 | `scripts/coord/mutants.py` | AST mutants on the lines a PR changed in one module, run against one targeted test; prints survivors. A project-specific pre-push script (lint, the fixed contract tests first, mapped tests under a wall-clock cap, a random-order rerun, a diff guard such as `scripts/coord/prepush.sh` here) is written per project, with an affected-tests runner like `scripts/coord/affected-tests.py` (parallel pytest processes in the background, one summary line per test file under `.scratch/<branch>/` for a successor to read) |
 | `scripts/coord/ciwait.sh` | Waits for CI on a PR that has no session; prints READY, FAIL, MACOS or TIMEOUT. `--board <board.json>` watches every `prs` row in one process and prints one line per PR head |
 | `scripts/coord/inputs.sh` | Writes `frontier.py`'s `prs.txt` and `sessions-issues.txt` from the board's rows and the PRs' fetched heads |
