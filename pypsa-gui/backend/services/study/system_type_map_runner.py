@@ -28,6 +28,7 @@ from typing import Any
 
 from services import dirty_state
 from services.pypsa_service import PyPSAService
+from services.solver import solve_rules
 from services.study import runner as R
 from services.study import store
 from services.study import supply_architecture_runner as SAR
@@ -139,6 +140,7 @@ def start(
         "network_revision": None,
         "base_project_id": str(base_row.id),
         "base_fingerprint": fingerprint,
+        "solve_rules": solve_rules.touching(network, cfg),
     }
     dirty_state.capture(record, ctx)
     run_ctx = contextvars.copy_context()
@@ -321,6 +323,7 @@ def _save(base_dir, study_id, record, table, status, error, left) -> None:
         "finished_at": time.time(),
         "base_project_id": record.get("base_project_id"),
         "base_fingerprint": record.get("base_fingerprint"),
+        "solve_rules": record.get("solve_rules"),
         "architectures": record.get("architectures"),
         "solves_estimated": record.get("solves_estimated"),
         "solves_charged": record.get("solves_charged"),

@@ -7,7 +7,7 @@ handed in is never changed (GK A F9).
   (``ram_exchange.apply_derates``), reading the project's sidecars from ``storage_dir`` when given, its sizing cuts seeded (``initial_cuts``) and its firm floor carried as the
   RAM row ``run_sizing`` already takes (``SizingInputs.ram_rows``, which raises ``firm_power_k``). The plan's
   cost is the inner loop's ``final`` row LP cost (the full-year row when a full-year pass ran; GK A F7). Its
-  capacities are read from the last solved copy the inner loop made.
+  capacities are read from the last solved copy the inner loop made: every asset the project leaves free.
 * **RAM check**: ``ram_exchange.constraints_out`` on the reliability diagram of a copy with the planned
   capacities fixed (``n_fixed``). It passes when the diagram meets the availability target, and hands on the
   N-k firm floor and the per-generator derates. The exchange is analytic (no random draws), so two runs on the
@@ -36,27 +36,45 @@ _CAPACITY = (
     ("storage_units", "p_nom"),
     ("links", "p_nom"),
     ("stores", "e_nom"),
+    ("lines", "s_nom"),
+    ("transformers", "s_nom"),
 )
 
 
-def capacities(n) -> dict:
-    """``{(component, name): optimal capacity}`` of every extendable asset of a solved network."""
-    out = {}
+def capacities(solved, base) -> dict:
+    """``{(component, name): capacity in ``solved``}`` of every asset that is extendable in ``base``, the project's
+    own network. The sizing loop's solve can hold one at a fixed size (the grid transformer, in a full-year pass or
+    once it is frozen); that is a size the plan chose too (E8-25). Raises ``ValueError`` naming an asset that only
+    one of the two networks has."""
+    out, missing, added = {}, [], []
     for comp, col in _CAPACITY:
-        df = getattr(n, comp)
+        df, own = getattr(solved, comp), getattr(base, comp)
         # Every component frame carries its `*_extendable` column, empty or not.
-        for name in df.index[df[f"{col}_extendable"].astype(bool)]:
-            out[(comp, str(name))] = float(df.at[name, f"{col}_opt"])
+        free = f"{col}_extendable"
+        for name in own.index[own[free].astype(bool)]:
+            if name in df.index:
+                out[(comp, str(name))] = slr._nominal(df, col, name)
+            else:
+                missing.append(str(name))
+        added += map(str, df.index[df[free].astype(bool)].difference(own.index))
+    said = []
+    if missing:
+        said.append(f"{', '.join(missing)}: in the project, not in the solve")
+    if added:
+        said.append(f"{', '.join(added)}: sized by the solve, not in the project")
+    if said:
+        raise ValueError(f"the planned sizes cannot be read ({'; '.join(said)})")
     return out
 
 
 def fixed(n, caps: Mapping) -> object:
-    """A copy of ``n`` with each planned capacity fixed (``n_fixed``)."""
+    """A copy of ``n`` with each planned capacity fixed (``n_fixed``). The solved size goes with it: readers take
+    ``*_opt`` first, and there the project's last solve left another one (E8-25)."""
     m = n.copy()
     for (comp, name), value in caps.items():
         col = dict(_CAPACITY)[comp]
         df = getattr(m, comp)
-        df.at[name, col] = value
+        df.at[name, col] = df.at[name, f"{col}_opt"] = value
         df.at[name, f"{col}_extendable"] = False
     return m
 
@@ -154,7 +172,14 @@ class Template:
         def solve(base, config, inp, st, **kw):
             res = slr.solve_once(base, config, inp, st, **kw)
             if res.get("network") is not None:
-                last["caps"] = capacities(res["network"])
+                try:
+                    last["caps"] = capacities(res["network"], self.network)
+                except ValueError as exc:
+                    return {
+                        "status": "error",
+                        "condition": str(exc),
+                        "info": res.get("info") or {},
+                    }
             return res
 
         inp = dataclasses.replace(
@@ -178,6 +203,7 @@ class Template:
             "status": out["status"],
             "verdict": out.get("verdict"),
             "cost_eur": final.get("cost_eur"),
+            "library_in_cost": final.get("library_in_cost") is not False,
             "sizes": {f"{c}:{name}": v for (c, name), v in sorted(self.caps.items())},
             "cuts": dict(out.get("cuts") or {}),
             "run_id": f"{self.run_id}/r{k}/plan",

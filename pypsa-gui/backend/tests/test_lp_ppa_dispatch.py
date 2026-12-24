@@ -377,5 +377,8 @@ def test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run():
         return [w[1] for w in P._contract_warnings(n, cfg, {})]
 
     assert code in codes(share=0.5)
+    text = next(w[4] for w in P._contract_warnings(n, L._parse(_commercial({**PPA, "share": 0.5})), {})
+                if w[1] == code)
+    assert text.startswith("PPA “ppa1” covers 50% of the output of “pv”. The site pays nothing for the rest")
     assert code not in codes(share=1.0)
     assert code not in codes(share=0.5, changes_dispatch=False)

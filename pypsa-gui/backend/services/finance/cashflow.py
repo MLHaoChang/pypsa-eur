@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from models.finance import ESCALATION_CLASSES
+from services.finance.money_year import first_instalments
 from services.finance.case import (
     CONTRACT_CLASS, UPFRONT_FROM_CAPITAL_COST, FinanceCase, Template, TemplateLine, cod_year_of,
     staged_assets,
@@ -105,6 +106,12 @@ class Operating:
     # A difference line's (price leg, reference leg) per year, degraded, summing to its
     # line (`_two_legs`): only for the revenue-by-stream reader (IPP ticket 05).
     legs: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+    # `Template.electricity_mwh` per year, degraded; None when no template states it.
+    electricity_mwh: dict[str, np.ndarray | None] | None = None
+
+    def electricity(self) -> dict[str, np.ndarray | None]:
+        """The electricity per unit the LCOE counts (E5-02): a hand case's `energy_mwh`."""
+        return self.energy_mwh if self.electricity_mwh is None else self.electricity_mwh
 
     def established(self, section: str) -> bool:
         return self.status.get(section) == "ok"
@@ -277,6 +284,16 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if op[i] and t is not None:
                 arr[i] = t.energy_mwh.get(a, 0.0) * f[i]
         energy[a] = arr
+    electricity: dict[str, np.ndarray | None] | None = None
+    if any(t.electricity_mwh is not None for t in case.templates):
+        electricity = {}
+        for u in sorted({u for t in case.templates for u in t.electricity_mwh or {}}):
+            f = degr(u)
+            if f is None:           # a Link: its output is read as stated, a Generator is refused above
+                f = np.where(years >= cod_year_of(case, u, tl.cod_year), 1.0, 0.0)
+            per_year = [(t.electricity_mwh or {}).get(u, 0.0) if op[i] and t is not None else 0.0
+                        for i, t in enumerate(by_year)]
+            electricity[u] = None if None in per_year else np.array(per_year) * f
     reasons["operating"] = sorted(set(reasons["operating"]))
 
     if reasons["operating"]:
@@ -300,7 +317,8 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     if fin.contingency_share is None:
         reasons["capex"].append("contingency_share_missing")
     r_capex = fin.escalation.get("capex")
-    if stages and r_capex is None:
+    instalments = first_instalments(fin, tl)
+    if r_capex is None and (stages or total and any(v is None for _y, v in instalments)):
         reasons["capex"].append("escalation_missing:capex")
     stage_capex = np.zeros(tl.n)
     stage_items: list[tuple[str, int, int, float]] = []
@@ -308,9 +326,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         capex = None
     else:
         total *= 1.0 + fin.contingency_share
-        idx = tl.construction_years or [tl.y0]
-        for y, share in zip(idx, fin.capex_phasing):
-            capex[tl.index(y)] += total * share
+        if total:
+            for y, paid in instalments:
+                capex[tl.index(y)] += total * paid
         # Each later stage: its overnight cost with contingency, escalated by
         # `capex` from the base year to its capex year, `stage_capex_lead_years`
         # before its COD (the timeline refuses a year before financial close).
@@ -372,7 +390,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         terminal = None
         reasons["terminal"].append("book_value_needs_tax_basis")
     elif tv.method == "remaining_life_annuity":
-        # Each part's purchase alive at the horizon on the LP's annuity (IC S0b
+        # Each part's purchase alive at the horizon on an annuity at the LP's stated rate (IC S0b
         # plan S6, D10: GS's salvage), placed and taxed as `fixed`.
         terminal_terms, tv_reasons = remaining_life_terms(case, tl)
         if tv_reasons:
@@ -390,4 +408,5 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                      energy_mwh=energy, status=status, reasons=reasons, flags=flags,
                      replacement_items=tuple(items), terminal_terms=terminal_terms,
                      stage_capex=stage_capex, stage_items=tuple(stage_items),
-                     legs={k: v for k, v in legs.items() if lines.get(k) is not None})
+                     legs={k: v for k, v in legs.items() if lines.get(k) is not None},
+                     electricity_mwh=electricity)

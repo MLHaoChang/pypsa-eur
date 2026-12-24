@@ -329,10 +329,11 @@ def test_the_staged_template_produces_an_investment_case(staged_case):
         assert r.op.stage_capex[tl.index(y)] == pytest.approx(total * esc, rel=1e-9), y
     assert sum(r.op.stage_capex) == pytest.approx(
         sum(r.op.stage_capex[tl.index(y)] for y in stage_by_year), rel=1e-12)
-    # Stage-1 capex is the built 2027 candidates only (the existing campus is 0).
+    # Stage-1 capex is the built 2027 candidates only (the existing campus is 0), paid the
+    # year before in that year's money (E5-24).
     first = sum(assets[a].overnight_cost for a in CANDIDATES
                 if a.endswith("2027") and a in assets)
-    assert sum(r.op.capex) == pytest.approx(first, rel=1e-9, abs=1e-6)
+    assert sum(r.op.capex) == pytest.approx(first / 1.02, rel=1e-9, abs=1e-6)
     # The headline metrics are computed.
     assert r.op.status == {"operating": "ok", "capex": "ok", "terminal": "ok"}, r.op.reasons
     for k in ("project_pre_tax_npv", "project_pre_tax_irr"):

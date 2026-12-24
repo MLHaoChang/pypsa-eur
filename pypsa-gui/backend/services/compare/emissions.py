@@ -17,6 +17,7 @@ from models.schemas import (
     EmissionsComparison,
 )
 from services.co2_override import has_override, intensity_series
+from services.fuel_efficiency import emissions_note
 from services.compare.support import (
     _build_snapshot_weights,
     _co2_intensity_map,
@@ -140,4 +141,5 @@ def _compute_emissions_summary(n, periods, is_multi, has_solve) -> EmissionsComp
         total_kt=_to_pv(total_bucket),
         by_carrier_kt=_to_pv_dict(by_carrier_kt),
         intensity_kg_per_mwh=CarrierPeriodValue(total=intensity_total, by_period=intensity_pp),
+        efficiency_note=emissions_note(n, p_t),
     )

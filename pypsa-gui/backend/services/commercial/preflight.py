@@ -377,7 +377,7 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
                             "export price."))
         if _lp.is_dispatch_ppa(c) and c.share != 1.0:
             out.append(("warning", "commercial.ppa_uncontracted_output_free", "", c.id,
-                        f"PPA {c.id} covers {c.share:.0%} of the output of {', '.join(c.asset_ids)}. "
+                        f"PPA “{c.id}” covers {c.share:.0%} of the output of {', '.join(f'“{a}”' for a in c.asset_ids)}. "
                         "The site pays nothing for the rest, and the optimisation uses it as free: "
                         "add what the site pays for it, or check that it is free."))
         if c.type == "dr":

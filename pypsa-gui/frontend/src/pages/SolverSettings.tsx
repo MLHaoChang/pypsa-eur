@@ -65,7 +65,8 @@ const COMMON_PARAMS: Record<Solver, ParamSpec[]> = {
     { key: 'parallel',     label: 'Parallel',           kind: 'select',
       options: ['choose', 'on', 'off'] },
     { key: 'presolve',     label: 'Presolve',           kind: 'select',
-      options: ['choose', 'on', 'off'] },
+      options: ['choose', 'on', 'off'],
+      hint: 'Has no effect where decisions are whole numbers.' },
     { key: 'solver',       label: 'LP/MIP solver',      kind: 'select',
       options: ['choose', 'simplex', 'ipm', 'pdlp'] },
     // HiGHS's native objective-scaling option. Takes a base-10 EXPONENT
@@ -756,6 +757,8 @@ export default function SolverSettings() {
         <p className="text-[10px] text-muted mt-1">
           Disable only when investigating infeasibility — presolve often eliminates
           the row that triggered the failure before the solver can report it.
+          HiGHS always leaves it off where decisions are whole numbers (on/off units,
+          modules), because it can report a wrong optimum there.
         </p>
       </section>
 

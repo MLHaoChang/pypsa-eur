@@ -34,7 +34,7 @@ def _defaults(n, list_name: str) -> pd.DataFrame:
 
 def _input_attrs(n, list_name: str) -> pd.DataFrame:
     d = _defaults(n, list_name)
-    return d[d["status"].astype(str).str.startswith("Input")]
+    return d[L.is_input(d["status"])]
 
 
 def _is_default(series: pd.Series, default: Any) -> bool:
@@ -454,6 +454,10 @@ def _write_horizon(wb, n, solver: Mapping, template: bool, exact: list) -> None:
     L.put(ws, 1, 4, "key")
     values = {
         "discount_rate": solver.get("discount_rate"),
+        "inflation_rate": None
+        if template
+        else float(solver.get("inflation_rate") or 0.0),
+        "annuity_rate_basis": solver.get("annuity_rate_basis") or L.RATE_BASES[0],
         "multi_investment_periods": bool(solver.get("multi_investment_periods", False)),
         "investment_periods": ", ".join(
             str(int(p)) for p in solver.get("investment_periods") or ()

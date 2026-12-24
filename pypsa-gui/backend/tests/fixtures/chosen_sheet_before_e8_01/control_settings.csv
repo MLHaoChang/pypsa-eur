@@ -1,0 +1,15 @@
+id,group,setting,value,unit,source,status,traces_to,note
+ramp_limiter,ramp,ramp limiter at the PoC,10.0,MW/min,assumed,set,AS-03 envelope floors sized at this ramp,
+smoothing_filter_fc,filter,smoothing filter cut-off f_c,0.0008841941282883074,Hz,assumed,set,"envelope: S 30 MW, ramp 10 MW/min","first-order low-pass, min(f_ramp, f_osc); EMT confirms the shape"
+tier_split.energy,tiers,smoothing share of energy,"{""power_share"": 0.2631578947368421, ""energy_share"": 0.0}",,sized,set,"Store energy: p_smooth 10.53 MW, e_smooth 0 MWh",
+tier_split.highC,tiers,smoothing share of highC,"{""power_share"": 0.7368421052631579, ""energy_share"": 1.0}",,sized,set,"Store highC: p_smooth 29.47 MW, e_smooth 1.835 MWh",
+soc_band.energy,soc,SOC band of energy,"{""smoothing_lower_mwh"": 0.0, ""smoothing_upper_mwh"": 21.052631578947366, ""backup_floor_mwh"": 0.0, ""fits"": true}",MWh,sized,set,"Store energy: e_nom_opt 21.05 MWh, e_smooth 0 MWh",
+soc_band.highC,soc,SOC band of highC,"{""smoothing_lower_mwh"": 0.917550860794955, ""smoothing_upper_mwh"": 7.735592414058847, ""backup_floor_mwh"": 0.0, ""fits"": true}",MWh,sized,set,"Store highC: e_nom_opt 8.653 MWh, e_smooth 1.835 MWh",
+latency.energy,latency,response latency of energy,0.2,s,assumed,ok,Store energy: control None,"limit 0.318 s = 1/(2π f) at 0.5 Hz; grid following, assumed for energy_bess"
+latency.highC,latency,response latency of highC,0.02,s,assumed,ok,Store highC: control None,"limit 0.318 s = 1/(2π f) at 0.5 Hz; grid forming, assumed for high_c_bess"
+gfm_tuning,gfm,GFM droop and H,,,assumed,flagged,gfm_tuning.recommend_gfm_settings,not run: no island frequency study to tune from
+preset,preset,island preset (select_preset),,,assumed,set,select_preset,
+emt.current_loop,emt,converter current-loop bandwidth and limiter,,,assumed,needs EMT,,acts inside one cycle; RMS phasor models do not represent it
+emt.pll,emt,PLL bandwidth of grid-following tiers,,,assumed,needs EMT,,its dynamics are sub-cycle and depend on grid strength
+emt.gfm_current_limit,emt,GFM current-limit action in a fault or step,,,assumed,needs EMT,,the limiter engages within milliseconds
+emt.ups_transfer_switching,emt,UPS transfer and static-switch transient,,,assumed,needs EMT,,the switching transient lasts under a cycle

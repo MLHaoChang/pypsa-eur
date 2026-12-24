@@ -1,6 +1,6 @@
 # Data-centre investment case: caveats repeat, chips say 'skipped' with no why, the IRR is shown before its warning
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there)
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

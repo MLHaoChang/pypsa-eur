@@ -8,7 +8,7 @@ import { chooseChunk, chunkBounds, horizonOf, localRow } from '../pages/results/
 import type { Generator, Load, Line as LineT, Link as LinkT, StorageUnit, Store, Transformer as TransformerT } from '../api/types'
 import { cssVar, readToken } from '../utils/cssTokens'
 import { isRenewableCarrier, type TSPayload } from '../pages/results/shared'
-import { periodAt, periodEffectiveCap, type VintageResults } from '../site3d/capacity'
+import { periodAt, periodEffectiveCap, withStudySizes, type VintageResults } from '../site3d/capacity'
 
 // ── Per-snapshot results overlay context ──────────────────────────────────────
 // One provider, one shape, two consumers (BusNode and EditableEdge).
@@ -331,7 +331,7 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
     'line_reactive', resultsApi.getLineReactive, { ...common, enabled: needReactive },
   )
 
-  const { data: generators = [] } = useQuery({
+  const { data: generatorsRead = [] } = useQuery({
     queryKey: nk(currentProject, 'generators'), queryFn: networkApi.getGenerators,
     enabled: enableQueries,
   })
@@ -339,25 +339,25 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
     queryKey: nk(currentProject, 'loads'), queryFn: networkApi.getLoads,
     enabled: enableQueries,
   })
-  const { data: lines = [] } = useQuery({
+  const { data: linesRead = [] } = useQuery({
     queryKey: nk(currentProject, 'lines'), queryFn: networkApi.getLines,
     enabled: enableQueries,
   })
   // Link metadata for per-link aggregation. Used to look up bus0 / bus1 /
   // carrier / p_nom when joining against linksTS for the overlay.
-  const { data: links = [] } = useQuery({
+  const { data: linksRead = [] } = useQuery({
     queryKey: nk(currentProject, 'links'), queryFn: networkApi.getLinks,
     enabled: enableQueries,
   })
-  const { data: transformers = [] } = useQuery({
+  const { data: transformersRead = [] } = useQuery({
     queryKey: nk(currentProject, 'transformers'), queryFn: networkApi.getTransformers,
     enabled: enableQueries,
   })
-  const { data: storageUnits = [] } = useQuery({
+  const { data: storageUnitsRead = [] } = useQuery({
     queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits,
     enabled: enableQueries,
   })
-  const { data: stores = [] } = useQuery({
+  const { data: storesRead = [] } = useQuery({
     queryKey: nk(currentProject, 'stores'), queryFn: networkApi.getStores,
     enabled: enableQueries,
   })
@@ -369,12 +369,21 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
   // this lookup the label always shows the horizon-end aggregated p_nom
   // (593 MW), which is misleading when scrubbing through 2026 hourlies.
   const { data: vintageResultsRaw } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: () => networkApi.listVintageResults(),
     enabled: enableQueries,
   })
 
+  const study = vintageResultsRaw?.study
+  const studySizes = study?.sizes
+
   const value = useMemo<OverlayData>(() => {
+    const generators = withStudySizes(generatorsRead, studySizes?.Generator, 'p_nom')
+    const lines = withStudySizes(linesRead, studySizes?.Line, 's_nom')
+    const links = withStudySizes(linksRead, studySizes?.Link, 'p_nom')
+    const transformers = withStudySizes(transformersRead, studySizes?.Transformer, 's_nom')
+    const storageUnits = withStudySizes(storageUnitsRead, studySizes?.StorageUnit, 'p_nom')
+    const stores = withStudySizes(storesRead, studySizes?.Store, 'e_nom')
     const ts = (gensTS as TSPayload | null) ?? null
     const lts = (loadTS as TSPayload | null) ?? null
     const lints = (linesTS as TSPayload | null) ?? null
@@ -625,7 +634,7 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
     // `ts_payload` always emits ints when it can parse them. Cast rather
     // than re-litigate the union here.
     const periodFromIso = periodAt(tsAny, tsAnyLocalIdx)
-    const vrAll = vintageResultsRaw?.results as VintageResults | undefined
+    const vrAll = (study?.results ?? vintageResultsRaw?.results) as VintageResults | undefined
     // The period-effective rule lives in site3d/capacity.ts (shared with the 3D view).
     const effectiveCapForAsset = (cls: string, name: string, fallback: number): number =>
       periodEffectiveCap(vrAll, cls, name, periodFromIso, fallback)
@@ -698,7 +707,7 @@ export function CanvasResultsProvider({ children }: { children: ReactNode }) {
   }, [
     enableQueries, resultsSnapshotIdx, gensTS, loadTS, linesTS, linksTS, trsTS, linesReactiveTS,
     storageDispatchTS, storeDispatchTS, storageSoCTS, storeEnergyTS,
-    generators, loads, lines, links, transformers, storageUnits, stores, flowOverlayKind,
+    generatorsRead, loads, linesRead, linksRead, transformersRead, storageUnitsRead, storesRead, study, studySizes, flowOverlayKind,
     vintageResultsRaw,
   ])
 

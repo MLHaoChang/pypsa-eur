@@ -296,3 +296,20 @@ def test_an_island_infeasible_baseline_is_solved_without_the_island_rows():
     with pytest.raises(B.BaselineRefused):
         B.solve_baseline(n, Cfg(), plan, solve=lambda *a, **kw: ("warning", "infeasible"))
 
+
+def test_the_comparison_site_leaves_only_the_binary_check_out():
+    """Its check could reach nobody; the method and every solver setting are the plan's."""
+    from services.solver_service import SolverConfig
+
+    n = _fixture()
+    cfg = SolverConfig(process_uc="binary", mip_gap=0.03)
+    seen = []
+
+    def solve(conf, *a, **kw):
+        seen.append((conf, kw["uc_check"]))
+        return "ok", "optimal"
+
+    B.clear_cache()
+    B.solve_baseline(n, cfg, B.plan_baseline(n, OWNED), solve=solve)
+    assert seen == [(cfg, False)]
+    B.clear_cache()
