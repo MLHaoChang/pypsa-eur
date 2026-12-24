@@ -24,11 +24,14 @@ cable. The design current is
   its load-flow current if that is larger: its current rises with the voltage
   and with harmonics, and nothing limits it.
 
-The peak and the rating count (``rated_currents``) because the study solves
-the ranked hours only.
+The peak and the rating count (``rated_currents``) because the investment
+solves the chosen hours only, and the schedule must count the same bays.
 
 The rated current is at nominal voltage. At the lowest voltage the grid code
 allows it is higher; the note says so, and it asks for no extra bay.
+
+A switch at a bus is no feeder here: its bays are not counted, and the ratings
+say so (``campus_study.SWITCH_BAYS``). The investment refuses switches.
 
 Where the library gives no rated current, or a load flow has no solution, the
 row says "bay current not checked": that is no pass.

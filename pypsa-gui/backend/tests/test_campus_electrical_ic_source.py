@@ -92,6 +92,9 @@ def test_without_a_milp_the_least_cost_run_feeds_the_case_and_says_so(hub):
     assets = ce.extra_owner_assets(hub)
     assert assets and [a["name"] for a in assets] == least_cost_names(hub)
     assert {a["meta"]["study_method"] for a in assets} == {"least_cost"}
+    # E6-13: a transformer names the Link it was drawn from, equipment without an element of its own none
+    assert {a["meta"]["need"]: a["meta"]["stands_for"] for a in assets if a["meta"]["stands_for"]} == {
+        "transformer GRID_IMPORT": ["grid_import"]}
     assert ce.campus_study_hash(hub) == hash_by_the_contract(run_dir(hub))       # the hash is the old contract's
     out = ce.owner_assets_response(hub)
     assert out["study_method"] == "least_cost" and out["stale"] is False

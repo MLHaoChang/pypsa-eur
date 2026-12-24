@@ -310,7 +310,16 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
   function applyPreset(id: string) {
     setPresetId(id)
     const p = presets.find(x => x.id === id)
-    if (!p) return
+    if (!p) {
+      // "Custom endpoint": nothing of the preset chosen before may stay behind.
+      setLabel('')
+      setBaseUrl('')
+      setWire('openai')
+      setAuth('bearer')
+      setTools(true)
+      setVision(true)
+      return
+    }
     setLabel(p.label)
     setBaseUrl(p.base_url ?? '')
     setWire(p.wire)
@@ -364,9 +373,28 @@ function AddProfileForm({ presets, takenIds, pending, onCancel, onSubmit }: AddP
         onChange={e => setLabel(e.target.value)}
         data-testid="assistant-model-add-label"
       />
+      {preset === null && (
+        <div>
+          <label className="text-xs text-muted block mb-1" htmlFor="assistant-model-add-wire">
+            Protocol
+          </label>
+          <select
+            id="assistant-model-add-wire"
+            className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
+            value={wire}
+            onChange={e => setWire(e.target.value === 'anthropic' ? 'anthropic' : 'openai')}
+            data-testid="assistant-model-add-wire"
+          >
+            <option value="openai">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic-compatible</option>
+          </select>
+        </div>
+      )}
       <input
         className="w-full rounded border border-border bg-bg px-2 py-1 text-xs"
-        placeholder="Base URL (leave blank for the wire's default endpoint)"
+        placeholder={wire === 'anthropic' && auth === 'none'
+          ? 'Base URL (needed for a model without a key)'
+          : 'Base URL (leave blank for the default endpoint)'}
         value={baseUrl}
         onChange={e => setBaseUrl(e.target.value)}
         data-testid="assistant-model-add-base-url"
@@ -614,7 +642,7 @@ export default function AssistantModelSettings() {
   // in api/llmSettings.ts.
   if (data == null) return null
 
-  const { profiles, active_profile_id, presets, roles } = data
+  const { profiles, active_profile_id, active_profile_problem, presets, roles } = data
   const takenIds = new Set(profiles.map(p => p.id))
 
   return (
@@ -625,6 +653,13 @@ export default function AssistantModelSettings() {
           Choose which model answers in the chat assistant, and manage its connection.
         </p>
       </div>
+
+      {active_profile_problem && (
+        <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
+          {active_profile_problem}. New chats get no answer until you choose another
+          model below.
+        </p>
+      )}
 
       <ul className="space-y-2">
         {profiles.map(p => (
@@ -655,7 +690,7 @@ export default function AssistantModelSettings() {
           onChange={e => roleMutation.mutate(e.target.value || null)}
           className="h-[22px] text-[10.5px] bg-bg border border-border rounded px-1 text-text"
         >
-          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? active_profile_id})`}</option>
+          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
           {profiles.map(p => <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>)}
         </select>
       </label>

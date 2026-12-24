@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from gridspine.ingest import campus as ingest_campus
+from gridspine.schema.switches import BLOCKS, SWITCH_READERS
 from gridspine.static import campus_invest
 from gridspine.static.campus_bays import (
     GRID_FEEDER,
@@ -76,7 +77,7 @@ def test_a_cable_that_needs_no_purchase_says_so_with_its_loading(tmp_path):
     assert (r["status"], r["units"], r["existing"]) == ("not_costed", 0, False)
     assert _empty(r) and pd.isna(r["library_id"])
     assert r["reason"].startswith("nothing to buy: loaded to at most ")
-    assert "in every hour and case of the study" in r["reason"]
+    assert "in every case of the chosen hours" in r["reason"]
     assert not out["unresolved"]
 
 
@@ -544,4 +545,10 @@ def test_every_block_of_the_campus_file_is_known_to_the_investment_table():
         "units",  # costed with the project itself
         "relays",  # part of the switchgear
     }
-    assert ingest_campus._TOP == a_need_or_a_row | no_equipment_of_the_grid
+    # The purchases refuse a campus with these (``refuse_switches``); once they don't, each switch needs a row.
+    refused = {"switches", "interlocks"}
+    assert (
+        ingest_campus._TOP == a_need_or_a_row | no_equipment_of_the_grid | refused
+        and set(BLOCKS) == refused
+        and not any("campus_invest" in r for r in SWITCH_READERS)
+    )

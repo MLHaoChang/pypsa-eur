@@ -35,6 +35,10 @@ def _gridspine_project_for_write(*args, **kwargs):
     return _ct()._gridspine_project_for_write(*args, **kwargs)
 
 
+def _project_for_edit(*args, **kwargs):
+    return _ct()._project_for_edit(*args, **kwargs)
+
+
 def island_tool_args(*args, **kwargs):
     return _ct().island_tool_args(*args, **kwargs)
 
@@ -122,7 +126,7 @@ def campus_set_island_config(
 
     island_tool_args(config, patch, base)
     with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         _campus_check_lock(db, user, project)
         if patch is not None:
             return patch_island(project, patch, base)
@@ -135,7 +139,7 @@ def campus_run_island_study(
     from services.campus_electrical_service import run_island_study as _h
 
     with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         _campus_check_lock(db, user, project)
         return _h(project, list(scenarios) if scenarios else None)
 
@@ -152,7 +156,7 @@ def campus_apply_island_cuts(project_id: str) -> dict:
     from services import campus_island_cuts as _cic
 
     with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         _campus_check_lock(db, user, project)
         return _cic.start_apply_job(project, user_id=user.id)
 
@@ -176,7 +180,7 @@ def campus_recommend_gfm_settings(
     from services import campus_island_tuning as _cit
 
     with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         _campus_check_lock(db, user, project)
         return _cit.enqueue_settings(project, user, allow_i_max=bool(allow_i_max))
 
@@ -195,7 +199,7 @@ def campus_apply_gfm_settings(project_id: str) -> dict:
             {"digest": approved},
         )
     with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
+        project = _project_for_edit(db, user, project_id)
         _campus_check_lock(db, user, project)
         return _cit.apply_settings(project)
 

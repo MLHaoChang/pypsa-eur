@@ -57,7 +57,7 @@ def test_the_tax_rule_resolves_for_every_owned_asset(tid):
     )
     assert res.missing == []
     # Straight line throughout: a later stage cannot take the degressive election (P5).
-    assert "degressive_afa_elected" not in res.flags
+    assert not any(f.startswith("degressive_afa_elected") for f in res.flags)
 
 
 def test_depreciation_classes_follow_the_afa_table_where_it_lists_the_asset():
@@ -479,16 +479,20 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
     the case completes with every section established."""
     case, res = _case("eh_datacenter")
     assert res.reasons == {}
+    # Moved from -17,784,674.57 by the gas engine's price (E5-31): 36.667 MW at 633,170.70 EUR/MW (was 581,394.90)
+    # and 1.3186 % a year (was 1.7795 %). Worked out apart from the app: capex, upkeep + 2 % a year, straight line
+    # over 19 years, trade tax 14 %, corporate tax with the solidarity surcharge 12.66 / 11.605 / 10.55 %, resale
+    # 60.27 % of the capex in 2044, 7 %: -18,544,561.
     assert res.metrics["project_post_tax_npv"] == pytest.approx(
-        -17_784_674.57, rel=1e-6
+        -18_544_559.80, rel=1e-6
     )
     # Hand check: the one capex the owner pays is the genset candidate at its
     # overnight cost (the existing campus is sunk at 0; no contingency; the
     # first stage's capex is not escalated, `cashflow` C6), written off
     # straight line over the AfA table's 19 years from the 2030 COD:
-    #   21 317 813 EUR / 19 = 1 121 990.16 EUR a year, 2030-2043 (14 years);
+    #   23 216 259 EUR / 19 = 1 221 908.37 EUR a year, 2030-2043 (14 years);
     #   2044, the last case year, also writes off the 4 years left:
-    #   5 × 1 121 990.16 = 5 609 950.79; Σ = 19 × 1 121 990.16 = 21 317 813.
+    #   5 × 1 221 908.37 = 6 109 541.84; Σ = 19 × 1 221 908.37 = 23 216 259.
     genset = next(a for a in case.assets if a.name == "genset_new")
     assert sum(a.overnight_cost or 0.0 for a in case.assets) == genset.overnight_cost
     basis = genset.overnight_cost
@@ -504,14 +508,29 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 1_653_691.12)]
+    "tid,basis,npv",
+    [
+        ("eh_h2_hub", "real", -2_076_498.01),
+        # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
+        # plan, taxed a little differently (-1 837 032.50 without it).
+        ("eh_h2_hub", "nominal", -1_839_806.44),
+        ("eh_microgrid", "real", 2_333_495.63),
+    ],
 )
-def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
+def test_the_single_year_hub_and_island_cases_establish_tax(
+    reset_backend, monkeypatch, tid, basis, npv
+):
     """The hub and the island were pre-tax (no pack): now every section is
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life. Since the sizing pays for cell wear (issue 05) it is cycled less and its
+    cells last the study (was 1 653 691.12, re-bought in 2043; the hub was
+    -3 409 119.11 with a battery that wore out early)."""
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case(tid)
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(npv, rel=1e-6)

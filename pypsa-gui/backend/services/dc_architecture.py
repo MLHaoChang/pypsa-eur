@@ -586,8 +586,8 @@ def compare(
     from services.adequacy.dc_backup import (
         DcBackupError,
         _check_years,
-        real_rate,
     )
+    from services.solver.periodized_costs import real_rate
     from services.adequacy.grid_readiness import service_verdict
     from services.adequacy.site_peak import peak_check
 
@@ -705,7 +705,7 @@ def compare(
             f"finance case wacc {rk['rate']:g} (real price basis)",
         )
     else:
-        r = real_rate(float(rk["rate"]), rk.get("inflation"))
+        r = real_rate(float(rk["rate"]), rk.get("inflation") or 0.0)
         rate_source = (
             f"finance case nominal wacc {rk['rate']:g} made real with its inflation "
             f"{rk.get('inflation') or 0.0:g}"
@@ -868,6 +868,17 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
         return {
             "verdict": "unknown",
             "note": f"the peak check could not be read ({exc})",
+            "rows": [],
+        }
+    from services.adequacy.demand import off_words
+
+    if any(r["all_off"] for r in rows):
+        return {
+            "verdict": "unknown",
+            "note": (
+                f"not evaluated: every load is switched off ({off_words(rows[0]['loads_off'])}). "
+                "Switch one on to screen the cooling."
+            ),
             "rows": [],
         }
     heads = [r["headroom_mw"] for r in rows if r.get("headroom_mw") is not None]

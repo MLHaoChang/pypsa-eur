@@ -8,7 +8,7 @@ The equipment of a campus file that the investment table does not cost, each wit
 status ``not_costed`` and EMPTY cost fields: the study says nothing about its cost, which is not a cost of 0.
 
 - A cable that needs no purchase: only what has to be bought is charged. "Within its rating" is said only when every
-  hour and case of the study gives its loading.
+  case of the hours the study chose gives its loading.
 - A busbar for which no switchgear is bought: the file states a rating that is enough, the library has no switchgear at
   its voltage, or the grid operator pays the only bay. A stated rating does not say that the board stands there.
 - Compensation the file lists without a price: the file has no field that says whether it exists.
@@ -62,7 +62,7 @@ def _cable_reason(study, name: str, no_solution: tuple) -> str:
             f"loading not judged: only {len(loading)} of the {cases} load-flow cases give it, so whether a purchase "
             f"is needed is not known; {uncounted}"
         )
-    return f"nothing to buy: loaded to at most {loading.max():.1f} % in every hour and case of the study; {uncounted}"
+    return f"nothing to buy: loaded to at most {loading.max():.1f} % in every case of the chosen hours; {uncounted}"
 
 
 def _bus_reason(rows: pd.DataFrame, library: dict) -> str:

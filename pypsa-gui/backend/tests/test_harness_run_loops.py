@@ -852,3 +852,14 @@ def test_a_settled_step_keeps_the_horizon_the_goal_check_reads():
     """The step's copy of the loop record is `LOOP_FIELDS` only; without `horizon_years` every real
     run with a frozen goal read goal_unreadable (found by CI on the first push)."""
     assert "horizon_years" in run_gates.LOOP_FIELDS
+
+
+def test_a_met_goal_judged_on_the_average_says_so_in_the_gate():
+    """E4-11: until the loops judge every period, a pass on a staged plan rests on the average; the step's
+    copy of the record keeps the mark and the gate's note says it."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE as said
+    assert "judges_the_average" in run_gates.LOOP_FIELDS
+    assert run_gates._loop_note({"judges_the_average": True}) == said
+    firm = run_gates.FIRM_IMPORT_NOTE + ": grid"
+    assert run_gates._loop_note({"judges_the_average": True, "fleet_notes": [firm]}).startswith(said + " the verdict rests")
+    assert run_gates._loop_note({"judges_the_average": False}) == run_gates._loop_note({}) == ""

@@ -1,0 +1,2 @@
+from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, build_campus
+value = IT_LOWER_PF if kind == IT_LOAD else LOWER_PF

@@ -71,7 +71,7 @@ def _component_summary(rows) -> dict:
     return out
 
 
-def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df):
+def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df, hours=None):
     """
     Transmission-loss summary: per-branch MWh and peak MW, and the share of
     served demand.
@@ -84,6 +84,9 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df):
     `has_ac_pf_snapshot` is the router's `_state.get("ac_pf_results") is not
     None` — whether Stage 2 has ever run. It decides both which frames are read
     and what `enabled` means for `source="ac_pf"`.
+
+    `hours` is the AC flow's `solved_hours.summary`. `result_df` gives no value for an hour without a solution, so
+    neither the losses nor the demand count it; without any solved hour the totals are None.
     """
     import math
     # Per-snapshot ENERGY weight = generators column × investment-period years.
@@ -130,21 +133,23 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df):
     if source == "ac_pf" and has_ac_pf_snapshot:
         # Real losses from AC PF: loss(t, branch) = p0 + p1. PyPSA's p0/p1
         # are signed; their sum is the resistive loss (both are positive
-        # injections away from the buses). For lines that didn't converge
-        # the snapshot will contain NaN, which `_branch_loss` masks to 0.
+        # injections away from the buses).
         line_p0  = result_df(n, "lines_t",        "p0", "ac_pf") if not n.lines.empty        else None
         line_p1  = result_df(n, "lines_t",        "p1", "ac_pf") if not n.lines.empty        else None
         trafo_p0 = result_df(n, "transformers_t", "p0", "ac_pf") if not n.transformers.empty else None
         trafo_p1 = result_df(n, "transformers_t", "p1", "ac_pf") if not n.transformers.empty else None
         line_t  = (line_p0  + line_p1)  if line_p0  is not None and line_p1  is not None else None
         trafo_t = (trafo_p0 + trafo_p1) if trafo_p0 is not None and trafo_p1 is not None else None
+        # The load the flow carried: the served one.
+        load_t = result_df(n, "loads_t", "p", "ac_pf")
     else:
         # source='lopf' OR source='ac_pf' before Stage 2 has ever run — read
         # the LP loss variables. Returns empty when transmission_losses was
         # off on the last solve.
         line_t  = result_df(n, "lines_t",        "loss", "lopf") if not n.lines.empty        else None
         trafo_t = result_df(n, "transformers_t", "loss", "lopf") if not n.transformers.empty else None
-    load_t = n.loads_t.p if hasattr(n.loads_t, "p") else None
+        load_t = n.loads_t.p if hasattr(n.loads_t, "p") else None
+        hours = None
     branch_validity = (_validity_rows(line_t, n.lines.index, "Line", n.snapshots)
                        + _validity_rows(trafo_t, n.transformers.index, "Transformer", n.snapshots))
     load_validity = _validity_rows(load_t, n.loads.index, "Load", n.snapshots)
@@ -187,8 +192,8 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df):
     import math as _math
     total_demand_mwh = 0.0
     try:
-        if hasattr(n.loads_t, "p") and not n.loads_t.p.empty:
-            p = n.loads_t.p.fillna(0.0)
+        if load_t is not None and not load_t.empty:
+            p = load_t.fillna(0.0)
             if weights is not None:
                 raw_total = float(p.multiply(weights, axis=0).sum().sum())
             else:
@@ -202,12 +207,16 @@ def compute_losses_summary(n, source, has_ac_pf_snapshot, *, result_df):
     total_mwh_safe = total_mwh if _math.isfinite(total_mwh) else 0.0
     peak_mw_safe = peak_mw if _math.isfinite(peak_mw) else 0.0
 
+    # No hour with a solution: no total, rather than one of 0 MWh.
+    nothing = hours is not None and not hours["solved"]
     return {
         "enabled": bool(enabled),
-        "total_mwh": float(total_mwh_safe),
-        "peak_mw": float(peak_mw_safe),
-        "total_demand_mwh": float(total_demand_mwh),
-        "loss_pct_of_demand": float(loss_pct),
+        "total_mwh": None if nothing else float(total_mwh_safe),
+        "peak_mw": None if nothing else float(peak_mw_safe),
+        "total_demand_mwh": None if nothing else float(total_demand_mwh),
+        "loss_pct_of_demand": None if nothing else float(loss_pct),
+        # None for the optimisation's own losses, which have no such hours.
+        "hours": hours,
         "by_branch": rows,
         # Additive (assistant-assurance 10, A1.7): the raw state behind the
         # zero-filled numbers above, so a missing value never reads as 0.

@@ -42,18 +42,29 @@ def verdict_line(summary: dict | None) -> str | None:
     )
     lole = _num(summary.get("mc_lole_h_per_year"))
     target = _num(summary.get("target_lole_h"))
+    # E4-11: a staged plan is judged on its worst period, not on the average.
+    worst = summary.get("worst_stage")
+    where = ""
+    if isinstance(worst, dict):
+        lole = _num(worst.get("lole_h_per_year"))
+        where = f" in the {worst.get('period')} period"
     if verdict == "fail" and lole is not None and target is not None:
-        return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall vs a {_g(target)} h/yr goal"
+        return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall{where} vs a {_g(target)} h/yr goal"
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:
         if lole < 0.05:
-            return f"{_word('pass')}: no shortfall expected, under the {_g(target)} h/yr goal."
+            return f"{_word('pass')}: no shortfall expected{' in any period' if where else ''}, under the {_g(target)} h/yr goal."
+        if where:
+            return (
+                f"{_word('pass')}: the goal of {_g(target)} h/yr is met in every period. "
+                f"The highest shortfall is about {lole:.1f} h/yr,{where}."
+            )
         return f"{_word('pass')}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
     if lole is not None and target is None:
         if lole < 0.05:
             return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."
-        return f"No reliability goal was set: the study reports {lole:.1f} h/yr of shortfall. Set a goal to certify."
+        return f"No reliability goal was set: the study reports {lole:.1f} h/yr of shortfall{f'{where}, the highest' if where else ''}. Set a goal to certify."
     if lole is None and target is None:
         return (
             "No reliability goal is set for this site, so the study did not certify it"

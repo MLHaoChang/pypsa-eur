@@ -22,7 +22,7 @@ from services.library.defaults_pack import pricing
 NEW = "2026-12-20"
 OLD = "2026-10-26"
 EU_BASE = "2026-12-19"
-EU_LATEST = "2026-12-23"  # E6-10: the rated current of a switchgear bay
+EU_LATEST = "2026-12-26"  # E6-10: the rated current of a switchgear bay
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 REGIONS = {"ca_federal": "CAD", "uk": "GBP", "us_federal": "USD"}
 COPIED_ROWS = {"uk": 9, "ca_federal": 9, "us_federal": 6}

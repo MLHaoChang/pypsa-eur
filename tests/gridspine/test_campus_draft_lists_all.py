@@ -586,6 +586,25 @@ def test_text_in_a_flow_reads_not_checked(table, attr, name):
     assert "not checked" in line and "xxx" in line and len(line) < 300
 
 
+def test_a_solved_load_that_is_text_is_rated_at_its_set_point_and_named():
+    n = site()
+    peak = float(n.loads.at["it", "p_set"])
+    _set(n, "loads_t", "p", it="many")
+    draft = draft_campus(n)
+    assert (
+        f"load it: its solved power cannot be read; rated at its set point, {peak:.1f} MW"
+        in lines_about(draft, "load it")
+    )
+    (unit,) = [
+        u for u in draft.spec["campus"]["units"].values() if u.get("pypsa_name") == "it"
+    ]
+    assert unit["p_mw"]["value"] == pytest.approx(peak)
+    n.loads.loc["it", "p_set"] = 0.0
+    assert any(
+        "never draws" in line for line in lines_about(draft_campus(n), "load it")
+    )
+
+
 def test_a_ports_flow_that_is_text_is_listed_as_unreadable():
     n = site()
     n.add("Bus", "gas", carrier="gas")

@@ -32,6 +32,7 @@
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import JSZip from 'jszip'
+import { headerKeepsItsPlaces } from './header-places.mjs'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
 import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
@@ -95,7 +96,15 @@ async function runStudy(ctx, label) {
   })
   const started = Date.now()
   await L.step(ctx, `${label}: wait for the verdict`, async () => {
-    await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    try {
+      await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
+    } catch (error) {
+      const seconds = Math.round((Date.now() - started) / 1000)
+      ctx.runSeconds ??= seconds
+      const running = await ctx.page.getByTestId('hub-run-running').innerText({ timeout: 2000 }).catch(() => 'no running line')
+      error.message = `no verdict ${seconds} s after the start (${running.replace(/\s+/g, ' ').slice(0, 160)}): ${error.message}`
+      throw error
+    }
   })
   return Math.round((Date.now() - started) / 1000)
 }
@@ -222,9 +231,12 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
-    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true }).last()  // the header's Run is first
+    // Only inside the panel's own section: the header has a "Run study" too, and until the panel has loaded it is the
+    // only one on the page.
+    const settings = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Study settings', exact: true }) })
+    const runStudyButton = settings.getByRole('button', { name: 'Run study', exact: true })
     // A fresh template has no campus file: the study is offered once the file is drafted from Grid connection.
-    const draft = page.getByTestId('campus-draft-link')
+    const draft = settings.getByTestId('campus-draft-link')
     await draft.or(runStudyButton).first().waitFor()
     if (await draft.isVisible()) {
       await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
@@ -235,7 +247,7 @@ async function extraJourneys(ctx, t, projectName) {
     }
     await runStudyButton.click({ timeout: 60000 })
     // The button reads Queueing… / Running… while the background job runs, then Run study again.
-    await page.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
+    await settings.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
     await runStudyButton.waitFor({ timeout: 900000 })
     assert.equal(await page.getByTestId('campus-run-status').filter({ hasText: /fail|error|could not/i }).count(), 0,
       'the grid study run failed')
@@ -263,7 +275,9 @@ async function extraJourneys(ctx, t, projectName) {
       const field = page.locator('[data-field="p_nom"] input').first()
       const edit = page.getByRole('button', { name: 'Edit Generator' })
       await edit.or(field).first().waitFor()
-      if (!(await field.isVisible())) await edit.click()
+      // The palette's choice opens the editor by itself, a moment after the card: click Edit only if it does not, since
+      // the button goes away as the editor opens.
+      if (!(await field.waitFor({ timeout: 3000 }).then(() => true, () => false))) await edit.click()
       await field.waitFor()
       return field
     }
@@ -288,16 +302,18 @@ async function extraJourneys(ctx, t, projectName) {
     await page.getByText(/^Generators/).locator('visible=true').first().click()
     const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
     await row.waitFor()
-    // Read the capacity (p_nom) cell by its column and compare the number exactly.
+    // Read the capacity (p_nom) cell by its column and compare the number exactly. The table shows the raw column names
+    // until the field labels have loaded, so wait for the label.
+    await page.getByRole('columnheader', { name: 'Capacity (MW)', exact: true }).waitFor()
     const cells = await row.evaluate(tr => {
       const table = tr.closest('table')
       const heads = [...(table?.querySelectorAll('thead th') ?? [])].map(h => h.textContent.trim())
       return { heads, cells: [...tr.children].map(c => c.textContent.trim()) }
     })
-    const col = cells.heads.findIndex(h => h === 'p_nom')
-    assert.ok(col >= 0, `the Generators table has no p_nom column: ${cells.heads.join(' | ')}`)
+    const col = cells.heads.findIndex(h => h === 'Capacity (MW)')
+    assert.ok(col >= 0, `the Generators table has no Capacity (MW) column: ${cells.heads.join(' | ')}`)
     const shown = Number(cells.cells[col].replace(/[^0-9.\-]/g, ''))
-    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: p_nom cell is "${cells.cells[col]}"`)
+    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: the Capacity cell is "${cells.cells[col]}"`)
   })
 
   // 4. Imports (last: opening the new project leaves the journey's project): the input workbook exported above comes back as a new project.
@@ -415,6 +431,9 @@ async function journey(t) {
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-disabled')
+      // The reason beside Run must not push the header's last controls out of the window.
+      const lastControl = await page.locator('header[data-no-panel-close] > :last-child > :last-child').boundingBox()
+      assert.ok(lastControl && lastControl.x + lastControl.width <= page.viewportSize().width, 'the account menu is outside the window')
       await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
       await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-link-expert-panel')
@@ -422,6 +441,8 @@ async function journey(t) {
       const jobs = Array.isArray(queue) ? queue : queue.jobs
       assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
     })
+    // Once per run: this template is the quickest, and its project still shows why Run is blocked.
+    if (t.id === 'eh_ipp_hybrid') await L.step(ctx, 'the header controls keep their places while the page loads', () => headerKeepsItsPlaces(page))
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
@@ -527,7 +548,8 @@ async function journey(t) {
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
       // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/, `verdict is neither a goal result nor the no-goal notice: ${verdict.slice(0, 80)}`)
+      // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type|^Not decided\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
@@ -694,7 +716,12 @@ async function journey(t) {
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
-    ctx.failed = String(error.message || error).split('\n')[0]
+    ctx.failed = L.errorText(error)
+    if (!ctx.steps.some(s => !s.ok)) {
+      // It failed between two steps (a reset, a mode switch): no step names it, so say where and what was on the page.
+      ctx.failed = `after "${ctx.at}": ${ctx.failed} | ${await L.pageState(ctx)}`
+      await L.shot(ctx, 'FAIL-between-steps')
+    }
     return ctx
   } finally {
     await L.report(ctx)

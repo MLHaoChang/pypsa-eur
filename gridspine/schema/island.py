@@ -34,8 +34,11 @@ import copy
 import math
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import is_finite_number, short
+from gridspine.schema.sources import ASSUMED, DATASHEET, MEASURED, USER
 
-SOURCES = frozenset({"measured", "datasheet", "assumed"})
+#: The app writes ``user`` for a number entered there; the other island values are typed or assumed.
+SOURCES = frozenset({MEASURED, DATASHEET, ASSUMED, USER})
 
 CONTROLS = ("gfl_pq", "gfl_qu", "gfl_pf", "gfl_fw", "gfm_droop", "gfm_vsm")
 GFM_CONTROLS = frozenset({"gfm_droop", "gfm_vsm"})
@@ -328,8 +331,8 @@ def ffr_sizing(rating_mw) -> dict:
 
 
 def _check_preset_name(where, name):
-    if name is not None and name not in PRESETS:
-        raise ContractError(f"{where}.preset is {name!r}; allowed {list(PRESETS)} or null")
+    if name is not None and (not isinstance(name, str) or name not in PRESETS):
+        raise ContractError(f"{where}.preset is {short(name)}; allowed {list(PRESETS)} or null")
     return name
 
 
@@ -372,7 +375,7 @@ def _expand_preset(where, kind, spec, project_preset):
         return spec, None
     if "control" in spec and spec["control"] != block.get("control", spec["control"]):
         raise ContractError(
-            f"{where}: control {spec['control']!r} conflicts with preset {name!r} ({block['control']!r}); "
+            f"{where}: control {short(spec['control'])} conflicts with preset {name!r} ({block['control']!r}); "
             "drop the control, or set \"preset\": null to keep the unit's own block")
     if block.get("control") == "gfl_fw":
         missing = [f for f in FFR_SIZED if f not in spec]
@@ -386,15 +389,15 @@ def _expand_preset(where, kind, spec, project_preset):
 def _tag(where, field, entry):
     """``(value, source)`` of a ``{value, source}`` entry, checked."""
     if not isinstance(entry, dict) or set(entry) != {"value", "source"}:
-        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {entry!r}")
-    if entry["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {entry['source']!r}; allowed {sorted(SOURCES)}")
+        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(entry)}")
+    if not isinstance(entry["source"], str) or entry["source"] not in SOURCES:
+        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(SOURCES)}")
     return entry["value"], entry["source"]
 
 
 def _number(where, field, v):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise ContractError(f"{where}.{field} value must be a finite number, got {v!r}")
+    if not is_finite_number(v):
+        raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")
     return float(v)
 
 
@@ -410,23 +413,23 @@ def _scalar(where, field, entry):
 def _points(where, field, entry, x_check, y_check, wording):
     v, src = _tag(where, field, entry)
     if not isinstance(v, list) or len(v) < 2 or not all(isinstance(p, list) and len(p) == 2 for p in v):
-        raise ContractError(f"{where}.{field} must be a list of at least two [x, y] pairs, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a list of at least two [x, y] pairs, got {short(v)}")
     pts = [[_number(where, field, x), _number(where, field, y)] for x, y in v]
     xs = [p[0] for p in pts]
     if any(b <= a for a, b in zip(xs, xs[1:])):
-        raise ContractError(f"{where}.{field}: x must be strictly increasing, got {xs}")
+        raise ContractError(f"{where}.{field}: x must be strictly increasing, got {short(xs)}")
     if not all(x_check(x) and y_check(y) for x, y in pts):
-        raise ContractError(f"{where}.{field}: {wording}, got {pts}")
+        raise ContractError(f"{where}.{field}: {wording}, got {short(pts)}")
     return pts, src
 
 
 def _number_list(where, field, entry, check, wording):
     v, src = _tag(where, field, entry)
     if not isinstance(v, list) or not v:
-        raise ContractError(f"{where}.{field} must be a non-empty list of numbers, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a non-empty list of numbers, got {short(v)}")
     out = [_number(where, field, x) for x in v]
     if not all(check(x) for x in out):
-        raise ContractError(f"{where}.{field}: every entry must be {wording}, got {out}")
+        raise ContractError(f"{where}.{field}: every entry must be {wording}, got {short(out)}")
     return out, src
 
 
@@ -447,9 +450,9 @@ def _value(where, field, entry):
 def _allowed(where, spec, allowed):
     if not isinstance(spec, dict):
         raise ContractError(f"{where}: expected a mapping, got {type(spec).__name__}")
-    unknown = sorted(set(spec) - set(allowed))
+    unknown = sorted(set(spec) - set(allowed), key=str)
     if unknown:
-        raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(allowed)}")
+        raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(allowed)}")
 
 
 def _require(where, spec, fields):
@@ -460,20 +463,20 @@ def _require(where, spec, fields):
 
 def _enum(where, field, v, allowed):
     if v not in allowed:
-        raise ContractError(f"{where}.{field} is {v!r}; allowed {list(allowed)}")
+        raise ContractError(f"{where}.{field} is {short(v)}; allowed {list(allowed)}")
     return v
 
 
 def _flag(where, field, spec, default=False):
     v = spec.get(field, default)
     if not isinstance(v, bool):
-        raise ContractError(f"{where}.{field} must be true or false, got {v!r}")
+        raise ContractError(f"{where}.{field} must be true or false, got {short(v)}")
     return v
 
 
 def _names(where, field, v):
     if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
-        raise ContractError(f"{where}.{field} must be a non-empty list of names, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a non-empty list of names, got {short(v)}")
     return list(v)
 
 
@@ -490,7 +493,7 @@ def validate_unit_island(where, kind, spec, sidecar=False, preset=None) -> dict:
     (see "control presets" above). The block carries ``preset`` only when
     one applied."""
     if kind not in UNIT_KINDS:
-        raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
+        raise ContractError(f"{where}: unknown kind {short(kind)}; allowed {list(UNIT_KINDS)}")
     spec, applied = _expand_preset(where, kind, spec, preset)
     extra = _SIDECAR_ONLY.get(kind, ()) if sidecar else ()
     out = {"kind": kind, "values": {}, "sources": {}}
@@ -568,8 +571,8 @@ def validate_requirements(spec, where="requirements") -> dict:
     out["values"]["genset_redundancy_n"] = int(out["values"]["genset_redundancy_n"])
 
     sc = spec["scenarios"]
-    if not isinstance(sc, list) or not sc or not set(sc) <= set(SCENARIOS) or len(set(sc)) != len(sc):
-        raise ContractError(f"{where}.scenarios must be a non-empty list of distinct {list(SCENARIOS)}, got {sc!r}")
+    if not isinstance(sc, list) or not sc or any(x not in SCENARIOS for x in sc) or len(set(sc)) != len(sc):
+        raise ContractError(f"{where}.scenarios must be a non-empty list of distinct {list(SCENARIOS)}, got {short(sc)}")
     out["scenarios"] = list(sc)
     if "ups_bridged" in sc and "pickup_blocks" not in spec:
         raise ContractError(f"{where}: the ups_bridged scenario needs pickup_blocks")
@@ -623,14 +626,14 @@ def check_cross(units, requirements, where="island", strict=True):
         if u["kind"] == "ups":
             bad = wrong(u["it_load"], "load")
             if bad:
-                raise ContractError(f"{where}.{name}.it_load names {bad}, which are not loads")
+                raise ContractError(f"{where}.{name}.it_load names {short(bad)}, which are not loads")
     rts = requirements["ride_through_storage"]
     if rts is None:
         requirements["ride_through_storage"] = sorted(n for n, k in kinds.items() if k == "bess")
     else:
         bad = wrong(rts, "bess")
         if bad:
-            raise ContractError(f"{where}.requirements.ride_through_storage names {bad}, which are not bess units")
+            raise ContractError(f"{where}.requirements.ride_through_storage names {short(bad)}, which are not bess units")
     n_gen = sum(k == "genset" for k in kinds.values())
     k = requirements["values"]["genset_redundancy_n"]
     if n_gen and k >= n_gen:
@@ -806,13 +809,26 @@ def select_preset(raw, preset, ratings=None) -> tuple[dict, list[str]]:
 #: t (storage only). ``online`` is u_g(t) under linearised UC, else the
 #: ``spinning`` flag (gensets), 1 for a bess, empty on a UPS.
 #: ``p_ups_it_mw`` is the IT load a UPS protects, empty on other units; a
-#: UPS row has no headroom.
+#: UPS row has no headroom. ``energy_out_mwh`` and ``energy_in_mwh`` are what a
+#: battery can still deliver to its bus above its floor and take from it until
+#: full, at its own efficiencies and the less of the hour's start and end
+#: (E3-02), and what a UPS can give its load from e(t−1), after its discharge
+#: loss (``energy_out_mwh`` alone); empty on other units, and
+#: on every unit of a table written before them (``ISLAND_ENERGY_COLUMNS``).
+ISLAND_ENERGY_COLUMNS = ("energy_out_mwh", "energy_in_mwh")
 ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "online",
-                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+                              "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
 #: One row per (period, hour, scenario): the steps ΔP⁺ and ΔP⁻ (MW, positive
 #: when there is a step that way), M (MW·s), ΣK (MW/Hz) and the critical load.
+#: ``shortfall_mw`` is what the critical load asks beyond the gensets at N+k,
+#: as available, in this hour, ``shortfall_mwh`` the same over ``sustained_h``
+#: from it, ``ride_through_mwh`` what the
+#: grid-forming ``ride_through_storage`` can deliver at e(t−1): the two sides
+#: of the solve's ride-through row, for the start from a dead bus. Empty in a
+#: table written before them, and where the solve's row does not apply.
+ISLAND_RIDE_COLUMNS = ("shortfall_mw", "shortfall_mwh", "ride_through_mwh")
 ISLAND_HOURLY_COLUMNS = ("period", "hour", "scenario", "dp_up_mw", "dp_down_mw",
-                         "inertia_mws", "k_mw_per_hz", "critical_load_mw")
+                         "inertia_mws", "k_mw_per_hz", "critical_load_mw", *ISLAND_RIDE_COLUMNS)
 ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
 ISLAND_HOURLY_CSV = "island_hourly.csv"
 
@@ -860,8 +876,8 @@ def _numbers(out, col, where, *, required):
                 raise ContractError(f"{where}: {col} is empty on row {i}")
             vals.append(math.nan)
             continue
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-            raise ContractError(f"{where}: {col} must be a finite number, got {v!r} on row {i}")
+        if not is_finite_number(v):
+            raise ContractError(f"{where}: {col} must be a finite number, got {short(v)} on row {i}")
         vals.append(float(v))
     out[col] = vals
     return vals
@@ -870,8 +886,11 @@ def _numbers(out, col, where, *, required):
 def validate_island_unit_hourly(df):
     """``island_unit_hourly.csv``, checked: exactly its columns, unique
     (period, hour, unit_id), finite numbers, ``online`` in [0, 1], and
-    headroom on every row but a UPS's (the rows that carry ``p_ups_it_mw``)."""
+    headroom on every row but a UPS's (the rows that carry ``p_ups_it_mw``).
+    A table written before ``ISLAND_ENERGY_COLUMNS`` gets them empty."""
     where = "island unit hourly table"
+    if not set(ISLAND_ENERGY_COLUMNS) & {str(c) for c in df.columns}:
+        df = df.assign(**dict.fromkeys(ISLAND_ENERGY_COLUMNS, math.nan))
     out = _fixed_columns(df, ISLAND_UNIT_HOURLY_COLUMNS, where)
     if any(_empty(v) for v in out["unit_id"].tolist()):
         raise ContractError(f"{where}: null unit_id")
@@ -879,7 +898,8 @@ def validate_island_unit_hourly(df):
     _keys(out, ("period", "hour", "unit_id"), where)
     ups = [not _empty(v) for v in out["p_ups_it_mw"].tolist()]
     _numbers(out, "p_ups_it_mw", where, required=lambda i: False)
-    _numbers(out, "soc_start_mwh", where, required=lambda i: False)
+    for col in ("soc_start_mwh", *ISLAND_ENERGY_COLUMNS):
+        _numbers(out, col, where, required=lambda i: False)
     for col in ("headroom_up_mw", "headroom_down_mw"):
         _numbers(out, col, where, required=lambda i: not ups[i])
     for i, v in enumerate(_numbers(out, "online", where, required=lambda i: False)):
@@ -890,13 +910,16 @@ def validate_island_unit_hourly(df):
 
 def validate_island_hourly(df):
     """``island_hourly.csv``, checked: exactly its columns, unique
-    (period, hour, scenario), a known scenario, and every value finite."""
+    (period, hour, scenario), a known scenario, and every value finite. A
+    table written before ``ISLAND_RIDE_COLUMNS`` gets them empty."""
     where = "island hourly table"
+    if not set(ISLAND_RIDE_COLUMNS) & {str(c) for c in df.columns}:
+        df = df.assign(**dict.fromkeys(ISLAND_RIDE_COLUMNS, math.nan))
     out = _fixed_columns(df, ISLAND_HOURLY_COLUMNS, where)
     bad = sorted({str(v) for v in out["scenario"].tolist() if v not in SCENARIOS})
     if bad:
         raise ContractError(f"{where}: scenario must be one of {list(SCENARIOS)}, got {bad}")
     _keys(out, ("period", "hour", "scenario"), where)
     for col in ISLAND_HOURLY_COLUMNS[3:]:
-        _numbers(out, col, where, required=lambda i: True)
+        _numbers(out, col, where, required=lambda i, col=col: col not in ISLAND_RIDE_COLUMNS)
     return out
