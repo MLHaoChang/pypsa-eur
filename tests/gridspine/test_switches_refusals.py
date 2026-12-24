@@ -19,7 +19,7 @@ import pytest
 
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.voltage_control import ppc_units
 from tests.gridspine.test_switches_campus import _campus, two_bars
 from tests.gridspine.test_switches_flow import one_bar
 
@@ -28,7 +28,19 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
     "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
-    "static/switches.py": {"at_connection_point", "with_position"},
+    "static/switches.py": {
+        "at_connection_point",
+        "rated_currents",
+        "switched_over",
+        "with_position",
+    },
+    # campus_fault_levels and machine_net refuse them for the island only
+    "static/campus_sc.py": {
+        "campus_fault_levels",
+        "fault_positions",
+        "position_fault_levels",
+    },
+    "static/island_sc.py": {"machine_net"},
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -43,12 +55,12 @@ KNOWS = {
 }
 #: They read a unit's own data or the file's tagged values, never what is connected to what.
 UNITS_ONLY = {
-    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment", "steam_partner"},
+    "handoff/campus_bundle.py": {"kinds_of_loads", "model_assignment", "steam_partner"},
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
     "producers/campus.py": {"campus_hourly"},
-    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve"},
+    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},
     "static/island_sc.py": {"converter_k", "genset_machine"},
     "static/island_sc_seq.py": {
@@ -59,7 +71,10 @@ UNITS_ONLY = {
     "static/voltage_control.py": {"droop_from"},
 }
 #: They take a campus file, which ``refuse_switches`` checks.
-FILE = {"drivers/campus_study.py": {"prepare_campus"}}
+FILE = {
+    "drivers/campus_study.py": {"prepare_campus"},
+    "producers/campus.py": {"check_connections", "unstated_connections"},
+}
 #: The methods with a built campus. The solver builds its campus itself, through the gate.
 METHODS = {
     "static/campus_milp.py": {
@@ -134,7 +149,7 @@ NETS = {
         "the run's file",
     ),
     "handoff/campus_bundle.py:export_campus_bundle": (
-        {"export_note", "model_assignment", "write_raw"},
+        {"export_note", "model_assignment", "shunts_manifest", "write_raw"},
         "itself",
     ),
     "handoff/campus_bundle.py:model_assignment": (
@@ -143,6 +158,7 @@ NETS = {
     ),
     "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
+    "handoff/psse_pack.py:_incomplete": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
         {"branch_contingencies", "bus_section_contingencies", "registry_from_net"},
         ("write_psse_pack",),
@@ -163,6 +179,7 @@ NETS = {
             "export_note",
             "fault_bypasses",
             "machine_records",
+            "shunts_manifest",
             "unequal_dispatch",
             "write_con",
             "write_raw",
@@ -264,8 +281,10 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 #: Private and used in another module: the look-ups of one tagged value of the
 #: file, the island net, whose only borrower ``units_from_campus`` refuses, and
 #: the running units, which read unit data and whose borrower
-#: ``island_static_hour`` refuses.
+#: ``island_static_hour`` refuses; and one study of a campus, whose borrower
+#: ``load_pf_cases`` builds that campus through the gate.
 BORROWED = {
+    ("static/campus_invest.py", "_study"),
     ("handoff/campus_bundle.py", "_source"),
     ("static/frequency.py", "_running_campus"),
     ("static/frequency.py", "_running_shares"),
@@ -311,7 +330,7 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    known = {"dead_buses", "joined", "no_supply", "apply_setpoints"}
+    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
     out = {}
     for module, f in FUNCTIONS:
         if (
@@ -374,7 +393,7 @@ def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
     campus = _campus(one_bar(two_bars()))
     setattr(campus, named, {"X": {}})  # interlocks without switches too
     with pytest.raises(ContractError, match=f"{named} are not supported") as built:
-        campus_fault_levels(campus, set())
+        ppc_units(campus.net, campus)
     with pytest.raises(ContractError) as file:
         S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
     assert str(built.value) == str(file.value)

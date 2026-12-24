@@ -133,6 +133,7 @@ def start_margin_loop(
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -716,7 +717,7 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         **battery_field(inputs),

@@ -528,9 +528,9 @@ def test_which_unsolved_cases_each_check_reads_is_pinned():
     assert READS == {
         "pcc_reactive": "pcc", "pcc_q_band": "pcc", "pcc_power_factor": "pcc",
         "pcc_voltage": "any", "campus_voltage": "any", "transformer_loading": "any", "cable_loading": "any",
-        "switchgear": None, "switch_loading": "any",
+        "switchgear": None, "switch_loading": "any", "switch_fault_level": None, "switch_over": None,
     }
-    assert set(READS) == {*CHECKS, "cable_loading", "switch_loading"}
+    assert set(READS) == {*CHECKS, "cable_loading", "switch_loading", "switch_fault_level", "switch_over"}
 
 
 @pytest.mark.parametrize("case, unknown", [

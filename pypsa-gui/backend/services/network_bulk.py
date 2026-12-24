@@ -686,13 +686,14 @@ def apply_bulk_update(body: dict) -> dict:
             for t in _targets:
                 changed = [c for c in typed if not _same_value(before[(t, c)], df.at[t, c])]
                 if changed:
-                    asset_provenance.mark_customised(n, component_class, t, changed)
+                    asset_provenance.mark_customised(n, component_class, t, {c: before[(t, c)] for c in changed})
                 if reset := resets.get(t):
                     reset = {c: v for c, v in reset.items() if not _same_value(df.at[t, c], v)}
+                    was = {c: df.at[t, c] for c in reset}
                     for col, value in reset.items():
                         df.at[t, col] = value
                     if reset:
-                        asset_provenance.mark_customised(n, component_class, t, list(reset))
+                        asset_provenance.mark_customised(n, component_class, t, was)
             if component_class == "Generator":
                 fuel_curve.apply(n, _targets, stamp=True)
             if component_class in COMPOSITE:

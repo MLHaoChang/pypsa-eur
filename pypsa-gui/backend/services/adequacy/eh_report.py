@@ -814,9 +814,15 @@ OLD_UNIT_COST_NOTE = (
 def _withhold_old_unit_costs(tea, periods: bool):
     """A ``tea`` block without the figures an older rule worked out: the cost per MWh from before
     E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27;
-    the cost of hydrogen also from before it counted idle electrolysers."""
+    the cost of hydrogen also from before it counted idle electrolysers. An odd value counts as absent."""
     if not isinstance(tea, dict):
-        return tea
+        return None
+    tea = dict(tea)
+    if not isinstance(tea.get("lcoe_note", ""), str):
+        tea["lcoe_note"] = None
+    idle = tea.get("idle_electrolysers")
+    if idle is not None and not (isinstance(idle, list) and all(isinstance(x, str) for x in idle)):
+        tea["idle_electrolysers"] = None
     out = dict(tea)
     if not tea.get("electricity_only") and tea.get("lcoe_eur_per_mwh") is not None:
         out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
@@ -839,9 +845,10 @@ def old_shortfall_cost(body: dict) -> bool:
     """Whether a stored study took too much off its cost at target for unserved energy (before
     E1-28): it left some unserved over several investment periods, which a solve can discount. An
     unknown amount reads as some."""
+    tea = body.get("tea")
     return (body.get("period_basis") == "npv_multi_period"
             and body.get("achieved_ens_permyriad") != 0
-            and not (body.get("tea") or {}).get("electricity_only"))
+            and not (isinstance(tea, dict) and tea.get("electricity_only")))
 
 
 def mark_legacy_report(body: dict) -> dict:
@@ -858,6 +865,8 @@ def mark_legacy_report(body: dict) -> dict:
     if isinstance(tea, dict):
         marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"), periods)}
     out = dict(body)
+    if not isinstance(body.get("cost_note", ""), str):
+        out["cost_note"] = None
     if old_shortfall_cost(body):
         out.update({"cost_at_target_eur": None, "cost_note": OLD_COST_AT_TARGET_NOTE})
         if isinstance(sections.get("cost"), dict):
@@ -895,13 +904,16 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
+    # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
+    rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
-            "form": "plain", "digest": digest}
+            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {})}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -912,6 +924,7 @@ def _stamp_is_readable(stamp) -> bool:
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
             and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
+            and isinstance(stamp.get("solve_rules", {}), dict)
             and stamp.get("version") in runs.vouching_versions())
 
 
@@ -920,7 +933,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     """Whether the network and sidecars still are what the study read (GK A on te 52).
 
     ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
-    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved,
+    or a solve rule reaches the network today that the study's solves did not have.
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
@@ -932,6 +946,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     stamp = report.input_stamp
     if stamp is None:
@@ -947,6 +962,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
+    held = stamp.get("solve_rules") or {}
+    today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    if any(held.get(name) != version for name, version in today.items()):
+        return {"state": "stale", "reason": "solve_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
     # record, a record from before the basis, or one from a project with no
     # directory (whose sidecars a later save may add) cannot be called current

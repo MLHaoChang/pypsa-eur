@@ -4,8 +4,11 @@ The capacity-expansion model gives the campus's AC buses and their nominal
 voltages, the Links between them, and every asset with its optimised
 capacity. It gives no impedances, no inverter ratings and no grid fault
 level. ``draft_campus`` writes the campus YAML (``gridspine.ingest.campus``)
-from what the model gives. Everything it has to supply itself is a typical
-value tagged ``assumed``, for the engineer to replace.
+from what the model gives. Every value says where it comes from
+(``schema.sources``): ``result`` for a size the solve chose, ``project`` for
+the project's own input, ``calculated`` where an assumed factor comes in, and
+``assumed`` for what the draft has to supply itself: a typical value, for the
+engineer to replace.
 
 The draft is the same file a user-supplied single line would be. "Generate,
 then edit" and "supply your own" are therefore one path.
@@ -68,7 +71,8 @@ Translation, in the order the draft is built:
 * **A unit's MVA** is its MW over ``INVERTER_PF`` or ``GENSET_PF``; with
   island data, over the rated power factor its block states (``rated_mva``).
 * **Loads** are rated at their peak hour.
-* An asset the expansion built at 0 MW, or one that is switched off
+* An asset the expansion built at 0 MW (``P_TOL_MW`` or less: a solver
+  leaves a remainder), or one that is switched off
   (``active`` False), is skipped and listed in ``CampusDraft.skipped``. A bus
   that only switched-off branches reach is left out with its elements.
 * **Transformers, shunts, Stores and a Link's extra ports** are not drafted;
@@ -90,9 +94,11 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
+from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
 from gridspine.schema.campus import (
+    P_TOL_MW,
     PCC_TIE_OPEN,
     STANDARD_MVA,
     TIE_OPEN_TOL_MW,
@@ -104,6 +110,7 @@ from gridspine.schema.campus import (
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_island
 from gridspine.schema.network import MAX_NAME_LEN
+from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
 from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
@@ -112,8 +119,6 @@ SIZING_PF = 0.95
 INVERTER_PF = 0.95
 #: Rated power factor of a synchronous genset.
 GENSET_PF = 0.8
-#: Power factor of every load.
-LOAD_PF = 0.98
 
 #: Typical transformer data by size class. Each row is ``(upper MVA,
 #: vk %, vkr %)``. vk follows the IEC 60076-5 Table 1 minimum short-circuit
@@ -198,8 +203,46 @@ def short_names(names, taken=()):
     return out
 
 
-def _t(value):
-    return {"value": float(value), "source": "assumed"}
+def _t(value, source=ASSUMED):
+    return {"value": float(value), "source": source}
+
+
+def _load_pf(n, stated, name, skipped) -> dict:
+    """The tagged ``pf`` of one Load: the project's own demand (``stated``: ``ingest.load_pf.stated_demands``) at the
+    peak, else the default. One power factor cannot hold a leading demand (1.0 instead) or Mvar that do not follow the
+    MW; ``skipped`` names the load and the Mvar left out."""
+    if name not in stated.index:
+        return _t(LOAD_PF)
+    d = stated.loc[name]
+    pf = float(d["pf"]) if d["pf"] > 0 else 1.0
+    if d["q_leading_mvar"] > 0:
+        skipped.append(f"load {name}: a leading demand of {d['q_leading_mvar']:.3g} Mvar, which a campus load cannot "
+                       f"have, is left out")
+    if d["pf_lowest"] < pf - PF_SAME:
+        skipped.append(f"load {name}: its reactive demand does not follow its MW. At power factor {pf:.3g} (its peak) "
+                       f"up to {left_out_mvar(n, name, pf):.3g} Mvar of another hour is left out")
+    return _t(pf, PROJECT)
+
+
+def state_default_load_pf(units: dict) -> None:
+    """Set each load's ``assumed`` power factor to its kind's default, in memory. For a draft whose ``load_kind`` was
+    filled in after ``draft_campus``. A power factor with any other source stays."""
+    for u in units.values():
+        pf = u.get("pf")
+        if u.get("kind") == "load" and isinstance(pf, dict) and pf.get("source") == "assumed":
+            kind = u.get(LOAD_KIND)
+            u["pf"] = _t(default_load_pf(kind.get("value") if isinstance(kind, dict) else kind))
+
+
+def _sized(df, name, col="p_nom") -> str:
+    """The source of ``_rating``: a size the solve chose, else the project's own."""
+    return RESULT if _solved_size(df, name, col) else PROJECT
+
+
+def _solved_size(df, name, col) -> bool:
+    opt, extendable = f"{col}_opt", f"{col}_extendable"
+    return bool(extendable in df.columns and bool(df.at[name, extendable]) and opt in df.columns
+                and pd.notna(df.at[name, opt]))
 
 
 def _marked(flag) -> bool:
@@ -269,12 +312,17 @@ def _reached(start, pairs) -> set:
 def _rating(df, name, col="p_nom"):
     """The optimised capacity of an extendable asset, else its fixed capacity
     (``col`` is ``p_nom`` or, for lines, ``s_nom``)."""
-    opt = f"{col}_opt"
-    extendable = f"{col}_extendable"
-    if extendable in df.columns and bool(df.at[name, extendable]) and opt in df.columns \
-            and pd.notna(df.at[name, opt]):
-        return float(df.at[name, opt])
-    return float(df.at[name, col])
+    return float(df.at[name, f"{col}_opt" if _solved_size(df, name, col) else col])
+
+
+#: A drafted size below this (MW) is named, for the user to check.
+SMALL_MW = 1e-3
+
+
+def _name_small(p, what, skipped):
+    """Name an asset drafted below ``SMALL_MW``: meant, or left over by the solver."""
+    if p < SMALL_MW:
+        skipped.append(f"{what} is in the draft at {p * 1e3:g} kW: check whether it is meant")
 
 
 def _standard_mva(s):
@@ -375,7 +423,7 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
         if "s_mva" in u:
-            u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
+            u["s_mva"] = _t(rated_mva(u), CALCULATED)        # also where the pf is stated: the division is ours
     req = island["requirements"]
     out = draft_requirements(req)
     if req["ride_through_storage"]:
@@ -564,8 +612,11 @@ def _unit_tree(n, ac) -> _UnitTree:
 def _storage_unit(su, sname, bus, p, island, share=None):
     """A drafted StorageUnit; with ``share``, that fraction of it (DC 14)."""
     f = 1.0 if share is None else share
-    u = {"kind": "bess", "bus": bus, "pypsa_name": sname, "p_mw": _t(p * f),
-         "e_mwh": _t(p * float(su.at[sname, "max_hours"]) * f), "s_mva": _t(p * f / INVERTER_PF)}
+    hours = float(su.at[sname, "max_hours"])
+    size = _sized(su, sname) if share is None else CALCULATED      # a share is the layout's, typical or not
+    u = {"kind": "bess", "bus": bus, "pypsa_name": sname, "p_mw": _t(p * f, size),
+         # 1 hour is PyPSA's own default, so nobody need have stated it
+         "e_mwh": _t(p * hours * f, CALCULATED if hours == 1.0 else size), "s_mva": _t(p * f / INVERTER_PF, CALCULATED)}
     if share is not None:
         u[PYPSA_SHARE] = share
     if island and island["units"].get(sname, {}).get("kind") == "ups":
@@ -596,7 +647,7 @@ def _peak_load(n, lname, skipped) -> float:
         return peak
 
 
-def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
+def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q):
     """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
     → one MV cable per unit → unit MV bus → one transformer per class
     instance → its LV bus → one load per lumped source at ``fraction /
@@ -608,10 +659,12 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     peaks = {}
     for src, lname in tree.loads.items():
         peak = _peak_load(n, lname, skipped)
-        if peak <= 0:
+        if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
         else:
+            _name_small(peak, f"load {lname}", skipped)
             peaks[src] = peak
+    pfs = {src: _load_pf(n, stated_q, tree.loads[src], skipped) for src in peaks}
     computes = []
     for unit, classes in layout["units"].items():
         u_ = unit.upper()
@@ -621,7 +674,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
         spec.setdefault("cables", {})[_claim(f"{u_}_FDR", taken, "the feeder")] = {
             "from_bus": mv_id, "to_bus": ub, "length_km": _t(layout["feeder_km"]),
             "r_ohm_per_km": _t(FEEDER_R), "x_ohm_per_km": _t(FEEDER_X), "c_nf_per_km": _t(FEEDER_C),
-            "max_i_ka": _t(group / (math.sqrt(3) * kv))}
+            "max_i_ka": _t(group / (math.sqrt(3) * kv), CALCULATED)}
         for cls, c in classes.items():
             tag = LAYOUT_CLASS_TAG[cls]
             _, vkr = _trafo_class(c["mva"])
@@ -644,16 +697,17 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
                     uid = _claim(f"{stem}_{LAYOUT_SOURCE_TAG[src]}", taken, "the load")
                     pypsa_ids.setdefault(lname, []).append(uid)
                     spec["units"][uid] = {"kind": "load", "bus": lb, "pypsa_name": lname,
-                                          "p_mw": _t(peaks[src] * share), "pf": _t(LOAD_PF), PYPSA_SHARE: share}
+                                          "p_mw": _t(peaks[src] * share, CALCULATED), "pf": dict(pfs[src]), PYPSA_SHARE: share}
                 if cls == "compute" and unit != "core":
                     computes.append((lb, stem))
     su = n.storage_units
     built = []
     for sname in tree.storage:
         p = _rating(su, sname)
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"storage unit {sname}: built at 0 MW")
         else:
+            _name_small(p, f"storage unit {sname}", skipped)
             built.append((sname, p))
     # check_layout puts every it_load fraction (summing to 1) on a DU compute
     # class, so there is always a compute bus to split the storage over.
@@ -889,7 +943,7 @@ def _branches(n, campus) -> dict:
                 unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
-            if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
+            if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW
             and all(_is_ac(n, links.at[x, end]) for end in ("bus0", "bus1"))}
     directions = set(free.values())
     opposite = [x for x, ends in free.items() if ends[::-1] in directions]
@@ -1028,11 +1082,13 @@ def _source_unit(links, lname, bus, p, carrier_in):
         )
     eff = float(links.at[lname, "efficiency"]) if "efficiency" in links.columns else 1.0
     p_ac = p * (eff if pd.notna(eff) and eff > 0 else 1.0)
-    u = {"kind": kind, "bus": bus, "pypsa_name": lname, "p_mw": _t(p_ac)}
+    # an efficiency of 1 is PyPSA's own default: nobody stated it
+    size = _sized(links, lname) if pd.notna(eff) and eff > 0 and eff != 1.0 else CALCULATED
+    u = {"kind": kind, "bus": bus, "pypsa_name": lname, "p_mw": _t(p_ac, size)}
     if kind == "genset":
-        u.update(s_mva=_t(p_ac / GENSET_PF), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
+        u.update(s_mva=_t(p_ac / GENSET_PF, CALCULATED), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
     else:
-        u.update(s_mva=_t(p_ac / INVERTER_PF), k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
+        u.update(s_mva=_t(p_ac / INVERTER_PF, CALCULATED), k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
     return u
 
 
@@ -1094,12 +1150,14 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     pcc_kv = float(buses.at[pcc, "v_nom"])
     sk_given = buses.at[pcc, "eh_sk_mva"] if "eh_sk_mva" in buses.columns else math.nan
     sk_typ, rx_typ = _typical_sk(pcc_kv)
-    sk = float(sk_given) if pd.notna(sk_given) and float(sk_given) > 0 else sk_typ
+    stated = pd.notna(sk_given) and float(sk_given) > 0
+    sk = float(sk_given) if stated else sk_typ
     spec = {
         "name": short_names([getattr(n, "name", "") or "CAMPUS"])[0],
         "f_hz": f0,
         "pcc": {"bus": bus_ids[pcc], "vn_kv": pcc_kv, "pypsa_name": pcc, "vm_pu": _t(1.0),
-                "sk_max_mva": _t(sk), "sk_min_mva": _t(sk), "rx_max": _t(rx_typ), "rx_min": _t(rx_typ)},
+                # the project states one fault level and not which: taken as the highest, and assumed to be the lowest too
+                "sk_max_mva": _t(sk, PROJECT if stated else ASSUMED), "sk_min_mva": _t(sk), "rx_max": _t(rx_typ), "rx_min": _t(rx_typ)},
         "buses": {bus_ids[b]: {"vn_kv": float(buses.at[b, "v_nom"]), "pypsa_name": b} for b in ac if b != pcc},
         "transformers": {}, "cables": {}, "units": {},
     }
@@ -1121,9 +1179,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         b0, b1 = links.at[lname, "bus0"], links.at[lname, "bus1"]
         p = _rating(links, lname)
         in0, in1 = b0 in bus_ids, b1 in bus_ids
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"link {lname}: built at 0 MW")
             continue
+        _name_small(p, f"link {lname}", skipped)
         extra = [f"bus{k} on {links.at[lname, f'bus{k}']} ({_port_peak(n, lname, k, p)})"
                  for k in _ports(links) if int(k) > 1 and links.at[lname, f"bus{k}"] in all_ac]
         if extra:
@@ -1131,7 +1190,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if in0 and in1:
             kv0, kv1 = float(buses.at[b0, "v_nom"]), float(buses.at[b1, "v_nom"])
             stands_for = {"pypsa_name": lname}
-            members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > 0]
+            members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > P_TOL_MW]
             if len(members) > 1:
                 drafted.update(members)
                 p, stands_for = _connection_rating(n, members), {"pypsa_names": members}
@@ -1141,21 +1200,21 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 spec["cables"][eid] = {"from_bus": bus_ids[b0], "to_bus": bus_ids[b1], **stands_for,
                                        "length_km": _t(TIE_KM), "r_ohm_per_km": _t(TIE_R),
                                        "x_ohm_per_km": _t(TIE_X), "c_nf_per_km": _t(TIE_C),
-                                       "max_i_ka": _t(i_ka)}
+                                       "max_i_ka": _t(i_ka, CALCULATED)}
                 continue
             hv, lv = (b0, b1) if kv0 > kv1 else (b1, b0)
             sn = _standard_mva(p / SIZING_PF)
             vk, vkr = _trafo_class(sn)
             spec["transformers"][eid] = {
                 "hv_bus": bus_ids[hv], "lv_bus": bus_ids[lv], **stands_for,
-                "sn_mva": _t(sn), "vn_hv_kv": _t(max(kv0, kv1)), "vn_lv_kv": _t(min(kv0, kv1)),
+                "sn_mva": _t(sn, CALCULATED), "vn_hv_kv": _t(max(kv0, kv1)), "vn_lv_kv": _t(min(kv0, kv1)),
                 "vk_percent": _t(vk), "vkr_percent": _t(vkr),
                 "pfe_kw": _t(PFE_KW_PER_MVA * sn), "i0_percent": _t(I0_PERCENT),
             }
         elif in0:
             (eid,) = ids([lname])
             spec["units"][eid] = {"kind": "load", "bus": bus_ids[b0], "pypsa_name": lname,
-                                  "p_mw": _t(p), "pf": _t(LOAD_PF)}
+                                  "p_mw": _t(p, _sized(links, lname)), "pf": _t(LOAD_PF)}
         elif in1:
             (eid,) = ids([lname])
             pypsa_ids[lname] = [eid]
@@ -1171,17 +1230,24 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if cut & {b0, b1}:
             skipped.append(f"line {lname}: {where(b0 if b0 in cut else b1)}")
             continue
-        length = float(ln.at[lname, "length"]) if float(ln.at[lname, "length"]) > 0 else 1.0
+        given = float(ln.at[lname, "length"]) > 0
+        length = float(ln.at[lname, "length"]) if given else 1.0
+
+        def per_km(col, ln=ln, lname=lname, given=given):
+            """0 is PyPSA's default for "not given"."""
+            return ASSUMED if not float(ln.at[lname, col]) else PROJECT if given else CALCULATED
+
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
-        if s_nom <= 0:
+        if s_nom <= P_TOL_MW:
             raise ContractError(f"line {lname} has no rating (s_nom); a cable needs one")
         (eid,) = ids([lname])
         spec["cables"][eid] = {
             "from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
-            "length_km": _t(length), "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / length),
-            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length),
-            "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9),
-            "max_i_ka": _t(s_nom / (math.sqrt(3) * kv)),
+            "length_km": _t(length, PROJECT if given else ASSUMED),
+            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / length, per_km("r")),
+            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
+            "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
+            "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
         }
 
     gens = n.generators
@@ -1199,16 +1265,17 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 f"are {sorted(CARRIER_KIND)} (add it there, or add the unit to the campus file)"
             )
         p = _rating(gens, gname)
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"generator {gname}: built at 0 MW")
             continue
+        _name_small(p, f"generator {gname}", skipped)
         (eid,) = ids([gname])
         pypsa_ids[gname] = [eid]
-        u = {"kind": kind, "bus": bus_ids[bus], "pypsa_name": gname, "p_mw": _t(p)}
+        u = {"kind": kind, "bus": bus_ids[bus], "pypsa_name": gname, "p_mw": _t(p, _sized(gens, gname))}
         if kind == "genset":
-            u.update(s_mva=_t(p / GENSET_PF), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
+            u.update(s_mva=_t(p / GENSET_PF, CALCULATED), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
         else:
-            u.update(s_mva=_t(p / INVERTER_PF), k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
+            u.update(s_mva=_t(p / INVERTER_PF, CALCULATED), k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
         spec["units"][eid] = u
 
     su = n.storage_units
@@ -1220,14 +1287,16 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if bus not in bus_ids:
             skipped.append(f"storage unit {sname}: {where(bus)}")
             continue
-        if p <= 0:
+        if p <= P_TOL_MW:
             skipped.append(f"storage unit {sname}: built at 0 MW")
             continue
+        _name_small(p, f"storage unit {sname}", skipped)
         (eid,) = ids([sname])
         pypsa_ids[sname] = [eid]
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
+    stated_q = stated_demands(n)
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():
             continue
@@ -1236,22 +1305,25 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"load {lname}: {where(bus)}")
             continue
         peak = _peak_load(n, lname, skipped)
-        if peak <= 0:
+        if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
             continue
+        _name_small(peak, f"load {lname}", skipped)
         (eid,) = ids([lname])
         pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
-                              "p_mw": _t(peak), "pf": _t(LOAD_PF)}
+                              "p_mw": _t(peak, PROJECT), "pf": _load_pf(n, stated_q, lname, skipped)}
 
     _list_unread(n, set(bus_ids) | ({tree.crit} if tree is not None else set()), carrier, where, cut, skipped)
 
     if tree is not None:
-        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island)
+        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q)
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
-        spec["pcc"]["p_connection_mw"] = _t(p_conn)
+        spec["pcc"]["p_connection_mw"] = _t(p_conn, RESULT if any(
+            _solved_size(links, x, "p_nom") for x in links.index if pcc in (links.at[x, "bus0"], links.at[x, "bus1"])
+        ) else PROJECT)
         spec["pcc"]["tie_normally_open"] = True
 
     if not spec["cables"]:
@@ -1429,8 +1501,24 @@ def _injection(n, tbl, ts, name, uid, solved, kind="load"):
     return -p if tbl == "links" else p
 
 
+def is_built(n, tbl, name) -> bool:
+    """Whether the solve built the element: more than ``P_TOL_MW``. A load is not built by a solve, and before
+    any solve the size of an extendable asset is not known, so it counts as built."""
+    df = getattr(n, tbl)
+    if tbl == "loads" or not _rating(df, name) <= P_TOL_MW:
+        return True
+    return bool(df.at[name, "p_nom_extendable"]) and not is_solved(n)
+
+
+def not_built(n, name) -> bool:
+    """Whether the project has the generator, storage unit or link ``name``, in use, and the solve did not build it."""
+    tables = [t for t in ("generators", "storage_units", "links")
+              if name in getattr(n, t).index and not _switched_off(getattr(n, t), name)]
+    return bool(tables) and not any(is_built(n, t, name) for t in tables)
+
+
 def _active(n, tbl, name, period, multi):
-    if _switched_off(getattr(n, tbl), name):
+    if _switched_off(getattr(n, tbl), name) or not is_built(n, tbl, name):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
@@ -1440,7 +1528,9 @@ def _active(n, tbl, name, period, multi):
 def campus_hourly(n, campus):
     """``(hourly, pcc)`` for a solved hub network ``n`` and its campus
     description ``campus`` (the mapping), per investment period. See
-    ``gridspine.schema.campus`` for the two tables."""
+    ``gridspine.schema.campus`` for the two tables. A unit that is switched
+    off, not built in the period or not built by this solve (``is_built``) is
+    out of service (``status`` 0): no fault current and no reactive power."""
     c = campus["campus"]
     periods = _periods(n)
     multi = isinstance(n.snapshots, pd.MultiIndex)
