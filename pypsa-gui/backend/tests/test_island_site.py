@@ -476,5 +476,5 @@ def test_the_solve_keeps_the_balances_where_an_hour_is_not_on_its_own(
         n.add("Line", "feeder", x=1.0, s_nom_max=100.0, **ends)
     units = {"bess": dict(_BESS), "crit": dict(CRIT), "g": _genset(unit_mw=_a(1.0))}
     units |= {name: dict(_BESS) for name in more}
-    _solve(n, _island(units=units, rt=["bess", *more]))
+    _solve(n, _island(units=units, rt=["bess", *more], k=0))
     assert "Site-balance-hall" in n.model.constraints
