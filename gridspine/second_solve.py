@@ -2,8 +2,8 @@
 Every solve with whole-number decisions is checked by a second one (E1-39).
 
 HiGHS can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its presolve
-makes the fault when it runs again after the search restarts (1.14.0: 18 of 10,200 random runs; 1.16.1: none, and
-none without presolve). So the model is solved once more without presolve, in a HiGHS object of its own, from the
+makes the fault (1.14.0: 18 of 10,200 random runs; 1.16.1: 3 of 10,700, each a false "infeasible"; without presolve
+none: ``scripts/compare_highs_scip.py``). So the model is solved once more without presolve, in a HiGHS object of its own, from the
 first plan where there is one: that saves time and hides nothing, since the second solve still looks for a cheaper
 plan and gives a lower bound of its own.
 
@@ -47,7 +47,8 @@ __all__ = [
 #: Both solves together, in seconds, where the user set no limit.
 MOST_TIME = 86_400.0
 #: Of the cost, plus an amount in money for a model that costs next to nothing: what rounding and HiGHS's own
-#: tolerances can move a cost by.
+#: tolerances can move a cost by. The largest difference between answers that agreed in those 10,700 runs, SCIP's
+#: among them, was 0.000000002 of the cost.
 REL_TOL = 1e-6
 LEAST_TOL = 0.01
 _MARK = "_second_solve"

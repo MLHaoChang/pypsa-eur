@@ -1,7 +1,8 @@
 """
 Compare HiGHS with SCIP on random plants of on/off units (E1-39). Run it before the HiGHS version is raised.
 
-HiGHS 1.14.0 reported a wrong optimum, or "infeasible", for 18 of 10,200 of these solves; 1.16.1 for none. From
+HiGHS 1.14.0 reported a wrong optimum, or "infeasible", for 18 of 10,200 of these solves, and 1.16.1 "infeasible" for
+3 of 10,700. The second solve caught them all. From
 pypsa-gui/backend, with that folder and the repository on PYTHONPATH, in the pixi environment (it has SCIP):
 
     python scripts/compare_highs_scip.py                    # 510 plants, 20 seeds each; the 5 known ones, 100 each
