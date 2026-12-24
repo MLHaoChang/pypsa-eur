@@ -819,15 +819,19 @@ import json, sys
 from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
-from tests.test_energy_hub_template_staged import _without_technology
-# DC 21 M1: without the `eh_technology` label, master's export.
+from tests.test_energy_hub_template_staged import _without_technology, before_the_smoothing_mark
+# DC 21 M1: without the `eh_technology` label, master's export. E6-18: nor the smoothing mark.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
     heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
-print(json.dumps([_h(before(X.template_bytes())),
+before_the_smoothing_mark(n)
+blank = before(X.template_bytes())
+for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
+    blank[sheet].remove(mark)
+print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
