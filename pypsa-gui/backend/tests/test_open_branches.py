@@ -444,10 +444,12 @@ def test_a_stored_plan_reads_out_of_date_where_its_result_changes():
     assert solve_rules.outdated(n, ss.SolverConfig()) == ()
 
 
-def test_a_candidate_not_built_is_named_by_the_apps_solve():
+def test_a_candidate_that_is_not_built_opens_its_ring():
     n = _ring(s_nom_extendable=True, s_nom=0.0, s_nom_max=50.0, capital_cost=1e9)
     status, log, _state = _solve(n, _config())
-    assert status == "ok" and "“ab” was not built (size 0)" in log
+    assert status == "ok", log[-3000:]
+    assert n.lines.at["ab", "s_nom_opt"] == 0
+    assert n.generators_t.p["unit"].tolist() == pytest.approx([100.0] * 4)
 
 
 def test_the_solve_leaves_the_generators_controls():
