@@ -27,10 +27,10 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 
 | Design | h/yr | Extra |
 |---|---|---|
-| Data centre, one year, 8 gas engines, two transformers, Germany | **2.7** | EUR 0.17 million a year |
-| Data centre, staged, 7 gas engines from 2027, two transformers, Germany | **2.0** | 13.1 million, discounted |
-| The same, **4 + 2** | **1.8** | **6.1 million**, then store, filling, dearer engines (about 2.5), unpriced parts |
-| The same, 4 + 1 with its own fuel | 2.85, feeder cables not in it | 2.4 million, then the same extras for one engine |
+| Data centre, one year, 8 gas engines, two transformers, Germany | **2.7** | EUR 0.18 million a year (plan 48.13) |
+| Data centre, staged, 7 gas engines from 2027, two transformers, Germany | **2.0** | 13.5 million, discounted (plan 470.5) |
+| The same, **4 + 2** | **1.8** | **6.8 million**, then store and filling (about 1.5), unpriced parts |
+| The same, 4 + 1 with its own fuel | 2.85, feeder cables not in it | 2.7 million, then the same extras for one engine |
 | Microgrid, one year, 5 / **6** / 7 diesels | 3.05 / **2.1** / 1.3 | 0.26 / 0.39 / 0.52 million a year |
 | The same, **3 + 2** | **2.15** | 0.26 million a year, then store, filling, unpriced parts |
 | Microgrid, staged, 5 / **6** diesels, worst period | 3.09 / **1.7** | 3.7 / at most 5.5 million, discounted |
@@ -39,7 +39,8 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 - **Both batteries fail too, each 1,008 h/yr, all of it down** (GK A2): `../repro/microgrid_batteries.py`. With batteries that never fail 5 diesels would read 2.07.
 - **The microgrid rows count a second hospital feeder,** as every microgrid table here. With the one that stands, no engine helps: it is out 5.83 h/yr at the bad end (#3295). Its cost is not in "extra": two bays of 40,300 and 1 km of cable, length assumed.
 - **Where a second type pays:** staged data centre yes; microgrids perhaps, it saves one diesel; one-year data centre no, as long as the gas supply is good enough. So it is offered, and the search decides by cost.
-- **The data centres' costs are on the old engine price** (581 EUR/kW, 165 EUR/MWh, #3275 @e33ccb90); rerun with ENGINE-PRICE-1 is open. The microgrids' do not change.
+- **Prices:** E5-31, not pushed yet: gas engines 633.17 EUR/kW, 8,349 EUR/MW a year, 148.95 EUR/MWh, standing ones too; second type 655 EUR/kW and diesel at 88.2 / 0.46 + 8.01 = 199.7 EUR/MWh. The one-year plan equals the builder's 48.128. By hand: 3.33 MW x (633.17 x 0.0702 + 8.35) EUR/kW = 0.18 million a year (rate 4.902 %, 25 years).
+- **So 4 + 2 leaves about EUR 5.2 million** for the store's building, spare parts and service before 7 gas engines are cheaper.
 - Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Not checked: staged microgrid, costs.
 - Good case (library's normal values): every design above 0.3 to 0.7 h/yr. `../repro/on_the_plan.py`.
 

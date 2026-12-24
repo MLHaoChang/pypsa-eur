@@ -165,7 +165,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - **One engine of a second type and a second transformer, both in 2027, count by the rule, with 0.25 h/yr to spare and no feeder cable in it.** So the design on offer is 4 + 1 with those cables counted, or 4 + 2 (GK A2).
 - The gas hours below are checked by GK A2. In B they take the share of A, close enough for the plan; the engine run counts it properly.
 - **The gas supply changes 2027** (0.03 for the circuits included): 4 + 1 half way 2.85 in Germany, 3.6 without a country, so not decided there; 4 + 2 1.8 and 1.9. With one type 6 engines give 3.3 in Germany, over the goal, and 7 give 2.0; without a country none is decided. From 2030 the grid carries the site alone and the gas supply no longer matters.
-- **So 4 + 2 is the design that holds in every country,** and one type needs 7 engines. Over the least-cost plan 4 + 2 costs EUR 6.1 million more, 7 gas engines 13.1 (discounted, before transformer, boards, store).
+- **So 4 + 2 is the design that holds in every country,** and one type needs 7 engines. Over the least-cost plan 4 + 2 costs EUR 6.8 million more, 7 gas engines 13.5 (discounted, before transformer, boards, store).
 - **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides, and the type of engine no longer matters.
 - Not in the table: feeder cables, the gas supply, the battery, and 0.03 h/yr for one circuit down while the other's section is lost (issue 38).
 
