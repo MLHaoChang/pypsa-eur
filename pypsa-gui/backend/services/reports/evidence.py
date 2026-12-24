@@ -990,7 +990,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
     if has_eh:
         cost = sections.get("cost")
         out["headline"] = _t_headline(
-            headline, cost.note if cost is not None and cost.status != "ok" else None)
+            headline, cost.note if cost is not None and cost.status == "not_established" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)
