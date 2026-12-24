@@ -87,6 +87,33 @@ def test_the_order_of_the_list_does_not_change_the_plan(kind):
 
 
 @KINDS
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"ramp_limit_up": 0.1},
+        {"ramp_limit_down": 0.1},
+        {"ramp_limit_up": [0.1, 0.1, 0.3, 0.1, 0.1, 0.1, 0.1, 0.2]},
+        {"ramp_limit_down": [0.1, 0.4, 0.1, 0.1, 0.1, 0.2, 0.1, 0.1]},
+    ],
+    ids=["up", "down", "up-by-hour", "down-by-hour"],
+)
+def test_one_direction_and_limits_by_hour(kind, limits):
+    """`steam` moves by no more than its own limit of that hour, whatever comes before it in the list."""
+    ((which, share),) = limits.items()
+    allowed = 10.0 * pd.Series(share, index=range(len(LOAD)), dtype=float)
+    steam = {"p_nom": 10.0, "marginal_cost": 10.0, **limits}
+    costs = set()
+    for order in itertools.permutations(UNITS):
+        n = _solved(_net({**UNITS, "steam": steam}, order, kind=kind))
+        costs.add(round(float(n.objective), 4))
+        step = _output(n, kind)["steam"].diff().iloc[1:]
+        step = step if which == "ramp_limit_up" else -step
+        assert (step <= allowed.iloc[1:] + 1e-5).all()
+        assert step.max() > 0.9  # the limit was at work
+    assert len(costs) == 1
+
+
+@KINDS
 def test_an_asset_with_a_ramp_limit_and_a_size_to_choose(kind):
     """It may move by a quarter of the size it gets, and no other asset by its size."""
     units = {**UNITS, "engine": {**UNITS["pv"], **SLOW, "capital_cost": 20.0 * YEAR}}
