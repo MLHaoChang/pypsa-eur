@@ -107,9 +107,14 @@ def test_off_grid_certifies_on_the_hub_side_only():
     manual.remove("Bus", ["grid"])
     inputs = MC.snapshot_inputs(manual)
     assert "remote" not in {u.name for u in inputs.units}
-    ref = MC.mc_adequacy(inputs, draws=S.DEFAULT_MC_DRAWS,
-                         seed=S.DEFAULT_MC_SEED,
-                         cov_target=S.DEFAULT_MC_COV_TARGET)
+    # Drawn as the study draws, until its goal is decided (E4-32).
+    from services.adequacy.enough_draws import draw_plan, study_seed
+
+    ref = draw_plan(lambda inputs, _areas, **kw: MC.mc_adequacy(inputs, **kw),
+                    inputs, sec.payload["target_lole_h"],
+                    first=S.DEFAULT_MC_DRAWS, seed=S.DEFAULT_MC_SEED,
+                    seeded=study_seed)
+    assert ref["n_samples"] == sec.payload["n_samples"]
     assert sec.payload["lole_h_per_horizon"] == pytest.approx(ref["lole_hours"])
 
 
@@ -211,7 +216,8 @@ def test_a_target_below_the_resolution_floor_is_inconclusive():
     report = _run(_cert_network(units=8), _pack(target=1e-9))
     sec = _cert(report)
     assert sec.payload["verdict"] == "inconclusive"
-    assert "resolution floor" in (sec.note or "")
+    # No longer called too small a goal: the draws that would decide it (E4-32).
+    assert "too few draws" in (sec.note or "")
     assert report.certified is False
 
 
