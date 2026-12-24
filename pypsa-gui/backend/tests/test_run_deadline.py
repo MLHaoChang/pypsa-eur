@@ -28,7 +28,7 @@ def test_the_outermost_run_sets_the_end(clock):
             assert left() == 70.0
         assert left() == 70.0
         clock[0] = 130.0
-        assert left() == -30.0
+        assert left() == 0.0
     assert left() == float("inf")
 
 

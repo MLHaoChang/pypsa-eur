@@ -36,6 +36,6 @@ def one_run(seconds: float = LONGEST_S) -> Iterator[None]:
 
 
 def left() -> float:
-    """The seconds left, negative after the end; infinite outside a run."""
+    """The seconds left: 0 after the end, infinite outside a run. It never raises: a plan that already holds stays."""
     until = _until.get()
-    return float("inf") if until is None else until - _now()
+    return float("inf") if until is None else max(until - _now(), 0.0)
