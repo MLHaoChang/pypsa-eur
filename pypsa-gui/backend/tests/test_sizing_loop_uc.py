@@ -369,6 +369,25 @@ def test_the_plain_relax_is_undone_when_the_solve_raises(monkeypatch):
     pd.testing.assert_frame_equal(n.links[["committable", "p_min_pu"]], before)
 
 
+def test_solves_that_contradict_each_other_end_the_round_in_their_own_words(monkeypatch):
+    from gridspine.second_solve import SolvesContradict
+
+    from services.failure_taxonomy import classify_failure
+
+    def contradict(self, *a, **kw):
+        raise SolvesContradict("solves_contradict: First solve: 970. Second solve: 650.")
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", contradict)
+    res = slr.solve_once(
+        _uc_net(), _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False
+    )
+    assert res["status"] == "error" and res["condition"].startswith(
+        "solves_contradict: "
+    )
+    card = classify_failure(res["status"], res["condition"])
+    assert card["category"] == "solves_contradict"
+
+
 # ── U1: one construction with run_simulation ───────────────────────────────
 
 

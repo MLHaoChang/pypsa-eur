@@ -20,6 +20,7 @@ import threading
 
 import pandas as pd
 
+from gridspine.second_solve import SolvesContradict
 from services.pypsa_service import PyPSAService
 from services.solver.assumptions import (
     _compute_loss_atol,
@@ -748,6 +749,9 @@ def _run_myopic_foresight(
                     assign_all_duals=True,
                     **uc_kwargs,
                 )
+            except SolvesContradict:
+                # The solver's own answers disagree (E1-39): no retry makes this one right.
+                raise
             except Exception as exc:
                 # PyPSA can trip its `periodized_cost` / `nyears` check when the
                 # extendable index is empty under multi_investment_periods

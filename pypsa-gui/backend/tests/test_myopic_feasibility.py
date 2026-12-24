@@ -19,6 +19,8 @@ import tempfile
 
 import pandas as pd
 import pypsa
+import pytest
+from pypsa.optimization.optimize import OptimizationAccessor
 
 from services.solver_service import (
     SolverConfig,
@@ -124,3 +126,18 @@ def test_rolling_catcher_is_thread_scoped():
     other.thread = catcher._tid + 1
     catcher.emit(other)
     assert len(catcher.failures) == 1, "captured a record from another thread"
+
+
+def test_solves_that_contradict_each_other_are_not_retried(monkeypatch):
+    from gridspine.second_solve import SolvesContradict
+
+    calls = []
+
+    def contradict(self, *_a, **_k):
+        calls.append(1)
+        raise SolvesContradict("solves_contradict: First solve: 970. Second solve: 650.")
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", contradict)
+    with pytest.raises(SolvesContradict):
+        _run_myopic(_two_period_network(load=100.0, gen_pnom=2000.0))
+    assert len(calls) == 1

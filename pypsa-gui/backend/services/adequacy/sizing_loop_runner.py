@@ -57,6 +57,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from gridspine.second_solve import SolvesContradict
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
@@ -817,6 +818,8 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         # A fuel curve refusal (homer-parity 02a) reads as its user-facing words; anything else names its type.
         from services.fuel_curve import FuelCurveError
 
+        if isinstance(exc, SolvesContradict):                      # E1-39: its words name both answers
+            return {"status": "error", "condition": str(exc), "info": info}
         if type(exc) is FuelCurveError:
             return {"status": "error", "condition": str(exc), "kind": "fuel_curve_invalid", "info": info}
         from services.commercial.lp_bindings import CommercialBindingError
