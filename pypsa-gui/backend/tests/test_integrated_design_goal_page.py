@@ -375,7 +375,7 @@ def test_what_is_minimised_is_changed_and_what_no_run_can_is_said():
     assert v["sentence"].startswith("Lowest lifetime cost")
     assert v["patch"]["design_goal"]["minimise"] == C.LIFETIME_COST
     capex, lifetime = page()["minimise"]["options"]
-    assert (capex["not_yet"], lifetime["not_yet"][:17]) == ("", "Not available yet")
+    assert (capex["not_yet"], lifetime["not_yet"][:17]) == ("", "Not yet available")
     assert page()["minimise"]["value"] == C.CAPEX and not page(minimise=C.CAPEX)["changed"]  # fmt: skip
 
 

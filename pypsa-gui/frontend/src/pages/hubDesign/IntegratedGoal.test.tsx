@@ -103,7 +103,7 @@ describe('IntegratedGoalView', () => {
     view('every_row')
     const lifetime = screen.getByRole('radio', { name: /^Lifetime cost/ }) as HTMLInputElement
     expect(lifetime.disabled).toBe(true)
-    expect(lifetime.closest('label')!.textContent).toContain('Not available yet')
+    expect(lifetime.closest('label')!.textContent).toContain('Not yet available')
     expect((screen.getByRole('radio', { name: /^Investment/ }) as HTMLInputElement).checked).toBe(true)
   })
 

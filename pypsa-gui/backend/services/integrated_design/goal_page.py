@@ -63,7 +63,7 @@ MINIMISE = {
     C.LIFETIME_COST: ("Lifetime cost", "Investment plus fuel, upkeep and replacements over the project’s life."),
 }  # fmt: skip
 #: What the run cannot minimise yet, with the reason.
-NOT_YET_MINIMISED = {C.LIFETIME_COST: "Not available yet: the run can only search for the lowest investment."}  # fmt: skip
+NOT_YET_MINIMISED = {C.LIFETIME_COST: "Not yet available: the run can only search for the lowest investment."}  # fmt: skip
 INTERRUPTIONS = {
     "name": "Interruptions",
     "why": "The outage simulation does not count single interruptions yet.",

@@ -262,7 +262,7 @@ function Targets({ part, page, edits, edit, guided }: { part: GoalPart; page: Go
       )}
       {part === 'reliability' && page.not_yet.length > 0 && (
         <div className="rounded-control border border-dashed border-border-2 px-3 py-2">
-          <p className="text-[12px] font-semibold text-text">Not available yet</p>
+          <p className="text-[12px] font-semibold text-text">Not yet available</p>
           <ul className={`mt-1 ${note}`}>{page.not_yet.map(x => <li key={x.name}><span className="text-text">{x.name}.</span> {x.why}</li>)}</ul>
         </div>
       )}
