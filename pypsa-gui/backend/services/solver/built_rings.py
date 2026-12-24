@@ -559,7 +559,7 @@ class Search:
         self.report.plain_says = plain.cost
         sizes = {b: s for b, s in plain.sizes.items() if s > self.floor / 10}
         real = self.built(sizes)
-        if not self.stopped:
+        if plain.proven and not self.stopped:
             self.report.plain_costs = np.inf if real is None else real.cost
         if real is not None:
             self._keep(real)

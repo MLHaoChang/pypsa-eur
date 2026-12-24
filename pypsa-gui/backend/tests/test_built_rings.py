@@ -469,6 +469,8 @@ def test_a_solve_that_stops_at_the_solvers_limit_is_no_plan_by_itself(stops):
     assert _by_hand(n, {"ab": size}) == pytest.approx(n.objective, rel=1e-5)
     (note, *_) = built_rings.notes(n)
     assert "stopped at the solver's limit, so there may be a cheaper plan" in note
+    if stops(0):  # the plan with the entered impedances isn't known then
+        assert "as before" not in note
     json.dumps(n.meta[built_rings.META_KEY], allow_nan=False)
 
 
