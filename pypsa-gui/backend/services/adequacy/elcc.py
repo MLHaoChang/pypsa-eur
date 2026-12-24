@@ -308,6 +308,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(b"\x1e")
     for a in getattr(inputs, "aside", ()):
         h.update(b"\x12" + a.key())
+    for p in getattr(inputs, "parts", ()):
+        h.update(b"\x14" + p.key())
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -666,7 +668,10 @@ def _resolve(inputs, kind: str, name: str):
         # any real wind/solar trace) and is otherwise conservative — a
         # narrower bracket, never a wider one.
         aside = tuple(a.without(name) for a in inputs.aside)
-        return (replace(inputs, residual=inputs.residual + profile, aside=aside),
+        parts = tuple(replace(p, load=p.load + profile) if name in p.netted else p
+                      for p in inputs.parts)
+        return (replace(inputs, residual=inputs.residual + profile, aside=aside,
+                        parts=parts),
                 frozenset(), frozenset(), float(profile.max(initial=0.0)))
 
     raise ValueError(f"unknown ELCC asset kind {kind!r} (expected one of "

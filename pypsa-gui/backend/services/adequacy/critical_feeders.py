@@ -863,6 +863,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 outlets=tuple((x, *map(float, p.back[x][:2])) for x in outlets),
                 back_mw=tuple(w[2] for w in ways) if p.feeder_mw else (),
                 back_eff=tuple(w[3] for w in ways) if p.feeder_mw else (),
+                buses=tuple(p.pocket_buses),
             )
         )
         p.sampled, p.bound = True, False

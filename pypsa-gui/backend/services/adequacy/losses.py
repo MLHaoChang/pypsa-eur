@@ -21,6 +21,13 @@ pump, a chiller, an electrolyser) are demand, not losses.
 **The reference** is the part joined without any loss that holds the most
 supply. Power from one side bus to another is counted over it, which is the way
 it takes or a longer one.
+
+**Several ways.** Which of them carries the power changes with the outages. The
+share is that of the way that loses least; ``Part.worst`` has that of the open
+way that loses most, for the upper end of a result. In a loop of more than
+``MOST_IN_A_LOOP`` buses the ways can't all be gone through and the one that
+loses most passes nearly every bus, so such a mesh counts as one part without a
+loss, and ``Losses.meshes`` says so.
 """
 
 from __future__ import annotations
@@ -32,7 +39,17 @@ import numpy as np
 
 from services.adequacy.supply_reach import BRANCHES, _number, _per_hour, way_mw
 
-__all__ = ["Losses", "Part", "branch_shares", "resistance", "site_losses"]
+#: Buses in a loop up to which every way through it is gone through.
+MOST_IN_A_LOOP = 8
+
+__all__ = [
+    "MOST_IN_A_LOOP",
+    "Losses",
+    "Part",
+    "branch_shares",
+    "resistance",
+    "site_losses",
+]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -43,6 +60,8 @@ class Part:
     buses: frozenset
     into: np.ndarray
     back: np.ndarray
+    #: The same two over the open way that loses most; None where it is no other.
+    worst: tuple[np.ndarray, np.ndarray] | None = None
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -51,6 +70,8 @@ class Losses:
     parts: tuple[Part, ...]
     #: Lines and transformers whose resistance the parts hold.
     resistive: tuple[str, ...] = ()
+    #: Buses of each mesh whose own losses are not counted.
+    meshes: tuple[int, ...] = ()
 
 
 def resistance(n, comp: str, name) -> float:
@@ -125,6 +146,65 @@ def _best(buses, edges: Mapping, start, steps: int) -> dict:
     return best
 
 
+def _blocks(shares) -> tuple[list, dict]:
+    """``(blocks, edges)``: the sets of buses joined in a loop, or by one way,
+    and per ``(from, to)`` the shares of the branches between them."""
+    import networkx as nx
+
+    graph, edges = nx.Graph(), {}
+    for ways in shares.values():
+        for way, share in ways.items():
+            graph.add_edge(*way)
+            edges.setdefault(way, []).append(share)
+    return [frozenset(b) for b in nx.biconnected_components(graph)], edges
+
+
+def _worst(blocks, edges, reference, best: Mapping, turned: bool) -> dict:
+    """The smallest share of any open way from the reference to each bus (or
+    from it to the reference: ``turned``), over ways that pass no bus twice.
+    ``best``: the largest, which a mesh too large to go through keeps."""
+    import networkx as nx
+
+    steps = len(next(iter(best.values())))
+
+    def least(a, b):
+        found = [s for s in edges.get((b, a) if turned else (a, b), ())]
+        open_ = [np.where(s > 0.0, s, np.inf) for s in found]
+        return np.min(open_, axis=0) if open_ else np.full(steps, np.inf)
+
+    out = {b: np.ones(steps) for b in reference}
+    queue, done = list(reference), set()
+    while queue:
+        start = queue.pop()
+        for block in blocks:
+            if start not in block or block in done:
+                continue
+            done.add(block)
+            if len(block) > MOST_IN_A_LOOP:
+                for bus in block - set(out):
+                    out[bus] = out[start] * (best[bus] > 0.0)
+                    queue.append(bus)
+                continue
+            inner = nx.DiGraph()
+            inner.add_nodes_from(block)
+            inner.add_edges_from(
+                (a, b)
+                for a in block
+                for b in block
+                if (a, b) in edges or (b, a) in edges
+            )
+            for bus in block - set(out):
+                shares = [
+                    np.prod([least(a, b) for a, b in zip(path, path[1:])], axis=0)
+                    for path in nx.all_simple_paths(inner, start, bus)
+                ]
+                here = np.min(shares, axis=0)
+                here = np.where(np.isfinite(here), here, 0.0)
+                out[bus] = out[start] * here
+                queue.append(bus)
+    return out
+
+
 def site_losses(
     n, electric, supply: Mapping, demand: Mapping, stores: Mapping = {}
 ) -> Losses | None:
@@ -145,12 +225,24 @@ def site_losses(
         )
 
     shares = branch_shares(n, set(buses), behind)
-    if all((np.where(s > 0, s, 1.0) == 1.0).all() for w in shares.values() for s in w.values()):  # fmt: skip
+
+    def loses(share) -> bool:
+        return bool(((share > 0.0) & (share < 1.0)).any())
+
+    if not any(loses(s) for w in shares.values() for s in w.values()):
         return None
-    edges: dict = {}
-    for ways in shares.values():
-        for way, share in ways.items():
-            edges[way] = np.maximum(edges.get(way, 0.0), share)
+    blocks, _all = _blocks(shares)
+    meshes = [b for b in blocks if len(b) > MOST_IN_A_LOOP]
+    unread = [b for b in meshes if any(loses(s) for w in shares.values() for x, s in w.items() if set(x) <= b)]  # fmt: skip
+    shares = {
+        branch: {
+            way: (share > 0.0) * 1.0 if any(set(way) <= b for b in meshes) else share
+            for way, share in ways.items()
+        }
+        for branch, ways in shares.items()
+    }
+    blocks, every = _blocks(shares)
+    edges = {way: np.max(found, axis=0) for way, found in every.items()}
     # Joined without loss in every step, both ways.
     root = {b: b for b in buses}
 
@@ -170,8 +262,21 @@ def site_losses(
     )
     into = _best(buses, edges, reference, steps)
     back = _best(buses, {(b, a): s for (a, b), s in edges.items()}, reference, steps)
+    # Where a part has one way in, or several that lose the same, no second end.
+    ends = [
+        _worst(blocks, every, reference, best, turned)
+        for turned, best in ((False, into), (True, back))
+    ]
+
+    def worst(bus):
+        if bus not in ends[0]:
+            return None
+        two = ends[0][bus], ends[1][bus]
+        same = np.allclose(two[0], into[bus]) and np.allclose(two[1], back[bus])
+        return None if same else two
+
     parts = tuple(
-        Part(frozenset(g), into[g[0]], back[g[0]])
+        Part(frozenset(g), into[g[0]], back[g[0]], worst(g[0]))
         for g in sorted(groups.values(), key=min)
         if g is not reference
         and set(g) & {*gives, *demand}
@@ -182,7 +287,11 @@ def site_losses(
         for (comp, name), ways in shares.items()
         if comp != "links" and any((s < 1.0).any() for s in ways.values())
     )
-    return Losses(frozenset(reference), parts, resistive) if parts else None
+    if not parts and not unread:
+        return None
+    return Losses(
+        frozenset(reference), parts, resistive, tuple(sorted(len(b) for b in unread))
+    )
 
 
 def _side(n, comp, name, bus: str) -> set | None:

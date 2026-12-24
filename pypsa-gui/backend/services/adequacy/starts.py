@@ -377,6 +377,11 @@ class Run:
         self.of_pocket = [
             np.flatnonzero([x in p.units for x in names]) for p in inputs.pockets
         ]
+        #: The parts behind a loss (E4-41) that have sets of their own.
+        self.of_part = [
+            np.flatnonzero([x in p.units for x in names])
+            for p in getattr(inputs, "parts", ())
+        ]
         self.running = self.blocked = None
 
     def start_block(self, first: int) -> None:
@@ -412,6 +417,9 @@ class Run:
         mw = self.mw[:, h, None]
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
+        if self.of_part:
+            less = [(mw * here)[mine].sum(axis=0) for mine in self.of_part]
+            need = need + self.pockets.lost_without(h, less)
         now = np.zeros_like(here)
         for k, mine in enumerate(self.of_pocket):
             if mine.size:
@@ -424,6 +432,9 @@ class Run:
             for k, mine in enumerate(self.of_pocket):
                 if mine.size:
                     self.pockets.own_t[k][h] -= lost[mine].sum(axis=0)
+            for j, mine in enumerate(self.of_part):
+                if mine.size:
+                    self.pockets.part_t[j][h] -= lost[mine].sum(axis=0)
         self.running = now
         out = lost.sum(axis=0)
         self.held = away & ~now & self.up[h]

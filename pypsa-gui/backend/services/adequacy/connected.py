@@ -302,16 +302,14 @@ def _separated(n, wants, opened) -> SeparatedLoads | None:
     return SeparatedLoads(hours, max(found)[1]) if found else None
 
 
-def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
+def store_limits(n, seen: Connected, stores, costs=None) -> dict[str, tuple]:
     """``{store: ((group, MW per hour), ...)}`` for ``(name, bus, MW at full
     size)``: what the stores of one group can give together, only where that is
     less than their size (GK A2 (14)). A group is the stores on one bus, which
     give at most its own loads and what its open branches carry away, and the
     stores that reach the same loads, which give at most what the study counts
-    for those. That is the load without the losses on the way, as in the
-    balance: with them, a store for 10 MW behind a Link of 95 % would take
-    another 0.53 MW off a shortfall it can't reach (E4-41 puts the losses into
-    the demand, and so in here)."""
+    for those. ``costs(store's bus, load's bus)``: MW the store gives per MW of
+    that load, for the losses on the way (E4-41); without it none are counted."""
     stores = [
         (str(name), str(bus), np.asarray(mw, dtype=float)) for name, bus, mw in stores
     ]
@@ -325,15 +323,23 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
         own = [mw for _load, at, mw in seen.wants if at == bus]
         of_bus[bus] = (bus, sum(own) + away[bus])
         taken = [mw * to[at][bus] for _load, at, mw in seen.wants]
-        of_reach[bus] = (b"".join(mw.tobytes() for mw in taken), sum(taken))
+        key = b"".join(mw.tobytes() for mw in taken)
+        if costs is not None:
+            taken = [
+                mw * costs(bus, at) for mw, (_l, at, _mw) in zip(taken, seen.wants)
+            ]
+        of_reach[bus] = (key, sum(taken))
     # Nothing is ever short of more than all loads, so no limit above them holds.
     whole = sum(mw for _load, _at, mw in seen.wants)
+    if costs is not None:
+        whole = np.max([most for _key, most in of_reach.values()] + [whole], axis=0)
     out: dict[str, list] = {name: [] for name, _bus, _mw in stores}
     for kind, limit in (("bus", of_bus), ("reach", of_reach)):
         groups: dict = {}
         for name, bus, mw in stores:
             key, most = limit[bus]
-            groups.setdefault(key, (most, []))[1].append((name, mw))
+            old, held = groups.get(key, (most, []))
+            groups[key] = (np.maximum(old, most), [*held, (name, mw)])
         for i, (most, held) in enumerate(groups.values()):
             could = np.minimum(sum(mw for _name, mw in held), whole)
             if (could > most * (1 + 1e-12)).any():

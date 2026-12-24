@@ -263,6 +263,7 @@ def assemble_fleet(
     it, so the hub side is copied once."""
     from services.adequacy.connected import connected
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
+    from services.adequacy.lossy_run import site_parts, with_losses_in_limits
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.start_failures import starts_of
 
@@ -308,13 +309,15 @@ def assemble_fleet(
     firm_units, firm_notes, firm_cands = firm_backup_units(
         side, keep_zero_capacity=keep_zero_capacity, seen=seen
     )
+    beside, netted = _beside(n, scope, side, firm_units), {}
     inputs = snapshot_inputs(
         side,
         vre_assets=vre_assets,
         keep_zero_capacity=keep_zero_capacity,
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
-        beside=_beside(n, scope, side, firm_units),
+        beside=beside,
+        netted_mw=netted,
         firm_aside={
             m.name: mw
             for m in scope.link_models
@@ -323,6 +326,11 @@ def assemble_fleet(
         },
     )
     inputs = dataclasses.replace(inputs, starts=starts_of(side, inputs.units))
+    never_fail = {m.name for m in scope.link_models if m.model == "firm_block"}
+    all_units = (*inputs.units, *import_units, *firm_units)
+    parts = site_parts(side, dataclasses.replace(inputs, units=all_units), seen, netted,
+                       beside, never_fail)  # fmt: skip
+    inputs = with_losses_in_limits(side, dataclasses.replace(inputs, parts=parts), seen)
     if firm is None and not candidates and not firm_cands and not notes:
         return inputs  # AL-5: byte-equal but for the sets that must start (E4-40)
     residual = inputs.residual

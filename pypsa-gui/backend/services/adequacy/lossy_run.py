@@ -32,7 +32,7 @@ from services.adequacy.mc import (
     _within_room,
 )
 
-__all__ = ["LossyPart", "PartRun"]
+__all__ = ["LossyPart", "PartRun", "site_parts", "with_part_pockets"]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -49,6 +49,9 @@ class LossyPart:
     into: np.ndarray
     back: np.ndarray
     pockets: tuple[str, ...] = ()
+    buses: frozenset = frozenset()
+    #: Its must-take supply, already taken off ``load``, by name.
+    netted: tuple[str, ...] = ()
 
     def __post_init__(self):
         for x in (self.into, self.back):
@@ -57,11 +60,142 @@ class LossyPart:
                     f"part {self.name}: a share per step from 0 to 1 is needed"
                 )
 
+    def key(self) -> bytes:
+        """What a study's fingerprint reads of it."""
+        names = "\x1f".join((self.name, *self.units, "\x1e", *self.stores)).encode()
+        return names + b"".join(x.tobytes() for x in (self.load, self.into, self.back))
+
     def at(self, index) -> LossyPart:
         """The same on the steps ``index`` (``run_up.extend``)."""
         return dataclasses.replace(
             self, load=self.load[index], into=self.into[index], back=self.back[index]
         )
+
+
+def site_parts(n, inputs, seen, netted_mw, beside, firm=()) -> tuple:
+    """The parts of the site ``n`` behind a loss, for ``inputs``
+    (``MCInputs``). ``seen``: ``connected``'s; ``netted_mw``: MW per step of the
+    must-take generators; ``beside``: ``(name, bus, MW)`` of the Links that
+    supply the site, and which of them never fail (``firm``)."""
+    from services.adequacy.losses import site_losses
+    from services.adequacy.metrics import electrical_columns
+    from services.solver.storage_inventory import list_storages
+
+    if seen is None:
+        return ()
+    steps = len(n.snapshots)
+    load: dict = {}
+    for _name, bus, mw in seen.wants:
+        load[bus] = load.get(bus, 0.0) + mw
+    peaks = {bus: float(np.max(mw)) for bus, mw in load.items()}
+    at = {str(g): str(b) for g, b in n.generators["bus"].items()}
+    taken = {}
+    for g, mw in netted_mw.items():
+        when = seen.at(at[g])
+        taken[g] = (at[g], mw if when is None else mw * when)
+    for name, bus, mw in beside:
+        at[f"link:{name}"] = str(bus)
+        if name in firm:
+            taken[name] = (str(bus), np.broadcast_to(np.asarray(mw, float), (steps,)))
+    supply: dict = {}
+    units = [(u.name, at[u.name]) for u in inputs.units if u.name in at]
+    size = {
+        u.name: float(
+            np.max(u.capacity_mw if u.capacity_series is None else u.capacity_series)
+        )
+        for u in inputs.units
+    }
+    for name, bus in units:
+        supply[bus] = supply.get(bus, 0.0) + size[name]
+    for bus, mw in taken.values():
+        supply[bus] = supply.get(bus, 0.0) + float(np.max(mw, initial=0.0))
+    place = {str(e.name): str(e.bus) for e in list_storages(n)}
+    stores: dict = {}
+    for s in inputs.storage:
+        bus = place[s.name]
+        stores[bus] = stores.get(bus, 0.0) + float(s.p_nom_mw)
+    electric = electrical_columns(n, list(n.buses.index))
+    found = site_losses(n, [str(b) for b in electric], supply, peaks, stores)
+    if found is None:
+        return ()
+    out = []
+    for p in found.parts:
+        mine = [name for name, (bus, _mw) in taken.items() if bus in p.buses]
+        need = sum((mw for bus, mw in load.items() if bus in p.buses), np.zeros(steps))
+        out.append(
+            LossyPart(
+                name=min(p.buses),
+                load=need - sum((taken[x][1] for x in mine), np.zeros(steps)),
+                units=tuple(name for name, bus in units if bus in p.buses),
+                stores=tuple(
+                    s.name for s in inputs.storage if place[s.name] in p.buses
+                ),
+                into=p.into,
+                back=p.back,
+                buses=p.buses,
+                netted=tuple(mine),
+            )
+        )
+    return tuple(out)
+
+
+def with_losses_in_limits(n, inputs, seen):
+    """``inputs`` whose stores may also give what is lost on the way to the loads
+    they reach (``connected.store_limits``)."""
+    from services.adequacy.connected import _full_mw, store_limits
+    from services.solver.storage_inventory import list_storages
+
+    if not inputs.parts or not any(s.limits for s in inputs.storage):
+        return inputs
+    of = {bus: p for p in inputs.parts for bus in p.buses}
+
+    def costs(at, to):
+        a, b, out = of.get(at), of.get(to), 1.0
+        if a is b:
+            return out
+        for share in (a and a.back, b and b.into):
+            if share is not None:
+                out = out / np.where(share > 0.0, share, 1.0)
+        return out
+
+    place = {str(e.name): str(e.bus) for e in list_storages(n)}
+    steps = len(n.snapshots)
+    mine = [(s.name, place[s.name], np.broadcast_to(np.asarray(_full_mw(s), float), (steps,))) for s in inputs.storage]  # fmt: skip
+    limits = store_limits(n, seen, mine, costs)
+    storage = tuple(
+        dataclasses.replace(s, limits=limits.get(s.name, ())) for s in inputs.storage
+    )
+    return dataclasses.replace(inputs, storage=storage)
+
+
+def with_part_pockets(parts, pockets) -> tuple:
+    """``(parts, pockets)`` that know of each other. What a pocket in a part sends and draws loses the part's share,
+    so its own (``back_eff``) must not be taken as well."""
+    held = {}
+    for j, part in enumerate(parts):
+        for p in pockets:
+            if p.buses and set(p.buses) <= part.buses:
+                held.setdefault(j, []).append(p.name)
+    inside = {name for names in held.values() for name in names}
+    return (
+        tuple(
+            dataclasses.replace(part, pockets=tuple(held.get(j, ())))
+            for j, part in enumerate(parts)
+        ),
+        tuple(
+            dataclasses.replace(p, back_eff=()) if p.name in inside else p
+            for p in pockets
+        ),
+    )
+
+
+def landing(parts, areas, units) -> list:
+    """Per grid area the part in which its import Links end, or None."""
+    out = []
+    for a in areas:
+        mine = {units[int(i)].name for i in a.import_idx}
+        out.append(next((j for j, p in enumerate(parts) if mine & set(p.units)), None))
+    return out
 
 
 class PartRun(_PocketRun):
@@ -76,6 +210,8 @@ class PartRun(_PocketRun):
             [k for k, p in enumerate(pockets) if p.name in part.pockets]
             for part in parts
         ]
+        #: MW that arrive in a part from a grid simulated beside the site.
+        self.arrives: dict = {}
 
     def start_block(
         self, stores, start: int, end: int, *, any_series: bool, by_time: bool = False
@@ -92,7 +228,7 @@ class PartRun(_PocketRun):
         for k in self.holds[j]:
             own = float(self.pockets[k].load[h]) - self.own_t[k][h].astype(np.float64)
             net = net - own + self.net[k]
-        return net
+        return net - self.arrives.get(j, 0.0)
 
     def split(self, h: int, deficit):
         deficit = super().split(h, deficit)
@@ -105,9 +241,17 @@ class PartRun(_PocketRun):
             deficit = deficit + lost + np.maximum(-net, 0.0) * (1.0 - back)
         return deficit
 
-    def lacks_in_part(self, j: int, h: int):
-        """MW the units of part ``j`` have to give at least for its own load."""
-        return self._net(j, h)
+    def lost_without(self, h: int, mw):
+        """MW lost in step ``h`` when the units give ``mw[j]`` less in each part:
+        what the generators that still have to start must cover as well."""
+        out = 0.0
+        for j, (p, less) in enumerate(zip(self.parts, mw)):
+            net = float(p.load[h]) - self.part_t[j][h] + less - self.arrives.get(j, 0.0)
+            into, back = float(p.into[h]) or 1.0, float(p.back[h])
+            out = out + np.where(
+                net > 0.0, net * (1.0 / into - 1.0), -net * (1.0 - back)
+            )
+        return out
 
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, order):
         left = np.repeat(p_nom[:, None], deficit.size, axis=1)

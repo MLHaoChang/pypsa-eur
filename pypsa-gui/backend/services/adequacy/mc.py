@@ -290,6 +290,8 @@ class PocketSpec:
     #: Chains ``(names of feeders and outlets, q, mttr_hours)``: in every draw
     #: these Links are out together at some time, for ``rare_outages``.
     certain: tuple = ()
+    #: Its buses, for the losses of the part of the site it lies in (E4-41).
+    buses: tuple = ()
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -626,7 +628,8 @@ def _hours_text(values) -> str:
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                     demand_scaled_in_place: bool = False,
-                    ports=None, beside=(), firm_aside=None) -> MCInputs:
+                    ports=None, beside=(), firm_aside=None,
+                    netted_mw: dict | None = None) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -666,7 +669,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         connected, reach_lines, spare_supply, stores_differ)
 
     seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
-    netted_mw: dict = {}
+    netted_mw = {} if netted_mw is None else netted_mw  # ``fleet_and_residual``'s
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place, seen=seen,
@@ -922,6 +925,10 @@ def with_pockets(inputs: MCInputs, pockets: tuple) -> MCInputs:
     their Links take: what they can't send hides no shortfall (E4-38)."""
     if not pockets:
         return inputs
+    if inputs.parts:
+        from services.adequacy.lossy_run import with_part_pockets
+        parts, pockets = with_part_pockets(inputs.parts, pockets)
+        inputs = replace(inputs, parts=parts)
     inputs = replace(inputs, storage=_with_losses_back(inputs.storage, pockets))
     if inputs.hidden is None:
         return replace(inputs, pockets=pockets)

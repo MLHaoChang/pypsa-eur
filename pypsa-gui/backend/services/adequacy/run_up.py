@@ -430,6 +430,7 @@ def extend(inputs, repeats: int, *, earlier=None):
             mw=_series(inputs.hidden.mw, index),
         ),
         aside=tuple(a.at(index) for a in inputs.aside),
+        parts=tuple(p.at(index) for p in inputs.parts),
         demand=_series(inputs.demand, index),
         pockets=tuple(
             replace(

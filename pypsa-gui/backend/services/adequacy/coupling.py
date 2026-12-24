@@ -629,6 +629,8 @@ def snapshot_hash(mc_inputs) -> str:
         h.update(f"{name}\x1f{cap!r}\x1f{q!r}\x1e".encode() + prof + b"\x1e")
     for a in sorted(x.key() for x in getattr(mc_inputs, "aside", ())):
         h.update(b"\x12" + a)
+    for p in sorted(x.key() for x in getattr(mc_inputs, "parts", ())):
+        h.update(b"\x14" + p)
     h.update(b"\x1d")
     for row, cs in sorted(
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),

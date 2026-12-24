@@ -552,6 +552,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     H = residual.size
     draws = int(draws)
     ss = _seed_sequence(seed)
+    from services.adequacy.lossy_run import landing
     units = tuple(hub.units)
     all_imp = frozenset(int(i) for a in z.areas for i in a.import_idx)
 
@@ -592,6 +593,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     for a in areas:
         firm_total = firm_total + a.firm
     residual_raw = residual + firm_total
+    lands = landing(parts, z.areas, units) if parts else ()
 
     calls = _starts.Run(hub, states, draws, seed, pockets=run) if states else None
     if calls is not None and behind is not None:
@@ -650,6 +652,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             for k in add_order:
                 cap = cap + offers[k][1]
             deficit = residual_raw[h] - cap
+            if parts:
+                run.arrives = {j: sum(offers[k][1] - areas[k].firm[h]
+                                      for k, at in enumerate(lands) if at == j)
+                               for j in set(lands) - {None}}
             if calls is not None:
                 deficit = calls.step(h, deficit)
                 if starts_seen is not None and is_counted[h]:

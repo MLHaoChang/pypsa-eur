@@ -108,3 +108,45 @@ def test_the_reference_is_the_part_with_the_most_supply():
     n = _site(("feeder", "mv", "it", {"efficiency": 0.95, "p_min_pu": -1.0}))
     assert _losses(n, {"mv": 5.0, "it": 9.0}).reference == {"it"}
     assert _losses(n, {"mv": 9.0, "it": 9.0}).reference == {"it"}
+
+
+def test_two_ways_give_two_ends():
+    n = _site(
+        ("good", "mv", "it", {"efficiency": 0.98}),
+        ("poor", "mv", "it", {"efficiency": 0.9}),
+    )
+    [part] = _losses(n).parts
+    assert np.all(part.into == 0.98) and np.allclose(part.worst[0], 0.9)
+    assert np.all(part.worst[1] == 0.0)
+    n.links["p_min_pu"] = -1.0
+    assert np.allclose(_losses(n).parts[0].worst[1], 0.9)
+    n.links["efficiency"] = 0.98
+    assert _losses(n).parts[0].worst is None
+
+
+def test_a_ring_of_three_goes_the_long_way_round_at_worst():
+    two_way = {"efficiency": 0.95, "p_min_pu": -1.0}
+    n = _site(
+        ("a", "mv", "it", two_way),
+        ("b", "it", "far", two_way),
+        ("c", "far", "mv", two_way),
+        loads=(("it", 4.0), ("far", 2.0)),
+    )
+    for part in _losses(n).parts:
+        assert np.allclose(part.into, 0.95) and np.allclose(part.worst[0], 0.95**2)
+        assert np.allclose(part.worst[1], 0.95**2)
+
+
+def test_a_large_mesh_is_one_part_and_says_so():
+    n = _site(("feeder", "mv", "it", {"efficiency": 0.95}))
+    ring = [f"r{k}" for k in range(10)]
+    n.add("Bus", ring, carrier="AC", v_nom=10.0)
+    n.add("Load", "r5", bus="r5", p_set=1.0)
+    for k in range(10):
+        n.add("Line", f"l{k}", bus0=ring[k], bus1=ring[k - 1], s_nom=50, r=0.5, x=0.1)
+    n.add("Line", "tie", bus0="mv", bus1="r0", s_nom=50, r=0.0, x=0.1)
+    found = site_losses(
+        n, ["mv", "it", "far", *ring], {"mv": 20.0}, {"it": 10.0, "r5": 1.0}
+    )
+    assert found.meshes == (10,) and [p.buses for p in found.parts] == [{"it"}]
+    assert np.allclose(found.parts[0].into, 0.95) and found.parts[0].worst is None
