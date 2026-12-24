@@ -2381,8 +2381,8 @@ def _reactive_row(inp: _Inputs) -> dict:
     if inp.campus_outdated:
         return unknown(inp.campus_outdated, limit=round(limit, 4))
     own = run["own"]
-    hours = f"{len(own.unsolved)} hour{'s' if len(own.unsolved) != 1 else ''}"
-    gap = f" The load flow found no solution in {hours}, so the row cannot pass." if own.unsolved else ""
+    gap = (f" The load flow found no solution in {len(own.unsolved)} of the checked hours, so the row cannot pass."
+           if own.unsolved else "")
     if own.hour is None:
         return unknown("No hour of the campus study has a load-flow solution", limit=round(limit, 4))
     way = "drawn from" if own.q_mvar >= 0 else "fed into"
@@ -2391,7 +2391,8 @@ def _reactive_row(inp: _Inputs) -> dict:
     note = (f"The largest exchange with the site's own equipment is {about}{abs(own.q_mvar):.4g} Mvar {way} the "
             f"grid, in {own.period}, hour {own.hour}. "
             + (f"The inverters supply {abs(own.inverters_mvar):.4g} Mvar in that hour, which assumes that they "
-               "regulate voltage." if own.inverters_mvar else "The inverters supply nothing in that hour."))
+               "regulate voltage." if own.inverters_mvar else "The inverters supply nothing in that hour.")
+            + _hours_checked(*run["hours"]))
     if own.status == "fail":
         note += f" {run['proposal']}"
     source = f"{source}. {limit:.4g} Mvar at {run['p_ref']:g} MW, from the last campus study"
@@ -2399,6 +2400,16 @@ def _reactive_row(inp: _Inputs) -> dict:
                 project_value=round(abs(own.q_mvar), 4), assumed=True,     # the units' ratings and their control
                 verdict={"pass": "pass", "fail": RULE_REACTIVE["otherwise"], "unknown": "unknown"}[own.status],
                 note=note + gap, **common)
+
+
+def _hours_checked(checked: int | None, total: int | None) -> str:
+    """How many hours the row speaks for, as the study counts them; "" for a study that did not."""
+    if not checked or not total:
+        return ""
+    if checked >= total:
+        return f" The study checked all {total} hours in full."
+    worst = "worst one" if checked == 1 else f"{checked} worst"
+    return f" The study calculated the load flow of all {total} hours and checked the {worst} in full."
 
 
 class _RunUnreadable(Exception):
@@ -2424,7 +2435,8 @@ def _reactive_run(inp: _Inputs) -> dict | None:
         own = own_exchange(pd.read_csv(run / cs.REACTIVE_CSV), limit)
         proposal = _reactive_proposal(cs, cr, run, limit) if own.status == "fail" else ""
         return {"limit": limit, "p_ref": p_ref, "pf": None if pf is None else float(pf), "own": own,
-                "generating_plant": bool(req.get("generating_plant")), "proposal": proposal}
+                "generating_plant": bool(req.get("generating_plant")), "proposal": proposal,
+                "hours": (req.get("hours_checked"), req.get("hours_total"))}
     except Exception as exc:  # noqa: BLE001 - whatever is wrong with a stored run, the row says so and never passes
         logger.warning("the campus study's reactive tables could not be read", exc_info=True)
         raise _RunUnreadable("The campus study's reactive results could not be read. Run the campus study "

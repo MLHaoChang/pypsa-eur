@@ -230,11 +230,14 @@ def test_an_unsolved_hour_never_passes(hub):
 
     _table(hub, last)
     got = _row(hub)
-    assert got["verdict"] == "unknown" and "no solution in 1 hour," in got["note"]
+    assert (
+        got["verdict"] == "unknown"
+        and "no solution in 1 of the checked hours," in got["note"]
+    )
     assert got["project_value"] == row["project_value"]
 
     _table(hub, last)
-    assert "no solution in 2 hours," in _row(hub)["note"]
+    assert "no solution in 2 of the checked hours," in _row(hub)["note"]
 
     def none(t):
         t["converged"] = False
@@ -242,6 +245,21 @@ def test_an_unsolved_hour_never_passes(hub):
     _table(hub, none)
     assert _row(hub)["verdict"] == "unknown" and _row(hub)["project_value"] is None
     assert _row(hub)["note"] == "No hour of the campus study has a load-flow solution."
+
+
+def test_the_note_says_how_many_hours_the_study_checked_and_how_it_chose_them(hub):
+    _study(hub, 0.97)
+    f = _run(hub) / "campus_requirement.json"
+    req = json.loads(f.read_text())
+    assert (req["hours_total"], req["hours_checked"]) == (12, 1)
+    said = (
+        "The study calculated the load flow of all {} hours and checked the {} in full."
+    )
+    assert said.format(12, "worst one") in _row(hub)["note"]
+    f.write_text(json.dumps({**req, "hours_total": 8760, "hours_checked": 14}))
+    assert said.format(8760, "14 worst") in _row(hub)["note"]
+    f.write_text(json.dumps({**req, "hours_checked": 12}))
+    assert "The study checked all 12 hours in full." in _row(hub)["note"]
 
 
 @pytest.mark.parametrize(
@@ -298,6 +316,7 @@ def _judged(pf):
         "own": own,
         "generating_plant": False,
         "proposal": "",
+        "hours": (3, 24),
     }
 
 
