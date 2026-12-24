@@ -150,7 +150,7 @@ def _why(result) -> str:
 
 def _unresolved_text(row: dict) -> str:
     """The checks no size can meet, each with its reason, for the verdict."""
-    return ", ".join(c["name"] + (f" ({c['note']})" if c.get("note") else "")
+    return ", ".join(c["name"] + (f" ({c['note'].rstrip('.')})" if c.get("note") else "")
                      for c in row["checks"] if c["name"] in row["unresolved"])
 
 
