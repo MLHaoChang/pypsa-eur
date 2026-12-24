@@ -16,20 +16,20 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: full test nearly done; all approvals in; waits for master's run |
 | 28 | 71 | 876567d1 | #3313 #3332 #3220 | #3370: full test |
 | 29 | 73 | 8f27a5d9 | #3325 #3298 #3321 | nothing |
-| 30 | 74 | 9c3882aa | #3213 #3340 #3341 #3348 #3257 | renewals on #3213 |
-| 31 | 75 | d14e89a7 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
+| 30 | 74 | 9c3882aa | #3213 #3340 #3341 #3348 #3257 | Security's renewal on #3213 |
+| 31 | 75 | 7d39b23c | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
 
 ## Planned, in this order
 
 A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
 
-1. Batch 32 = claude/batch-1222-77 @074d25fe (join-a: #3185 #3211)
-2. Batch 33 = claude/batch-1222-76 @80efefe0 (join-b: #3264 #3326 #3164 #3337)
-3. Batch 34 = claude/batch-1222-78 @dfe502d7 (#3198 #3064)
-4. Batch 35 = claude/batch-1222-79 @22c56b90 (#3108 #3187)
-4. Batch 36 = claude/batch-1222-80 @4c1da009 (#3280 #3308 #3319)
-4. Batch 37 = claude/batch-1222-81 @7480268d (#3126 #3305)
-4. Batch 38 = claude/batch-1222-82 @addcd3e9 (#3361 #3248 #3346)
+1. Batch 32 = claude/batch-1222-77 @2f2e09a4 (join-a: #3185 #3211)
+2. Batch 33 = claude/batch-1222-76 @e2f65988 (join-b: #3264 #3326 #3164 #3337)
+3. Batch 34 = claude/batch-1222-78 @4e47fdca (#3198 #3064)
+4. Batch 35 = claude/batch-1222-79 @28de44e6 (#3108 #3187)
+4. Batch 36 = claude/batch-1222-80 @1faac543 (#3280 #3308 #3319)
+4. Batch 37 = claude/batch-1222-81 @a66b60e9 (#3126 #3305)
+4. Batch 38 = claude/batch-1222-82 @9281346b (#3361 #3248 #3346)
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
 5. #3177 → #3294 → #3310 → #3312 → #3320; #3344 → #3353 → #3359; #3334; #3230
 6. Join-c (#3305) → #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343; form PR of #3126, E4-56, #3304
