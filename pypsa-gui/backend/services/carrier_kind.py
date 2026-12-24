@@ -22,9 +22,6 @@ BATTERY = "battery"
 #: What a name says where it matters only whether a converter meets electric power.
 ELECTRIC = frozenset({ELECTRICITY, BATTERY})
 
-#: A bus without a carrier that has electric loads and others: electric supply, and each load by its own carrier.
-_MIXED = "mixed"
-
 
 def _word(names: str) -> str:
     """One of `names` as a word of its own: "gas 2", but not the gas in "Las Vegas" or the oil in "coil"."""
@@ -74,7 +71,8 @@ def carrier_kind(name: object) -> str | None:
 
 def _bus_kinds(n) -> dict[str, str | None]:
     """{bus: kind}. A Line, a Transformer or a grid import to an electric bus makes electric a bus that doesn't say
-    what it carries. Without one, a bus with no carrier goes by its loads: "heat" loads alone make it a heat bus."""
+    what it carries. Without one, a bus with no carrier goes by its loads: "heat" loads alone make it a heat bus;
+    with one electric load among them it is electric, and so are all its loads."""
     from services.process_products import is_product_bus
 
     buses = n.buses
@@ -95,11 +93,11 @@ def _bus_kinds(n) -> dict[str, str | None]:
             (carrier_kind(own[load]) if len(own) else None) or ELECTRICITY
         )
     by_loads = {
-        bus: _MIXED if ELECTRICITY in kinds_there else min(kinds_there)
+        bus: min(kinds_there)
         for bus, kinds_there in said.items()
         if bus in kinds
         and not _text(buses.at[bus, "carrier"])
-        and kinds_there != {ELECTRICITY}
+        and ELECTRICITY not in kinds_there
     }
     open_ = unknown | set(by_loads)
     if not open_:
@@ -140,7 +138,7 @@ def bus_kind(n, bus: object) -> str | None:
 
 def electric_buses(n) -> set[str]:
     """The buses whose generators, stores and converters count as electric supply."""
-    return {bus for bus, kind in _bus_kinds(n).items() if kind in (ELECTRICITY, _MIXED)}
+    return {bus for bus, kind in _bus_kinds(n).items() if kind == ELECTRICITY}
 
 
 def electric_loads(n, *, certain: bool = False) -> list[str]:
@@ -152,9 +150,9 @@ def electric_loads(n, *, certain: bool = False) -> list[str]:
     out = []
     for name, bus in loads["bus"].astype(str).items():
         kind, sure = kinds.get(bus), True
-        if kind in (None, _MIXED):
+        if kind is None:
             said = carrier_kind(own[name]) if len(own) and _text(own[name]) else None
-            sure = kind is not None or said is not None
+            sure = said is not None
             kind = said or ELECTRICITY
         elif kind == BATTERY:
             kind, sure = ELECTRICITY, False
@@ -168,6 +166,17 @@ def demand_buses(n) -> set[str]:
     electric = set(electric_loads(n))
     return electric_buses(n) | {
         str(b) for load, b in n.loads["bus"].items() if str(load) in electric
+    }
+
+
+def blank_buses_not_electric(n) -> dict[str, str]:
+    """{bus: kind} for the buses with no carrier whose loads all name another energy."""
+    if "carrier" not in n.buses.columns:
+        return {}
+    return {
+        bus: kind
+        for bus, kind in _bus_kinds(n).items()
+        if kind != ELECTRICITY and kind and not _text(n.buses.at[bus, "carrier"])
     }
 
 
