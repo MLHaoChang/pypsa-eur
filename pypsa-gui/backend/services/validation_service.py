@@ -2482,6 +2482,18 @@ def _check_sizes_in_rings(n, solver_config) -> list[Issue]:
     return [_warn("sizes_in_a_ring_take_many_solves", "", "", text)] if text else []
 
 
+def _check_line_losses(n, solver_config) -> list[Issue]:
+    """The segments of a line's loss need an end (E1-50)."""
+    from services.solver import line_losses
+
+    if not getattr(solver_config, "transmission_losses", False) or n.has_scenarios:
+        return []
+    if getattr(solver_config, "fixed_sizes", "off") != "off":
+        return []
+    names = line_losses.without_a_largest_size(n)
+    return [_err("line_losses_need_a_largest_size", "Line", names[0], line_losses.largest_size_message(names))] if names else []
+
+
 def _check_capex_budget(n, solver_config) -> list[Issue]:
     """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
     from services.solver import capex_budget
@@ -3055,6 +3067,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         issues += _check_reserve_margin(n, solver_config)
         issues += _check_capex_budget(n, solver_config)
         issues += _check_sizes_in_rings(n, solver_config)
+        issues += _check_line_losses(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

@@ -67,8 +67,6 @@ from services.solver.assumptions import (  # noqa: F401
     _apply_modelling_assumptions,
     _canonical_load_carrier_key,
     _clear_dispatch_fix,
-    _compute_loss_atol,
-    forget_loss_prices,
     _normalise_dynamic_indexes,
     _resolve_mip_kwargs,
     _resolve_presolve_kwargs,
@@ -101,6 +99,7 @@ from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
+from services.solver import run_deadline as _run_deadline
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -915,6 +914,8 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
+    _one_time_limit = _run_deadline.begin()
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -1518,6 +1519,7 @@ def run_simulation(
                                 _windows = _operational.run_windows(
                                     network, horizon=H, overlap=O,
                                     solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
                                     extra_functionality=extra_fn,
                                     **proc_uc_kwargs,
                                     **merged_solver_options,
@@ -1561,6 +1563,7 @@ def run_simulation(
                                 horizon=H,
                                 overlap=O,
                                 solver_name=config.solver_name,
+                                transmission_losses=bool(config.transmission_losses),
                                 extra_functionality=extra_fn,
                                 **proc_uc_kwargs,
                                 **merged_solver_options,
@@ -1581,13 +1584,6 @@ def run_simulation(
                         else:
                             status, condition = "ok", "optimal"
                     else:
-                        # Auto-scale the secant loss tolerance so small-r lines
-                        # don't trip the spurious flow-cap bug (see
-                        # _compute_loss_atol docstring). When transmission_losses
-                        # is off we pass False as before.
-                        tl_kwarg = _compute_loss_atol(network) if config.transmission_losses else False
-                        if isinstance(tl_kwarg, dict):
-                            phase(f"Transmission losses: secants, atol={tl_kwarg['atol']:.2e} MW (auto-scaled for smallest line)")
                         # Linearised unit commitment for the island's fixed
                         # gensets (campus island I2c): the plain solve only,
                         # committed for this solve and restored after it.
@@ -1599,13 +1595,9 @@ def run_simulation(
                             def _solve_once() -> tuple[str, str]:
                                 _check_stop(stop_event, phase, "before the next solve")
                                 ensure_link_port_frames(network)
-                                losses = False
-                                if config.transmission_losses:
-                                    losses = _compute_loss_atol(network)  # it follows the sizes
-                                    forget_loss_prices(network)
                                 got = network.optimize(
                                     solver_name=config.solver_name,
-                                    transmission_losses=losses,
+                                    transmission_losses=bool(config.transmission_losses),
                                     multi_investment_periods=config.multi_investment_periods,
                                     extra_functionality=extra_fn,
                                     log_fn=str(tmp_log),
@@ -1630,8 +1622,7 @@ def run_simulation(
 
                             status, condition = _built_rings.size(
                                 network, network.snapshots, _solve_once, phase,
-                                rounding=_built_rings.rounding(network, config, merged_solver_options),
-                                losses=bool(config.transmission_losses))
+                                rounding=_built_rings.rounding(network, config, merged_solver_options))
                             # Here, where an island's gensets are still marked as switched on and off.
                             status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -2221,6 +2212,7 @@ def run_simulation(
              "refusal": {"code": exc.code, "message": str(exc)}}
             if isinstance(exc, _co2_cap.Co2CapRefusal) else None))
     finally:
+        _run_deadline.finish(_one_time_limit)
         # Tear down the abort watcher FIRST so no stray KeyboardInterrupt can be
         # injected during cleanup (disarm already stopped injection at the solve
         # boundary; shutdown joins the watcher thread).

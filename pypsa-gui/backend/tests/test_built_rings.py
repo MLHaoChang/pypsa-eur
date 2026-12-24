@@ -15,7 +15,7 @@ import pypsa
 import pytest
 
 from services import solver_service as ss
-from services.solver import built_rings, solve_rules
+from services.solver import built_rings, run_deadline, solve_rules
 from services.solver.built_rings import Report, Search
 from services.validation_service import validate_for_run
 
@@ -377,7 +377,7 @@ def test_the_results_say_what_the_plan_counts():
     n.meta[built_rings.META_KEY] = {"2030": facts, "2040": {**facts, "gap": 0.0}}
     first, held, second, _held = built_rings.notes(n)
     assert first.startswith("2030: “ab”") and "could not serve all loads" in first
-    assert "stopped at its limit of 20 hours" in first and "% cheaper" not in second
+    assert "stopped at the time limit of the run" in first and "% cheaper" not in second
     assert held.startswith("2030: “cd” has no size today, so it keeps its entered")
     assert "or choose a line type" in held
     assert "prices" not in first
@@ -553,7 +553,7 @@ def test_random_networks_whose_limits_are_no_multiples_of_the_unit(seed):
 def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
     """A clock on which every solve takes half an hour."""
     now = [0.0]
-    monkeypatch.setattr(built_rings, "_now", lambda: now[0])
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
 
     def solves(n):
         before, solve = now[0], _solver(n)
@@ -568,13 +568,13 @@ def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
         return (now[0] - before) / 1800.0
 
     n = _ring()
-    built_rings.forget(n)
-    first, second, third = solves(n), solves(n), solves(n)
+    with run_deadline.one_run():
+        first, second, third = solves(n), solves(n), solves(n)
     assert first > second > third
     assert third <= 10  # a plan and its prices, without a search
-    assert "stopped at its limit of 20 hours" in built_rings.notes(n)[0]
-    built_rings.forget(n)
-    assert solves(n) == first
+    assert "stopped at the time limit of the run" in built_rings.notes(n)[0]
+    with run_deadline.one_run():
+        assert solves(n) == first
 
 
 @pytest.mark.parametrize(
@@ -590,8 +590,6 @@ def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
         {"ALL": {"sized": [["Line", 5]], "gap": 0.1, "more_as_entered": 0.1}},
         {"ALL": {"sized": [["Line", "ab"]], "gap": "big", "more_as_entered": 0.1}},
         {"ALL": {"sized": [["Line", "ab"]], "gap": [1], "more_as_entered": 0.1}},
-        {"ALL": {"old_losses": "ab"}},
-        {"ALL": {"old_losses": {"ab": 1}}},
     ],
 )
 def test_damaged_notes_in_a_file_say_nothing(damaged):
@@ -602,37 +600,18 @@ def test_damaged_notes_in_a_file_say_nothing(damaged):
 
 def test_long_names_and_many_entries_are_cut():
     n = _ring()
-    many = {f"{k}" * 90: {"old_losses": ["x" * 500] * 50} for k in range(1000, 1500)}
-    n.meta[built_rings.META_KEY] = many
+    entry = {
+        "sized": [["Line", "x" * 500]] * 50,
+        "gap": 0.0,
+        "more_as_entered": 0.0,
+        "entered_fails": False,
+        "not_tried": 0,
+        "prices_held": False,
+        "keeps_impedance": [],
+    }
+    n.meta[built_rings.META_KEY] = {f"{k}" * 90: entry for k in range(1000, 1500)}
     texts = built_rings.notes(n)
     assert len(texts) == 100 and max(map(len, texts)) < 800
-
-
-def test_the_results_name_a_sized_line_outside_a_ring_with_todays_losses(
-    install_network,
-):
-    def solved(**cfg):
-        m = install_network(n.copy())
-        status, _condition, log = _run(m, **cfg)
-        assert status == "ok", log[-3000:]
-        return m
-
-    n = _ring(r=1.0)
-    n.remove("Line", "ac")
-    cfg = {"transmission_losses": True}
-    done = solved(**cfg)
-    (note,) = built_rings.notes(done)
-    assert note.startswith("The losses of “ab” are those of the size it has today")
-    assert built_rings.notes(solved()) == []
-    # Entered as planned, the losses belong to the size.
-    size = done.lines.at["ab", "s_nom_opt"]
-    n.lines.loc["ab", ["x", "r"]] *= 50.0 / size
-    n.lines.loc["ab", "s_nom"] = size
-    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = [0.995 * size, size]
-    assert built_rings.notes(solved(**cfg)) == []
-    # Held at one size, the solve has its impedance.
-    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = 2 * size
-    assert built_rings.notes(solved(**cfg)) == []
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -646,7 +625,7 @@ def test_a_ring_is_sized_with_line_losses_on(seed):
         return n.optimize(
             solver_name="highs",
             include_objective_constant=False,
-            transmission_losses=ss._compute_loss_atol(n),
+            transmission_losses=True,
         )
 
     report = Search(n, n.snapshots, with_losses).run()
@@ -728,3 +707,20 @@ def test_a_run_without_a_plan_keeps_the_notes_of_the_results_it_leaves(install_n
     status, _condition, log = _run(n)
     assert status != "ok" and n.objective == cost
     assert was and built_rings.notes(n) == was
+
+
+def test_a_line_that_keeps_its_impedance_is_not_said_to_get_another():
+    n, report = _ring(), Report([("Line", "ab")], cost=100.0, bound=100.0)
+    report.plain_costs = 100.0
+    says = "The plan counts the impedance of the size"
+    for sized, keeps, text in [
+        (["ab"], [], f"{says} it builds."),
+        (["ab"], ["ab"], None),
+        (["ab", "cd"], ["cd"], f"{says}s it builds, except for “cd”."),
+        (["ab", "cd"], ["ab", "cd"], None),
+    ]:
+        report.candidates = [("Line", name) for name in sized]
+        report.keeps_ohms = [("Line", name) for name in keeps]
+        n.meta[built_rings.META_KEY] = {"ALL": report.facts()}
+        note = built_rings.notes(n)[0]
+        assert (says in note) == (text is not None) and (text or "") in note
