@@ -1018,7 +1018,7 @@ def _classify_write(note: dict | None, read: dict | None) -> dict:
     extra = [
         p
         for p in diff
-        if not _allowed(note, p, carriers)
+        if not _allowed(note, p, carriers, diff)
         and not _output_emptied(p, before, read.get("state"))
     ]
     if extra:
@@ -1202,9 +1202,11 @@ _IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
 _EDIT_KEPT_KEY = "assistant_edit_kept_run"  # services.dispatch_status.EDIT_KEPT_KEY
 
 
-def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
+def _allowed(
+    note: dict, path: str, carriers: set[str] = frozenset(), diff=frozenset()
+) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
-    and the new carriers its rows name (`_new_carriers`)."""
+    and the new carriers its rows name (`_new_carriers`). `diff`: every changed path."""
     cls = note["cls"]
     if path == f"/meta/{_EDIT_KEPT_KEY}" and all(
         i["kind"] == "cell" for i in note["items"]
@@ -1234,13 +1236,18 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
                 return True
             # A rating write owns that row's own marker cell (psse-import 05): entering
             # s_nom / p_nom marks it stated. Only that cell, only on the row written.
+            # When it does, a transformer's impedance follows, since it is per unit of the rating.
             from services.assumed_rating import SOURCE_COLUMN
 
-            if (
-                item["attr"] in SOURCE_COLUMN
-                and path == f"/{cls}/{item['name']}/{SOURCE_COLUMN[item['attr']]}"
-            ):
-                return True
+            if item["attr"] in SOURCE_COLUMN:
+                row = f"/{cls}/{item['name']}/"
+                marker = row + SOURCE_COLUMN[item["attr"]]
+                if path == marker or (
+                    cls == "Transformer"
+                    and marker in diff
+                    and path in {row + field for field in ("r", "x", "g", "b")}
+                ):
+                    return True
         elif path.startswith("/user_ts/") and _own_series(note, item, path):
             return True
         elif path.startswith(f"/{cls}/{item['name']}/"):
@@ -1275,7 +1282,7 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     return [
         p
         for p in diff
-        if not _allowed(note, p, carriers) and not _output_emptied(p, before, after)
+        if not _allowed(note, p, carriers, diff) and not _output_emptied(p, before, after)
     ]
 
 
@@ -2059,6 +2066,19 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
     def rounded(file_value, live_value) -> bool:
         return abs(float(file_value) - float(live_value)) <= MATPOWER_ABS
 
+    def ratings_hold(rows, read) -> bool:
+        """0 is "no limit" in the file: it stands for a rating that an importer assumed, and for one that is
+        none (0, infinite). The reader gives it an assumed one of its own; every other rating is the live one."""
+        for (_, a), (_, b) in zip(rows.iterrows(), read.iterrows(), strict=True):
+            stated = 0 < a.s_nom < math.inf and (
+                a.get("s_nom_source") != "assumed" or bool(a.get("own_rating"))
+            )
+            if (b.s_nom_source != "assumed") != stated:
+                return False
+            if stated and not rounded(b.s_nom, a.s_nom):
+                return False
+        return True
+
     try:
         at = _matpower_snapshot(live, text)
         if at is None:
@@ -2118,11 +2138,8 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         lines = list(live.lines.index)
         if list(parsed.lines.index) != [f"line_{i + 1}" for i in range(len(lines))]:
             return False
-        for i, line in enumerate(lines):
-            if not rounded(
-                parsed.lines.at[f"line_{i + 1}", "s_nom"], live.lines.at[line, "s_nom"]
-            ):
-                return False
+        if not ratings_hold(live.lines, parsed.lines):
+            return False
         # The live network as it is: PyPSA's calculation works on copies.
         ours, theirs = now, parsed.copy(snapshots=parsed.snapshots[:0])
         ours.remove(
@@ -2153,12 +2170,9 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                     )
                 ):
                     return False
-        if not all(
-            rounded(b, a)
-            for a, b in zip(
-                ours.transformers.s_nom, theirs.transformers.s_nom, strict=True
-            )
-        ):
+        # A type brings its own rating (`_branch_circuits` has read it into `ours`).
+        sized = ours.transformers.assign(own_rating=ours.transformers["type"] != "")
+        if not ratings_hold(sized, theirs.transformers):
             return False
         if not all(
             same(got_e[name[bus]].real, value.real)

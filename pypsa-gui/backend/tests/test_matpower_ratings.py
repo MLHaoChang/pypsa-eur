@@ -351,6 +351,34 @@ def test_a_types_own_rating_goes_out():
     assert [float(v) for v in _rate_a(io_router._matpower_text(n))] == [40]
 
 
+def test_the_chats_check_of_the_file_reads_0_as_no_limit():
+    from harness.outcomes import _matpower_holds
+
+    n = _read(CASE14.replace(" 0 1 1.06 0.94;", " 132 1 1.06 0.94;"))
+    n.lines.loc["line_1", ["s_nom", "s_nom_source"]] = [0.0, "file"]
+    n.lines.loc["line_2", ["s_nom", "s_nom_source"]] = [90.0, "file"]
+    n.transformers.loc["transformer_1", "s_nom_source"] = "file"
+    n.transformers.loc["transformer_2", "type"] = "40 MVA 110/20 kV"
+    # Another load than the assumed ratings were worked out from: the reader comes to other numbers.
+    n.loads["p_set"] *= 1.5
+    text = io_router._matpower_text(n)
+
+    def holds(**changed):
+        m = _read(text)
+        for at, value in changed.items():
+            table, row, column = at.split("__")
+            getattr(m, table).at[row, column] = value
+        return _matpower_holds(n, m, text)
+
+    assert holds() is True
+    assert holds(lines__line_1__s_nom_source="file") is False  # a limit that the network does not have
+    assert holds(lines__line_2__s_nom_source="assumed") is False  # a limit that is lost
+    assert holds(lines__line_2__s_nom=91.0) is False
+    assert holds(transformers__transformer_1__s_nom_source="assumed") is False
+    assert holds(transformers__transformer_2__s_nom_source="assumed") is False
+    assert holds(transformers__transformer_3__s_nom_source="file") is False
+
+
 # ── by hand ──────────────────────────────────────────────────────────────
 
 
