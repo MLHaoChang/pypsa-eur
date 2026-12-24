@@ -37,7 +37,7 @@ def test_schema_enum_description_and_constant_agree():
 
 def test_the_id_literal_matches_the_builders_title_maps():
     derived = [*(f"static_{k}" for k in cir._STATIC_TITLES), *(f"freq_{k}" for k in cir._FREQ_TITLES)]
-    fixed = ["requirements", "units", "costs", "binding", "facts", "island_hours",
+    fixed = ["requirements", "units", "differences", "costs", "binding", "facts", "island_hours",
              "static_summary", "freq_summary"]
     assert sorted(cir.TABLE_IDS) == sorted(fixed + derived)
 

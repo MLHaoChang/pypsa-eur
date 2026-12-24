@@ -1,0 +1,5 @@
+"(generic data-centre practice, replace with the project's design basis)",
+DC_TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
+from models.flex_archetypes import DataCentreLoadSpec
+"backup: only a data-centre project created with a dc_load spec "
+return tid, DataCentreLoadSpec.model_validate(raw), planning

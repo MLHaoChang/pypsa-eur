@@ -38,6 +38,8 @@ from typing import Any
 
 from openpyxl.utils import get_column_letter
 
+from services.finance.investment_case_runner import changed_words
+from services.finance.irr_note import note_of
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -104,11 +106,13 @@ def _energy_served(n, lost_load: dict | None, result_df,
     the system LCOE divides like by like (GK B plan condition 3). A capture
     whose lost energy is unknown makes the figure unknown, never "demand
     minus 0"; with VOLL on, a missing capture is one that failed
-    (`_capture_and_remove_slacks` swallows its errors), not zero lost load."""
+    (`_capture_and_remove_slacks` swallows its errors), not zero lost load.
+    A load on a bus that counts tonnes is not energy and is left out."""
     import pandas as pd
 
     from services.compare.support import _per_period_groupby
     from services.period_utils import snapshot_weights
+    from services.process_products import tonne_buses
 
     sns = n.snapshots
     is_multi = isinstance(sns, pd.MultiIndex)
@@ -116,6 +120,9 @@ def _energy_served(n, lost_load: dict | None, result_df,
     p = result_df(n, "loads_t", "p")
     if p is None or getattr(p, "empty", True):
         return None, {}
+    tonnes = tonne_buses(n)
+    in_tonnes = n.loads.index[n.loads["bus"].astype(str).isin(tonnes)]
+    p = p.drop(columns=in_tonnes, errors="ignore")
     served = p.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     ll = (lost_load or {}).get("lost_load_t")
     if isinstance(lost_load, dict) and ll is None and lost_load.get("lost_load_total_mwh", 0.0) is None:
@@ -123,9 +130,23 @@ def _energy_served(n, lost_load: dict | None, result_df,
     if voll_on and ll is None:
         return None, {}
     if ll is not None and not getattr(ll, "empty", True):
+        # Columns are loads; in an older capture they are buses.
+        ll = ll.drop(columns=[*in_tonnes, *(tonnes - set(n.loads.index))], errors="ignore")
         served = served - ll.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     weighted = served.mul(w, axis=0)
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)
+
+
+#: (key, label, `cost_breakdown` component) of the costs that are part of the total beside Capex and Opex.
+APART = (("contract_terms", "Tariff and contract terms (not in Capex or Opex above)", "Commercial"),
+         ("converter_terms", "Converter oversize and STATCOM (not in Capex above)", "PCS/STATCOM"))
+
+
+def _component_meur(block: dict, name: str) -> float | None:
+    """Capex and opex of one component of a cost breakdown (or of one of its periods), M EUR."""
+    rows = [r for r in block.get("by_component") or [] if r.get("component") == name]
+    return sum((_finite(r.get("capex")) or 0.0) + (_finite(r.get("opex")) or 0.0) for r in rows) / 1e6 if rows \
+        else (0.0 if block.get("by_component") is not None else None)
 
 
 def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
@@ -213,6 +234,13 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         Line("system_lcoe", "System LCOE", "EUR/MWh", None, {p: None for p in periods},
              "total system cost / energy served (live formula)"),
     ]
+    # Costs the solve charged that belong to no component of the network, so no carrier's Opex or Capex holds them.
+    apart = [Line(key, label, "M EUR", _component_meur(cb, name),
+                  {p: _component_meur(cb_pp.get(p) or {}, name) for p in periods}, f"cost_breakdown, {name}")
+             for key, label, name in APART
+             if _component_meur(cb, name)]
+    at = next(i for i, ln in enumerate(lines) if ln.key == "fuel")
+    lines[at:at] = apart
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
         cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
@@ -231,6 +259,10 @@ def _payload(report, section: str) -> dict:
     return (st.payload or {}) if st is not None else {}
 
 
+#: The rows whose note `irr_notes` may hold, by its key there.
+IRR_ROWS = {"irr_project_pre_tax": "project_pre_tax", "irr_project_post_tax": "project_post_tax",
+            "irr_equity_pre_tax": "equity_pre_tax", "irr_equity_post_tax": "equity_post_tax"}
+
 #: (key, label, unit, reader(report) -> value)
 CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
     ("npv_project_post_tax", "NPV, project post-tax at the WACC", "EUR",
@@ -243,7 +275,7 @@ CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
      lambda r: _payload(r, "project").get("equity_pre_tax_irr")),
     ("irr_equity_post_tax", "IRR, equity post-tax", "per unit",
      lambda r: _payload(r, "project").get("equity_post_tax_irr")),
-    ("payback_years", "Payback (equity post-tax cash)", "years",
+    ("payback_years", "Payback from financial close (equity, after tax)", "years",
      lambda r: _payload(r, "project").get("payback_years")),
     ("min_dscr", "DSCR, minimum", "ratio", lambda r: r.min_dscr),
     ("avg_dscr", "DSCR, average", "ratio", lambda r: r.avg_dscr),
@@ -343,13 +375,15 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     rec = r
     rows["reconciliation"] = rec
     cap, op = rows["capex_annualised"], rows["opex"]
-    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex)")
+    parts = [cap, op, *(rows[key] for key, _, _ in APART if key in rows)]
+    put(ws, rec, 1, "Reconciliation: total system cost − (annualised capex + opex"
+                    f"{' + the terms not in them' if len(parts) > 2 else ''})")
     put(ws, rec, unit_col, "M EUR")
     put(ws, rec, src_col, "residual between cost_breakdown.total (n.statistics, the LP's "
                           "costs) and economics_by_carrier's capex + opex: opex there also "
                           "counts storage charging at bus prices, the curtailment penalty and "
                           "lost load at VOLL; a non-zero residual is these, not a lost cost")
-    live(rec, lambda c: f"={c}{cost}-({c}{cap}+{c}{op})", (cost, cap, op),
+    live(rec, lambda c: f"={c}{cost}-({'+'.join(f'{c}{i}' for i in parts)})", (cost, *parts),
          "an input row is not established")
     r += 1
     for note in figs.notes:
@@ -378,7 +412,7 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     r += 2
     put(ws, r, 1, "Investment case")
     if stale:
-        changed = ", ".join(case_state.get("changed") or []) or case_state.get("reason") or "?"
+        changed = ", ".join(map(changed_words, case_state.get("changed") or [])) or case_state.get("reason") or "?"
         put(ws, r, 2, f"investment case from an earlier run (changed since: {changed}); its "
                       f"figures are not shown beside this run's. {RUN_THE_CASE} again.")
     r += 1
@@ -399,7 +433,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
             continue
         value = _finite(read(report))
         _num(ws, r, 2, value)
-        put(ws, r, 4, src if value is not None
+        why = _payload(report, "project").get("lcoe_not_established") if key == "lcoe_financial" else None
+        if irr_note := note_of(_payload(report, "project"), IRR_ROWS.get(key)):
+            put(ws, r, 4, f"{src}. {irr_note}")
+            continue
+        put(ws, r, 4, src if value is not None else f"{src}: no LCOE, because {why}" if why
             else f"{src}: not_established by the case (see Case About)")
 
     cash: dict[str, Any] = {}

@@ -505,7 +505,7 @@ def scenario_d() -> None:
     cod = date(2031, 1, 1)
     pack = load_pack("eu_de", as_of=date(2026, 1, 1))
     fin = FinanceInputs(financial_close=cod, tax_losses="carryforward", hebesatz_pct=400.0,
-                        acquisition_date=date(2024, 6, 1))
+                        acquisition_date=date(2023, 6, 1))  # outside every declining-balance window
     res = resolve_tax_layers(pack, fin, [OwnerAsset("pv", "solar", 2_000_000.0)], cod)
     _step("F2: the layers resolve (GewSt, then KSt), nothing missing",
           res.missing == [] and [ly.name for ly in res.layers] == ["gewst", "kst"],
@@ -534,6 +534,21 @@ def scenario_d() -> None:
           all(_cent(float(a), b) for a, b in zip(t.liability["kst"], kst)),
           f"{[round(float(x)) for x in t.liability['kst']]} vs {[round(x) for x in kst]}")
     _step("F2: below the Zinsschranke Freigrenze — no flag", t.flags == [], f"{t.flags}")
+
+    # Bought between April and December 2024: the declining balance is the default, at twice the
+    # straight-line rate (2 / 20 = 10 %, below the cap of 20 %), on what is left each year.
+    declining = resolve_tax_layers(pack, fin.model_copy(update={"acquisition_date": date(2024, 6, 1)}),
+                                   [OwnerAsset("pv", "solar", 2_000_000.0)], cod)
+    by_hand = [200_000.0, 180_000.0, 162_000.0, 145_800.0, 131_220.0, 118_098.0]
+    if declining.missing:
+        _step("F2: a purchase on 2024-06-01 resolves", False, f"{declining.missing}")
+        return
+    t = compute_tax(Timeline(y0=2031, cod_year=2031, base_year=2031, analysis_years=6),
+                    declining.layers, ebitda=np.array(ebitda), basis=2_000_000.0,
+                    interest=np.full(6, interest), losses="carryforward")
+    _step("F2: a purchase on 2024-06-01 writes off 10 % of what is left each year (200 k€, 180 k€, …)",
+          all(_cent(float(x), y) for x, y in zip(t.depreciation["kst"], by_hand)),
+          f"{[round(float(x)) for x in t.depreciation['kst']]}")
 
 
 def scenario_e() -> None:

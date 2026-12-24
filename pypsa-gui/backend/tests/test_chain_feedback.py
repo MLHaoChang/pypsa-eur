@@ -390,6 +390,32 @@ def test_no_flag_within_the_tolerance_or_on_a_rise(second):
     assert out["rounds"][1]["cost_change"] == pytest.approx((second - 1e6) / 1e6)
 
 
+@pytest.mark.parametrize(
+    "first, second, open_round",
+    [
+        ("not_converged", "converged", 1),
+        ("converged", "not_converged", 2),
+        ("unresolved", "unresolved", 1),
+    ],
+)
+def test_a_cost_is_not_compared_when_a_round_has_not_settled(first, second, open_round):
+    """Its cost can be a reduced year's and the other round's the full year's."""
+    plans = [{**_plan(1e6), "status": first}, {**_plan(9e5), "status": second}]
+    s = Script(plans, dispatch=[_fail(cuts={"p_floor_mw": 1.0}), _ok()])
+    out = run(s)
+    row = out["rounds"][1]
+    assert "cost_change" not in row and "cost_drop" not in row
+    assert out["warnings"] == []
+    assert row["cost_note"] == (
+        f"The cost is not compared with round 1: the plan of round {open_round} did not settle, so the two costs "
+        "can cover different hours."
+    )
+
+
+def test_settled_rounds_carry_no_cost_note():
+    assert all("cost_note" not in r for r in _two_rounds(999_000.0)["rounds"])
+
+
 def test_the_first_round_has_no_cost_change():
     out = run(Script([_plan()], dispatch=[_ok()]))
     assert "cost_change" not in out["rounds"][0] and "cost_drop" not in out["rounds"][0]
@@ -549,6 +575,7 @@ def test_a_round_row_holds_exactly_what_the_round_did():
         "sizes": {"gt1": 10.0},
         "run_id": "r",
         "settled": True,
+        "library_in_cost": True,
     }
     assert second["cuts_in"] == {"pst_rhs_mva": 5.0} and second["firm_in"] == {
         "value": 10.0,

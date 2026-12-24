@@ -50,9 +50,10 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 #: An equation: a named term, ``=``, then a right-hand side with two operators, or one operator beside a
 #: parenthesised group. A single relation such as ``losses = 1 - efficiency`` is a definition in words, not a
-#: detailed formulation, and stays.
+#: detailed formulation, and stays, also with a remark in brackets behind it: ``MVA = MW / PF (assumed)``.
 _EQUATION = re.compile(r"\b[A-Za-z_]\w*(?:\([\w, ]*\))?\s=\s([^=\n]+)")
 _OPERATOR = re.compile(r"\s[-+*/^]\s|\*\*|\w[*/^]\w")
+_REMARK = re.compile(r"(?<=\w)\s+\(([^()]*)\)")
 
 
 def _clause(rhs: str) -> str:
@@ -72,7 +73,10 @@ def _clause(rhs: str) -> str:
 
 def _equation(text: str) -> re.Match[str] | None:
     for m in _EQUATION.finditer(text):
-        rhs = _clause(m.group(1))
+        rhs = _REMARK.sub(
+            lambda r: r.group(0) if _OPERATOR.search(r.group(1)) else "",
+            _clause(m.group(1)),
+        )
         n = len(_OPERATOR.findall(rhs))
         if n >= 2 or (n == 1 and "(" in rhs):
             return m

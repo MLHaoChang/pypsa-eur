@@ -38,9 +38,6 @@ SURVIVES, FAILS, NOT_EVALUATED, NOT_SOLVED = (
     "not_evaluated",
     "not_solved",
 )
-#: The solver conditions that say the rows cannot be held by the fixed sizes.
-_INFEASIBLE = ("infeasible", "infeasible_or_unbounded")
-
 
 #: The solved dispatch table an asset of each class is in after a solve.
 _DISPATCH = {
@@ -110,13 +107,14 @@ def _solved(n) -> bool:
 
 
 def _solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
     if isinstance(n.snapshots, pd.MultiIndex):
         kw["multi_investment_periods"] = True
     return n.optimize(
-        solver_name="highs", extra_functionality=extra_functionality, **kw
+        solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw
     )
 
 
@@ -150,6 +148,7 @@ def survival(n, island, *, solve=None) -> dict:
     ``(status, condition)``; HiGHS by default."""
     from services.adequacy.energization import apply_energization
     from services.solver import island as rows
+    from services.solver.candidate_start import not_running
 
     req = island["requirements"]
     out = {
@@ -175,6 +174,8 @@ def survival(n, island, *, solve=None) -> dict:
         c._island_facts = (
             None  # the plan's own solve left its own: only this check's count
         )
+        # E1-38: what the plan built started from standstill, also with its size fixed here.
+        not_running(c)
         out["fixed"] = fix_design(c)
         # A fixed-size run: the linearised unit commitment still commits (#448 §3.1),
         # but only the gensets the own solve committed (it never commits one it sizes).
@@ -221,18 +222,17 @@ def survival(n, island, *, solve=None) -> dict:
         _facts(facts), solver={"status": str(status), "condition": str(condition)}
     )
     # a row the storage holds only while it charges is short where the solve failed, never on its own
-    infeasible = str(condition) in _INFEASIBLE
+    infeasible = str(condition) in rows.INFEASIBLE
     short = [
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
         for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
     if status == "ok" and str(condition) == "optimal" and not short:
-        if (facts or {}).get("skipped") or not facts:
-            return {
-                **out,
-                "state": NOT_EVALUATED,
-                "reason": "the island rows were not added to the solve",
-            }
+        why = rows.not_checked_reason(
+            {"status": str(status), "condition": str(condition), "facts": facts}
+        )
+        if why:
+            return {**out, "state": NOT_EVALUATED, "reason": why}
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
     if short or infeasible:
         return {
