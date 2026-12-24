@@ -121,7 +121,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
-    from gridspine.ingest.load_pf import stated_demands
+    from gridspine.ingest.load_pf import CARD, demand_sources, pf_on_loads, stated_demands
     from gridspine.producers.campus import state_default_load_pf
     from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
@@ -132,7 +132,8 @@ try:
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
     from gridspine.static.every_hour import out_of_date
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, EVENT_T_MAX, RUNNING_RULE, rule_changed
+    from gridspine.static.island_sc import FAULT_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -142,8 +143,8 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = out_of_date = clip = load_yaml = RUNNING_RULE = None
-    SWITCH_BLOCKS = UNSOLVED = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = out_of_date = clip = load_yaml = None
+    RUNNING_RULE = EVENT_RULE = EVENT_T_MAX = rule_changed = FAULT_RULE = SWITCH_BLOCKS = UNSOLVED = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1131,6 +1132,10 @@ def _job_network(project, study_run: str | None) -> Path:
     if not nc.is_file():
         raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
     if study_run is None:
+        from routers.projects import saved_flow_only
+
+        if why := saved_flow_only(nc.parent):
+            raise HTTPException(status_code=422, detail=f"Project '{project.name}' is not solved. {why}")
         return nc
     started = study_run.removeprefix("study:")
     try:
@@ -1587,28 +1592,34 @@ class RunUnreadable(RuntimeError):
     """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
 
 
-# What `run_changes` names: the campus run's inputs moved, the project's grid code moved, or the run kept no
-# readable record of the grid code it was held to.
+# What `run_changes` names: the campus run's inputs moved, the run is from before the app calculated what it does
+# now (`_older_checks`), the project's grid code moved, or the run kept no readable record of the grid code it was
+# held to.
 RUN_INPUTS_CHANGED = "inputs"
+RUN_CHOSEN_HOURS = "chosen_hours"
+RUN_LINKS_UNCHECKED = "links_unchecked"
+RUN_UNIT_NOT_BUILT = "unit_not_built"
+RUN_BAYS_BEFORE_THE_RULE = "bays"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
 
-def run_files_present(project) -> bool:
+def run_files_present(project, d: Path | None = None) -> bool:
     """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
-    must not take unknown for current asks this first."""
-    d = campus_dir(project)
+    must not take unknown for current asks this first. ``d``: the campus folder, the project's own by default."""
+    d = d or campus_dir(project)
     return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
                                      project_registry.project_dir(project) / NETWORK_FILE))
 
 
 def run_changes(project) -> tuple[str, ...]:
-    """What moved since the campus run (the ``RUN_*`` names above), () when it still matches the project. Raises
+    """Why the campus run is out of date (the ``RUN_*`` names above), () when it still matches the project. Raises
     ``RunUnreadable`` when a file the check reads is missing."""
     if not run_files_present(project):
         raise RunUnreadable("the campus run's manifest, the campus file or the network is missing")
     d = campus_dir(project)
-    out = [RUN_INPUTS_CHANGED] if _stale(project, d) else []
+    out = [RUN_INPUTS_CHANGED] if _inputs_changed(project, d) else []
+    out += _older_checks(d)
     if _profile_used(d / "run") is None:
         out.append(RUN_GRID_CODE_UNKNOWN)
     elif _grid_code_changed(project, d):
@@ -1624,19 +1635,29 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _older_checks(d: Path) -> list[str]:
+    """What the app calculates now and the run does not, though none of its inputs moved."""
+    run = d / "run"
+    return [name for name, applies in ((RUN_CHOSEN_HOURS, _judged_chosen_hours_only(d)),
+                                       (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
+                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
+                                       (RUN_BAYS_BEFORE_THE_RULE, _old_bays(run))) if applies]
+
+
 def _stale(project, d: Path) -> bool:
+    return run_files_present(project, d) and (_inputs_changed(project, d) or bool(_older_checks(d)))
+
+
+def _inputs_changed(project, d: Path) -> bool:
+    """Something the run was made from has moved since. The files are there (``run_files_present``)."""
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
     nc = project_registry.project_dir(project) / NETWORK_FILE
-    if not manifest.is_file() or not campus.is_file() or not nc.is_file():
-        return False
     try:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
-    m = json.loads(manifest.read_text())        # first: a run whose manifest cannot be read is not just out of date
-    if _judged_chosen_hours_only(d):
-        return True
+    m = json.loads(manifest.read_text())
     try:
         text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
     except yaml.YAMLError:
@@ -1652,8 +1673,10 @@ def _stale(project, d: Path) -> bool:
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
-        *_running_rule_pins(d / "run"),
-    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent) or _old_bays(manifest.parent)
+        *_check_rule_pins(d / "run"),
+        *_fault_rule_pins(d / "run"),
+        *_low_voltage_pins(d / "run"),
+    ])
 
 
 def _harmonic_rule_pins(run: Path) -> list[Pin]:
@@ -1670,19 +1693,51 @@ def _harmonic_rule_pins(run: Path) -> list[Pin]:
     return [Pin("harmonic_rule", stored, lambda: cs.HARMONIC_RULE)]
 
 
-def _running_rule_pins(run: Path) -> list[Pin]:
-    """The rule for which gensets count in the island checks, against the one
-    applied now: a pin for each summary the run wrote, stale when it was made
-    under another rule, or names none, or cannot be read."""
+def _check_rule_pins(run: Path) -> list[Pin]:
+    """The rules of the island checks (which gensets count; for the frequency
+    also how an event is judged), against the ones applied now: a pin for each
+    summary the run wrote, stale when it was made under another rule, or names
+    none, or cannot be read."""
     pins = []
-    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE}),
+                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
-                stored = json.loads((run / name).read_text()).get("running_rule")
+                summary = json.loads((run / name).read_text())
+                stored = {k: summary.get(k) for k in rules}
             except (OSError, ValueError, AttributeError):
                 stored = None
-            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+            pins.append(Pin(name, stored, lambda rules=rules: rules))
     return pins
+
+
+def _fault_rule_pins(run: Path) -> list[Pin]:
+    """How the run's island fault currents and relays were calculated, against
+    the way applied now (``island_sc.FAULT_RULE``): stale when the summary
+    names another way or none, or cannot be read. No pin without one."""
+    path = run / cs.ISLAND_STATIC_SUMMARY_JSON
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("fault_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("fault_rule", stored, lambda: FAULT_RULE)]
+
+
+def _low_voltage_pins(run: Path) -> list[Pin]:
+    """A run whose fault table has a bus up to 1 kV and no ``ikss_min_end_ka``
+    is from before that column, when the minimum there took c = 0.95: too
+    high, so stale. No pin for any other run."""
+    path = run / cs.SHORT_CIRCUIT_CSV
+    if not path.is_file():
+        return []
+    try:
+        table = pd.read_csv(path)
+        old = bool((table["vn_kv"] <= 1.0).any()) and "ikss_min_end_ka" not in table
+    except (OSError, ValueError, KeyError, TypeError):
+        old = True                              # not readable: nobody can say which factor it took
+    return [Pin("low_voltage_minimum", "0.95", lambda: "0.90")] if old else []
 
 
 def _layout_record(path: Path) -> str:
@@ -1775,6 +1830,11 @@ def hub_cost(project) -> tuple:
         import pypsa
         with _netcdf_lock():
             n = pypsa.Network(str(nc))
+        if nc.name == NETWORK_FILE:
+            from routers.projects import _drop_unopened_staged_flow
+
+            if why := _drop_unopened_staged_flow(n, nc.parent)[1]:
+                return None, why
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
         # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
@@ -1815,6 +1875,8 @@ def get_state(project) -> dict:
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
         "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
+        # The loads of which the project says nothing now: a number the draft took from it no longer counts.
+        "site_loads_open": _site_loads_open(project) if campus.is_file() else [],
         "site_values": _site_values_or_none(project) if campus.is_file() else {},
         "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
@@ -3085,6 +3147,8 @@ def _read_site_demands(nc_key: tuple) -> dict:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
     rows = stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+    sources = demand_sources(n)
+    rows = {name: {**d, "typed": sources[name] == CARD} for name, d in rows.items()}
     return {name: d for name, d in rows.items() if all(_as_json(v) for v in d.values())}
 
 
@@ -3101,6 +3165,20 @@ def _site_demands_or_none(project) -> dict:
     except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
         logger.warning("campus load demands not read for %s", project.name, exc_info=True)
         return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_pf_on_loads(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        return pf_on_loads(cs.load_solved_network(nc_key[0]))
+
+
+def _site_loads_open(project) -> list[str]:
+    try:
+        return [name for name, pf in _read_pf_on_loads(_file_key(_network(project))).items() if pf is None]
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus loads not read for %s", project.name, exc_info=True)
+        return []
 
 
 @functools.lru_cache(maxsize=32)
@@ -4198,8 +4276,9 @@ def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | Non
 
 def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
-    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
-    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`), else
+    ``load_power_factor`` when it counted loads without a reactive demand at power factor 1 (`_sized_at_pf_one`).
+    An older pick that cannot be checked for one of the two is ``unknown`` with that reason, never ``fresh``."""
     from services.compare import chosen_sheet
 
     network, grid_code = _run_pins(project)
@@ -4210,7 +4289,44 @@ def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
     if left_out is None:
         return chosen_sheet.UNKNOWN, "transformer_cost"
-    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
+    if left_out:
+        return chosen_sheet.STALE, "transformer_cost"
+    try:
+        if "load_rule" in (chosen.get("row") or {}):
+            return state, None
+        at_one = _sized_at_pf_one(pdir, chosen_sheet.grid_link(chosen), ran)
+    except (AttributeError, TypeError):     # a damaged row, as `cost_left_out` reads one
+        at_one = None
+    if at_one is None:
+        return chosen_sheet.UNKNOWN, "load_power_factor"
+    return (chosen_sheet.STALE, "load_power_factor") if at_one else (state, None)
+
+
+@functools.lru_cache(maxsize=16)
+def _read_sized_at_pf_one(pdir: Path, link: str, _network_sha256: str) -> bool:
+    import pypsa
+
+    from services import load_reactive
+
+    with _netcdf_lock():        # the caller holds it already
+        n = pypsa.Network(pdir / NETWORK_FILE)
+    return bool(load_reactive.solve_tags(n, link, pdir))
+
+
+def _sized_at_pf_one(pdir: Path, link: str | None, network_sha256: str | None) -> bool | None:
+    """Whether a comparison from before LOAD-PF-2 sized the converters with a load of the connection at power factor 1
+    for want of a reactive demand, or left out one on another bus behind it. None when that cannot be read now: another network, or it is being written."""
+    lock = _netcdf_lock()
+    if link is None or network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(pdir / NETWORK_FILE) != network_sha256:
+            return None
+        return _read_sized_at_pf_one(pdir, link, network_sha256)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):     # as `_saved_link`
+        return None
+    finally:
+        lock.release()
 
 
 def control_settings_sheet(project) -> dict:

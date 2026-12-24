@@ -1023,7 +1023,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     returns (status, condition); HiGHS by default."""
     import copy
 
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
 
     if isinstance(n.snapshots, pd.MultiIndex):
         # The variants are plain single-period LOPFs of copies (no
@@ -1039,7 +1039,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, None)
+    status, cond = solve(base, wrap_lp(base, None))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -1055,7 +1055,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         apply_energization(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, island_extra_functionality(one), **kw)
+                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue
@@ -1465,7 +1465,7 @@ def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
 
 
 ESTIMATE_LABEL = ("estimate (primal): the cheapest extendable candidate that meets the cut, "
-                  "times its capital cost; not a solve")
+                  "times its yearly cost (investment and fixed O&M); not a solve")
 
 
 def _cut_coefficients(n, island) -> dict:
@@ -1507,41 +1507,94 @@ def _cut_coefficients(n, island) -> dict:
     return out
 
 
-def cut_estimates(n, island, cuts) -> list[dict]:
+def _yearly_cost(n, costs, comp, name) -> float | None:
+    """What one MW of a unit costs per year as the solve pays it: its
+    investment (typed per year, or its purchase cost annuitised) and its
+    fixed O&M. None when it cannot be worked out: ``periodized_capital_costs``
+    then falls back to the raw ``capital_cost`` column, which is 0 for a unit
+    priced by its purchase cost."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
+    entry = costs.get(_LIST_NAMES[comp], {}).get(str(name))
+    frame = getattr(n, _LIST_NAMES[comp])
+    bought = float(frame.at[name, "overnight_cost"]) if "overnight_cost" in frame.columns else math.nan
+    if entry is None or not math.isfinite(entry["fixed_cost"]) or (bought > 0 and entry["capital_cost"] == 0):
+        return None
+    return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
+
+
+def _no_cost_entered(n, comp, name) -> bool:
+    """Whether a cost of 0 is an empty input: a purchase cost of 0 was typed,
+    an empty one is NaN, and ``capital_cost`` is 0 by default."""
+    frame = getattr(n, _LIST_NAMES[comp])
+    return "overnight_cost" not in frame.columns or math.isnan(float(frame.at[name, "overnight_cost"]))
+
+
+def _beyond_its_limit(n, comp, name, mw) -> str | None:
+    frame = getattr(n, _LIST_NAMES[comp])
+    left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
+    if mw <= left + 1e-6:
+        return None
+    return f"{_named([name])} can only grow by {max(left, 0.0):.3g} MW more, so it can't meet this cut alone."
+
+
+def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost; a candidate that is not active
-    in the cut's period cannot meet it. A cut already met costs 0; one
-    no candidate can meet has no estimate, and says why."""
+    ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
+    project's solver config, for a unit without its own rate or life). A cut
+    already met costs 0; one no candidate can meet has no estimate. A unit that
+    is not active in the cut's period is no candidate. A unit
+    without a cost, which the solve counts as free, is the candidate only when
+    no other has a cost, and then without an estimate.
+    ``estimate_note`` says what the figure alone does not."""
     from services.adequacy.activity import active_mask
+    from services.solver.periodized_costs import periodized_capital_costs
 
     periods = isinstance(n.snapshots, pd.MultiIndex)
     coefs = _cut_coefficients(n, island)
+    costs = periodized_capital_costs(n, cfg)
     rows = []
     for cut in cuts:
         short = max(float(cut["required"]) - float(cut.get("current") or 0.0), 0.0)
         row = {**cut, "shortfall": short, "candidate": None, "added_mw": None, "estimate": None,
-               "label": ESTIMATE_LABEL}
+               "label": ESTIMATE_LABEL, "estimate_note": ""}
+        rows.append(row)
         if short == 0.0:
             row.update(added_mw=0.0, estimate=0.0)
-        else:
-            best = None
-            candidates = coefs.get(cut["kind"], ())
-            label = int(cut["period"]) if periods else "ALL"
-            for name, comp, coef in candidates:
-                if not bool(active_mask(n, comp, label).get(name, True)):
-                    continue
-                frame = getattr(n, _LIST_NAMES[comp])
-                mw = short / coef
-                cost = mw * float(frame.at[name, "capital_cost"])
-                if best is None or cost < best[2]:
-                    best = (name, mw, cost)
-            if best is None:
-                row["label"] = (f"no estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
-                                + (f" in {cut['period']}" if candidates else ""))
-            else:
-                row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
-        rows.append(row)
+            continue
+        known = coefs.get(cut["kind"], ())
+        label = int(cut["period"]) if periods else "ALL"
+        units = [u for u in known if bool(active_mask(n, u[1], label).get(u[0], True))]
+        idle = [name for name, _, coef in units if coef <= 0]
+        price = {name: _yearly_cost(n, costs, comp, name) for name, comp, coef in units if coef > 0}
+        unknown = [name for name, value in price.items() if value is None]
+        priced = [(short / coef * price[name], name, comp, short / coef)
+                  for name, comp, coef in units if price.get(name) is not None]
+        notes = []
+        if unknown:
+            one = len(unknown) == 1
+            notes.append(f"The cost of {_named(unknown)} can't be worked out, so {'it is' if one else 'they are'} left "
+                         f"out. Check {'its' if one else 'their'} cost inputs.")
+        if not priced:
+            if idle:
+                notes.append(f"No estimate: {_named(idle)} add{'s' if len(idle) == 1 else ''} nothing to this cut.")
+            if not notes:
+                notes.append(f"No estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
+                             + (f" in {cut['period']}." if known else "."))
+            row["estimate_note"] = " ".join(notes)
+            row["label"] = row["estimate_note"]
+            continue
+        free = [c for c in priced if c[0] == 0.0 and _no_cost_entered(n, c[2], c[1])]
+        cost, name, comp, mw = min([c for c in priced if c not in free] or free, key=lambda c: c[0])
+        row.update(candidate=name, added_mw=mw, estimate=None if len(free) == len(priced) else cost)
+        limit = _beyond_its_limit(n, comp, name, mw)
+        if limit:
+            notes.insert(0, limit)
+        if free:
+            notes.append(f"No cost is entered for {_named([c[1] for c in free])}, so the solve counts "
+                         f"{'it' if len(free) == 1 else 'them'} as free.")
+        row["estimate_note"] = " ".join(notes)
     return rows
 
 
@@ -2305,14 +2358,18 @@ def _storage_p(n, name, sns) -> pd.Series:
 
 
 def _solved_soc_before(n, sns, sns_p, name) -> pd.Series:
-    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP."""
+    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP;
+    NaN where the results hold no stored energy (PyPSA's own default for it:
+    a battery the solve left empty keeps its zeros)."""
     su = n.storage_units
     cyclic = bool(su.at[name, "cyclic_state_of_charge"])
     multi = isinstance(sns, pd.MultiIndex)
     within = multi and bool(su.at[name, "cyclic_state_of_charge_per_period"] if cyclic
                             else su.at[name, "state_of_charge_initial_per_period"])
     init = float(su.at[name, "state_of_charge_initial"])
-    soc = _series(n.storage_units_t.state_of_charge, name, sns, 0.0)
+    soc = _series(n.storage_units_t.state_of_charge, name, sns, math.nan)
+    if soc.isna().all():
+        return soc.loc[sns_p]
     if within or not multi:
         s = soc.loc[sns_p]
         prev = s.shift(1)
@@ -2342,7 +2399,51 @@ UNIT_COLUMN_SPLIT = {
     "headroom_up_mw": "additive",
     "headroom_down_mw": "additive",
     "p_ups_it_mw": "additive",
+    "energy_out_mwh": "additive",
+    "energy_in_mwh": "additive",
 }
+
+
+def _battery_room(n, s, nom, soc, end) -> dict:
+    """What battery ``s`` can deliver to its bus above its floor and take from
+    it until full, MWh, at its own efficiencies (the terms of the
+    grid-forming bridge rows): the less of e(t−1) ``soc`` and e(t) ``end``
+    either way, as an outage can start at any moment of the hour. A floor those rows refuse leaves both
+    empty: gridspine then assumes them and says so."""
+    su, size = n.storage_units.loc[s], nom * float(n.storage_units.at[s, "max_hours"])
+    try:
+        floor = _e_min_pu(n, s)
+    except IslandRefusal:
+        return dict.fromkeys(("energy_out_mwh", "energy_in_mwh"), np.full(len(soc), np.nan))
+    store = float(su["efficiency_store"])
+    return {"energy_out_mwh": np.clip(np.minimum(soc, end) - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
+            "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
+
+
+def _ride_through_row(n, sns, sns_p, req, l_c, gen, out_mw, storage, in_row) -> dict:
+    """The two sides of the ride-through row (a), solved, per hour: what the
+    critical load asks beyond the gensets with ``out_mw`` of them out, in the
+    hour and over ``sustained_h`` from it, and what the grid-forming ``storage`` can
+    deliver at e(t−1) above its floor. The window wraps or stops at the
+    period's end as the row's does, by all the stores ``in_row``. Both empty where the row does not apply
+    (an uneven step, or a window that is no whole number of steps)."""
+    try:
+        dt = _step_hours(sns_p)
+        steps = req["values"]["sustained_h"] / dt
+        if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
+            raise IslandRefusal("the ride-through window")
+    except IslandRefusal:
+        return dict.fromkeys(("shortfall_mw", "shortfall_mwh", "ride_through_mwh"), math.nan)
+    held = np.zeros(len(sns_p))
+    for s in storage:
+        soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+        held = held + _battery_room(n, s, _solved_nom(n, "StorageUnit", s), soc, soc)["energy_out_mwh"]
+    left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
+    lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
+    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in in_row)
+                            else np.zeros(len(lacks))])
+    window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
+    return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -2361,7 +2462,8 @@ def island_hourly(n, island, unit_ids=None):
     online at 0⁺), and under ``ups_bridged`` the started gensets at N+k;
     ΣK over the GFMs and droop gensets less the k largest genset unit's.
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
-    headroom both ways, and a UPS's IT load."""
+    headroom both ways, a UPS's IT load, and what a battery can still give
+    and take (``_battery_room``)."""
     from services.adequacy.activity import active_mask
     from services.adequacy.demand import solved_demand
     # gridspine's contracts, through the guarded seam (a build without it says so).
@@ -2482,13 +2584,16 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
+        ride = _ride_through_row(n, sns, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                                 [s for s in gfm_p if s in req["ride_through_storage"]],
+                                 [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
         for sc in req["scenarios"]:
             m = m_bridged if sc == "ups_bridged" else m_instant
             hour_rows.append(pd.DataFrame({
                 "period": key, "hour": hours, "scenario": sc,
                 "dp_up_mw": dp_up.to_numpy(dtype=float), "dp_down_mw": dp_down.to_numpy(dtype=float),
                 "inertia_mws": np.broadcast_to(np.asarray(m, dtype=float), len(sns_p)).copy(),
-                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float)}))
+                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride}))
 
         nan = np.full(len(sns_p), np.nan)
         for g in g_p:
@@ -2502,18 +2607,22 @@ def island_hourly(n, island, unit_ids=None):
             unit_rows += unit_frames(key, hours, g, {
                 "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
                 "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
+                "energy_out_mwh": nan, "energy_in_mwh": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
                 row = {"online": nan, "headroom_up_mw": nan, "headroom_down_mw": nan,
-                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
+                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+                       "energy_out_mwh": soc * float(n.storage_units.at[s, "efficiency_dispatch"]), "energy_in_mwh": nan}
             else:
                 nom = _solved_nom(n, "StorageUnit", s)
                 p_s = _storage_p(n, s, sns_p)
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
-                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
+                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
+                                        .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))

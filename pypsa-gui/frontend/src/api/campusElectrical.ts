@@ -101,6 +101,8 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
@@ -271,7 +273,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -864,6 +866,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -905,7 +909,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -1161,8 +1165,11 @@ export interface ProposedCut {
   reason: string
   candidate: string | null
   added_mw: number | null
+  /** Per year: investment and fixed O&M. */
   estimate: number | null
   label: string
+  /** What the figure alone does not say (no cost entered, beyond the unit's limit, why there is none). */
+  estimate_note?: string
 }
 
 /** A cut the hub solve reads (`island_cuts.json`). */

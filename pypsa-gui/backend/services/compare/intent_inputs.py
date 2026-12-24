@@ -42,7 +42,7 @@ PQ_COLUMNS = {
 #: The plain words for each `pq` field, as the form labels it.
 PQ_LABELS = {
     "x_pu": "transformer reactance (p.u.)",
-    "pf": "load power factor",
+    "pf": "power factor at the grid transformer",
     "s_n_mva": "transformer rating (MVA)",
     "p_cap_mw": "import cap (MW)",
     "pf_req": "required power factor",
@@ -130,7 +130,7 @@ def _project_pq(n, link: str, rate: float) -> dict:
             ASSUMED_X_PU,
             "assumed: a typical transformer short-circuit reactance",
         ),
-        "pf": (ASSUMED_PF, "assumed: a typical load power factor"),
+        "pf": (ASSUMED_PF, "assumed: a typical power factor at the grid transformer"),
         "s_n_mva": rating,
         "p_cap_mw": rating,
         "pf_req": (

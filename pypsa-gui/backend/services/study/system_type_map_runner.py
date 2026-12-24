@@ -40,7 +40,12 @@ logger = logging.getLogger(__name__)
 
 KIND = "system_type_map"
 AUX = "system_type_map"
-SCHEMA_VERSION = 1
+#: 2: a fuel curve's fuel price and an upfront cost move the result (E5-22); an older map may show no effect.
+SCHEMA_VERSION = 2
+OLDER_MAP = (
+    "This map was made before a fix to how the factors move costs, so its results are not shown. "
+    "Run the map again."
+)
 
 
 def start(
@@ -85,13 +90,8 @@ def start(
         ) from None
     groups = SA.classify(network)
     for var, values in (xa, ya):
-        if not M.apply_variable(network.copy(), var, values[0], groups).scaled:
-            raise R.RunRefused(
-                422,
-                "variable_not_in_network",
-                f"{var.label} changes nothing in this project: it has no such "
-                "asset (or none the optimiser sizes) or its value is zero",
-            )
+        if why := M.no_effect(network, var, values[0], groups):
+            raise R.RunRefused(422, "variable_not_in_network", why)
     cells = len(xa[1]) * len(ya[1])
     solves = cells * len(archs)
     budget = solves if budget_solves is None else int(budget_solves)
@@ -123,9 +123,14 @@ def start(
         "current": None,
         "architectures": [a.architecture_id for a in archs],
         "axes": [
-            {"variable": v.variable_id, "label": v.label, "values": vals}
+            {
+                "variable": v.variable_id,
+                "label": M.axis_label(v, cfg.commercial),
+                "values": vals,
+            }
             for v, vals in (xa, ya)
         ],
+        "notes": M.notes(network, (xa[0], ya[0]), groups, cfg.commercial),
         "solves_estimated": solves,
         "solves_charged": 0,
         "variants": [],
@@ -331,11 +336,14 @@ def _save(base_dir, study_id, record, table, status, error, left) -> None:
         "variants": record.get("variants"),
         "forks_left": left,
         "budget_exhausted": bool(record.get("budget_exhausted")),
-        "axes": record.get("axes"),
+        "notes": record.get("notes"),
         "cells": None,
     }
     if table is not None:
         data.update(table)
+    data["axes"] = record.get(
+        "axes"
+    )  # the axes' names in this project, not the plain labels
     with store.WRITE_LOCK:
         store.save_aux(base_dir, study_id, AUX, data)
 
@@ -348,6 +356,10 @@ def _load_saved(base_dir, study_id: str):
     except store.StudyUnreadable:
         logger.warning("study %s: the system type map record is unreadable", study_id)
         return []
+
+
+def _older(version) -> bool:
+    return isinstance(version, int) and version < SCHEMA_VERSION
 
 
 def get(study_id: str, *, base_row, base_dir) -> dict | None:
@@ -377,6 +389,7 @@ def get(study_id: str, *, base_row, base_dir) -> dict | None:
             "status": "not_evaluated",
             "kind": KIND,
             "reason": "unknown_schema_version",
+            **({"message": OLDER_MAP} if _older(saved.get("schema_version")) else {}),
             "schema_version": saved.get("schema_version"),
         }
     return {**saved, "stale": SAR._stale(saved, base_row)}

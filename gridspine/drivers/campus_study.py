@@ -193,7 +193,7 @@ import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
 from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units, synchronous_generation  # noqa: F401  (the GUI reads it here)
-from gridspine.ingest.load_pf import stated_demands
+from gridspine.ingest.load_pf import pf_on_loads, refuse_unusable_demand, stated_demands, with_project_pf
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built and the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, check_connections, draft_campus, is_solved, not_built, period_weightings,
@@ -361,7 +361,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
                      "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "governor_notes",
-                     "running_rule", "not_viable_hours", "keep_running", "hours_note")
+                     "running_rule", "event_rule", "not_checked_hours", "energy_assumed", "not_viable_hours",
+                     "keep_running", "hours_note")
 #: Two more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
 FREQ_TWO_VALUES_KEYS = ("not_judged", "not_judged_hours")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
@@ -421,7 +422,10 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
     build_campus(campus)                                   # refuse before writing
+    given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
+    refuse_unusable_demand(n)
+    campus = with_project_pf(campus, pf_on_loads(n))
     check_connections(n, campus)
     unstated = unstated_connections(n, campus)
     hourly, pcc = campus_hourly(n, campus)
@@ -430,7 +434,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     spans, span_source = period_spans(periods, weightings)
     campus_text = yaml.safe_dump(campus, sort_keys=False)
     manifest = {
-        "campus_sha256": hashlib.sha256(campus_text.encode()).hexdigest(),
+        "campus_sha256": hashlib.sha256(given.encode()).hexdigest(),
         "network_path": str(network_path),
         "network_sha256": _sha256_file(network_path),
         "periods": periods,
@@ -650,16 +654,16 @@ def _tie_open_hours(pcc) -> set:
     return {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
 
 
-def _check_running_rule(run_dir):
-    """Refuse to build on a frequency check made under another rule for which
-    gensets count (``frequency.RUNNING_RULE``): its events are not the ones a
-    rebuild would run."""
+def _check_rules(run_dir):
+    """Refuse to build on a frequency check made under another rule
+    (``frequency.rule_changed``): its events are not the ones a rebuild would
+    run, or not judged as it would judge them."""
     from gridspine.static import frequency as F
 
     path = run_dir / FREQ_SUMMARY_JSON
-    stored = json.loads(path.read_text()).get("running_rule") if path.is_file() else None
-    if stored != F.RUNNING_RULE:
-        raise ContractError("the run's frequency check was made under an earlier rule for which gensets count; "
+    changed = F.rule_changed(json.loads(path.read_text()) if path.is_file() else {})
+    if changed:
+        raise ContractError(f"the run's frequency check was made under an earlier rule for {changed}; "
                             "run island_frequency_campus again")
 
 
@@ -730,7 +734,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open, unclear=unclear)
              if every_hour and "seamless" in scenarios else pd.DataFrame(columns=list(F.E1_HOURLY_COLUMNS)))
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                     should_stop=should_stop, tie_open=tie_open, unclear=unclear)
+                                     should_stop=should_stop, tie_open=tie_open, unclear=unclear,
+                                     island_hourly=hourly_island)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
@@ -745,6 +750,9 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     bridge_fail = failing(study.bridge)
     e4 = study.events[study.events["event"] == "E4"]
     incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
+    decides = study.events[study.events["i_max_pu"].isna()]              # a Q8 rerun is a sensitivity
+    unchecked = sorted({(int(r["period"]), int(r["hour"])) for df in (decides, sweep) for _, r in df.iterrows()
+                        if str(r["binding"]).startswith(F.NOT_CHECKED)})
     open_hours = [h for h in hours if h in tie_open]
     infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
                   if not study.planned.empty else [])
@@ -768,6 +776,12 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
             campus, None if "frequency_limits.transition.f_min_hz" in unclear
             else F._limits(campus)[0]["transition"]["f_min_hz"]),
         "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
+        # an event that had not settled at the longest run, a UPS left open, or a battery whose energy is not known or
+        # ends before the last genset joins: neither passing nor failing
+        "not_checked_hours": [list(h) for h in unchecked],
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
@@ -781,7 +795,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     one_sided = F.scenarios_on_one_side(differences or {})
     if unclear or one_sided:
         rows = pd.concat([study.events, sweep])
-        rows = rows[rows["binding"].map(lambda b: str(b).startswith(F.NOT_JUDGED))]
+        rows = rows[rows["binding"].map(lambda b: F.NOT_JUDGED in str(b))]
         summary["not_judged"] = [*(str(t) for t in unclear.values()), *one_sided]
         summary["not_judged_hours"] = [list(h) for h in sorted({(int(r["period"]), int(r["hour"]))
                                                                 for _, r in rows.iterrows()})]
@@ -839,7 +853,7 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     events_path, sweep_path = run_dir / FREQ_EVENTS_CSV, run_dir / FREQ_E1_HOURLY_CSV
     if not events_path.is_file() or not sweep_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)
@@ -877,7 +891,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     not_judged = (json.loads((run_dir / FREQ_SUMMARY_JSON).read_text()).get("not_judged")
                   if (run_dir / FREQ_SUMMARY_JSON).is_file() else None)
     if not_judged:
@@ -1200,8 +1214,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             found = position_fault_levels(campus, installed)
             by_position.append(found.positions.assign(period=int(period)))
             switch_faults.append(found.switches.assign(period=int(period)))
-        sc_frames.append((found.buses if campus.switches else campus_fault_levels(campus, installed))
-                         .assign(period=int(period)))
+            # the sequence networks behind it know no switches: the column says "not calculated"
+            levels = found.buses.assign(ikss_min_end_ka=math.nan)
+        else:
+            levels = campus_fault_levels(campus, installed, end_of_fault=True)
+        sc_frames.append(levels.assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     with_switches = {}
     if campus.switches:
@@ -2869,9 +2886,9 @@ GENSET_SK_NOTE = ("period {period}: genset(s) {names} run in every hour, so S_k'
 #: A genset built in the period but standing still in some hour adds nothing.
 GENSET_IDLE_NOTE = ("period {period}: genset(s) {names} do not run in every hour, so S_k'' leaves them out "
                     "(the minimum case is the weakest hour)")
-#: The SCR of a PoC below 1 kV: pandapower's minimum case applies c_min there.
-LV_C_NOTE = ("PoC below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
-             "so SCR and ESCR read 5 % low (conservative)")
+#: The SCR of a PoC at or below 1 kV: the minimum case applies c_min there (``voltage_factor``).
+LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.90 (IEC 60909-0:2016 Table 1, 10 % tolerance assumed), "
+             "so SCR and ESCR read 10 % low (conservative)")
 #: Full N-1 up to this many branches; above it, outage_fault_levels pre-screens.
 STRENGTH_OUTAGE_CAP = 200
 
@@ -2920,6 +2937,7 @@ def _gc03_strength(campus, hourly):
     groups, outage method, notes)``."""
     from gridspine.static.strength import q_c_by_poc, strength_table
     from gridspine.static.strength_outages import outage_fault_levels
+    from gridspine.static.voltage_factor import LV_KV
 
     if campus.tie_normally_open:
         raise ContractError("the tie to the grid is normally open: no grid infeed to judge strength against")
@@ -2963,7 +2981,7 @@ def _gc03_strength(campus, hourly):
                                   cap=STRENGTH_OUTAGE_CAP)
         study = strength_table(pocs, stages, ofl.intact, ofl.outages, ofl.method, q_c)
         rows = study.pocs.assign(period=period)
-        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) < 1.0)
+        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) <= LV_KV)
         rows.loc[lv, "note"] = rows.loc[lv, "note"].fillna("").map(lambda t: "; ".join(x for x in (t, LV_C_NOTE) if x))
         per_poc.append(rows)
         groups.append(study.groups.assign(period=period))

@@ -139,6 +139,7 @@ def test_the_omitted_assets_stay_removed_in_every_cell():
 
 def test_a_variable_with_nothing_to_scale_is_refused():
     n = _net()  # the grid supply is free and PV has no capital cost: zero base values
+    n.generators.loc["pv", "overnight_cost"] = float("nan")
     for var in ("grid_energy_price", "pv_capital_cost", "wind_resource"):
         x = M.check_axes({"variable": var}, {"variable": "load"})
         with pytest.raises(M.MapRefused) as exc:

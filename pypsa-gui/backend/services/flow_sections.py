@@ -118,6 +118,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_max_hours_invalid": "assets",
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
+    "split_storage_stages": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.
@@ -214,6 +215,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
     "sclopf_shut_by_the_hour": "scenarios",
+    "sclopf_grid_changes": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",
     "sclopf_scope_invalid": "scenarios",

@@ -238,8 +238,8 @@ def test_the_commercial_undo_runs_after_the_energization_and_assumptions_undo(
 
     real_energize, real_assume = E.apply_energization, ss._apply_modelling_assumptions
 
-    def energize(n, sizes=None):
-        u = real_energize(n, sizes)
+    def energize(n):
+        u = real_energize(n)
         return lambda: (order.append("energization"), u())
 
     def assume(n, cfg, phase, **kw):
