@@ -2037,11 +2037,14 @@ def hour_verdicts(study, plan, scenarios, tie_open):
         if (hour, r["scenario"], r["event"]) in failed_events or passed(r["autonomy_ok"]):
             continue                                            # the failed event says why
         energy, stored = _number(r["energy_mwh"]), _number(r["e_mwh"])
-        if energy > stored + 1e-12:
+        if math.isnan(energy + stored):
+            open_.setdefault(hour, f"the energy stored in {r['ups']} is not known")
+        elif not failed(r["autonomy_ok"]):                      # a load step with two values
+            open_.setdefault(hour, f"what {r['ups']} did has no result")
+        elif energy > stored + 1e-12:
             fails["energy"].add(hour)
         else:
-            open_.setdefault(hour, f"the energy stored in {r['ups']} is not known" if math.isnan(energy + stored) else
-                             f"{r['ups']} is still on battery at the end of the simulated time")
+            open_.setdefault(hour, f"{r['ups']} is still on battery at the end of the simulated time")
     for r in study.planned.to_dict("records"):
         hour = int(r["period"]), int(r["hour"])
         ran.setdefault("planned", set()).add(hour)
