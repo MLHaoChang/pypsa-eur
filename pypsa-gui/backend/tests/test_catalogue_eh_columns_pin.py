@@ -34,13 +34,17 @@ MASTER_FP_EH_COLUMNS = (
 )
 
 
-#: Added after the move (DC chain 04): the battery role, the only StorageUnit tag.
-ADDED_EH_CUSTOM_COLUMNS = {"StorageUnit": {"eh_bess_role": "bess_role"}}
+#: Added after the move: the battery role, the only StorageUnit tag (DC chain 04), and
+#: the critical mark of a Load (E4-54).
+ADDED_EH_CUSTOM_COLUMNS = {
+    "StorageUnit": {"eh_bess_role": "bess_role"},
+    "Load": {"eh_critical": "bool"},
+}
 
 
 def test_registry_is_masters_literal_in_order():
     assert EH_CUSTOM_COLUMNS == {**MASTER_EH_CUSTOM_COLUMNS, **ADDED_EH_CUSTOM_COLUMNS}
-    assert list(EH_CUSTOM_COLUMNS) == ["Bus", "Link", "StorageUnit"]
+    assert list(EH_CUSTOM_COLUMNS) == ["Bus", "Link", "StorageUnit", "Load"]
     for cls, cols in MASTER_EH_CUSTOM_COLUMNS.items():
         assert list(EH_CUSTOM_COLUMNS[cls].items()) == list(cols.items())
 

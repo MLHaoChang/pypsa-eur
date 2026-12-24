@@ -61,7 +61,7 @@ describe('RbdSection', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
-    expect(await screen.findByText(/exactly one bus marked as the critical load/)).toBeTruthy()
+    expect(await screen.findByText(/needs one critical bus, and every other critical load on the bus that supplies it/)).toBeTruthy()
   })
   it('names a saved group the network no longer admits, not the critical bus', async () => {
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,

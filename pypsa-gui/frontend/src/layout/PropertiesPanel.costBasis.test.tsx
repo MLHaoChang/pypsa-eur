@@ -112,6 +112,15 @@ CASES.Transformer = {
   el: r => <TransformerPanel name={(r as { name: string }).name} />,
   cap: { label: 'Capacity', key: 's_nom', typed: 420 }, stale: { key: 'lifetime', now: 25 },
 }
+it('the load card sends the critical mark when it is ticked', async () => {
+  mount(CASES.Load)
+  await openEdit()
+  await userEvent.click(await screen.findByRole('checkbox', { name: /critical load/i }))
+  await saveWhenReady()
+  await waitFor(() => expect(put(CASES.Load)).toHaveBeenCalled())
+  expect(put(CASES.Load).mock.calls[0][1]).toMatchObject({ eh_critical: true })
+})
+
 const COST_CARDS = ['Generator', 'StorageUnit', 'Store', 'Link']
 
 // The backend's per-tonne map (services/asset_schema/fields.py _TONNE_COST_UNIT), applied to the fixture.

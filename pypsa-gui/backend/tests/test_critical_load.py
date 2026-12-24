@@ -144,6 +144,44 @@ def test_the_sentence_reads_the_projects_own_settings(tmp_path):
     assert cl.note_field(ctx) == {}
 
 
+@pytest.fixture
+def old_data_centre(client, install_network, tmp_path):
+    """A data centre made before its cooling had a mark, with its electrical model."""
+    from services.adequacy.island_config import SIDECAR_NAME
+    from services.pypsa_service import PyPSAService
+
+    n = T.BUILDERS["eh_datacenter"]()
+    n.loads = n.loads.drop(columns="eh_critical")
+    install_network(n)
+    ctx = PyPSAService.get_active_context()
+    ctx.storage_dir = tmp_path
+    island = T.island_config("eh_datacenter", None)
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(island))
+    ctx.solver_state["eh_study"] = {"status": "done", "study": "eh_study"}
+    return client
+
+
+def test_the_study_and_the_failure_table_serve_the_sentence_until_the_mark_is_set(
+    old_data_centre,
+):
+    client = old_data_centre
+    for url in ("/api/results/eh_study", "/api/results/fmeca"):
+        body = client.get(url)
+        assert body.status_code == 200, body.text
+        assert "counts cooling as critical" in body.json()["critical_load_note"]
+    before = client.get("/api/results/fmeca").json()["critical_peak_mw"]
+    load = client.get("/api/network/loads").json()
+    cooling = next(x for x in load if x["name"] == "cooling")
+    put = client.put(
+        "/api/network/loads/cooling", json={**cooling, "eh_critical": True}
+    )
+    assert put.status_code == 200, put.text
+    after = client.get("/api/results/fmeca").json()
+    assert "critical_load_note" not in after
+    assert after["critical_peak_mw"] > before + 10
+    assert "critical_load_note" not in client.get("/api/results/eh_study").json()
+
+
 # ── The readers ───────────────────────────────────────────────────────────
 
 
