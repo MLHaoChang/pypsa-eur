@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from services.commercial import lp_bindings as lp
-from services.commercial.participants import classify_buses
+from services.commercial.participants import meter_sides
 from services.results.billing import settlement_lines
 from services.results.cfe_score import compute_cfe_score
 from services.results.finance_case import _site_generation, network_rules
@@ -62,7 +62,7 @@ def test_a_branch_that_is_off_ends_the_site(kind):
     assert lp._meter_sides(n, PARSED) == ({"site"}, set())
     assert lp.meter_bypass_buses(n, PARSED) == []
     assert lp.site_generators(n, PARSED) == ["pv", "gas"]
-    assert classify_buses(n, PARSED).site == {"site"}
+    assert meter_sides(n, PARSED).site == {"site"}
 
     n.c[kind].static.loc["feeder", "active"] = True
     n.links.loc["second", "active"] = True

@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
@@ -1179,19 +1180,13 @@ class MeterSides:
     meter_links: set[str]
 
 
-def branch_edges(n, exclude=(), period=None, *, idle: bool = False) -> dict[str, set[str]]:
-    """Bus adjacency over the Lines, Transformers and Links (every bus of a
-    multi-output Link) in service in `period`, leaving out the Links in
-    `exclude` (the meter). Without a period, those in service in any; `idle`:
-    also the ones that take no part in the plan."""
-    from services.period_utils import active_assets, in_service_ever
-
+def branch_edges(n, exclude=()) -> dict[str, set[str]]:
+    """Bus adjacency over Lines, Transformers and Links (every bus of a
+    multi-output Link), leaving out the Links in `exclude` (the meter)."""
     edges: dict[str, set[str]] = {}
-    for comp, cls, ends in (("lines", "Line", ("bus0", "bus1")), ("transformers", "Transformer", ("bus0", "bus1")),
-                            ("links", "Link", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
+    for comp, ends in (("lines", ("bus0", "bus1")), ("transformers", ("bus0", "bus1")),
+                       ("links", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
         df = getattr(n, comp)
-        if not idle and not df.empty:
-            df = df[in_service_ever(n, cls) if period is None else active_assets(n, cls, period)]
         cols = [c for c in ends if c in df.columns]
         for name, row in df[cols].iterrows():
             if comp == "links" and name in exclude:
@@ -1250,6 +1245,30 @@ def classify_buses(n, commercial: CommercialConfig) -> MeterSides:
         else:
             grid.add(b)
     return MeterSides(site=site, grid=grid, bypass=bypass, meter_links=meter)
+
+
+def in_service_branches(n, keep=(), period=None):
+    """``n``'s Lines, Transformers and Links in service in `period`, without one in any, and the Links `keep` (the
+    meter's) in every case: what `classify_buses` and `branch_edges` read of a network (E1-55). The value-flow
+    templates read all branches, for who owns an asset does not follow a switch."""
+    from services.period_utils import active_assets, in_service_ever
+
+    def frame(cls, attr):
+        df = getattr(n, attr)
+        if df.empty:
+            return df
+        on = in_service_ever(n, cls) if period is None else active_assets(n, cls, period)
+        return df[on | df.index.isin(keep)] if cls == "Link" else df[on]
+
+    return SimpleNamespace(lines=frame("Line", "lines"), transformers=frame("Transformer", "transformers"),
+                           links=frame("Link", "links"))
+
+
+def meter_sides(n, commercial: CommercialConfig) -> MeterSides:
+    """`classify_buses` over the branches that are in service: the sides the results go by."""
+    from services.commercial import lp_bindings as _lp
+
+    return classify_buses(in_service_branches(n, [*_lp.import_links(commercial), commercial.export_link]), commercial)
 
 
 def asset_side(n, component: str, name: str, sides: MeterSides) -> tuple[str, list[str]]:
@@ -1326,7 +1345,7 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
     its meter side (only site-side assets are ownable; grid-side ones are the
     market's), the tariff items with the payee they resolve to by default, the
     parties the contracts name and the group members."""
-    sides = classify_buses(n, commercial)
+    sides = meter_sides(n, commercial)
     # The Generators a dispatch PPA may bind: the LP's own definition, so the 7b
     # form's dispatch rule reads what the binding reads (SCU04 K7a).
     from services.commercial.lp_bindings import site_generators

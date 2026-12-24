@@ -3046,7 +3046,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # The owner's electricity on the comparison site (E5-02): none on the analytic basis.
     cf_electricity: dict[str, dict[str, float | None]] = {}
     if same_party(owner, inputs.site_party):
-        sides = P.classify_buses(n, parsed)
+        sides = P.meter_sides(n, parsed)
         if baseline is not None:
             cf_lines, avoided, cf_hash, cf_electricity = _baseline_counterfactual(
                 baseline, n, cfg, fin, parsed, sides, inputs, accs, owner, lost_load,
@@ -3066,7 +3066,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     in_run = [x for x in owned_list if x not in off]
-    storage_years = _storage_years(n, parsed, P.classify_buses(n, parsed), in_run,
+    storage_years = _storage_years(n, parsed, P.meter_sides(n, parsed), in_run,
                                    result_df, accs, flags, factors) \
         if any(c in _STORAGE_FRAMES for c, _a in in_run) else {}
 

@@ -536,7 +536,7 @@ def _meter_sides(n, cfg: CommercialConfig, period=None, *, idle: bool = False) -
     never entered (review 2.2c round 2 #2). A grid-side bus the search reaches
     is a connection that bypasses the meter. `idle`: also over the branches
     that take no part in the plan, as before E1-55."""
-    from services.commercial.participants import branch_edges
+    from services.commercial.participants import branch_edges, in_service_branches
 
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     starts = [str(n.links.at[m, "bus1"]) for m in import_links(cfg) if m in n.links.index]
@@ -544,7 +544,7 @@ def _meter_sides(n, cfg: CommercialConfig, period=None, *, idle: bool = False) -
     if cfg.export_link and cfg.export_link in n.links.index:
         grid.add(str(n.links.at[cfg.export_link, "bus1"]))
     grid -= set(starts)
-    edges = branch_edges(n, meter, period, idle=idle)
+    edges = branch_edges(n if idle else in_service_branches(n, meter, period), meter)
     seen, bypass, todo = set(), set(), list(starts)
     while todo:
         b = todo.pop()

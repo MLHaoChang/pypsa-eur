@@ -21,7 +21,7 @@ period and unweighted (the `cost_rows` basis):
   * the assets — `n.statistics.capex / fom / opex(groupby=False)` inside the
     same `periodized_cost_view(for_back_calculation=True)` fill
     `cost_breakdown` uses, so the ledger re-adds to it exactly; each asset
-    classed site / grid / unclassified by `participants.classify_buses`; a
+    classed site / grid / unclassified by `participants.meter_sides`; a
     product slack (a `process_role` Generator) flagged `product_buy_in` /
     `product_shortfall`, which the ledger books as a purchase or as lost
     production, never as an asset;
@@ -461,7 +461,7 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
     if not commercial or not _solved(n):
         return None
     parsed = _lp._parse(commercial)
-    sides = P.classify_buses(n, parsed)
+    sides = P.meter_sides(n, parsed)
     periods = [_key(p) for p in _periods(n)]
 
     bill = _billing.bill_site(n, commercial) if parsed.import_tariff is not None else None
