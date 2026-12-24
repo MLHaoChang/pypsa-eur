@@ -425,6 +425,19 @@ def test_the_tank_follows_a_critical_load_the_standing_gensets_cannot_carry():
     assert S.fuel_tank_mwh(S.site_params(raw)) == 310.0
 
 
+def test_a_site_without_an_island_study_or_without_a_genset_lists_no_tank():
+    """Without a UPS there is no island study, and without a genset nothing burns the fuel."""
+    def has_row(p):
+        return any(r["item"] == "fuel tank and delivery" for r in S.template_meta(p)["ledger"])
+
+    none = S.site_params({"site_type": "commercial", "existing": {"ups": {"mw": 0.0}}})
+    assert S.island_config(none) is None and not has_row(none)
+    raw = {"site_type": "commercial", "existing": {"gensets": {"count": 0}}, "candidates": {"genset": {"enabled": False}}}
+    assert S.fuel_tank_mwh(S.site_params(raw)) is None
+    raw["candidates"]["genset"]["enabled"] = True
+    assert S.fuel_tank_mwh(S.site_params(raw)) > 0
+
+
 def test_ride_through_is_off_by_default_and_adds_the_seamless_scenario():
     p = S.site_params({"site_type": "industrial"})
     assert p["ride_through"] is False
