@@ -822,10 +822,10 @@ from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
 # DC 21 M1: without the `eh_technology` label, master's export.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
-blank = _heads(X.template_bytes())
-blank["Loads"].remove("Power factor of this load")  # LOAD-PF-3: the one column added since, right after its Mvar
-print(json.dumps([_h(blank),
-                  _h(_heads(X._write(n, None, template=False))),
+sheets = [_heads(X.template_bytes()), _heads(X._write(n, None, template=False))]
+for heads in sheets:
+    heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: the one heading added since
+print(json.dumps([*map(_h, sheets),
                   _h(schema_payload("Generator"))]))
 """
 
