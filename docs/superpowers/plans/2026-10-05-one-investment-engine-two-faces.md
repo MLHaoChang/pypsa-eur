@@ -293,11 +293,21 @@ degradation is ON by default; `degradation=None` builds the case without it (the
 issue 58). `FinanceCase` gains the trailing field `degradation: tuple = ()` (after `product_shortfall`): each cycling
 storage asset's fade by year and the life it set. Cases without cycling storage keep their hash.
 
+**Additions (2026-12-22, REAL-RATE-1):** `commercial.lp_bindings.materialise_poc_prices` gains the trailing
+optional keyword `inflation: float = 0.0`: with one, a dispatch contract's nominal price enters the solve in the
+money of the first modelled year, like every other cost there. Left out, nothing changes.
+
 **Changes (2026-12-09, study harness 53, `.scratch/study-harness/issues/53-ic-report-stores-network-fingerprint.md`):**
 `finance.report.assemble_finance_sections` gains the trailing keyword `network_fingerprint: str | None = None`, and
 `InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
+
+**Additions (2026-12-22, E5-02, `.scratch/claude-lcoe-contract-settlement/issues/02-divide-by-the-added-energy.md`):**
+`FinanceCase` gains three trailing keyword-only fields (after `party_scope`): `product_equipment: tuple[str, ...] = ()`
+(the owner's equipment that makes another product), `unknown_output: dict[str, str] = {}` (why a unit's electricity is not
+known) and `new_capacity_share: dict[str, float] = {}` (the share of a unit the comparison site lacks). Empty reads as
+before and is left out of the case hash.
 
 ## 7. Coordination protocol
 

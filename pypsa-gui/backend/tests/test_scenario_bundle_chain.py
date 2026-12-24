@@ -542,7 +542,7 @@ def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch)
 
 
 def _solve_stub(calls, result=("ok", "optimal"), stop=False):
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         calls.append(n)
         if stop:
             stop_event.set()
@@ -932,7 +932,7 @@ def _dc17_three_units(monkeypatch, q=0.05):
     them added to the copy, each 10 MW at ``q``."""
     from services.adequacy import rbd
 
-    def diagram(n):
+    def diagram(n, **_kw):
         units = tuple(
             rbd.Component(g, q, 10.0, 10.0, "library")
             for g in list(n.generators.index)[:3]
@@ -1002,7 +1002,7 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     _dc17_three_units(monkeypatch)
     seen = []
 
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         seen.append(cfg)
         return ("ok", "optimal")
 
@@ -1213,3 +1213,25 @@ def test_a_planning_cost_notes_that_it_weighted_the_starts(made, monkeypatch):
     _run(made, slots=(1,), run_id="r2")
     assert BC.read_result(made.dirs[0])["start_costs"] == "weighted"
     assert _comparison(made)[0]["cost"] is not None
+
+
+def test_a_forks_plan_leaves_only_the_binary_check_out(made):
+    """Its check could reach nobody; the method and every solver setting are the fork's."""
+    path = made.dirs[0] / "solver_config.json"
+    cfg = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**cfg, "process_uc": "binary", "mip_gap": 0.03}))
+    seen = []
+
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
+        seen.append((cfg.process_uc, cfg.mip_gap, uc_check))
+        return ("ok", "optimal")
+
+    BC.run_fork(
+        made.dirs[0],
+        made.names[0],
+        "r1",
+        threading.Event(),
+        solve=solve,
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
+    assert seen == [("binary", 0.03, False)]

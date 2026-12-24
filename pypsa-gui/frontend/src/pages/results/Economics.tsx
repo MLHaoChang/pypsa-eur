@@ -812,7 +812,7 @@ export default function Economics() {
                  : kpis.charge_cost > 0
                  ? `VOM ${fmtCurrency(kpis.vom)} + charge ${fmtCurrency(kpis.charge_cost)}`
                  : 'Σ dispatch × marginal_cost'}
-               hint="Σ |p| × marginal_cost. For storage assets this also includes the cost of charging energy (charge_mwh × bus price) — the market price paid to fill the reservoir." />
+               hint="Σ |p| × marginal_cost, plus a committed unit's stand-by, start and stop costs. For storage assets this also includes the cost of charging energy (charge_mwh × bus price) — the market price paid to fill the reservoir." />
           <KPI label="Net profit"
                value={kpis.net != null ? fmtCurrency(kpis.net) : COST_UNAVAILABLE}
                {...(kpis.net == null && priceLimit ? withheld : {})}
@@ -983,7 +983,7 @@ export default function Economics() {
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Revenue</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Storage only — cost to charge from the market.">Charge cost</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Σ |output| × running cost.">VOM</th>
-                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (yearly capital cost + fixed O&M) × optimised capacity × horizon years — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
+                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (yearly capital cost + fixed O&M) × optimised capacity × years in service — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Net profit</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="LCOE for generators, LCOS for storage, and for converters the all-in cost per MWh of output — capital + VOM + the energy bought. That last one matches the LCOH panel exactly.">LCOE/LCOS</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Avg price for generators (€/MWh sold); discharge−charge spread for storage.">Spread / avg €</th>
@@ -1074,7 +1074,7 @@ export default function Economics() {
             matches the dispatch sign convention; storage applies the running cost to discharge only (PyPSA's standard formulation).
           </p>
           <p>
-            <span className="font-mono">fixed_cost</span> = (yearly capital cost + fixed O&M) × optimised capacity × horizon years. The yearly capital cost is already annualised
+            <span className="font-mono">fixed_cost</span> = (yearly capital cost + fixed O&M) × optimised capacity × the years the asset is in service. The yearly capital cost is already annualised
             (overnight × annuity if you typed an overnight cost) and the LP objective adds fixed O&M on top of it, so this equals the
             LP-objective contribution; Fixed O&amp;M is the O&M share of it, shown separately, not an extra.
             Σ fixed_cost across this table reconciles exactly with the Dispatch tab's <span className="font-mono">CAPEX (annuitised)</span> KPI.
@@ -1335,7 +1335,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
   const usePeriodView = !!fleetPeriod
 
   const fleetH2 = usePeriodView ? fleetPeriod!.h2_produced_mwh : (fleet?.h2_produced_mwh ?? 0)
-  const fleetCapex = usePeriodView ? fleetPeriod!.capex_eur : (fleet?.capex_eur_per_year ?? 0)
+  const fleetCapex = usePeriodView ? fleetPeriod!.capex_eur : (fleet?.capex_eur ?? 0)
   const fleetVom = usePeriodView ? fleetPeriod!.vom_cost_eur : (fleet?.vom_cost_eur ?? 0)
   const fleetElec = usePeriodView ? fleetPeriod!.electricity_cost_eur : (fleet?.electricity_cost_eur ?? 0)
   const fleetLcohMwh = usePeriodView ? fleetPeriod!.lcoh_eur_per_mwh_h2 : (fleet?.lcoh_eur_per_mwh_h2 ?? null)
@@ -1374,7 +1374,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
           <KPI label="Fixed cost (CAPEX + FOM)"
                value={fmtCurrency(fleetCapex)}
                sub="electrolyser fleet"
-               hint="Σ (capital_cost + fom_cost) × p_nom_opt scaled by ipw.years for the selected scope — annuitised CAPEX plus fixed O&M, the fixed cost the LP objective paid" />
+               hint="Yearly capital cost plus fixed O&M, for the years each electrolyser is in service" />
           <KPI label="Electricity input cost"
                value={fmtCurrency(fleetElec)}
                sub="corrected bus0 price × consume"
@@ -1405,7 +1405,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
                   : null
                 const useP = !!periodRow
                 const h2 = useP ? periodRow!.h2_produced_mwh : r.h2_produced_mwh
-                const cap = useP ? periodRow!.capex_eur : r.capex_eur_per_year
+                const cap = useP ? periodRow!.capex_eur : r.capex_eur
                 const vom = useP ? periodRow!.vom_cost_eur : r.vom_cost_eur
                 const elec = useP ? periodRow!.electricity_cost_eur : r.electricity_cost_eur
                 const lcohMwh = useP ? periodRow!.lcoh_eur_per_mwh_h2 : r.lcoh_eur_per_mwh_h2

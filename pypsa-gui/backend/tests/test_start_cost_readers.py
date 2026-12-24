@@ -221,6 +221,23 @@ def test_the_case_key_of_the_open_project_carries_the_recipe():
     assert "running_costs" not in parts.get("case_rules", {})
 
 
+def test_the_key_holds_the_rules_of_the_settings_and_of_the_network():
+    """A German write-off per purchase (E5-07) and a sales contract (E5-01) beside a counted start (E5-06)."""
+    from services.finance.investment_case_runner import assumptions_digest
+
+    base = {
+        "finance": {
+            "tax_pack_id": "eu_de",
+            "depreciation_class_by_asset": {"g": "db_wind"},
+        },
+        "commercial": {"contracts": [{"type": "ppa"}]},
+        "dispatch": "d0",
+        "packs": {},
+    }
+    parts = assumptions_digest(**base, network_rules=COUNTED)[1]
+    assert parts["case_rules"] == {"lcoe": 2, "write_off": 1, "running_costs": 1}
+
+
 def test_an_operational_gap_stored_before_the_weight_is_stale():
     from services.solver import operational_gap as G
     from tests.test_operational_gap import _fresh_record

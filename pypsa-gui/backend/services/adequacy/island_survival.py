@@ -148,7 +148,7 @@ def survival(n, island, *, solve=None) -> dict:
     condition}``, for the caller that charges a solve budget; the function
     opens no solver context and writes neither ``n`` nor ``n.meta``. ``solve(n, extra_functionality, **kw)`` returns
     ``(status, condition)``; HiGHS by default."""
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
     from services.solver import island as rows
 
     req = island["requirements"]
@@ -190,7 +190,9 @@ def survival(n, island, *, solve=None) -> dict:
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
-                c, rows.island_extra_functionality(island, check=True), **kw
+                c,
+                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                **kw,
             )
     except rows.IslandRefusal as exc:
         short = getattr(exc, "short", None)
@@ -217,9 +219,11 @@ def survival(n, island, *, solve=None) -> dict:
     out.update(
         _facts(facts), solver={"status": str(status), "condition": str(condition)}
     )
+    # a row the storage holds only while it charges is short where the solve failed, never on its own
+    infeasible = str(condition) in _INFEASIBLE
     short = [
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
-        for sh in rows.island_shortfalls(facts)
+        for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
     if status == "ok" and str(condition) == "optimal" and not short:
         if (facts or {}).get("skipped") or not facts:
@@ -229,7 +233,7 @@ def survival(n, island, *, solve=None) -> dict:
                 "reason": "the island rows were not added to the solve",
             }
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
-    if short or str(condition) in _INFEASIBLE:
+    if short or infeasible:
         return {
             **out,
             "state": FAILS,

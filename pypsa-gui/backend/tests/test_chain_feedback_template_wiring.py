@@ -60,12 +60,87 @@ def _solved(n):
 
 
 def test_capacities_reads_every_extendable_asset_and_nothing_else():
-    caps = FT.capacities(_solved(M._campus()))
+    n = M._campus()
+    caps = FT.capacities(_solved(n), n)
     assert caps == {
         ("generators", "genset_new"): 24.0,
         ("storage_units", "bess_new"): 5.0,
         ("storage_units", "bess_smoothing_new"): 0.0,
     }
+
+
+def test_capacities_keep_an_asset_the_sizing_loop_froze():
+    """E8-25: a full-year pass or the loop's own freeze gives the grid link a fixed size. It is still a size
+    the plan chose, so it is handed on, at the size it was frozen to."""
+    base = M._campus()
+    base.links.at[M.LINK, "p_nom_extendable"] = True
+    solved = _solved(base)
+    solved.links.at[M.LINK, "p_nom_extendable"] = False
+    solved.links.loc[M.LINK, ["p_nom", "p_nom_opt"]] = 63.0, 0.0
+    caps = FT.capacities(solved, base)
+    assert caps[("links", M.LINK)] == 63.0
+    assert caps[("generators", "genset_new")] == 24.0 and len(caps) == 4
+
+
+def test_capacities_name_an_asset_only_one_of_the_two_networks_has():
+    base = M._campus()
+    solved = _solved(base)
+    solved.remove("Generator", "genset_new")
+    solved.add("Store", "extra", bus=solved.buses.index[0], e_nom_extendable=True)
+    with pytest.raises(
+        ValueError, match="genset_new: in the project.*extra: sized by the solve"
+    ):
+        FT.capacities(solved, base)
+    solved.stores.at["extra", "e_nom_extendable"] = (
+        False  # a helper of the solve that sizes nothing
+    )
+    with pytest.raises(
+        ValueError, match=r"\(genset_new: in the project, not in the solve\)"
+    ):
+        FT.capacities(solved, base)
+
+
+@pytest.mark.parametrize("cls", ["Line", "Transformer"])
+def test_a_branch_the_solve_can_size_is_handed_on_too(cls):
+    """The reliability diagram reads a line's and a transformer's solved size as well."""
+    base = M._campus()
+    a, b = base.buses.index[:2]
+    base.add(
+        cls, "branch", bus0=a, bus1=b, x=0.1, s_nom_extendable=True, s_nom_opt=58.0
+    )
+    solved = base.copy()
+    attr = {"Line": "lines", "Transformer": "transformers"}[cls]
+    getattr(solved, attr).at["branch", "s_nom_opt"] = 10.0
+    caps = FT.capacities(solved, base)
+    assert caps[(attr, "branch")] == 10.0
+    row = getattr(FT.fixed(base, caps), attr).loc["branch"]
+    assert (row.s_nom, row.s_nom_opt, bool(row.s_nom_extendable)) == (10.0, 10.0, False)
+
+
+def test_fixed_leaves_no_size_of_the_last_solve_behind():
+    """E8-25: the reliability readers take `p_nom_opt` before `p_nom`."""
+    n = M._campus()
+    n.links.loc[M.LINK, ["p_nom", "p_nom_opt"]] = 0.0, 58.0
+    m = FT.fixed(n, {("links", M.LINK): 10.0})
+    assert m.links.loc[M.LINK, ["p_nom", "p_nom_opt"]].tolist() == [10.0, 10.0]
+    assert n.links.at[M.LINK, "p_nom_opt"] == 58.0
+
+
+def test_the_frozen_transformer_is_one_of_the_planned_capacities():
+    """E8-01: the loop holds it by equal bounds, so the RAM check gets the size the plan pays for; before, a frozen
+    transformer was missing here and the check read the network's entered capacity."""
+    from tests import test_sizing_loop_runner as L
+
+    res = slr.solve_once(
+        L._tiny(),
+        L._config(),
+        L._inputs(),
+        {"cuts": {}, "frozen": {"trafo": 125.0}},
+        reduce=False,
+    )
+    caps = FT.capacities(res["network"], L._tiny())
+    assert caps[("links", "trafo")] == pytest.approx(125.0)
+    assert FT.fixed(L._tiny(), caps).links.at["trafo", "p_nom"] == pytest.approx(125.0)
 
 
 def test_fixed_copies_the_network_with_the_planned_capacities_fixed():
@@ -204,7 +279,7 @@ def test_the_ram_check_reads_the_planned_capacities():
 )
 def test_a_ram_result_on_assumed_values_names_them_in_its_source(assumptions, note):
     model = type("Model", (), {"assumptions": assumptions})()
-    assert FT._assumed(model) == note
+    assert FT._assumed({"ALL": model}) == note
 
 
 def test_the_plan_reads_the_project_sidecars_from_storage_dir(tmp_path):

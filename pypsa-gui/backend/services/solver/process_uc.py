@@ -10,7 +10,9 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   relaxes them and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
-* **The binary operational check** (``binary_check``) is mandatory after a linearised plan: the
+* **The binary operational check** (``binary_check``) runs after every linearised plan whose result
+  somebody can read; only a study's trial solves, whose results are thrown away, leave it out
+  (``run_simulation(uc_check=False)``). The
   relaxation lets a unit sit "half on" below its minimum load, so it understates restarts and
   the shortfall. Per period it solves the first ``CHECK_WINDOW`` snapshots on a copy with every
   capacity fixed at the plan, once linearised and once binary, and flags the period above
@@ -70,6 +72,8 @@ FLAG_PCT = 0.02
 SHORTFALL_TOL_REL = 1e-6
 SHORTFALL_TOL_ABS = 1e-6
 FLAG_MESSAGE = "linearised UC understates restarts"
+#: The reason on a trial solve's payload (``run_simulation(uc_check=False)``).
+NOT_RUN = "not run, because this trial solve's own results are not kept"
 _LIN = {"linearized_unit_commitment": True}
 
 
@@ -434,6 +438,40 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+def commitment_cost_t(n, comp: str, name: str) -> pd.Series | None:
+    """What a committable unit pays in each snapshot beside output × marginal cost, in EUR: its stand-by cost
+    while it is on (a fuel curve's no-load fuel and O&M per running hour are one) and its starts and stops.
+
+    A reader multiplies it by the objective weight, as it does output × marginal cost, and gets what the solve
+    paid (`priced_start_cost`): a start the solve does not weight is divided by the snapshot weight here. None
+    for a unit that is not committed or has no such cost."""
+    df = {"Generator": n.generators, "Link": n.links}.get(comp)
+    if df is None or name not in df.index or not bool(committable_mask(df.loc[[name]]).iloc[0]):
+        return None
+    dyn = n.c[comp].dynamic
+
+    def price(attr: str) -> float:
+        v = pd.to_numeric(df.at[name, attr], errors="coerce") if attr in df.columns else 0.0
+        return 0.0 if pd.isna(v) else float(v)
+
+    out = None
+    hourly = dyn["stand_by_cost"] if "stand_by_cost" in dyn else pd.DataFrame()
+    rate = hourly[name].fillna(0.0) if name in hourly.columns else price("stand_by_cost")
+    on = dyn["status"]
+    if name in on.columns and np.any(rate):
+        out = on[name].fillna(0.0).astype(float) * rate
+    w = n.snapshot_weightings["objective"].astype(float)
+    for attr, var in UNWEIGHTED_COSTS.items():
+        cost = price(attr)
+        if not cost or name not in dyn[var].columns:
+            continue
+        term = dyn[var][name].fillna(0.0).astype(float) * cost
+        if not _term_covers(n, comp, name):
+            term = term / w.where(w > 0)
+        out = term if out is None else out + term
+    return None if out is None else out.fillna(0.0)
+
+
 #: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
 _WEIGHTED = "eh_starts_weighted"
 
@@ -538,7 +576,10 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
-    status, cond = m.optimize(multi_investment_periods=multi, **common)
+    # A link the plan sized holds its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
+    status, cond = m.optimize(multi_investment_periods=multi, extra_functionality=wrap_lp(m, None), **common)
     return status, cond, float(m.objective)
 
 

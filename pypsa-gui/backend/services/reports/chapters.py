@@ -125,6 +125,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
+        # Only when there is a reason, so a report stored without one keeps its evidence hash.
+        **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
@@ -137,6 +139,16 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     }
 
 
+_PAYBACK_COLLECTED = "Payback (years)"
+
+
+def investment_table_for_display(table):
+    """The investment table with the payback named as on the pages: from the financial close."""
+    name = f"{FW.name('payback_years')} (years)"
+    return table.model_copy(update={"rows": [[name, *r[1:]] if r[0] == _PAYBACK_COLLECTED else r
+                                             for r in table.rows]})
+
+
 def investment_table(payload: dict, source_path: str):
     from services.reports.evidence import EvidenceTable
 
@@ -147,7 +159,9 @@ def investment_table(payload: dict, source_path: str):
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
-        ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
+        # As collected: the evidence hash of every stored report holds this label. The reader's words
+        # (`FW.name("payback_years")`) are put in at assembly (`investment_table_for_display`).
+        (_PAYBACK_COLLECTED, F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
         (FW.name("lcoe_nominal"),
          F.fmt_number(payload.get("lcoe_eur_per_mwh"),
@@ -172,12 +186,14 @@ def investment_table(payload: dict, source_path: str):
 def investment_disclosures(payload: dict) -> list[str]:
     out = []
     if payload.get("stale"):
-        out.append("Investment case — the inputs changed since the case ran; its figures are the "
-                   "last run's.")
+        out.append("Investment case — out of date: its inputs or the app's calculation changed since "
+                   "the case ran. Its figures are the last run's. Run the investment case again.")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
+    if payload.get("lcoe_not_established"):
+        out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
@@ -864,10 +880,17 @@ def _because_words(code: str, label: dict[str, str]) -> str:
 
     if code == "network":
         return "the network changed since it ran"
+    if code == "solve_rules":
+        return "the app now solves this project more accurately"
     if code.startswith("ledger:"):
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1190,6 +1213,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1197,6 +1222,22 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \

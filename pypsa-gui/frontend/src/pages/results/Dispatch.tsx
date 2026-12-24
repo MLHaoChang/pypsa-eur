@@ -318,7 +318,7 @@ export default function Dispatch() {
   // the earliest period appears tiny (~25% of full) because the denominator
   // includes vintages that don't yet exist.
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
 
@@ -2646,7 +2646,7 @@ export function CarrierKpiPanel({
                      {...(opexEur === null ? withheld : {})}
                      hint="Broader than Capacity expansion's OPEX (horizon): Σ gen/link marginal cost + storage charge at bus price + curtailment + lost-load (economics_by_carrier). For this run, gen cost alone matches Capacity expansion; the extra is mainly Storage charge cost." />
                 <KPI label="Gen cost" value={fmtCurrency(genCostEur)}
-                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier. This is what Capacity expansion labels OPEX (horizon). Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
+                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier, plus a committed unit's stand-by, start and stop costs. This is what Capacity expansion labels OPEX (horizon). Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
                 <KPI label="Storage charge cost" value={econ.charge === null ? '' : fmtCurrency(econ.charge * 1e6)}
                      {...(!hasStorage ? noStorage : econ.charge === null ? withheld : zeroOr(econ.charge))}
                      hint="What storage paid (or earned, if negative) to charge: bus_price × |charge| × weights. Included in OPEX (total) here, but NOT in Capacity expansion OPEX (horizon)." />

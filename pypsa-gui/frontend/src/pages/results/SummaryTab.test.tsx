@@ -123,6 +123,13 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).getByText(/binding · €85\.00\/t/)).toBeTruthy()
   })
 
+  it('says beside the CO₂ total that it is too low (E5-34)', async () => {
+    api.getEmissions.mockResolvedValue({ ...EMISSIONS, efficiency_note: 'diesel_1 has no efficiency.' })
+    renderTab()
+    const card = await screen.findByTestId('summary-emissions')
+    expect((await within(card).findByRole('note')).textContent).toBe('diesel_1 has no efficiency.')
+  })
+
   it('shows unserved energy, its cost at VoLL and the shed hours', async () => {
     renderTab()
     const card = await screen.findByTestId('summary-adequacy')
@@ -139,6 +146,17 @@ describe('the Summary tab (M3)', () => {
     expect(await within(card).findByText(/not modelled/)).toBeTruthy()
     expect(within(card).queryByText(/MWh/)).toBeNull()
     expect(within(card).queryByText('Reserve margin')).toBeNull()
+  })
+
+  it('dispatch without its solve settings says so, never "not modelled"', async () => {
+    api.getLostLoad.mockResolvedValue(null)
+    api.getStatus.mockResolvedValue({ running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept: false })
+    renderTab()
+    const card = await screen.findByTestId('summary-adequacy')
+    expect(await within(card).findByText(
+      "The settings of this network's last solve are not known. Run the solve again to see this result.")).toBeTruthy()
+    expect(within(card).queryByText(/not modelled/)).toBeNull()
+    expect(within(card).queryByText(/MWh/)).toBeNull()
   })
 
   it('a reserve margin the solve enforced says whether it was met', async () => {
@@ -441,7 +459,27 @@ describe('the Summary card rows (W10 R1)', () => {
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
       .toContain('0.6 h/yr, goal 3 h/yr, from the study (out of date)'))
+    expect(screen.queryByTestId('summary-row-corrected')).toBeNull()
   })
+
+  it.each([['pass', true], [null, false]])(
+    'a corrected study (verdict %s) names the cause only beside a study figure', async (verdict, shown) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false, corrected_since_study: true })
+      api.getEhReview.mockResolvedValue({ status: 'ok', stale: true, summary: { verdict, mc_lole_h_per_year: 0.6, target_lole_h: 3 } })
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const row = within(await screen.findByTestId('summary-card-rows')).getByTestId('summary-row-reliability')
+      await waitFor(() => expect(row.textContent).toContain('unserved of'))
+      if (shown) {
+        await waitFor(() => expect(row.textContent).toContain('from the study (out of date)'))
+        expect(within(row).getByTestId('summary-row-corrected').textContent).toBe(
+          'An app update corrected the reliability calculation after the study ran. Run the study again to refresh.')
+      } else {
+        await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+        expect(within(row).queryByTestId('summary-row-corrected')).toBeNull()
+      }
+    })
 })
 
 // A1.6 / A1.7: an unknown total or shadow price is '—', never 0.
@@ -704,6 +742,15 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     renderTab()
     await waitFor(() => expect(screen.getByTestId('summary-source-stale').textContent).toContain('Out of date'))
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study's solve/)
+  })
+
+  it('a corrected reliability calculation leaves the study\'s solve standing', async () => {
+    studyDone()
+    api.getEhStudy.mockResolvedValue({ status: 'done', edited_since_study: false, corrected_since_study: true, report: null,
+      finished_at: Date.parse('2026-11-17T15:42:00Z') / 1000 })
+    renderTab()
+    expect((await screen.findByTestId('summary-source-from')).textContent).toMatch(/^From the reliability study's solve/)
+    expect(screen.queryByTestId('summary-source-stale')).toBeNull()
   })
 
   it('whichever solve answered is the one named, in either order', async () => {

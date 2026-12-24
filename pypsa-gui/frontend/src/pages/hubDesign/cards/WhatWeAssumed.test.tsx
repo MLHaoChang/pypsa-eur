@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { BUSY_REASON } from '../../../components/BusyRead'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AssumptionsTable, WhatWeAssumed } from './AssumptionsBehindResult'
 import { studyChainApi, type AssumptionRow } from '../../../api/studyChain'
@@ -35,10 +36,21 @@ describe('What we assumed: loading and failure', () => {
     useUIStore.setState({ currentProject: 'p' } as never)
     const spy = vi.spyOn(studyChainApi, 'getAssumptions').mockRejectedValue(new Error('x'))
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AssumptionsTable /></QueryClientProvider>)
-    fireEvent.click(await screen.findByText('Try again'))
+    fireEvent.click(await screen.findByText('Try again', undefined, { timeout: 3000 }))  // after the one new try
     await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1))
-    expect(screen.getByText('The assumptions could not be read. Try again in a moment.')).toBeTruthy()
+    expect(await screen.findByText('The assumptions could not be read. Try again in a moment.', undefined, { timeout: 3000 })).toBeTruthy()
   })
+  it.each([['Guided', <WhatWeAssumed key="g" />], ['Expert', <AssumptionsTable key="e" />]])(
+    '%s: a busy project is said in place, never as if nothing were assumed', async (_mode, ui) => {
+      useUIStore.setState({ currentProject: 'p' } as never)
+      vi.spyOn(studyChainApi, 'getAssumptions').mockRejectedValue(
+        Object.assign(new Error('x'), { response: { status: 409, data: { detail: { error_kind: 'network_busy' } } } }))
+      render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
+      expect(await screen.findByText(BUSY_REASON, undefined, { timeout: 5000 })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try again: What we assumed' })).toBeTruthy()
+      expect(screen.queryByText('No assumed inputs.')).toBeNull()
+      expect(screen.queryByText(/What we assumed \(/)).toBeNull()
+    })
 })
 
 describe('What we assumed', () => {

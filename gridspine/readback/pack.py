@@ -33,6 +33,12 @@ Battery kind to judge kind:
 - ``flat``, ``f_ramp``, ``phase_jump`` -> not judged by GC-07 (no rows, so
   ``unknown``).
 
+A record that ends more than one of its steps before the case's ``t_end_s`` is
+truncated: every pass in it becomes ``unknown``, and so does a failure that only
+says "not reached by the end of the record" before the check's own time limit is
+over. A violation the record shows stays ``fail``, also when the record ends
+too early for the case to be judged (before the fault clears).
+
 MW and Mvar channels become pu of the plant's rated active and apparent power
 (``Ratings``); a case that needs a rating the caller has not given is
 ``unknown``. A pack written with ratings (GC-13: ``ratings.json``, listed with
@@ -82,7 +88,14 @@ from gridspine.readback.channels import (
     read_pscad,
     refuse_status_marker,
 )
-from gridspine.readback.judge import PRE_WINDOW_S, UNKNOWN, case_status, judge
+from gridspine.readback.judge import (
+    FAIL,
+    PASS,
+    PRE_WINDOW_S,
+    UNKNOWN,
+    case_status,
+    judge,
+)
 from gridspine.schema.contracts import ContractError
 
 MANIFEST = "manifest.json"
@@ -108,19 +121,33 @@ CONNECTED_READ = (
     "stays_connected is judged from the contract's 'connected' channel "
     "(PoC breaker status; breaker status only)"
 )
+#: Checks whose limit is a time after ``t_event`` or ``t_clear``: on a truncated
+#: record "not reached yet" is a violation only once that time is recorded.
+DEADLINE_FROM = {
+    "active_power_recovery": "t_clear",
+    "rise_time": "t_event",
+    "settling_time": "t_event",
+}
 ONE_PHASE = "positive-sequence voltage; per-phase ride-through not judged"
 
 
 @dataclasses.dataclass(frozen=True)
 class Ratings:
-    """The plant's rated active (MW) and apparent (MVA) power, each with its source."""
+    """
+    The plant's rated active (MW) and apparent (MVA) power, each with its source.
+
+    ``mw_missing`` may say why there is no rated active power.
+    """
 
     rated_mw: float | None = None
     mw_source: str = ""
     rated_mva: float | None = None
     mva_source: str = ""
+    mw_missing: str = ""
 
     def __post_init__(self):
+        if self.mw_missing and self.rated_mw is not None:
+            raise ContractError("mw_missing is only for a missing rated_mw")
         for value, source, name in (
             (self.rated_mw, self.mw_source, "rated_mw"),
             (self.rated_mva, self.mva_source, "rated_mva"),
@@ -362,14 +389,14 @@ def _result_files(results: Path, case_id: str):
     return found[0] if found else None
 
 
-def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str):
+def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str, missing=""):
     """Channel ``name`` in pu of ``rating``, or the reason it cannot be."""
     if name not in frame:
         return None, f"the result has no {name!r} channel"
     if frame.units[name] != unit:
         return None, f"{name!r} is in {frame.units[name]!r}, expected {unit!r}"
     if rating is None:
-        return None, f"no {label} given: {name!r} cannot be put in pu"
+        return None, missing or f"no {label} given: {name!r} cannot be put in pu"
     return frame.channel(name) / rating, ""
 
 
@@ -382,7 +409,7 @@ def _p_base(ratings: Ratings) -> str:
     return (
         f"rated P = {ratings.mw_source}"
         if ratings.rated_mw is not None
-        else "no rated P"
+        else ratings.mw_missing or "no rated P"
     )
 
 
@@ -429,6 +456,57 @@ def _connected_why(frame: ChannelFrame, contract_version: str):
     if frame.units[CONNECTED] != "status":
         return f"{CONNECTED!r} is in {frame.units[CONNECTED]!r}, expected 'status'"
     return None
+
+
+def _truncated(frame: ChannelFrame, t_end_s: float) -> str:
+    """
+    Why the record is not the whole case, or "": it ends more than one of its
+    own (median) steps before ``t_end_s``. The battery states no solver step;
+    the runs write a sample every step or coarser, so the record's is the larger.
+    """
+    end = float(frame.time[-1])
+    step = float(np.median(np.diff(frame.time)))
+    if end >= t_end_s - step * (1 + 1e-6):
+        return ""
+    return f"the record ends at {end:g} s, before the case's end at {t_end_s:g} s"
+
+
+def _seen(row: dict, jc: dict, end: float) -> bool:
+    """Whether a failed row's violation lies inside a record that ends at ``end``."""
+    if row["check"] == "droop":  # read off the end-of-record mean
+        return False
+    if row["measured"] is not None:
+        return True
+    if row["check"] == "active_power_ramp":  # no recovery yet, so no rate
+        return False
+    start = DEADLINE_FROM.get(row["check"])
+    return start is None or end >= jc[start] + row["limit"]
+
+
+def _judge_cut(view: ChannelFrame, jc: dict, profile: dict, t_end_s: float, why):
+    """
+    The judgment of a record too short for ``judge``: only the violations it
+    shows. The last sample is held to ``t_end_s`` so the case can be read, and
+    every row but a failure timed inside the record is dropped. Raises ``why``
+    when there is none.
+    """
+    held = ChannelFrame(
+        np.append(view.time, t_end_s),
+        {k: np.append(v, v[-1]) for k, v in view.channels.items()},
+        view.units,
+        view.source,
+    )
+    result = judge(held, jc, profile)
+    result["rows"] = [
+        row
+        for row in result["rows"]
+        if row["status"] == FAIL
+        and row["check"] in ("voltage_within_curve", "stays_connected")
+        and row["at_s"] <= view.time[-1]
+    ]
+    if not result["rows"]:
+        raise why
+    return result
 
 
 def _judge_one(
@@ -487,7 +565,8 @@ def _judge_one(
                 if case.kind == "q_step"
                 else ("p_poc_mw", "MW", ratings.rated_mw, "rated P")
             )
-            y, why = _pu(frame, name, unit, rating, label)
+            missing = ratings.mw_missing if case.kind == "p_step" else ""
+            y, why = _pu(frame, name, unit, rating, label, missing)
             if y is None:
                 return _unknown_case(case.case_id, case.kind, why)
         take("y", y, "pu")
@@ -513,7 +592,9 @@ def _judge_one(
             return _unknown_case(
                 case.case_id, case.kind, "the result has no 'f_hz' channel"
             )
-        pmw, why = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
+        pmw, why = _pu(
+            frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P", ratings.mw_missing
+        )
         if pmw is None:
             return _unknown_case(case.case_id, case.kind, why)
         take("f", frame.channel("f_hz"), frame.units["f_hz"])
@@ -538,7 +619,15 @@ def _judge_one(
     if why is None:
         take("connected", frame.channel(CONNECTED), "status")
     view = ChannelFrame(frame.time, channels, units, frame.source)
-    result = judge(view, jc, profile)
+    cut = _truncated(frame, case.t_end_s)
+    try:
+        result = judge(view, jc, profile)
+    except ContractError as exc:
+        if not cut:
+            raise
+        why = ContractError(f"{cut}; {exc}")
+        result = _judge_cut(view, jc, profile, case.t_end_s, why)
+        cut = f"{cut}; only the violations it shows are judged"
     for row in result["rows"]:
         if note:
             row["detail"] = f"{row['detail']}; {note}" if row["detail"] else note
@@ -547,9 +636,23 @@ def _judge_one(
                 row["detail"] = f"{row['detail']}; {base}" if row["detail"] else base
         if row["check"] == "stays_connected" and why is not None:
             row["detail"] = f"{row['detail']}; {why}" if row["detail"] else why
+    if cut:  # what the record does not show is neither met nor missed
+        for row in result["rows"]:
+            if row["status"] == PASS or (
+                row["status"] == FAIL and not _seen(row, jc, float(frame.time[-1]))
+            ):
+                row["status"] = UNKNOWN
+                row["detail"] = f"{cut}; {row['detail']}" if row["detail"] else cut
     result["kind"] = case.kind
     result["judge_kind"] = jc["kind"]
-    result["detail"] = ""
+    result["detail"] = cut
+    if ratings.mw_missing:
+        for row in result["rows"]:
+            if row["check"] == "active_power_recovery":
+                row["detail"] = f"{row['detail']}; {ratings.mw_missing}"
+                result["detail"] = (
+                    f"{cut}; {ratings.mw_missing}" if cut else ratings.mw_missing
+                )
     return result
 
 
@@ -635,7 +738,9 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "pack": manifest["pack"],
         "pack_version": manifest["pack_version"],
         **stamp,
-        "ratings": dataclasses.asdict(ratings),
+        "ratings": {  # why there is no rated P stands in rated_p_base
+            k: v for k, v in dataclasses.asdict(ratings).items() if k != "mw_missing"
+        },
         "rated_p_base": bases[0],
         "rated_mva_base": _mva_base(ratings) if own is None else bases[1],
         "connected": (

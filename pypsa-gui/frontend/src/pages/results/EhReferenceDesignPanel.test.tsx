@@ -915,6 +915,59 @@ describe('EH sibling table CSV helpers', () => {
   })
 })
 
+describe('leverNote — an import cap on a connection the solve sizes (E8-11)', () => {
+  const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', meets_target: true, cost_at_target_eur: 1 }
+  const note = (o: Parameters<typeof leverNote>[0]) =>
+    leverCsvRows({ options: [o] } as Parameters<typeof leverCsvRows>[0])[0].at(-1)
+
+  it('shows the solved size beside the cap, in the table and the CSV', () => {
+    const o = { ...row, solved_sizes_mw: { import: 29.999999 } }
+    expect(leverNote(o)).toBe('meets · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: null })).toBe('solved size 30 MW')
+    expect(note(o)).toBe('solved size 30 MW')
+    expect(note(row)).toBe('')
+    expect(leverNote({ ...row, solved_sizes_mw: { A: 30, B: 20 } })).toBe('meets · solved sizes: “A” 30 MW, “B” 20 MW')
+  })
+
+  it('gives the solved size as a sentence after one', () => {
+    const o = { ...row, exceeds_pack_cap: true, solved_sizes_mw: { import: 30 } as Record<string, number>,
+      autonomy_note: "above the connection's current 40 MW rating: the pack does not permit this plan" }
+    const said = "Meets, but above the connection's current 40 MW rating: the pack does not permit this plan."
+    expect(leverNote(o)).toBe(`${said} Solved size: 30 MW.`)
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } })).toBe(`${said} Solved sizes: “A” 30 MW, “B” 20 MW.`)
+    expect(note(o)).toBe(leverNote(o))
+  })
+
+  it('says a cap above the largest size has no effect, never that it is not permitted', () => {
+    const o = { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · this cap has no effect: the connection may be 62 MW at most')
+    expect(note(o)).toBe('this cap has no effect: the connection may be 62 MW at most')
+    expect(leverNote({ ...o, solved_sizes_mw: { import: 30 } }))
+      .toBe('meets · this cap has no effect: the connection may be 62 MW at most · solved size 30 MW')
+    expect(leverNote({ ...o, cap_without_effect_mw: { A: 62, B: 20 } }))
+      .toBe('meets · this cap has no effect: “A” may be 62 MW and “B” 20 MW at most')
+  })
+
+  it('says that a cap of 0 MW means no import and that the connection keeps its size and cost', () => {
+    const o = { ...row, value: 0, solved_sizes_mw: { import: 40 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(note(o)).toBe('no import, but the connection keeps its size of 40 MW and its cost')
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } }))
+      .toBe('meets · no import, but the connections keep their sizes and their costs: “A” 30 MW, “B” 20 MW')
+    expect(leverNote({ ...o, solved_sizes_mw: null })).toBe('meets')
+  })
+
+  it('says why a cap was not solved, ending in one full stop', () => {
+    const o = { ...row, status: 'refused', meets_target: null, cost_at_target_eur: null,
+      refusal: 'the minimum size of “import” is 50 MW, above this cap' }
+    expect(leverNote(o)).toBe('Not solved: the minimum size of “import” is 50 MW, above this cap.')
+    expect(leverNote({ ...o, refusal: 'Unset the margin.' })).toBe('Not solved: Unset the margin.')
+    expect(note(o)).toBe(leverNote(o))
+  })
+})
+
 describe('leverNote — a row the pack does not permit (te 49)', () => {
   const NOTE = "above the connection's current 40 MW rating: the pack does not permit this plan"
   const MEETS = `Meets, but ${NOTE}.`
@@ -960,6 +1013,8 @@ describe('leverNote — a row the pack does not permit (te 49)', () => {
     expect(rows[0][7]).toBe(MEETS)
     expect(rows[1][7]).toBe(MISSES)
     expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }] })[0][7]).toBe('')
+    expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }], stale: true })[0][7])
+      .toBe('From the last study run, before the latest solve.')
   })
 })
 
@@ -1037,6 +1092,36 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       .toBe('Same cost at every duration: the study does not use the extra hours.')
   })
 
+  it('warns on a refused import cap and on one not permitted, not on one without effect (E8-11)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', cost_at_target_eur: 1, meets_target: true }
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({
+      kind: 'import_cap',
+      options: [
+        { ...row, status: 'refused', refusal: 'the minimum size of “import” is 50 MW, above this cap' },
+        { ...row, exceeds_pack_cap: true },
+        { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } },
+        row,
+      ],
+    } as never)
+    await openPanel()
+    await screen.findByTestId('eh-levers')
+    const warns = [0, 1, 2, 3].map(i => screen.getByTestId(`eh-lever-note-${i}`).className.includes('text-warn'))
+    expect(warns).toEqual([true, true, false, false])
+  })
+
+  it('says when the lever table is from before the latest solve', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({ ...LEV, stale: true } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-levers-stale')).textContent)
+      .toBe('From the last study run, before the latest solve.')
+  })
+
   it('shows no base line without a base cost, nor a tie line when costs differ', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
@@ -1045,6 +1130,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     await openPanel()
     expect(await screen.findByTestId('eh-levers')).toBeTruthy()
     expect(screen.queryByTestId('eh-levers-base')).toBeNull()
+    expect(screen.queryByTestId('eh-levers-stale')).toBeNull()
     expect(screen.queryByTestId('eh-levers-same-cost')).toBeNull()
   })
 
@@ -1346,6 +1432,18 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(note.textContent).toMatch(/^Out of date: the network changed after the study ran/)
     expect(note.className).toMatch(/text-warn/)
   })
+
+  it.each([[true, false], [false, false], [true, true]])(
+    'names an app update that corrected the study (solved since: %s, edited: %s)', async (stale, edited) => {
+      done()
+      vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+        { ...WITH_PIPE, stale, edited_since_study: edited, corrected_since_study: true } as never)
+      await openPanel()
+      const note = await screen.findByTestId('eh-report-stale')
+      expect(note.textContent).toBe('Out of date: an app update corrected the reliability calculation after the study ran. '
+        + 'Run the study again for a current export. The JSON file notes this too.')
+      expect(note.className).toMatch(/text-warn/)
+    })
 
   it('words the not-edited stale export as muted, without the edit warning', async () => {
     done()
@@ -1731,6 +1829,21 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.getAttribute('data-status')).toBe('skipped')
     expect(flag.textContent).toMatch(/no electrolyser/)
     expect(flag.textContent).not.toMatch(/0\.00/)
+  })
+
+  it('says that the hydrogen cost of an older study is out of date', async () => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: null, notes: null, unit_costs_out_of_date: true,
+        lcoh_status: 'not_established' as const, lcoh_note: 'The study counted every plant for all periods.' },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoh-flag')
+    expect(flag.textContent).toContain('out of date: run the study again')
+    expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {

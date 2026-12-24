@@ -176,6 +176,7 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
             a page reload. */}
         {bothPicked && (
           <ErrorBoundary key={`${a}|${b}|${tab}`} label="This comparison failed to render">
+            <OutdatedSolves a={a} b={b} />
             {tab === 'overview'        && <OverviewTab       a={a} b={b} />}
             {tab === 'capacity'        && <CapacityTab       a={a} b={b} />}
             {tab === 'dispatch'        && <DispatchTab       a={a} b={b} />}
@@ -190,6 +191,23 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
         )}
       </div>
     </div>
+  )
+}
+
+/** Above every tab: a plan from before a corrected solve rule beside one from after it would show the
+ *  correction as a difference between the two projects. */
+function OutdatedSolves({ a, b }: { a: string; b: string }) {
+  const qA = useQuery({ queryKey: ['results-summary', a], queryFn: () => projectsApi.resultsSummary(a), staleTime: 30_000 })
+  const qB = useQuery({ queryKey: ['results-summary', b], queryFn: () => projectsApi.resultsSummary(b), staleTime: 30_000 })
+  const old = [qA.data?.solve_outdated && a, qB.data?.solve_outdated && b].filter(Boolean) as string[]
+  if (old.length === 0) return null
+  const names = old.map(x => `“${x}”`).join(' and ')
+  return (
+    <p role="status" data-testid="compare-outdated-solves"
+      className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+      The app now solves {names} more accurately. Open {old.length > 1 ? 'each project' : 'the project'}, run it
+      again and save it before you compare: until then a difference can come from the correction.
+    </p>
   )
 }
 
@@ -1478,6 +1496,9 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
         <PeriodSelector periods={periods} value={period} onChange={setPeriod} />
         <CarrierFilter {...bindCarrierFilter(filter, availableCarriers)} label="Emitter" />
       </div>
+      {[sa, sb].map(s => s.emissions?.efficiency_note && (
+        <p key={s.project} role="note" className="text-[11px] text-warn">{s.project}: {s.emissions.efficiency_note}</p>
+      ))}
 
       <Section title="Total CO₂ emissions" subtitle={periodLabel(period)}>
         <ABKpiPair
@@ -1631,15 +1652,19 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
       for (const e of Object.values(out)) {
         // OPEX withheld (it holds a storage charge cost priced at no prices):
         // the LCOE built on it is withheld too.
-        if (e.opex_meur === null || e.lcoe_eur_per_mwh === null) {
+        if (e.opex_meur === null) {
           e.lcoe_eur_per_mwh = null
           continue
         }
         const cashOpexTotal =
           e.opex_meur.total - (e.curtailment_cost_meur?.total ?? 0) - (e.lost_load_cost_meur?.total ?? 0)
         const denomTotal = e.dispatch_gwh.total * 1000  // GWh → MWh
-        e.lcoe_eur_per_mwh.total =
-          denomTotal > 0 ? (e.capex_meur.total + cashOpexTotal) * 1e6 / denomTotal : 0
+        // Without output there is no cost per MWh: null, and no entry for a
+        // period without output. Never 0, which reads as the cheapest.
+        if (!(denomTotal > 0)) {
+          e.lcoe_eur_per_mwh = null
+          continue
+        }
         const periods = new Set<string>([
           ...Object.keys(e.capex_meur.by_period),
           ...Object.keys(e.opex_meur.by_period),
@@ -1652,11 +1677,11 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
             (e.opex_meur.by_period[p] ?? 0)
             - (e.curtailment_cost_meur?.by_period[p] ?? 0)
             - (e.lost_load_cost_meur?.by_period[p] ?? 0)
-          recomputed[p] = denom > 0
-            ? ((e.capex_meur.by_period[p] ?? 0) + cashOpexP) * 1e6 / denom
-            : 0
+          if (denom > 0) recomputed[p] = ((e.capex_meur.by_period[p] ?? 0) + cashOpexP) * 1e6 / denom
         }
-        e.lcoe_eur_per_mwh.by_period = recomputed
+        e.lcoe_eur_per_mwh = {
+          total: (e.capex_meur.total + cashOpexTotal) * 1e6 / denomTotal, by_period: recomputed,
+        }
       }
       return out
     }
@@ -1698,14 +1723,12 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
 
   // Derive per-metric maps for the existing ABBarChart / ABTable so we
   // can reuse the same building blocks Phase 1 already shipped.
-  const projectMetric = (
-    side: Record<string, CarrierEconomics>,
-    metric: keyof CarrierEconomics,
-  ): Record<string, CarrierPeriodValue | null> =>
-    Object.fromEntries(Object.entries(side).map(([c, e]) => [c, e[metric] as CarrierPeriodValue | null]))
-
-  const lcoeA = projectMetric(ecA, 'lcoe_eur_per_mwh')
-  const lcoeB = projectMetric(ecB, 'lcoe_eur_per_mwh')
+  const lcoeCarriers = unionCarriers(ecA, ecB)
+  const lcoeMap = (side: Record<string, CarrierEconomics>): Record<string, CarrierPeriodValue | null> =>
+    Object.fromEntries(lcoeCarriers.map(c =>
+      [c, readLcoe(side[c], period) === null ? null : side[c].lcoe_eur_per_mwh]))
+  const lcoeA = lcoeMap(ecA)
+  const lcoeB = lcoeMap(ecB)
 
   const fmtMEur = (v: number) => `${v.toFixed(2)} M€`
   const fmtEurMwh = (v: number) => `${v.toFixed(2)} €/MWh`
@@ -1730,6 +1753,9 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
           bName={sb.project}
           mapA={lcoeA}
           mapB={lcoeB}
+          nullReason={(side, c) => side === 'A'
+            ? lcoeReason(ecA[c], sa.economics?.unavailable_reason)
+            : lcoeReason(ecB[c], sb.economics?.unavailable_reason)}
           period={period}
           unit="€/MWh"
           selectedCarrier={filter.selectedCarrier}
@@ -1839,7 +1865,7 @@ function EconomicsTable({
           // non-trivial value for that bucket — keeps the table compact
           // on carriers without storage / curtailment / lost-load.
           // va/vb null = withheld for a price limit (an integer solve).
-          type Row = { label: string; hint?: string; va: number | null; vb: number | null; fmt: (n: number) => string; invert: boolean; sub?: boolean }
+          type Row = { label: string; hint?: string; va: number | null; vb: number | null; fmt: (n: number) => string; invert: boolean; sub?: boolean; whyA?: string; whyB?: string }
           const splitRows: Row[] = [
             { label: 'Gen cost',           va: readPV(A?.gen_cost_meur, period),            vb: readPV(B?.gen_cost_meur, period),            fmt: fmtMEur, invert: true, sub: true },
             { label: 'Storage charge cost', va: readNullablePV(A?.storage_charge_cost_meur, period), vb: readNullablePV(B?.storage_charge_cost_meur, period), fmt: fmtMEur, invert: true, sub: true },
@@ -1859,9 +1885,12 @@ function EconomicsTable({
             { label: 'CAPEX',    va: readPV(A?.capex_meur,   period), vb: readPV(B?.capex_meur,   period), fmt: fmtMEur,    invert: true  },
             { label: 'Dispatch', va: readPV(A?.dispatch_gwh, period), vb: readPV(B?.dispatch_gwh, period), fmt: v => `${v.toFixed(1)} GWh`, invert: false },
             // Not the investment case's LCOE (guided-results 04, UX (32)): the carrier's cost per MWh.
-            { label: figureName('carrier_lcoe'), hint: figureBasis('carrier_lcoe'), va: readNullablePV(A?.lcoe_eur_per_mwh, period), vb: readNullablePV(B?.lcoe_eur_per_mwh, period), fmt: fmtEurMwh, invert: true  },
+            { label: figureName('carrier_lcoe'), hint: figureBasis('carrier_lcoe'), va: readLcoe(A, period), vb: readLcoe(B, period), fmt: fmtEurMwh, invert: true, whyA: lcoeReason(A, reasonA), whyB: lcoeReason(B, reasonB) },
           ]
-          return rows.map((r, i) => (
+          return rows.map((r, i) => {
+            const whyA = r.whyA ?? reasonA
+            const whyB = r.whyB ?? reasonB
+            return (
             <tr key={`${c}-${r.label}`} className="border-b border-border/40">
               {i === 0 && (
                 <td rowSpan={rows.length} className="py-1 text-text align-top font-medium">{carrierDisplayName(c)}</td>
@@ -1869,21 +1898,22 @@ function EconomicsTable({
               <td className={`py-1 text-right ${r.sub ? 'text-muted/70 pr-1 pl-3 italic' : 'text-muted'}`} title={r.hint}>{r.label}</td>
               <td className={`py-1 text-right font-mono ${r.sub ? 'text-text/80' : 'text-text'}`}>
                 {!availableA ? <UnavailableCell />
-                  : r.va === null ? <span className="text-muted">{withheldCell(reasonA)}</span> : r.fmt(r.va)}
+                  : r.va === null ? <span className="text-muted">{withheldCell(whyA)}</span> : r.fmt(r.va)}
               </td>
               <td className={`py-1 text-right font-mono ${r.sub ? 'text-text/80' : 'text-text'}`}>
                 {!availableB ? <UnavailableCell />
-                  : r.vb === null ? <span className="text-muted">{withheldCell(reasonB)}</span> : r.fmt(r.vb)}
+                  : r.vb === null ? <span className="text-muted">{withheldCell(whyB)}</span> : r.fmt(r.vb)}
               </td>
               <td className="py-1 text-right font-mono">
                 {!(availableA && availableB)
                   ? <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>
                   : (r.va === null || r.vb === null)
-                    ? <span className="text-muted">{withheldCell(r.va === null ? reasonA : reasonB)}</span>
+                    ? <span className="text-muted">{withheldCell(r.va === null ? whyA : whyB)}</span>
                     : <Delta v={r.vb - r.va} fmt={r.fmt} invert={r.invert} />}
               </td>
             </tr>
-          ))
+            )
+          })
         })}
       </tbody>
     </table>
@@ -2752,7 +2782,7 @@ function StorageUnitTable({
 
 function ABBarChart({
   aName, bName, mapA, mapB, period, unit, selectedCarrier, availableA = true, availableB = true,
-  withheldA, withheldB,
+  withheldA, withheldB, nullReason,
 }: {
   aName: string
   bName: string
@@ -2775,11 +2805,14 @@ function ABBarChart({
   availableB?: boolean
   withheldA?: string
   withheldB?: string
+  // Why one carrier's figure is null, where the reason differs by carrier.
+  nullReason?: (side: 'A' | 'B', carrier: string) => string | undefined
 }) {
   const data = useMemo(() => {
     const carriers = unionCarriers(mapA, mapB)
       .filter(c => selectedCarrier == null || c === selectedCarrier)
     return carriers.map(c => ({
+      key: c,
       carrier: carrierDisplayName(c),
       [aName]: readNullablePV(mapA[c], period),
       [bName]: readNullablePV(mapB[c], period),
@@ -2802,9 +2835,11 @@ function ABBarChart({
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
           <XAxis dataKey="carrier" tick={{ fontSize: 11 }} />
           <YAxis tick={{ fontSize: 11 }} label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
-          <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number, name: string) =>
-            v == null && (withheldA || withheldB)
-              ? withheldCell(name === aName ? withheldA : withheldB)
+          <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number, name: string, item) =>
+            v == null && (withheldA || withheldB || nullReason)
+              ? withheldCell(nullReason
+                ? nullReason(name === aName ? 'A' : 'B', item.payload.key)
+                : name === aName ? withheldA : withheldB)
               : `${(v ?? 0).toFixed(2)} ${unit}`} />
           {/* Legend at the top so it never collides with an axis label below. */}
           <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
@@ -3444,6 +3479,19 @@ function readPV(pv: CarrierPeriodValue | undefined, period: PeriodChoice): numbe
 // readPV for a price-based figure the backend may withhold: null stays null.
 function readNullablePV(pv: CarrierPeriodValue | null | undefined, period: PeriodChoice): number | null {
   return pv === null ? null : readPV(pv, period)
+}
+
+// A carrier's cost per MWh, null where it does not exist: no output over the
+// horizon or in the period, a carrier the scenario does not have, or an OPEX
+// withheld for a price limit. `lcoeReason` says which.
+function readLcoe(e: CarrierEconomics | undefined, period: PeriodChoice): number | null {
+  const pv = e?.lcoe_eur_per_mwh
+  if (!pv) return null
+  return period === 'all' ? pv.total : pv.by_period[period] ?? null
+}
+
+function lcoeReason(e: CarrierEconomics | undefined, priceReason: string | undefined): string | undefined {
+  return e?.opex_meur === null ? priceReason : 'no_output'
 }
 
 function unionCarriers(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
