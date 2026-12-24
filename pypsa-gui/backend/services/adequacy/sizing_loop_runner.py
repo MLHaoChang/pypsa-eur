@@ -823,7 +823,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
             undo.append(built_rings.give(n, built_rings.held_sizes(n)))
             status, condition = built_rings.size(
                 n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
-                rounding=built_rings.rounding(n, cfg, solver_options or {}))
+                rounding=built_rings.rounding(n, cfg, solver_options or {}), until=built_rings.deadline(base))
         watcher.disarm()
         if status != "ok":
             return {"status": status, "condition": condition, "info": info}
@@ -1198,6 +1198,7 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
     if refused:
         raise SizingLoopRefusal("; ".join(refused))
     base = network.copy()
+    built_rings.forget(base)                                  # all rounds share one time limit for sizes in rings
     _check_inputs(base, inp)
     solve = solve or solve_once
     last: dict = {}

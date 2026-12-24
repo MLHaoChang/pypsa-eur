@@ -509,3 +509,118 @@ def test_a_stopped_or_failed_search_leaves_the_results_as_they_were(before, why)
     for a, b in zip(now[1:4], was[1:4]):
         pd.testing.assert_frame_equal(a, b)
     assert n.lines.at["ab", "x"] == 10.0
+
+
+@pytest.mark.parametrize(
+    "limits, size",
+    [
+        ({"s_nom_mod": 60.0, "s_nom_max": 100.0}, 60.0),
+        ({"s_nom_mod": 40.0, "s_nom_min": 50.0, "s_nom_max": 110.0}, 80.0),
+    ],
+)
+def test_the_app_builds_whole_units_within_the_limits(limits, size, install_network):
+    n = install_network(_ring(**limits))
+    status, _condition, log = _run(n)
+    assert status == "ok", log[-3000:]
+    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(size)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_networks_whose_limits_are_no_multiples_of_the_unit(seed):
+    n = _random(seed, 2, unit=25.0)
+    n.lines.loc["C0", ["s_nom_min", "s_nom_max"]] = [30.0, 110.0]
+    n.lines.loc["C1", "s_nom_max"] = 60.0
+    n.lines.loc["C1", "s_nom"] = 40.0
+    report = Search(n, n.snapshots, _solver(n)).run()
+    size = n.lines.s_nom_opt
+    assert size["C0"] in (50.0, 75.0, 100.0) and size["C1"] in (0.0, 25.0, 50.0)
+    cheapest = min(
+        _by_hand(n, {"C0": a, "C1": b})
+        for a, b in itertools.product((50.0, 75.0, 100.0), (0.0, 25.0, 50.0))
+    )
+    assert report.cost <= cheapest * (1 + 1e-3)
+
+
+def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
+    """A clock on which every solve takes half an hour."""
+    now = [0.0]
+    monkeypatch.setattr(built_rings, "_now", lambda: now[0])
+
+    def solves(n):
+        before, solve = now[0], _solver(n)
+
+        def run():
+            now[0] += 1800.0
+            return solve()
+
+        assert built_rings.size(n, n.snapshots, run, print)[0] == "ok"
+        size = n.lines.at["ab", "s_nom_opt"]
+        assert built_rings.misses(n, n.snapshots, {("Line", "ab"): size}) == []
+        return (now[0] - before) / 1800.0
+
+    n = _ring()
+    built_rings.forget(n)
+    first, second, third = solves(n), solves(n), solves(n)
+    assert first > second > third
+    assert third <= 10  # a plan and its prices, without a search
+    assert "stopped at its limit of 20 hours" in built_rings.notes(n)[0]
+    built_rings.forget(n)
+    assert solves(n) == first
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        "text",
+        ["ab"],
+        7,
+        {"ALL": "text"},
+        {"ALL": None},
+        {"ALL": {"gap": 0.1}, "2030": {"sized": [["Line", "ab"]]}},
+        {"ALL": {"sized": "ab", "gap": 0.1, "more_as_entered": 0.1}},
+        {"ALL": {"sized": [["Line", 5]], "gap": 0.1, "more_as_entered": 0.1}},
+        {"ALL": {"sized": [["Line", "ab"]], "gap": "big", "more_as_entered": 0.1}},
+        {"ALL": {"sized": [["Line", "ab"]], "gap": [1], "more_as_entered": 0.1}},
+        {"ALL": {"old_losses": "ab"}},
+        {"ALL": {"old_losses": {"ab": 1}}},
+    ],
+)
+def test_damaged_notes_in_a_file_say_nothing(damaged):
+    n = _ring()
+    n.meta[built_rings.META_KEY] = damaged
+    assert built_rings.notes(n) == []
+
+
+def test_long_names_and_many_entries_are_cut():
+    n = _ring()
+    many = {f"{k}" * 90: {"old_losses": ["x" * 500] * 50} for k in range(1000, 1500)}
+    n.meta[built_rings.META_KEY] = many
+    texts = built_rings.notes(n)
+    assert len(texts) == 100 and max(map(len, texts)) < 800
+
+
+def test_the_results_name_a_sized_line_outside_a_ring_with_todays_losses(
+    install_network,
+):
+    def solved(**cfg):
+        m = install_network(n.copy())
+        status, _condition, log = _run(m, **cfg)
+        assert status == "ok", log[-3000:]
+        return m
+
+    n = _ring(r=1.0)
+    n.remove("Line", "ac")
+    cfg = {"transmission_losses": True}
+    done = solved(**cfg)
+    (note,) = built_rings.notes(done)
+    assert note.startswith("The losses of “ab” are those of the size it has today")
+    assert built_rings.notes(solved()) == []
+    # Entered as planned, the losses belong to the size.
+    size = done.lines.at["ab", "s_nom_opt"]
+    n.lines.loc["ab", ["x", "r"]] *= 50.0 / size
+    n.lines.loc["ab", "s_nom"] = size
+    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = [0.995 * size, size]
+    assert built_rings.notes(solved(**cfg)) == []
+    # Held at one size, the solve has its impedance.
+    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = 2 * size
+    assert built_rings.notes(solved(**cfg)) == []
