@@ -198,6 +198,9 @@ class MCInputs:
     # E4-43: the units that burn a fuel (``fuel_tank.fuel_units``); a result says
     # of those on no tank that their fuel is taken as endless.
     fuel_units: tuple = ()
+    # Why the fuel of units that burn from a tank is not followed
+    # (``site_fuel.apply``); "" where it is, or there are none.
+    fuel_why: str = ""
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)

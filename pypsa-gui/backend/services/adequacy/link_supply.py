@@ -184,7 +184,9 @@ def assemble_fleet(
     network and scope give both the same fleet and the same CRN substreams.
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
-    it, so the hub side is copied once."""
+    it, so the hub side is copied once. The site's own fuel tank is on it
+    (``site_fuel``)."""
+    from services.adequacy import site_fuel
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
@@ -228,11 +230,11 @@ def assemble_fleet(
         side, keep_zero_capacity=keep_zero_capacity
     )
     if firm is None and not candidates and not firm_cands and not notes:
-        return inputs  # AL-5: byte-equal
+        return site_fuel.apply(side, inputs, scope)  # AL-5: byte-equal without a tank
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)
-    return dataclasses.replace(
+    inputs = dataclasses.replace(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
@@ -240,6 +242,7 @@ def assemble_fleet(
         supply_links=tuple(candidates + firm_cands),
         loads_off=off,
     )
+    return site_fuel.apply(side, inputs, scope)
 
 
 def _gen_series(n, name: str, attr: str, default: float) -> np.ndarray:

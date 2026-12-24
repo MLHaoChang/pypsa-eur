@@ -18,7 +18,8 @@ from project_templates import eh_templates as T  # noqa: N812
 from services.adequacy import fuel_source as FS  # noqa: N812
 from services.adequacy import fuel_tank, mc, site_fuel
 from services.adequacy.copt import CoptUnit, must_take_generators
-from services.adequacy.link_supply import assemble_fleet, fleet_side, loop_scope
+from services.adequacy.link_supply import assemble_fleet, loop_scope
+from services.pypsa_service import PyPSAService
 
 
 MICROGRID = pathlib.Path(T.__file__).parent / "eh_microgrid" / "island_config.json"
@@ -46,10 +47,11 @@ def _site(carrier="diesel", tie=20.0, eta=0.4):
 
 
 def _applied(n, project):
-    scope = loop_scope(n)
-    side = fleet_side(n, scope)
-    inputs = assemble_fleet(n, scope, side=side)
-    return site_fuel.apply(side, inputs, scope, project)
+    ctx = SimpleNamespace(storage_dir=project)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PyPSAService, "solve_target_context", classmethod(lambda cls: ctx))
+        inputs = assemble_fleet(n, loop_scope(n))
+    return inputs, inputs.fuel_why
 
 
 OWN = "datasheet"
@@ -59,13 +61,13 @@ def test_the_entered_tank_is_simulated(tmp_path):
     n = _site(tie=2.0)
     project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN), fuel_delivery_h=(48.0, OWN))
     inputs, why = _applied(n, project)
-    assert why is None
+    assert not why
     tank = inputs.tank
     assert (tank.fuel_mwh, tank.delivery_h) == (100.0, 48.0)
     assert tank.units == (("diesel_1", 0.4), ("diesel_2", 0.4), ("diesel_3", 0.4))
     assert not (tank.size_assumed or tank.delivery_assumed)
     assert fuel_tank.endless(inputs) == []
-    endless = assemble_fleet(n, loop_scope(n))
+    endless = _applied(n, None)[0]
     a, b = (mc.simulate(x, draws=300, seed=1)[0].mean() for x in (endless, inputs))
     assert b > a
 
@@ -101,7 +103,7 @@ def test_a_genset_that_never_fails_can_still_run_out_of_fuel(tmp_path):
     assert must_take_generators(n) == ["d"]
     project = _project(tmp_path, fuel_tank_mwh=(1200.0, OWN), fuel_delivery_h=(72.0, OWN))
     inputs, why = _applied(n, project)
-    assert why is None and fuel_tank.endless(inputs) == []
+    assert not why and fuel_tank.endless(inputs) == []
     hours = mc.simulate(inputs, draws=2000, seed=1)[0].mean()
     assert hours == pytest.approx(8736 / 3, rel=0.02)
 
@@ -111,17 +113,22 @@ def test_the_template_s_own_size_is_assumed(tmp_path):
     assert (tank.fuel_mwh, tank.size_assumed) == (570.0, True)
 
 
-@pytest.mark.parametrize("saved", [True, False])
-def test_without_a_size_the_fuel_stays_endless(tmp_path, saved):
-    project = _project(tmp_path, fuel_tank_mwh=None) if saved else None
-    inputs, why = _applied(_site(), project)
+def test_without_a_size_the_fuel_stays_endless(tmp_path):
+    inputs, why = _applied(_site(), _project(tmp_path, fuel_tank_mwh=None))
     assert (inputs.tank, why) == (None, site_fuel.NO_SIZE)
+    assert fuel_tank.endless(inputs)
+
+
+def test_a_project_without_island_requirements_says_nothing_of_a_tank(tmp_path):
+    for project in (None, tmp_path):
+        inputs, why = _applied(_site(), project)
+        assert (inputs.tank, why) == (None, "")
 
 
 def test_gas_engines_are_not_on_the_tank(tmp_path):
     project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
     inputs, why = _applied(_site("gas"), project)
-    assert (inputs.tank, why) == (None, None)
+    assert (inputs.tank, why) == (None, "")
     assert fuel_tank.endless(inputs) == ["diesel_1", "diesel_2", "diesel_3"]
 
 

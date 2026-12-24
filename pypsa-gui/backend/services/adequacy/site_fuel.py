@@ -44,15 +44,18 @@ def connected(scope, periods) -> bool:
     )
 
 
-def entered(project_dir) -> dict:
+def entered(project_dir) -> dict | None:
     """``{field: (value, assumed)}`` of the tank's size and the delivery time; a
-    field nobody filled in is not there. An unreadable file is its own error."""
+    field nobody filled in is not there. None where the project has no island
+    requirements, as a power grid. An unreadable file is its own error."""
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     if not project_dir:
-        return {}
+        return None
     cfg = load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME)
-    req = (cfg or {}).get("requirements") or {}
+    if cfg is None:
+        return None
+    req = cfg.get("requirements") or {}
     values, sources = req.get("values") or {}, req.get("sources") or {}
     return {
         f: (float(values[f]), sources.get(f, "assumed") == "assumed")
@@ -111,23 +114,32 @@ def _drawn(n, inputs):
     )
 
 
-def apply(n, inputs, scope, project_dir):
-    """``(inputs, why)``: with the site's tank, or as they are and ``why`` the
-    fuel of the gensets that burn from a tank is not followed (None: no such
-    genset, or it is followed). ``n``: the network the fleet was read from
-    (``link_supply.fleet_side``)."""
+def project_dir():
+    """Where the project a study runs for keeps its files: the study's own copy
+    of them on a worker (``private_study``), None for an unsaved project."""
+    from services.pypsa_service import PyPSAService
+
+    return getattr(PyPSAService.solve_target_context(), "storage_dir", None)
+
+
+def apply(n, inputs, scope):
+    """``inputs`` with the site's tank, or as they are with ``fuel_why`` the fuel
+    of the gensets that burn from one is not followed. ``n``: the network the
+    fleet was read from (``link_supply.fleet_side``)."""
     if not any(_on_tank(n, g) for g in inputs.fuel_units):
-        return inputs, None
-    said = entered(project_dir)
+        return inputs
+    said = entered(project_dir())
+    if said is None:
+        return inputs
     if "fuel_tank_mwh" not in said:
-        return inputs, NO_SIZE
+        return replace(inputs, fuel_why=NO_SIZE)
     size, size_assumed = said["fuel_tank_mwh"]
     if "fuel_delivery_h" in said:
         hours, hours_assumed = said["fuel_delivery_h"]
     elif connected(scope, inputs.periods):
         hours, hours_assumed = DELIVERY_H, True
     else:
-        return inputs, NO_DELIVERY
+        return replace(inputs, fuel_why=NO_DELIVERY)
     inputs = _drawn(n, inputs)
     tank = Tank(
         NAME,
@@ -142,4 +154,4 @@ def apply(n, inputs, scope, project_dir):
         size_assumed=size_assumed,
         delivery_assumed=hours_assumed,
     )
-    return replace(inputs, tank=tank), None
+    return replace(inputs, tank=tank)
