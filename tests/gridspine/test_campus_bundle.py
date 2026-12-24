@@ -81,9 +81,23 @@ def test_degov1_droops_on_electrical_power_with_k_its_reciprocal(tmp_path):
     camp, b = bundle(tmp_path)
     icons, cons = ("m",), ("t1", "t2", "t3", "k", "t4", "t5", "t6", "td", "tmax", "tmin", "droop", "te")
     v = dict(zip(icons + cons, _values(b, "DEGOV1")))
-    assert v["m"] == 1 and v["droop"] == 0.04 and v["k"] == pytest.approx(25.0)
+    # 4 % on 10 MW is 5 % on the machine's 12.5 MVA, the base DEGOV1 reads it on.
+    assert v["m"] == 1 and v["droop"] == 0.05 and v["k"] == pytest.approx(20.0)
     assert v["tmax"] == pytest.approx(10.0 / 12.5)                  # P_n / MBASE
     assert "DEGOV1" in read(b, "README.md") and CB.LEDGER[0] in read(b, "README.md")
+
+
+def test_the_droop_in_the_record_settles_as_the_campus_states(tmp_path):
+    """10 MW, 12.5 MVA, 4 %: 3 MW more settles at 50 Hz x (1 - 0.04 x 3 / 10) = 49.40 Hz (engine check E3-06)."""
+    _, b = bundle(tmp_path)
+    v = _values(b, "DEGOV1")
+    droop, tmax, mbase = v[11], v[9], 12.5
+    # DEGOV1 settles where its integrator's input is 0: speed deviation = - DROOP x electrical power, on MBASE.
+    assert 50.0 * (1.0 - droop * 3.0 / mbase) == pytest.approx(49.40)
+    assert tmax * mbase == pytest.approx(10.0)
+    text = read(b, "README.md")
+    assert "June 2019, Table 1.4); not run in PSS/E" in text
+    assert "DROOP = R MBASE / P_n" in text
 
 
 def test_an_isochronous_genset_has_no_droop(tmp_path):
@@ -91,7 +105,7 @@ def test_an_isochronous_genset_has_no_droop(tmp_path):
     del s["campus"]["units"]["GEN1"]["island"]["droop_pct"]
     _, b = bundle(tmp_path, s)
     v = _values(b, "DEGOV1")
-    assert v[11] == 0.0 and v[4] == pytest.approx(1.0 / CB.ISO_DROOP)
+    assert v[11] == 0.0 and v[4] == pytest.approx(0.8 / CB.ISO_DROOP)
 
 
 @pytest.mark.parametrize("excitation, emax", [("avr_pmg", 4.0), ("avr_shunt", 3.0)])
@@ -234,9 +248,9 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: G2 (load model by load kind) re-recorded README.md, manifest.json and model_assignment.csv and
 #: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
 MASTER_SHA256 = {
-    "model_assignment.csv": "20be58bd618fea0e66da8f419bf7d33cfa8a5fc197796f078433e248ba7fb829",
-    "README.md": "09b09c12540a8b2b251298407ab4c84a2ed0d222ea0510e35c6ffbaacdb53dfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
-    "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
+    "model_assignment.csv": "83ea468bb5cb05df4eca51a0dcf793a1da42ce7cacb75b3df4fcb4b69d6e3cc3",
+    "README.md": "4ac52a258a8d40d022ffc23da502c632a9a1941c105d199850fec6a171230e10",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
+    "TEST_HUB_h18.dyr": "767750acb204da02649004607dd4e4baa9321a82a51b085b74d7ed8012ba2ca2",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
     "emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
@@ -262,16 +276,16 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "fe82e063744916ddc80f31be93ffb4bd0744dcec1dc03cc59603b89310f986ba",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "manifest.json": "8ae6c3ac3dfa4c8d1f7f19ec949bf725a9145f3f8e7e55533999ae94804d720c",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
-    "psse_v35/TEST_HUB_h18.dyr": "1f7c7882464baa79aa2d4032d6cbf726c8ef9b22ac0e29711a03d729f9c67f61",
+    "psse_v35/TEST_HUB_h18.dyr": "317b3674b7a2a3fe22643614cb0b8cef6a50c3384854e8b2216f0fc3ef08a40e",
     "psse_v35/TEST_HUB_h18.mon": "919bd3668f0ae9dad850c9ffe65d3d901f8eb256abd78b4240533187276322d2",
     "psse_v35/TEST_HUB_h18.raw": "f0a2da11ff28cb02890c6c905c43a84978e92908c5479563a980aa142487acd0",
     "psse_v35/TEST_HUB_h18.seq": "4a2e6414ffe78e19b299e7490bfe2dbc2516e2b4d3be86e65a596f425bea547d",
     "psse_v35/TEST_HUB_h18.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "psse_v35/manifest.json": "93a18ff15adca07d9797e8258d068095ad85b8ce1dd51ed9df8a9f089d2b34f3",
+    "psse_v35/manifest.json": "4dfd772166badce112c704302184aefe815e6d503e93783587243a251ee015ab",
 }
 
 #: One psspy script per case of the default test battery (GC-04), by name.
