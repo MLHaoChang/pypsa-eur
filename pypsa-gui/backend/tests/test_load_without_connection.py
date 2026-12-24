@@ -24,6 +24,12 @@ ONE = (
 )
 
 
+HALL = (
+    "Load “hall” on bus “hall” is on a part of the site that no connection joins to the rest. The study can only "
+    "certify one connected site. Connect the parts, or study them as two projects."
+)
+
+
 def _with_camp(mw=5.0, **kw):
     n = _cert_network(units=6, **kw)
     n.add("Bus", "camp", carrier="AC")
@@ -79,13 +85,85 @@ def test_a_load_with_a_drawn_connection_is_not_refused(way):
     assert ("camp" in info["hub_buses"]) is (way["bus0"] == "hub")
 
 
-def test_a_part_that_an_import_of_its_own_feeds_is_not_refused():
+def _with_hall(grid="grid", mw=5.0, reverse=False, **kw):
+    """A hall with an import of its own, from the hub's grid or from another."""
     n = _cert_network(units=6)
-    n.add("Bus", ["grid 2", "hall"], carrier="AC")
-    n.add("Load", "hall", bus="hall", p_set=5.0)
-    _link(n, "import 2", "grid 2", "hall")
+    n.add("Bus", "hall", carrier="AC")
+    if grid not in n.buses.index:
+        n.add("Bus", grid, carrier="AC")
+    n.add("Load", "hall", bus="hall", p_set=mw)
+    _link(n, "import 2", *(("hall", grid) if reverse else (grid, "hall")), **kw)
     n.links.at["import 2", "eh_role"] = "grid_import"
-    assert A.unconnected_loads(n) == ([], [])
+    return n
+
+
+@pytest.mark.parametrize("grid", ["grid", "grid 2"])
+@pytest.mark.parametrize(
+    "way",
+    [
+        dict(),
+        dict(p_max_pu=0.0),
+        dict(p_nom=0.0),
+        dict(reverse=True, p_min_pu=-1.0, p_max_pu=0.0),
+        dict(reverse=True, p_min_pu=-1.0),
+    ],
+    ids=["open", "shut", "not built", "drawn backwards", "both ways, drawn backwards"],
+)
+def test_a_part_with_an_import_of_its_own_is_refused_and_named(grid, way):
+    """It was taken for the grid side, and its load dropped out (GK A2's review of E4-52)."""
+    n = _with_hall(grid, **way)
+    assert A.unconnected_refusal(n) == HALL
+    with pytest.raises(A.HubBoundaryError, match="part of the site"):
+        A.hub_boundary_copy(n, _pack())
+    if way != dict(p_nom=0.0):  # the study's own validation stops at a Link of 0 MW
+        got = _cert(_run(n, _pack()))
+        assert got.status == "not_established" and got.note == HALL
+
+
+def test_the_customers_of_another_grid_are_not_part_of_the_site():
+    n = _with_hall("grid 2", mw=0.0)
+    n.add("Load", "village", bus="grid 2", p_set=5.0)
+    assert A.unconnected_refusal(n) is None  # the Link only brings power to the hall
+
+
+@pytest.mark.parametrize("p_max_pu", [1.0, 0.0], ids=["open", "shut"])
+def test_a_hall_joined_to_the_hub_is_counted_with_it(p_max_pu):
+    n = _link(_with_hall(), "tie", "hub", "hall", p_max_pu=p_max_pu)
+    assert A.unconnected_refusal(n) is None
+    _copy, info = A.hub_boundary_copy(n, _pack())
+    assert {"hub", "hall"} <= set(info["hub_buses"])
+
+
+def test_both_kinds_are_named_together():
+    n = _with_hall()
+    n.add("Bus", "camp", carrier="AC")
+    n.add("Load", "camp", bus="camp", p_set=5.0)
+    assert A.unconnected_refusal(n) == f"{ONE} {HALL}"
+
+
+def test_under_the_other_rule_such_a_part_is_counted_as_before():
+    n = _with_hall()
+    n.links["eh_role"] = ""
+    n.buses["eh_poc"] = [b == "grid" for b in n.buses.index]
+    assert A.unconnected_refusal(n) is None
+    _copy, info = A.hub_boundary_copy(n, _pack())
+    assert {"hub", "hall"} <= set(info["hub_buses"])
+
+
+def test_a_load_on_the_grid_side_is_left_out_and_named():
+    n = _cert_network(units=6)
+    n.add("Load", "village", bus="grid", p_set=5.0)
+    n.add("Load", "idle village", bus="grid", p_set=0.0)
+    assert A.unconnected_refusal(n) is None
+    report, bare = _run(n, _pack()), _run(_cert_network(units=6), _pack())
+    assert _cert(report).status == "ok"
+    assert (
+        _cert(report).payload["lole_h_per_year"]
+        == _cert(bare).payload["lole_h_per_year"]
+    )
+    assert [x for x in report.notes if "village" in x] == [
+        "Load “village” on bus “grid” is on the grid side of the connection and isn't counted."
+    ]
 
 
 @pytest.mark.parametrize("off", ["zero", "inactive", "removed"])
@@ -138,6 +216,7 @@ def test_an_older_study_of_such_a_site_reads_out_of_date():
         R.ENGINE_KEY: 16,
     }
     assert R.outdated(record, _with_camp()) is True
+    assert R.outdated(record, _with_hall()) is True
     assert R.outdated(record, _cert_network()) is False
     assert R.outdated(record, None) is True
     assert R.outdated(record | {R.ENGINE_KEY: 18}, _with_camp()) is False
@@ -148,16 +227,17 @@ def test_without_a_certification_there_is_nothing_to_refuse():
     assert "no connection" not in str(report)
 
 
+@pytest.mark.parametrize("site, words", [(_with_camp, ONE), (_with_hall, HALL)])
 @pytest.mark.parametrize(
     "stages", [None, ["apply_pack", "ens_solve", "mc_certify", "assemble"]]
 )
 def test_the_study_refuses_at_its_start_before_any_solve(
-    client, install_network, stages
+    client, install_network, stages, site, words
 ):
-    install_network(_with_camp())
+    install_network(site())
     r = client.post(
         "/api/results/eh_study", json={"archetype": "off_grid", "stages": stages}
     )
-    assert r.status_code == 422 and r.json()["detail"] == ONE
+    assert r.status_code == 422 and r.json()["detail"] == words
     ready = client.get("/api/results/eh_readiness", params={"archetype": "off_grid"})
-    assert ready.json()["mc_boundary"]["error"] == ONE
+    assert ready.json()["mc_boundary"]["error"] == words

@@ -36,9 +36,10 @@ only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
 
-Revision 18 (E4-52): a load that no branch joins to the site or to the grid
-used to drop out of the certification. An older study is marked when its
-network has one (``archetypes.unconnected_loads``) or is not at hand.
+Revision 18 (E4-52): a load that no branch joins to the hub or to the grid, or
+one on a part of the site with an import of its own, used to drop out of the
+certification. An older study is marked when its network has one
+(``archetypes.unconnected_refusal``) or is not at hand.
 """
 
 from __future__ import annotations
@@ -93,9 +94,9 @@ def _reach_does_not_matter(n) -> bool:
 
 
 def _every_load_is_connected(n) -> bool:
-    from services.adequacy.archetypes import unconnected_loads
+    from services.adequacy.archetypes import unconnected_refusal
 
-    return not unconnected_loads(n)[0]
+    return unconnected_refusal(n) is None
 
 
 def corrected_fields(payload) -> dict:
