@@ -4,6 +4,8 @@
 """E4-57: on a plan built in stages the firm floor and the derates come from each period's
 own diagram, not from every unit that is ever built at the highest load."""
 
+from types import SimpleNamespace
+
 import pytest
 from services.adequacy import coupling, rbd, rbd_stages
 from services.adequacy import ram_exchange as X
@@ -227,6 +229,18 @@ def test_the_loop_tightens_the_period_that_asks_for_more():
         F._merge_firm(None, None, broken, "x")
 
 
+def test_the_loops_ram_check_hands_on_every_periods_floor(monkeypatch):
+    _units(monkeypatch)
+    n = _site({2030: 20.0, 2035: 20.0}, old_until=2035)
+    me = SimpleNamespace(network=n, caps={}, run_id="run", target=0.99)
+    firm = feedback_template.Template.ram(me, {}, {"round": 1})["firm"]
+    assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 1))
+    me.target = 0.9995
+    assert "firm floor in 2035" in str(
+        feedback_template.Template.ram(me, {}, {"round": 1})["not_evaluated"]
+    )
+
+
 def test_the_periods_reach_the_next_solve_and_the_record():
     firm = _firm(p2030=(40.0, 2), p2035=(20.0, 1))
     (row,) = feedback_template.firm_row(firm, "run")
@@ -238,8 +252,6 @@ def test_the_periods_reach_the_next_solve_and_the_record():
 
 
 def test_a_plan_with_periods_is_staged():
-    from types import SimpleNamespace
-
     from services import study_chain
 
     n = _site({2030: 20.0, 2035: 20.0})
