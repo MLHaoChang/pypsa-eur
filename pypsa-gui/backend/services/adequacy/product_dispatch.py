@@ -68,8 +68,6 @@ _EXACT, _HELD = 1e-9, 5e-7
 _DECIMALS = 6
 #: The most a unit's limits give way to that rounding, as a share of its size.
 _MOST_DUST = 1e-4
-#: HiGHS' mark of the presolve rule "Aggregator". In 1.14 it overwrites memory on some plans, and the process dies.
-_NO_AGGREGATOR = 1 << 12
 #: HiGHS' simplex strategies, and what is tried in turn when it finds no plan: option, value, usual value.
 _DUAL, _PRIMAL = 1, 4
 _OTHER_WAYS = (
@@ -259,7 +257,6 @@ class _Model:
             ("dual_feasibility_tolerance", _EXACT),
             ("mip_feasibility_tolerance", _EXACT),
             ("mip_rel_gap", 0.0),
-            ("presolve_rule_off", _NO_AGGREGATOR),
         ):
             self.solver.setOptionValue(key, value)
         self.solver.passModel(lp)
@@ -294,14 +291,12 @@ class _Model:
             self.all_columns.size, self.all_columns, costs.ravel()
         )
         self.solver.setOptionValue("simplex_strategy", _DUAL)
-        # Presolve mostly saves time, but some plans take twenty times the branches with it.
-        for presolve, nodes in (("choose", FEW_NODES), ("off", MOST_NODES)):
-            self.solver.clearSolver()
-            self.solver.setOptionValue("presolve", presolve)
-            self.solver.setOptionValue("mip_max_nodes", nodes)
-            self.solver.run()
-            if settled or self.solver.getModelStatus() == self.optimal:
-                break
+        # With presolve HiGHS 1.14 can give a wrong optimum (E1-39), or crash.
+        self.solver.setOptionValue("presolve", "off")
+        self.solver.setOptionValue(
+            "mip_max_nodes", FEW_NODES if settled else MOST_NODES
+        )
+        self.solver.run()
         self.solver.setOptionValue("presolve", "choose")
         status = self.solver.getModelStatus()
         plan = np.array(self.solver.getSolution().col_value)

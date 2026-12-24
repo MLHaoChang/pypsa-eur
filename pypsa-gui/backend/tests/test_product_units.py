@@ -337,11 +337,17 @@ def test_no_plan_is_used_that_the_solver_did_not_finish(monkeypatch):
         m.solve_whole(m.costs, 1e-7)
 
 
-def test_the_solver_leaves_out_the_rule_that_can_crash_it():
-    """HiGHS 1.14's "Aggregator" ended the process on a random site; 1.16.1 solves the same plan. No exception would
-    reach the caller, so this keeps the rule off until the pinned version is one without the fault."""
+def test_on_and_off_is_solved_without_presolve():
+    """With it HiGHS 1.14 can give a wrong optimum (E1-39), and on one random site the process died."""
     m = P._Model(P.Dispatch(read_system(_site())), 48)
-    assert m.solver.getOptionValue("presolve_rule_off")[1] == 1 << 12
+    presolve, run = [], m.solver.run
+    m.solver.run = lambda: (
+        presolve.append(m.solver.getOptionValue("presolve")[1]) or run()
+    )
+    m.solve_whole(m.costs, 1e-7)
+    m.solve_whole(m.costs, 1e-3, settled=True)
+    m.solve(m.costs)
+    assert presolve == ["off", "off", "choose"]
 
 
 # ── the end of the window, ranks, and units held back ─────────────────────
