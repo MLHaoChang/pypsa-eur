@@ -351,3 +351,20 @@ def test_a_load_without_a_carrier_value_reads_the_same():
     n = _site()
     n.loads["carrier"] = float("nan")
     assert not reads_differently(n)
+
+
+def test_a_heat_bus_without_a_carrier_makes_no_neighbour_electric():
+    n = _brine()
+    n.add("Bus", "blank")
+    n.buses.at["blank", "carrier"] = ""
+    n.add("Load", "radiators", bus="blank", carrier="heat", p_set=50.0)
+    n.add("Line", "cable", bus0="blank", bus1="well", x=0.1)
+    assert electric_buses(n) == {"site"} and electric_loads(n) == ["hall", "pump"]
+
+
+def test_a_lossy_path_to_an_unknown_bus_is_named():
+    from services.adequacy import dtc
+
+    n = _brine()
+    n.add("Link", "long", bus0="site", bus1="well", p_nom=5.0, efficiency=0.5)
+    assert dtc._priority_caveats(n, SolverConfig(), exclude=set())[1] == ["long"]
