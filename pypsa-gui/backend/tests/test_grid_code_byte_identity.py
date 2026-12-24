@@ -47,17 +47,17 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
-        "scorecard": "0887f584e6339841a97117b028b8be351fc49f9b0b9cccde896049f4773cc734",
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
-        "chapter": "94d14f17315402a4b38ee051d7f7c3900e3ec94146a8e5ad5a9803e6f5096e4c",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "scorecard": "f20ffc7fb7e40b31743279d6ed6b338a8ca691fc7031476e09f73e873bb11fb8",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "chapter": "37d4550132998ce4533f3e461f3e97c44d1e8adcf43b5b13c9b65f85a1675290",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
-        "scorecard": "43ddc6c4b68f47a5fe5817fb1e61318b4da47a518556614806f3dafaf4d4fec3",
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
-        "chapter": "405159353341d83b28161863164c2a00a7d876aab2205c1bcb50a3f0b4057e17",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "scorecard": "3ada7789c29fb52f1620580acb1545e3569a8c446a2571f601731393c7669633",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names; and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone); and #3291 (the N-1 row's source says "on the campus as described, without the purchases")
+        "chapter": "e79f8510dc8cac8bfb7eae7ec7896e27870c5bb67103cd11b6bdddd988f99fd5",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
 }

@@ -368,8 +368,6 @@ class SelectionState:
     #: (``open_reactive_limits``), and whether everything else holds.
     open_limits: frozenset = frozenset()
     else_feasible: bool = False
-    #: How many hours the run has (``chosen_hours_only``).
-    hours_of_run: int | None = None
 
     def stands_against(self, open_limits, cost, own_cost) -> bool:
         """Whether this choice (``own_cost`` per year) stands against another
@@ -514,7 +512,7 @@ def chosen_hours_only(n: int, hours_of_run) -> str:
         f"Judged at the chosen hours only, {n} of {hours_of_run}."
 
 
-def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataFrame:
+def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
@@ -550,12 +548,7 @@ def _compliance(study, req, profile, hours_of_run=None, trial=False) -> pd.DataF
         cable["hours_judged"], cable["hours_failing"] = len(judged), len(over)
         cable = count_hours(withdraw_unsolved(cable, unsolved), unsolved)
         del cable["_hours"]
-    out = pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
-    words = chosen_hours_only(len(study.flows), hours_of_run)
-    if words:
-        at = out["hours_judged"].notna()
-        out.loc[at, "detail"] = out.loc[at, "detail"].map(lambda d: f"{d.rstrip('.')}. {words}" if d else words)
-    return out
+    return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
 # --------------------------------------------------------------------------
@@ -1553,7 +1546,7 @@ def _dispatch_table(study):
 def select_assets(campus_spec, hourly, selection, library, req, profile, criteria: SizingCriteria = SizingCriteria(),
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
-                  period_years=None, hours_of_run=None, run: HourRun = HourRun()) -> dict:
+                  period_years=None, run: HourRun = HourRun()) -> dict:
     """Least-cost assets for ``campus_spec`` at the hours of ``selection``, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
 
@@ -1579,9 +1572,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     weightings (plan C14, ``period_spans``); None takes every span as
     assumed. The horizon they give, and its notes, are ``scope["horizon"]``.
 
-    ``hours_of_run`` is how many hours the run has; a verdict that rests on
-    fewer says so (``chosen_hours_only``). ``run`` says how the hours are run
-    (``HourRun``)."""
+    ``run`` says how the hours are run (``HourRun``)."""
     profile = load_grid_code(profile) if isinstance(profile, str) else profile
     if pcc_tap_control not in PCC_TAP_CONTROL:
         raise ContractError(f"pcc_tap_control is {pcc_tap_control!r}; allowed {list(PCC_TAP_CONTROL)}")
@@ -1595,7 +1586,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     periods = sorted(installed)
     spans, span_source = period_spans(periods, period_years)
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False, run=run)
-    as_is = _compliance(base, req, profile, hours_of_run)
+    as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
     needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
     history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
@@ -1604,7 +1595,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control, run=run)
-        compliance = _compliance(study, req, profile, hours_of_run, trial=True)
+        compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
@@ -1686,5 +1677,5 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                       **reactive_scope(study, req, profile)},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     skip, sound and not open_limits, (spans, span_source),
-                                    frozenset(open_limits), sound, hours_of_run)}
+                                    frozenset(open_limits), sound)}
     return leave_open(out, open_limits)

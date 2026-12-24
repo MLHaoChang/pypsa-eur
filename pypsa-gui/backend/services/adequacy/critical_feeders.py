@@ -268,11 +268,12 @@ def critical_feeders(
         resolve_outage_params,
     )
 
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     # Electrical buses only: a conversion Link from a fuel or heat bus is a
     # supplying unit the fleet walk already samples, not a feeder.
-    buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
+    electric = demand_buses(n)
+    buses = [str(b) for b in hub_buses if str(b) in electric]
     if not buses or "eh_critical" not in n.buses.columns:
         return [], {}
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
@@ -534,8 +535,14 @@ def pocket_series(
     """One ``Pocket`` per composed pocket and per bounded one (``bound``),
     with its load per snapshot read on the MC's own demand basis
     (``demand.demand_frame_for``) and what each feeder carries
-    (``feeder_mw``, from ``critical_feeders``)."""
-    from services.adequacy.demand import demand_frame_for
+    (``feeder_mw``, from ``critical_feeders``). A pocket whose loads are all
+    switched off is not evaluated: no ``Pocket``, and its rows say why."""
+    from services.adequacy.demand import (
+        demand_frame_for,
+        loads_in_service,
+        loads_off,
+        off_words,
+    )
 
     pockets: dict[tuple, Pocket] = {}
     for r in rows:
@@ -572,7 +579,7 @@ def pocket_series(
     loads = n.loads
     for key, p in pockets.items():
         load = np.zeros(len(snapshots))
-        for l in loads.index:
+        for l in loads_in_service(n):
             if str(loads.at[l, "bus"]) not in key:
                 continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
@@ -580,6 +587,23 @@ def pocket_series(
             else:
                 load += _cap(loads, str(l), "p_set")
         p.load = load
+    off = [
+        x
+        for x in loads_off(n)
+        if str(loads.at[x, "bus"]) in {b for k in pockets for b in k}
+    ]
+    on = {str(loads.at[x, "bus"]) for x in loads_in_service(n)}
+    for key in [k for k in pockets if not on & set(k)]:
+        dark = [x for x in off if str(loads.at[x, "bus"]) in key]
+        if not dark:
+            continue
+        del pockets[key]
+        for r in rows:
+            if tuple(r["pocket_buses"]) == key:
+                r["upper_bound"] = False
+                r["reason"] = (
+                    f"not evaluated: every load behind it is switched off ({off_words(dark)})"
+                )
     return list(pockets.values())
 
 
@@ -846,7 +870,7 @@ def _period_value(label):
     return int(x) if x.is_integer() else str(label)
 
 
-def _paired_blocks(by_period: dict, periods) -> list | None:
+def paired_blocks(by_period: dict, periods) -> list | None:
     """``[(the MC's own key, slice)]`` per block of ``periods``; None when the
     MC reports no period, or only some of them (the caller then works on the
     whole horizon). A key no block has is refused by name: read as "not
@@ -886,7 +910,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     w = np.asarray(weights, dtype=float)
     by_period = res.get("by_period") or {}
     # Every period the MC reports, a single one too, so it matches the total.
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     use_periods = blocks is not None
     if not use_periods:
         blocks = [("_all", slice(None))]
@@ -1038,7 +1062,7 @@ def bound_undrawn(
         return res
     out = dict(res)
     by_period = res.get("by_period") or {}
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0

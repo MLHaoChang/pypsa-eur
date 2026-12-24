@@ -34,6 +34,7 @@ from gridspine.static.campus_invest import (
     _investment,
     _pcc_table,
     _study_hour,
+    ever_built,
     leave_open,
     ranked_annual,
     reactive_scope,
@@ -385,6 +386,7 @@ def select_joint(
             library,
             state.lib_by_id,
             state.periods,
+            ever_built(state.installed),
             *state.horizon,
         )
         mine = ranked_annual(inv)

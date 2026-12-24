@@ -309,19 +309,24 @@ def test_a_check_that_was_not_judged_says_why_and_shows_no_count(tmp_path):
     )
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 1
-    assert f"Not judged: {WHY} 1 load flow did not solve" in row["note"]
+    assert (
+        f"Not judged: {WHY} The load flow has no solution before any outage"
+        in row["note"]
+    )
 
 
 def test_a_fail_stays_a_fail_beside_cases_that_were_not_judged(tmp_path):
     _planning(tmp_path, verdict="fail", failures=1, not_judged=3, unstated=UNSTATED)
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 1
-    assert row["note"].endswith(f"1 fails. 3 not judged: {WHY}")
+    assert " 1 fails. “" in row["note"]
+    assert row["note"].endswith(f". 3 not judged: {WHY}")
     _planning(tmp_path, verdict="fail", failures=4, not_judged=0, unstated=UNSTATED)
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 4
+    assert " 4 fail. “" in row["note"]
     assert row["note"].endswith(
-        f"4 fail. The split of the flow over two links may be the only cause: {WHY}"
+        f"1 more fails. The split of the flow over two links may be the only cause: {WHY}"
     )
     # only a case that fails is put down to the split, and only while the question is open
     for over in (

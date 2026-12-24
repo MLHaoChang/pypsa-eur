@@ -20,7 +20,8 @@ tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
 
 ``campus_invest_scope.json`` is pinned again since it holds the distance to the
-reactive limit (CAP-RESERVE-1).
+reactive limit (CAP-RESERVE-1). ``campus_compliance_invested.csv`` too: a purchase is
+judged at every hour, so its rows count 12 hours and no longer say "chosen hours only".
 
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
@@ -144,7 +145,7 @@ MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
         "campus_compliance.csv": "4785df5c51fbf9f5",
-        "campus_compliance_invested.csv": "23f547e3ca8b3868",
+        "campus_compliance_invested.csv": "1e9f894c8cc6694c",
         "campus_cost.csv": "5f7df15c0995d3bc",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
@@ -166,12 +167,11 @@ MASTER = {
         "campus_short_circuit.csv": "aeeadb05e159dd55",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
-        "campus_workers.json": "a8570c04970d7b8a",
     },
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
         "campus_compliance.csv": "472e128e086d6d6c",
-        "campus_compliance_invested.csv": "9e53dfa9ee7dee86",
+        "campus_compliance_invested.csv": "43393102956aa436",
         "campus_cost.csv": "346e7bc713cbbcf0",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
@@ -193,7 +193,6 @@ MASTER = {
         "campus_short_circuit.csv": "0c2700246a188390",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
-        "campus_workers.json": "a8570c04970d7b8a",
     },
 }
 
