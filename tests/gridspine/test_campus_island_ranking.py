@@ -285,10 +285,16 @@ def test_one_island_table_without_the_other_is_refused(prepared):
 
 def test_preparing_again_drops_the_previous_solves_island_tables(prepared, tmp_path):
     from gridspine.drivers.campus_study import draft_from_project, prepare_campus
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
+    from gridspine.schema.island import (
+        ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
+        ISLAND_UNIT_HOURLY_CSV,
+    )
 
     _write_island(prepared, low_inertia_hour=2)
+    (prepared / ISLAND_RESERVE_JSON).write_text("{}")
     path = tmp_path / "network.nc"
     prepare_campus(prepared, draft_from_project(path).spec, path)
     assert not (prepared / ISLAND_HOURLY_CSV).exists()
     assert not (prepared / ISLAND_UNIT_HOURLY_CSV).exists()
+    assert not (prepared / ISLAND_RESERVE_JSON).exists()

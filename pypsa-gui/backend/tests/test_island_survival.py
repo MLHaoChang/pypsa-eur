@@ -28,13 +28,11 @@ def _island(tid):
     return IC.validate(T.ISLAND_CONFIG[tid])
 
 
-def _own_solve(n, tid):
-    """The template's own solve: the island rows only where its config has them on."""
-    rows = (
-        I.island_extra_functionality(_island(tid))
-        if T.solver_config(tid).get("island_constraints")
-        else None
-    )
+def _own_solve(n, tid, limits=None):
+    """The template's own solve: the island rows only where its config has them on (``limits`` says otherwise)."""
+    if limits is None:
+        limits = T.solver_config(tid).get("island_constraints")
+    rows = I.island_extra_functionality(_island(tid)) if limits else None
     kw = (
         {"multi_investment_periods": True}
         if isinstance(n.snapshots, pd.MultiIndex)
@@ -264,11 +262,12 @@ def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
 
 
 def _undersized():
-    """The single-year island with its battery cut to 0.2 MW and no new one to buy."""
+    """The single-year island with its battery cut to 0.2 MW and no new one to buy, planned without the
+    island limits: with them there is no such plan."""
     n = T.BUILDERS["eh_microgrid"]()
     n.storage_units.at["island_battery", "p_nom"] = 0.2
     n.storage_units.at["bess_new", "p_nom_max"] = 0.0
-    return _own_solve(n, "eh_microgrid")
+    return _own_solve(n, "eh_microgrid", limits=False)
 
 
 def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
@@ -277,9 +276,10 @@ def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
     # The 0.2 MW battery cannot form the island at the instant the tie is lost: a fixed check, named.
     assert out["reason"].startswith(
         "seamless islanding needs grid-forming MVA online at the instant (GFM storage and spinning gensets) "
-        "of (1 + gfm_margin) × the critical load: the plan as built is short by "
+        "of (1 + gfm_margin) × the critical load and the site's losses: the plan as built is short by "
     )
-    assert float(out["reason"].rsplit(" ", 1)[1]) > 0 and out["binding"] == []
+    missing = out["reason"].split("short by ")[1]
+    assert float(missing.split(" MVA. ")[0]) > 0 and out["binding"] == []
 
 
 @pytest.mark.parametrize("ending", [("warning", "infeasible"), ("ok", "optimal")])
@@ -757,7 +757,8 @@ def test_only_the_port_columns_are_read_as_a_branch_s_ends():
 
 
 def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
-    """F1: HiGHS stopped by its time limit ends status ok, condition time_limit, with the rows built."""
+    """F1: HiGHS stopped by its time limit without a plan ends status warning (E1-56), condition time_limit, with
+    the rows built."""
     seen = {}
 
     def solve(c, fn, **kw):
@@ -774,13 +775,13 @@ def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
         return ending
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
-    assert seen == {"ending": ("ok", "time_limit"), "rows": True}
+    assert seen == {"ending": ("warning", "time_limit"), "rows": True}
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
         "the island check's solve ended time limit, not optimal",
     )
     assert out["solves"] == 1 and out["solver"] == {
-        "status": "ok",
+        "status": "warning",
         "condition": "time_limit",
     }
     assert out["binding"] == []
@@ -878,3 +879,26 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
         ],
     }
     assert c._island_facts == facts
+
+
+def test_a_switched_off_on_off_genset_changes_neither_solve(solved):
+    """E3-12: it stopped the plan with the island rows and the check with a KeyError."""
+    n = T.BUILDERS["eh_microgrid"]()
+    n.add(
+        "Generator",
+        "g off",
+        bus=n.generators.at["diesel_1", "bus"],
+        p_nom=5.0,
+        marginal_cost=1.0,
+        committable=True,
+        p_min_pu=0.3,
+        ramp_limit_up=0.2,
+        active=False,
+    )
+    _own_solve(n, "eh_microgrid")
+    without = solved["eh_microgrid"]
+    assert n.objective == pytest.approx(without.objective)
+    kept = ("state", "reason", "shortfalls", "binding")
+    island = _island("eh_microgrid")
+    results = [S.survival(x, island) for x in (n, without)]
+    assert [results[0][k] for k in kept] == [results[1][k] for k in kept]

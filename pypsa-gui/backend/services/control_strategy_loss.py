@@ -119,14 +119,12 @@ def answer(cause: str, *more) -> dict:
     }
 
 
-def _hours_closed(run, summary) -> bool:
-    """Whether the connection was closed in an hour that the check judged."""
+def _hours_closed(run) -> bool:
+    """Whether the connection was closed in an hour of the plan; the check goes through every one."""
     pcc = pd.read_csv(run / ce.cs.PCC_CSV)
     if "tie_open" not in pcc.columns:
         return True
     hours = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
-    if not summary.get("every_hour_e1"):
-        hours &= {(int(p), int(h)) for p, h in summary["island_hours"]}
     return bool(hours - ce.cs._tie_open_hours(pcc))
 
 
@@ -142,7 +140,7 @@ def judge_loss(run, outages) -> dict:
         checked = tuple(s for s in SUDDEN if s in summary["scenarios"])
         if not checked:
             return answer("planned_only")
-        if not _hours_closed(run, summary):
+        if not _hours_closed(run):
             return answer("always_open")
     except (OSError, ValueError, KeyError, TypeError):
         return answer("gaps")
@@ -168,7 +166,7 @@ def judge_loss(run, outages) -> dict:
             return out
     if not found.passes:
         return answer("gaps")
-    return answer("passes", covers, _NOT_COVERED, summary.get("hours_note"))
+    return answer("passes", covers, _NOT_COVERED)
 
 
 def loss(run, cut_off, changes_control: bool) -> dict | None:

@@ -31,6 +31,7 @@ from gridspine.handoff.dyr_writer import (
     check_model,
     format_record,
 )
+from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest
 from gridspine.ingest.campus import LOAD_KINDS, LoadKind, build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
@@ -860,9 +861,12 @@ def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
 
 
 #: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
+#: DC 47 issue 83 re-recorded manifest.json: the PSS/E pack's manifest it embeds states each genset's ZX
+#: (recomputed with DC 50 PR-1 merged).
+#: README.md and manifest.json re-recorded: they say that the hour is before its reactive correction.
 NO_LOAD_MASTER_SHA256 = {
-    "README.md": "9441f4193b9242ced22427a6866fe23b956ba3634854bfb79b84f6c920f57d4a",
-    "manifest.json": "2e5284031e741da10097963430403dff510f484576736a214a84a508531ae7af",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
+    "README.md": "060d1b589eb9d9656a8e5fc761e0a6c7178aeb4556f2d505903f0c25caf97995",
+    "manifest.json": "1d79c94f6f85b71fef86ecde661972bf9f327c49f5b9732854c9c9d7aacd7119",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
     "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
 }
@@ -1102,10 +1106,11 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     gfm = pd.read_csv(b.path / "gfm_models.csv")
     grid_id = tuple(json.loads(read(b, "manifest.json"))["event"]["trip_machine"])
     no_load = b.assignment[b.assignment["kind"] != "load"]
+    hour_state = reactive_manifest("h18", HourReactive())
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"
         CB._readme(
-            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table, {}
+            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table, hour_state
         )
         assert (line in out.read_text()) is present
 

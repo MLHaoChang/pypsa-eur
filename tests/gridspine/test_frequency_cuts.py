@@ -128,6 +128,34 @@ def test_an_absorbing_gfm_asks_for_headroom_down():
     assert "headroom_down" in cuts and "headroom_up" not in cuts
 
 
+@pytest.mark.parametrize("dp, kind, room, gen_kw", [
+    (7.0, "headroom_up", 5.0, {}),                         # 5 of 10 MW running, 7 MW lost
+    (-7.0, "headroom_down", 5.0, {}),
+    (4.0, "headroom_up", 1.5, {"step_mw": 1.5, "ramp_mw_per_s": 0.0}),
+])
+def test_an_island_without_the_power_asks_for_the_power_missing(dp, kind, room, gen_kw):
+    # the units left give all they have and the frequency runs away: no inertia and no droop gain stops it
+    calls = []
+
+    def run(us, t_end=10.0):
+        calls.append(t_end)
+        return step_run(dp)(us, t_end)
+    g = gen(p0=5.0, p_n=10.0, **gen_kw)
+    ((got, d, binding, _, ok, note),) = F.cuts_for_event([g], run, lim(rocof=1.0, f_min=47.5, f_max=51.5, band=1.0))
+    assert got == kind and ok and d == pytest.approx(abs(dp) - room, rel=1e-6)
+    assert binding == "every unit at its limit" and "runs away" in note
+    assert calls == [10.0]                                 # and it is not run on: it never settles
+
+
+@pytest.mark.parametrize("units, dp", [
+    ([gen(p0=5.0, step_mw=1.0, ramp_mw_per_s=0.01)], 4.0),              # still ramping: the power comes
+    ([gen(p0=5.0), gen(name="COLD", p0=0.0, join_s=60.0)], 7.0),        # a second unit joins later
+    ([gen(p0=0.0, p_max=1e6)], 4.0),                                    # settles
+])
+def test_an_island_with_power_to_come_is_not_short_of_it(units, dp):
+    assert F._short_mw(units, step_run(dp)(units, 10.0)) == 0.0
+
+
 def test_the_droop_cut_is_dp_over_the_allowed_deviation():
     g = gen(p0=0.0, p_max=1e6)
     k = 10.0 / (0.04 * F0)                              # 5 MW/Hz: 4 MW settles at -0.8 Hz
@@ -287,7 +315,7 @@ from tests.gridspine.test_campus_island_frequency_driver import campus_spec, wri
 
 
 def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     with pytest.raises(ContractError, match="island_frequency_campus first"):
         D.cuts_campus(run)
     D.island_frequency_campus(run)
@@ -298,7 +326,7 @@ def test_the_driver_writes_the_cuts_after_the_frequency_check(tmp_path):
 
 
 def test_the_driver_takes_current_from_the_runs_i3a_tables(tmp_path):
-    run = write_run(tmp_path / "run", campus_spec())
+    run = write_run(tmp_path / "run", campus_spec(), load=60.0)      # 45 MW imported, 25 of room
     D.island_frequency_campus(run)
     cuts = D.cuts_campus(run)
     # the campus's UPS is rated below its load: no cut on the island's total fixes that, and its row has no current

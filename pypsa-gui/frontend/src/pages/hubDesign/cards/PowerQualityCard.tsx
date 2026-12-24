@@ -15,6 +15,7 @@ import {
 import {
   openDrawerInExpert, openFaultLevelEditor, openFlowTargetInPlace, openPocXr,
 } from '../../../layout/flowNavigation'
+import { refusalMessage } from '../../../api/icSensitivities'
 import { errorKind } from '../../../api/profiles'
 import { PageSection } from '../../../components/PageKit'
 import ResultState, { StatePill } from '../../../components/ResultState'
@@ -273,6 +274,13 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
       <div data-state="not_open" className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
         <StatePill state="unavailable" label="Not yet available" />
         <p className="text-[12px] leading-snug text-muted">{PQ_NOT_OPEN}</p>
+      </div>
+    )
+  } else if (q.isError && errorKind(q.error) === 'pq_dc_not_known') {
+    body = (
+      <div data-state="not_known" className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
+        <StatePill state="unavailable" label="Not checked" />
+        <p className="text-[12px] leading-snug text-muted">{refusalMessage(q.error)}</p>
       </div>
     )
   } else if (q.isError && !isNetworkBusy(q.error)) body = <ResultState state={failedReadState(q.error)} reason={PQ_UNAVAILABLE} />

@@ -57,6 +57,7 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "split_storage_stages": "Split storage with size limits per period",
     "battery_wear_counted_twice": "Battery wear may be counted twice",
     "battery_wear_not_counted": "Battery wear can't be counted",
     "battery_wear_unreadable": "Saved battery wear can't be read",
@@ -103,8 +104,13 @@ ISSUE_TITLES: dict[str, str] = {
     # Security-constrained dispatch (SCLOPF)
     "sclopf_with_transmission_losses": "N-1 security cannot be combined with line losses",
     "sclopf_shut_by_the_hour": "N-1 security can't run with a line or transformer that is shut in some hours",
+    "sclopf_sizes_in_a_ring": "N-1 security can't run while the solve chooses a size in a ring",
+    "line_losses_need_a_largest_size": "Line losses need a largest size for a line without a size today",
+    "sizes_in_a_ring_take_many_solves": "Sizing lines in a ring takes many solves",
+    "rolling_sizes_in_a_ring": "The rolling-horizon strategy can't choose a size in a ring",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",
+    "sclopf_grid_changes": "N-1 security needs the same grid in every period of one solve",
     "sclopf_radial_subnet": "Radial network part: contingencies would island it",
     "sclopf_scope_invalid": "Security-constraint scope not recognised",
     "sclopf_scope_current_with_lf": "Security constraints ignore future periods",
@@ -151,7 +157,6 @@ ISSUE_TITLES: dict[str, str] = {
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
     "reserve_margin_left_to_the_solve": "Reserve margin is worked out in the solve, not in this check",
     "reserve_margin_longer_solve": "Reserve margin makes the solve longer",
-    "reserve_margin_ring": "Reserve margin is uncertain in a ring of lines",
     "reserve_margin_import_without_outage_data": "Reserve margin takes a grid import as always available",
     "reserve_margin_carrier_default_derating": "Reserve margin uses default derating for some assets",
 
@@ -231,6 +236,7 @@ ISSUE_TITLES: dict[str, str] = {
     "operational_rolling_multi_period": "A rolling run on fixed sizes cannot span investment periods",
     "operational_rolling_sclopf": "A rolling run on fixed sizes cannot run N-1",
     # Cover the loss of a unit (DC study chain 22)
+    "scuc_contingency_switched_off": "Losses to cover names something that is switched off",
     "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
     "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",

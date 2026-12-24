@@ -22,16 +22,6 @@ from services.attribute_catalog import input_attributes
 
 #: E4: the whole not-offered table, pinned as a literal (class → column → reason). A row added or removed changes this
 #: on purpose, in review.
-PENDING_RELIEF = dict.fromkeys(
-    (
-        "relief_control",
-        "relief_protects",
-        "relief_response_s",
-        "relief_failure_on_demand",
-        "relief_source",
-    ),
-    "pending: the battery's stated control at the grid connection; its form follows in the next change.",
-)
 PINNED_NOT_OFFERED = {
     "Bus": {
         "location": "unsupported: a free-text place name; the site holds the coordinates.",
@@ -122,7 +112,6 @@ PINNED_NOT_OFFERED = {
         "sign": "engine-internal: the sign convention PyPSA applies to the flow.",
     },
     "StorageUnit": {
-        **PENDING_RELIEF,
         "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
         "removes an asset instead.",
         "control": "engine-internal: the load-flow control type PyPSA derives from the "
@@ -159,7 +148,6 @@ PINNED_NOT_OFFERED = {
         "from the catalogue.",
     },
     "Store": {
-        **PENDING_RELIEF,
         "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
         "removes an asset instead.",
         "delivery_interval_h": "engine-internal: set by the process-unit builder from the "

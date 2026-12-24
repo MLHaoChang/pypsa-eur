@@ -196,9 +196,7 @@ def p_range(kind, p_n, p0):
 
 
 def _p_range(r):
-    if r["p_limit"] is not None:
-        return r["p_limit"]
-    return p_range(r["kind"], r["p_n"], r["p0_mw"])
+    return p_range(r["kind"], r["p_n"], r["p0_mw"]) if r["p_limit"] is None else r["p_limit"]
 
 
 def _interp(points, x):

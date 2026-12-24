@@ -29,7 +29,6 @@ from tests.test_control_strategy_service import (  # noqa: F401 - fixtures
 )
 
 T = "GRID-MV-1"
-HOURS = "Judged at the chosen hours only, 2 of 8760."
 
 
 def _found(fails=(), gaps=(), unjudged=(), results=3):
@@ -48,18 +47,10 @@ def check(tmp_path, monkeypatch):
         scenarios=("seamless",),
         lost=(Separation((), ()),),
         tie=(False, False),
-        every=False,
     ):
         run = tmp_path
         (run / ce.cs.FREQ_SUMMARY_JSON).write_text(
-            json.dumps(
-                {
-                    "scenarios": list(scenarios),
-                    "island_hours": [[1, 0]],
-                    "every_hour_e1": every,
-                    "hours_note": HOURS,
-                }
-            )
+            json.dumps({"scenarios": list(scenarios), "island_hours": [[1, 0]]})
         )
         rows = [
             {"period": 1, "hour": h, "tie_open": t} for h, t in enumerate(tie or [0])
@@ -76,7 +67,7 @@ def check(tmp_path, monkeypatch):
 
         parts = iter(lost or ())
         monkeypatch.setattr(civ, "judge", judge)
-        monkeypatch.setattr(civ, "old_rule", lambda r: None)
+        monkeypatch.setattr(civ, "old_rule", lambda r: False)
         monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
         if lost is not None:
             monkeypatch.setattr(csl, "separation", lambda campus, o: next(parts))
@@ -112,10 +103,9 @@ PART, EARTH = Separation(("L",), ()), Separation((), ("MV",))
         ({"found": _found(fails=FAIL), "lost": [PART, PART]}, "fails_part"),
         ({"found": _found(fails=FAIL), "lost": [PART, Separation((), ())]}, "fails"),
         ({"found": _found(fails=FAIL), "lost": [EARTH]}, "fails"),
-        # the connection closed in a judged hour
+        # the connection closed in any hour of the plan, also one that is not critical ("island_hours")
         ({"tie": (True, True)}, "always_open"),
-        ({"tie": (True, False)}, "always_open"),
-        ({"tie": (True, False), "every": True}, "passes"),
+        ({"tie": (True, False)}, "passes"),
         ({"tie": (False, True)}, "passes"),
         ({"tie": None}, "passes"),
     ],
@@ -152,18 +142,12 @@ def test_the_sentences_that_ask_for_a_run_end_as_guided_rewords_them():
         (("seamless", "ups_bridged", "planned"), "It checks two cases"),
     ],
 )
-def test_a_pass_names_its_case_what_it_leaves_out_and_its_hours(
-    check, scenarios, words
-):
+def test_a_pass_names_its_case_and_what_it_leaves_out(check, scenarios, words):
     said = check(scenarios=scenarios)["reason"]
     assert said.startswith(
         "The island screening of the last campus study passes for this loss."
     )
-    assert (
-        words in said
-        and "the voltage dip and riding through it" in said
-        and said.endswith(HOURS)
-    )
+    assert words in said and said.endswith("the voltage dip and riding through it.")
     assert "validated" not in said and "N-1" not in said
 
 
@@ -181,9 +165,9 @@ def test_a_campus_that_cannot_be_read_keeps_a_fail_and_never_passes(
 
 def test_a_check_of_an_older_rule_gives_no_verdict(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        civ, "judge", lambda r, only=None: _found(gaps=["older rule"], results=0)
+        civ, "judge", lambda r, only=None: _found(gaps=[civ.OLD_RULE], results=0)
     )
-    monkeypatch.setattr(civ, "old_rule", lambda r: "older rule")
+    monkeypatch.setattr(civ, "old_rule", lambda r: True)
     assert csl.judge_loss(tmp_path, [T])["cause"] == "out_of_date"
 
 
@@ -228,6 +212,32 @@ def test_a_planned_separation_that_fails_is_not_this_loss(hub, monkeypatch):
         hub, [_event("E1", ok=True)], planned=[{"hour": 0, "feasible": False}]
     )
     assert civ.judge(run).fails and csl.judge_loss(run, [T])["cause"] == "passes"
+
+
+def test_the_count_of_judged_hours_is_left_out_with_the_scenario_it_may_be_about(hub):
+    """The summary counts an hour as open when any scenario is; the rows say which one."""
+    from tests.test_campus_island_cuts import _event
+
+    events = [_event("E1", ok=True)]
+    run = _islands(hub, events, planned=[{"hour": 0, "feasible": True}], left_out=1)
+    assert not civ.judge(run).passes and civ.judge(run, only=csl.SUDDEN).passes
+    # nothing is left out: the count is of these scenarios alone
+    run = _islands(hub, events, left_out=1)
+    found = civ.judge(run, only=csl.SUDDEN)
+    assert found == civ.judge(run) and not found.passes
+
+
+def test_an_hour_without_a_result_stays_open_when_another_scenario_is_left_out(hub):
+    from tests.test_campus_island_cuts import _event
+
+    planned = [{"hour": h, "feasible": True} for h in (0, 1)]
+    losses = [{"hour": h, "i4_viable": True} for h in (0, 1)]
+    run = _islands(
+        hub, [_event("E1", ok=True)], planned=planned, losses=losses, fill=False
+    )
+    found = civ.judge(run, only=csl.SUDDEN)
+    assert not found.fails and not found.passes
+    assert any("seamless scenario has no result" in g for g in found.gaps)
 
 
 # ── in the proposal, the card and the apply ──────────────────────────────────
@@ -284,13 +294,13 @@ def test_changed_settings_are_not_judged_and_the_ones_in_use_are(
 
 
 def test_the_card_s_pass_says_what_it_covers_as_the_page_s_does():
-    now = csl.answer("passes", csl._COVERS[csl.SUDDEN], csl._NOT_COVERED, HOURS)
+    now = csl.answer("passes", csl._COVERS[csl.SUDDEN], csl._NOT_COVERED)
     found = {**csl.answer("settings"), "outages": ["A", "B", "C"], "current": now}
     notes = [n["note"] for n in csl.card_notes(found, [])]
     assert notes[0].startswith(
         "The loss of A, B or C cuts converters off from the grid. "
     )
-    for said in ("It checks two cases", csl._NOT_COVERED, HOURS):
+    for said in ("It checks two cases", csl._NOT_COVERED):
         assert said in notes[1]
 
 

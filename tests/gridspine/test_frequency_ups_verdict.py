@@ -9,6 +9,7 @@ what its UPSs were asked for. Every number below is worked by hand.
 import dataclasses
 import json
 import math
+import types
 
 import numpy as np
 import pandas as pd
@@ -284,7 +285,26 @@ def test_the_study_and_its_summary_name_the_ups_and_the_hours_not_checked(
         .any()
     )
     left = {(int(p), int(h)) for p, h in zip(e2["period"], e2["hour"])}
-    assert {tuple(h) for h in summary["not_checked_hours"]} == left
+    # the UPS fails these hours anyway; no hour of them is a pass
+    named = {(p, h) for p, h, _ in summary["not_judged_hours"]}
+    assert left and left <= named | {tuple(h) for h in summary["failing_hours"]}
+
+
+def test_an_event_not_judged_to_its_end_leaves_its_hour_not_judged_with_the_reason():
+    why = f"{F.NOT_CHECKED}: the frequency is not steady after 600 s"
+    row = dict.fromkeys(F.EVENT_COLUMNS) | {
+        "period": 2030,
+        "hour": 0,
+        "scenario": "seamless",
+        "event": "E2",
+        "binding": why,
+    }
+    none = pd.DataFrame()
+    study = types.SimpleNamespace(
+        events=pd.DataFrame([row]), bridge=none, ups=none, planned=none, losses=none
+    )
+    fails, open_ = F.hour_verdicts(study, {(2030, 0)}, ["seamless"], set())
+    assert not any(fails.values()) and open_ == {(2030, 0): f"E2 {why}"}
 
 
 def test_a_ups_failure_gets_a_row_that_says_no_cut_fixes_it(monkeypatch):

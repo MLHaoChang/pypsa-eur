@@ -262,6 +262,30 @@ def test_each_case_lists_its_model_assignment_as_written(island_run):
             assert all(isinstance(r[c], str) for c in columns)
 
 
+def test_each_case_says_whether_its_hour_is_corrected(island_run):
+    project, run = island_run
+    listed = ce.psse_bundles(project)["bundles"]
+    for b in listed:
+        assert b["reactive"]["state"] == "after"
+        assert (
+            b["reactive"]["text"]
+            in (run / "psse" / b["name"] / "README.md").read_text()
+        )
+    f = run / "psse" / listed[0]["name"] / "manifest.json"
+    manifest = json.loads(f.read_text())
+    for held in (None, "after"):  # written before the app recorded it, or not readable
+        f.write_text(json.dumps(manifest | {"reactive": held}))
+        assert ce.psse_bundles(project)["bundles"][0]["reactive"] is None
+    for held in (
+        {"why": "No solution."},
+        {"not_installed_mvar": -3.2},
+        {"filters": [{"name": "F1"}]},
+    ):  # what the page says beside the download
+        f.write_text(json.dumps(manifest | {"reactive": held}))
+        sent = ce.psse_bundles(project)["bundles"][0]["reactive"]
+        assert held.items() <= sent.items()
+
+
 def _write_assignment(run, name, text):
     (run / "psse" / name / "model_assignment.csv").write_text(text)
 

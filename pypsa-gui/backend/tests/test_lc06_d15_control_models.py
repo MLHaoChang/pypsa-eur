@@ -86,6 +86,8 @@ def _config(bess, genset=None, *, rocof=1e6, qss=1e6, scenarios=("ups_bridged", 
                              "rocof_window_ms": t(500.0), "gfm_margin": t(0.0),
                              "genset_redundancy_n": t(0), "pickup_blocks": t([1.0]),
                              "scenarios": list(scenarios),
+                             # off here, so that each case is its own hand sum; test_island_reserve_rows has theirs
+                             "island_loss_mw": t(0.0), "battery_reserve_s": t(1e-9),
                              "frequency_limits": {"transition": dict(limits),
                                                   "steady_island": dict(limits)}}}
 

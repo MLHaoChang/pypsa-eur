@@ -13,7 +13,7 @@ import pytest
 from scipy.optimize import linprog
 
 from services.adequacy.report import reserve_margin_payload
-from services.solver import solve_rules
+from services.solver import adequacy, built_rings, solve_rules
 from services.solver.adequacy import reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
@@ -97,6 +97,14 @@ def test_hours_that_differ_only_inside_a_ring_are_told_apart():
     n = _ring()
     n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
     n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 0.0, 1.0, 0.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(15.0)
+
+
+def test_a_ring_that_can_bind_in_a_later_hour_only_is_told_apart():
+    """The same lines are open in every hour. In the third the weak one is down to 10 MW."""
+    n = _ring(direct=1e4)
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
+    n.lines_t.s_max_pu = pd.DataFrame({"ab": [1.0, 1.0, 1e-3, 1.0]}, index=n.snapshots)
     assert _firm(n) == pytest.approx(15.0)
 
 
@@ -235,10 +243,13 @@ def test_pypsas_own_power_flow_and_dispatch_agree(seed):
 def _solved(n, margin=0.1, peak_hours=None):
     cfg = _cfg(margin)
     cfg.prm_peak_hours = peak_hours or len(n.snapshots)
-    status = n.optimize(
-        extra_functionality=_wrap_with_reserve_margin(n, None, cfg), solver_name="highs"
-    )
-    return status[1]
+    fn = _wrap_with_reserve_margin(n, None, cfg)
+    return built_rings.size(
+        n,
+        n.snapshots,
+        lambda: n.optimize(extra_functionality=fn, solver_name="highs"),
+        lambda _text: None,
+    )[1]
 
 
 def test_the_solve_builds_what_the_ring_leaves_open():
@@ -281,16 +292,6 @@ def test_the_check_says_what_the_ring_lets_through():
     assert facts["deciding"]["ALL"]["at_limit"] == ["ab"]
 
 
-def _said(n, code="reserve_margin_ring", cfg=None):
-    return [
-        i.message for i in _check_reserve_margin(n, cfg or _cfg()) if i.code == code
-    ]
-
-
-def test_a_ring_without_doubts_needs_no_warning():
-    assert _said(_ring()) == []
-
-
 def test_the_reason_says_that_power_cant_choose_its_way():
     (text,) = [
         i.message
@@ -310,6 +311,18 @@ def test_the_reason_says_that_power_cant_choose_its_way():
     assert deciding["at_limit"] and deciding["split_by"] == []
     n.lines.loc[["ac", "cb"], "active"] = False  # no ring
     assert reserve_margin_facts(n, _cfg())["deciding"]["ALL"]["split_by"] == []
+
+
+def test_a_load_that_relieves_the_ring_is_not_named():
+    """All power comes from “c”. A third of what “b” takes goes c–a–b, a third of what “a” takes goes c–b–a, so on a–b
+    they cancel: (100 - 30) / 3 MW, and with 10 MW there it's “b” that has too much."""
+    n = _ring(direct=10.0)
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e3
+    n.generators["bus"] = "c"
+    n.add("Load", "at_a", bus="a", p_set=30.0)
+    facts = reserve_margin_facts(n, _cfg())
+    assert _firm(n) == pytest.approx(130.0 * 30.0 / 70.0)
+    assert facts["deciding"]["ALL"]["buses"] == ["b"]
 
 
 def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
@@ -346,12 +359,10 @@ def _arrives(n) -> float:
 
 
 @pytest.mark.parametrize("shut", [{"s_max_pu": 0.0}, {"direct": 0.0}])
-def test_a_shut_line_needs_no_warning_as_the_dispatch_opens_its_ring_too(shut):
+def test_a_shut_line_opens_its_ring_in_the_margin_and_in_the_dispatch(shut):
     """The margin shows 100 MW, and the dispatch delivers them (E1-41)."""
     n = _ring(**shut)
-    assert _said(n) == [] and _firm(n) == pytest.approx(100.0)
-    stash = reserve_margin_facts(n, _cfg())["stash"]
-    assert reserve_margin_payload(n, stash)["warning"] is None
+    assert _firm(n) == pytest.approx(100.0)
     assert _arrives(n) == pytest.approx(100.0)
 
 
@@ -364,55 +375,42 @@ def _to_size(n, comp, name, **more):
     return n
 
 
-def test_the_check_uses_the_impedance_of_the_solve_and_the_largest_size_as_a_limit():
-    """The 10 MW line can grow to 60 MW. The solve keeps its impedance, so with it 90 MW arrive at most."""
+def test_the_check_takes_a_line_to_be_sized_out_of_its_ring():
+    """The 10 MW line can grow to 60 MW. At best 160 MW arrive; what the ring leaves of it depends on the size."""
     n = _to_size(_ring(load=80.0), "lines", "ab", s_nom_max=60.0)
     per = reserve_margin_facts(n, _cfg())["stash"]["periods"]["ALL"]
-    assert per["max_achievable_mw"] == pytest.approx(90.0)
+    assert per["max_achievable_mw"] == pytest.approx(160.0)
+
+
+@pytest.mark.parametrize("load", [30.0, 80.0, 95.0, 120.0])
+def test_a_margin_that_the_solve_met_is_met_as_built(load):
+    """The line gets the impedance of its size, in the solve as in the results. By hand: with ``s`` MW instead of
+    10 it has 10 / s of the impedance, so it takes 0.2 / (0.2 + 1 / s) of the power. Without it 100 MW arrive."""
+    n = _to_size(_ring(load=load), "lines", "ab", s_nom_max=200.0)
     assert _solved(n) == "optimal"
-    assert n.lines.s_nom_opt["ab"] == pytest.approx(88.0 * 2 / 3, abs=1e-3)
-
-
-def test_the_results_use_the_impedance_of_the_built_size():
-    """At 58.7 MW instead of 10 the line has 10/58.7 of the impedance, so it takes 0.92 of the power, not 2/3."""
-    n = _to_size(_ring(load=80.0), "lines", "ab", s_nom_max=60.0)
-    stash = reserve_margin_facts(n, _cfg())["stash"]
-    _solved(n)
+    stash = n._reserve_margin_targets
     (row,) = reserve_margin_payload(n, stash)["by_period"]
-    mw = n.lines.s_nom_opt["ab"]
-    share = 0.2 / (0.2 + 0.1 * 10.0 / mw)
-    assert row["firm_mw"] == pytest.approx(mw / share, rel=1e-6)
-    assert (
-        not row["met"] and row["binding"]
-    )  # it shaped the plan, whatever the built sizes give
-    assert row["deciding"]["resized"] == ["ab"]
-    assert row["deciding"]["split_by"] == ["ab"]
-    n.lines["s_nom_opt"] = [0.0, 100.0, 100.0]  # not built: the way around stands alone
-    (row,) = reserve_margin_payload(n, stash)["by_period"]
-    assert row["firm_mw"] == pytest.approx(100.0)
-    n.lines["s_nom_opt"] = [
-        30.0,
-        100.0,
-        100.0,
-    ]  # with it the solve would have missed the margin too
-    (row,) = reserve_margin_payload(n, stash)["by_period"]
-    assert not row["met"] and not row["binding"] and row["deciding"]["resized"] == []
+    mw, need = n.lines.s_nom_opt["ab"], 1.1 * load
+    assert row["met"] and row["firm_mw"] >= need * (1 - 1e-6)
+    share = 0.2 / (0.2 + 0.1 * 10.0 / mw) if mw > 1e-6 else 0.0
+    # The size is the smallest that lets the margin through.
+    if need <= 100.0:
+        assert mw == pytest.approx(0.0, abs=1e-6)
+    else:
+        assert mw / share == pytest.approx(need, rel=1e-3) or (
+            100.0 / (1 - share) == pytest.approx(need, rel=1e-3)
+        )
 
 
-def test_a_transformer_to_be_sized_without_a_size_today_is_left_out_and_named():
+def test_a_transformer_without_a_size_today_gets_the_impedance_of_its_size():
+    """t2 has twice the impedance of t1 per MVA. At s MW beside 30 MW it takes s / (s + 60) of the power, and 44 MW
+    leave t1 full at 30 MW with 14 on t2: s = 28."""
     n = _to_size(_pair(s2=0.0), "transformers", "t2", s_nom_max=100.0)
-    (text,) = _said(n)
-    assert text.startswith(
-        "“t2” has no size today, so the solve can't count how power splits in its ring"
-    )
-    stash = reserve_margin_facts(n, _cfg())["stash"]
-    assert stash["periods"]["ALL"]["max_achievable_mw"] == pytest.approx(130.0)
     assert _solved(n) == "optimal"
-    assert n.transformers.s_nom_opt["t2"] == pytest.approx(14.0, abs=1e-3)
-    # As built, 14 MW at 0.2 beside 30 MW at 0.1: t2 takes 7 of 37 parts, so t1 is full at 37 MW.
-    (row,) = reserve_margin_payload(n, stash)["by_period"]
-    assert row["firm_mw"] == pytest.approx(37.0, abs=1e-3)
-    assert row["deciding"]["resized"] == ["t2"] and not row["met"]
+    assert n.transformers.s_nom_opt["t2"] == pytest.approx(28.0, rel=1e-3)
+    (row,) = reserve_margin_payload(n, n._reserve_margin_targets)["by_period"]
+    assert row["met"] and row["firm_mw"] == pytest.approx(44.0, rel=1e-3)
+    assert n.transformers.s_nom["t2"] == 0.0 and n.transformers.x["t2"] == 0.2
 
 
 def test_a_typed_line_without_a_size_today_gets_the_impedance_of_the_built_one():
@@ -444,6 +442,15 @@ def test_only_plans_with_a_ring_that_can_bind_read_out_of_date():
     assert not _marked(n)
 
 
+def test_a_plan_whose_ring_takes_too_long_to_check_reads_out_of_date(monkeypatch):
+    n = _ring()
+    n.lines["s_nom"] = 1e4
+    assert not adequacy.ring_changes_the_margin(n, _cfg())
+    out_of_time = {"too_slow": ["ALL"], "stash": {"periods": {}}}
+    monkeypatch.setattr(adequacy, "reserve_margin_facts", lambda *_a, **_k: out_of_time)
+    assert adequacy.ring_changes_the_margin(n, _cfg())
+
+
 def test_the_network_is_only_read():
     n = _ring()
     n.lines.loc["ab", ["type", "length"]] = ["Al/St 240/40 4-bundle 380.0", 50.0]
@@ -458,7 +465,6 @@ def test_a_rating_that_cannot_be_read_takes_no_part():
     n.transformers["s_nom"] = n.transformers["s_nom"].astype(object)
     n.transformers.at["t", "s_nom"] = "unknown"
     assert _firm(n) == pytest.approx(15.0)
-    assert _said(n) == []
 
 
 def test_a_ring_doubles_the_expected_time():
@@ -466,17 +472,6 @@ def test_a_ring_doubles_the_expected_time():
 
     assert longer_solve_text([340_000], 1000) is None
     assert "roughly 2 min" in longer_solve_text([340_000], 1000, rings=True)
-
-
-def test_a_new_size_is_named_only_where_the_margin_is_missed():
-    n = _to_size(_ring(load=10.0), "lines", "ab", s_nom_max=60.0)
-    stash = reserve_margin_facts(n, _cfg())["stash"]
-    n.lines["s_nom_opt"] = [20.0, 100.0, 100.0]
-    (row,) = reserve_margin_payload(n, stash)["by_period"]
-    assert row["firm_mw"] == pytest.approx(
-        25.0
-    )  # half the impedance now, so four fifths go over it
-    assert row["met"] and not row["binding"] and row["deciding"]["resized"] == []
 
 
 def test_a_plain_line_without_a_size_today_keeps_its_impedance_when_built():
@@ -489,6 +484,4 @@ def test_a_plain_line_without_a_size_today_keeps_its_impedance_when_built():
     n.lines["s_nom_opt"] = [100.0, 120.0, 5.0]
     flow = stash["periods"]["ALL"]["flow"]
     sizes = {("lines", b): mw for b, mw in n.lines.s_nom_opt.items()}
-    assert flow.resized(sizes) == []
-    assert flow.resized({**sizes, ("lines", "ab"): 50.0}) == []  # not to be sized
     assert flow.built(sizes).groups[0].ringed == flow.groups[0].ringed
