@@ -487,7 +487,7 @@ def start_investment_case(
         stored = report.model_dump(mode="json")
         # Beside the inputs, not among them: no part of the staleness key.
         stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
-        state_update(**{"investment_case_report": stored})
+        state_update(**{"investment_case_report": {**stored, "created_at": time.time()}})
         return True
 
     def worker():

@@ -6,7 +6,7 @@ import NotSolved from './NotSolved'
 import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import { renderHook } from '@testing-library/react'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
-import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
+import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, RULES_CHANGED_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 
 const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[] }))
@@ -129,6 +129,33 @@ describe('results served out of date', () => {
     expect(screen.getByTestId('results-out-of-date-band').textContent).toContain(OUT_OF_DATE_FIGURES_TEXT)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
     expect(run).toHaveBeenCalledOnce()
+  })
+})
+
+// A corrected solve rule: the user edited nothing, so the readers send no header and the flow alone says it.
+describe('out of date because the app now solves the project otherwise', () => {
+  beforeEach(() => { rules.only = true })
+  const servedNow = () => renderHook(() => [useResultsOutOfDate(), useOutOfDateFiguresServed()]).result.current
+  it('the band stands over the kept figures without any header, and not over withheld ones', () => {
+    expect(servedNow()).toEqual([false, true])
+    noteResultsResponse('/results/generators', 204, hdr('out_of_date'))
+    expect(servedNow()).toEqual([true, false])
+  })
+  it('a CSV export says so in its first line', async () => {
+    const { downloadCSV } = await import('./shared')
+    let blob: Blob | null = null
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: Blob | MediaSource) => { blob = b as Blob; return 'blob:x' })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const hook = renderHook(() => useResultsOutOfDate())
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(await blob!.text()).toBe(`${RULES_CHANGED_EXPORT_LINE}\r\na\r\n1\r\n`)
+    rules.only = false
+    kinds.stale = []
+    hook.rerender()
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(await blob!.text()).toBe('a\r\n1\r\n')
+    for (const m of [create, revoke, click]) m.mockRestore()
   })
 })
 
