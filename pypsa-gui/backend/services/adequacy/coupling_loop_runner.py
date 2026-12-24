@@ -505,7 +505,8 @@ def start_coupling_loop(
         "nearest": None,
         "verdict": None,
         "warning": with_loads_off(
-            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs), inputs.loads_off
+            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
+            inputs.loads_off,
         ),
         "error": None,
         "started_at": time.time(),
@@ -758,7 +759,8 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             warning = with_loads_off(
-                with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs), inputs.loads_off
+                with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
+                inputs.loads_off,
             )
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations

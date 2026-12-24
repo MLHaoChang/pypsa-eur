@@ -312,9 +312,7 @@ def test_the_panels_warning_ends_with_them():
     said = mc_adequacy(_loop_fleet(off("hourly")), draws=20, seed=1)["warning"]
     standing = f"{MC_WARNING_V1} {ENDLESS}"  # the fleet burns gas
     assert said == f"{standing} Switched-off loads are not counted: hourly."
-    assert (
-        mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"] == standing
-    )
+    assert mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"] == standing
     assert with_loads_off(None, []) is None
 
 

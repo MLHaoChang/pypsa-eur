@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 """E4-43, rough check of the templates. capture_inputs.py <backend> <template id> <out.pkl>; simulate_tank.py <dir with tank/*.pkl>"""
 
-import pickle, sys, numpy as np
+import pickle
+import sys
+
+import numpy as np
 from services.adequacy import mc
 
 S = sys.argv[1]

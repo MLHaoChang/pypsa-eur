@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: MIT
 """E4-43, rough check of the templates. capture_inputs.py <backend> <template id> <out.pkl>; simulate_tank.py <dir with tank/*.pkl>"""
 
-import sys, os, pickle, logging, warnings, time
+import logging
+import os
+import pickle
+import sys
+import time
+import warnings
 
 B = sys.argv[1]
 tid = sys.argv[2]
@@ -11,7 +16,8 @@ sys.path[:0] = [B, B + "/project_templates", B + "/tests"]
 os.chdir(B)
 warnings.filterwarnings("ignore")
 logging.disable(30)
-import project_templates.eh_templates as T, test_energy_hub_critical_feeder as H
+import project_templates.eh_templates as T
+import test_energy_hub_critical_feeder as H
 from models import energy_hub as M
 from services.adequacy import mc
 

@@ -1253,7 +1253,7 @@ def test_copt_names_stored_groups_in_its_assumptions(
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
         fuel,
-        common_cause_row("1 common-cause group stored, not modelled here")
+        common_cause_row("1 common-cause group stored, not modelled here"),
     ]
     b.pop("assumptions")
     assert a == b

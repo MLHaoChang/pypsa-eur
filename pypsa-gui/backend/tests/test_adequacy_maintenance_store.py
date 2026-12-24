@@ -1375,7 +1375,7 @@ def test_copt_names_stored_windows_in_its_assumptions(
     a, b = after.json(), before.json()
     assert a.pop("assumptions") == [
         fuel,
-        maintenance_row("1 maintenance window stored, not modelled here")
+        maintenance_row("1 maintenance window stored, not modelled here"),
     ]
     b.pop("assumptions")
     assert a == b
