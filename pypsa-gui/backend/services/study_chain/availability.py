@@ -163,10 +163,13 @@ def system_metric(
     support: Mapping[str, ram.Support] | None = None,
     *,
     target: float | None = None,
+    undecided: str | None = None,
 ) -> dict:
     """The agreed metric for an ``rbd.RBDModel``: one headline value with the
     target beside it (Guided) and its LOLE and EUE. The load is the model's
-    ``critical_peak_mw``; a model without one is refused."""
+    ``critical_peak_mw``; a model without one is refused. ``undecided``: why a
+    model that reaches the target doesn't settle it (``rbd_stages.judged``); one that
+    misses it does."""
     if target is not None:
         target = _availability(target)
     load = _load(model.assumptions.get("critical_peak_mw"))
@@ -180,7 +183,10 @@ def system_metric(
         "value_pct": percent(a),
         "target": target,
         "target_pct": None if target is None else percent(target),
-        "meets_target": None if target is None else a >= target,
+        "meets_target": None
+        if target is None or (undecided and a >= target)
+        else a >= target,
+        "undecided": undecided if target is not None and a >= target else None,
         "downtime_minutes_per_year": downtime_minutes(a),
         "lole_hours_per_year": lole_hours(a),
         "lole_label": LOLE_LABEL,

@@ -704,7 +704,8 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     if not feeders:
         raise NoDiagram(
             f"no rated branch feeds the critical bus {crit}",
-            f"Nothing with a capacity feeds the critical bus “{crit}”.",
+            f"Nothing with a capacity feeds the critical bus “{crit}”. Check the ratings of "
+            "the lines and transformers to it.",
         )
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
@@ -733,7 +734,8 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             f"bus {src}: {', '.join(far)} is on neither",
             f"The critical load{'' if one else 's'} {critical_load.quoted(far)} "
             f"{'is' if one else 'are'} neither on the critical bus nor on the bus that "
-            f"supplies it, so the diagram cannot count {'it' if one else 'them'}.",
+            f"supplies it, so the diagram cannot count {'it' if one else 'them'}. "
+            f"Move {'it' if one else 'them'} to one of these buses, or remove the mark.",
         )
     off += [x for x in loads_off(n) if x in beside]
     site_mw = critical_load.load_mw(n, here)

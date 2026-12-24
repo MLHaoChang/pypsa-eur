@@ -88,6 +88,8 @@ def get_fmeca(top: int | None = None) -> dict:
                 },
             ) from exc
         raise
+    from services.adequacy.fmea_sweep_runner import STAGE_KEYS
+
     rows, spofs = out["rows"], out["spofs"]
     shown = rows[:top]
     truncation = None
@@ -99,7 +101,13 @@ def get_fmeca(top: int | None = None) -> dict:
         )
     return {
         # The RBD table is the Expert view's (DC chain 18); chat reads the worksheet.
-        **{k: v for k, v in out.items() if k != "rbd_rows"},
+        **{k: v for k, v in out.items() if k not in ("rbd_rows", "damage_by_stage")},
+        # E4-55: the rows are the worst stage's; the others give their figures only.
+        **(
+            {"stages": [{k: s[k] for k in STAGE_KEYS if k in s} for s in out["stages"]]}
+            if "stages" in out
+            else {}
+        ),
         "rows": shown,
         "rows_total": len(rows),
         "rows_shown": len(shown),

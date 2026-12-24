@@ -749,10 +749,12 @@ def _cfe(n, cfg) -> dict:
 
 def _availability(n, target: float | None) -> dict:
     from services.adequacy.rbd import template_rbd
+    from services.adequacy.rbd_stages import judged
     from services.study_chain import availability as AV
 
     try:
-        m = AV.system_metric(template_rbd(n), target=target)
+        of = judged(n, template_rbd(n))
+        m = AV.system_metric(of.model, target=target, undecided=of.undecided)
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -766,6 +768,8 @@ def _availability(n, target: float | None) -> dict:
         eue_mwh_per_year=m["eue_mwh_per_year"],
         target=m["target"],
         meets_target=m["meets_target"],
+        undecided=m["undecided"],
+        period=of.period,
         note=m["note"],
     )
 
