@@ -477,7 +477,7 @@ def start_investment_case(
         stored = report.model_dump(mode="json")
         # Beside the inputs, not among them: no part of the staleness key.
         stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
-        state_update(**{"investment_case_report": stored})
+        state_update(**{"investment_case_report": {**stored, "created_at": time.time()}})
         return True
 
     def worker():
@@ -552,7 +552,10 @@ def start_investment_case(
                    completeness=dict(report.completeness))
         except Exception as exc:  # noqa: BLE001
             logger.exception("investment_case worker failed")
-            finish("failed", error=str(exc)[:500], error_code="internal_error")
+            if getattr(exc, "code", None) == "real_rate_unusable":      # `periodized_costs.UnusableRealRate`
+                finish("failed", error=str(exc)[:500], error_code="real_rate_unusable")
+            else:
+                finish("failed", error=str(exc)[:500], error_code="internal_error")
 
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,

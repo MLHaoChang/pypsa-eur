@@ -1387,7 +1387,7 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1400,6 +1400,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
             "message": f"view must be one of {list(_ASSET_REFERENCE_VIEWS)}, got {_cut(view, 40)!r}"})
     if view == "asset_costs":
         return R.get_asset_costs()
+    if view == "assumed_ranges":
+        return R.get_assumed_ranges()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})
@@ -3094,6 +3096,7 @@ def _ic_headlines(report: dict) -> dict:
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
     from services.finance.investment_case_runner import changed_words
+    from services.finance.irr_note import stored_notes
 
     st = status or {}
     rep_state = st.get("report") or {}
@@ -3124,6 +3127,11 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     out["headlines"] = _ic_headlines(report)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
+    if notes := stored_notes(p):
+        # Out of the headlines, with its note beside it (IRR-NOTE-1).
+        out["irrs_with_a_note"] = {
+            f"{k}_irr": {"value": out["headlines"].pop(f"{k}_irr", _NE), "note": _cut(v, 400)}
+            for k, v in notes.items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -3495,6 +3503,8 @@ def _ic_rate(report: dict, sim_state) -> tuple[float, str]:
 
 
 def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
+    from services.finance.irr_note import note_of
+
     p = _section(report, "project").get("payload") or {}
     years = [int(y) for y in p.get("years") or []]
     eq = ((p.get("cash") or {}).get("equity_post_tax"))
@@ -3528,6 +3538,7 @@ def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
     return {
         "status": "ok",
         "equity_post_tax_irr": _ne(p.get("equity_post_tax_irr"), 6),
+        **({"equity_post_tax_irr_note": note} if (note := note_of(p, "equity_post_tax")) else {}),
         "equity_post_tax_npv_at_rate": _money(sum(float(c) * d for c, d in zip(eq, disc))),
         "sum_of_stream_pvs": _money(sum(pv.values())),
         "reconciles": residual <= 0.01 + 1e-9 * max(1.0, max(abs(float(v)) for v in eq)),

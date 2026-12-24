@@ -46,6 +46,9 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.eh_review import _stored_text
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
+from services.finance.irr_note import stored_notes
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -366,6 +369,9 @@ def _headline(eh_report: dict | None) -> dict[str, Any]:
         headline["tea"] = None
     if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
         headline["cost_note"] = note
+    # Only where there is some, so a report without battery wear keeps its content and hash.
+    if isinstance(wear := eh_report.get("battery_wear_eur"), (int, float)) and wear:
+        headline["battery_wear_eur"] = wear
     return headline
 
 
@@ -464,12 +470,29 @@ def _kv(table_id: str, rows: list[tuple[str, str]], caption: str | None,
                          source_path=source_path)
 
 
-def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
+def _headline_shortfall(headline: dict[str, Any], certification: dict) -> str:
+    """The hours the goal is held against: the worst period's on a staged plan
+    (E4-11), with the average behind it."""
+    average = F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
+    read = read_stages(certification)
+    if read is None:
+        return STAGES_UNREADABLE
+    worst = read[1]
+    if worst is None:
+        return average
+    hours = F.fmt_number(worst.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)
+    return f"{hours} in the {worst['period']} period, the worst ({average} on average over the plan)"
+
+
+def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> EvidenceTable:
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
     if cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
+        if headline.get("battery_wear_eur"):
+            cost += (f"; {F.fmt_number(headline['battery_wear_eur'], unit='€')} of it is the wear of battery "
+                     "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
@@ -480,8 +503,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
         (f"Achieved shed hours ({_shed_unit(headline)})", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
-        (FW.label("expected_shortfall"),
-         F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
+        (FW.label("expected_shortfall"), _headline_shortfall(headline, certification or {})),
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
@@ -522,19 +544,50 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+#: A period's stored word in the words of the results page (UX (68)).
+_GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
+
+
+def _stage_rows(payload: dict) -> list[tuple[str, str]]:
+    """One row per period of a staged plan; the one the verdict comes from says so."""
+    read = read_stages(payload)
+    if read is None:
+        return [("Periods", STAGES_UNREADABLE)]
+    stages, worst = read
+    worst = worst and worst["period"]
+    # On assumed failure data the hours are one case's; the report's ranges stand without brackets.
+    said = payload.get("assumed_ranges")
+    note = said.get("stages_note") if isinstance(said, dict) else None
+    note = _stored_text(note, 300).replace(" in brackets", "") if stages else ""
+    return [
+        (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
+         f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
+         f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
+         f"over {s['years']:.3g} {'year' if s['years'] == 1 else 'years'}"
+         + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
+        for s in stages
+    ] + ([("Periods, on assumed failure data", note)] if note else [])
+
+
 def _t_certification(payload: dict) -> EvidenceTable:
     # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
-    ci, years = payload.get("lole_ci"), payload.get("horizon_years")
-    per_year = isinstance(years, (int, float)) and years > 0
-    if per_year and isinstance(ci, (list, tuple)):
-        ci = [x / years if isinstance(x, (int, float)) else x for x in ci]
-    whole = f" over {years:g} years" if per_year and years != 1 else ""
+    years, ci = finite(payload.get("horizon_years")) or 0.0, payload.get("lole_ci")
+    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) else []
+    ci = None if None in ends or not ends else [x / years for x in ends] if years > 0 else ends
+    whole = f" over {years:g} years" if years > 0 and years != 1 else ""
+    # E4-11: no verdict stands on periods that cannot be read.
+    verdict = None if read_stages(payload) is None else payload.get("verdict")
+    average = " on average over the plan" if payload.get("stages") else ""
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
-         F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
-        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if per_year else "h over the whole horizon")),
+         F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
+         + average),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if years > 0 else "h over the whole horizon")
+         + (average if ci and years > 0 else "")),
+        # E4-11: a staged plan is judged period by period; the figure above is the average.
+        *_stage_rows(payload),
         (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",
@@ -542,7 +595,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),
         ("ENS target met by the plan", F.fmt_number(payload.get("ens_met"))),
-        ("Verdict", F.fmt_text(payload.get("verdict"))),
+        ("Verdict", F.fmt_text(verdict)),
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]
@@ -981,16 +1034,17 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             pipeline: dict | None, *, has_eh: bool,
             has_study: bool) -> dict[str, EvidenceTable]:
     out: dict[str, EvidenceTable] = {}
-    if has_eh:
-        out["headline"] = _t_headline(headline)
-        out["completeness"] = _t_completeness(sections)
-    if has_study:
-        out["adequacy_sections"] = _t_adequacy_sections(sections)
 
     def ok(section_id: str) -> dict | None:
         s = sections.get(section_id)
         return s.payload if s is not None and s.status == "ok" and s.payload \
             is not None else None
+
+    if has_eh:
+        out["headline"] = _t_headline(headline, ok("certification"))
+        out["completeness"] = _t_completeness(sections)
+    if has_study:
+        out["adequacy_sections"] = _t_adequacy_sections(sections)
 
     if (p := ok("certification")) is not None:
         out["certification"] = _t_certification(p)
@@ -1237,9 +1291,11 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
-        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
-                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
-            if _finite_number(inv.get(key)):
+        # An IRR that hangs on its early income is no headline (IRR-NOTE-1): the chapter shows it with its note.
+        marked = stored_notes(inv)
+        for key, label, series in (("project_irr_post_tax_pct", "Project IRR after tax", "project_post_tax"),
+                                   ("project_irr_pre_tax_pct", "Project IRR before tax", "project_pre_tax")):
+            if _finite_number(inv.get(key)) and series not in marked:
                 rows.append([label, F.fmt_number(inv[key], unit="%", digits=1) + stale])
                 break
     if not rows:
@@ -1441,6 +1497,13 @@ def evidence_hash(evidence: Evidence) -> str:
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
+    # An IRR's note says what the figures already say: a report from before it is no older study.
+    said = tuple(text for section in payload["sections"].values()
+                 for text in stored_notes(section.get("payload")).values())
+    for section in payload["sections"].values():
+        (section.get("payload") or {}).pop("irr_notes", None)
+    if said:
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

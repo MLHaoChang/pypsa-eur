@@ -1,0 +1,19 @@
+SCENARIOS = ("ups_bridged", "seamless", "planned")
+_UPS_REQUIRED = ("walk_in_s", "f_window_hz")
+"it_load": ("I2a", "I2b", "I3a", "I6"),
+"it_load", "transfers_on_islanding", "critical", "scenarios", "frequency_limits",
+why = "presets set converter and UPS units only"
+_allowed(where, spec, (*_UPS_REQUIRED, "it_load", "transfers_on_islanding"))
+_require(where, spec, (*_UPS_REQUIRED, "it_load"))
+out["it_load"] = _names(where, "it_load", spec["it_load"])
+_collect(where, spec, _UPS_REQUIRED, out)
+if "ups_bridged" in sc and "pickup_blocks" not in spec:
+raise ContractError(f"{where}: the ups_bridged scenario needs pickup_blocks")
+bad = wrong(u["it_load"], "load")
+raise ContractError(f"{where}.{name}.it_load names {short(bad)}, which are not loads")
+if "ups_bridged" in req["scenarios"]:
+_UPS_GOVERNED = frozenset({"walk_in_s", "f_window_hz", "transfers_on_islanding"})
+governed = _UPS_GOVERNED if kind == "ups" else _CONVERTER_GOVERNED
+"headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+ups = [not _empty(v) for v in out["p_ups_it_mw"].tolist()]
+_numbers(out, "p_ups_it_mw", where, required=lambda i: False)

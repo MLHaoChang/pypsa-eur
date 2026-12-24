@@ -19,14 +19,19 @@ import sys
 import textwrap
 from pathlib import Path
 
+from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS
 from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
+    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored "
     "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
+    "required. Price assets by overnight cost and lifetime (or parts); omit derived."
 )
+
+
+#: What stands in for a missing outage rate, the same on every class that has it.
+_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS})
 
 
 def _entry(f: FieldSpec) -> str:
@@ -53,20 +58,43 @@ def _parts_note(component: str) -> str:
     return f" Investment parts: {'; '.join(notes)}." if notes else ""
 
 
+#: An option list longer than this is printed once, in the first class that has it.
+_LONG_OPTIONS = 40
+
+
+def _class_entry(component: str, f: FieldSpec) -> str:
+    """``f``'s entry in ``component``'s line. A long option list that an earlier class prints in full is
+    named after that class ("harmonic_source=as Generator")."""
+    if f.kind == "enum" and f.options and len("|".join(f.options)) > _LONG_OPTIONS:
+        for earlier in known_components():
+            if earlier == component:
+                break
+            if any(g.key == f.key and g.kind == "enum" and g.options == f.options for g in fields_for(earlier)):
+                return f"{f.key}{'*' if f.required else ''}=as {earlier}"
+    return _entry(f)
+
+
 def class_line(component: str) -> str:
     """One class's attributes: typed ones in the card's order, then the derived ones."""
-    specs = [f for f in fields_for(component) if f.key != "name"]
+    specs = [f for f in fields_for(component) if f.key != "name" and f.key not in _SHARED]
     # Comma without a space: this text rides in the tool catalogue on every turn, and the 4000-character cap
     # (`test_the_docs_stay_compact`) is tight.
-    typed = ",".join(_entry(f) for f in specs if not f.derived)
+    typed = ",".join(_class_entry(component, f) for f in specs if not f.derived)
     derived = [f.key for f in specs if f.derived]
     tail = f"; derived: {','.join(derived)}" if derived else ""
     return f"{component}: {typed}{tail}.{_parts_note(component)}"
 
 
+def shared_line() -> str:
+    """The columns that several classes have alike, written once: the text rides on every turn."""
+    rows = {c: [f for f in fields_for(c) if f.key in _SHARED] for c in known_components()}
+    holders = [c for c, r in rows.items() if r]
+    return f"{', '.join(holders)} also: {','.join(_entry(f) for f in rows[holders[0]])}."
+
+
 def attrs_doc() -> str:
-    """The `attrs` description of `create_component`: the rules, then one line per described class."""
-    return "\n".join((_RULES, *(class_line(c) for c in known_components())))
+    """The `attrs` description of `create_component`: the rules, one line per described class, the shared columns."""
+    return "\n".join((_RULES, *(class_line(c) for c in known_components()), shared_line()))
 
 
 _BEGIN = "# BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)\n"
@@ -95,9 +123,9 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
+    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored units: "
+    "money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = required."
+    " Price assets by overnight cost and lifetime (or parts); omit derived.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
     "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
     "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
@@ -122,30 +150,30 @@ ATTRS_DOC = (
     "derived: capital_cost,fom_cost. Investment parts: inv_per_km_* is the per_km part (EUR/MVA/km, × "
     "length; uses the Line's lifetime, which must then be finite).\n"
     "Link: carrier,bus0*,bus1*,bus2,bus3,bus4,eh_process "
-    "(bool),criticality_tier=safety|process_critical|process_flexible|deferrable,p_nom "
-    "(MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime "
+    "(bool),criticality_tier=safety|process_critical|process_flexible|deferrable,physical_connection,p_nom"
+    " (MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime "
     "(years),build_year (year),discount_rate (fraction),fom_cost (EUR/MW/yr),marginal_cost "
     "(EUR/MWh),stand_by_cost (EUR/h),efficiency (fraction),efficiency2,efficiency3,efficiency4,p_min_pu "
     "(fraction),p_max_pu (fraction),committable (bool),ramp_limit_up (fraction),ramp_limit_down "
-    "(fraction),min_up_time (h),min_down_time (h),rated_mva "
-    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum,spectrum_post_filter"
-    " (bool),flicker_step_mva (MVA),flicker_changes_per_min (1/min),single_phase_share "
-    "(fraction),motor_kw (kW),start_method=dol|soft|vfd,i_start_pu (pu),ride_through_curve,restart_time_h"
-    " (h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
+    "(fraction),min_up_time (h),min_down_time (h),rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum,spectrum_post_filter (bool),flicker_step_mva "
+    "(MVA),flicker_changes_per_min (1/min),single_phase_share (fraction),motor_kw "
+    "(kW),start_method=dol|soft|vfd,i_start_pu (pu),ride_through_curve,restart_time_h "
+    "(h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
     "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: "
     "capital_cost,start_up_cost,throughput_unit,specific_energy_kwh_per_t.\n"
-    "Load: carrier,bus*,p_set (MW),q_set (MVAr),load_pf,sign,rated_mva "
-    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum.\n"
+    "Load: carrier,bus*,p_set (MW),q_set (MVAr),load_pf,sign,rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum.\n"
     "ShuntImpedance: bus*,g (S),b (S).\n"
     "StorageUnit: carrier,bus*,p_nom (MW),max_hours (h),p_nom_extendable (bool),p_nom_min (MW),p_nom_max "
     "(MW),inv_power_overnight (EUR/MW),inv_power_lifetime (years),inv_energy_overnight "
     "(EUR/MWh),inv_energy_lifetime (years),build_year (year),discount_rate (fraction),inv_power_fom_share"
     " (fraction),inv_energy_fom_share (fraction),marginal_cost (EUR/MWh),efficiency_store "
     "(fraction),efficiency_dispatch (fraction),standing_loss (fraction),cyclic_state_of_charge "
-    "(bool),state_of_charge_initial (MWh),inflow (MW),outage_rate_value "
-    "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: lifetime,capital_cost,fom_cost. "
-    "Investment parts: inv_power_* is the power part (EUR/MW); inv_energy_* is the energy part (EUR/MWh, "
-    "× max_hours).\n"
+    "(bool),state_of_charge_initial (MWh),inflow (MW),rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum,outage_rate_value (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h);"
+    " derived: lifetime,capital_cost,fom_cost. Investment parts: inv_power_* is the power part (EUR/MW); "
+    "inv_energy_* is the energy part (EUR/MWh, × max_hours).\n"
     "Store: carrier,bus*,e_nom (MWh),e_nom_extendable (bool),e_nom_min (MWh),e_nom_max "
     "(MWh),overnight_cost (EUR/MWh),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MWh/yr),marginal_cost (EUR/MWh),e_min_pu (fraction),e_max_pu (fraction),e_cyclic "
@@ -154,7 +182,10 @@ ATTRS_DOC = (
     "Transformer: bus0*,bus1*,s_nom (MVA),s_nom_extendable (bool),s_nom_min (MVA),s_nom_max "
     "(MVA),overnight_cost (EUR/MVA),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
-    "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost."
+    "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
+    "Generator, Link, StorageUnit, Store also: "
+    "outage_range=primary_crusher|grinding_mill|flotation_line|stockpile_with_feeders_and_belts|fuel_cell|battery|ammonia_synthesis|own,failures_per_year_good"
+    " (per year),repair_hours_good (h),failures_per_year_bad (per year),repair_hours_bad (h)."
 )
 # END GENERATED
 
