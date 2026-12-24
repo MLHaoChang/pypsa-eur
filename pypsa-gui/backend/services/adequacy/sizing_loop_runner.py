@@ -63,7 +63,7 @@ from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -79,6 +79,7 @@ from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
 inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 

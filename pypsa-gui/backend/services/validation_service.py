@@ -729,6 +729,10 @@ def _check_sclopf(n, cfg) -> list[Issue]:
             "transformers to check (all of them, a voltage threshold or a "
             "list), or switch N-1 security off under What the Run computes."))
         return out
+    from services.solver.open_branches import hourly_opening_text, shut_by_the_hour
+
+    if by_the_hour := shut_by_the_hour(n, n.snapshots):
+        out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "

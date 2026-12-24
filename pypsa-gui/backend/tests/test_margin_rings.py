@@ -15,7 +15,6 @@ from scipy.optimize import linprog
 from services.adequacy.report import reserve_margin_payload
 from services.solver import solve_rules
 from services.solver.adequacy import reserve_margin_facts
-from services.solver.margin_flow import dead_in_a_ring
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _cfg, _outage
@@ -338,28 +337,6 @@ def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
     )
 
 
-def test_a_line_that_is_shut_in_a_peak_hour_is_named():
-    n = _ring()
-    n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 1.0, 1.0, 1.0]}, index=n.snapshots)
-    (text,) = _said(n)
-    assert (
-        text.startswith("“ab” can carry nothing in at least one peak hour.")
-        and "dispatch" in text
-    )
-    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
-    assert payload["warning"] == text
-    n = _ring()
-    n.lines.at["ab", "s_nom"] = 0.0  # PyPSA keeps a line without a size in its ring too
-    assert _said(n)[0].startswith("“ab” can carry nothing")
-    n.lines.at["cb", "s_nom"] = 0.0
-    assert (
-        _said(n)[0].startswith("“ab” and “cb” can carry nothing")
-        and "delete them" in _said(n)[0]
-    )
-    n.lines.at["ab", "active"] = False
-    assert _said(n) == []
-
-
 def _arrives(n) -> float:
     """What the dispatch brings from “unit” to a load that is too large for it."""
     n.loads["p_set"] = 300.0
@@ -368,13 +345,13 @@ def _arrives(n) -> float:
     return float(n.generators_t.p["unit"].min())
 
 
-def test_what_the_warning_about_a_shut_line_says_holds():
-    """With the line in its ring the dispatch delivers less than the margin shows. With it deleted, both agree."""
-    n = _ring(s_max_pu=0.0)
-    assert _said(n) and _firm(n) == pytest.approx(100.0)
-    assert _arrives(n.copy()) == pytest.approx(0.0, abs=1e-6)
-    n.remove("Line", "ab")
+@pytest.mark.parametrize("shut", [{"s_max_pu": 0.0}, {"direct": 0.0}])
+def test_a_shut_line_needs_no_warning_as_the_dispatch_opens_its_ring_too(shut):
+    """The margin shows 100 MW, and the dispatch delivers them (E1-41)."""
+    n = _ring(**shut)
     assert _said(n) == [] and _firm(n) == pytest.approx(100.0)
+    stash = reserve_margin_facts(n, _cfg())["stash"]
+    assert reserve_margin_payload(n, stash)["warning"] is None
     assert _arrives(n) == pytest.approx(100.0)
 
 
@@ -489,19 +466,6 @@ def test_a_ring_doubles_the_expected_time():
 
     assert longer_solve_text([340_000], 1000) is None
     assert "roughly 2 min" in longer_solve_text([340_000], 1000, rings=True)
-
-
-def test_a_line_counts_as_shut_only_in_the_periods_in_which_it_is_there():
-    n = _ring()
-    n.set_investment_periods([2030, 2040])
-    n.lines["lifetime"] = 100.0
-    n.lines["build_year"] = [2040, 2020, 2020]
-    n.lines.at["ab", "s_max_pu"] = 0.0
-    hours = np.arange(len(n.snapshots))
-    assert dead_in_a_ring(n, 2030, hours) == []
-    assert dead_in_a_ring(n, 2040, hours) == ["ab"]
-    n.lines.at["ab", "active"] = False
-    assert dead_in_a_ring(n, 2040, hours) == []
 
 
 def test_a_new_size_is_named_only_where_the_margin_is_missed():

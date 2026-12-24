@@ -1992,8 +1992,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
     stash["warning"] = margin_flow.ring_text(
-        sorted({name for P in periods for name in margin_flow.dead_in_a_ring(
-            n, P, np.concatenate([h for _t, h in groups_of[P]]))}),
         sorted(name for (_c, name), line in lines.items() if line.x is None))
     stash["imports_without_data"] = sorted(set(link_nodata) & imports_taken)
 

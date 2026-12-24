@@ -47,6 +47,17 @@ def test_a_narrow_cable_lets_through_what_it_can_carry(straight):
     assert rows == {"diesel": pytest.approx(SITE), "unit": pytest.approx(9.9)}
 
 
+def test_a_small_first_peak_hour_does_not_stand_for_the_largest():
+    """The cable example with 40 MW in the first peak hour and 60 MW in the others: 59.4 MW still count, not 89.1."""
+    n = _narrow()
+    n.loads_t.p_set = pd.DataFrame(
+        {n.loads.index[0]: [40.0] + [60.0] * (len(n.snapshots) - 1)}, index=n.snapshots
+    )
+    cfg = _cfg()
+    cfg.prm_peak_hours = len(n.snapshots)
+    assert _per(reserve_margin_facts(n, cfg))["firm_fixed_mw"] == pytest.approx(59.4)
+
+
 def test_a_supply_cut_off_with_a_small_load_does_not_cover_the_site():
     n = _narrow(0.0)
     n.add("Load", "beside", bus="far", p_set=1.0)

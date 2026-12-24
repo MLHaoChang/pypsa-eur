@@ -159,42 +159,6 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
     return out
 
 
-def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
-    """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
-    or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
-    less power goes around it (E1-41)."""
-    from services.adequacy.supply_reach import _number, _per_hour
-    from services.solver.adequacy import active_mask
-
-    every, dead = [], set()
-    for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
-        there = active_mask(n, comp, period)
-        for name in df.index[
-            there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)
-        ]:
-            r = df.loc[name]
-            size = _number(
-                r, "s_nom"
-            )  # one that can't be read counts as none, as in ``branch_ways``
-            if size <= 0 and (r.s_nom_extendable or comp == "transformers"):
-                continue
-            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (
-                1.0 if r.s_nom_extendable else size
-            )
-            if (mw[hours] <= 0).any():
-                dead.add((comp, str(name)))
-            one = np.ones(len(mw))
-            every.append(
-                Way((comp, str(name)), str(r.bus0), str(r.bus1), one, one, False)
-            )
-    return (
-        sorted(name for _c, name in dead & set(ring_branches(every, hours, np.inf)))
-        if dead
-        else []
-    )
-
-
 def import_ways(n, caps: dict[str, tuple[float, float, float]]) -> list[Way]:
     """The grid imports: what they can send in the period, their efficiency and their availability
     (``_import_link_caps``)."""
@@ -607,27 +571,17 @@ def in_the_hours(some: int, of: int) -> str:
     return f"{some} of the {of} peak hours"
 
 
-def ring_text(dead: list[str], loose: list[str]) -> str | None:
-    """Where the margin and the solve's dispatch differ in a ring, wherever the figure goes. ``dead``:
-    ``dead_in_a_ring``. ``loose``: the lines and transformers that have no impedance before they have a size."""
-    out = []
-    if dead:
-        one, names = len(dead) == 1, quoted(dead)
-        out.append(
-            f"{names} can carry nothing in at least one peak hour. The margin treats {'it' if one else 'them'} as "
-            f"{'an open switch' if one else 'open switches'} then. The dispatch still counts "
-            f"{'it in its ring, where it holds' if one else 'them in their rings, where they hold'} back the other "
-            "connections, so it can deliver less than the margin shows. If "
-            f"{names} {'is' if one else 'are'} never used, delete {'it' if one else 'them'}, and both agree."
-        )
-    if loose:
-        one = len(loose) == 1
-        out.append(
-            f"{quoted(loose)} {'has' if one else 'have'} no size today, so the solve can't count how power splits in "
-            f"{'its ring' if one else 'their rings'}, and less may arrive than the margin needs. Enter a size to start "
-            "from. The results count the margin again with the size that is built."
-        )
-    return " ".join(out) or None
+def ring_text(loose: list[str]) -> str | None:
+    """What the margin can't count in a ring, wherever the figure goes. ``loose``: the lines and transformers that
+    have no impedance before they have a size."""
+    if not loose:
+        return None
+    one = len(loose) == 1
+    return (
+        f"{quoted(loose)} {'has' if one else 'have'} no size today, so the solve can't count how power splits in "
+        f"{'its ring' if one else 'their rings'}, and less may arrive than the margin needs. Enter a size to start "
+        "from. The results count the margin again with the size that is built."
+    )
 
 
 class _Joined:
