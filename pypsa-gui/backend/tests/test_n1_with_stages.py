@@ -12,6 +12,7 @@ import pypsa
 import pytest
 
 from services.solver import solve_rules
+from services.solver.myopic import _sizes_something
 from services.solver_service import SolverConfig, run_simulation
 from services.validation_service import validate_for_run
 
@@ -93,6 +94,46 @@ def test_period_by_period_keeps_to_the_limits_of_each_period(sized, years):
         2030: 30.0,
         2040: 40.0,
     }
+
+
+def test_a_failed_secured_solve_is_not_repeated_without_the_limits(monkeypatch):
+    """With nothing to size a plain solve that fails is tried once more in another form; that form has no limits."""
+    from pypsa.optimization.abstract import OptimizationAbstractMixin as Solves
+
+    def broken(self, *args, **kwargs):
+        raise RuntimeError("no secured solve")
+
+    monkeypatch.setattr(Solves, "optimize_security_constrained", broken)
+    status = run_simulation(
+        SolverConfig(**N1, solve_strategy="myopic"),
+        grid(),
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **_: None,
+    )
+    assert tuple(status) == ("error", "no secured solve")
+
+
+@pytest.mark.parametrize(
+    ("build", "life", "sized", "expected"),
+    [
+        (2030, 10, True, True),
+        (2030, 10, False, False),
+        (2031, 10, True, False),
+        (2020, 10, True, False),
+        (2020, 11, True, True),
+    ],
+)
+def test_only_an_asset_in_service_has_a_size_to_decide(build, life, sized, expected):
+    n = pypsa.Network()
+    n.add("Bus", "a")
+    assert not _sizes_something(n, 2030)
+    n.add("Generator", "fixed", bus="a", build_year=2030, lifetime=10)
+    n.add(
+        "Store", "s", bus="a", e_nom_extendable=sized, build_year=build, lifetime=life
+    )
+    assert _sizes_something(n, 2030) is expected
 
 
 def test_a_line_that_retires_counts_no_longer():
