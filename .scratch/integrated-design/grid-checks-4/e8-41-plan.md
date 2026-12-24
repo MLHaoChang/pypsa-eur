@@ -5,7 +5,7 @@
 
 Status: needs-info
 
-Waits for: the plan's GO from GK GridSpine, UX's words, and the owner's answer to the rule. No merge before the owner's answer.
+Waits for: the plan's GO from GK GridSpine and UX's words. Decided: APPLY-LOSS-1, see below.
 
 ## What is left of the finding
 
@@ -40,13 +40,24 @@ New field `loss` in `proposal()`, `None` when no outage cuts a converter bus off
 - The ledger line and the page's sentence follow the verdict. "passes" reads as a screening result, with "screening" in the sentence.
 - Readers: the page (`cutOffWords`), the chat tool's description, the route's docstring, the results view (`results_displayed`).
 
+## Decided: APPLY-LOSS-1 (24 December 2026, under NIGHT-1; the owner can overrule it on the morning list)
+
+The settings can be applied, and the verdict on the loss is shown. It fits ONE-TRAFO-1: with one transformer the strategy covers the connected case only. Conditions:
+
+1. The verdict, with the transformer named, also stands on the card "Review the changes to apply" and in the chat tool.
+2. If the proposal changes a control, the card also shows the verdict for the settings in use now, so that "not judged" hides neither a known fail nor a pass the user would give up. So `loss` gets a second verdict, `current`, from the last run's check.
+3. There is no undo, and a battery that was made grid-forming stays so in the next proposal (rule R7). The card says that there is no undo and lists the old values. When the next study fails the loss, the page says so and shows the old values again. To build: the old values must outlive the next hub solve and study.
+4. "Passes" is called a screening, never "N-1 secure" or "validated".
+
+A restore button is not part of this. Built on `claude/batch-1222-79`, which holds the newest `control_strategy.py`.
+
 ## Tests first
 
 Each row of the table; two separating outages with different verdicts; a transformer that is not at the grid connection and leaves a load on the grid side; a run made by the study itself, before and after apply and rerun; no separating outage gives `None` and the same payload as today; a proposal that is not ready carries `cut_off == []` (promised in #3107). Nine templates before and after.
 
 ## Questions to the gatekeeper
 
-1. `state` stays "can be applied" and the loss has its own verdict. Agreed? (Recommended. The other way, a new state "ready, loss not judged" that `apply` also accepts, touches every reader of `state`.)
+1. (Decided, APPLY-LOSS-1.) `state` stays "can be applied" and the loss has its own verdict. (The other way, a new state "ready, loss not judged" that `apply` also accepts, touches every reader of `state`.)
 2. Do both `seamless` and `ups_bridged` cover the sudden loss of the transformer? I recommend yes: in the second the site goes dark on purpose and restarts on its gensets, and the check judges that restart. The sentence then says which of the two it was.
 3. Does the loss of a transformer equal the opening of the grid connection for the frequency check, once nothing of the campus stays on the grid side? I recommend yes for a screening. The island load flow then still contains the lost transformer; if that matters to you, "passes" needs a condition on it.
 
