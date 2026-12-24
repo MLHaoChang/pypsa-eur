@@ -215,7 +215,7 @@
     "Each period is the same representative week, with the period's load.",
     "Candidates are one row per period (build_year = the period).",
     "The island rows hold the steady island: grid-forming battery and diesel droop. They also keep the headroom the frequency check asks for: the largest load step, any one unit's trip and the PV lost.",
-    "As shipped, this example currently fails its island frequency check in 36 of its 504 hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 (2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan does not limit for these events; in 15 a battery runs empty or full. Keeping DIESEL_1 running at 0.9 MW makes 25 of them pass; in the others no single diesel is enough.",
+    "As shipped, this example currently fails its island frequency check in 36 of its 504 hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 (2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan does not limit for these events; in 15 a battery runs empty during the event, or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 25 of them pass; in the others no single diesel is enough.",
     "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings that meet it (2 % droop, tau_f 0.3 s, retuned from 4 % and 0.1 s).",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates."
   ]
