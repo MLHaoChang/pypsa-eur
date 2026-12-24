@@ -3,7 +3,7 @@
 
 # E1-51 A run with periods uses a plant that is never in service
 
-Status: ready-for-agent (session_01G7qCunhfVJssgNSWeBDojd), with E1-49
+Status: closed, same fault as E1-47 and built there; E1-47's tests must cover both cases below
 Rank: A proposed, GK A decides
 Found by: second-pass reviewer (18), on master, 2026-12-24
 
