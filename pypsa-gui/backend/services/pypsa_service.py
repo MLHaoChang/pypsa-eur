@@ -109,8 +109,11 @@ class PyPSAService:
     # endpoints only take this lock; the active-network load/save paths take
     # pypsa_lock first, then this one. STAYS A SINGLE SHARED INSTANCE even once
     # multiple project contexts are resident — it guards process-global HDF5
-    # library state, not per-project data.
-    _netcdf_io_lock: threading.Lock = threading.Lock()
+    # library state, not per-project data. Re-entrant: gridspine's reader takes
+    # it too (`gridspine/netcdf_lock.py`), also when its caller already holds it.
+    # Never `await` or `yield` while holding it: every coroutine of the event
+    # loop runs on one thread, and a re-entrant lock lets that thread in again.
+    _netcdf_io_lock: threading.RLock = threading.RLock()
 
     # Thread-local "solving context" (B4). When a solver worker thread binds it
     # (via `solving_context()`), the transient-registry mark/unmark/clear target
@@ -945,7 +948,7 @@ class PyPSAService:
         return cls._ensure_active().mutation_lock
 
     @classmethod
-    def get_netcdf_io_lock(cls) -> threading.Lock:
+    def get_netcdf_io_lock(cls) -> threading.RLock:
         return cls._netcdf_io_lock
 
     @staticmethod
@@ -960,16 +963,39 @@ class PyPSAService:
         Normalising HERE fixes the project save, the io export and the undo
         snapshot at once, and a fourth caller added later inherits it.
 
-        It deliberately does NOT take ``get_netcdf_io_lock()``: that lock is
-        not reentrant and all three callers already hold it, so taking it
-        again would deadlock the save while the mutation lock is held — the
-        app would wedge rather than error.
+        It deliberately does NOT take ``get_netcdf_io_lock()``: every caller
+        holds it around the whole write, so that the rename belongs to it
+        (``tests/test_netcdf_lock_paths.py`` checks the callers).
         """
         from services.adequacy.eh_columns import normalise_eh_columns
         from services.adequacy.occurrence import normalise_flag_column
         normalise_flag_column(n)
         normalise_eh_columns(n)
-        n.export_to_netcdf(str(path))
+        # The same network is written as the same bytes (E6-16): what compares the
+        # file's hash (the grid study, a decision study, a comparison) must not
+        # read "out of date" after a save that changed nothing. PyPSA itself walks
+        # its components as a set, in another order after every restart, and puts
+        # the columns of a result in the order of the components only at a load.
+        ds = n.export_to_netcdf()
+        lists = []
+        for name in sorted(n.all_components):
+            c = n.components[name]
+            lists.append(c["list_name"])
+            place = {x: i for i, x in enumerate(n.static(name).index)}
+            for attr in c["defaults"].index[~c["defaults"]["static"].astype(bool)]:
+                dim = f"{c['list_name']}_t_{attr}_i"
+                if dim in ds.dims:
+                    columns = list(ds[dim].values)
+                    order = sorted(range(len(columns)), key=lambda i: (place.get(columns[i], len(place)), columns[i]))
+                    if order != list(range(len(columns))):
+                        ds = ds.isel({dim: order})
+        lists.sort(key=len, reverse=True)
+
+        def component(variable) -> str:
+            return next((x for x in lists if str(variable).startswith(f"{x}_")), "")
+
+        # Within a component the order stays: it is the order of its columns after a load.
+        ds[sorted(ds.variables, key=component)].to_netcdf(path)
 
     @staticmethod
     def import_network_from_netcdf(n, path) -> None:
@@ -983,7 +1009,7 @@ class PyPSAService:
         means the dtype is right from the first request after a load.
 
         Like the export helper it does NOT take ``get_netcdf_io_lock()`` —
-        the lock is not reentrant and every caller already holds it.
+        every caller already holds it.
         """
         from services.adequacy.eh_columns import normalise_eh_columns
         from services.adequacy.occurrence import normalise_flag_column
@@ -1758,3 +1784,13 @@ class PyPSAService:
             return
         with ctx.transient_lock:
             ctx.transient_rows.clear()
+
+
+# gridspine reads netCDF files too, on the queue's threads: one lock for both.
+# A build without the engine has no gridspine (see `gridspine_service`).
+try:
+    from gridspine.netcdf_lock import use_lock as _use_lock
+except ImportError:
+    pass
+else:
+    _use_lock(PyPSAService.get_netcdf_io_lock())

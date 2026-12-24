@@ -782,6 +782,8 @@ export interface PreflightResult {
 export interface ImportSummary {
   buses: number; generators: number; lines: number; links: number
   storage_units: number; stores: number; loads: number; transformers: number; snapshots: number
+  /** A MATPOWER case: what the reader had to assume, in sentences. */
+  notes?: string[]
 }
 export interface ProjectInfo {
   id?: string | null
@@ -1021,6 +1023,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1153,6 +1157,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** The stored solve is from before a corrected solve rule that reaches this project. */
+  solve_outdated?: boolean
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null
@@ -1166,6 +1172,8 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary
