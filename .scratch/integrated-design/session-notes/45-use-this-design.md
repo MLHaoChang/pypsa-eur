@@ -16,3 +16,14 @@ Plan: `services/integrated_design/take.py`, GET (what would change) and POST (do
 Tests also on a staged and a hydrogen template. May be split: backend first, button second. Finance (GK finance) not answered yet: how the investment case knows the new rows as purchases.
 
 From #3351's builder: the offer also depends on the app's asset library and default failure data (a newer build can differ: the comparison with result.candidates catches it). `baseline.dimensioned` (BASELINE-1) can later hold sizes that are not in `candidates`: empty today; take must refuse while it is not empty, until it writes them too.
+
+## GK finance: OK for points 1 to 5, 24 December, with conditions
+
+Marker: neither. `services/results/baseline.py::plan_baseline`: a fixed unit is an investment when `overnight_cost` > 0; existing when it is 0, or untyped with capital_cost 0. Price decides whether, purchase year when. No new mark.
+F1. Every row has a typed price (`overnight_cost`, or a battery's price parts), life, yearly fixed cost, own discount rate. Priced only by capital_cost = flagged mismatch.
+F2. Owner: the case counts only units in `value_flows.asset_owners`. New rows get the source row's owner entry, and its other entries by name (start date, write-off class, fading, incentives, contracts).
+F3. New rows = only what the design adds; the old row keeps its existing size.
+F4. Old candidates are HELD at that size (not sizeable), else the next solve buys them again.
+F5. Investment budget probably sees only sized units: check; if so compare the design's investment with the budget before the click and say when it is above.
+F6. Undo takes back the entries of F2 too.
+Tests: case after the click = the design's list by unit and year, to the euro; total yearly cost on Results = the design's (not the objective); 10 MW existing + 20 MW added: investment for 20; mutants: no owner entry, old candidate left free. If the case reads a new row as existing: back to GK finance first.
