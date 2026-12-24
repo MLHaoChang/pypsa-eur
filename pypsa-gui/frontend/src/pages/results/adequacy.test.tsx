@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, type AdequacyReportPayload, type CoptPayload } from './adequacy'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, worstPeriod, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
+import { useUIStore } from '../../store/uiStore'
+import { displayName } from '../../utils/displayName'
 
 afterEach(() => cleanup())
 
@@ -88,8 +90,73 @@ describe('CoptChips — the screening row', () => {
   it('shows the screening metrics with the fidelity label', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
     expect(screen.getByText(/COPT screening/)).toBeTruthy()
-    expect(screen.getByText(/LOLE 1\.7 h/)).toBeTruthy()
+    expect(screen.getByText(/LOLE 1\.68 h/)).toBeTruthy()
     expect(screen.getByText(/EUE 33\.6 MWh/)).toBeTruthy()
+  })
+  it('says what the figure counts, beside it', () => {
+    const statements: ScopeStatement[] = [
+      { id: 'feeder_not_counted', text: 'The outages of “t1” are not counted here.', names: ['t1'] },
+      { id: 'link_unmarked', text: '“tie” looks like the grid connection.', names: ['tie'] },
+      { id: 'link_more', text: 'And 1 more link.', names: [] },
+      { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
+      { id: 'link_more', text: 'And 2 more links.', names: [] },
+      { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
+      { id: 'mc_differs', text: 'The Monte Carlo run on this tab differs.', names: [] },
+      { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
+    ]
+    useUIStore.setState({ uiMode: 'expert' })
+    render(<CoptChips copt={coptPayload({ scope: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
+    const line = screen.getByTestId('copt-scope')
+    // The warnings stand in a paragraph of their own above the explanation.
+    const paragraphs = (el: HTMLElement) => [...el.querySelectorAll('p')].map(p =>
+      [p.className, ([...(p.children.length ? p.children : [p])]).map(x => x.textContent).join(' ')])
+    const said = (list: ScopeStatement[]) => list.map(s => s.text).join(' ')
+    expect(paragraphs(line)).toEqual([
+      ['text-warn', said(statements.slice(0, 3))], ['text-muted', said(statements.slice(3, 7))]])
+    expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
+    // The failure modes' own tab says how they are ranked too.
+    render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
+    expect(paragraphs(screen.getByTestId('fmea-scope'))).toEqual([
+      ['text-warn', said(statements.slice(0, 3))],
+      ['text-muted', said(statements.slice(3).filter(s => s.id !== 'mc_differs'))]])
+    render(<ScopeStatements lines={statements.slice(0, 1)} testId="only-warning" />)
+    expect(paragraphs(screen.getByTestId('only-warning'))).toEqual([['text-warn', statements[0].text]])
+    render(<ScopeStatements lines={statements.slice(5, 6)} testId="no-warning" />)
+    expect(paragraphs(screen.getByTestId('no-warning'))).toEqual([['text-muted', statements[5].text]])
+    act(() => useUIStore.setState({ uiMode: 'guided' }))
+    expect(screen.getByTestId('copt-scope').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
+    expect(displayName('grid_import')).not.toBe('grid_import')
+  })
+  it('reads a plan over several years per year, with its total', () => {
+    render(<CoptChips copt={coptPayload({ metrics: { ...coptPayload().metrics, lole_hours: 7346.28,
+      eue_mwh: 10358.7, time_basis: 'hours_per_horizon', horizon_years: 5.000000000000002 } })} proxyEnsMwh={null} />)
+    expect(screen.getByText('LOLE 1,469.3 h/yr on average (7,346.3 h over 5 years)')).toBeTruthy()
+    expect(screen.getByText('EUE 2,071.7 MWh/yr on average (10,358.7 MWh over 5 years)')).toBeTruthy()
+    // One year or less keeps its form; a small figure keeps its digits.
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon', horizon_years: 1.0000000001 })).toBeNull()
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_year', horizon_years: 1 })).toBeNull()
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon' })).toBeNull()
+    expect(yearlyAverage(0.0264, 'h', { time_basis: 'hours_per_horizon', horizon_years: 2 }, '< '))
+      .toBe('< 0.0132 h/yr on average (< 0.0264 h over 2 years)')
+  })
+  it('names the worst period of a staged plan, which the average can hide', () => {
+    const metrics = (by_period: Record<string, { lole_hours: number; eue_mwh: number; years?: number }>) =>
+      ({ ...coptPayload().metrics, lole_hours: 43.8, time_basis: 'hours_per_horizon', horizon_years: 15, by_period })
+    const stage = (lole_hours: number, years?: number) => ({ lole_hours, eue_mwh: 1, years })
+    const staged = metrics({ 2030: stage(0, 5), 2035: stage(43.8, 10) })
+    render(<CoptChips copt={coptPayload({ metrics: staged })} proxyEnsMwh={null} />)
+    expect(screen.getByText('LOLE 2.92 h/yr on average (43.8 h over 15 years)')).toBeTruthy()
+    expect(screen.getByTestId('copt-worst-period').textContent).toBe('Worst period 2035: 4.38 h/yr')
+    // By hours per year, not by the period's total.
+    expect(worstPeriod(metrics({ 2030: stage(20, 2), 2035: stage(43.8, 10) }))).toBe('2030: 10 h/yr')
+    expect(worstPeriod(metrics({ ALL: stage(43.8, 15) }))).toBeNull()
+    expect(worstPeriod(metrics({ 2030: stage(0, 5), 2035: stage(0, 10) }))).toBeNull()
+    expect(worstPeriod(metrics({ 2030: stage(1), 2035: stage(43.8) }))).toBeNull()
+    expect(worstPeriod(metrics({ 2030: stage(14.6, 5), 2035: stage(29.2, 10) }))).toBeNull()
+  })
+  it('says nothing about the site on a payload from before', () => {
+    render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
+    expect(screen.queryByTestId('copt-scope')).toBeNull()
   })
   it('flags divergence when the screening EUE dwarfs the LP proxy', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={2.0} />)
@@ -283,7 +350,7 @@ describe('CoptChips time basis', () => {
       lole_hours: 4216.05, eue_mwh: 1477252.7,
       time_basis: 'hours_per_year', horizon_years: 1,
     })} proxyEnsMwh={null} />)
-    expect(screen.getByText(/4216\.1 h\/yr/)).toBeTruthy()
+    expect(screen.getByText(/4,216\.1 h\/yr/)).toBeTruthy()
   })
 })
 

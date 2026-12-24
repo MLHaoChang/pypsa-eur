@@ -44,7 +44,10 @@ def live_rows(monkeypatch):
     monkeypatch.setattr(
         copt_endpoint,
         "build_copt_payload",
-        lambda n, cfg, **kw: {"per_mode": [dict(row)]},
+        lambda n, cfg, **kw: {
+            "per_mode": [dict(row)],
+            "scope": {"mode": "whole_network", "statements": []},
+        },
     )
 
 

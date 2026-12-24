@@ -34,7 +34,7 @@ REL_TOLERANCE = 1e-9
 REFUSALS = frozenset({
     "network_scope_required", "no_copt_fleet", "unusable_outage_rate", "unusable_outage_basis",
     "copt_conventions_not_reproduced", "unsupported_snapshot_scope", "copt_inputs_not_finite",
-    "copt_table_too_large",
+    "copt_table_too_large", "copt_grid_sampled",
 })
 # Table points x units: the convolution's work, about 1 s at this size.
 COPT_WORK_BUDGET = 1_000_000_000
@@ -68,8 +68,9 @@ METRICS_V2 = {
 def metrics_for(profile):
     return METRICS_V2 if profile == PROFILE_V2 else METRICS
 DISCLOSURE = (
-    "COPT screening by convolution: thermal two-state units only. Storage, links, imports and the "
-    "network are excluded, and must-take generation is netted at its availability. Not comparable to "
+    "COPT screening by convolution: two-state units only. Storage is excluded, the grid counts up to "
+    "its marked link, no other line or link limit is modelled, and must-take generation is netted at "
+    "its availability. Not comparable to "
     "a statutory standard. The expected shortfall and unserved energy are generator-weighted totals "
     "over the modelled horizon, not per year. Computed from the current network. It needs no "
     "optimisation run."
@@ -149,8 +150,9 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
-    from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
+    from services.adequacy.link_supply import fleet_side
+    from services.adequacy.scope_statements import statement_texts
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
 
@@ -158,12 +160,15 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("network_scope_required")
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     try:
-        units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
+        with PyPSAService.get_lock():
+            scope, inputs, zonal = screened_scope(n, cfg)
+            side = fleet_side(n, scope)
+        units = inputs.units
         payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
     # Order matters (GK B (94), (106)): OutageBasisError is a subclass of
     # OutageRateError, so it must come first or every basis refusal reads as
     # a rate problem. With both causes on one network the basis wins:
-    # fleet_and_residual refuses a basis (refuse_bases) before it raises the
+    # the fleet walk refuses a basis (refuse_bases) before it raises the
     # rate error, so the basis is the first gate the network fails.
     # Any other ValueError (a shape or data fault, never an outage rate) is
     # not relabelled: it reaches the caller as it is and the assurance check
@@ -173,22 +178,40 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("unusable_outage_basis", _basis_detail(exc.refused)) from exc
     except OutageRateError as exc:  # an outage rate outside [0, 1)
         raise ValueError("unusable_outage_rate") from exc
-    if not units or payload is None:
+    if payload is None:
         raise ValueError("no_copt_fleet")
+
+    def app_figures(why):  # refused, but never without the reason and the app's own figures (E7-02)
+        metrics = payload["metrics"]
+        return {
+            "why": f"{why} The app's own figures are given here unchecked.",
+            "app_figures": {"screening_lole_h": metrics["lole_hours"], "screening_eue_mwh": metrics["eue_mwh"],
+                            "screening_lolp_max": metrics["lolp_max"]},
+            "scope_statements": statement_texts(payload["scope"]),
+        }
+
+    if zonal is not None:  # the grid's units are mixed in hour by hour, not in one table (E7-02)
+        raise ValueError("copt_grid_sampled", app_figures(
+            "The units behind the grid link have outages of their own, which this check does not recalculate."))
     if payload["fleet"]["delta_mw"] != DELTA_MW or any(
         u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
         for u in units
-    ) or _must_take_varies(n):
-        raise ValueError("copt_conventions_not_reproduced")
+    ) or _must_take_varies(side):
+        raise ValueError("copt_conventions_not_reproduced", app_figures(
+            "This check recalculates only units of whole MW with the same size in every hour, and only must-take "
+            "output that does not change."))
     points = sum(int(round(u.capacity_mw)) for u in units) + 1
     if points * len(units) > COPT_WORK_BUDGET:
-        raise ValueError("copt_table_too_large")
-    residual, weights_here = _residual(n, cfg), _weights(n)
-    engine_weights = weights.reindex(n.snapshots).to_numpy(dtype=float)
+        raise ValueError("copt_table_too_large", app_figures("The outage table is too large for this check."))
+    residual, weights_here = _residual(side, cfg), _weights(n)
+    if scope.mode == "hub_side":  # links taken as never failing, as the engine declares them
+        residual = residual - np.asarray(scope.import_firm_mw, dtype=float)
+    engine_residual = np.asarray(inputs.residual, dtype=float)
+    engine_weights = np.asarray(inputs.weights, dtype=float)
     if not (np.isfinite(residual).all() and np.isfinite(weights_here).all()
-            and np.isfinite(engine_residual.to_numpy(dtype=float)).all() and np.isfinite(engine_weights).all()):
+            and np.isfinite(engine_residual).all() and np.isfinite(engine_weights).all()):
         raise ValueError("copt_inputs_not_finite")
     metrics = payload["metrics"]
     return {
@@ -200,10 +223,11 @@ def source(ctx, entity, profile=PROFILE):
         "weights": [float(v) for v in weights_here],
         "engine_weights": [float(v) for v in engine_weights],
         "residual": [float(v) for v in residual],
-        "engine_residual": [float(v) for v in engine_residual.reindex(n.snapshots)],
+        "engine_residual": [float(v) for v in engine_residual],
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),
+        "scope_statements": statement_texts(payload["scope"]),
     }
 
 
@@ -299,5 +323,6 @@ def notes(raw, stored=()):
         "equals the residual load is not a loss.",
         "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
         "optimisation run, not with a reliability target.",
+        *raw.get("scope_statements", ()),
         *stored,
     ]

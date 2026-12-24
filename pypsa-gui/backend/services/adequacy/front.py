@@ -621,7 +621,13 @@ def _mc_point(
             )
             hub_buses = set(boundary["hub_buses"])
         else:
-            frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
+            # E7-02: without a pack the site is read as the Monte Carlo tab
+            # reads it, never the supply behind the grid link in full.
+            from models.energy_hub import ImportOverlaySpec
+
+            frozen = eh_stages.freeze_fixed_plan(
+                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[])
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
         return None, f"fleet could not be frozen: {exc}"
