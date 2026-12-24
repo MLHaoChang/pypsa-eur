@@ -26,6 +26,7 @@ from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
 from services.integrated_design import (
+    grid_checks,
     input_values,
     inputs,
     job,
@@ -41,7 +42,6 @@ BUDGET_S = 8 * 3600
 #: More sets than this are never simulated, however fast they are.
 MOST_SETS = 5_000
 #: The project's campus model, in its folder.
-CAMPUS_FILE = "campus_electrical/campus_input.yaml"
 #: The figures of the outages of all load, by the name of the simulated one.
 _FIGURES = {"lole": "hours", "eens": "energy", "eens_share": "energy"}
 
@@ -70,12 +70,13 @@ _NO_RUNNING_COST = C.LeftOut(
 _OTHERS_FIRST = C.LeftOut(
     "others_first",
     "The figure of the critical load takes every other load as switched off before it, and as not needed by it, such as "
-    "its cooling. The upper end of its range counts every hour in which any load of the site is short",
+    "its cooling. The upper end of its range counts every hour in which any load of the site is short. Once the project can say that the "
+    "other loads are switched off automatically before the critical one, the range gets narrower",
     C.WORSE,
 )
 #: MW. A generator that gives no more than this stands still.
 _STILL_MW = 1e-3
-_UPS = "It bridges seconds to minutes and serves no hours"
+_BRIDGES = "It bridges seconds to minutes and serves no hours"
 
 
 @dataclass(frozen=True)
@@ -92,8 +93,13 @@ class _Site:
     facts: C.Site
     loads_mwh: Mapping[str, float]
     outside: frozenset[str]
-    island: Mapping | None
-    batteries: Mapping[str, bool]  # each battery of the site, and whether it is a UPS
+    island: (
+        Mapping | None
+    )  # its settings for running without the grid, where they are a rule
+    settings_without_grid: Mapping | None  # the same, whether or not they are a rule
+    batteries: Mapping[
+        str, bool
+    ]  # each battery of the site, and whether it only bridges
     no_data: Mapping[str, str]  # each unit without failure data, and the words
     held_back: tuple[C.LeftOut, ...]
     assumed: tuple[str, ...]
@@ -238,14 +244,17 @@ class Judge:
                 dispatch_reason=normal.reason,
                 limits=limits,
                 unpriced=tuple(c.id for c, _ in chosen if c.capex_eur is None),
-                batteries=tuple(self._use(b, ups) for b, ups in batteries.items()),
+                batteries=tuple(
+                    self._use(b, bridges) for b, bridges in batteries.items()
+                ),
             ),
         )
         return self._fixed[units]
 
-    def _use(self, battery: str, ups: bool) -> C.BatteryUse:
-        if ups:
-            return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, "ups", _UPS)
+    def _use(self, battery: str, bridges: bool) -> C.BatteryUse:
+        if bridges:
+            (why,) = C.BATTERY_CODES[C.BATTERY_NOT_COUNTED]
+            return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, why, _BRIDGES)
         if self.site.facts.grid == C.GRID_ABSENT:
             return C.BatteryUse(battery, C.BATTERY_OFF_GRID)
         return C.BatteryUse(battery, C.BATTERY_HELD, "no_control_stated", _HELD)
@@ -363,6 +372,12 @@ def not_judged(t: C.Target) -> str | None:
 def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> job.Finished:  # fmt: skip
     """``job.Engine``."""
     refuse(taken.network, goal)
+    try:
+        found = input_values.of(taken.network, folder)
+    except grid_checks.Unreadable as exc:
+        raise job.Refused(
+            f"{exc}. Correct it in the electrical study, and start again."
+        ) from exc
     began = time.monotonic()
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
@@ -384,7 +399,9 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     seconds[C.UPGRADE] = time.monotonic() - began
 
     run.begin(C.COMPLIANCE)
-    compliance = _compliance(site, up)
+    began = time.monotonic()
+    compliance, not_covered = _compliance(site, judge, up, taken, run)
+    seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
         site=site.facts,
@@ -396,21 +413,21 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         steps=_steps(up, compliance, seconds),
         verdict=C.Verdict(
             C.NOT_VALIDATED,
-            (
-                "No load flow of the outage states was made",
-                f"The grid checks were not made: {compliance.reason}",
-            ),
+            _reasons(compliance),
         ),
-        left_out=site.left_out
-        if judge.baseline.solved
-        else (*site.left_out, _NO_RUNNING_COST),
+        left_out=(
+            *site.left_out,
+            *([] if judge.baseline.solved else [_NO_RUNNING_COST]),
+            *not_covered,
+        ),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
         money_year=_money_year(taken.solver_config),
         limits=site.limits,
-        inputs=input_values.of(taken.network),
+        inputs=found,
     )
-    return job.Finished(result, {C.COMPLIANCE: compliance.reason})
+    not_run = compliance.status == C.NOT_RUN
+    return job.Finished(result, {C.COMPLIANCE: compliance.reason} if not_run else {})
 
 
 def refuse(n, goal: C.Goal) -> None:
@@ -455,8 +472,9 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(
             "The app cannot tell how this site is connected to the grid. Say it at the grid connection, and start again."
         )
-    if not (folder / CAMPUS_FILE).is_file():
-        absent = C.Absent("electrical_model", "the project has no campus model yet")
+    if not grid_checks.available():
+        why = "this build of the app has no campus study"
+        absent = C.Absent("electrical_model", why)
         facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
 
     offered = offers.offer(n, cfg, island)
@@ -467,15 +485,15 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(
             "The site has no electrical load, so no interruption can be counted."
         )
-    others, critical_mwh = None, 0.0
+    critical, critical_mwh = frozenset(), 0.0
     if any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
+        critical = frozenset(facts.critical_loads)
         critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
         if not critical_mwh:
             raise job.Refused(
                 "The goal is about the critical load, and no load that takes power stands at a bus marked as critical."
             )
-        rest = [x for x in loads if x not in facts.critical_loads]
-        others = offers._demand(n, cfg)[rest].to_numpy(float).sum(axis=1)
+    hourly = offers._demand(n, cfg)
     try:
         fleet = reliability.fleet_of(
             offered.network,
@@ -484,7 +502,8 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             demand_mwh=math.fsum(loads.values()),
             batteries_fail=facts.grid == C.GRID_ABSENT,
             stopped=run.stopped,
-            others=others,
+            loads={x: hourly[x].to_numpy(float) for x in loads},
+            critical=critical,
             critical_mwh=critical_mwh,
         )
     except reliability.NotSupported as exc:
@@ -496,6 +515,12 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     )  # fmt: skip
     held_back += [C.LeftOut(k, text, C.WORSE) for k, there, text in stored if there]
     held_back += _several_in_one(n, island, outside, offered)
+    if fleet.undrawn:
+        text = (
+            f"An outage of a cable or transformer that feeds {', '.join(fleet.undrawn)} is not counted, because the "
+            "simulation cannot draw it"
+        )
+        held_back.append(C.LeftOut("feeders", text, C.WORSE))
     no_data = _without_data(n, offered, outside, scope)
     held_back += [C.LeftOut(x, why, C.WORSE) for x, why in no_data.items()]
     imports = {str(m.name) for m in scope.link_models if m.model == "sampled_unit"}
@@ -514,13 +539,14 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         loads_mwh=loads,
         outside=outside,
         island=island if cfg.island_constraints else None,
+        settings_without_grid=island,
         batteries=_batteries(n, offered, outside),
         no_data=no_data,
         held_back=tuple(held_back),
         assumed=_assumed(fleet, offered),
         left_out=(
             *_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
-            *([_OTHERS_FIRST] if others is not None and others.any() else []),
+            *([_OTHERS_FIRST] if critical and set(loads) - critical else []),
         ),
         critical_mwh=critical_mwh,
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
@@ -702,14 +728,41 @@ def _baseline(site: _Site, judge: Judge, first: C.Evaluated) -> C.Baseline:
     )
 
 
-def _compliance(site: _Site, up: C.Upgrade) -> C.Compliance:
-    absent = {a.part: a.reason for a in site.facts.absent}
-    if "electrical_model" in absent:
-        cause, why = C.MODEL_ABSENT, "the project has no campus model yet"
-    else:
-        cause = C.MODEL_OUTDATED
-        why = "the campus model of the project was not made for this design"
-    return C.Compliance(up.row.design, C.NOT_RUN, (), reason=why, cause=cause)
+def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
+    from services import campus_electrical_service as ce
+
+    design, units = up.row.design, up.row.units
+    if "electrical_model" in {a.part for a in site.facts.absent}:
+        why = "this build of the app has no campus study"
+        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), ()
+    island = site.settings_without_grid
+    if island is not None:
+        island = normal_operation.island_of(island, site.offered.members, units)
+    code = None if site.facts.grid == C.GRID_ABSENT else taken.grid_code
+    try:
+        return grid_checks.run(
+            judge._built(units),
+            site.config,
+            island,
+            site.folder,
+            code,
+            taken.pins[inputs.GRID_CODE],
+            design,
+            stopped=run.stopped,
+        )
+    except ce.CampusRunAborted as exc:
+        raise S.Stopped from exc
+
+
+def _reasons(compliance: C.Compliance) -> tuple[str, ...]:
+    """Why this design is not validated."""
+    told = {
+        C.FAIL: "At least one grid check fails",
+        C.OPEN: "Not every grid check is decided",
+        C.NOT_RUN: f"The grid checks were not made: {compliance.reason}",
+    }.get(compliance.status)
+    flow = "No load flow of the outage states was made"
+    return (flow, told) if told else (flow,)
 
 
 def _steps(up: C.Upgrade, compliance: C.Compliance, seconds) -> tuple[C.Step, ...]:
@@ -727,7 +780,12 @@ def _steps(up: C.Upgrade, compliance: C.Compliance, seconds) -> tuple[C.Step, ..
             "load flow",
             reason="this version makes no load flow of the outage states",
         ),
-        step(C.COMPLIANCE, "campus study", reason=compliance.reason),
+        step(
+            C.COMPLIANCE,
+            grid_checks.NAME,
+            told=f"{len(compliance.checks)} checks",
+            reason=compliance.reason if compliance.status == C.NOT_RUN else None,
+        ),
     )
 
 

@@ -19,7 +19,13 @@ from services.adequacy import ram_inputs
 from services.adequacy.island_config import load_island_config
 from services.integrated_design import candidates, engine, inputs, job, store, words
 from services.integrated_design import contracts as C
-from services.integrated_design import input_values, known_effects, normal_operation
+from services.integrated_design import (
+    grid_checks,
+    input_values,
+    known_effects,
+    normal_operation,
+    search,
+)
 from services.integrated_design.store import Now
 from services.solver_service import SolverConfig
 
@@ -92,6 +98,7 @@ def design(folder, n, *targets, cfg=None, run=None):
     taken = types.SimpleNamespace(
         network=n,
         solver_config=cfg,
+        grid_code={"id": "a_code", "profile": {}},
         network_fingerprint="net",
         files=inputs.files(folder),
         pins={
@@ -103,6 +110,26 @@ def design(folder, n, *targets, cfg=None, run=None):
     )
     goal = C.Goal(C.CAPEX, targets or (hours(150.0),))
     return engine.design(taken, folder, goal, run or Run())
+
+
+#: What the grid checks were asked for, a call each. The study itself has its own tests.
+ASKED = []
+
+
+def checked(n, cfg, island, folder, code, pin, of, *, stopped):
+    ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
+    rule = C.Pinned("a test", "x")
+    passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
+    grid_code = C.Pinned(code["id"], pin) if code else None
+    left = C.LeftOut("screen", "A screen", C.WORSE)
+    return C.Compliance(of, C.PASS, (passed,), grid_code, rule), (left,)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_study():
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(grid_checks, "run", checked)
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -149,8 +176,54 @@ def test_the_run_goes_through_its_steps(plain):
     done, run = plain
     assert run.steps == [C.UPGRADE, C.COMPLIANCE]
     assert run.told[-1] == (3, 3)
-    assert done.left_out == {C.COMPLIANCE: "the project has no campus model yet"}
-    assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.NOT_RUN]  # fmt: skip
+    assert done.left_out == {}
+    assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.DONE]
+    assert done.result.compliance.status == C.PASS
+    assert "screen" in {x.id for x in done.result.left_out}
+    assert done.result.compliance.grid_code == C.Pinned("a_code", "g")
+    assert done.result.verdict.reasons == ("No load flow of the outage states was made",)  # fmt: skip
+
+
+def test_the_grid_checks_are_of_exactly_the_chosen_set(tmp_path):
+    for limit in (150.0, 2000.0):
+        row = design(tmp_path, site(), hours(limit)).result.upgrade.row
+        there = [x for x in ASKED[-1].network.generators.index if "spare" in x]
+        assert len(there) == row.units.counts.get("spare", 0) == (limit == 150.0)
+    assert ASKED[-1].island is None
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [(C.FAIL, "At least one grid check fails"), (C.OPEN, "Not every grid check")],
+)
+def test_a_check_that_does_not_pass_is_a_reason(tmp_path, monkeypatch, status, reason):
+    def found(*a, **k):
+        all_, left = checked(*a, **k)
+        x = dataclasses.replace(all_.checks[0], status=status, detail="why")
+        return dataclasses.replace(all_, status=status, checks=(x,)), left
+
+    monkeypatch.setattr(grid_checks, "run", found)
+    r = design(tmp_path, site()).result
+    assert r.compliance.status == status and reason in r.verdict.reasons[1]
+
+
+def test_a_stop_during_the_grid_checks_ends_the_run(tmp_path, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    def aborted(*a, **k):
+        raise ce.CampusRunAborted("aborted before size")
+
+    monkeypatch.setattr(grid_checks, "run", aborted)
+    with pytest.raises(search.Stopped):
+        design(tmp_path, site())
+
+
+def test_a_build_without_the_study_says_that_the_checks_were_not_made(tmp_path, monkeypatch):  # fmt: skip
+    monkeypatch.setattr(grid_checks, "available", lambda: False)
+    done = design(tmp_path, site())
+    why = "this build of the app has no campus study"
+    assert done.left_out == {C.COMPLIANCE: why}
+    assert done.result.compliance.cause == C.MODEL_ABSENT
 
 
 def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
@@ -401,6 +474,33 @@ def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site
     assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
 
 
+def with_a_hall(**feeder):
+    """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
+    n = with_critical(4.0, q=0.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "vital"
+    n.loads.loc["plant", "p_set"] = 4.0
+    n.add("Load", "press", bus="hall", p_set=2.0)
+    n.add("Link", "hall_cable", bus0="main", bus1="hall", p_nom=20.0, eh_role="feeder", **feeder)  # fmt: skip
+    return n
+
+
+def test_the_cable_of_a_load_that_is_not_critical_counts_for_the_whole_site(tmp_path):
+    n = with_a_hall(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    base = design(tmp_path, n, hours(3.0, C.CRITICAL_LOAD)).result.baseline.result
+    own, whole = critical(base), figure(base)
+    assert whole.value == pytest.approx(YEAR * 0.05, rel=0.05)
+    assert own.value == own.low == 0 and own.high == whole.high
+    assert "feeders" not in ids(base)
+
+
+def test_a_cable_that_cannot_be_drawn_keeps_the_goal_open(tmp_path):
+    base = design(tmp_path, with_a_hall(), hours(8000.0)).result.baseline.result
+    (kept,) = [x for x in figure(base).held_back if x.id == "feeders"]
+    assert "feeds plant, press is not" in kept.text and kept.effect == C.WORSE
+    assert base.goal_state == C.NOT_DECIDED
+
+
 def test_the_share_of_the_critical_load_is_of_its_own_demand(tmp_path):
     target = dataclasses.replace(share(0.05), subject=C.CRITICAL_LOAD)
     r = design(tmp_path, with_critical(4.0), target).result
@@ -436,10 +536,10 @@ def test_a_grid_connection_that_cannot_be_told_is_refused(tmp_path):
 # --- the inputs ------------------------------------------------------------------------------------------------------
 
 
-def test_the_inputs_say_what_changed_since(plain):
+def test_the_inputs_say_what_changed_since(plain, tmp_path):
     r = plain[0].result
     n = site(q=0.2)
-    changed = store._changed(r, Now(inputs=input_values.of(n)))
+    changed = store._changed(r, Now(inputs=input_values.of(n, tmp_path)))
     (one,) = changed
     assert (one.id, one.before, one.now, one.unit) == (
         "links:tie:rate",
@@ -447,7 +547,7 @@ def test_the_inputs_say_what_changed_since(plain):
         20.0,
         "%",
     )
-    assert store._changed(r, Now(inputs=input_values.of(site()))) == ()
+    assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
 
 
 # --- without the grid -----------------------------------------------------------------------------------------------

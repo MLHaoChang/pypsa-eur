@@ -25,7 +25,7 @@ from typing import Any, Protocol
 
 from services import project_meta, study_chain
 from services.integrated_design import contracts as C
-from services.integrated_design import inputs, store
+from services.integrated_design import grid_checks, inputs, store
 from services.integrated_design.search import Stopped
 from services.study_chain import record as R
 
@@ -143,6 +143,7 @@ def execute(
         run.begin(R.DESIGN.stages[0])
         with tempfile.TemporaryDirectory(prefix="pypsa-design-") as into:
             taken = inputs.take(open_project(), project_dir, pathlib.Path(into))
+            _campus_file(project_dir, pathlib.Path(into))
             goal = goal_of(taken, pathlib.Path(into))
             refuse(goal)
             limits = _limits(project_dir)
@@ -159,6 +160,15 @@ def execute(
     except Exception:
         logger.exception("integrated design: the run failed")
         return _end(run, project_dir, FAILED, CRASHED)
+
+
+def _campus_file(project_dir, into: pathlib.Path) -> None:
+    """The project's own campus file beside the others. What the run takes from it stands among the result's inputs, so
+    a later change of it shows there."""
+    path, own = (pathlib.Path(x) / grid_checks.CAMPUS_FILE for x in (project_dir, into))
+    if path.is_file():
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.write_bytes(path.read_bytes())
 
 
 def _there(project_dir) -> bool:

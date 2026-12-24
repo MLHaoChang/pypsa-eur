@@ -242,7 +242,7 @@ def test_the_critical_load_against_the_exact_hours():
     """5 MW critical and 5 MW that are not, two machines of 5 MW: the site is short with one out, the critical load
     with both."""
     units = [unit(x, 0.1, mw=5.0) for x in ("a", "b")]
-    f = fleet(units, others=np.full(HOURS, 5.0), critical_mwh=5.0 * 8760)
+    f = fleet(units, others={"": np.full(HOURS, 5.0)}, critical_mwh=5.0 * 8760)
     got = f.look(NONE, 1)
     hours, energy = got.critical
     for held, exact in (
