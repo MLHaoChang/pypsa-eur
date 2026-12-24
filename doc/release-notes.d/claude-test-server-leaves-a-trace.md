@@ -1,0 +1,1 @@
+* Test(pypsa-gui): When the server of a browser journey ends by itself, the job's log names the signal or exit code and shows the crash trace; the template journeys keep the server's log in their artifact.

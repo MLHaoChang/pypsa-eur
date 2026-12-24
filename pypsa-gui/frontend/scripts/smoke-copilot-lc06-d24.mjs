@@ -24,7 +24,7 @@ const artifacts = process.env.LC06D24_ARTIFACTS || await fs.mkdtemp(path.join(os
 
 function fixture(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--journey', 'lc06d24'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] })
+    { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Backend startup timed out')), 120000)
     let output = ''

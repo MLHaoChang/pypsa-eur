@@ -26,7 +26,7 @@ const SENTENCE = 'Help me update the parameters of this line: s_nom 400.'
 
 function fixture(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--journey', 'oj05'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] })
+    { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Backend startup timed out')), 120000)
     let output = ''

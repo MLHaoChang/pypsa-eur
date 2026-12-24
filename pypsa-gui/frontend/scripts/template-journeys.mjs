@@ -740,6 +740,8 @@ try {
 } finally {
   await browser.close()
   await L.stopBackend(child)
+  // The server's log goes with the pictures; the rest of its storage holds the fixture credentials.
+  await fs.copyFile(path.join(storage, 'backend.log'), path.join(out, 'server.log')).catch(error => console.error(`server log not kept: ${error.message}`))
 }
 const bad = results.filter(c => c.failed || c.unexpected.length)
 console.log(`${results.length - bad.length}/${results.length} template journeys passed; artifacts in ${out}`)

@@ -30,7 +30,7 @@ const OJ23 = 'Set L1 and L2 to 500 MVA and L3 to 400.'
 
 function fixture(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--journey', 'oj21'],
-    { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] })
+    { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Backend startup timed out')), 120000)
     let output = ''

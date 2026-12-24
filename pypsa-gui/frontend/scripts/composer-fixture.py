@@ -25,6 +25,21 @@ LC03H_FAMILIES = {
 }
 
 
+def server_end(code, log):
+    """How the server ended by itself, for the job's log: its signal or exit code, then the crash
+    trace (PYTHONFAULTHANDLER) or, without one, the last lines of its log."""
+    try:
+        how = signal.Signals(-code).name if code < 0 else f"exit code {code}"
+    except ValueError:
+        how = f"signal {-code}"
+    lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
+    crash = next((i for i, line in enumerate(lines) if line.startswith("Fatal Python error")), None)
+    shown = lines[-20:] if crash is None else lines[crash:]
+    # The extension modules are one line of thousands of characters.
+    shown = [line for line in shown if not line.startswith("Extension modules")]
+    return "\n".join([f"The server process ended by itself: {how}", *shown])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage", type=Path, required=True)
@@ -393,7 +408,7 @@ def main():
         DATABASE_URL="sqlite:///" + str(app_data / "fixture.sqlite"),
         PROJECTS_ROOT=str(storage / "projects"), LEGACY_ROOT=str(storage / "legacy"),
         FLAT_PROJECTS_ROOT=str(storage / "flat-projects"),
-        SECRET_KEY=secrets.token_urlsafe(32), PYTHONDONTWRITEBYTECODE="1",
+        SECRET_KEY=secrets.token_urlsafe(32), PYTHONDONTWRITEBYTECODE="1", PYTHONFAULTHANDLER="1",
         PYTHONPATH=os.pathsep.join((str(backend_dir), str(repository))),
         FRONTEND_DIST=str(dist), CORS_ALLOWED_ORIGINS=f"http://127.0.0.1:{port}",
         OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
@@ -473,7 +488,7 @@ with SessionLocal() as db:
                                        env=env, stdout=log, stderr=log)
             for _ in range(120):
                 if backend.poll() is not None:
-                    raise RuntimeError("Backend exited; inspect private backend.log")
+                    raise RuntimeError(server_end(backend.poll(), storage / "backend.log"))
                 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
                 try:
                     connection.request("GET", "/api/health")
@@ -517,7 +532,11 @@ with SessionLocal() as db:
                                cwd=backend_dir, env=env, check=True, capture_output=True)
                 ready["network_file"] = str(network)
             print(json.dumps(ready), flush=True)
-            backend.wait()
+            code = backend.wait()
+        told = server_end(code, storage / "backend.log")
+        with (storage / "backend.log").open("a") as log:
+            log.write(told.splitlines()[0] + "\n")
+        print(told, file=sys.stderr, flush=True)
     except KeyboardInterrupt:
         pass
     finally:
