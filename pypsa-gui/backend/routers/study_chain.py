@@ -152,6 +152,7 @@ def _pq_refusals() -> tuple[type[Exception], ...]:
 
     return (
         pq_view.NotADataCentre,
+        pq_view.DataCentreNotKnown,
         pq_view.SettingsUnreadable,
         pq_view.BasisUnreadable,
         CoolingPlantUnreadable,
@@ -170,6 +171,8 @@ def _pq_read(ctx, read):
         return _quiet_read(ctx, read)
     except pq_view.NotADataCentre as err:
         detail = {"error_kind": "pq_not_dc", "message": str(err), "field": None}
+    except pq_view.DataCentreNotKnown as err:
+        detail = {"error_kind": "pq_dc_not_known", "message": str(err), "field": None}
     except pq_view.SettingsUnreadable as err:
         detail = {
             "error_kind": "pq_settings_unreadable",

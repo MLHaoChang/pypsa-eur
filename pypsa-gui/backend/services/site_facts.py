@@ -137,6 +137,22 @@ def load_facts(marker: dict | None, n) -> tuple[LoadFact, ...]:
     )
 
 
+def has_data_centre(marker: dict | None, n) -> bool | None:
+    """Whether the site has a data-centre load: the project holds its set-up, or a load is stated to be IT. None when a
+    load's kind is not stated, so that "it has none" is only said of a site whose loads are all known. A Load that takes
+    one of the site's products is no consumer of the site and is not asked about."""
+    if isinstance(marker, dict) and marker.get("dc_load"):
+        return True
+    facts = load_facts(marker, n)
+    if any(f.kind == "it" for f in facts):
+        return True
+    rows, _source = _stated(marker, "products")
+    sold = {r.get("load") for r in rows if isinstance(r, dict)}
+    if any(f.kind is None and f.name not in sold for f in facts):
+        return None
+    return False
+
+
 def kinds_by_name(marker: dict | None, n) -> dict[str, str]:
     """``{element name: kind}`` for the loads whose kind the site states. A campus unit names its element without the
     component, so a name that is both a Load and a Link of ``n`` is left out."""

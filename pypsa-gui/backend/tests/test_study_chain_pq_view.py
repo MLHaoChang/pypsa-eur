@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
+import json
+
 import pytest
 
 from models.load_smoothing import SmoothingSettings
@@ -235,6 +237,7 @@ def test_a_project_that_is_not_open_is_409(client, api_project, monkeypatch):
     "exc, kind",
     [
         (P.NotADataCentre("x"), "pq_not_dc"),
+        (P.DataCentreNotKnown("x"), "pq_dc_not_known"),
         (P.SettingsUnreadable("x"), "pq_settings_unreadable"),
         (P.BasisUnreadable("x"), "study_basis_unreadable"),
         (Q.PqCheckError("x"), "pq_check_refused"),
@@ -598,3 +601,26 @@ def test_a_build_without_gridspine_is_a_named_refusal_never_a_500(monkeypatch):
     emissions = [{"unit": "ups_rectifiers"}]
     with pytest.raises(pq_check.PqCheckError, match="gridspine"):
         P.network_emissions(emissions, _dc_network(it="5: 3"))
+
+
+@pytest.mark.parametrize(
+    "marker, exc, words",
+    [
+        ({"site": {"loads": [{"component": "Load", "name": "plant", "kind": "process"}]}}, P.NotADataCentre, "This project has none."),
+        ({"site": {"loads": [{"component": "Load", "name": "plant", "kind": "it"}]}}, P.DataCentreNotKnown, "its set-up is missing"),
+        ({}, P.DataCentreNotKnown, "the app can't tell"),
+        (None, P.DataCentreNotKnown, "the app can't tell"),
+        ("not json", P.DataCentreNotKnown, "the app can't tell"),
+    ],
+)  # fmt: skip
+def test_no_check_says_whether_there_is_a_data_centre_load(tmp_path, marker, exc, words):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b", v_nom=20.0)
+    n.add("Load", "plant", bus="b", p_set=1.0)
+    if marker is not None:
+        text = marker if isinstance(marker, str) else json.dumps(marker)
+        (tmp_path / "eh_template.json").write_text(text)
+    with pytest.raises(exc, match=words):
+        P.checked(tmp_path, n, None)

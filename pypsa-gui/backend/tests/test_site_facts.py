@@ -1074,3 +1074,48 @@ def test_the_products_and_goals_change_nothing_in_the_network(networks):
     before = n.copy()
     S.products(marker, n), S.proposed_targets(marker, n), S.site(marker, n)
     assert n.equals(before)
+
+
+@pytest.mark.parametrize("tid", KINDS)
+def test_only_the_data_centre_templates_have_a_data_centre_load(networks, tid):
+    assert S.has_data_centre(_marker(tid), _network(networks, tid)) is (
+        tid in ("eh_datacenter", "eh_datacenter_staged")
+    )
+
+
+def _own(*loads):
+    n = pypsa.Network()
+    n.add("Bus", "b", v_nom=20.0)
+    for name in loads:
+        n.add("Load", name, bus="b", p_set=1.0)
+    return n
+
+
+def _states(**kinds):
+    return {
+        "site": {
+            "loads": [
+                {"component": "Load", "name": k, "kind": v} for k, v in kinds.items()
+            ]
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "marker, loads, has",
+    [
+        (None, ["plant"], None),  # an own network: nobody said what the load is
+        (None, [], False),  # nothing that could be one
+        (_states(plant="process"), ["plant"], False),
+        (_states(plant="process"), ["plant", "hall"], None),  # one load is not stated
+        (_states(hall="it"), ["plant", "hall"], True),
+        ({"dc_load": {"spec": {}}}, ["plant"], True),  # its set-up is there, readable or not
+        (
+            {"site": {"loads": [], "products": [{"load": "h2"}]}},
+            ["h2"],
+            False,  # the Load takes the site's product
+        ),
+    ],
+)
+def test_a_data_centre_load_is_known_there_known_absent_or_not_known(marker, loads, has):
+    assert S.has_data_centre(marker, _own(*loads)) is has
