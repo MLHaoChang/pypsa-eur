@@ -10,8 +10,8 @@ const quoted = (names: string[]) => {
 const num = (pf: number) => String(Number(Math.abs(pf).toFixed(3)))
 const pfText = (pf: number | null) => pf == null ? '–' : `${num(pf)}${pf < 0 ? ' leading' : ''}`
 
-const defaultsText = (d: LoadPfStatus['load_pf_defaults'], it: boolean, other: boolean) =>
-  [it && d?.it != null && `${d.it} for IT`, other && d?.other != null && `${d.other}${it ? ' for other loads' : ''}`]
+const defaultsText = (d: LoadPfStatus['load_pf_defaults'], it: boolean, other: string) =>
+  [it && d?.it != null && `${d.it} for IT`, !!other && d?.other != null && `${d.other}${it ? ` for ${other}` : ''}`]
     .filter(Boolean).join(', ')
 
 function assumedText(rows: LoadPfRow[], campusFile: boolean, defaults: LoadPfStatus['load_pf_defaults']): string | null {
@@ -21,7 +21,8 @@ function assumedText(rows: LoadPfRow[], campusFile: boolean, defaults: LoadPfSta
   const which = rows.length === 1 ? (links ? 'the link that draws power' : 'the load')
     : open.length === rows.length ? `all ${rows.length} ${noun}` : `${open.length} of ${rows.length} ${noun}`
   const why = campusFile ? 'neither the project nor the campus file gives one' : 'the project gives none'
-  const used = defaultsText(defaults, open.some(r => r.kind === 'it'), open.some(r => r.kind !== 'it'))
+  const used = defaultsText(defaults, open.some(r => r.kind === 'it'),
+    [open.some(r => !isLink(r) && r.kind !== 'it') && 'other loads', links > 0 && 'links'].filter(Boolean).join(' and '))
   const how = !links ? 'the power factor or the reactive demand of the load'
     : links === open.length ? 'the power factor of the link in the campus file (Grid study)'
     : 'the power factor on the load, or for a link in the campus file (Grid study)'
@@ -99,7 +100,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
             </tbody>
           </table>
           {rows.some(r => r.source === 'assumed' && isLink(r)) && (
-            <p className="mt-1 text-muted">An electrolyser with a thyristor rectifier draws more reactive power at part load than this.</p>
+            <p className="mt-1 text-muted">An electrolyser with a thyristor rectifier draws more reactive power at part load than this, so the real voltage can be lower.</p>
           )}
           {rows.some(r => r.source === 'assumed' && !isLink(r)) && (
             <p className="mt-1 text-muted">

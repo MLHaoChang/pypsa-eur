@@ -86,7 +86,7 @@ it('lists a link that draws power with the loads, says where its number is enter
   show([row('Mill', 'project', 0.82), electrolyser])
   expect(text()).toContain('The power factor of 1 of 2 loads and links is assumed, because neither the project nor the campus file gives one: 0.95. To use your own, enter the power factor of the link in the campus file (Grid study), then run again.')
   expect(text()).toContain('Electrolyser0.95Assumed (link that draws power)')
-  expect(text()).toContain('An electrolyser with a thyristor rectifier draws more reactive power at part load than this.')
+  expect(text()).toContain('An electrolyser with a thyristor rectifier draws more reactive power at part load than this, so the real voltage can be lower.')
   expect(text()).not.toContain('For a load at power factor 1')
   fireEvent.click(screen.getByRole('button', { name: 'Electrolyser' }))
   expect(openComponentField).toHaveBeenLastCalledWith(expect.objectContaining({ component: 'Link', entity: 'Electrolyser', field: null }))
@@ -97,6 +97,15 @@ it('lists a link that draws power with the loads, says where its number is enter
   show([row('A', 'assumed', 0.95), electrolyser])
   expect(text()).toContain('of all 2 loads and links is assumed, because neither the project nor the campus file gives one: 0.95.')
   expect(text()).toContain('enter the power factor on the load, or for a link in the campus file (Grid study), then run again.')
+})
+
+it('names links beside other loads where IT loads have their own number', () => {
+  const it1 = row('Hall', 'assumed', 0.98, { kind: 'it' }), link = row('Electrolyser', 'assumed', 0.95, { component: 'Link' })
+  show([it1, row('Pump', 'assumed', 0.95), link])
+  expect(text()).toContain('gives one: 0.98 for IT, 0.95 for other loads and links.')
+  cleanup()
+  show([it1, link])
+  expect(text()).toContain('gives one: 0.98 for IT, 0.95 for links.')
 })
 
 it('tells the way to power factor 1', () => {
