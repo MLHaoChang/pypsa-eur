@@ -11,7 +11,7 @@ import pypsa
 import pytest
 
 from gridspine.ingest import excel_layout as L
-from services import excel_workbook
+from services import assumed_rating, excel_workbook
 from services.pypsa_service import PyPSAService
 from tests.test_excel_workbook_routes import _import, _preview
 
@@ -259,12 +259,41 @@ def test_a_cleared_or_slightly_changed_rating_is_no_longer_the_assumed_one(cell)
     assert [w for w in got.report.warnings if "changes a rating that the app" in w]
 
 
-@pytest.mark.parametrize("mark", ["assumed", "assumed by me", "assumed "])
-def test_a_mark_without_its_number_never_fails_the_import(mark):
+@pytest.mark.parametrize("mark", ["assumed", " assumed ", "assumed by me"])
+def test_a_mark_without_its_number_reads_as_stated(mark):
+    """As the plain Excel export wrote it before: nothing says whether the rating was typed over."""
     n = _network()
     got = _sheet(n, "Transformers", "full", {"s_nom_source": mark})
-    want = "assumed" if mark == "assumed" else "file"
-    assert got.network.transformers.at["full", "s_nom_source"] == want
+    assert got.network.transformers.at["full", "s_nom_source"] == "file"
+    said = [w for w in got.report.warnings if "but not for which number: full. " in w]
+    assert len(said) == (mark.strip() == "assumed")
+
+
+@pytest.mark.parametrize("typed, want", [(None, "assumed"), (60.0, "file")])
+@pytest.mark.parametrize("tab, name", [("transformers", "full"), ("lines", "l1")])
+def test_a_rating_typed_into_the_plain_excel_export_is_a_stated_one(
+    client, install_network, session_ctx, tab, name, typed, want
+):
+    n = install_network(_marked())
+    out = client.get("/api/io/export/excel")
+    assert out.status_code == 200, out.text
+    assert getattr(n, tab).at[name, "s_nom_source"] == "assumed"
+    book = openpyxl.load_workbook(io.BytesIO(out.content))
+    sheet = book[tab]
+    head = [c.value for c in sheet[1]]
+    row = next(r for r in sheet.iter_rows(min_row=2) if r[0].value == name)
+    if typed:
+        row[head.index("s_nom")].value = typed
+    data = io.BytesIO()
+    book.save(data)
+    back = client.post(
+        "/api/io/import/excel", files={"file": ("n.xlsx", data.getvalue(), XLSX)}
+    )
+    assert back.status_code == 200, back.text
+    now = getattr(session_ctx(client).network, tab).loc[name]
+    assert now["s_nom_source"] == want
+    said = [w for w in back.json()["report"]["warnings"] if "changes a rating" in w]
+    assert len(said) == (typed is not None and tab == "transformers")
 
 
 def _marked() -> pypsa.Network:
@@ -346,3 +375,32 @@ def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
     assert client.put(url, json={**row, "model": "t"}).status_code == 200
     n = session_ctx(client).network
     assert n.transformers["model"].tolist() == ["t", "t", "t"]
+
+
+@pytest.mark.parametrize(
+    "count, said", [(5, "t0, t1, t2, t3, t4. "), (7, "t0, t1, t2, t3, t4 and 2 more. ")]
+)
+def test_the_question_about_impedances_names_five(count, said):
+    n = _network()
+    names = [f"t{i}" for i in range(count)]
+    n.add("Transformer", names, bus0="HV", bus1="LV", x=0.1, s_nom=60.0)
+    n.transformers["s_nom_source"] = "file"
+    n.transformers.loc[names, "s_nom_source"] = "assumed 50.0"
+    (said_now,) = assumed_rating.keep_unchanged(n)
+    assert f"had assumed: {said}" in said_now
+    assert "x, r, g and b" in said_now
+
+
+def test_a_typed_rating_is_a_stated_one_where_every_rating_was_assumed():
+    n = _network()
+    n.transformers["s_nom_source"] = "assumed"
+    got = _sheet(n, "Transformers", "full", {"s_nom": 60.0})
+    marks = got.network.transformers["s_nom_source"].tolist()
+    assert marks == ["file", "assumed", "assumed"]
+
+
+def test_a_transformer_with_a_type_has_no_impedance_to_check():
+    n = _network()
+    n.transformers["s_nom_source"] = ["", "assumed 50.0", ""]
+    assert assumed_rating.keep_unchanged(n) == []
+    assert n.transformers.at["typed", "s_nom_source"] == "file"

@@ -59,6 +59,23 @@ def is_assumed(row: Any, nom: str = "s_nom") -> bool:
         return False
 
 
+def no_rating_problem(
+    component_class: str, key: str, value: Any, row: Mapping
+) -> str | None:
+    """Why a transformer's assumed rating cannot be set to 0 or a blank: its impedance is per unit of the rating, and
+    would be lost."""
+    if (
+        component_class != "Transformer"
+        or key != "s_nom"
+        or row.get("type")
+        or row.get(SOURCE_COLUMN[key]) != ASSUMED
+    ):
+        return None
+    if value is not None and value > 0:
+        return None
+    return "The transformer's impedance is stated on its rating. Enter the real rating, above 0, or leave the assumed one."
+
+
 def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> None:
     """
     A person set the fields of ``before`` (``{field: its value until now}``), and the frame holds the new values:
@@ -124,13 +141,20 @@ def _same_number(text: str, value: Any) -> bool:
         return False
 
 
+def _some(names: list[str]) -> str:
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return ", ".join(names[:5]) + more
+
+
 def keep_unchanged(n: Any) -> list[str]:
     """
-    Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". Returns
-    a sentence for the transformers whose rating changed: their impedance is per unit of it, and a sheet does not say
-    whether it was changed too.
+    Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". A bare
+    "assumed", as an older export wrote it, does not say which number it is about, so it reads as stated and is named.
+    Transformers whose rating changed are named too: their impedance is per unit of it, and a sheet does not say
+    whether it was changed as well.
     """
     changed: list[str] = []
+    bare: list[str] = []
     for cls, markers in MARKERS.items():
         frame = n.static(cls)
         for nom, column in markers.items():
@@ -142,18 +166,25 @@ def keep_unchanged(n: Any) -> list[str]:
                 for v in frame[column]
             ]
             for name, text in frame[column].items():
+                if text.strip() == ASSUMED:
+                    frame.at[name, column] = "file"
+                    bare.append(name)
+                    continue
                 if not text.startswith(f"{ASSUMED} "):
                     continue
                 same = _same_number(text.removeprefix(ASSUMED), frame.at[name, nom])
                 frame.at[name, column] = ASSUMED if same else "file"
                 if not same and cls == "Transformer" and not frame.at[name, "type"]:
                     changed.append(name)
-    if not changed:
-        return []
-    shown = ", ".join(changed[:5]) + (
-        f" and {len(changed) - 5} more" if len(changed) > 5 else ""
-    )
-    return [
-        f"The sheet changes a rating that the app had assumed: {shown}. Impedances are per unit of the rating, so "
-        "check that x and r of these transformers are stated on the new one."
-    ]
+    said = []
+    if bare:
+        said.append(
+            f"The sheet marks these ratings as assumed, but not for which number: {_some(bare)}. They are read as "
+            "stated, so check them."
+        )
+    if changed:
+        said.append(
+            f"The sheet changes a rating that the app had assumed: {_some(changed)}. Impedances are per unit of the "
+            "rating, so check that x, r, g and b of these transformers are stated on the new one."
+        )
+    return said

@@ -32,6 +32,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services import assumed_rating
+
 logger = logging.getLogger(__name__)
 
 ERROR_KIND = "value_out_of_range"
@@ -351,6 +353,8 @@ def check(
         if stored is not None and key in stored and same_value(value, stored[key]):
             continue
         message = problem(component_class, key, value, row)
+        if message is None:
+            message = assumed_rating.no_rating_problem(component_class, key, value, row)
         if message is not None:
             raise refuse(component_class, key, value, message)
 

@@ -1,1 +1,3 @@
 * Fix(pypsa-gui): A transformer keeps its circuit (pi or T) through the Excel input workbook and an Excel import; before, it came back as a T circuit, and only the import report said so. A rating that the app had assumed for a line, transformer or generator stays marked as assumed there too. A rating typed over it in the workbook counts as stated, and the import then asks to check the transformer's impedance.
+
+* Fix(pypsa-gui): An assumed rating of a transformer can no longer be set to 0. The impedance is stated on the rating, so a 0 in between lost it. A transformer's circuit other than t or pi is refused in a workbook and in an edit, because PyPSA would calculate it as pi.
