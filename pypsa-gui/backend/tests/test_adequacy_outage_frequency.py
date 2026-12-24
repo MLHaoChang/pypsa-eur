@@ -318,15 +318,39 @@ def test_the_count_changes_no_figure(inputs):
     assert 0 < row["per_year"] < row["hours_per_year"]
 
 
-def test_a_batch_stopped_on_the_way_is_not_counted():
+@pytest.mark.parametrize("hours", [168, 8760])
+@pytest.mark.parametrize("storage", [[], [_battery(6)]], ids=["no store", "battery"])
+@pytest.mark.parametrize("where", ["unit", "pocket"])
+def test_the_count_changes_no_figure_of_a_rare_outage(hours, storage, where):
+    """Every draw holds the outage, somewhere in the hours looked at: with other
+    hours before them it would lie elsewhere (its upper end moved by 0.6 %)."""
+    from services.adequacy.mc import with_certain_outage
+
+    inputs = _fleet(hours=hours, weight=8760.0 / hours, storage=storage)
+    if where == "unit":
+        first, *rest = inputs.units
+        inputs = replace(inputs, units=(with_certain_outage(first), *rest))
+    else:
+        pocket = _pocket([5.0], hours=hours)
+        inputs = replace(
+            inputs, pockets=(replace(pocket, certain=((("feeder",), 0.05, 30.0),)),)
+        )
+    kw = dict(draws=40, max_draws=40, seed=11)
+    plain = mc_adequacy(inputs, **kw)
+    assert plain["lole_hours"] > 0
+    assert mc_adequacy(inputs, count=of.Count(), **kw) == plain
+
+
+@pytest.mark.parametrize("hours", [600, 900], ids=["counting", "the hours"])
+def test_a_batch_stopped_on_the_way_is_not_counted(hours):
     class Stop:
-        """Set from the second batch on."""
+        """Read every hour: 336 of a batch for the count, then 168 for its hours."""
 
         looks = 0
 
         def is_set(self):
             self.looks += 1
-            return self.looks > 2 * 168 + 10
+            return self.looks > hours
 
     count = of.Count()
     got = mc_adequacy(

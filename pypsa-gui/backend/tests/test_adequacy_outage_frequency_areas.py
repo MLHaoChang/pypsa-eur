@@ -17,7 +17,7 @@ import pytest
 
 from services.adequacy import critical_feeders as cf
 from services.adequacy import feeder_interruptions as fi
-from services.adequacy import mc, mc_zonal
+from services.adequacy import mc, mc_zonal, rare_outages
 from services.adequacy import outage_frequency as of
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.mc import PocketSpec
@@ -156,6 +156,24 @@ def test_the_count_changes_no_figure_with_a_grid_area(kw, stores):
     hours = count.draws("ALL", "hours")[of.ALL_LOAD].mean()
     assert hours == pytest.approx(plain["lole_hours"], rel=1e-12)
     assert 0 < count.draws("ALL", "events")[of.ALL_LOAD].mean() < hours
+
+
+@pytest.mark.parametrize("stores", [False, True])
+@pytest.mark.parametrize("place", [("grid", 0, 0), ("common_mode", 0, 0)])
+def test_the_count_changes_no_figure_of_a_rare_outage_of_the_grid(place, stores):
+    hub, areas = _behind_a_grid(
+        [_unit("plant", 14.0, 0.05, 40.0)],
+        [_battery(3)] if stores else (),
+        common=(mc_zonal.CommonMode("poc", 0.02, 30.0, 0),),
+    )
+    hub, areas = rare_outages._with_certain(hub, areas, place)
+    z = mc_zonal.ZonalInputs(hub, areas)
+    plain = mc_zonal.zonal_mc_adequacy(z, draws=40, max_draws=40, seed=11)
+    counted = mc_zonal.zonal_mc_adequacy(
+        z, draws=40, max_draws=40, seed=11, count=of.Count()
+    )
+    assert counted == plain
+    assert plain["lole_hours"] > 0
 
 
 def test_a_shortfall_behind_a_grid_reaches_the_critical_load():

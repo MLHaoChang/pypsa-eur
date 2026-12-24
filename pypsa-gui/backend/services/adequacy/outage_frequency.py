@@ -280,7 +280,7 @@ def interruptions(
     from services.adequacy.feeder_interruptions import per_period
     from services.adequacy.mc import mc_adequacy
     from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
-    from services.adequacy.run_up import before_alone
+    from services.adequacy.run_up import repeated
 
     count = Count(critical)
     # A target no run meets, and a cap at the first batch: exactly ``draws``.
@@ -299,7 +299,7 @@ def interruptions(
     stores = bool(inputs.storage) or any(
         a.grid is not None and a.grid.storage for a in areas
     )
-    _, carried = before_alone(inputs, stores=stores)
+    carried = stores and not all(repeated(inputs))
     exact = per_period(inputs, feeders) if feeders else {}
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
