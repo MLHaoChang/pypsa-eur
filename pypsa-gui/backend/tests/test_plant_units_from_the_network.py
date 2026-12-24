@@ -125,3 +125,13 @@ def test_every_run_passes_the_island_settings_on():
                 if name in FLEETS and not given:
                     missing.append(f"{path.relative_to(BACKEND)}:{node.lineno} {name}")
     assert missing == []
+
+
+def test_a_generator_built_later_has_no_units_before_it():
+    from services.adequacy.plant_chain import units_built
+    from tests.test_adequacy_activity import H, activity_network
+
+    n = activity_network()
+    n.generators.loc["new", "p_nom_mod"] = 10.0
+    units = {u.name: u for u in fleet_and_residual(n)[0]}
+    assert [units_built(units["new"], step) for step in (0, H - 1, H)] == [0, 0, 4]
