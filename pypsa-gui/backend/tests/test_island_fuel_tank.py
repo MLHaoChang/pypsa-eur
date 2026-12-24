@@ -381,8 +381,10 @@ def test_two_assumed_supplies_that_could_each_carry_the_load_are_no_pass():
 
 
 def _sized_genset(carrier="diesel", p_nom_max=50.0):
-    """A genset the plan may size, beside a battery that carries the ride-through: only the fuel rows ask for it."""
+    """A genset the plan may size, beside a battery that carries the ride-through: only the fuel rows ask for it.
+    Its 120 MWh give 5 of the 10 MW for the 24 h."""
     n = _net(("g0", carrier, 0.0, 0.4))
+    n.storage_units.loc["bess", "max_hours"] = 2.0
     n.generators.loc["g0", ["p_nom_extendable", "capital_cost"]] = [True, 1.0]
     n.generators.loc["g0", "p_nom_max"] = p_nom_max
     return n
@@ -400,33 +402,35 @@ def _planned(n, island):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "carrier, said, status, reads",
+    "carrier, said, status, reads, built",
     [
-        ("diesel", {"fuel_tank_mwh": 600.0}, "row", None),
-        # The gensets are sized whatever the assumed tank holds (GK A2), so only its size stays open.
+        ("diesel", {"fuel_tank_mwh": 600.0}, "row", None, 10.0),
         (
             "diesel",
             {"fuel_tank_mwh": 700.0, "tank_source": "assumed"},
             "not checked",
             "Reached, if",
+            10.0,
         ),
+        # Fuel without a limit: the battery counts, as in the ride-through (GK A2).
         (
             "diesel",
             {"fuel_tank_mwh": 60.0, "tank_source": "assumed"},
             "not checked",
             "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h",
+            5.0,
         ),
-        ("gas", {"holds": True}, "row", None),
-        # Nobody said that the pipeline holds: not checked, and the gensets are sized all the same.
-        ("gas", {}, "not checked", None),
+        ("gas", {"holds": True}, "row", None, 5.0),
+        # Nobody said that the pipeline holds: not checked, and the plan is the same.
+        ("gas", {}, "not checked", None, 5.0),
     ],
 )
 def test_the_gensets_are_sized_for_the_load_whatever_their_fuel(
-    carrier, said, status, reads
+    carrier, said, status, reads, built
 ):
     n = _sized_genset(carrier)
     n, fuel = _planned(n, _island(n, **said))
-    assert n.generators.at["g0", "p_nom_opt"] == pytest.approx(10.0, abs=1e-6)
+    assert n.generators.at["g0", "p_nom_opt"] == pytest.approx(built, abs=1e-2)
     assert (I.fuel_if_assumed({"fuel": fuel}) or "").startswith(reads or "")
     assert fuel["status"] == status
 
@@ -618,3 +622,86 @@ def test_a_site_that_needs_only_the_pipeline_names_no_tank():
     assert facts["fuel"]["status"] == "not checked"
     assert facts["fuel"]["buses"][I.SITE_PIPELINE]["status"] == "pipeline"
     assert I.fuel_if_assumed(facts) is None
+
+
+# ── fuel without a limit: the power is the ride-through's question (GK A2) ──
+
+
+def _short_of_power(mwh, hours=24.0, sustained=1.0, days=2):
+    """Two gas engines of 10 MW, one of them out; 9 MW of load, 10.7 MW in 4 h of each day; 0.7 MW of battery."""
+    n = _net(
+        ("g0", "gas", 10.0, 0.4), ("g1", "gas", 10.0, 0.4), load=9.0, hours=24 * days
+    )
+    n.loads_t.p_set["crit"] = 9.0
+    n.loads_t.p_set.loc[n.snapshots.hour.isin([8, 9, 17, 18]), "crit"] = 10.7
+    n.storage_units.loc["bess", ["p_nom", "max_hours"]] = [0.7, mwh / 0.7]
+    island = _island(n, k=1, fuel_autonomy_h=hours, sustained_h=sustained)
+    island["requirements"]["scenarios"] = ["planned"]
+    return n, island
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "mwh, hours, sustained, days, holds",
+    [
+        (2.81, 24.0, 24.0, 2, True),
+        (2.79, 24.0, 24.0, 2, False),
+        # The ride-through asks for less than the fuel does.
+        (2.81, 24.0, 1.0, 2, True),
+        (2.79, 24.0, 1.0, 2, False),
+        (5.61, 48.0, 24.0, 2, True),
+        (5.59, 48.0, 24.0, 2, False),
+        (2.81, 48.0, 24.0, 2, False),
+        # An outage longer than the days the plan knows sees them again.
+        (5.61, 48.0, 24.0, 1, True),
+        (5.59, 48.0, 24.0, 1, False),
+        # From 8 h on, three of the hours and half of the fourth: 2.45 MWh.
+        (2.46, 10.5, 1.0, 2, True),
+        (2.44, 10.5, 1.0, 2, False),
+    ],
+)
+def test_the_batteries_carry_what_the_engines_do_not(
+    mwh, hours, sustained, days, holds
+):
+    n, island = _short_of_power(mwh, hours, sustained, days)
+    # Something to size, or the solve has no island rows.
+    n.generators.loc["g1", ["p_nom_extendable", "p_nom_max"]] = [True, 10.0]
+    island["units"]["g1"]["values"]["unit_mw"] = 10.0
+    _, state = n.optimize(
+        solver_name="highs", extra_functionality=I.island_extra_functionality(island)
+    )
+    assert (state == "optimal") is holds, state
+
+
+@pytest.mark.live_solve
+def test_the_check_of_a_plan_counts_the_batteries_too():
+    n, island = _short_of_power(2.81)
+    island["requirements"]["fuel_pipeline_holds"] = True
+    out = _solved(n, island)
+    assert out["state"] == S.SURVIVES, out["reason"]
+    assert "gensets_short" not in out["fuel"]
+    assert "The gensets and the batteries together" in I.fuel_notes(out)
+    n, island = _short_of_power(2.79)
+    assert _solved(n, island)["state"] == S.FAILS
+
+
+@pytest.mark.live_solve
+def test_the_staged_data_centre_is_planned_the_same_with_and_without_the_tick(tmp_path):
+    """Its two small batteries carry what the engines lack with one of them out, so no engine is added for them."""
+    from project_templates import eh_templates as T
+    from services.adequacy.island_config import load_island_config
+
+    T.write_sidecars(tmp_path, "eh_datacenter_staged")
+    plans = []
+    for holds in (False, True):
+        n = T.BUILDERS["eh_datacenter_staged"]()
+        island = load_island_config(tmp_path / "island_config.json")
+        island["requirements"]["fuel_pipeline_holds"] = holds
+        extra = I.island_extra_functionality(island)
+        kw = {"solver_name": "highs", "multi_investment_periods": True}
+        assert n.optimize(extra_functionality=extra, **kw) == ("ok", "optimal")
+        engines = n.generators.p_nom_opt.filter(like="genset_new")
+        plans.append([n.objective, *engines, *n.storage_units.p_nom_opt])
+    assert plans[0] == pytest.approx(plans[1], rel=1e-6, abs=1e-6)
+    assert plans[0][0] == pytest.approx(470_281_867, rel=1e-6)
+    assert plans[0][1:4] == pytest.approx([3.333, 0.041, 16.687], abs=1e-2)

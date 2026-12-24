@@ -52,3 +52,10 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 - Efficiency 1.0 is not taken as real. Pipeline never passes without the statement. Gas engines beside a diesel set: the tank counts for the diesel set only.
 - Dispatch, cost and emissions of the templates unchanged.
 - The sentence on the assumed size goes when the user enters one.
+
+## Power where the fuel has no limit (GK A2)
+
+- A pipeline, said to hold or not, and an assumed tank that is too small ask nothing of the generators alone. Whether the power is there is the ride-through rows' question, and those count the batteries: `eh_datacenter_staged` lacks 0.7 and 1.1 MW for at most 4 of 24 hours with one engine out, and its batteries carry that.
+- Fuel hours above `sustained_h`: the same energy row again, with the fuel hours as its window (`Island-fuel-ride`). An outage longer than the plan's period sees the period again.
+- So the tick "The fuel pipeline holds" changes the word in the result, never such a plan. No template's plan changes.
+- A tank with a known size: as in #3290, the generators alone, batteries left out.

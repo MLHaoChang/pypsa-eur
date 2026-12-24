@@ -147,6 +147,7 @@ import math
 import numbers
 import pathlib
 import re
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -464,6 +465,21 @@ def _window_sum(d, steps, cyclic):
     terms = [(d.roll(snapshot=-j) if cyclic else d.shift(snapshot=-j)).to_linexpr()
              for j in range(steps)]
     return terms[0] if steps == 1 else merge(terms, dim="_term")
+
+
+def _outage_sum(d, hours, dt, n_steps, cyclic):
+    """MWh of ``d`` in an outage of ``hours`` from every step on: its last step counts with the hours of it that belong
+    to the outage. One longer than the period sees all of it again (``n_steps`` of ``dt`` h)."""
+    whole = int(math.floor(hours / dt + 1e-9))
+    part = max(0.0, hours - whole * dt)
+    turns, rest = divmod(whole, n_steps)
+    cyclic = cyclic or bool(turns)
+    terms = [turns * dt * _window_sum(d, n_steps, True)] if turns else []
+    if rest:
+        terms.append(dt * _window_sum(d, rest, cyclic))
+    if part > 1e-9:
+        terms.append(part * (d.roll(snapshot=-rest) if cyclic else d.shift(snapshot=-rest)).to_linexpr())
+    return _total(terms)
 
 
 def _as_series(value, n, sns_p) -> pd.Series:
@@ -893,6 +909,10 @@ def fuel_notes(facts) -> str:
     said = [f"Counted: {basis}, and the site's own losses, at the one efficiency entered for each genset. "
             "Gensets burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and "
             "batteries are left out, which can make it last longer."]
+    states = {b.get("status") for b in (fuel.get("buses") or {}).values()}
+    if states and states <= {"pipeline", "pipeline held"}:
+        said = [f"No tank limits the fuel here. The gensets and the batteries together have to carry the critical load "
+                f"for {hours}."]
     if held:
         drawn = [f"to {name}" for name in held if name != fuel_name(SITE_PIPELINE)]
         said.append(f"The pipeline{' ' if drawn else ''}{' and '.join(drawn)} is taken to hold during the outage, as stated in the island "
@@ -1311,6 +1331,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     def genset_comp(g):
         return "Generator" if g in n.generators.index else "Link"
 
+    carried = {}                                       # per period the energy row for another outage
     for period, sns_p in _periods(sns):
         g_p = active(gensets, genset_comp, period)
         rt_p = active(rt, lambda _: "StorageUnit", period)
@@ -1385,6 +1406,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         in_row = [s for s in gfm_p if s in rt_p]
         e_rhs = bridge if in_row else _Lin(sns_p)
         _row(m, e_lhs, e_rhs, f"Island-energy{tag}", coord)
+        carried[period] = partial(_longer_outage_row, n, m, sns, sns_p, coord, tag, d, rt_p, e_rhs, dt,
+                                  cyclic_all, vals["sustained_h"])
 
         # B(t) for GFM storage outside RT: its own row.
         own = [s for s in gfm_p if s not in rt_p]
@@ -1414,7 +1437,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
                           delivery=(vals["fuel_delivery_h"], req["sources"].get("fuel_delivery_h", "assumed"))
                           if vals.get("fuel_delivery_h") else None,
                           tank=(vals["fuel_tank_mwh"], req["sources"].get("fuel_tank_mwh", "assumed") == "assumed")
-                          if vals.get("fuel_tank_mwh") else None)
+                          if vals.get("fuel_tank_mwh") else None, carried=carried)
     n._island_facts = facts
     # saved with the network: the campus run compares it with what its check finds
     n.meta.pop(RESERVE_META, None)
@@ -1667,6 +1690,17 @@ def cut_estimates(n, island, cuts) -> list[dict]:
                 row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
         rows.append(row)
     return rows
+
+
+def _longer_outage_row(n, m, sns, sns_p, coord, tag, d, rt, held: _Lin, dt, cyclic, sustained_h, hours) -> None:
+    """``Island-energy`` for the ``hours`` the fuel has to last, where they are more than the ride-through's
+    ``sustained_h``: with fuel that has no limit the batteries carry what the gensets do not (GK A2)."""
+    if hours <= sustained_h + 1e-9:
+        return
+    lhs = _Lin(sns_p).var(-1.0 * _outage_sum(d, hours, dt, len(sns_p), cyclic))
+    for s in rt:
+        _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
+    _row(m, lhs, held, f"Island-fuel-ride{tag}", coord)
 
 
 def _add_soc_before(lin: _Lin, n, sns, sns_p, name, coef):
@@ -2478,7 +2512,7 @@ def _holds_a_solve(n) -> bool:
 
 
 def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
-          pipeline_holds=False, delivery=None, tank=None) -> dict:
+          pipeline_holds=False, delivery=None, tank=None, carried=None) -> dict:
     """(c): the fuel on site carries the critical load, and the site's losses, for ``fuel_autonomy_h`` with
     ``k`` gensets out (``island_fuel``), in each period by the gensets and the Stores in service there
     (``active_mask``). A tank counts from its highest allowed level to its lowest; where its stored energy is
@@ -2491,6 +2525,10 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     (``fuel_source``), and ``tank`` (MWh of usable fuel, assumed) is the site's one tank for those on oil. An
     answer that rests on a pipeline nobody drew, or on an assumed tank, is no answer: ``not checked``, with
     ``why`` in words.
+
+    Where no fuel has a limit (a pipeline, said to hold or not, or an assumed tank that is too small, which the plan
+    then does not count) this asks nothing of the gensets alone: whether the power is there is the ride-through rows'
+    question, which count the batteries. ``carried`` asks it for the fuel's hours where those are more.
 
     ``have_mwh`` is what the project's own tank gives, also beside a Store this solve sizes (``status: row``);
     ``solved`` there says whether the project's solve chose it, and without one only the fixed Stores count."""
@@ -2689,7 +2727,8 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 if not ok and max(share.values()) > 0:
                     entry["size_mwh"] = need_b / max(share.values())
                 keep(b, entry)
-        if not fails and not all(IF.holds(load, h, c, energy) for c in cases):
+        unlimited = {*piped, *held}
+        if not fails and not unlimited.issuperset(buses) and not all(IF.holds(load, h, c, energy) for c in cases):
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
         if fails:
             # An assumed tank that is too small decides nothing, unless the site fails with any tank there.
@@ -2709,12 +2748,17 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             continue                                   # a row on it would only make the solve infeasible
         if doubtful:
             note(f"Not counted, because it is only assumed: {', '.join(sorted(map(fuel_name, doubtful)))}.")
-        # An assumed tank that is too small says nothing of the gensets: the plan still sizes those, with any tank.
-        open_tank = {SITE_TANK} if "undecided" in found else set()
-        energy.update(dict.fromkeys(open_tank, math.inf))
+        if "undecided" in found:                       # such a tank says nothing of the plan
+            unlimited.add(SITE_TANK)
+            energy[SITE_TANK] = math.inf
+        in_rows = [b for b in buses if b not in doubtful]
+        if unlimited.issuperset(in_rows):
+            if carried and in_rows and not free:
+                carried[period](float(hours))
+            continue
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
-                   buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
-                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held, *open_tank},
+                   buses=in_rows, gens_of=gens_of, out_mw=out_mw,
+                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited=unlimited,
                    capped=not free, needs=needs, comp=comp,
                    site_mwh=float(tank[0]) if tank else 0.0)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
@@ -2820,9 +2864,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
-    # Also with no tank to hold a reserve in: the gensets of a pipeline still need the power.
-    if any(not isinstance(r, float) for r in reserve.values()) or (
-            capped and any(var is not None for var, _ in sized_g.values())):
+    if any(not isinstance(r, float) for r in reserve.values()):
         # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
         ways = pd.RangeIndex(len(losses), name="outage_way")
