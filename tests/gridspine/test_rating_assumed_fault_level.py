@@ -10,7 +10,7 @@ import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.static import fault_level_assumed as fla
-from gridspine.static.campus_ratings import choose_switchgear
+from gridspine.static.campus_ratings import SwitchgearAssumptions, choose_switchgear
 from gridspine.static.campus_sc import campus_fault_levels
 from tests.gridspine.test_campus import campus_spec, t
 
@@ -249,3 +249,63 @@ def test_a_campus_with_switches_says_so_for_its_buses_and_its_switches(tmp_path)
         said = table[table["on_assumed"].notna()]
         assert len(said), name
         assert said["on_assumed"].str.contains("holds").all(), name
+
+
+def test_the_peak_decides_a_chosen_rating_with_the_margin():
+    # R/X 0.01 and no plant: 3000 MVA is 15.75 kA, kappa 1.97, so ip = 43.9 kA, with 20 % 52.7 kA: 20 kA (peak 50)
+    # falls short and 25 kA (peak 62.5) is chosen. Over 10 s the thermal current is near Ik'', so the peak
+    # decides: up to 62.5 / (sqrt(2) kappa) kA, and that / 1.2 with the margin.
+    kappa = 1.02 + 0.98 * math.exp(-0.03)
+    hand = SQRT3_U * 62.5 / (math.sqrt(2) * kappa)
+    sa = SwitchgearAssumptions(tk_s=10.0, tkr_s=10.0)
+    campus = _campus(rx=0.01)
+    sg = choose_switchgear(_levels(campus, NONE), None, 50, 0.2, sa)
+    row = fla.annotate_ratings(campus, NONE, sg, 0.2, sa).set_index("bus").loc["PCC"]
+    assert row.chosen_ka == 25.0
+    assert row.holds_to_mva == pytest.approx(hand, rel=1e-3)
+    assert row.chosen_to_mva == pytest.approx(hand / 1.2, rel=1e-3)
+
+
+def test_without_a_margin_there_is_no_margin_sentence():
+    campus = _campus()
+    sg = choose_switchgear(_levels(campus, NONE), None, 50, 0.0)
+    row = fla.annotate_ratings(campus, NONE, sg, 0.0).set_index("bus").loc["PCC"]
+    assert "margin" not in row.on_assumed and math.isnan(row.chosen_to_mva)
+
+
+def test_a_fail_in_one_period_leaves_the_bus_without_a_condition():
+    # MV1 passes without plant and fails with it: the rating fails, whatever the other period says
+    campus = _campus(bus="MV1", rated=18.0)
+    sc = _levels(campus, {2030: set(), 2040: ALL[2030]})
+    mv1 = sc[sc.bus == "MV1"]
+    assert sorted(mv1.adequate) == [False, True]
+    out = fla.annotate_short_circuit(campus, {2030: set(), 2040: ALL[2030]}, sc)
+    assert out[out.bus == "MV1"].on_assumed.isna().all()
+
+
+def test_a_bus_with_no_calculated_duty_gets_no_figure():
+    levels = fla._Levels(_campus(), NONE)
+    with pytest.raises(fla._Unsettled):
+        levels.highest(("bus", "no such bus"), 3000.0, lambda ik, ip: True)
+
+
+def test_the_scorecard_keeps_its_input_and_marks_only_the_side_asked():
+    buses = pd.DataFrame(
+        {"bus": ["PCC"], "on_assumed": ["Said."], "holds_to_mva": [4000.0]}
+    )
+    table = pd.DataFrame(
+        {
+            "check": ["switchgear"],
+            "status_as_is": ["pass"],
+            "status_with_measures": ["pass"],
+            "detail": [float("nan")],
+            "detail_with_measures": [""],
+        }
+    )
+    before = table.copy()
+    out = fla.mark_compliance(table, buses)
+    pd.testing.assert_frame_equal(table, before)
+    assert out.detail[0] == "Said. (Lowest figure of the declared ratings: PCC.)"
+    assert "on_assumed_with_measures" not in out
+    nothing = fla.mark_compliance(table, buses.drop(columns="on_assumed"))
+    pd.testing.assert_frame_equal(nothing, before)
