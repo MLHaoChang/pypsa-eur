@@ -302,7 +302,7 @@ def test_the_tornado_route_takes_its_own_in_flight_check_on_the_base_context(
 
 
 def test_findings_refuse_while_a_run_replaces_the_forks(
-        client, api_project, studies_on, monkeypatch):
+        client, api_project, studies_on, fake, monkeypatch):
     from services import solver_service
 
     release = threading.Event()
