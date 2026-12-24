@@ -909,6 +909,99 @@ def test_a_gate_file_pr_carries_no_more_than_master_merges(repos, how):
     assert "gate-file PR" in refused(clone, old)
 
 
+WAIT = "waits for batch claude/batch-a to land"
+
+
+def approved_pr_merging_a_batch(remote):
+    """An OK on the PR, then a clean merge of a batch that nobody approved."""
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+    merge_into_pr(remote, "claude/batch-a")
+    return old
+
+
+def gate(clone, old, **kw):
+    """(exit status, output) with the GK review required and not waived."""
+    res = run(clone, comments=[f"GK OK @{old}: checked"], PREMERGE_WAIVE="", **kw)
+    return res.returncode, res.stdout + res.stderr
+
+
+def land(remote, ref):
+    git(remote, "merge", "-q", "--no-ff", "-m", f"land {ref}", ref)
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_batch_merge_waits_until_the_batch_is_on_master(
+    repos, template_script, template
+):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    status, out = gate(clone, old, **kw)
+    assert status == 1, out
+    assert f"GK OK @{old}: carries (clean merge of batch claude/batch-a)" in out
+    assert f"{WAIT}: blocks" in out
+    assert WAIT in out.split("RESULT: blocked")[1]
+    land(remote, "claude/batch-a")
+    status, out = gate(clone, old, **kw)
+    assert status == 0, out
+    assert f"GK OK @{old}: carries (clean master merge)" in out
+    assert "waits for" not in out
+
+
+def test_every_unlanded_batch_merge_is_waited_for(repos):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    batch_of(remote, "claude/batch-b", {"b2.py": "o\n"})
+    merge_into_pr(remote, "claude/batch-b")
+    publish_pr(remote, NOTES, "notes")
+    out = gate(clone, old)[1]
+    assert f"{WAIT}: blocks" in out
+    assert "waits for batch claude/batch-b to land: blocks" in out
+
+
+@pytest.mark.parametrize("rebuilt_as", ["claude/batch-a2", "claude/batch-a"])
+def test_a_batch_rebuilt_without_a_member_keeps_blocking(repos, rebuilt_as):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    git(remote, "checkout", "-q", "-B", rebuilt_as, "master")
+    commit(remote, {"kept.py": "k\n"}, "without the member")
+    git(remote, "checkout", "-q", "master")
+    land(remote, rebuilt_as)
+    status, out = gate(clone, old)
+    assert status == 1, out
+    # A new name leaves the old branch waiting; a rewritten one loses the commit.
+    want = WAIT if rebuilt_as == "claude/batch-a2" else f"GK OK @{old}: stale"
+    assert want in out.split("== reviewer verdicts")[1]
+
+
+def test_a_deleted_batch_branch_leaves_the_ok_stale(repos):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    assert WAIT in gate(clone, old)[1]
+    git(remote, "branch", "-D", "claude/batch-a")
+    assert "neither master nor a batch" in refused(clone, old, PREMERGE_WAIVE="")
+
+
+@pytest.mark.parametrize("batch", ["kept", "deleted"])
+def test_equal_content_does_not_skip_the_wait(repos, batch):
+    """The batch is reverted by hand: the tree is the approved one, the commits stay."""
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "rm", "-q", "other.py")
+    publish_pr(remote, {}, "take the batch out again")
+    if batch == "deleted":
+        git(remote, "branch", "-D", "claude/batch-a")
+        refused(clone, old)
+        return
+    status, out = gate(clone, old)
+    assert status == 1, out
+    assert "carries (same tree as the approved commit merged with master)" in out
+    assert f"{WAIT}: blocks" in out
+
+
 def test_a_newer_not_ok_blocks_even_when_the_ok_carries(repos):
     remote, clone = repos
     old = publish_pr(remote, {"gridspine/x.py": "x\n"})

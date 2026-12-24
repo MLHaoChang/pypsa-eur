@@ -11,7 +11,8 @@ Show what each open PR still needs on its current head: reviews and checks.
 Reads GitHub through ``gh``. It is an overview for the coordinator and the
 merge lead; ``premerge.sh`` stays the gate. An OK on an older head reads
 "carried ok" when ``carries.py`` says it holds (commits are fetched), and
-"old ok" otherwise, always on a gate-file PR. "builder fixes" means the NOT OK is on this head; "re-check this
+"old ok" otherwise, always on a gate-file PR. A carried OK over a batch merge
+"waits for batch ... to land" until that batch is on the base branch. "builder fixes" means the NOT OK is on this head; "re-check this
 head" means the reviewer is up. A script cannot tell whether a PR touches a trust boundary, so a
 code PR with no security verdict says "security: settle", never "ready".
 """
@@ -61,7 +62,7 @@ def ci_state(runs):
     return "ok"
 
 
-def needs(files, states, ci):
+def needs(files, states, ci, waits=()):
     """What still stands between this head and premerge, as short phrases."""
     code = [f for f in files if CODE.match(f) and not TEST.search(f)]
     required = {"GK", "SECOND PASS"} if code else set()
@@ -84,7 +85,7 @@ def needs(files, states, ci):
         out.append("SECURITY: settle whether it is needed")
     if ci != "ok":
         out.append(f"CI {ci}")
-    return out
+    return out + list(waits)
 
 
 def git_ok(*args):
@@ -105,18 +106,19 @@ def fetch_targets(base):
 
 
 def carried(states, markers, files, number, head, base):
-    """``states`` with each "old ok" that ``carries.py`` holds as "carried ok"."""
+    """``states`` with each "old ok" that ``carries.py`` holds as "carried ok",
+    and the "waits for batch ..." lines of those."""
     last = {who: sha for who, _, sha in markers}
     old = {who: last[who] for who, state in states.items() if state == "old ok"}
     if not old or any(GATE.match(f) for f in files) or not fetch_targets(base):
-        return states
+        return states, []
     commits = [f"{sha}^{{commit}}" for sha in (head, *old.values())]
     if not all(git_ok("cat-file", "-e", c) for c in commits):
         git_ok("fetch", "-q", "origin", f"refs/pull/{number}/head")
-    out = dict(states)
+    out, waits = dict(states), []
     for who, sha in old.items():
         try:
-            held, _ = carries(
+            held, _, lines = carries(
                 sha,
                 head,
                 f"refs/remotes/origin/{base}",
@@ -127,7 +129,8 @@ def carried(states, markers, files, number, head, base):
             continue
         if held:
             out[who] = "carried ok"
-    return out
+            waits += [x for x in lines if x not in waits]
+    return out, waits
 
 
 def gh(path):
@@ -199,10 +202,10 @@ def main():
             )
             try:
                 head, states, markers, files, ci = job.result()
-                states = carried(
+                states, waits = carried(
                     states, markers, files, pr["number"], head, pr["base"]["ref"]
                 )
-                left = needs(files, states, ci)
+                left = needs(files, states, ci, waits)
             except (RuntimeError, KeyError, ValueError) as exc:
                 failed = 1
                 print(f"  NOT READ: {exc}")

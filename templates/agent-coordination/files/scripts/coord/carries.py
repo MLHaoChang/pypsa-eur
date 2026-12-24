@@ -13,8 +13,13 @@ come: merges without hand work of the base branch or of a merge lead's batch,
 and commits that touch only notes and screenshots under ``.scratch/``. A PR that
 changes gate files (GATE-FILES-1) carries over base-branch merges alone.
 
-Exit 0 prints what carried; exit 1 prints the commits to review; any other exit
-means git could not answer, which is no carry.
+A merged batch may hold work nobody approved, and any session can push a batch
+branch. So while a merged batch commit is not on the base branch the OK carries
+but the landing waits; once no batch branch holds it either, the OK is stale.
+
+Exit 0 prints what carried; exit 3 the same and then one "waits for batch ...
+to land" line each; exit 1 prints the commits to review; any other exit means git
+could not answer, which is no carry.
 """
 
 import re
@@ -62,6 +67,15 @@ def merge_tree(cwd, a, b):
     return lines[0], lines[1:end]
 
 
+def is_ancestor(cwd, a, b):
+    done = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True
+    )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"git merge-base: {done.stderr.decode(errors='replace')[:200]}")
+    return done.returncode == 0
+
+
 def batch_holding(cwd, commit, head, patterns):
     """The batch branch that contains ``commit``; the PR's own branch is none."""
     if not patterns:
@@ -73,31 +87,40 @@ def batch_holding(cwd, commit, head, patterns):
         "--format=%(objectname) %(refname)",
         patterns,
     )
-    for line in refs.splitlines():
-        tip, ref = line.split(" ", 1)
-        if tip != head:
-            return ref[ref.index("claude/") :]
-    return None
+    held = [line.split(" ", 1) for line in refs.splitlines()]
+    held = [(tip != commit, ref) for tip, ref in held if tip != head]
+    if not held:
+        return None
+    ref = min(held)[1]  # the branch whose tip was merged names it best
+    return ref[ref.index("claude/") :]
 
 
 def carries(ok, head, base, base_name="master", batches=None, cwd=None):
-    """(True, what carried) or (False, what to review)."""
+    """(held, what carried or what to review, "waits for batch ..." lines)."""
     ok = git(cwd, "rev-parse", "--verify", f"{ok}^{{commit}}").strip()
     head = git(cwd, "rev-parse", "--verify", f"{head}^{{commit}}").strip()
-    ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", ok, head], cwd=cwd, capture_output=True
-    )
-    if ancestor.returncode:
-        return False, "the approved commit is not in the head's history: read it all"
+    if not is_ancestor(cwd, ok, head):
+        gone = "the approved commit is not in the head's history: read it all"
+        return False, gone, []
     since = git(cwd, "merge-base", base, head).strip()
     gate = any(GATE.match(p) for p in changed(cwd, since, head))
     kinds, broke, previous = [], [], ok
+    waits, unheld = [], False  # merged commits not on the base branch
     walk = git(
         cwd, "rev-list", "--first-parent", "--reverse", "--parents", f"{ok}..{head}"
     )
     for row in walk.splitlines():
         commit, *parents = row.split()
-        why, kind = [], None
+        why, kind, batch = [], None, None
+        for side in parents[1:]:
+            if is_ancestor(cwd, side, base):
+                continue
+            if batch := batch_holding(cwd, side, head, batches):
+                line = f"waits for batch {batch} to land"
+                if line not in waits:
+                    waits.append(line)
+            else:
+                unheld = True
         if not parents or parents[0] != previous:
             why.append("its first parent is not the version before it")
         elif len(parents) == 2:
@@ -107,14 +130,9 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
             if conflicts or tree != own:
                 hand = sorted({*conflicts, *changed(cwd, tree, own)})
                 why.append("hand-merged: " + " ".join(hand))
-            on_base = subprocess.run(
-                ["git", "merge-base", "--is-ancestor", second, base],
-                cwd=cwd,
-                capture_output=True,
-            )
-            if on_base.returncode == 0:
+            if is_ancestor(cwd, second, base):
                 kind = f"clean {base_name} merge"
-            elif batch := batch_holding(cwd, second, head, batches):
+            elif batch:
                 kind = f"clean merge of batch {batch}"
                 if gate:
                     why.append("batch merge on a gate-file PR, which needs this head")
@@ -133,11 +151,14 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
             kinds.append(kind)
         previous = commit
     if not broke:
-        return True, ", ".join(kinds)
+        return True, ", ".join(kinds), waits
+    # Equal content alone: a merged batch still has to land, a lost one is stale.
     tree, conflicts = merge_tree(cwd, ok, base)
-    if not conflicts and tree == git(cwd, "rev-parse", f"{head}^{{tree}}").strip():
-        return True, f"same tree as the approved commit merged with {base_name}"
-    return False, "\n".join(broke)
+    own = git(cwd, "rev-parse", f"{head}^{{tree}}").strip()
+    if not (unheld or conflicts) and tree == own:
+        same = f"same tree as the approved commit merged with {base_name}"
+        return True, same, waits
+    return False, "\n".join(broke), []
 
 
 def main(argv):
@@ -145,12 +166,14 @@ def main(argv):
     name = argv[3] if len(argv) > 3 else "master"
     batches = argv[4] if len(argv) > 4 else None
     try:
-        held, text = carries(ok, head, base, name, batches)
+        held, text, waits = carries(ok, head, base, name, batches)
     except (RuntimeError, OSError) as exc:
         print(f"not decided: {exc}")
         return 2
-    print(text)
-    return 0 if held else 1
+    print("\n".join([text, *waits]))
+    if not held:
+        return 1
+    return 3 if waits else 0
 
 
 if __name__ == "__main__":

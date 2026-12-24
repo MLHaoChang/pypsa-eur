@@ -277,6 +277,7 @@ echo "== reviewer verdicts"
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
 carry_why=
+batch_waits=  # "waits for batch ... to land" lines of the carried OKs
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
 gh_pages() { # gh_pages <path> <jq that prints one line per item>
   local p=1 out n
@@ -295,7 +296,11 @@ if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remo
   batches="refs/remotes/$remote/claude/batch-*"
 fi
 verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches")
+  local rc=0
+  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches") || rc=$?
+  ((rc == 3)) || return "$rc"
+  batch_waits+=$(sed 1d <<<"$carry_why")$'\n'  # carried, but the landing waits
+  carry_why=$(sed -n 1p <<<"$carry_why")
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -332,6 +337,12 @@ if verdicts=$(command -v gh >/dev/null &&
     fi
     ((held)) || { fail=1; reasons+=("$who OK not on this head"); }
   done
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    echo "$line: blocks"
+    fail=1
+    reasons+=("$line")
+  done < <(sort -u <<<"$batch_waits")
 else
   echo "verdicts: not read"
   fail=1

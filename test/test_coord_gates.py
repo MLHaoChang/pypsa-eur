@@ -192,7 +192,59 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
     states = review_states(markers, head)
-    assert carried(states, markers, files, 7, head, "master")["GK"] == word
+    assert carried(states, markers, files, 7, head, "master")[0]["GK"] == word
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize(
+    "then, word, waiting",
+    [
+        ("nothing", "carried ok", True),
+        ("landed", "carried ok", False),
+        ("rebuilt", "carried ok", True),
+        ("deleted", "old ok", False),
+    ],
+)
+def test_a_carried_batch_merge_waits_for_the_batch(
+    tmp_path, monkeypatch, then, word, waiting
+):
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    remote.mkdir()
+    git(remote, "init", "-q", "-b", "master")
+    git(remote, "config", "user.email", "t@example.com")
+    git(remote, "config", "user.name", "t")
+    commit(remote, "a.py", "a\n")
+    git(tmp_path, "clone", "-q", str(remote), str(clone))
+    git(remote, "checkout", "-q", "-b", "claude/batch-a")
+    commit(remote, "other.py", "o\n")
+    git(remote, "checkout", "-q", "-b", "pr", "master")
+    old = commit(remote, "gridspine/x.py", "x\n")
+    git(remote, "merge", "-q", "--no-ff", "-m", "batch", "claude/batch-a")
+    head = git(remote, "rev-parse", "HEAD")
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    if then == "landed":
+        git(remote, "merge", "-q", "--no-ff", "-m", "land", "claude/batch-a")
+    elif then == "rebuilt":  # without the member, under a new name, and landed
+        git(remote, "checkout", "-q", "-b", "claude/batch-a2")
+        commit(remote, "kept.py", "k\n")
+        git(remote, "checkout", "-q", "master")
+        git(remote, "merge", "-q", "--no-ff", "-m", "land", "claude/batch-a2")
+    elif then == "deleted":
+        git(remote, "branch", "-q", "-D", "claude/batch-a")
+    monkeypatch.chdir(clone)
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", old[:12])]
+    states, waits = carried(
+        review_states(markers, head), markers, ENGINE, 7, head, "master"
+    )
+    assert states["GK"] == word
+    assert waits == (["waits for batch claude/batch-a to land"] if waiting else [])
+
+
+def test_a_wait_is_listed_under_needs():
+    wait = "waits for batch claude/batch-a to land"
+    assert needs(ENGINE, ALL_OK, "ok", [wait]) == [wait]
 
 
 def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
@@ -200,5 +252,5 @@ def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
     fetch_targets.cache_clear()
     markers = [("GK", "OK", OLD)]
     states = review_states(markers, HEAD)
-    assert carried(states, markers, ENGINE, 7, HEAD, "master")["GK"] == "old ok"
+    assert carried(states, markers, ENGINE, 7, HEAD, "master")[0]["GK"] == "old ok"
     fetch_targets.cache_clear()

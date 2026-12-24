@@ -490,6 +490,7 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 
 - **Approvals were renewed without a finding.** 19 of 20 verdicts on one PR were OKs.
   - Fix: an OK carries over merges without hand work of the base branch or a prepared batch, and over notes and screenshots under `.scratch/`. A script decides and names what to review again.
+  - A batch name proves nothing (any session can push it): an OK carried over a batch merge blocks the landing until that batch is on the base branch.
   - Lives in: `scripts/coord/carries.py` (premerge and gates.py), steward step 5, review-gk, review-ux.
 - **Batches were merged into branches too often**, and each merge restarted CI and asked for reviews.
   - Fix: a builder merges a batch only when the merger names it, just before the change lands.
