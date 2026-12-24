@@ -27,6 +27,7 @@ try:
         CONVERTER_KINDS,
         GFM_CONTROLS,
         ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
         ISLAND_UNIT_HOURLY_COLUMNS,
         ISLAND_UNIT_HOURLY_CSV,
         PRESETS,
@@ -69,6 +70,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     # The I3a hourly tables (plan I3a): without gridspine there are none to write.
     ISLAND_UNIT_HOURLY_CSV = "island_unit_hourly.csv"
     ISLAND_HOURLY_CSV = "island_hourly.csv"
+    ISLAND_RESERVE_JSON = "island_reserve.json"
     ISLAND_UNIT_HOURLY_COLUMNS = ()
 
     def validate_island_unit_hourly(df):
@@ -109,8 +111,16 @@ def load_island_config(path: str | pathlib.Path) -> dict | None:
 
 
 def project_island(project_dir) -> dict | None:
-    """The island settings of the project in ``project_dir``; None without a folder or a sidecar."""
-    return load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME) if project_dir else None
+    """The island settings of the project in ``project_dir``; None without a folder or a sidecar. Whatever keeps
+    them from being read is a ``ContractError``."""
+    if not project_dir:
+        return None
+    try:
+        return load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME)
+    except ContractError:
+        raise
+    except Exception as exc:  # noqa: BLE001  no text, no permission, nested too deep, ...: the readers handle one kind
+        raise ContractError(f"{SIDECAR_NAME} cannot be read ({type(exc).__name__})") from exc
 
 
 def island_warnings(cfg: dict) -> list[dict]:

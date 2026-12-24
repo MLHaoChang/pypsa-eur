@@ -90,6 +90,8 @@ export interface CostBreakdown {
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
   capex_lifetime_available?: boolean
+  /** What the plan counts for lines it sized in a ring (E1-42), one text each. */
+  ring_notes?: string[]
   // Σ curtailment_t × curtailment_cost over renewables that opted in.
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
@@ -1584,6 +1586,8 @@ export interface ReserveMarginAsset {
   derate_net?: number | null
   /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
   peak_hours_reached?: number | null
+  /** Why a battery counts for less than in full: how the margin treats it after a failure. */
+  battery_reason?: string
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1623,8 +1627,6 @@ export interface DecidingHour {
   at_limit: string[]
   /** Those at their limit that hold back their ring, because power splits by impedance there. */
   split_by?: string[]
-  /** Lines of rings that were built at another size, where the margin is missed. */
-  resized?: string[]
   uncounted: string[]
   /** The lowest hour with another cause. */
   next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[]; split_by?: string[] } | null
@@ -1683,14 +1685,14 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
-  /** How the margin counts the batteries, where that differs from the reliability simulation. */
+  /** How the margin counts each battery. Absent without one, and on a result from before the rule. */
+  batteries?: BatteryResult
+  /** On such an older result: that it still counted the batteries in full. */
   battery_note?: string
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
   judged_by_average?: boolean
-  /** What the figure can't show: lines in a ring can make it too high. */
-  warning?: string | null
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
@@ -1754,7 +1756,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */

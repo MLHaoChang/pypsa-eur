@@ -1074,10 +1074,17 @@ def put_unit_size(
     `PUT /solver_config`, so its checks and the edit counter apply."""
     from services.adequacy import unit_size_entry
 
-    _unit_size_asset(component, name)
+    from services.adequacy.unit_sizes import UnitSizeError
+
+    n = _unit_size_asset(component, name)
+    if body.unit_mw is not None:
+        try:
+            unit_size_entry.check(n, component, name, body.unit_mw)
+        except UnitSizeError as exc:
+            raise HTTPException(422, {"code": "unit_size_unusable", "message": str(exc)}) from exc
     with PyPSAService.get_solver_state_lock():
         cfg = _state["solver_config"]
-        if (getattr(cfg, unit_size_entry.FIELD, None) or {}).get(name) != body.was:
+        if unit_size_entry.stored(cfg).get(name) != body.was:
             raise HTTPException(409, {
                 "code": "unit_size_changed",
                 "message": "The unit size was changed elsewhere. Reload to see it before saving."})

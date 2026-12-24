@@ -151,6 +151,8 @@ class ReserveMarginAsset(BaseModel):
     nettable: bool = False
     netted: bool = False
     derate_net: float | None = None
+    # Why a battery counts for less than in full (BATTERY-RELIEF).
+    battery_reason: str | None = None
 
 
 class NetWindowBlock(BaseModel):
@@ -287,6 +289,9 @@ class ReserveMarginBlock(BaseModel):
     # applies to the COPT's metrics, with more force: here a wrong basis
     # moves the built plan, not a diagnostic.
     derating_bases: dict[str, int] = Field(default_factory=dict)
+    # How the margin counts each battery: the simulation's own block (`grid_connection.battery_field`); None
+    # without one.
+    batteries: dict | None = None
     # Grid imports without outage data, counted as always available.
     imports_without_data: list[str] = Field(default_factory=list)
     # Judged by an older rule: the average over the peak hours, not the lowest one.

@@ -38,12 +38,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from services import fuel_curve
-from services.asset_schema.derive import (
+from services.study import supply_architectures as SA
+from services.study.engine_adapter import (
     effective_discount_rate,
     scale_purchase_cost,
     upfront_zero_beside_yearly,
 )
-from services.study import supply_architectures as SA
 
 __all__ = [
     "MAX_VALUES",

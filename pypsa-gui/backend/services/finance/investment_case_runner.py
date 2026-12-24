@@ -42,6 +42,7 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from models.commercial import contract_type
 from models.finance import FinanceInputs
 from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
@@ -144,7 +145,7 @@ def _has_dated_write_off(finance: dict | None, commercial: dict | None, extra_as
 
 
 def case_rules(commercial: dict | None, finance: dict | None = None, *,
-               extra_assets: bool = False) -> dict[str, int]:
+               extra_assets: bool = False, degradation: str | None = None) -> dict[str, int]:
     """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
@@ -154,11 +155,43 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     case with a commercial config: only its build tells whether there is a comparison site and what
     counts as electricity. A hand case without one keeps its key.
     `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
-    with a write-off that depends on that date (`_has_dated_write_off`)."""
+    with a write-off that depends on that date (`_has_dated_write_off`).
+    `contract_market_part` 1 (E5-08): the market price inside a contract line grows with the
+    market from the base year. A CfD, or a PPA that holds it: financial, baseload, market plus
+    premium.
+    `contract_share` 1 (E5-10): the solve prices a contract on the share it covers. A
+    `changes_dispatch` PPA for a part of the output.
+    `first_investment_money` 1 (E5-24): the first investment is moved from the case's money to the
+    years it is paid in. Every case with a capex growth rate other than 0, or without one.
+    `contract_on_new_plant` 1 (E5-26): the comparison with today's site drops a contract whose
+    whole plant it removes. A contract with a fee its plant's output does not set.
+    `battery_fade` 1 (E5-23): everything a battery changes in the owner's cash follows its
+    remaining capacity. A case with a `degradation` digest: an owned storage that cycles.
+    `contract_paid_once` 1 (E5-09): energy sold under a physical contract earns the contract's
+    price only, not the export price as well. A physical PPA at a site that can export.
+    `contract_first_year` 1 (E5-20): a contract's years count from its own plant's first year. Every
+    contract with a length: a later stage, or an indexed price without a base year."""
+    contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
+    ppas = [c for c in contracts if contract_type(c) == "ppa"]
     rules = {"lcoe": 2} if commercial else {}
-    if _has_dated_write_off(finance, commercial, extra_assets):
-        rules["write_off"] = 1
-    return rules
+    reaches = {
+        "write_off": _has_dated_write_off(finance, commercial, extra_assets),
+        "contract_market_part": any(contract_type(c) == "cfd" for c in contracts) or any(
+            c.get("settlement") == "financial" or c.get("kind") == "baseload"
+            or c.get("pricing") == "market_plus_premium" for c in ppas),
+        "contract_share": any(c.get("changes_dispatch") and c.get("share", 1.0) != 1.0 for c in ppas),
+        "first_investment_money": finance is not None
+        and (finance.get("escalation") or {}).get("capex") != 0,
+        "contract_on_new_plant": any(
+            contract_type(c) == "lease" or c.get("kind") == "baseload"
+            or contract_type(c) == "eaas" and c.get("fee_eur_per_year") is not None for c in contracts),
+        "battery_fade": degradation is not None,
+        "contract_paid_once": (commercial or {}).get("export_link") and any(
+            c.get("kind") in ("pay_as_produced", "sleeved") and c.get("settlement") != "financial"
+            for c in ppas),
+        "contract_first_year": any(c.get("tenor_years") for c in contracts),
+    }
+    return rules | {rule: 1 for rule, applies in reaches.items() if applies}
 
 
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
@@ -219,7 +252,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
     rules = {
-        **case_rules(commercial, finance, extra_assets=extra_assets is not None),
+        **case_rules(commercial, finance, extra_assets=extra_assets is not None, degradation=degradation),
         **(network_rules or {}),
     }
     if rules:
