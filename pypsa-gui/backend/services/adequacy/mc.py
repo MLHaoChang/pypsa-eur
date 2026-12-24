@@ -153,6 +153,9 @@ class MCInputs:
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
     supply_links: tuple = ()
+    # E4-14: ``FleetScope.site_assumed`` rows, for the screens that let the
+    # user settle which side of a grid Link is the site.
+    site_assumed: tuple = ()
     # Issue 15: common-cause events (``common_cause.mc_inputs``), each a
     # two-state chain with ``name``, ``q``, ``mttr_hours`` and ``members``
     # (indices into ``units``, whose rates already carry (1 − β)). Empty: the
@@ -1927,6 +1930,17 @@ def _cov(mean: float, sem: float) -> float:
     return 0.0 if sem == 0.0 else float("inf")
 
 
+def fleet_disclosures(inputs: MCInputs) -> dict:
+    """What a result sampled on ``inputs`` says about its fleet; empty when
+    there is nothing to say."""
+    out: dict = {}
+    if inputs.fleet_notes:
+        out["fleet_notes"] = list(inputs.fleet_notes)
+    if inputs.site_assumed:
+        out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
+    return out
+
+
 def _states_drawn(drawn: dict) -> dict:
     out: dict = {}
     for k, v in drawn.items():
@@ -2137,5 +2151,5 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
     }

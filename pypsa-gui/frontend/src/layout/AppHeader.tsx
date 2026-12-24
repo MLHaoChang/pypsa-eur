@@ -390,7 +390,7 @@ export default function AppHeader() {
 
   const ALL_NETWORK_KEYS = ['buses', 'lines', 'links', 'generators', 'loads', 'storage_units',
     'stores', 'transformers', 'meta', 'load_profiles', 'generator_profiles', 'link_profiles',
-    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness']
+    'timeseries', 'carriers', 'snapshots', 'undoInfo', 'profile_readiness', 'asset_costs']
 
   const undoMut = useMutation({
     mutationFn: networkApi.undo,
@@ -509,7 +509,7 @@ export default function AppHeader() {
         : result.downloadMode === 'download' ? ' — downloaded'
         : result.downloadMode === 'reused' ? ' — updated saved file'
         : '' // 'picker' — first save / location chosen
-      toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
+      if (!result.side_files_warning) toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
       setSavedFlash(true)
       // Cancel any in-flight flash timer before scheduling a new one so
       // back-to-back saves don't queue multiple deferred resets.

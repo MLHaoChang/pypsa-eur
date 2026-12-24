@@ -348,7 +348,9 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
       <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
         {milp.stale && (
           <p data-testid="milp-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-            The least-cost run this was based on has changed since. Run the joint optimisation again before using
+            {milp.only_rules_changed
+              ? 'Out of date: the app now solves this more accurately.'
+              : 'The least-cost run this was based on has changed since.'} Run the joint optimisation again before using
             these numbers.
           </p>
         )}
