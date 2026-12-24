@@ -95,6 +95,7 @@ def campus_start_milp(
     invest: bool | None = None,
     pcc_switchgear_by_operator: bool | None = None,
     pcc_tap_control: str | None = None,
+    cable_derating: float | None = None,
 ) -> dict:
     """`POST …/milp`: start the joint optimisation with these run settings
     (omitted ones take the route's defaults)."""
@@ -111,6 +112,7 @@ def campus_start_milp(
             ("invest", invest),
             ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
             ("pcc_tap_control", pcc_tap_control),
+            ("cable_derating", cable_derating),
         )
         if v is not None
     }
