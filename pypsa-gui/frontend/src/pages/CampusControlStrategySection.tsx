@@ -27,7 +27,7 @@ import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
-  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords, lossWords, GO_BACK, IN_USE_FAILS,
+  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords, lossWords, GO_BACK, inUseFailsWords,
   UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
@@ -143,7 +143,7 @@ export default function CampusControlStrategySection(
   const cutOff = ready ? cutOffWords(data.cut_off) : null
   const fails = data?.loss?.verdict === 'fails'
   // a known fail of the settings in use never waits behind the Review button
-  const inUseFails = !fails && data?.loss?.current.verdict === 'fails'
+  const inUseFails = !fails && data?.loss?.current.verdict === 'fails' ? inUseFailsWords(data.loss.current.cause) : null
   const islandLink = (
     <button type="button" data-testid="cs-island" className="text-link underline underline-offset-2"
       onClick={() => showResultsTab('island', { from: backLabel })}>Open the island results</button>
@@ -180,7 +180,7 @@ export default function CampusControlStrategySection(
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
           {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">
             {cutOff}{' '}
-            {inUseFails && <><span className="text-warn" data-testid="cs-in-use-fails">{IN_USE_FAILS}</span> {islandLink} </>}
+            {inUseFails && <><span className="text-warn" data-testid="cs-in-use-fails">{inUseFails}</span> {islandLink} </>}
             <span className={fails ? 'text-warn' : ''} data-testid="cs-loss">{lossWords(data.loss, guided)}</span>
             {(fails || data.loss?.cause === 'gaps') && <> {islandLink}</>}
           </p>}

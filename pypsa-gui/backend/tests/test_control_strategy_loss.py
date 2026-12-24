@@ -74,12 +74,13 @@ def check(tmp_path, monkeypatch):
             asked["only"] = only
             return found
 
-        parts = iter(lost)
+        parts = iter(lost or ())
         monkeypatch.setattr(civ, "judge", judge)
         monkeypatch.setattr(civ, "old_rule", lambda r: None)
         monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
-        monkeypatch.setattr(csl, "separation", lambda campus, o: next(parts))
-        out = csl.judge_loss(run, [f"T{i}" for i, _ in enumerate(lost)])
+        if lost is not None:
+            monkeypatch.setattr(csl, "separation", lambda campus, o: next(parts))
+        out = csl.judge_loss(run, [f"T{i}" for i, _ in enumerate(lost or [T])])
         assert asked["only"] == (
             "seamless",
             "ups_bridged",
@@ -107,7 +108,9 @@ PART, EARTH = Separation(("L",), ()), Separation((), ("MV",))
         ({"lost": [Separation((), ()), EARTH]}, "earthing"),
         ({"lost": [EARTH, PART]}, "part"),
         # a fail stays a fail
-        ({"found": _found(fails=FAIL), "lost": [PART]}, "fails"),
+        ({"found": _found(fails=FAIL), "lost": [PART]}, "fails_part"),
+        ({"found": _found(fails=FAIL), "lost": [PART, PART]}, "fails_part"),
+        ({"found": _found(fails=FAIL), "lost": [PART, Separation((), ())]}, "fails"),
         ({"found": _found(fails=FAIL), "lost": [EARTH]}, "fails"),
         # the connection closed in a judged hour
         ({"tie": (True, True)}, "always_open"),
@@ -162,6 +165,18 @@ def test_a_pass_names_its_case_what_it_leaves_out_and_its_hours(
         and said.endswith(HOURS)
     )
     assert "validated" not in said and "N-1" not in said
+
+
+@pytest.mark.parametrize(("fails", "cause"), [(FAIL, "fails"), ((), "gaps")])
+def test_a_campus_that_cannot_be_read_keeps_a_fail_and_never_passes(
+    check, monkeypatch, fails, cause
+):
+    def refused(campus, outage):
+        raise ce.ContractError("not this campus")
+
+    check()  # writes the run
+    monkeypatch.setattr(csl, "separation", refused)
+    assert check(found=_found(fails=fails), lost=None)["cause"] == cause
 
 
 def test_a_check_of_an_older_rule_gives_no_verdict(tmp_path, monkeypatch):
@@ -230,7 +245,7 @@ def _notes(project):
     return [r["note"] for r in cst.card_rows(project) if r["role"] == "note"]
 
 
-@pytest.mark.parametrize("cause", ["passes", "fails", "gaps"])
+@pytest.mark.parametrize("cause", ["passes", "fails", "fails_part", "gaps"])
 def test_changed_settings_are_not_judged_and_the_ones_in_use_are(
     gfl_hub, monkeypatch, cause
 ):
@@ -252,14 +267,19 @@ def test_changed_settings_are_not_judged_and_the_ones_in_use_are(
         notes[0]
         == f"The loss of {T} cuts converters off from the grid. {loss['reason']}"
     )
-    said = {"passes": "passes", "fails": "fails", "gaps": "is not judged"}[cause]
+    said = {
+        "passes": "passes for this loss.",
+        "fails": "fails for this loss.",
+        "fails_part": "fails. It checks the whole site; this loss cuts off only a part of it.",
+        "gaps": "is not judged for this loss.",
+    }[cause]
     assert notes[1].startswith(
-        f"With the settings in use now, the island screening {said} for this loss."
+        f"With the settings in use now, the island screening {said}"
     )
     assert (loss["current"]["reason"] in notes[1]) == (cause == "gaps")
-    assert notes[1].count("for this loss") == 1
+    assert notes[1].count("this loss") == 1 or cause == "gaps"
     warned = [r["note"] for r in cst.card_rows(gfl_hub) if r.get("tone") == "warn"]
-    assert warned == ([notes[1]] if cause == "fails" else [])
+    assert warned == ([notes[1]] if cause.startswith("fails") else [])
     assert notes[2] == csl.NO_UNDO
 
 
@@ -390,8 +410,11 @@ def test_a_unit_that_is_gone_or_has_no_island_data_now_is_not_offered(
         assert csl.old_values(gfl_hub, run, units, found, cst._value) is None
 
 
-def test_a_second_apply_keeps_the_values_from_before_the_first(gfl_hub, monkeypatch):
-    """The first apply's own values are proposed ones: they are never recorded as the old ones."""
+@pytest.mark.parametrize("since", ["passes", "fails", "gaps"])
+def test_a_second_apply_keeps_the_values_from_before_the_first_unless_they_passed(
+    gfl_hub, monkeypatch, since
+):
+    """The first apply's own values are proposed ones; only a study that passes makes them ones to go back to."""
     _cut(gfl_hub)
     _verdict(monkeypatch, "fails")
     cst.apply(gfl_hub)
@@ -400,14 +423,37 @@ def test_a_second_apply_keeps_the_values_from_before_the_first(gfl_hub, monkeypa
     units, run = _campus(gfl_hub)["units"], ce.campus_dir(gfl_hub) / "run"
     change = {"unit": bess, "field": "control", "from": "gfm_droop", "to": "gfm_vsm"}
     _new_run(gfl_hub)
-    csl.keep_old(gfl_hub, run, [change], units, csl.answer("passes"), cst._value)
+    csl.keep_old(gfl_hub, run, [change], units, csl.answer(since), cst._value)
     second = _kept(gfl_hub)
+    if since == "passes":
+        assert second["changes"] == [change]
+        assert second["run"] == csl._run_id(run) != first["run"]
+        assert second["before"] == {"verdict": "passes", "cause": "passes"}
+        return
     (control,) = [
         c for c in second["changes"] if (c["unit"], c["field"]) == (bess, "control")
     ]
     assert (control["from"], control["to"]) == ("gfl_qu", "gfm_vsm")
     assert (second["run"], second["before"]) == (first["run"], first["before"])
     assert len(second["changes"]) == len(first["changes"])
+
+
+def test_two_applies_on_one_passing_run_keep_the_values_of_that_run(
+    gfl_hub, monkeypatch
+):
+    """No study judged the first apply: the run that passed is the one from before it."""
+    _cut(gfl_hub)
+    _verdict(monkeypatch, "passes")
+    cst.apply(gfl_hub)
+    first = _kept(gfl_hub)
+    bess = _uid(gfl_hub, "bess")
+    change = {"unit": bess, "field": "control", "from": "gfm_droop", "to": "gfm_vsm"}
+    units, run = _campus(gfl_hub)["units"], ce.campus_dir(gfl_hub) / "run"
+    csl.keep_old(gfl_hub, run, [change], units, csl.answer("passes"), cst._value)
+    assert _kept(gfl_hub)["run"] == first["run"]
+    assert ("gfl_qu", "gfm_vsm") in [
+        (c["from"], c["to"]) for c in _kept(gfl_hub)["changes"]
+    ]
 
 
 def test_values_changed_by_hand_since_are_not_offered_and_start_a_new_record(

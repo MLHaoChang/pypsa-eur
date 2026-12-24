@@ -55,6 +55,11 @@ WORDS = {
         "fails",
         "The island screening of the last campus study fails for this loss.",
     ),
+    "fails_part": (
+        "fails",
+        "The island screening of the last campus study fails. It checks the whole site; this loss cuts off only a "
+        "part of it.",
+    ),
     "no_check": (
         "not_judged",
         "This loss is not judged, because the last campus study has no island check. Add the island data in the "
@@ -96,7 +101,11 @@ WORDS = {
 }
 #: Not judged whatever the settings: another study after an apply says the same.
 _ANY_SETTINGS = ("no_check", "part", "earthing", "planned_only")
-VERDICT_WORDS = {"passes": "passes", "fails": "fails", "not_judged": "is not judged"}
+_IN_USE = {
+    "passes": "passes for this loss.",
+    "fails": "fails for this loss.",
+    "fails_part": "fails. It checks the whole site; this loss cuts off only a part of it.",
+}
 NO_UNDO = "This can't be undone with one click. The table shows the values in use now; to go back, enter them again."
 KEPT_FILE = "control_applied.json"
 
@@ -138,13 +147,15 @@ def judge_loss(run, outages) -> dict:
     except (OSError, ValueError, KeyError, TypeError):
         return answer("gaps")
     covers = _COVERS[checked]
-    if found.fails:
-        return answer("fails", covers)
     try:
         campus = ce.cs.load_run_campus(run)
         lost = [separation(campus, o) for o in outages]
     except ce.ContractError:  # a campus the earthing check cannot read
-        return answer("gaps")
+        return answer("fails", covers) if found.fails else answer("gaps")
+    if found.fails:  # a fail stays a fail, also of a loss that the check is not for
+        return answer(
+            "fails_part" if all(s.grid_side for s in lost) else "fails", covers
+        )
     for cause, found_at in (
         ("part", [o for o, s in zip(outages, lost) if s.grid_side]),
         ("earthing", [o for o, s in zip(outages, lost) if s.unearthed]),
@@ -204,7 +215,7 @@ def card_notes(found, changes) -> list[dict]:
     ]
     if found["cause"] == "settings":
         now = found["current"]
-        words = f"With the settings in use now, the island screening {VERDICT_WORDS[now['verdict']]} for this loss."
+        words = f"With the settings in use now, the island screening {_IN_USE.get(now['cause'], 'is not judged for this loss.')}"
         # a pass or a fail says it in ``words``; what it covers follows
         rest = now["reason"]
         if now["verdict"] != "not_judged":
@@ -257,13 +268,21 @@ def _in_use(changes, units, value) -> list:
 
 def keep_old(project, run, changes, units, current, value):
     """Keep the old values of ``changes`` before they are written, with the run they belong to and its
-    verdict. A value that an earlier apply wrote keeps that apply's old value. Returns the call that puts
+    verdict. A value that an earlier apply wrote keeps that apply's old value, unless a study passed with it
+    since: then it is a value to go back to itself. Returns the call that puts
     the earlier record back, for a write that fails. ``units`` are the campus file's before the write."""
     from services.atomic_io import atomic_write_text
 
     path = _kept_path(project)
     before = path.read_text() if path.is_file() else None
     prior = _kept(project)
+    if (
+        prior
+        and prior["run"] != _run_id(run)
+        and current
+        and current["verdict"] == "passes"
+    ):
+        prior = None
     kept = (
         {(c["unit"], c["field"]): c for c in _in_use(prior["changes"], units, value)}
         if prior

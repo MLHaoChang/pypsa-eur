@@ -2,7 +2,7 @@
 // Grid-forming tab's section and the asset form's Controls block, so the two say the
 // same thing about a unit (UX rule: one cause sentence per reason, pinned by a test).
 // No engine terms here: the strength is "grid strength", the modes are words.
-import type { ControlStrategyPoc, ControlStrategyRow, ControlStrategyState } from '../api/campusElectrical'
+import type { ControlStrategyPoc, ControlStrategyRow, ControlStrategyState, LossVerdict } from '../api/campusElectrical'
 import { controlModeLabel } from '../plainNames'
 
 export const CONTROL_STRATEGY_KEY = (name: string) => ['campusElectrical', 'controlStrategy', name] as const
@@ -160,7 +160,9 @@ export function lossWords(loss: ControlStrategyState['loss'], guided = false): s
 }
 
 /** Beside a proposal that changes settings: the ones in use are known to fail (UX (68)). */
-export const IN_USE_FAILS = 'With the settings in use now, the island screening fails for this loss.'
+export const inUseFailsWords = (cause: LossVerdict['cause']): string =>
+  `With the settings in use now, the island screening fails${cause === 'fails_part'
+    ? '. It checks the whole site; this loss cuts off only a part of it.' : ' for this loss.'}`
 /** Under the values from before an apply. */
 export const GO_BACK = 'To go back, enter them in the Controls block of the unit, then run the campus study again.'
 

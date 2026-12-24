@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
 import { NOTE_WORDS, noteLines,
-  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, appliedWords, cutOffWords, lossWords } from './controlStrategyWords'
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, appliedWords, cutOffWords, inUseFailsWords, lossWords } from './controlStrategyWords'
 
 const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
 
@@ -142,6 +142,11 @@ describe('cutOffWords', () => {
     expect(lossWords(loss)).toBe(END)
     expect(lossWords(loss, true)).toMatch(/Apply them, then run the grid checks again\.$/)
     expect(lossWords(null)).toBe('This loss is not judged.')
+  })
+  it('a fail of the settings in use says when the loss is only a part of the checked site', () => {
+    expect(inUseFailsWords('fails')).toBe('With the settings in use now, the island screening fails for this loss.')
+    expect(inUseFailsWords('fails_part')).toBe('With the settings in use now, the island screening fails. ' +
+      'It checks the whole site; this loss cuts off only a part of it.')
   })
   it('says when the settings that fail were applied and how it was before (UX (68))', () => {
     const at_ = new Date(2026, 11, 24, 12).getTime() / 1000
