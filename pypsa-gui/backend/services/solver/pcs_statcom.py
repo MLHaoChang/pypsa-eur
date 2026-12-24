@@ -42,7 +42,8 @@ over a part of the horizon that spans periods (the myopic look-ahead) is refused
 After a successful solve `persist_solution` copies S_x, Q_ss and Q_dyn to the result columns (`pcs_s_x_opt` on the
 Store, `statcom_q_ss_opt` and `statcom_q_dyn_opt` on the Link), which `cost_terms` reads for `cost_breakdown`.
 A rolling or myopic run rebuilds the rows per LP, so the wrap reads each LP's sizes and the persisted size is the
-largest over the LPs, its cost counted once (AS-14, owner decision AS14-MAX-1).
+largest over the LPs, its cost counted once (AS-14, owner decision AS14-MAX-1). Over investment periods that one
+purchase runs on: each period counts the largest size up to it, for its years, as one solve over all periods does.
 
 What the rows cannot hold is refused before the solve (`PcsStatcomRefusal`), never skipped: a skipped tag would
 give a wrong size, not a no-op. Every limit is a generic engineering value marked "assumed" (SAGC-1).
@@ -451,8 +452,9 @@ LAST_SOLVE_BASIS = "last_solve"
 LPS_KEY = "pcs_statcom_lps"
 SKIPPED_KEY = "pcs_statcom_skipped_lps"
 PERIODS_KEY = "pcs_statcom_periods"
-#: `n.meta` key: what stands in each period of one solve over the horizon, {"statcom": [[period, Mvar], ...],
-#: "stores": {name: [[period, MVA], ...]}}. A record without it (flat, max over LPs, or older) is read as before.
+#: `n.meta` key: what stands in each investment period, after one solve over all of them or one per period,
+#: {"statcom": [[period, Mvar], ...], "stores": {name: [[period, MVA], ...]}}. A record without it (no periods,
+#: or older) is read as before.
 STANDING_KEY = "pcs_statcom_standing"
 LAST_SOLVE_NOTE = "PCS/STATCOM sizes and cost are from the last solve only (rolling/myopic)"
 #: A size at or below this (MVA or Mvar) counts as zero.
@@ -551,6 +553,8 @@ def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str
         n.meta[SKIPPED_KEY] = skipped
     if basis != MAX_BASIS and isinstance(n.snapshots, pd.MultiIndex):
         n.meta[STANDING_KEY] = _standing_record(n, readings[0][1])
+    elif n._multi_invest and all(p is not None for p, _ in readings):
+        n.meta[STANDING_KEY] = _held_record(n, readings)
     elif any(p is not None for p, _ in [*split["statcom"], *(x for v in split["stores"].values() for x in v)]):
         n.meta[PERIODS_KEY] = split
     missing = [] if stores is None else [s for s in stores.index if s not in sol["s_x"].index]
@@ -564,6 +568,24 @@ def _standing_record(n, sol: dict) -> dict:
     on = _standing_stores(n, list(by_period))
     return {"statcom": [[p, at["q_ss"] + at["q_dyn"]] for p, at in by_period.items()],
             "stores": {str(s): [[p, float(v)] for p in by_period if s in on[p]] for s, v in sol["s_x"].items()}}
+
+
+def _held_record(n, readings: list[tuple[object, dict]]) -> dict:
+    """`STANDING_KEY`'s value for one LP per period (`readings`, in order): each period holds the largest size up to
+    it, Q_ss and Q_dyn each on its own as in `_max_over`, for as long as the converter or the grid Link stands."""
+    on = _standing_stores(n, [p for p, _ in readings])
+    link = pcs_statcom_tags(n)[1].index[0]
+    q_ss = q_dyn = 0.0
+    s_x: dict = {}
+    statcom, stores = {}, {}
+    for p, sol in readings:         # a period solved twice keeps its last entry
+        q_ss, q_dyn = max(q_ss, sol["q_ss"]), max(q_dyn, sol["q_dyn"])
+        statcom[p] = q_ss + q_dyn if stands(n, "Link", link, p) else 0.0
+        for s in on[p]:
+            s_x[s] = max(s_x.get(s, 0.0), float(sol["s_x"].get(s, 0.0)))
+            stores.setdefault(str(s), {})[p] = s_x[s]
+    return {"statcom": [[p, v] for p, v in statcom.items()],
+            "stores": {s: [[p, v] for p, v in held.items()] for s, held in stores.items()}}
 
 
 def _standing_read(n) -> dict | None:
@@ -597,10 +619,13 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
     if n.meta.get(BASIS_KEY) == LAST_SOLVE_BASIS:
         notes.append(LAST_SOLVE_NOTE)
     if n.meta.get(BASIS_KEY) == MAX_BASIS:
+        counted = ("each period counts the largest size up to it, for the years it stands for"
+                   if STANDING_KEY in n.meta else
+                   "the investment is counted once, at that size, each period paying what it adds over the periods "
+                   "before it")
         notes.append(f"PCS/STATCOM sizes are the largest over {n.meta.get(LPS_KEY, '?')} LPs (rolling windows or "
-                     "myopic periods), Q_ss and Q_dyn each on its own, so the pair can come from two LPs; the "
-                     "investment is counted once, at that size, each period paying what it adds over the periods "
-                     "before it. Each LP charged the size it chose for its own window or period, so this total "
+                     "myopic periods), Q_ss and Q_dyn each on its own, so the pair can come from two LPs; "
+                     f"{counted}. Each LP charged the size it chose for its own window or period, so this total "
                      "differs from the sum of the window objectives")
         skipped = n.meta.get(SKIPPED_KEY) or []
         if len(skipped):
@@ -615,10 +640,11 @@ def cost_items(n: "pypsa.Network", weight=None) -> list[tuple[str, object, float
     "STATCOM", each only when its size is persisted. The period is the investment period the cost is booked in
     (None on flat snapshots).
 
-    One solve over investment periods charges each size in every period it stands, x `weight(period)`: the years
-    the period stands for by default, as the cost breakdown counts every other asset; the objective comparison
-    passes the weights the LP used. On a max-over-LPs basis (`weight` is not read) a size that grew is split over
-    the periods it grew in, and the parts sum to the largest size's cost, counted once (AS14-MAX-1)."""
+    Over investment periods each size is charged in every period it stands, x `weight(period)`: the years the
+    period stands for by default, as the cost breakdown counts every other asset; the objective comparison passes
+    the weights the LP used. After one LP per period that is the largest size up to it (`_held_record`). Without
+    periods, and on a record from before, the largest size's cost is counted once (AS14-MAX-1), split over the
+    periods the size grew in."""
     if weight is None:
         years_map = period_years_map(n)
 

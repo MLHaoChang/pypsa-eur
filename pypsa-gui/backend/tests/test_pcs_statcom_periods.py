@@ -319,6 +319,74 @@ def test_the_cost_of_each_period_is_reported_and_the_objective_reconciles(
     assert ps.STANDING_KEY not in n.meta
 
 
+def _report(n, strategy):
+    """The solved network's PCS/STATCOM cost per period in the cost report, EUR."""
+    from services.results.cost_breakdown import compute_cost_breakdown
+    from services.solver_service import SolverConfig
+
+    cfg = flat._run(
+        n, SolverConfig(solve_strategy=strategy, multi_investment_periods=True)
+    )
+    _, by_period = flat._pq_rows(compute_cost_breakdown(n, cfg))
+    return {p: row.get("PCS/STATCOM", 0.0) for p, row in by_period.items()}
+
+
+@pytest.mark.parametrize(
+    "loads, battery, want",
+    [
+        # 26.048 Mvar from 2030 on, though 2035 needs only 14.884: 8,000 EUR a year, 5 and 10 years.
+        ((105.0, 60.0), (), {EARLY: 1_041_900, LATE: 2_083_800}),
+        # 14.884 Mvar in 2030, 26.048 in 2035.
+        ((60.0, 105.0), (), {EARLY: 595_400, LATE: 2_083_800}),
+        # 18.174 Mvar and 2 MVA of converter in 2030; the battery is gone in 2035: 26.048 Mvar alone.
+        ((100.0, 105.0), (EARLY, 5.0), {EARLY: 786_950, LATE: 2_083_800}),
+    ],
+)
+def test_one_solve_per_period_reports_what_one_solve_over_both_does(
+    loads, battery, want
+):
+    def site():
+        return _site({EARLY: [loads[0]], LATE: [loads[1]]}, battery=battery)
+
+    together, each = _report(site(), "full"), _report(site(), "myopic")
+    assert each == pytest.approx(want, rel=1e-4)
+    assert each == pytest.approx(together, rel=1e-6)
+
+
+def test_the_largest_size_so_far_is_held_only_while_it_stands():
+    n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
+
+    def lp(q_ss, q_dyn, s_x):
+        return {"q_ss": q_ss, "q_dyn": q_dyn, "s_x": pd.Series({"small": s_x})}
+
+    readings = [(EARLY, lp(5.0, 1.0, 1.0)), (EARLY, lp(4.0, 2.0, 2.0))]
+    readings += [(LATE, lp(3.0, 0.0, 9.0))]
+    assert ps._held_record(n, readings) == {
+        "statcom": [[EARLY, 7.0], [LATE, 7.0]],
+        "stores": {"small": [[EARLY, 2.0]]},
+    }
+    n.links.loc["trafo", ["build_year", "lifetime"]] = (EARLY, 5.0)
+    assert ps._held_record(n, readings)["statcom"] == [[EARLY, 7.0], [LATE, 0.0]]
+
+
+def test_a_period_by_period_plan_from_before_reads_out_of_date():
+    from services.solver import solve_rules
+    from services.solver_service import SolverConfig
+
+    def cfg(strategy, several=True):
+        return SolverConfig(solve_strategy=strategy, multi_investment_periods=several)
+
+    rule = "converter_period_weights"
+    n = _site({EARLY: [100.0], LATE: [105.0]})
+    assert rule in solve_rules.outdated(n, cfg("myopic"))
+    solve_rules.record(n, cfg("myopic"))
+    assert rule not in solve_rules.outdated(n, cfg("myopic"))
+    assert rule not in solve_rules.touching(n, cfg("full"))
+    assert rule not in solve_rules.touching(n, cfg("myopic", several=False))
+    n.links = n.links.drop(columns=list(ps.LINK_COLUMNS))
+    assert rule not in solve_rules.touching(n, cfg("myopic"))
+
+
 def test_periods_of_half_a_year_book_half_the_yearly_cost():
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     n.snapshot_weightings *= 0.5

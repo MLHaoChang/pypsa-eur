@@ -43,6 +43,17 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _converter_period_weights(n, cfg) -> bool:
+    """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    return (
+        getattr(cfg, "solve_strategy", "full") == "myopic"
+        and bool(getattr(cfg, "multi_investment_periods", False))
+        and any(tagged is not None for tagged in pcs_statcom_tags(n))
+    )
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
 #: with it (E1-23).
@@ -52,6 +63,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "converter_period_weights": (1, _converter_period_weights),
 }
 
 

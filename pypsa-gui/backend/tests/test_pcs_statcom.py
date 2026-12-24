@@ -841,7 +841,7 @@ def test_a_rolling_solve_persists_the_largest_size_over_its_windows_and_costs_it
         assert compute_objective_decomposition(net, cb, cfg)["lp_basis_total"] is None
 
 
-def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_that_needs_it(tmp_path):
+def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_every_period_from_then_on(tmp_path):
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.solver_service import SolverConfig
 
@@ -853,13 +853,15 @@ def test_a_myopic_solve_persists_the_largest_size_and_books_it_in_the_period_tha
         cb = compute_cost_breakdown(net, cfg)
         rows, by_period = _pq_rows(cb)
         pq = rows[("PCS/STATCOM", "STATCOM")] + rows[("PCS/STATCOM", "PCS oversize")]
-        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(C_STATCOM * Q_SS_105, rel=1e-6)
-        assert by_period[2030]["PCS/STATCOM"] == pytest.approx(pq, rel=1e-9)
-        assert "PCS/STATCOM" not in by_period[2035]          # the smaller later period adds nothing
+        # Each period stands for one year here; the size 2030 needs is still paid for in 2035, which needs less.
+        assert rows[("PCS/STATCOM", "STATCOM")] == pytest.approx(2 * C_STATCOM * Q_SS_105, rel=1e-6)
+        assert by_period[2030]["PCS/STATCOM"] == pytest.approx(pq / 2, rel=1e-9)
+        assert by_period[2035]["PCS/STATCOM"] == pytest.approx(pq / 2, rel=1e-9)
+        assert any("counts the largest size up to it" in s for s in cb["pcs_statcom_notes"])
 
 
-def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
-    """GK A condition 3: period k pays max(0, size_k - running max before k); the parts sum to the max's cost."""
+def test_a_size_that_grows_in_a_later_period_books_its_size_up_to_then():
+    """Each period pays the yearly cost of the largest size up to it."""
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.solver_service import SolverConfig
 
@@ -869,7 +871,7 @@ def test_a_size_that_grows_in_a_later_period_books_only_the_growth_there():
     cb = compute_cost_breakdown(n, cfg)
     _, by_period = _pq_rows(cb)
     assert by_period[2030]["PCS/STATCOM"] == pytest.approx(C_STATCOM * Q_SS_100 + C_PCS * 2.0, rel=1e-6)
-    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(C_STATCOM * (Q_SS_105 - Q_SS_100), rel=1e-6)
+    assert by_period[2035]["PCS/STATCOM"] == pytest.approx(C_STATCOM * Q_SS_105 + C_PCS * 2.0, rel=1e-6)
     assert by_period[2030]["PCS/STATCOM"] + by_period[2035]["PCS/STATCOM"] == pytest.approx(
         sum(ps.cost_terms(n).values()), rel=1e-12)
 
