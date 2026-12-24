@@ -34,6 +34,7 @@ __all__ = [
     "ProductSystem",
     "SystemRefusal",
     "Store",
+    "Unit",
     "at_ends",
     "ranges_of",
     "read_system",
@@ -72,13 +73,28 @@ class Machine:
 
 
 @dataclass(frozen=True)
+class Unit:
+    """How a link may run that is either off or above a minimum load. Shares are of its full size."""
+
+    load: np.ndarray  # MW at ``ports[0]`` it takes at least while it runs, per hour
+    size: float  # MW
+    least_on: int  # hours it runs at least once started
+    least_off: int  # hours from a stop to the next start
+    up: float  # share by which it can rise in an hour
+    down: float
+    start: float  # share it can reach in the hour it starts
+
+
+@dataclass(frozen=True)
 class Flow:
-    """A generator or link: MW at ``ports[0]`` between ``low`` and ``high``, and what it gives (+) or takes (-)."""
+    """A generator or link: MW at ``ports[0]`` between ``low`` and ``high``, and what it gives (+) or takes (-).
+    ``unit``: None for one that can run at any load."""
 
     machine: str
     ports: tuple  # ((bus index, factor per hour (H,)), ...)
     low: np.ndarray
     high: np.ndarray
+    unit: Unit | None = None
 
 
 @dataclass(frozen=True)
@@ -237,17 +253,46 @@ def _failure(params, component: str, name: str, drawn_as: str) -> Machine:
     return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source, known)
 
 
-def _ramps(n, component: str, name: str) -> bool:
-    """Whether a ramp limit below the full size per hour holds ``name`` back."""
+def _ramps(n, component: str, name: str) -> tuple:
+    """The share of its size by which ``name`` can rise and fall from one step to the next, at least; 1 is no limit."""
+    out = []
     for attr in ("ramp_limit_up", "ramp_limit_down"):
         over_time = getattr(n, f"{component}_t").get(attr)
         if over_time is not None and name in over_time.columns:
             limit = over_time[name].min()
         else:
             limit = getattr(n, component)[attr].get(name, math.nan)
-        if limit < 1.0:
-            return True
-    return False
+        out.append(min(1.0, limit) if limit == limit else 1.0)
+    return tuple(out)
+
+
+def _unit(row, size: float, load: np.ndarray, ramps: tuple, steps) -> Unit | None:
+    """``row``'s limits per hour: PyPSA counts its times and ramps in steps. None when nothing holds it back."""
+    fixed = bool(row["committable"])
+    up, down = ramps
+    if not fixed and min(up, down) >= 1.0 and not np.any(load > 0.0):
+        return None
+    lasts = np.unique(np.bincount(steps)[steps])
+    if lasts.size > 1:
+        raise SystemRefusal(
+            f"“{row.name}” has a minimum load or a ramp limit, which the product simulation cannot follow in steps of "
+            "different length."
+        )
+    hours = int(lasts[0])
+    # A link without on/off states rises from nothing at its ramp, as in the plan. No start stays below the minimum.
+    start = up
+    if fixed:
+        start = float(row["ramp_limit_start_up"])
+        start = 1.0 if math.isnan(start) else start
+    return Unit(
+        load=load,
+        size=size,
+        least_on=hours * int(row["min_up_time"]) if fixed else 0,
+        least_off=hours * int(row["min_down_time"]) if fixed else 0,
+        up=min(1.0, up / hours),
+        down=min(1.0, down / hours),
+        start=min(1.0, max(start / hours if not fixed else start, load.max() / size)),
+    )
 
 
 def _connections(n, machines: dict) -> dict:
@@ -372,7 +417,7 @@ def read_system(
         if (
             bool(gens.at[g, "committable"])
             or series("Generator", "p_min_pu", g).max() > 0.0
-            or _ramps(n, "generators", g)
+            or min(_ramps(n, "generators", g)) < 1.0
         ):
             notes.append(
                 f"The minimum load, start-up and ramp limits of “{g}” are not counted, as in the electricity simulation."
@@ -407,13 +452,13 @@ def read_system(
         )[steps]
         numbers(high, x, "available power")
         low = numbers(size * series("Link", "p_min_pu", x), x, "minimum load")
-        if bool(links.at[x, "committable"]) or np.any(low > 0.0):
+        unit = _unit(
+            links.loc[x], size, np.clip(low, 0.0, None), _ramps(n, "links", x), steps
+        )
+        if unit and np.any(low < 0.0):
             raise SystemRefusal(
-                f"“{x}” has a minimum load, which the product simulation cannot follow yet."
-            )
-        if _ramps(n, "links", x):
-            raise SystemRefusal(
-                f"“{x}” has a ramp limit, which the product simulation cannot follow yet."
+                f"“{x}” runs in both directions and has on/off states or a ramp limit, which the product simulation "
+                "cannot follow."
             )
         there = [(index[str(links.at[x, "bus0"])], -np.ones(steps.size))]
         for p in ports:
@@ -428,6 +473,7 @@ def read_system(
                 tuple(there),
                 np.minimum(low, 0.0),
                 np.clip(high, 0.0, None),
+                unit,
             )
         )
 
@@ -523,9 +569,7 @@ def read_system(
         )
 
     stands = _connections(n, machines)
-    flows = [
-        Flow(stands.get(f.machine, f.machine), f.ports, f.low, f.high) for f in flows
-    ]
+    flows = [replace(f, machine=stands.get(f.machine, f.machine)) for f in flows]
     kept = tuple(m for name, m in machines.items() if stands.get(name, name) == name)
     return ProductSystem(
         buses,

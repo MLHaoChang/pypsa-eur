@@ -320,6 +320,11 @@ class Dispatch:
             return c
 
         for f in system.flows:
+            if f.unit is not None:
+                raise SystemRefusal(
+                    f"“{f.machine.removeprefix('link:')}” has a minimum load or a ramp limit, which the product "
+                    "simulation cannot follow yet."
+                )
             column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
         self.stores = [
             _StoreColumns(
