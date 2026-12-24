@@ -542,14 +542,19 @@ def test_an_extendable_unit_with_no_rating_is_refused_by_name():
         F.facts(_small(), _cfg(firm_power_k=1))
 
 
-def test_a_fixed_fleet_that_is_not_whole_units_is_refused_by_name():
-    n = _small()
-    n.generators.at["genset_1", "p_nom_mod"] = 4.0  # 10 / 4 = 2.5 units
-    with pytest.raises(
-        F.FirmPowerRefusal,
-        match=r"genset_1: p_nom 10 MW is not a whole number of 4 MW units",
-    ):
-        F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+def test_a_fixed_fleet_that_is_not_whole_units_trips_its_real_units():
+    n = _small(peak=(2.0,), ccgt=False, fuel_cell=False)
+    n.generators.at["genset_1", "p_nom_mod"] = 4.0  # 10 MW: 4, 4 and 2
+    (got,) = F.facts(n, _cfg(firm_power_k=3))["periods"].values()
+    trips = [(u["name"], u["rating_mw"]) for u in got["trip_units"]]
+    assert trips == [("genset_2", 10.0), ("genset_1", 4.0), ("genset_1", 4.0)]
+
+
+def test_more_units_than_a_plant_can_have_are_refused_by_name():
+    n = _small(ccgt=False, fuel_cell=False)
+    n.generators.at["genset_1", "p_nom_mod"] = 0.001
+    with pytest.raises(F.FirmPowerRefusal, match="genset_1.*Check the unit size"):
+        F.facts(n, _cfg(firm_power_k=1))
 
 
 def test_a_fixed_modular_fleet_trips_one_module_at_a_time():
@@ -891,14 +896,14 @@ def test_the_cost_split_refuses_an_unsolved_or_multi_period_network():
         F.cost_split(n, SolverConfig())
 
 
-def test_an_extendable_cap_that_is_not_whole_units_is_refused_by_name():
-    n = _small()
-    n.generators.at["ccgt_new", "p_nom_max"] = 50.0  # 50 / 20 = 2.5 modules
-    with pytest.raises(
-        F.FirmPowerRefusal,
-        match=r"ccgt_new: p_nom_max 50 MW is not a whole number of 20 MW",
-    ):
-        F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+def test_an_extendable_cap_that_is_not_whole_units_has_a_smaller_last_one():
+    n = _small(peak=(30.0,))
+    n.generators.at["ccgt_new", "p_nom_max"] = 50.0  # 20, 20 and 10
+    unit = {"fuel_cell_new": 5.0}
+    (got,) = F.facts(n, _cfg(firm_power_k=3, firm_power_unit_mw=unit))[
+        "periods"
+    ].values()
+    assert [u["rating_mw"] for u in got["trip_units"]] == [20.0, 20.0, 10.0]
 
 
 def test_a_period_whose_only_credited_unit_is_a_battery_has_nothing_to_trip():

@@ -171,15 +171,14 @@ def _rating(raw: dict, unit_mw: dict) -> float | None:
     return None
 
 
-def _count(name: str, mw: float, rating: float, what: str) -> int:
-    units = mw / rating
-    whole = round(units)
-    if abs(units - whole) > 1e-9 * max(1.0, units):
-        raise FirmPowerRefusal(
-            f"{name}: {what} {mw:g} MW is not a whole number of {rating:g} MW units ({units:g}); set "
-            "firm_power_unit_mw for it"
-        )
-    return int(whole)
+def _units(name: str, mw: float, rating: float) -> tuple[float, ...]:
+    """The plant's units by the one rule of ``adequacy.unit_sizes``: whole units, the rest as a smaller last one."""
+    from services.adequacy.unit_sizes import UnitSizeError, split
+
+    try:
+        return split(name, mw, rating)
+    except UnitSizeError as exc:
+        raise FirmPowerRefusal(str(exc)) from exc
 
 
 def _k_for_target(
@@ -303,7 +302,7 @@ def facts(
         if raw["kind"] == "generator":
             raw["coef"] = raw["p_max_pu_static"]
             raw["rating"] = _rating(raw, st["unit_mw"])
-            raw["fixed_units"] = 0
+            raw["fixed_units"] = ()
             raw["max_units"] = None
             if raw["name"] not in counted:
                 continue
@@ -313,13 +312,11 @@ def facts(
                     "firm_power_unit_mw)"
                 )
             if not raw["extendable"] and raw["rating"] is not None:
-                raw["fixed_units"] = _count(
-                    raw["name"], raw["p_nom"], raw["rating"], "p_nom"
-                )
+                raw["fixed_units"] = _units(raw["name"], raw["p_nom"], raw["rating"])
             if raw["extendable"]:
                 if math.isfinite(raw["p_nom_max"]):
-                    raw["max_units"] = _count(
-                        raw["name"], raw["p_nom_max"], raw["rating"], "p_nom_max"
+                    raw["max_units"] = _units(
+                        raw["name"], raw["p_nom_max"], raw["rating"]
                     )
         else:
             beta = raw["max_hours"] * raw["efficiency_dispatch"] / duration
@@ -356,7 +353,7 @@ def facts(
             for r in here:
                 if r["kind"] != "generator":
                     continue
-                count = r["max_units"] if r["extendable"] else r["fixed_units"]
+                count = len(r["max_units"] if r["extendable"] else r["fixed_units"])
                 fleet += [(r["name"], r["rating"], r["rate"])] * count
             k_t, p_exceed = _k_for_target(st["target"], fleet)
             k = max(k, k_t)
@@ -364,12 +361,10 @@ def facts(
         for r in here:
             if r["kind"] != "generator" or r["rating"] is None:
                 continue
-            count = (
-                (min(k, r["max_units"]) if r["max_units"] is not None else k)
-                if r["extendable"]
-                else r["fixed_units"]
-            )
-            units += [(r["rating"], r["name"])] * count
+            sizes = r["max_units"] if r["extendable"] else r["fixed_units"]
+            if sizes is None:  # a candidate without a largest size
+                sizes = (r["rating"],) * k
+            units += [(mw, r["name"]) for mw in sizes]
         units.sort(key=lambda u: (-u[0], u[1]))
         trips = units[:k]
         loss = float(sum(mw for mw, _ in trips))

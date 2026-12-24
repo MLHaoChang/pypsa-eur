@@ -149,7 +149,7 @@ def pin(n, of: UnitSources) -> str:
     return ";".join(f"{g}={mw:g}" for g, mw in sorted(sizes.items()))
 
 
-def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:
+def split(name: str, mw: float, unit: float) -> tuple[float, ...]:
     if mw <= ROUNDING * unit:
         return ()
     whole = max(1, math.floor(mw / unit + 1e-9))
@@ -205,5 +205,5 @@ def unit_sizes(
                 source += (
                     f"; the {aside[0][1]:g} MW assumed in {aside[0][0]} are not used"
                 )
-            out[name] = UnitSplit(_split(name, mw, size), source, assumed)
+            out[name] = UnitSplit(split(name, mw, size), source, assumed)
     return out
