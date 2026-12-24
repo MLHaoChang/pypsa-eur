@@ -1935,6 +1935,9 @@ def test_clearing_the_curve_alone_never_asks_to_add_the_om_twice():
         "includes it"
     )
     assert fuel_curve.guard({**after, fuel_curve.OM_MWH: None}, before=before) is None
+    # While the curve stays, both can be edited.
+    dearer = {**before, fuel_curve.PRICE: 40.0, fuel_curve.OM_MWH: 6.0}
+    assert fuel_curve.guard(dearer, before=before) is None
     # A generator that never had a curve: the marginal cost is typed, so the O&M belongs in it.
     typed = {"marginal_cost": 60.0}
     assert "add it to the marginal cost" in fuel_curve.guard(
