@@ -424,11 +424,36 @@ def _component_rows(n, sns, comp: str) -> int:
         window,
     )
     ours = names[names.isin(relaxed)]
+    if window and len(ours):
+        full = (c.get_bounds_pu(attr="p")[1].isel(snapshot=i).sel(**sel) * size).fillna(
+            0.0
+        )
+        _rows_at_the_border(
+            m,
+            comp,
+            ours,
+            np.minimum(p_init, full * s_init)
+            - full * kept.isel(snapshot=0)
+            - shut * size * stopped.isel(snapshot=0),
+            (p - most * size * s + (most - start) * size * start_up).isel(snapshot=0),
+            active.isel(snapshot=0),
+        )
     if len(ours) and len(sns) > 1:
         _relaxed_rows(
             m, comp, ours, sns, p, s, s_prev, start_up, active, most * size, shut * size
         )
     return len(names)
+
+
+def _rows_at_the_border(m, comp, ours, stop_row, start_row, active) -> None:
+    """The first hour of a relaxed plan's later window, which PyPSA's `RELAXED` and `CURRENT` rows leave out: the part
+    that stops ran at most at its limit the hour before, and the part that starts runs at most at its own (E1-36)."""
+    for row, end in ((stop_row, "stops"), (start_row, "starts")):
+        m.add_constraints(
+            row.sel(name=ours) <= 0,
+            name=f"{comp}-com-{end}-at-the-border",
+            mask=active.sel(name=ours),
+        )
 
 
 def _modules_apart(

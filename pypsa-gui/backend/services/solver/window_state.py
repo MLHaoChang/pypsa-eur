@@ -26,7 +26,8 @@ RULE, VERSION = "state_over_windows", 1
 
 def touches(n, cfg=None) -> bool:
     """Whether a stored plan was solved in windows or period by period with an on/off unit whose starts, stops or
-    minimum times count."""
+    minimum times count, or which has a ramp limit: with whole units and in a relaxed plan."""
+    from services.solver import committable_ramp
     from services.solver.assumptions import dispatched_strategy
 
     if cfg is None:
@@ -40,6 +41,8 @@ def touches(n, cfg=None) -> bool:
         if g.empty or "committable" not in g.columns:
             continue
         if (g.loc[_flag(g["committable"]), counts].fillna(0) > 0).any(axis=None):
+            return True
+        if len(committable_ramp.units(n, comp)):
             return True
     return False
 

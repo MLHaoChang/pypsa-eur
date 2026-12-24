@@ -157,6 +157,80 @@ def test_a_relaxed_unit_goes_on_from_its_part(kind, ramp):
     np.testing.assert_allclose(booked[2][1], [0.4, 0.0, 0.6, 0.0], atol=1e-6)
 
 
+def _relaxed(n, hours, given=None):
+    """Solve these hours of a relaxed plan, with the units' state and output ``given`` in the first of them."""
+    comp, wrap = "Link" if len(n.links) else "Generator", R.wrap_lp(n, None)
+
+    def extra(n, sns):
+        wrap(n, sns)
+        for part, values in (given or {}).items():
+            variable = n.model[f"{comp}-{part}"]
+            at = {"snapshot": values.index, "name": values.columns}
+            fixed = values.rename_axis(index="snapshot", columns="name")
+            n.model.add_constraints(variable.sel(at) == fixed, name=f"given-{part}")
+
+    how = {**OPTIONS, "linearized_unit_commitment": True}
+    return n.optimize(hours, extra_functionality=extra, **how)[1]
+
+
+def _paid(n, hours, unit):
+    d = _of(n)
+    names = ["u0", "u1"]
+    made = d["p0"] if len(n.links) else d.p
+    cost = made.loc[hours, names].to_numpy().sum()
+    cost += 100.0 * n.generators_t.p.reindex(columns=["buy"]).loc[hours].sum().sum()
+    for moved in ("start_up", "shut_down"):
+        cost += unit[f"{moved}_cost"] * d[moved].loc[hours].to_numpy().sum()
+    return cost
+
+
+_LIMITS = {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+
+
+@KINDS
+@pytest.mark.parametrize(
+    "unit, load",
+    [
+        # Started one hour before the border, at a part: it stays on for the rest of its 4 hours.
+        ({"min_up_time": 4, "marginal_cost": 200.0}, [0, 0, 0, 5, 0, 5, 0, 0]),
+        # Stopped a part one hour before the border.
+        ({"min_down_time": 3}, [10, 10, 10, 4, 10, 10, 10, 10]),
+        # PyPSA's rows for a part that starts or stops have no first hour in a window.
+        ({**_LIMITS}, [5, 5, 10, 10, 2, 8, 0, 10]),
+        ({**_LIMITS, "ramp_limit_up": 0.6, "ramp_limit_down": 0.6}, [10, 9, 8, 7] * 2),
+    ]
+    + [(seed, None) for seed in range(12)],
+)
+def test_a_relaxed_window_costs_what_one_solve_does(kind, unit, load):
+    """Against the same hours in one solve, with the state and the output of the first window given."""
+    if load is None:
+        r = random.Random(unit)
+        load = [round(r.uniform(0, 22), 1) for _ in range(8)]
+        cost = r.choice([0.0, 5.0, 60.0])
+        unit = {
+            "p_min_pu": r.choice([0.0, 0.3, 0.6]),
+            "start_up_cost": cost,
+            "shut_down_cost": r.choice([cost, 30.0]),
+            "min_up_time": r.choice([0, 2, 4]),
+            "min_down_time": r.choice([0, 1, 3]),
+            "ramp_limit_up": r.choice([0.3, 0.6, 1.0]),
+            "ramp_limit_down": r.choice([0.3, 0.6, 1.0]),
+            **r.choice([{}, _LIMITS]),
+        }
+    unit = {"start_up_cost": 5.0, "shut_down_cost": 5.0, "p_min_pu": 0.3, **unit}
+    cut, whole = (_net(load, unit, kind=kind, modules=2) for _ in range(2))
+    first, later = cut.snapshots[:4], cut.snapshots[4:]
+    assert _relaxed(cut, first) == "optimal"
+    d = _of(cut)
+    state = d.status.loc[first, ["u0", "u1"]].astype(float)
+    made = (d["p0"] if kind == "Link" else d.p).loc[first, state.columns]
+    ended = _relaxed(cut, later)
+    assert ended == _relaxed(whole, whole.snapshots, {"status": state, "p": made})
+    if ended == "optimal":
+        paid = [_paid(n, later, unit) for n in (cut, whole)]
+        assert paid[0] == pytest.approx(paid[1], abs=1e-3)
+
+
 @pytest.mark.parametrize("p, on", [(3.0, 0.0), (5.0, 1.0)])
 def test_the_check_of_a_relaxed_plan_starts_both_solves_alike(p, on):
     """A whole unit cannot be at 0.5: below its minimum load of 4 MW it is off, else on."""
@@ -268,6 +342,7 @@ def test_every_window_costs_what_separate_units_in_the_same_state_do(seed):
         ({"shut_down_cost": 1.0}, "rolling", True),
         ({"min_up_time": 1}, "rolling", True),
         ({"min_down_time": 1}, "rolling", True),
+        ({"ramp_limit_start_up": 0.5}, "rolling", True),
         ({}, "rolling", False),
         ({"start_up_cost": 1.0}, "full", False),
         ({"start_up_cost": 1.0, "committable": False}, "rolling", False),
