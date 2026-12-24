@@ -122,7 +122,7 @@ def test_a_viewer_in_another_chat_is_refused_as_a_viewer_not_by_the_hold(
     monkeypatch.setattr(
         restrictions,
         "capture",
-        lambda _session: {"mode": "standard", "project_role": "view"},
+        lambda *a, **k: {"mode": "standard", "project_role": "view"},
     )
     error = _error(_call(monkeypatch, ChatSession(), UNVERIFIED, ARGS))
     assert error["error_kind"] == "project_view_only"
