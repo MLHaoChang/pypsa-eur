@@ -11,6 +11,7 @@
  * field; the backend ProjectContext carries `chat_state` per project so
  * the on-disk chat.jsonl history is preserved separately.
  */
+import toast from 'react-hot-toast'
 import { create } from 'zustand'
 import { useUIStore } from './uiStore'
 import type { AnswerReceipt } from '../utils/answerAssurance'
@@ -56,6 +57,8 @@ export interface ChatMessage {
   receipt?: AnswerReceipt
   /** Retrying a checked question must not silently become ordinary chat. */
   requiresChecked?: boolean
+  /** The server refused it before a turn began, so it has nothing to rewind. */
+  neverSent?: boolean
   /** What `session_init.assurance` said about this turn's checking: shown as a small mark. */
   turnCheck?: 'checking' | 'unchecked'
   // Replayed from an interrupted turn record: why it ended. Shown under the
@@ -122,8 +125,12 @@ export interface PendingConfirmationCard {
   workbook_card?: unknown
   /** Live-voice 24: one investment-case sensitivity step, in the server's words (services/ic_sensitivity.py). */
   step_card?: unknown
+  /** SCU 05 L4: the live lookup's card (`live_fetch_tool.card`). */
+  fetch_card?: unknown
   /** LC-47: the rows of a change-set card, each with a tick box (components/ChangeSetCard.tsx). */
   change_set?: unknown
+  /** `save_project` only: the project the server has open, null when none (harness/confirm.py). */
+  open_project?: string | null
   /** Issue 19: set when the tool comes from an admin's MCP server (harness/confirm.py). */
   external?: { server: string }
   /** Study harness 08: a run's card, answered on the run's own session (`run:<task_id>`). */
@@ -152,6 +159,8 @@ export interface ChatErrorState {
   // The agent emitted an error frame — display in the panel header.
   error_kind: string
   message: string
+  /** Replaces the kind's own title when it does not fit what was refused. */
+  title?: string
 }
 
 // The EUR cost estimate lived here and was deleted deliberately: it derived
@@ -445,6 +454,12 @@ function newMessageId() {
   return `m${Date.now()}-${_msgCounter}`
 }
 
+/** A refused message exists only in the conversation: say so when that is cleared. */
+function sayUnsentCleared(messages: ChatMessage[]) {
+  const unsent = messages.filter((m) => m.neverSent).length
+  if (unsent > 0) toast(`Your unsent ${unsent === 1 ? 'message was' : 'messages were'} cleared with the chat.`)
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   sessionId: null,
   composerSeed: null,
@@ -669,6 +684,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Call the active cleanup (closes any open SSE) BEFORE clearing the ref.
     const cleanup = get().streamCleanup
     try { cleanup?.() } catch { /* idempotent */ }
+    sayUnsentCleared(get().messages)
     set({
       sessionId: null,
       boundProfileId: null,
@@ -701,6 +717,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Unlike `resetForProjectSwitch`, this does NOT touch `streamCleanup` /
     // `streaming` — the dropdown that triggers the cross-wire confirm is
     // disabled while streaming, so there is no live turn to interrupt here.
+    sayUnsentCleared(get().messages)
     set((s) => ({
       sessionId: null,
       sourceGapDraft: null,

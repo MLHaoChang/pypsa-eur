@@ -1,0 +1,94 @@
+{
+ "tid": "eh_microgrid_staged",
+ "issues": [],
+ "solve_s": 26.2528178691864,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 35534151.339834176
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.0,
+  "annuity_rate_basis": null,
+  "solver_options": {}
+ },
+ "objective": 35534151.339834176,
+ "sizes": {
+  "generators:diesel_new_2027": -0.0,
+  "generators:pv_new_2027": 10.0,
+  "generators:wind_new_2027": -0.0,
+  "generators:diesel_new_2030": -0.0,
+  "generators:pv_new_2030": 10.0,
+  "generators:wind_new_2030": -0.0,
+  "generators:diesel_new_2035": -0.0,
+  "generators:pv_new_2035": 10.0,
+  "generators:wind_new_2035": -0.0,
+  "storage_units:bess_new_2027": 6.080381099626721,
+  "storage_units:bess_new_2030": 6.080381099626721,
+  "storage_units:bess_new_2035": 3.268180843869124
+ },
+ "build_year": {
+  "generators:diesel_new_2027": 2027.0,
+  "generators:pv_new_2027": 2027.0,
+  "generators:wind_new_2027": 2027.0,
+  "generators:diesel_new_2030": 2030.0,
+  "generators:pv_new_2030": 2030.0,
+  "generators:wind_new_2030": 2030.0,
+  "generators:diesel_new_2035": 2035.0,
+  "generators:pv_new_2035": 2035.0,
+  "generators:wind_new_2035": 2035.0,
+  "storage_units:bess_new_2027": 2027.0,
+  "storage_units:bess_new_2030": 2030.0,
+  "storage_units:bess_new_2035": 2035.0
+ },
+ "overnight": {
+  "generators:diesel_new_2027": 458180.5,
+  "generators:pv_new_2027": 482478.5,
+  "generators:wind_new_2027": 1383305.9000000001,
+  "generators:diesel_new_2030": 458180.5,
+  "generators:pv_new_2030": 482478.5,
+  "generators:wind_new_2030": 1383305.9000000001,
+  "generators:diesel_new_2035": 458180.5,
+  "generators:pv_new_2035": 482478.5,
+  "generators:wind_new_2035": 1383305.9000000001,
+  "storage_units:bess_new_2027": 973371.9,
+  "storage_units:bess_new_2030": 973371.9,
+  "storage_units:bess_new_2035": 973371.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "unserved_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "shortfall_h_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': {'ref_year': 2027, 'real_rate': 0.07000000000000006, 'factors': {'2027': 3.0, '2030': 4.081489384454259, '2035': 5.820091045650382}}, 'strategy': 'full'}, 'lost_load_t':                             residential  hospital_load\nperiod timestep                                       \n2027   2030-07-01 00:00:00         -0.0           -0.0\n       2030-07-01 01:00:00         -0.0           -0.0\n       2030-07-01 02:00:00         -0.0           -0.0\n       2030-07-01 03:00:00         -0.0           -0.0\n       2030-07-01 04:00:00         -0.0           -0.0\n...                                 ...            ...\n2035   2030-07-07 19:00:00         -0.0           -0.0\n       2030-07-07 20:00:00         -0.0           -0.0\n       2030-07-07 21:00:00         -0.0           -0.0\n       2030-07-07 22:00:00         -0.0           -0.0\n       2030-07-07 23:00:00         -0.0           -0.0\n\n[504 rows x 2 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':         residential  hospital_load\nperiod                            \n2027            0.0            0.0\n2030            0.0            0.0\n2035            0.0            0.0, 'lost_load_bus_period_mwh':         hospital  island\nperiod                  \n2027         0.0     0.0\n2030         0.0     0.0\n2035         0.0     0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {2027: 0.0, 2030: 0.0, 2035: 0.0}}, 'voll_eur_per_mwh': 5000.0}",
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": 0.23789009753681575,
+  "project_irr_post_tax": 0.188481697535829,
+  "npv_at_wacc": 25200745.85030342,
+  "lcoe_finance_consistent_eur_per_mwh": 56.16202990466219
+ },
+ "npv": {
+  "project_pre_tax_npv": 37279553.085984886,
+  "project_post_tax_npv": 25200745.85030342,
+  "equity_post_tax_npv": 25200745.85030342,
+  "lifecycle_npv": -28848041.392734185
+ },
+ "gate_legs": {
+  "discount_rate": "ok",
+  "asset_rates": "ok",
+  "inflation": "differs"
+ }
+}

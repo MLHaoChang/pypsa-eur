@@ -3,6 +3,8 @@
 
 # 12c: the readers of the `ic.baseline_keeps` reason (B12, G5)
 
+Status: done (#1433)
+
 Before: `_ic_baseline_keeps` gave the gate the raw `"<state>: <code>, <code>"`
 (`not_established: baseline_drops:diesel_1`, `not_run: no_case`,
 `not_run: case_stale, results_not_current`). After: the typed state stays in the

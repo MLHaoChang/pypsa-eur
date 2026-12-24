@@ -3,7 +3,7 @@
 
 # 08 — GK B plan conditions (to move into 08's Comments once #1613 merges)
 
-Status: done (#1645; pending the move into issue 08 after #1613 merges)
+Status: done (#1613, #1645; the note was not copied into issue 08)
 Applies to: `.scratch/template-e2e/issues/08-silent-run-fallbacks.md` and the backend half of 06.
 
 ## Comments

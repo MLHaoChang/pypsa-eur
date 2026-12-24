@@ -1,6 +1,6 @@
 # Opening Grid study logs a 404 (intent-comparison); Grid study results logs a 409 (gridspine status)
 
-Status: needs-triage
+Status: done (#2562)
 Severity: polish
 Area: grid (e2e walkthrough 2026-12-09)
 

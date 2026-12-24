@@ -19,6 +19,7 @@ import { useResultsWindow } from '../../hooks/useResultsWindow'
 import ResultState from '../../components/ResultState'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
 import ReserveCommitments from './ReserveCommitments'
+import { failedReadState } from '../../components/ResultState'
 
 // ── Storage cycling result tab ──────────────────────────────────────────────
 // Per-storage-unit cycle count (Σ |p| × Δt ÷ (2 × p_nom_opt × duration))
@@ -96,14 +97,14 @@ export default function StorageCycling() {
   // storage-dispatch query below can be windowed before any payload exists.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
   // A5.2: the dispatch as a bound view, so a chat navigation can prove the figures shown.
-  const { data: displayed, isFetched: dispatchFetched, isError } = useQuery({
+  const { data: displayed, isFetched: dispatchFetched, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'storage', win.from, win.to),
     queryFn: () => displayedResultsApi.storage(fetchRange),
     enabled: winValid,
   })
   const storPowerTS = displayed?.data
   const { data: storageUnits = [], isSuccess: unitsLoaded } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits })
-  const { data: vintageResults } = useQuery({ queryKey: nk(currentProject, 'vintage_results'), queryFn: networkApi.listVintageResults })
+  const { data: vintageResults } = useQuery({ queryKey: nk(currentProject, 'results', 'vintage_results'), queryFn: networkApi.listVintageResults })
 
   // Resolve the row range using the same snapshot timeline the dispatch
   // chart uses. Defaults to the full series when no horizon filter / period
@@ -300,7 +301,7 @@ export default function StorageCycling() {
   if (isError && !storPowerTS) {
     return (
       <div className="p-6" data-testid="storage-error">
-        <ResultState state="unavailable" reason="The storage dispatch could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The storage dispatch could not be read. Try again in a moment." />
       </div>
     )
   }

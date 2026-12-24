@@ -37,7 +37,12 @@ def isolated(tmp_path, monkeypatch):
     previous, shell = os.environ.get(M.TOKEN_NAME), app_secrets._SHELL_NAMES
     os.environ.pop(M.TOKEN_NAME, None)
     app_secrets._SHELL_NAMES = frozenset()
+    # LG-22: a fetch is refused without a guard; these tests are about the
+    # request and the parsing, so they run it straight through. The audit and
+    # the switches are tested in test_market_prices_egress.py.
+    guard = M._GUARD.set(lambda _zone, _year, download: download())
     yield
+    M._GUARD.reset(guard)
     app_secrets._SHELL_NAMES = shell
     if previous is None:
         os.environ.pop(M.TOKEN_NAME, None)

@@ -36,7 +36,7 @@ def test_a_panel_run_started_between_card_and_queue_refuses(env, monkeypatch):
     assert not env.q.jobs and not (env.root / "run_evidence").exists()
 
 
-def test_the_job_names_the_acting_user(env):
+def test_the_job_names_the_acting_user(env, monkeypatch):
     from services import chat_tools
 
     chat_tools.set_acting_user("7b0c1c9e-0000-4000-8000-000000000009")
@@ -45,7 +45,39 @@ def test_the_job_names_the_acting_user(env):
     finally:
         chat_tools.set_acting_user(None)
     (job,) = env.q.jobs
-    assert job.enqueued_by_user_id == "7b0c1c9e-0000-4000-8000-000000000009"
+    assert job.enqueued_by_user_id == uuid.UUID("7b0c1c9e-0000-4000-8000-000000000009")
+    _persist_through_the_real_store(job, monkeypatch)
+
+
+def _persist_through_the_real_store(job, monkeypatch):
+    """The queue's own insert takes the job's actor: its UUID column check must pass, and the row names them."""
+    from db import session as db_session
+    from services import solve_job_store
+
+    rows = []
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def add(self, row):
+            rows.append(row)
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(db_session, "SessionLocal", Session)
+    job.enqueued_at = 1.0
+    solve_job_store.record_enqueued(
+        job,
+        enqueued_by_user_id=job.enqueued_by_user_id,
+        solver_config_json=job.solver_config_json,
+    )
+    (row,) = rows
+    assert row.enqueued_by_user_id == job.enqueued_by_user_id
 
 
 def _viewer(monkeypatch):

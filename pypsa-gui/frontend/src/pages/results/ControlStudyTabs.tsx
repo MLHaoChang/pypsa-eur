@@ -6,7 +6,7 @@
 // study); the cuts' loop too. The load-smoothing screen stays in the grid-readiness scorecard
 // (RLR-527), so the island tab links to it and copies nothing.
 import { useQuery } from '@tanstack/react-query'
-import { errorText, isOtherKind } from '../../api/campusElectrical'
+import { errorText, isWrongProjectKind } from '../../api/campusElectrical'
 import { displayedResultsApi, type Displayed } from '../../api/displayedResults'
 import { inScope } from '../../api/flow'
 import { useUIStore } from '../../store/uiStore'
@@ -48,25 +48,21 @@ const NO_PROJECT = 'Open a project to see its island results.'
 const OTHER_KIND = 'The island checks are for capacity-expansion (hub) projects.'
 
 /** "From the island study (run 2026-10-22)": where the numbers come from, with the pill when they moved. */
-function Provenance({ at, stale, testId }: { at: string | null | undefined; stale: boolean; testId: string }) {
+function Provenance({ at, stale, unchecked, testId }: {
+  at: string | null | undefined; stale: boolean; unchecked?: boolean; testId: string
+}) {
   const day = at ? at.slice(0, 10) : null
   return (
     <p className="flex flex-wrap items-center gap-2 text-[11px] text-muted" data-testid={testId}>
-      <span>From the island study ({day ? `run ${day}` : 'latest run'}).</span>
+      <span>From the island study ({day ? `run ${day}` : 'latest run'}).{unchecked && ' Could not check whether it is out of date.'}</span>
       {stale && <span data-testid="control-stale"><StatePill state="stale" /></span>}
     </p>
   )
 }
 
-/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
- *  that moved while the view was read among them, is said as it is. */
-const isWrongKind = (e: unknown) => isOtherKind(e)
-  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
-    === 'campus_wrong_project_kind'
-
 /** A bound part whose source could not be read: said under its own section, never as "not run" (A5.2 S6c). */
 function Unreadable({ testId, children }: { testId: string; children: string }) {
-  return <div data-testid={testId}><ResultState state="unavailable" reason={children} /></div>
+  return <div data-testid={testId}><ResultState state="read_failed" reason={children} /></div>
 }
 
 /** The tab's bound view (A5.2 S6c): what it renders and the binding its root wears. */
@@ -81,7 +77,7 @@ export function IslandTab() {
     retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
   if (view.isError) {
-    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
+    return <div className="p-4">{isWrongProjectKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
   if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
   // 204: no study, no table of the island hours (the report's `inputs` tables are the island data the project
@@ -94,7 +90,8 @@ export function IslandTab() {
         <>
           {b.study_state === 'unreadable'
             ? <Unreadable testId="island-study-unreadable">The island study could not be read. Try again in a moment.</Unreadable>
-            : <Provenance at={b.study_at} stale={b.freshness === 'stale'} testId="island-from" />}
+            : <Provenance at={b.study_at} stale={b.freshness === 'stale'}
+                unchecked={b.freshness === 'unreadable'} testId="island-from" />}
           <PageSection title="Island & ride-through" hint="Ride-through, the instant of islanding, and the cost of island capability">
             {b.report_state === 'unreadable'
               ? <Unreadable testId="island-report-unreadable">The island report could not be read. Try again in a moment.</Unreadable>
@@ -152,7 +149,7 @@ export function GridFormingTab() {
     retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
   if (view.isError) {
-    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
+    return <div className="p-4">{isWrongProjectKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
   if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
   // Never 204: with nothing run, the sections say so in their own words, with their actions.

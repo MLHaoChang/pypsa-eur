@@ -3,7 +3,7 @@
 
 # LG-13a: Data-centre templates derive grid-supply FOR/MTTR from a service index
 
-Status: ready-for-agent (owner decision LG13A-GRIDRATE: keep the values, label them "screening proxy from a service index, not a forced rate"; no value, digest or template version change)
+Status: done (#2940; values kept and labelled a screening proxy, LG13A-GRIDRATE)
 Type: research-and-implementation
 Priority: P3
 Group: R5

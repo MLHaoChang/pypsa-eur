@@ -531,10 +531,11 @@ def test_existing_tuples_are_unchanged():
 def test_campus_assets_yaml_is_untouched():
     """
     The shipped defaults packs pin this file's sha256; PR3 does not edit it. LG-05 PR2 did
-    (the cables' r_basis), and defaults pack 2026-12-19 pins the new bytes.
+    (the cables' r_basis), and integrated design 27 did (seven 110/33 kV transformers):
+    defaults pack 2026-12-22 pinned those bytes, 2026-12-24 the prices of integrated design 06.
     """
     f = Path(up.__file__).parent / "data" / "campus_assets.yaml"
-    pinned = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
+    pinned = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
     assert hashlib.sha256(f.read_bytes()).hexdigest() == pinned
 
 

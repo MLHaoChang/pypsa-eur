@@ -103,7 +103,7 @@ export default function CampusIslandGfmSection({ name, shown }: { name: string; 
       <h3 className="text-[13px] font-semibold mb-1">Grid-forming settings</h3>
       {gfm.isError && <p className="text-[12px] text-danger">{errorText(gfm.error)}</p>}
       {shown?.state === 'unreadable' && (
-        <div data-testid="gfm-unreadable"><ResultState state="unavailable" reason="The grid-forming settings could not be read. Try again in a moment." /></div>
+        <div data-testid="gfm-unreadable"><ResultState state="read_failed" reason="The grid-forming settings could not be read. Try again in a moment." /></div>
       )}
       {data && data.state !== 'ready' && (
         <p className="text-[12px] text-muted mb-1" data-testid="gfm-reason">

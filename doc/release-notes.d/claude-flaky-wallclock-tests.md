@@ -1,0 +1,1 @@
+* Test(pypsa-gui): the Energy Hub study tests wait on the study's worker thread, and the PoC busy-read test checks that the answer arrives while the solve still holds the lock, so neither depends on runner speed.

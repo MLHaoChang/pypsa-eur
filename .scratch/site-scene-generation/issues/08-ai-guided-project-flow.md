@@ -3,7 +3,7 @@
 
 # SC-07 — integrated AI guidance and project-flow continuity
 
-Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); adopt stays in Site 3D with chat pointing there (SC07-ADOPT-1, no longer held); V95 and the V-row gaps tested by `tests/test_sc07_v_*_gaps.py` (record.md, each proven row with a killed mutant); left: V61, V63, V66, V67, V68, V70, V72, V91, V94, V98 partial with their reasons in the record (V98: issue 12), issue 11, the real-provider evaluation
+Status: ready-for-agent; S1-S7 merged (#1222, #1226, #1238, #1263, #1275, #1295, #1674, #1701, #1702; journey shots in sc-07/record.md), issues 11 (#2990) and 12 (#2981) done; adopt stays in Site 3D (SC07-ADOPT-1); left: V61, V63, V66, V67, V68, V70, V72, V91, V94 partial with their reasons in the record, and the separately authorised real-provider evaluation
 Model: Opus
 Type: task
 Dependencies: accepted SC-00 N contracts; develop native adapters with SC-01–SC-03, optional adapters only when their respective engine gates pass

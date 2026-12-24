@@ -1,0 +1,16 @@
+{
+ "kinds": {
+  "experiment_commercial_unknown_driver": {
+   "surface": "inline",
+   "why": "start_experiment or prepare_experiment was given a commercial plan whose one change is commercial.sensitivity.<driver> with a driver that is not one of the five sensitivity drivers (ppa_price, capex, opex, discount_rate, degradation). Nothing is written. The assistant names the five drivers."
+  },
+  "experiment_commercial_numeric_step": {
+   "surface": "inline",
+   "why": "A commercial.sensitivity.<driver> change declared a value_type other than enum, such as a number for a free step. The step size is the server's for each driver; nothing is written. The assistant re-plans with value_type enum and low or high."
+  },
+  "experiment_commercial_unknown_side": {
+   "surface": "inline",
+   "why": "A commercial.sensitivity.<driver> change declared an enum value other than low or high. Nothing is written. The assistant re-plans with low or high."
+  }
+ }
+}

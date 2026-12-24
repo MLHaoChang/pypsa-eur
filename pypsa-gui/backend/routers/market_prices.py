@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
 from db.session import get_db
-from deps import optional_user
+from deps import optional_user, require_user
 from models.commercial import PriceSeriesRef
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import (
@@ -31,8 +31,11 @@ from services import (
     caiso_oasis,
     library_acl,
     market_prices,
+    market_prices_egress,
     project_write_gate,
 )
+from services.library import live_fetch_admin as live_admin
+from services.library import live_fetch_ledger as ledger
 from services.library import series_store
 
 router = APIRouter()
@@ -47,6 +50,8 @@ _STATUS = {
     "incomplete": 422,
     "bad_document": 502,
     "unavailable": 503,
+    "switched_off": 403,
+    "audit_failed": 503,
 }
 
 
@@ -103,6 +108,67 @@ def delete_token(user: User | None = Depends(optional_user)) -> dict:
     _require_super_admin(user)
     app_secrets.clear_secret(market_prices.TOKEN_NAME)
     return _token_status(user)
+
+
+# ── LG-22: the org switch and the deployment switch for the ENTSO-E fetch ──
+
+
+class _SwitchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+
+
+class _SuspendedBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    suspended: StrictBool
+
+
+def _switch_write(call) -> dict:
+    try:
+        res = call()
+    except live_admin.NoOrg:
+        raise HTTPException(409, "Your organization no longer exists.") from None
+    except live_admin.NotSaved:
+        raise HTTPException(
+            503, "The switch could not be saved. Try again, or ask your operator."
+        ) from None
+    except ledger.AuditFailed:
+        raise HTTPException(
+            503, "The change could not be audited, so nothing was changed."
+        ) from None
+    return {"ok": True, "audit_failed": res.audit_failed}
+
+
+@router.put("/org-switch")
+def put_org_switch(
+    body: _SwitchBody,
+    user: User = Depends(require_user),
+    db: DBSession = Depends(get_db),
+) -> dict:
+    """Org admin: turn the ENTSO-E day-ahead fetch on or off for the org."""
+    from routers.live_fetch_admin import _env, _org_admin
+
+    ctx = _org_admin(db, user)
+    return _switch_write(
+        lambda: market_prices_egress.set_org_enabled(ctx, body.enabled, _env())
+    )
+
+
+@router.put("/suspended")
+def put_suspended(body: _SuspendedBody, user: User = Depends(require_user)) -> dict:
+    """Super-admin: stop the ENTSO-E day-ahead fetch for every org (the token
+    stays; deleting it remains the other stop)."""
+    if not user.is_super_admin:
+        raise HTTPException(
+            403,
+            "Only a super-admin can stop the ENTSO-E fetch for every organization.",
+        )
+    from routers.live_fetch_admin import _env
+
+    ctx = ledger.Context(None, user.id)
+    return _switch_write(
+        lambda: market_prices_egress.set_suspended(ctx, body.suspended, _env())
+    )
 
 
 def _pin_zone(project: AuthorizedProject) -> str | None:
@@ -190,6 +256,13 @@ class DayAheadOut(BaseModel):
     label: str | None = None
 
 
+def _project_uuid(project: AuthorizedProject) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(project.uuid)
+    except (TypeError, ValueError):
+        return None
+
+
 def _lock_target(project: AuthorizedProject) -> SimpleNamespace | None:
     # The `routers/adequacy_worksheet.py` adapter (that file says why it is copied).
     try:
@@ -244,10 +317,15 @@ def post_day_ahead(
     try:
         market_prices.check_request(body.zone, body.year)
         # A sync route: FastAPI runs it in the threadpool, so the fetch blocks no loop.
-        if body.native:
-            day, fetched = market_prices.day_ahead_native(body.zone, body.year)
-        else:
-            series, notes, fetched = market_prices.day_ahead(body.zone, body.year)
+        # LG-22: a request that leaves for ENTSO-E is audited and switch-checked.
+        guard = market_prices_egress.Guard(
+            ledger.Context(org, user.id, project_id=_project_uuid(project))
+        )
+        with market_prices.egress_guard(guard.run):
+            if body.native:
+                day, fetched = market_prices.day_ahead_native(body.zone, body.year)
+            else:
+                series, notes, fetched = market_prices.day_ahead(body.zone, body.year)
     except market_prices.MarketPriceError as exc:
         raise _refusal(exc) from exc
     # The fetch can take a minute: a role or lock may have changed meanwhile, so

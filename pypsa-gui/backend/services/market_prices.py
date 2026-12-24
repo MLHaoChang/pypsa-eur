@@ -25,7 +25,7 @@ and the series notes say so. A year with any hour missing is refused, never fill
 Live probe (documented, not run in CI; needs a real token), from the backend:
 
     ENTSOE_API_TOKEN=... python -c "import os; from services import market_prices as m;
-    s, n = m.fetch_day_ahead('DE-LU', 2024, token=os.environ['ENTSOE_API_TOKEN']);
+    s, n = m.parse_a44(m._download('DE-LU', 2024, token=os.environ['ENTSOE_API_TOKEN']), 'DE-LU', 2024);
     print(len(s), s.mean(), n)"
 
 expects 8784 hourly values for the leap year 2024.
@@ -40,6 +40,9 @@ import math
 import os
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
@@ -464,12 +467,44 @@ def _download(
     return bytes(body)
 
 
+# LG-22: the audited, switch-checked way out. The route installs a guard
+# (`services.market_prices_egress.Guard.run`) around its fetch; with none
+# installed a fetch is refused, so no new caller can reach ENTSO-E unaudited.
+_GUARD: ContextVar[Callable[[str, int, Callable[[], bytes]], bytes] | None] = (
+    ContextVar("market_prices_guard", default=None)
+)
+
+
+@contextmanager
+def egress_guard(
+    guard: Callable[[str, int, Callable[[], bytes]], bytes],
+) -> Iterator[None]:
+    token = _GUARD.set(guard)
+    try:
+        yield
+    finally:
+        _GUARD.reset(token)
+
+
+def _guarded_download(
+    zone: str, year: int, *, token: str, transport: httpx.BaseTransport | None = None
+) -> bytes:
+    guard = _GUARD.get()
+    if guard is None:
+        raise MarketPriceError(
+            "unavailable", "Day-ahead prices cannot be fetched from here."
+        )
+    return guard(
+        zone, year, lambda: _download(zone, year, token=token, transport=transport)
+    )
+
+
 def fetch_day_ahead(
     zone: str, year: int, *, token: str, transport: httpx.BaseTransport | None = None
 ) -> tuple[pd.Series, list[str]]:
     """One request to ENTSO-E for `zone`'s day-ahead prices in `year` (UTC)."""
     return parse_a44(
-        _download(zone, year, token=token, transport=transport), zone, year
+        _guarded_download(zone, year, token=token, transport=transport), zone, year
     )
 
 
@@ -836,7 +871,7 @@ def day_ahead_native(
             "no_token", "Day-ahead prices need an ENTSO-E access token."
         )
     day = parse_a44_native(
-        _download(zone, year, token=tok, transport=transport), zone, year
+        _guarded_download(zone, year, token=tok, transport=transport), zone, year
     )
     fetched = (now or datetime.now(UTC)).date().isoformat()
     path = _native_cache_file(zone, year)

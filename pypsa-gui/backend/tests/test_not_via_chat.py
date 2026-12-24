@@ -92,6 +92,7 @@ def test_the_issue_rows_are_declared():
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
         'ammonia_cost_per_tonne': ('unbuilt', None),  # guided-results 10 (not_via_chat.d/)
         'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
+        'chain_feedback': ('unbuilt', None),  # DC 32 PR2 (not_via_chat.d/); the chat tool is PR3
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
@@ -110,11 +111,15 @@ def test_the_issue_rows_are_declared():
         'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
         'live_lookup_admin': ('out of chat', None),  # SCU 05 L4 PR4c2 (not_via_chat.d/): plan §2
+        'entsoe_fetch_switches': ('out of chat', None),  # LG-22 (not_via_chat.d/): the org and deployment switches
         'common_cause_groups': ('manual', 'results'),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
         'maintenance_windows': ('manual', 'results'),  # DC chain 72 PR 2a (not_via_chat.d/); the editor lands with PR 2c
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)
         'dc_power_quality_record': ('unbuilt', None),  # DC chain 46c (not_via_chat.d/)
         'library_update_available': ('unbuilt', None),  # SCU 05 PR2 (not_via_chat.d/)
+        'integrated_design_result': ('unbuilt', None),  # integrated design, words (not_via_chat.d/)
+        'integrated_design_goal': ('unbuilt', None),  # integrated design, goal page (not_via_chat.d/)
+        'plant_unit_size': ('unbuilt', None),  # E4-56 (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected
@@ -383,3 +388,66 @@ def test_a_what_lead_exempts_only_a_question_about_what_the_import_leaves_out(di
     # GK B R8 on #2664: what/which also lead how-tos; only an explain word makes them explain asks.
     titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
     assert ('Model import (PSS/E, PowerFactory, PLEXOS)' in titles) is hit
+
+
+SWITCH_TITLE = 'Turn the ENTSO-E day-ahead fetch on or off for an organization or the instance'
+
+
+# LG-22: the ENTSO-E switch entry answers a switch ask about ENTSO-E, never a price ask.
+@pytest.mark.parametrize('goal', [
+    'Fetch the ENTSOE day-ahead prices for DE-LU 2024',
+    'Use the dayahead prices as my import tariff',
+    'Get entsoe prices for Germany',
+    'switch my import tariff to ENTSO-E prices',
+    'stop using the ENTSOE prices',
+    'use ENTSO-E prices and turn off the battery',
+    'fetch ENTSO-E prices and switch my import tariff to them',
+    'fetch the ENTSO-E day-ahead prices for 2024 and turn off the battery',
+    'fetch ENTSOE prices for Germany, then switch off the diesel generator',
+    'stop using the fetched ENTSO-E prices',
+    'switch my tariff to the fetched ENTSO-E prices',
+    'suspend the battery and use ENTSO-E prices',
+    'disable ENTSO-E prices and use a flat tariff',
+    'stop the ENTSO-E prices from overwriting my tariff',
+    'turn off ENTSO-E prices in the import tariff',
+    'disable the ENTSO-E tariff',
+    'turn off the ENTSO-E price series on the grid link',
+    'turn off the ENTSO-E import tariff on the grid link',
+    'disable the ENTSO-E grid tariff',
+    'enable ENTSO-E spot prices',
+    'turn off the ENTSO-E hourly prices',
+    'disable ENTSO-E 2024 prices',
+    'switch on ENTSO-E day-ahead market prices for my import link',
+    'turn off ENTSOE as the price source for my grid link',
+    'switch ENTSO-E on for the import price',
+])
+def test_a_price_ask_does_not_get_the_entsoe_switch_entry(discovery, goal):
+    titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
+    assert SWITCH_TITLE not in titles, titles
+
+
+@pytest.mark.parametrize('goal', [
+    'Fetch the ENTSOE day-ahead prices for DE-LU 2024',
+    'fetch ENTSOE prices and switch my import tariff to them',
+    'fetch the ENTSOE day-ahead prices for 2024 and turn off the battery',
+    'fetch ENTSOE prices for Germany, then switch off the diesel generator',
+])
+def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery, goal):
+    out = chat_tools.find_capabilities(goal)
+    assert 'ENTSO-E day-ahead prices' in [e['title'] for e in out['not_via_chat']]
+
+
+@pytest.mark.parametrize('goal', [
+    'turn off the ENTSOE fetch for my organization',
+    'disable ENTSO-E fetching for everyone',
+    'suspend ENTSOE for the whole instance',
+    'turn on the ENTSO-E fetch',
+    'enable ENTSO-E fetching for my organization',
+    'turn off ENTSO-E',
+    'turn off the ENTSO-E price fetch for my organization',
+    'turn the ENTSO-E fetch off',
+    'turn ENTSO-E off for my organization',
+])
+def test_a_switch_ask_gets_the_entsoe_switch_entry(discovery, goal):
+    out = chat_tools.find_capabilities(goal)
+    assert SWITCH_TITLE in [e['title'] for e in out['not_via_chat']], out

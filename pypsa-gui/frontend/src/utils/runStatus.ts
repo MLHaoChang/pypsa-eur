@@ -21,6 +21,17 @@ export const RUN_NAME: Record<SolveJobKind, string> = {
   ic_sensitivity: 'Investment case sensitivity',
 }
 
+/** A run that is one step of a comparison or sensitivity study. The server
+ *  refuses to run it again on its own (CHAINED_KINDS, services/solve_queue.py). */
+const STUDY_STEP_KINDS: ReadonlySet<string> = new Set(['ic_sensitivity', 'scenario_bundle', 'mix_comparison'])
+
+export function isStudyStep(job: SolveJob): boolean {
+  return STUDY_STEP_KINDS.has(job.kind ?? 'solve')
+}
+
+/** Said where "Run again" would otherwise be offered. */
+export const RUN_FROM_STUDY = 'Start it again from its study'
+
 export interface RunView {
   /** "Optimisation", "Reliability study", … */
   name: string
@@ -49,6 +60,9 @@ export function runFromJob(job: SolveJob): RunView {
     queued,
   }
 }
+
+/** A running goal study's words, on the header pill and the status bar. */
+export const STUDY_RUNNING_WORD = 'Running study…'
 
 /** The Guided goal study while it runs; null otherwise. */
 export function runFromStudy(study: EhStudyPayload | null | undefined): RunView | null {

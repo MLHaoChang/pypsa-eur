@@ -127,6 +127,10 @@ def _verify(root, record, ledger, out):
 def _case(root, record):
     out = _start(record)
     basis = None
+    if record['domain'] == 'commercial' and record.get('preflight') and not ex.unsupported_reason(
+            record['domain'], record['cases']):
+        from harness import experiment_commercial as commercial
+        return commercial.comparison_case(root, record, out)
     if not adapter_available(record):
         unsupported = ex.unsupported_reason(record['domain'], record['cases'])
         out.update(status='unavailable', last_error='experiment_domain_unsupported' if unsupported
@@ -175,9 +179,17 @@ def compare_experiments(experiment_id: str, baseline_experiment_id: str,
                 reasons.append('prepared_baselines_differ')
             if a and b and a['baseline'] != b['baseline']:
                 reasons.append('baseline_evidence_differs')
-            if case_basis is not None and base_basis is not None and case_basis != base_basis:
+            commercial = record['domain'] == reference['domain'] == 'commercial'
+            if record['domain'] != reference['domain']:
+                # A step's absolute NPV and a solver objective are never paired (live-voice 24 PR-B, C8).
+                reasons.append('comparison_kind_differs')
+            elif (commercial and case_basis is not None and base_basis is not None
+                    and case_basis['currency'] != base_basis['currency']):
+                reasons.append('comparison_currency_differs')  # GK B (111) P7
+            elif case_basis is not None and base_basis is not None and case_basis != base_basis:
                 reasons.append('comparison_basis_differs')
-            out = dict(version=1, protocol='network-case-comparison/1', project_id=project,
+            out = dict(version=1, protocol='commercial-case-comparison/1' if commercial else 'network-case-comparison/1',
+                project_id=project,
                 case=case, baseline_case=base, comparable=not reasons,
                 status='completed' if not reasons else 'partial' if case['result_available'] or base['result_available'] else 'unavailable',
                 incomparable_reasons=reasons, basis=case_basis if not reasons else None,
@@ -186,7 +198,20 @@ def compare_experiments(experiment_id: str, baseline_experiment_id: str,
                 deltas={}, note='Delta is case minus baseline_case from verified recorded solver objectives only. '
                     'Declared input changes are shown for both cases. No input was restored, no work was executed '
                     'and no checked-answer or full engineering-cost certification is implied.')
-            if not reasons:
+            if commercial:
+                out.update(inputs_differ=case.get('key') != base.get('key') if not reasons else None,
+                    note='Delta is case minus baseline_case from the verified run evidence of two investment-case '
+                         'sensitivity steps (absolute NPV and IRR on the same saved project and assumptions). '
+                         'No input was restored, no work was executed and no checked-answer certification is implied.')
+                if not reasons:
+                    from harness import experiment_commercial as commercial_adapter
+                    found = commercial_adapter.deltas(case, base)
+                    if found is None:
+                        out.update(comparable=False, status='unavailable', basis=None,
+                                   incomparable_reasons=['nonfinite_delta'])
+                    else:
+                        out['deltas'] = found
+            elif not reasons:
                 delta = case['objective'] - base['objective']
                 pct = delta / base['objective'] * 100 if base['objective'] else None
                 if not math.isfinite(delta) or pct is not None and not math.isfinite(pct):

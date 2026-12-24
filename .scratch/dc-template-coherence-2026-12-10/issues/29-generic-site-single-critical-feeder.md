@@ -3,7 +3,7 @@
 
 # 29 The generic site template's critical bus has one feeder, so it reads "Not certified"
 
-Status: in progress
+Status: done (#2824)
 Type: template
 Review: GK A (adequacy engine), UX (visible verdict)
 Confidentiality: SAGC-1. Public standards and generic engineering only.

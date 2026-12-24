@@ -3,7 +3,7 @@
 
 # 29b A sampled pocket whose Monte Carlo draws no outage shows 0, not its closed-form bound
 
-Status: in progress
+Status: done (#2839)
 Type: enhancement
 Review: GK A (adequacy engine); UX if a visible sentence changes.
 Confidentiality: SAGC-1. Public standards and generic engineering only.

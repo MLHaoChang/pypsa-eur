@@ -19,7 +19,7 @@ const KNOWN = new Set([
   'decisionModel.ts: formatMoney', 'decisionModel.ts: money', 'AssetCostsTable.tsx: money',
   'GridRiskTab.tsx: moneyForGridRisk', 'SummaryTab.tsx: lineMoney', 'TornadoChart.tsx: signedMoney',
   'TornadoChart.tsx: deltaMoney', 'LibraryBrowser.tsx: money', 'ReferenceApplyDrawer.tsx: money',
-  'ValueFlowsView.tsx: Money', 'financeModel.ts: money', 'referenceWords.ts: money',
+  'ValueFlowsView.tsx: Money', 'financeModel.ts: money',
 ])
 
 describe('one money notation (UX-RULES-1107, issue 06)', () => {

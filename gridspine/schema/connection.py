@@ -1,6 +1,8 @@
 """The connection-point assessment table (increment 10): one row per check.
 
-``status`` is ``pass`` / ``fail`` against the grid-code profile's limit, or
+``status`` is ``pass`` / ``fail`` against the grid-code profile's limit,
+``not_judged`` when an outage has no load flow solution before the site
+connects (the detail names it), or
 ``reported`` for a figure the code does not gate (SCR) or that this table
 cannot check (``q_ibr``: IEEE 2800's reactive capability of the on-site IBR,
 which needs the inverter ratings the campus study has). ``value`` is in
@@ -19,7 +21,7 @@ CHECKS = (
     "connection", "energisation", "load_trip", "facility_trip",
     "q_lead", "q_lag", "scr_onsite", "scr_load", "q_ibr",
 )
-STATUSES = ("pass", "fail", "reported")
+STATUSES = ("pass", "fail", "not_judged", "reported")
 SOURCES = ("code", "assumed")
 CONNECTION_COLUMNS = ("check", "status", "value", "unit", "limit", "detail", "clause", "source")
 

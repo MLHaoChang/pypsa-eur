@@ -129,6 +129,7 @@ def _audited(
     *,
     off: bool,
     sessions: ledger.SessionFactory | None,
+    channel: str = "live_lookup",
 ) -> Result:
     """Apply a change and its `changed` row (K5); OFF commits on its own (Q1).
 
@@ -142,7 +143,9 @@ def _audited(
                 if ctx.org_id is not None and switch_key != KEY_SUSPENDED:
                     _lock_org(db, ctx.org_id)
                 old, new = apply(db)
-                db.add(ledger.changed_row(ctx, key, switch_key, f"{old} -> {new}"))
+                db.add(
+                    ledger.changed_row(ctx, key, switch_key, f"{old} -> {new}", channel)
+                )
                 db.commit()
         except (Moved, NoOrg, ValueError, policy.Refused):
             raise
@@ -165,6 +168,7 @@ def _audited(
             switch_key=switch_key,
             detail=f"{old} -> {new}"[:_DETAIL],
             sessions=sessions,
+            channel=channel,
         )
     except ledger.AuditFailed:
         log.error(

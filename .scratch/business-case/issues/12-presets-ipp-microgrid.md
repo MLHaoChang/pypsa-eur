@@ -3,7 +3,7 @@
 
 # 12 — IPP, IPP hybrid and microgrid presets
 
-Status: done (PR pending; GK B, GK A for linked outputs)
+Status: done (#1441)
 Type: task
 Blocked by: 06, 07
 Gated: yes (GK B; GK A for the linked outputs)

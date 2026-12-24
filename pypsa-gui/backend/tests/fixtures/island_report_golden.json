@@ -188,29 +188,33 @@
         "scenario",
         "status",
         "objective",
-        "cost of island capability"
+        "cost of island capability",
+        "reason"
       ],
       "group": "study",
       "id": "costs",
-      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it",
+      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve",
       "rows": [
         [
           "baseline (no island rows)",
           "ok",
           400.0,
-          0.0
+          0.0,
+          null
         ],
         [
           "ups_bridged",
           "ok",
           400.0,
-          0.0
+          0.0,
+          null
         ],
         [
           "seamless",
           "ok",
           1400.0,
-          1000.0
+          1000.0,
+          null
         ]
       ],
       "title": "Cost of island capability"
@@ -226,7 +230,7 @@
       ],
       "group": "study",
       "id": "binding",
-      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it",
+      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve",
       "rows": [
         [
           "seamless",
@@ -250,7 +254,7 @@
       ],
       "group": "study",
       "id": "facts",
-      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it",
+      "model": "hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve",
       "rows": [
         [
           "ups_bridged",

@@ -12,6 +12,7 @@
 //   not_applicable — the network has nothing it could apply to (no lines…)
 //   stale          — inputs changed since the run; the old value is dimmed
 //   unavailable    — the run's payload cannot tell which of the above holds
+//   read_failed    — fetching it failed; nothing is known about the run (ruling (al))
 //   study_only     — a study ran on a copy of the project; the project itself
 //                    is not solved, so figures from its own solve do not exist
 //
@@ -24,13 +25,22 @@ import type { ReactNode } from 'react'
 
 export type ResultStateKind =
   | 'ready' | 'zero' | 'not_run' | 'running' | 'not_modelled' | 'not_applicable' | 'stale' | 'unavailable'
-  | 'study_only'
+  | 'study_only' | 'read_failed'
+
+/** The state of a fetch that failed. A 409 is the server refusing the read (a solve is running, the
+ *  model is being changed), not a failure, so it keeps `unavailable` (ruling (al)). */
+export function failedReadState(error: unknown): 'unavailable' | 'read_failed' {
+  const e = error as { status?: number; response?: { status?: number } } | null | undefined
+  return (e?.response?.status ?? e?.status) === 409 ? 'unavailable' : 'read_failed'
+}
 
 export type NonValueState = Exclude<ResultStateKind, 'ready' | 'zero'>
 
 export interface ResultAction {
   label: string
   onClick: () => void
+  /** The accessible name, when the label alone does not say what it acts on. */
+  ariaLabel?: string
   /** Shown greyed and inert; the caller says why beside it (never a silent dead button). */
   disabled?: boolean
 }
@@ -43,6 +53,7 @@ export const STATE_PILL: Record<NonValueState, { label: string; tone: string }> 
   stale: { label: 'Out of date', tone: 'text-warn bg-warn/12' },
   unavailable: { label: 'Not available for this run', tone: 'text-muted bg-muted/12' },
   study_only: { label: 'From the study', tone: 'text-info bg-info/12' },
+  read_failed: { label: 'Read failed', tone: 'text-muted bg-muted/12' },
 }
 
 /** `label` names what is missing when the generic words would be wrong
@@ -61,6 +72,7 @@ export function StateAction({ action }: { action: ResultAction }) {
     <button
       type="button"
       onClick={action.onClick}
+      aria-label={action.ariaLabel}
       disabled={action.disabled}
       className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:cursor-not-allowed disabled:opacity-50"
     >

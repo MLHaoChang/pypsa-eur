@@ -3,7 +3,7 @@
 
 # 07 Results › Hand-off is an empty group: move Reports, Exports and the Specialist packet into it (R6)
 
-Status: in-review (live check done 2026-12-10; study Hand-off row fix); audit 2026-11-28: built on master (0cfee78d); left: the live-app end-to-end check on a planning → dynamics project (per-hour bundle), which needs a container with pixi or a live backend
+Status: done (#1920, #2526; per-hour bundle checked live 2026-12-10; Reports and Exports on a study project were not walked)
 Blocked by: none (template-e2e 30 is done, #1963)
 Design: `.scratch/project-workflow/card-workspaces.md` §3.6 and §8 row R6. Owner decisions: RES-CARDS, CARD-WS, HOLISTIC-1.
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), design map.

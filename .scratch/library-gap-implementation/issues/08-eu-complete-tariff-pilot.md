@@ -3,7 +3,7 @@
 
 # LG-08: Add one complete representable European tariff pilot
 
-Status: in-progress (PR for the Liander 2026 MS pilot; eligibility enforcement is follow-up 08a-tariff-eligibility-preflight.md)
+Status: done (#2922; LG-08-03, refusing an ineligible connection, is 08a)
 Type: research-and-implementation
 Priority: P1
 Group: R3

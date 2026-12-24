@@ -1,0 +1,6 @@
+{
+ "routes": {
+  "PUT /api/market-prices/org-switch": {"category": "not-project-data", "reason": "the org's ENTSO-E fetch switch (org admin only): an org setting with its own audit row, no project is written"},
+  "PUT /api/market-prices/suspended": {"category": "not-project-data", "reason": "the deployment's ENTSO-E fetch kill switch (super-admin only) with its own audit row: no project is written"}
+ }
+}

@@ -36,11 +36,16 @@ export function CfeScoreLine({ cfe }: { cfe: CfeScorePayload | null }) {
     .filter(([, s]) => s != null && Number.isFinite(s))
   if (rows.length === 0) return null
   return (
+    <div>
     <p className="text-[11.5px] text-text" data-testid="cfe-score" title={figureHint('cfe_score')}>
       {CFE_LABEL}:{' '}
       {rows.map(([k, s], i) => (
         <span key={k} className="font-mono">{i > 0 ? ', ' : ''}{rows.length > 1 || k !== '_' ? `${periodLabel(k)} ` : ''}{(s! * 100).toFixed(1)} %</span>
       ))}</p>
+    {!!cfe?.words?.length && (
+      <p className="text-[10px] text-muted" data-testid="cfe-score-words">{cfe.words.join(' ')}</p>
+    )}
+    </div>
   )
 }
 
@@ -134,7 +139,7 @@ export default function ContractsRevenueTab() {
   if (!bill.isSuccess && !bill.isError) return null
   return (
     <div data-testid="results-view-contracts_revenue">
-      {bill.isError ? <NoFigures failed what="contracts" />
+      {bill.isError ? <NoFigures failed error={bill.error} what="contracts" />
         : bill.data ? <ContractsTable payload={bill.data} cfe={cfe.data ?? null} currency={currency} />
         : <NoFigures failed={false} what="contracts" />}
     </div>

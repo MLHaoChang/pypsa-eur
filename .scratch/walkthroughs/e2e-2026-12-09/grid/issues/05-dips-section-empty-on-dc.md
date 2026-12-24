@@ -1,6 +1,6 @@
 # Dips and restarts card shows 0 t/yr and a DEMO banner on a project with no process units
 
-Status: needs-triage
+Status: done (#2704)
 Severity: polish
 Area: grid (e2e walkthrough 2026-12-09)
 

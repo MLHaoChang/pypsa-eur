@@ -73,19 +73,19 @@ describe('Island & ride-through', () => {
     mount(<IslandTab />)
     expect(await screen.findByTestId('island-table-requirements')).toBeTruthy()
     expect(screen.getByTestId('island-from').textContent).toContain('From the island study (run 2026-10-21).')
+    expect(screen.getByTestId('island-from').textContent).not.toContain('Could not check')
     expect(screen.queryByTestId('control-stale')).toBeNull()
     expect(screen.queryByText(/From the latest run/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Run |Apply cuts|Save island config/ })).toBeNull()
   })
 
-  it('an unreadable freshness binds as unreadable and wears no Out of date pill (GK B (112) ask 3)', async () => {
-    // Known gap: with the campus state unreadable the tab cannot say whether the study is current, and
-    // it shows the study's date with no pill, as for a current one. A distinct wording is UX's call.
+  it('an unreadable freshness says it could not be checked and wears no Out of date pill (GK B (112) ask 3)', async () => {
     api.state.mockRejectedValue(boom())
     mount(<IslandTab />)
     const root = await screen.findByTestId('island-tab')
     await waitFor(() => expect(bindingOf(root)).toMatchObject({ freshness: 'unreadable' }))
-    expect(screen.getByTestId('island-from').textContent).toContain('From the island study (run 2026-10-21).')
+    expect(screen.getByTestId('island-from').textContent)
+      .toBe('From the island study (run 2026-10-21). Could not check whether it is out of date.')
     expect(screen.queryByTestId('control-stale')).toBeNull()
   })
 
@@ -94,6 +94,7 @@ describe('Island & ride-through', () => {
     mount(<IslandTab />)
     expect((await screen.findByTestId('control-stale')).textContent).toBe('Out of date')
     expect(screen.queryByText(/stale/i)).toBeNull()
+    expect(screen.getByTestId('island-from').textContent).not.toContain('Could not check')
   })
 
   it('shows the cuts read-only and links to Grid study to apply them', async () => {
@@ -221,6 +222,7 @@ describe('Island: the bound view', () => {
     fail()
     mount(<IslandTab />)
     expect((await screen.findByTestId(testId)).textContent).toContain('could not be read')
+    expect(screen.getByTestId(testId).textContent).toContain('Read failed')
     expect(screen.queryByTestId('island-gate-why')).toBeNull()
     expect(screen.getByTestId('island-tab').getAttribute('data-result-tab')).toBe('island')
   })

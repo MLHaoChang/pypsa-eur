@@ -397,7 +397,8 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _empty(
         "get_vintage_results",
-        "Per-vintage p_nom_opt aggregates from the most recent solve. Safety: read.",
+        "Per-vintage p_nom_opt aggregates from the most recent solve; `study` has the sizes a finished "
+        "Guided study chose. Safety: read.",
     ),
     _t(
         "get_timeseries",
@@ -479,7 +480,7 @@ TOOLS: list[dict[str, Any]] = [
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
         "flags}], flags}, gap: {periods, gates, ...}, provenance}; "
         "(cfe_score): {per_period: {'_'|period: {score, load_mwh, clean_mwh, "
-        "matched_mwh, ...}}, flags, notes}; "
+        "matched_mwh, converter_draw_mwh, ...}}, flags, notes, words (what the share counts)}; "
         "(renewable_fraction): {fraction (share of the electricity used on site, load "
         "plus what conversion units draw, from renewables, 0-1, null with reason when "
         "nothing served), renewable_mwh, nonrenewable_mwh, served_mwh, conversion_mwh, "
@@ -981,11 +982,12 @@ TOOLS: list[dict[str, Any]] = [
         "The per-asset outage-rate PROVENANCE ledger for a project, "
         "reconciled against the live network. Returns {entries, version, "
         "provenance: {sourced, unsourced, drifted, orphaned, counts}}. "
-        "`unsourced` is the finding to lead with: those assets carry a rate "
-        "that OVERRIDES the carrier library with no recorded source, so any "
-        "LOLE / COPT / FMEA number resting on them is an unexplained claim. "
-        "`drifted` means the recorded measurement no longer matches what the "
-        "engines will read. `provenance` is null (with a note) when this "
+        "`unsourced` is the finding to lead with: those assets carry a rate, "
+        "basis or repair time of their own (`values`) with no recorded source, "
+        "so any LOLE / COPT / FMEA number resting on them is an unexplained "
+        "claim. `drifted` means a recorded value (`differs`) is not what the "
+        "engines read. `counts` counts assets per list; an asset can be in "
+        "both. `provenance` is null (with a note) when this "
         "project is not the one in the foreground — a reconciliation against "
         "someone else's network would be worse than none. Safety: read.",
         {"name": {"type": "string"}},
@@ -1058,7 +1060,7 @@ TOOLS: list[dict[str, Any]] = [
         "'eh_reference_design' (assembled Energy Hub ReferenceDesignReport "
         "from the last EH study: headline ENS / MC LOLE / cost, a "
         "`certification` verdict, frontier points, fmea_top ranking, TEA "
-        "with LCOE + LCOH flag, and a completeness map — a section that is "
+        "with cost per MWh served + LCOH flag, and a completeness map — a section that is "
         "`not_established` or `skipped` carries its reason in `note`). Returns "
         "{status:'no_data', kind, message} when nothing has been computed — "
         "read `message` for the missing precondition, do NOT report zero "
@@ -1704,7 +1706,11 @@ TOOLS: list[dict[str, Any]] = [
         "Save active network as projects/<name>/. DESTRUCTIVE — overwrites "
         "existing data. The v6-F1 backend guard at projects.py:976-992 "
         "INSIDE ctx.mutation_lock refuses cross-project overwrite unless "
-        "force or rebind. Safety: destructive.",
+        "force or rebind. force=true over a project that is not the open one "
+        "also replaces that project's chat history: tell the user before you "
+        "ask for it. After a network import no project is open; to save back "
+        "under the same name and keep its chat, leave force out. "
+        "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},
@@ -2005,8 +2011,8 @@ TOOLS: list[dict[str, Any]] = [
         "import_matpower",
         "Import a MATPOWER case file (.m). Returns ImportSummary {buses, "
         "generators, lines, links, storage_units, stores, loads, transformers, "
-        "snapshots, range_flags, range_flags_total} per schemas.py:455-464. "
-        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. Safety: destructive.",
+        "snapshots, range_flags, range_flags_total, notes} per schemas.py:455-464. "
+        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. notes are what the reader had to assume, in sentences: tell the user. Safety: destructive.",
         {
             "bytes_b64": {"type": "string"},
             "filename": {"type": "string"},
@@ -2041,14 +2047,28 @@ TOOLS: list[dict[str, Any]] = [
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
     ),
-    _empty(
+    _t(
         "export_matpower",
-        "Export the active network in MATPOWER case format and return the new "
-        "file's metadata {file_id, filename, size}. "
+        "Export the active network in MATPOWER case format, at one snapshot, and return the new "
+        "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
+        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
+        {
+            "snapshot": {
+                "type": "string",
+                "description": "Another snapshot, by its ISO time as in the network.",
+            },
+            "period": {
+                "type": "integer",
+                "description": "Its investment period, where the network has several.",
+            },
+        },
     ),
 
     # ── Audit / Undo (4) ───────────────────────────────────────────────────
@@ -3052,8 +3072,11 @@ TOOLS: list[dict[str, Any]] = [
         "the study; ac = exact to 1 MW, computed on request), capacity_mw "
         "(AC; null on dc rows), dc_estimate_mw, binding_kind "
         "(thermal_intact, thermal_n1, v_low_*/v_high_*, n1_divergence, "
-        "ac_divergence, none_up_to_cap = at least the cap, never infinity), "
-        "binding_element, binding_contingency and binding_preexisting. When "
+        "ac_divergence, none_up_to_cap = at least the cap, never infinity, "
+        "not_judged = no figure, because an outage has no load flow solution "
+        "before anything connects), binding_element, binding_contingency, "
+        "binding_preexisting and not_evaluated (the outages left out: name "
+        "them). When "
         "binding_preexisting is true the limit was ALREADY violated before "
         "connection: say the bus is blocked by an existing overload and do "
         "not present the MW figure as headroom. Filter with bus, kind and "
@@ -3096,7 +3119,8 @@ TOOLS: list[dict[str, Any]] = [
         "the on-site unit stays), facility_trip, q_lead / q_lag (the DCC Art. "
         "15(1)(a) reactive range, +/-0.48 x max(import, export)), and scr_onsite "
         "/ scr_load (reported, not gated). Each row has status pass|fail|"
-        "reported, value, unit, limit, detail, the clause applied and its source "
+        "not_judged (an outage has no load flow solution before the site "
+        "connects: say so, it is not a pass)|reported, value, unit, limit, detail, the clause applied and its source "
         "(code = stated by the regulation; assumed = an engineering choice, e.g. "
         "the 3 % rapid-voltage-change limit, which RfG/DCC do not set). This is a "
         "steady-state screen, not a compliance certificate: fault ride-through "
@@ -4104,9 +4128,10 @@ TOOLS: list[dict[str, Any]] = [
         "asset's provenance (a part priced only through an annual capital_cost is "
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
-        "metadata for component. asset_schema and attribute_catalog need component. "
+        "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
+        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4423,7 +4448,7 @@ _PREVIEW_CHANGES = {"type": "array", "minItems": 1, "maxItems": 20, "items": {
     },
     "required": ["component_class", "attribute"]}}
 TOOLS.extend([
-    _t("advance_experiment", "Arm or resume one or two prepared NETWORK cases in this chat, in declared order with shared caps and stop/continue policy. Returns one exact next_call for ordinary run_sensitivity_sweep or bounded wait_for_job; does not execute it or approve it. Actual case creation/queue submission still requires the ordinary execution confirmation. Frozen owner/project/input identities, durable attempt/time caps and no-replay receipts apply. Other domains and plans larger than two cases are not admitted; a commercial/settings plan or a commercial/finance target refuses as experiment_domain_unsupported (no isolated commercial recalculation is reachable from chat; use the investment case's Sensitivities section in Results). A reliability/study plan or a reliability target (scuc*, reserve_*, voll, ens_cap_permyriad, adequacy/goal fields) refuses the same way: no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network. Uncertain/partial effects block both failure policies until explicitly reconciled. Strict checked tool policy is unchanged. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
+    _t("advance_experiment", "Arm or resume one or two prepared NETWORK cases in this chat, in declared order with shared caps and stop/continue policy. Returns one exact next_call for ordinary run_sensitivity_sweep or bounded wait_for_job; does not execute it or approve it. Actual case creation/queue submission still requires the ordinary execution confirmation. Frozen owner/project/input identities, durable attempt/time caps and no-replay receipts apply. Other domains and plans larger than two cases are not admitted. ONE commercial case with ONE change at commercial.sensitivity.<driver> (value_type enum, value low or high; drivers ppa_price, capex, opex, discount_rate, degradation) is the exception: it runs as one carded run_investment_sensitivity_step on a copy of the saved project: next_call is that step (the user confirms its card), then wait_for_job, and the case completes only on its run evidence (absolute NPV/IRR, never the base case's). Any other commercial/settings plan or commercial/finance target refuses as experiment_domain_unsupported (no isolated commercial recalculation is reachable from chat for it; use the investment case's Sensitivities section in Results). A reliability/study plan or a reliability target (scuc*, reserve_*, voll, ens_cap_permyriad, adequacy/goal fields) refuses the same way: no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network. Uncertain/partial effects block both failure policies until explicitly reconciled. Strict checked tool policy is unchanged. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
     _t("refresh_experiment", "Refresh one or two armed network case receipts against the authorized queue job, exact saved/solved input identity and intact immutable run evidence. Submitted/running/failed/uncertain are never completed. Returns recorded objective only for matching completed sources; unavailable evidence has no value. No job is started, retried or aborted. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
     _t("cancel_experiment", "Stop future ordinary calls for an armed one- or two-case plan, retaining receipts and any partial work. Does not abort an already queued/running job; use the ordinary solve_queue_abort separately. Completed results remain readable. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
     _t("reconcile_experiment", "Explicitly inspect an uncertain network-case submission (case_id is required for a two-case plan) using its current receipt_sha256. Requires a stopped, durably fenced native submission and independently matching child/job/input evidence. Outcome is software-derived; no caller verdict is accepted. Missing or legacy proof stays unresolved. Never executes, requeues, aborts, deletes, resets the original reservation or renews budgets. Any new attempt needs a new prepared plan and ordinary approvals. Safety: destructive.", {"experiment_id": {"type": "string", "maxLength": 36}, "receipt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}, "case_id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$", "maxLength": 32}}, ["experiment_id", "receipt_sha256"]),
@@ -4436,8 +4461,8 @@ TOOLS.extend([
     _t("compare_project_runs", "Compare two recorded runs of the active project by run_id (from list_project_runs): run minus baseline for each recorded metric, with both values, the unit and the delta computed in software (delta_pct is null for a zero baseline). Runs are comparable only when both completed, have the same mode and the same input fingerprint (set allow_input_changes=true to compare runs whose inputs differ; the result then carries inputs_differ=true). Otherwise comparable=false with incomparable_reasons and no deltas. A metric missing on one run or recorded in different units is listed in unmatched_metrics, never estimated. Optional metrics restricts the names. Missing or pruned evidence returns evidence_unavailable naming that run; an unknown id returns run_not_found. Safety: read.", {"run_id": {"type": "string", "maxLength": 64}, "baseline_run_id": {"type": "string", "maxLength": 64}, "metrics": {"type": "array", "items": {"type": "string", "maxLength": 64}, "minItems": 1, "maxItems": 20}, "allow_input_changes": {"type": "boolean"}}, ["run_id", "baseline_run_id"]),
     _t("discuss_project_run", "Bind conversation follow-ups to one recorded run of the active project (run_id from list_project_runs). Stores discussed project/run/baseline/section/source identifiers on the chat session and, when a durable parent thread is bound to this episode, on refs.discussed. With open_ui=true (default), emits a ui_event kind=open_run_result so the Results chrome selects that run and optional results_tab — identifiers only; does NOT restore historical inputs onto the live network. Optional baseline_run_id for later compare_project_runs. Unknown ids return run_not_found; ACL revocation refuses. Safety: write.", {"run_id": {"type": "string", "maxLength": 64}, "results_tab": {"type": "string", "enum": RESULTS_TAB_ENUM}, "section": {"type": "string", "maxLength": 32}, "baseline_run_id": {"type": "string", "maxLength": 64}, "open_ui": {"type": "boolean"}}, ["run_id"]),
     _t("export_run_evidence", "Export immutable evidence for one recorded run as a downloadable JSON agent_export chip. Omit run_id to export the session's discussed run from discuss_project_run; never substitutes the newest or current network results. Optional section exports that section only (same rules as get_run_evidence). Unknown ids return run_not_found; missing discussed run without run_id returns discussed_run_required; pruned evidence returns evidence_unavailable for THAT run. Use get_file_delivery for the authenticated download link. Safety: write.", {"run_id": {"type": "string", "maxLength": 64}, "section": {"type": "string", "maxLength": 32}}, []),
-    _t("start_experiment", "Persist a typed cross-domain experiment plan for the active project without executing any case. domain selects the adapter family (network, commercial, reliability, gridspine); commercial plans are persisted but can never be prepared or advanced from chat (no isolated commercial recalculation is reachable here), so they block a full experiment claim. Reliability/study plans and reliability targets are likewise persisted but never prepared or advanced (no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network). cases carry unique ids and 1–12 typed changes (path, value, value_type number|boolean|string|enum, optional unit). Optional baseline_run_id is validated only by prepare_experiment. Limits are bounded caps, not execution or paid-call authorization. Stable owner-scoped request_id deduplicates identical plans; changed payloads refuse. Returns experiment_id, status=planned, cases, preflight status, executed=false and execution_available=false. Advance later through ordinary harness tools/approvals; this tool runs no hidden solves. Safety: write.", {"title": {"type": "string", "maxLength": 120}, "request_id": {"type": "string", "maxLength": 64}, "domain": {"type": "string", "enum": ["network", "commercial", "reliability", "gridspine"]}, "baseline_run_id": {"type": "string", "maxLength": 64}, "limits": {"type": "object", "additionalProperties": False, "properties": {"max_cases": {"type": "integer", "minimum": 1, "maximum": 8}, "max_tool_attempts": {"type": "integer", "minimum": 1, "maximum": 96}, "max_elapsed_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}, "max_cost_usd": {"type": "number", "minimum": 0, "maximum": 10}, "failure_policy": {"type": "string", "enum": ["stop", "continue"]}}}, "cases": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "properties": {"id": {"type": "string", "maxLength": 32}, "label": {"type": "string", "maxLength": 120}, "changes": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "additionalProperties": False, "properties": {"path": {"type": "string", "maxLength": 128}, "value": {}, "value_type": {"type": "string", "enum": ["number", "boolean", "string", "enum"]}, "unit": {"type": "string", "maxLength": 24}}, "required": ["path", "value", "value_type"]}}}, "required": ["id", "changes"]}}}, ["title", "cases", "request_id"]),
-    _t("prepare_experiment", "Validate prerequisites for a persisted network experiment without executing any case: active project/owner, exact static targets, types and schema units, candidate network validity, bounded limits and an optional completed intact recorded baseline matching current inputs. Stores a versioned preflight fingerprint; changes or missing evidence make it stale. Other domains remain persistence-only; commercial/settings plans and commercial/finance targets refuse as experiment_domain_unsupported before anything is written (no isolated commercial recalculation is reachable from chat; use the investment case's Sensitivities section in Results). A reliability/study plan or a reliability target (scuc*, reserve_*, voll, ens_cap_permyriad, adequacy/goal fields) refuses the same way: no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network. This is not confirmation, scientific certification or execution authority; executed and execution_available remain false. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
+    _t("start_experiment", "Persist a typed cross-domain experiment plan for the active project without executing any case. domain selects the adapter family (network, commercial, reliability, gridspine); commercial plans are persisted but can never be prepared or advanced from chat (no isolated commercial recalculation is reachable here), so they block a full experiment claim, except ONE commercial case with ONE change at commercial.sensitivity.<driver> (value_type enum, value low or high; drivers ppa_price, capex, opex, discount_rate, degradation) is the exception: it runs as one carded run_investment_sensitivity_step on a copy of the saved project (an unknown driver, a non-enum value or a side other than low/high refuses with experiment_commercial_unknown_driver, experiment_commercial_numeric_step or experiment_commercial_unknown_side). Reliability/study plans and reliability targets are likewise persisted but never prepared or advanced (no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network). cases carry unique ids and 1–12 typed changes (path, value, value_type number|boolean|string|enum, optional unit). Optional baseline_run_id is validated only by prepare_experiment. Limits are bounded caps, not execution or paid-call authorization. Stable owner-scoped request_id deduplicates identical plans; changed payloads refuse. Returns experiment_id, status=planned, cases, preflight status, executed=false and execution_available=false. Advance later through ordinary harness tools/approvals; this tool runs no hidden solves. Safety: write.", {"title": {"type": "string", "maxLength": 120}, "request_id": {"type": "string", "maxLength": 64}, "domain": {"type": "string", "enum": ["network", "commercial", "reliability", "gridspine"]}, "baseline_run_id": {"type": "string", "maxLength": 64}, "limits": {"type": "object", "additionalProperties": False, "properties": {"max_cases": {"type": "integer", "minimum": 1, "maximum": 8}, "max_tool_attempts": {"type": "integer", "minimum": 1, "maximum": 96}, "max_elapsed_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}, "max_cost_usd": {"type": "number", "minimum": 0, "maximum": 10}, "failure_policy": {"type": "string", "enum": ["stop", "continue"]}}}, "cases": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "properties": {"id": {"type": "string", "maxLength": 32}, "label": {"type": "string", "maxLength": 120}, "changes": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "additionalProperties": False, "properties": {"path": {"type": "string", "maxLength": 128}, "value": {}, "value_type": {"type": "string", "enum": ["number", "boolean", "string", "enum"]}, "unit": {"type": "string", "maxLength": 24}}, "required": ["path", "value", "value_type"]}}}, "required": ["id", "changes"]}}}, ["title", "cases", "request_id"]),
+    _t("prepare_experiment", "Validate prerequisites for a persisted network experiment without executing any case: active project/owner, exact static targets, types and schema units, candidate network validity, bounded limits and an optional completed intact recorded baseline matching current inputs. Stores a versioned preflight fingerprint; changes or missing evidence make it stale. Other domains remain persistence-only; commercial/settings plans and commercial/finance targets refuse as experiment_domain_unsupported before anything is written (no isolated commercial recalculation is reachable from chat; use the investment case's Sensitivities section in Results), except ONE commercial case with ONE change at commercial.sensitivity.<driver> (value_type enum, value low or high; drivers ppa_price, capex, opex, discount_rate, degradation) is the exception: it runs as one carded run_investment_sensitivity_step on a copy of the saved project; its preflight binds the saved input fingerprint and the investment case's assumptions hash through the Results panel's guards (each refuses with its own ic_sensitivity_* kind). A reliability/study plan or a reliability target (scuc*, reserve_*, voll, ens_cap_permyriad, adequacy/goal fields) refuses the same way: no isolated path applies a reliability setting change to a case; use run_fmea_sweep, run_mc_study or run_eh_study on the current network. This is not confirmation, scientific certification or execution authority; executed and execution_available remain false. Safety: write.", {"experiment_id": {"type": "string", "maxLength": 36}}, ["experiment_id"]),
     _t("list_experiments", "List up to 20 most recently created experiments you own in the active project. Returns status, domain, baseline_run_id and case_count; use get_experiment for case detail. Does not execute plans. Safety: read.", {"limit": {"type": "integer", "minimum": 1, "maximum": 20}}, []),
     _t("get_experiment", "Read one owned experiment in the active project. Returns typed cases, limits, preflight and any durable single-case execution receipt. Planned/queued is not completed; interrupted submissions have executed=null. Recorded objectives require matching completed job, exact solved inputs and intact evidence. No operation is started or replayed. Safety: read.", {"experiment_id": {"type": "string"}}, ["experiment_id"]),
     _t("get_energy_flows", "Read the CURRENT solve's Energy flow tab: where the site's energy came from (source), what it passed through (via: Direct, a storage, a conversion) and where it went (destination: loads, export, losses), in MWh per modelled year, exactly as the tab computes it (proportional mix at each bus, a proportional pool per storage). Returns the largest rows (default 12, max 40) with rows_total and rows_mwh_total, the conservation check (generation = destinations + storage change), flags, the period and snapshot window, inputs_changed_since_solve, and ui_reference for ui_open_panel(results_tab='flows'). not_delivered holds demand that was NOT delivered (process shortfall per load, shed load): missing energy, never supply; never add it to a source. Unsolved results, or flows the server cannot prove to conserve energy, return status unavailable with no rows; never invent values. period: an investment period (default the first); window_from/window_to: inclusive snapshot indexes. Safety: read.", {"period": {"type": "integer"}, "window_from": {"type": "integer", "minimum": 0}, "window_to": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 40}}, []),
@@ -4543,8 +4568,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},
@@ -4774,7 +4799,8 @@ TOOL_ROUTES: dict[str, list] = {
     # network topology and sites (8) — LV08 B1, in process through `_route`.
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
-                            ("GET", "/api/network/catalog/{component}")],
+                            ("GET", "/api/network/catalog/{component}"),
+                            ("GET", "/api/network/assumed_ranges")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

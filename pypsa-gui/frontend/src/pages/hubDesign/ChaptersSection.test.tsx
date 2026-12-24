@@ -10,6 +10,7 @@ import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from './hubDesignStore'
 import { ChaptersSection } from './ChaptersSection'
+import { countFixture } from '../../components/gridReadiness/countFixture'
 import type { ChapterInputs } from './chapters'
 
 vi.mock('../../api/finance', async (importOriginal) => {
@@ -21,7 +22,7 @@ vi.mock('../../api/flow', async (importOriginal) => ({
 }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn() } }
+  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn() } }
 })
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -39,7 +40,7 @@ function mount(reliability: ChapterInputs['reliability'] = RELIABILITY) {
 const kpi = (id: string) => screen.getByTestId(`hub-chapter-${id}-kpi`)
 
 beforeEach(() => {
-  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null })
+  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null, resultsSectionRequest: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ status: 'done' } as never)
   vi.mocked(financeApi.getReport).mockResolvedValue({ npv_at_wacc: null,
@@ -71,6 +72,7 @@ describe('ChaptersSection', () => {
     await user.click(await screen.findByTestId('hub-chapter-investment-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     await user.click(screen.getByTestId('hub-chapter-grid_plan-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
   })
@@ -106,6 +108,33 @@ describe('ChaptersSection', () => {
     await waitFor(() => expect(getFlowScope).toHaveBeenCalled())
     await new Promise(r => setTimeout(r, 0))
     expect(screen.queryByTestId('hub-chapter-operation-control')).toBeNull()
+  })
+
+  it('a grid-check count that could not be read still offers the run', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'unreadable', pass: null, judged: null, without_limit: 0, not_checked: 0 } }) } as never)
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
+    expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
+  })
+
+  it('the grid tile says what its count leaves out on a line of its own, not beside the figure', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'ready', pass: 4, judged: 4, without_limit: 2, not_checked: 1 } }) } as never)
+    mount()
+    expect((await screen.findByTestId('hub-chapter-grid_plan-kpi-caveat')).textContent).toBe('2 without a limit · 1 not checked')
+    expect(kpi('grid_plan').querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('4 of 4 checks pass')
+  })
+
+  it('the grid tile has no such line when every check is judged', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'ready', pass: 4, judged: 4, without_limit: 0, not_checked: 0 } }) } as never)
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('ready'))
+    expect(screen.queryByTestId('hub-chapter-grid_plan-kpi-caveat')).toBeNull()
   })
 
   it('no control line when the project has no campus', async () => {

@@ -3,7 +3,7 @@
 
 # LG-13b: An imported outage basis such as "EAF" is assumed FOR instead of refused
 
-Status: ready-for-agent (needs a GK A plan GO before code)
+Status: done (#2944)
 Type: implementation
 Priority: P2
 Group: R5

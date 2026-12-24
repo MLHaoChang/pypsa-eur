@@ -634,6 +634,31 @@ def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
     return not (lead in _IMPORT_ASK_LEADS and words & _IMPORT_EXPLAINS)
 
 
+# The ENTSO-E switch entry answers only when the ENTSO-E fetch is the OBJECT of a switch ask (LG-22),
+# matched as a phrase on the goal: "turn off ENTSO-E", "disable ENTSO-E fetching", "suspend ENTSOE",
+# "the ENTSO-E kill switch". A price ask with a second clause ("fetch ENTSO-E prices and switch my
+# tariff to them", "stop using the ENTSOE prices") is the Library entry's, not a switch ask.
+_ENTSOE = r'entso-?e'
+_DET = r'(?:the\s+|my\s+|our\s+|all\s+)?'
+# What may follow ENTSO-E in a switch ask (not what may not): a fetch noun, the end of the clause, or
+# for/in/on/across plus an org or instance noun. "disable ENTSO-E prices" and "turn off the ENTSO-E
+# import tariff on the grid link" edit the model, they do not switch the fetch.
+_FETCH = r'(?:(?:day[- ]?ahead\s+)?(?:prices?\s+|data\s+)?(?:fetch(?:es|ing)?|downloads?))'
+_END = (r'(?=\s*(?:$|[.,;:!?)]|(?:for|in|on|across|at)\s+'
+        r'(?:the\s+(?:whole\s+)?|my\s+|our\s+|this\s+|all\s+|every\s*)?'
+        r'(?:org\w*|instance|deployment|everyone|one|users?|workspace|company)\b))')
+_OBJECT = rf'{_ENTSOE}(?:\s+{_FETCH}\b|{_END})'
+_ENTSOE_SWITCH_PHRASE = re.compile(
+    rf'\b(?:turn|switch)\s+(?:on|off)\s+{_DET}{_OBJECT}'
+    rf'|\b(?:enable|disable|suspend|stop|block|pause|kill)\s+{_DET}{_OBJECT}'
+    rf'|\b(?:turn|switch)\s+{_DET}{_ENTSOE}\s+(?:{_FETCH}\s+)?(?:on|off)\b{_END}'
+    rf'|\b{_ENTSOE}\s+(?:day-?ahead\s+)?(?:fetch\w*\s+)?(?:kill\s*switch|switch(?:es)?)\b')
+
+
+def _asks_to_switch_entsoe(goal: str) -> bool:
+    return bool(_ENTSOE_SWITCH_PHRASE.search(goal.lower()))
+
+
 def _asks_for_a_report_variant(words: set[str]) -> bool:
     """A report ranked by NPV or IRR: the phrase "report variant", or a report word with a
     ranking word and NPV or IRR. "A variant of this scenario" or "ranked generators" is not."""
@@ -673,6 +698,8 @@ def matches(words: set[str], limit: int = 2, goal: str = '') -> list[dict]:
         if entry['id'] == 'import_range_flags' and not _asks_about_range_flags(words):
             continue
         if entry['id'] == 'model_import' and not _asks_to_import_a_model(words, goal):
+            continue
+        if entry['id'] == 'entsoe_fetch_switches' and not _asks_to_switch_entsoe(goal):
             continue
         if entry['id'] == 'report_variants' and not _asks_for_a_report_variant(words):
             continue

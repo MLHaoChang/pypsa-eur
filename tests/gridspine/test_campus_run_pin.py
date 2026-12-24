@@ -13,21 +13,37 @@ significant digits, so a solver's last-digit noise between platforms does
 not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
+
+E9-01 (the sizing judges every hour) changed five of them on purpose: the
+per-hour PCC, bus and reactive tables hold more hours, and both compliance
+tables count them. The sizes, the purchases and
+their cost are still the ones of a812e21e.
+
+Issue 24 gave the switchgear row a sentence in place of a Python list. The
+hash is taken with that one sentence put back, so everything else in the
+compliance files is still held to master's pins.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
 import pytest
 import yaml
 
-#: Files a run gains with the ratings work; everything else is pinned.
-NEW_FILES = {"campus_lf_line.csv"}
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+#: Files a run gains with the ratings work and with the sizing of every hour; everything else is pinned.
+NEW_FILES = {
+    "campus_lf_line.csv",
+    "campus_hours.json",
+    "campus_load_demands.csv",
+    "campus_study_hours.csv",
+    "campus_workers.json",
+}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
 
 
 def _canon(x):
@@ -40,9 +56,18 @@ def _canon(x):
     return x
 
 
+def _before_issue_24(x):
+    """``no rating for ['A', 'B']``, as master wrote ``No rating for buses “A” and “B”``."""
+    if not isinstance(x, str) or not re.match("No rating for bus(es)? “", x):
+        return x
+    return f"no rating for {re.findall('“(.*?)”', x)}"
+
+
 def content_hash(path: Path) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
+        if path.name.startswith("campus_compliance"):
+            df = df.map(_before_issue_24)
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
@@ -60,6 +85,17 @@ def _v(x):
     return {"value": x, "source": "assumed"}
 
 
+def _as_assumed(x):
+    """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
+    if isinstance(x, dict):
+        return (
+            _v(x["value"])
+            if set(x) == {"value", "source"}
+            else {k: _as_assumed(v) for k, v in x.items()}
+        )
+    return x
+
+
 def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     from gridspine.drivers.campus_study import (
         draft_from_project,
@@ -72,7 +108,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
-    spec = draft_from_project(nc).spec
+    spec = _as_assumed(draft_from_project(nc).spec)
+    # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}
@@ -100,8 +138,8 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 MASTER = {
     False: {
         "campus.yaml": "84e15adf89828cd6",
-        "campus_compliance.csv": "2006136913f6a342",
-        "campus_compliance_invested.csv": "742272a89a67bfa2",
+        "campus_compliance.csv": "4785df5c51fbf9f5",
+        "campus_compliance_invested.csv": "23f547e3ca8b3868",
         "campus_cost.csv": "5f7df15c0995d3bc",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
@@ -110,13 +148,13 @@ MASTER = {
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
         "campus_investment.csv": "9b693e1f4e16191a",
-        "campus_lf_bus.csv": "7c0eb2516fdb088c",
-        "campus_lf_pcc.csv": "345ce9e0e0fbd3ed",
+        "campus_lf_bus.csv": "df2e20fa4eca9c57",
+        "campus_lf_pcc.csv": "3a2eac051788b936",
         "campus_lf_trafo.csv": "a585efe1f5e212c9",
         "campus_manifest.json": "c1a9d2322ea9626d",
         "campus_metrics.csv": "df51313862dbfe8e",
         "campus_pcc.csv": "26c86d86f697296d",
-        "campus_reactive.csv": "6afc0fe26106f784",
+        "campus_reactive.csv": "ff8a2aa53b7d9131",
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",
@@ -126,8 +164,8 @@ MASTER = {
     },
     True: {
         "campus.yaml": "d688948fdd1b5f6c",
-        "campus_compliance.csv": "8e3af150aea9bac0",
-        "campus_compliance_invested.csv": "81ca66e3a70f31f0",
+        "campus_compliance.csv": "472e128e086d6d6c",
+        "campus_compliance_invested.csv": "9e53dfa9ee7dee86",
         "campus_cost.csv": "346e7bc713cbbcf0",
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "5ea1fb1f86adf380",
@@ -136,13 +174,13 @@ MASTER = {
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
         "campus_investment.csv": "4ac4c5344a1f1a95",
-        "campus_lf_bus.csv": "ce1207c3a95d8e65",
-        "campus_lf_pcc.csv": "da15b90d95dc3eef",
+        "campus_lf_bus.csv": "e1ae3d91122faf5b",
+        "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
         "campus_manifest.json": "df64bfbccb9a9347",
         "campus_metrics.csv": "df51313862dbfe8e",
         "campus_pcc.csv": "26c86d86f697296d",
-        "campus_reactive.csv": "31329d893aacfc34",
+        "campus_reactive.csv": "8e6b9d66ffd408f6",
         "campus_reported_requirements.json": "700196ca79a9dfae",
         "campus_requirement.json": "54c5cf021141b40d",
         "campus_selected.csv": "7c6bd957dc229506",

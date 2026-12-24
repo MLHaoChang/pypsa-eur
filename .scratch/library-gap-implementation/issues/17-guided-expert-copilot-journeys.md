@@ -3,7 +3,7 @@
 
 # LG-17: Prove bounded manual and AI library use across the existing workflow
 
-Status: ready-for-agent
+Status: done (#3019, #3027)
 Type: research-and-implementation
 Priority: P1
 Group: Shared

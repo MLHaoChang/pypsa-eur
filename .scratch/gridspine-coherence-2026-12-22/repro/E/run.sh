@@ -1,0 +1,1 @@
+/root/.venv-pypsa-gui/bin/python -m pytest -q -s -p no:cacheprovider -W ignore "$@" 2>&1 | grep -E "^\[|^[A-Za-z].*(:|stale)|Error|assert|passed|failed|^E " | grep -vE "^(WARNING|INFO|Model|Simplex|Objective|P-D|HiGHS|Running|LP |Coeff|Presol|Using|Solving|Depend|Performed|  )"

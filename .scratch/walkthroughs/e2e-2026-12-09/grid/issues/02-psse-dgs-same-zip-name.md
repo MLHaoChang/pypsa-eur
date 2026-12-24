@@ -1,6 +1,6 @@
 # The PSS/E and the PowerFactory download for the same hour save as the same file name
 
-Status: ready-for-agent
+Status: done (#2457)
 Severity: polish
 Area: grid (e2e walkthrough 2026-12-09)
 

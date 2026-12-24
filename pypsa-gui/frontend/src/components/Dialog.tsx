@@ -50,7 +50,7 @@ export function Dialog({
   title,
   dismissOnBackdrop = true,
   z = 9999,
-  panelClassName = 'bg-bg rounded-xl shadow-2xl w-[420px] max-w-[95vw] overflow-hidden',
+  panelClassName = 'bg-bg rounded-xl shadow-2xl w-[420px] max-w-[95vw] overflow-hidden border border-border',
   className,
   style,
   alsoTrap = null,

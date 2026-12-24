@@ -2,7 +2,7 @@
 // tabs use, links each to its tab, and never shows an absent quantity as
 // zero (no VoLL: "not modelled"; no cap, margin or target: no "met").
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { ResultsFilterProvider } from './filterContext'
@@ -123,6 +123,13 @@ describe('the Summary tab (M3)', () => {
     expect(within(card).getByText(/binding · €85\.00\/t/)).toBeTruthy()
   })
 
+  it('says beside the CO₂ total that it is too low (E5-34)', async () => {
+    api.getEmissions.mockResolvedValue({ ...EMISSIONS, efficiency_note: 'diesel_1 has no efficiency.' })
+    renderTab()
+    const card = await screen.findByTestId('summary-emissions')
+    expect((await within(card).findByRole('note')).textContent).toBe('diesel_1 has no efficiency.')
+  })
+
   it('shows unserved energy, its cost at VoLL and the shed hours', async () => {
     renderTab()
     const card = await screen.findByTestId('summary-adequacy')
@@ -139,6 +146,17 @@ describe('the Summary tab (M3)', () => {
     expect(await within(card).findByText(/not modelled/)).toBeTruthy()
     expect(within(card).queryByText(/MWh/)).toBeNull()
     expect(within(card).queryByText('Reserve margin')).toBeNull()
+  })
+
+  it('dispatch without its solve settings says so, never "not modelled"', async () => {
+    api.getLostLoad.mockResolvedValue(null)
+    api.getStatus.mockResolvedValue({ running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept: false })
+    renderTab()
+    const card = await screen.findByTestId('summary-adequacy')
+    expect(await within(card).findByText(
+      "The settings of this network's last solve are not known. Run the solve again to see this result.")).toBeTruthy()
+    expect(within(card).queryByText(/not modelled/)).toBeNull()
+    expect(within(card).queryByText(/MWh/)).toBeNull()
   })
 
   it('a reserve margin the solve enforced says whether it was met', async () => {
@@ -379,9 +397,59 @@ describe('the Summary card rows (W10 R1)', () => {
     renderTab()
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('0.6 h/yr, from the earlier solve'))
+      .toContain('0.6 h/yr, goal 3 h/yr, from the earlier solve'))
     expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('No reliability result yet')
   })
+
+  // Expert audit 01: the solve's unserved energy never hides the study's verdict.
+  const CAP = { target: { system: { achieved_ens_mwh: 0, cap_mwh: 382.44 } } }
+  const row = async (verdict: string | null, { served, adequacy = CAP }: { served?: unknown; adequacy?: unknown } = {}) => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4, dispatch: 'none' })
+    if (served instanceof Error) api.getObjectiveDecomposition.mockRejectedValue(served)
+    else api.getObjectiveDecomposition.mockReturnValue(served === 'pending' ? new Promise(() => {})
+      : Promise.resolve(served === undefined ? { served_from: 'live' } : served))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false, summary: { verdict, mc_lole_h_per_year: 44.42, target_lole_h: 3 } })
+    api.getAdequacy.mockResolvedValue(adequacy)
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    const text = () => within(rows).getByTestId('summary-row-reliability').textContent ?? ''
+    await waitFor(() => expect(text()).toMatch(verdict ? /44\.4 h\/yr/ : /unserved/))
+    if (adequacy) await waitFor(() => expect(text()).toContain('unserved'))
+    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+    return text
+  }
+
+  it.each([['fail', 'Not certified'], ['pass', 'Certified'], ['inconclusive', 'Not decided']])(
+    'a %s verdict leads the reliability row, before the solve\'s unserved energy', async (verdict, word) => {
+      const text = await row(verdict)
+      expect(text()).toMatch(new RegExp(`${word}: expected shortfall 44\\.4 h/yr, goal 3 h/yr, from the study · In the dispatch solve: .* unserved of .* allowed`))
+    })
+
+  it('with no verdict the row keeps the solve\'s unserved energy alone', async () => {
+    const text = await row(null)
+    expect(text()).not.toMatch(/shortfall|In the/)
+    expect(text()).toContain('unserved of')
+  })
+
+  it('with no energy cap and no reserve margin the verdict stands alone', async () => {
+    const text = await row('fail', { adequacy: null })
+    expect(text()).toContain('from the study')
+    expect(text()).not.toMatch(/null|solve:|·/)
+  })
+
+  it('names the study\'s solve when that is the one that answered', async () => {
+    const text = await row('fail', { served: { served_from: 'study' } })
+    await waitFor(() => expect(text()).toContain("In the study's solve: "))
+  })
+
+  it.each([['pending', 'pending'], ['failed', new Error('boom')], ['empty', null]])(
+    'names no solve while the read that says which one answered is %s', async (_, served) => {
+      const text = await row('fail', { served })
+      expect(text()).toContain('unserved of')
+      expect(text()).not.toContain('solve:')
+    })
 
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
@@ -390,8 +458,28 @@ describe('the Summary card rows (W10 R1)', () => {
     renderTab()
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
-      .toContain('0.6 h/yr, from the study (out of date)'))
+      .toContain('0.6 h/yr, goal 3 h/yr, from the study (out of date)'))
+    expect(screen.queryByTestId('summary-row-corrected')).toBeNull()
   })
+
+  it.each([['pass', true], [null, false]])(
+    'a corrected study (verdict %s) names the cause only beside a study figure', async (verdict, shown) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false, corrected_since_study: true })
+      api.getEhReview.mockResolvedValue({ status: 'ok', stale: true, summary: { verdict, mc_lole_h_per_year: 0.6, target_lole_h: 3 } })
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const row = within(await screen.findByTestId('summary-card-rows')).getByTestId('summary-row-reliability')
+      await waitFor(() => expect(row.textContent).toContain('unserved of'))
+      if (shown) {
+        await waitFor(() => expect(row.textContent).toContain('from the study (out of date)'))
+        expect(within(row).getByTestId('summary-row-corrected').textContent).toBe(
+          'An app update corrected the reliability calculation after the study ran. Run the study again to refresh.')
+      } else {
+        await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+        expect(within(row).queryByTestId('summary-row-corrected')).toBeNull()
+      }
+    })
 })
 
 // A1.6 / A1.7: an unknown total or shadow price is '—', never 0.
@@ -572,6 +660,20 @@ describe('the LP objective beside the total system cost (template-e2e 18)', () =
     expect(line.textContent).toBe("LP objective €9.02 M · not discounted"
       + " · includes existing assets' fixed cost (€1.41 M), which Guided's yearly cost leaves out")
   })
+
+  it("a plant with no load: Guided's net revenue holds that fixed cost, so the line never says it leaves it out", async () => {
+    flowApi.getFlowScope.mockResolvedValue({
+      scope: { version: 1, groups: ['capacity', 'handoff'], source: 'project', preset_id: null, options: {} },
+      cards: [], preset_id: null, preset_label: null, preset: null, no_load: true })
+    api.getStatus.mockResolvedValue({ running: false, status: 'ok', condition: 'optimal', objective: -4.55e6,
+      solve_time: 1, objective_basis: 'lp_objective', objective_discounted_to: null })
+    api.getObjectiveDecomposition.mockResolvedValue({ ...DEC, n_objective: -14.26e6, n_objective_constant: 9.7e6,
+      existing_asset_constant: 9.7e6, lp_total: -4.55e6, cost_breakdown_total: -4.55e6, nonextendable_fixed_cost_eur: 0,
+      period_weighting_adjustment_eur: 0, discount: null })
+    renderTab()
+    await vi.waitFor(() => expect(screen.getByTestId('summary-objective').textContent)
+      .toMatch(/includes existing assets' fixed cost \(€9\.70 M\)$/))
+  })
 })
 
 describe('Key capacities leaves out the grid supply (template-e2e 18)', () => {
@@ -633,6 +735,16 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(screen.queryByTestId('summary-objective')).toBeNull()
   })
 
+  it('says why the cost of an older study\'s solve is not shown', async () => {
+    studyDone()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: null, cost_before_shortfall_out_of_date: true, served_from: 'study' })
+    renderTab()
+    expect((await screen.findByTestId('summary-study-cost-old')).textContent)
+      .toBe('Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.')
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
+
   it('names no solve until the read that says which one answered has settled (walkthrough)', async () => {
     studyDone()
     api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4,
@@ -654,6 +766,15 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     renderTab()
     await waitFor(() => expect(screen.getByTestId('summary-source-stale').textContent).toContain('Out of date'))
     expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study's solve/)
+  })
+
+  it('a corrected reliability calculation leaves the study\'s solve standing', async () => {
+    studyDone()
+    api.getEhStudy.mockResolvedValue({ status: 'done', edited_since_study: false, corrected_since_study: true, report: null,
+      finished_at: Date.parse('2026-11-17T15:42:00Z') / 1000 })
+    renderTab()
+    expect((await screen.findByTestId('summary-source-from')).textContent).toMatch(/^From the reliability study's solve/)
+    expect(screen.queryByTestId('summary-source-stale')).toBeNull()
   })
 
   it('whichever solve answered is the one named, in either order', async () => {

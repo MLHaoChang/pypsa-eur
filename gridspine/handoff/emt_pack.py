@@ -83,6 +83,8 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.handoff import converter_controls as CC
+from gridspine.handoff import emt_network as NET
+from gridspine.handoff import emt_playback as PLAY
 from gridspine.handoff.emt_workbook import RSCAD_NOTES, rscad_notes, workbook
 from gridspine.handoff.test_battery import (
     C_BRACKET_NOTE,
@@ -104,7 +106,9 @@ from gridspine.handoff.test_battery import (
     validate_battery,
     voltage_factor,
 )
+from gridspine.schema.chain import chain_record
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import R20_WRITTEN, export_note
 
 #: 2 (GC-27): every file written as UTF-8 and hashed from its bytes on disk, so
@@ -201,6 +205,7 @@ class EmtPack:
 
 def pcc_data(campus) -> tuple:
     """``(bus, vn_kv, {param: (value, source)})`` of the PCC from the campus."""
+    refuse_built(campus)
     bus = str(campus.registry.at["GRID", "bus"])
     vn_kv = float(campus.net.bus.loc[campus.net.bus["name"] == bus, "vn_kv"].iloc[0])
     p = campus.params[campus.params["element"] == bus]
@@ -322,6 +327,7 @@ def battery_from_campus(campus, overrides=None) -> tuple:
     (``assumed: from max``, module docstring). Without the max case's zero
     sequence the battery is refused.
     """
+    refuse_built(campus)
     _, _, pcc = pcc_data(campus)
     sources, _ = study_sources(pcc)
     by = {g.label: g for g, _ in sources}
@@ -451,6 +457,7 @@ def stage_reference(campus, stages) -> list:
     Per stage, IEC 60909 at the PoC bus with ``installed`` energised
     (reference, not the EMT source).
     """
+    refuse_built(campus)
     from gridspine.static.campus_sc import campus_fault_levels
 
     bus, vn_kv, _ = pcc_data(campus)
@@ -601,7 +608,17 @@ if __name__ == "__main__":
 
 
 def write_emt_pack(
-    outdir, campus, *, battery=None, stages=None, model_set_id=None, ratings=None
+    outdir,
+    campus,
+    *,
+    battery=None,
+    stages=None,
+    model_set_id=None,
+    ratings=None,
+    network=False,
+    chain_fingerprint=None,
+    chain_stage=None,
+    playback=None,
 ) -> EmtPack:
     """
     Write the EMT pack into ``outdir``.
@@ -616,7 +633,19 @@ def write_emt_pack(
     are repeated in the manifest; read-back then judges on them. Ratings
     that are not the campus's declared plant ratings are refused before
     anything is written (``test_battery.check_plant_ratings``, GC-28).
+    ``network`` (DC 50) adds the campus network at its dispatch point
+    (:mod:`gridspine.handoff.emt_network`: ``network/*.csv`` and the builder
+    stub), its gaps in ``to_be_supplied.csv``; the bundle passes it, the
+    standalone writer keeps its bytes. ``chain_fingerprint`` and
+    ``chain_stage`` (the study-chain record cited, and its stage; one never
+    without the other) are in the manifest only when given, as
+    ``model_set_id`` is. ``playback``
+    (an ``emt_playback.Playback``) adds the sub-second load windows
+    (``playback/*.csv``), or, with no window, the reason in
+    ``to_be_supplied.csv``.
     """
+    refuse_built(campus)
+    cited = chain_record("EMT pack", chain_fingerprint, chain_stage)
     if ratings is not None:
         check_plant_ratings(ratings, campus)
     out = Path(outdir)
@@ -699,12 +728,27 @@ def write_emt_pack(
     if r_note:  # LG-05: only then, so a pack without a library cable keeps its bytes
         texts[README] += f"\nCable resistance: {r_note}.\n"
     supply += sheet_gaps.to_dict("records")
+    if network:
+        net_texts, net_gaps = NET.network_texts(campus.net, campus.windings, hour=True)
+        texts.update(net_texts)
+        supply += net_gaps
+        texts[README] += NET.readme_note(chain_stage)
+    elif cited:
+        texts[README] += f"\n{NET.tied_to(chain_stage)}\n"
+    if playback is not None:
+        loads = NET.network_tables(campus.net, campus.windings, hour=True).injections
+        play_texts, play_gaps = PLAY.playback_texts(playback, loads)
+        texts.update(play_texts)
+        supply += play_gaps
+        if playback.windows:
+            texts[README] += PLAY.README_NOTE
     texts[SUPPLY_CSV] = _csv(supply, SUPPLY_COLUMNS)
     if ratings is not None:
         texts[RATINGS_JSON] = ratings_json(ratings)
 
     out.mkdir(parents=True, exist_ok=True)
     for name, text in texts.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(text, encoding="utf-8", newline="\n")
     # the bytes on disk, through the read-back's recipe (GC-27)
     files = {name: file_sha256((out / name).read_bytes()) for name in sorted(texts)}
@@ -727,6 +771,7 @@ def write_emt_pack(
     }
     if model_set_id is not None:
         manifest["model_set_id"] = str(model_set_id)
+    manifest.update(cited)
     if ratings is not None:
         manifest.update(ratings.as_dict())
     (out / MANIFEST).write_text(_dumps(manifest), encoding="utf-8", newline="\n")
@@ -738,7 +783,15 @@ def write_emt_pack(
 BUNDLE_DIR = "emt"
 
 
-def bundle_emt_pack(bundle_dir, campus, rows, ratings=None) -> dict:
+def bundle_emt_pack(
+    bundle_dir,
+    campus,
+    rows,
+    ratings=None,
+    chain_fingerprint=None,
+    chain_stage=None,
+    playback=None,
+) -> dict:
     """
     The EMT pack inside a campus bundle (``<bundle>/emt/``), for its manifest.
 
@@ -748,13 +801,24 @@ def bundle_emt_pack(bundle_dir, campus, rows, ratings=None) -> dict:
     (any :class:`ContractError`, e.g. R/X = 0 at the PCC or a workbook field
     with no unit), so the PSS/E bundle is still written and the refusal is
     recorded, not dropped. Any other exception propagates. ``ratings``
-    (GC-28) is passed to :func:`write_emt_pack`.
+    (GC-28), the study-chain record and ``playback`` (DC 50) are passed to
+    :func:`write_emt_pack`, which also writes the network at this hour.
     """
+    refuse_built(campus)
     installed = set(rows.loc[rows["status"] == 1, "unit_id"])
     target = Path(bundle_dir) / BUNDLE_DIR
     shutil.rmtree(target, ignore_errors=True)  # no stale pack from an earlier export
     try:
-        p = write_emt_pack(target, campus, stages={"hour": installed}, ratings=ratings)
+        p = write_emt_pack(
+            target,
+            campus,
+            stages={"hour": installed},
+            ratings=ratings,
+            network=True,
+            chain_fingerprint=chain_fingerprint,
+            chain_stage=chain_stage,
+            playback=playback,
+        )
     except ContractError as e:  # EmtPackError and the workbook's refusals
         return {"not_written": str(e)}
     return {

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The ENTSO-E day-ahead price fetch now leaves an audit row for every fetch and every refusal, and has an org-level switch (org admin) and an instance-level switch (super-admin), each read right before the request; with a switch off no request leaves. The ENTSO-E token is never written to a row.

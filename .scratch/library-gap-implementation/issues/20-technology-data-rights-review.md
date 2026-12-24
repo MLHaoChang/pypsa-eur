@@ -3,7 +3,7 @@
 
 # LG-20: Rights review of the technology-data rows the defaults pack ships (LG01-R1)
 
-Status: done (review table written; owner clearance pending)
+Status: done (#2882, #2890; 25 rows cleared by LG20-CLEAR, 79 stay a gap until DEA answers the owner)
 Type: research
 Priority: P2
 Group: Shared

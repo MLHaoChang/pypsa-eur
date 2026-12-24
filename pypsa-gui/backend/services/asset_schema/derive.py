@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from services.asset_schema.schema import CLASS_ATTR, composite_parts, part_columns
-from services.solver.periodized_costs import _annuity
+from services.solver.periodized_costs import Rates, _annuity
 
 
 def class_label(component_class: str) -> str:
@@ -112,10 +112,13 @@ def split_parts(component_class: str, kwargs: dict) -> tuple[dict, dict]:
     return rest, parts
 
 
-def effective_discount_rate(asset_rate: Any, global_rate: float) -> float:
-    """The asset's own rate when it has one, else the project's."""
+def effective_discount_rate(asset_rate: Any, project: Rates | float) -> float:
+    """The rate that annuitises an asset: its own when it has one, else the project's. `Rates` makes the nominal
+    rate real; a float says both are used as they are (inside a fill, or a study that states a real rate)."""
     r = number(asset_rate)
-    return r if r is not None else float(global_rate)
+    if isinstance(project, Rates):
+        return project.real(r)
+    return r if r is not None else float(project)
 
 
 def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *, discount_rate: float) -> None:
@@ -140,3 +143,40 @@ def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *,
             df.at[name, col] = float("nan") if v is None else v
     for col, v in derived.items():
         df.at[name, col] = v
+
+
+def upfront_zero_beside_yearly(row) -> bool:
+    """An upfront cost of 0 beside a yearly cost: the solve takes the 0 and ignores the yearly cost."""
+    return number(row.get("overnight_cost")) == 0 and bool(number(row.get("capital_cost")))
+
+
+def scale_purchase_cost(n, component_class: str, name: str, factor: float, *, discount_rate: float) -> bool:
+    """
+    Multiply an asset's purchase cost by `factor` where the solve reads it; False when it has none. A priced
+    composite asset moves each part's upfront cost, and its FOM share / `factor` so its fixed O&M stays put. A plain
+    asset moves `overnight_cost` and `capital_cost` together, since the solve ignores the second beside the first:
+    an upfront cost of 0 counts too, so nothing moves then.
+    """
+    df = getattr(n, CLASS_ATTR[component_class])
+    row = df.loc[name]
+    if has_parts(component_class, row):
+        parts: dict[str, float] = {}
+        for spec in composite_parts(component_class):
+            overnight = number(row.get(spec.column("overnight")))
+            if overnight is None:
+                continue
+            parts[spec.column("overnight")] = overnight * factor
+            share = number(row.get(spec.column("fom_share")))
+            if share:
+                parts[spec.column("fom_share")] = share / factor
+        apply_parts(n, component_class, name, parts, discount_rate=discount_rate)
+        return any(parts.get(s.column("overnight")) for s in composite_parts(component_class))
+    if number(row.get("overnight_cost")) == 0:
+        return False
+    moved = False
+    for col in ("capital_cost", "overnight_cost"):
+        value = number(row.get(col))
+        if value:
+            df.at[name, col] = value * factor
+            moved = True
+    return moved

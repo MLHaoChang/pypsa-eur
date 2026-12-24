@@ -39,7 +39,9 @@ a script with ``ast`` and refuses any other file, an absolute path, an import
 outside psspy/dyntools/os, ``open``/``eval``/``exec``/``__import__``, and
 any ``os`` call outside ``os.path`` (GK condition S1). The one ``open`` allowed
 is ``open(os.path.join(HERE, '<file>.csv'), 'w')`` on a pack file, with
-``HERE`` bound once to the script's own directory. The one ``os`` call outside
+``HERE`` bound once to the script's own directory; a system-event script
+(:mod:`gridspine.handoff.psse_system_cases`) may also read a declared pack
+input, only as ``with open(os.path.join(HERE, '<input>'), 'r')``. The one ``os`` call outside
 ``os.path`` allowed is :data:`MAKEDIRS`, once, as a top-level statement: it
 creates ``results/`` before ``psspy.strt`` writes the ``.out`` there (GC-27).
 
@@ -310,6 +312,31 @@ def _open_ok(node, allowed):
     )
 
 
+def _open_read_ok(node, inputs, with_exprs):
+    """
+    True for exactly ``open(os.path.join(HERE, '<input>'), 'r')`` as the
+    context expression of a ``with`` (so it is closed), on a declared pack
+    input (D6 of DC 47's plan GO): a read never names an output, a computed
+    name, or any mode but ``'r'``.
+    """
+    if id(node) not in with_exprs or node.keywords or len(node.args) != 2:
+        return False
+    path, mode = node.args
+    if not (isinstance(mode, ast.Constant) and mode.value == "r"):
+        return False
+    if not (isinstance(path, ast.Call) and _dotted(path.func) == "os.path.join"):
+        return False
+    if path.keywords or len(path.args) != 2:
+        return False
+    here, name = path.args
+    return (
+        isinstance(here, ast.Name)
+        and here.id == "HERE"
+        and isinstance(name, ast.Constant)
+        and name.value in inputs
+    )
+
+
 def _makedirs_ok(tree) -> tuple:
     """
     ``(exempt node ids, problems)``: the nodes of the one top-level
@@ -352,17 +379,31 @@ def _solve_order_ok(tree):
     return not want
 
 
-def check_script(text, allowed_files, channels=()) -> set:
+def check_script(text, allowed_files, channels=(), inputs=()) -> set:
     """
     Parse ``text`` and return the file names it references; raise ContractError
     listing every breach of the pack contract (module docstring).
 
     A string literal names a file when it has no whitespace and ends in an
     extension, or holds a path separator; docstrings are skipped.
+
+    ``inputs`` are the pack files the script may read (a system case's load
+    playback series): each must be pack-local, and is opened only by
+    :func:`_open_read_ok`, never written. Without inputs nothing changes.
     """
     tree = ast.parse(text)
     exempt, problems = _makedirs_ok(tree)
-    allowed, files, literals = set(allowed_files), set(), set()
+    inputs = set(inputs)
+    for name in sorted(inputs):
+        _pack_local("input", name)
+    allowed, files, literals = set(allowed_files) | inputs, set(), set()
+    writable = allowed - inputs
+    with_exprs = {
+        id(item.context_expr)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.With)
+        for item in n.items
+    }
     docs = {
         id(n.body[0].value)
         for n in ast.walk(tree)
@@ -398,7 +439,9 @@ def check_script(text, allowed_files, channels=()) -> set:
                     problems.append(f"import of {bad} from {node.module}")
         elif isinstance(node, ast.Call):
             name = _dotted(node.func)
-            if name == "open" and _open_ok(node, allowed):
+            if name == "open" and _open_ok(node, writable):
+                continue
+            if name == "open" and _open_read_ok(node, inputs, with_exprs):
                 continue
             if name.split(".")[-1] in _FORBIDDEN_CALLS or "subprocess" in name:
                 problems.append(f"call to {name}")

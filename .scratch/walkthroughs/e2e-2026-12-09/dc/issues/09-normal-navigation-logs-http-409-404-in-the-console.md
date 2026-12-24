@@ -1,6 +1,6 @@
 # Normal navigation logs HTTP 409/404 in the console
 
-Status: needs-triage
+Status: done (#2562)
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Whole app
 

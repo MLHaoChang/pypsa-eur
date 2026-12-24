@@ -274,7 +274,7 @@ def set_pending(
 
 
 def clear_pending(state: dict) -> None:
-    state.pop(PENDING_KEY, None)
+    state[PENDING_KEY] = None
 
 
 def effective_pin(project_dir: Path | None, state: dict) -> dict | None:

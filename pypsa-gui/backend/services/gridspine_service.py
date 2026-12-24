@@ -44,6 +44,11 @@ from db.models import Project
 from services.atomic_io import atomic_write_bytes
 from services import project_acl
 from services import project_registry
+from services.solver import inactive_parts, open_branches
+
+# A study solves in this process through `gridspine.producers.pypsa_nodal`.
+inactive_parts.install()
+open_branches.install()
 
 # `gridspine` is the repository's own package, installed EDITABLE into every
 # pixi environment from the root `pyproject.toml` (increment-4 decision D5,
@@ -527,6 +532,10 @@ def _require_solved_network(nc: Path, row) -> None:
             status_code=422,
             detail=f"Project '{row.name}' is not solved — solve it and save, then pick it as the source",
         )
+    from routers.projects import _drop_unopened_staged_flow
+
+    if why := _drop_unopened_staged_flow(n, nc.parent)[1]:
+        raise HTTPException(status_code=422, detail=f"Project '{row.name}' is not solved. {why}")
 
 
 def _project_for_network(db, project, path):

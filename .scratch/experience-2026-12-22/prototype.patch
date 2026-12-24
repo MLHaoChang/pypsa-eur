@@ -1,0 +1,334 @@
+diff --git a/pypsa-gui/frontend/src/layout/Sidebar.tsx b/pypsa-gui/frontend/src/layout/Sidebar.tsx
+index 3d9d59f3..8652447b 100644
+--- a/pypsa-gui/frontend/src/layout/Sidebar.tsx
++++ b/pypsa-gui/frontend/src/layout/Sidebar.tsx
+@@ -40,6 +40,7 @@ import { showResultsTab } from './flowNavigation'
+ import {
+   ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookViews, workbookBlock, type WorkbookChoice,
+ } from './sidebar/ResultsWorkbookPicker'
++import { GuidedSectionRail } from './sidebar/GuidedSectionRail'
+ import { STEPS, stepsForKind, type Step, type StepId } from './sidebar/steps'
+ import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
+ import { STUDY_KIND } from '../utils/projectActions'
+@@ -1493,6 +1494,7 @@ export default function Sidebar() {
+               <HubDesignNavButton />
+             </div>
+           )}
++          {guided && !isStudy && <GuidedSectionRail />}
+ 
+           {/* Guided keeps its PROJECT section in the body (spec §3.5); Expert
+               moves the project to the footer card and lists the steps. */}
+diff --git a/pypsa-gui/frontend/src/layout/sidebar/GuidedSectionRail.tsx b/pypsa-gui/frontend/src/layout/sidebar/GuidedSectionRail.tsx
+new file mode 100644
+index 00000000..5aa5cb00
+--- /dev/null
++++ b/pypsa-gui/frontend/src/layout/sidebar/GuidedSectionRail.tsx
+@@ -0,0 +1,39 @@
++import { FlowStateDot } from '../../components/FlowStateDot'
++import { useProjectFlow } from '../../hooks/useProjectFlow'
++import { SECTION_META } from '../flowSections'
++import { useUIStore } from '../../store/uiStore'
++import { SECTION_STEP, useHubDesignStore } from '../../pages/hubDesign/hubDesignStore'
++import { countOpen, countWords } from '../../utils/flowItems'
++import type { FlowSectionId } from '../../api/flow'
++
++export function GuidedSectionRail() {
++  const { section } = useProjectFlow()
++  const active = useUIStore(s => s.activeSection)
++  const pick = (id: FlowSectionId) => {
++    useUIStore.getState().setSlidePanel('hubDesign')
++    const step = SECTION_STEP[id]
++    if (step) useHubDesignStore.getState().setStep(step, { user: true })
++    else useUIStore.getState().setActiveSection(id)
++  }
++  return (
++    <nav aria-label="Project flow sections" className="px-2 pt-1 pb-2 flex flex-col">
++      {SECTION_META.map(m => {
++        const s = section(m.id)
++        const stateless = m.id === 'readiness' || m.id === 'results'
++        const on = active === m.id
++        const open = countWords(countOpen(s?.items ?? []))
++        return (
++          <button key={m.id} type="button" onClick={() => pick(m.id)} aria-current={on ? 'step' : undefined}
++            className={`flex items-center gap-2 rounded px-2 py-1.5 text-left ${on ? 'bg-tint text-accent font-semibold' : 'text-text hover:bg-bg-2'}`}>
++            <span className="w-4 shrink-0 text-right font-mono text-[10px] text-muted">{m.number}</span>
++            <span className="min-w-0 flex-1">
++              <span className="block truncate text-[12px]">{m.label}</span>
++              {!stateless && open && <span className="block truncate text-[10px] font-normal text-muted">{open}</span>}
++            </span>
++            {!stateless && <FlowStateDot state={s?.state ?? null} />}
++          </button>
++        )
++      })}
++    </nav>
++  )
++}
+diff --git a/pypsa-gui/frontend/src/pages/Results.tsx b/pypsa-gui/frontend/src/pages/Results.tsx
+index f3f255f4..a6bb7f74 100644
+--- a/pypsa-gui/frontend/src/pages/Results.tsx
++++ b/pypsa-gui/frontend/src/pages/Results.tsx
+@@ -819,17 +819,17 @@ export default function Results() {
+     >
+       <PageHeader
+         eyebrow={uiMode === 'guided' && !discussedRun ? 'Hub design · results' : undefined}
+-        title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
++        title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : <>Results <span className="text-[11px] font-normal text-muted">{fromStudySolve ? 'from the reliability study' : 'from the latest solve'} · {windowWords} · {periodWords}</span></>}
+         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
+           ? guidedSubtitle
+-          : 'Capacity expansion, dispatch, load flow, prices, and emissions from the last solve.'}
++          : undefined}
+         actions={
+           <>
+             {/* Guided reaches these tabs from the hub design's "Open the
+                 detail"; this is the way back to the step it came from (UX
+                 template audit M10, owner decision D2). */}
+             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
+-            {status && !discussedRun && !isStudy && (
++            {status && !discussedRun && !isStudy && uiMode === 'guided' && (
+               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
+                 {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
+                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
+@@ -845,7 +845,7 @@ export default function Results() {
+       {/* What the views below read from. Expert only: in Guided the hub
+           design has already named the project and the window, and
+           "selected entity: none" read like an error (UX template audit M2). */}
+-      {uiMode !== 'guided' && (
++      {false && (
+         <div className="mx-4 text-xs text-muted" data-testid="results-source-context">
+           Current project: {currentProject ?? 'unsaved'}
+           {selectedEntity && <> · selected {selectedEntity.type}: {selectedEntity.name}</>}
+@@ -936,7 +936,7 @@ export default function Results() {
+           Compare
+         </button>}
+       </div>
+-      {shownGroup && (
++      {shownGroup && uiMode === 'guided' && (
+         <GroupHeader group={shownGroup} status={status} outsideScope={outside}
+           pastRun={discussedRun ? { runId: discussedRun.runId, startedAt: discussedRunStartedAt } : null} />
+       )}
+@@ -955,17 +955,14 @@ export default function Results() {
+               </button>
+             )
+           })}
+-        </div>
+-      )}
+-      {(subViews.length > 1 || subViews.some(t => t.id === advancedTab)) && (
+-        <div className="flex items-center shrink-0 border-b border-border bg-bg px-2 gap-0 overflow-x-auto"
+-          data-testid="results-subviews">
+-          {subViews.map(t => renderTab(t))}
++          {(subViews.length > 1 || subViews.some(t => t.id === advancedTab)) && <><span aria-hidden className="mx-2 h-4 w-px bg-border" />{subViews.map(t => renderTab(t))}</>}
++          <span className="flex-1" />
++          <button type="button" onClick={() => setFilterOpen(o => !o)} className="flex items-center gap-1 px-2 text-[11px] text-muted hover:text-text"><Filter size={11} />Horizon: {isFiltered ? 'filtered' : 'all'}</button>
+         </div>
+       )}
+ 
+       {/* ── Horizon filter (expandable) ──────────────────────────── */}
+-      {!discussedRun && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
++      {!discussedRun && (filterOpen || uiMode === 'guided') && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
+         <button
+           onClick={() => setFilterOpen(o => !o)}
+           className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] text-muted hover:text-text"
+diff --git a/pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.tsx b/pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.tsx
+index a8d4ce58..1d8b0e7f 100644
+--- a/pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.tsx
++++ b/pypsa-gui/frontend/src/pages/hubDesign/HubDesignPanel.tsx
+@@ -146,9 +146,9 @@ export default function HubDesignPanel() {
+         <div className="flex flex-wrap items-center justify-between gap-3">
+           {/* A tour's reveal clicks are not the user moving the rail: they
+               must not suppress the jump to Results (P24-FE gate B2). */}
+-          <StepRail flow={flow} section={viewSection} improveShown={cardStep === 'improve'}
++          <span className="hidden"><StepRail flow={flow} section={viewSection} improveShown={cardStep === 'improve'}
+             onPick={pickSection}
+-            onPickImprove={() => setStep('improve', { user: useUIStore.getState().guidedTourHolds === 0 })} />
++            onPickImprove={() => setStep('improve', { user: useUIStore.getState().guidedTourHolds === 0 })} /></span>
+           <GuideButton tourId="hub_design" testId="hub-guide-button" label="Guide"
+             autoOfferFor={settled ? project : null} />
+         </div>
+diff --git a/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx b/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx
+index 7f2da776..aeb0be6c 100644
+--- a/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx
++++ b/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsCard.tsx
+@@ -288,7 +288,6 @@ export function ResultsCard() {
+             </p>
+             <WhyThisNumber figure="verdict" />
+           </>)}
+-          <WhatWeAssumed testId="hub-results-what-we-assumed" />
+           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
+           {cheaper && (
+             <p data-testid="hub-results-cheaper-duration" className="text-[12px] text-text">
+@@ -344,7 +343,7 @@ export function ResultsCard() {
+ 
+       {/* The product costs share the headline's two-column grid (UX 31): hydrogen left, ammonia right,
+           a lone tile in the left column. */}
+-      {(lcoh?.value != null || lcoa != null) && (
++      {(!hasNoVerdict(template?.id) && lcoh?.value != null || lcoa != null) && (
+         <div data-testid="hub-results-products" className="grid grid-cols-2 gap-2">
+           {/* The cost of the product, where the design makes one (issue 28): hydrogen's levelised cost per kg,
+               from the study report's TEA block; absent for a design with no electrolyser. */}
+@@ -394,6 +393,10 @@ export function ResultsCard() {
+         </div>
+       )}
+ 
++      <details className="rounded border border-border px-3 py-2 text-[12px]">
++        <summary className="cursor-pointer font-semibold text-text">Assumptions behind this result</summary>
++        <div className="mt-2"><WhatWeAssumed testId="hub-results-what-we-assumed" /></div>
++      </details>
+       {gaps.length > 0 && (
+         <div className="flex flex-col gap-1 text-[12px]">
+           <span className="font-semibold text-text">
+diff --git a/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx b/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx
+index dc8c6afc..7dc2256e 100644
+--- a/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx
++++ b/pypsa-gui/frontend/src/pages/hubDesign/cards/ResultsHeadline.tsx
+@@ -288,8 +288,14 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
+   const note = mixedSourceNote(figures)
+   return (
+     <section aria-label="Headline figures" data-testid="hub-results-headline" className="flex flex-col gap-2">
++      {reliability.lole != null && (
++        <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
++          stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
++          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} />
++      )}
++      {reliability.noVerdict && h2Cards.length > 0 && <div className="grid grid-cols-2 gap-2">{h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}</div>}
+       <div className="grid grid-cols-2 gap-2">
+-        {rel && <div className="flex flex-col gap-1 self-start"><TileFigure tile={rel} testId="hub-results-reliability" studyBanner={reliability.stale === true}
++        {rel && !reliability.noVerdict && <div className="flex flex-col gap-1 self-start"><TileFigure tile={rel} testId="hub-results-reliability" studyBanner={reliability.stale === true}
+           dimmed={freshnessUnknown} />{!reliability.noVerdict && <WhyThisNumber figure="expected_shortfall" />}</div>}
+         {cost && <div className="flex flex-col gap-1 self-start">{cost}<WhyThisNumber figure="design_cost" value={costEur} /></div>}
+         {npv && (
+@@ -310,14 +316,9 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
+           <LcoeFigure read={headline.isError ? { kind: 'failed' } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
+         )}
+         {co2 && <Co2Figure card={co2} />}
+-        {h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}
++        {!reliability.noVerdict && h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}
+       </div>
+       {note && <p role="note" data-testid="hub-results-mixed" className="text-[11.5px] text-muted">{note}</p>}
+-      {reliability.lole != null && (
+-        <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
+-          stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
+-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} />
+-      )}
+     </section>
+   )
+ }
+diff --git a/pypsa-gui/frontend/src/pages/results/Dispatch.tsx b/pypsa-gui/frontend/src/pages/results/Dispatch.tsx
+index 5474a41a..003a5689 100644
+--- a/pypsa-gui/frontend/src/pages/results/Dispatch.tsx
++++ b/pypsa-gui/frontend/src/pages/results/Dispatch.tsx
+@@ -82,7 +82,7 @@ const GROUP_STYLE: Record<GroupKey,
+   Renewables:     { color: 'var(--color-chart-3)', Icon: Wind,            unit: 'MW' },
+   Storage:        { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MW' },
+   'Storage SoC':  { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MWh' },
+-  Load:           { color: 'var(--color-chart-key)', Icon: Zap,             unit: 'MW' },
++  Load:           { color: 'var(--color-carrier-load)', Icon: Zap,             unit: 'MW' },
+   Links:          { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
+   Stores:         { color: 'var(--color-chart-3)', Icon: Database,        unit: 'MW' },
+   'Stores Energy':{ color: 'var(--color-chart-3)', Icon: Database,        unit: 'MWh' },
+diff --git a/pypsa-gui/frontend/src/pages/results/EnergyFlowsTab.tsx b/pypsa-gui/frontend/src/pages/results/EnergyFlowsTab.tsx
+index f335533b..33b6f954 100644
+--- a/pypsa-gui/frontend/src/pages/results/EnergyFlowsTab.tsx
++++ b/pypsa-gui/frontend/src/pages/results/EnergyFlowsTab.tsx
+@@ -58,7 +58,7 @@ function FlowLinkShape(props: {
+   return (
+     <path
+       d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
+-      fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.4} />
++      fill="none" stroke={payload.color} strokeWidth={Math.max(1, linkWidth)} strokeOpacity={0.5} />
+   )
+ }
+ 
+@@ -137,7 +137,7 @@ export function seriesName(key: string): string {
+   return m ? `${legendName(m[1])} ${m[2]}` : legendName(key)
+ }
+ 
+-function SeriesChart({ title, series, index }: {
++export function SeriesChart({ title, series, index }: {
+   title: string; series: Record<string, number[]>; index: string[]
+ }) {
+   const keys = Object.keys(series)
+diff --git a/pypsa-gui/frontend/src/pages/results/SummaryTab.tsx b/pypsa-gui/frontend/src/pages/results/SummaryTab.tsx
+index f62d1397..6bc72fc8 100644
+--- a/pypsa-gui/frontend/src/pages/results/SummaryTab.tsx
++++ b/pypsa-gui/frontend/src/pages/results/SummaryTab.tsx
+@@ -4,6 +4,10 @@
+ // query keys so the cache is shared, and a link into its tab. Absent is never
+ // shown as zero: a quantity the solve did not model says so, and a standard
+ // that was not set is not shown as met.
++import { loleCi } from '../hubDesign/cards/ResultsCard'
++import { SeriesChart } from './EnergyFlowsTab'
++import { energyFlowsApi } from '../../api/energyFlows'
++import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
+ import ResultsOutOfDate, { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+ import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+ import { showGridReadiness } from '../../layout/flowNavigation'
+@@ -165,6 +169,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
+   const { data: processView } = useQuery({
+     queryKey: nk(project, 'results', 'process_view'), queryFn: resultsApi.getProcessView, retry: false,
+   })
++  const { data: flows } = useQuery({ queryKey: nk(project, 'proto-flows'), queryFn: () => energyFlowsApi.get({}) })
+   const { data: readiness } = useGridReadiness()
+   // The grid supply's connection, which Key capacities names in place of the supply's placeholder size.
+   const { flow, section: flowSection } = useProjectFlow()
+@@ -292,6 +297,15 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
+   return (
+     <div className="p-4 flex flex-col gap-3" data-testid="results-summary"
+       data-result-tab="summary" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
++      <div className="grid gap-3 lg:grid-cols-2">
++        <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-bg-2 px-4 py-3">
++          {studyLole != null && review?.summary?.target_lole_h != null ? (<>
++            <p className="text-[14px] font-semibold text-text">{studyHeadline(review, report)}</p>
++            <ReliabilityBullet lole={studyLole} target={review.summary.target_lole_h} ci={loleCi(report)} stale={false} />
++          </>) : review == null ? <div role="status" aria-busy="true" className="h-24 rounded bg-bg-3" /> : <p className="text-[14px] font-semibold text-text">No reliability verdict for this site type. The cost of the product and the yearly bill are below.</p>}
++        </div>
++        {flows?.series && <SeriesChart title="Supply" series={flows.series.supply} index={flows.series.index} />}
++      </div>
+       <HeadlineStrip />
+       {!sourceKnown ? null : fromStudy ? (
+         // The study's own solve when the project has no dispatch solve of its own (template-e2e 58).
+@@ -338,7 +352,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
+               : [totalCostWords(c.total).value, totalCostBasis(multiPeriod && c.period == null), totalCostWords(c.total).note].filter(Boolean).join(' '),
+               ll?.total_mwh != null && ll.total_mwh > 0 && !inStrip('unserved_energy') ? `${fmtEnergy(ll.total_mwh)} unserved` : null,
+             ].filter(Boolean).join(' · '),
+-          reliability: target
++          reliability: studyReliability != null ? studyReliability : target
+             ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
+             : rm ? `Reserve margin ${rm.text}` : studyReliability,
+           // The scorecard's own count (its one home is Readiness › Grid readiness).
+diff --git a/pypsa-gui/frontend/src/pages/results/energyFlows.ts b/pypsa-gui/frontend/src/pages/results/energyFlows.ts
+index 259d7e8b..aa885c05 100644
+--- a/pypsa-gui/frontend/src/pages/results/energyFlows.ts
++++ b/pypsa-gui/frontend/src/pages/results/energyFlows.ts
+@@ -19,6 +19,7 @@ export interface FlowSankey { nodes: FlowNode[]; links: FlowLink[] }
+ // so the Sankey follows light and dark. Recharts writes these into SVG
+ // `fill`/`stroke`, where `var(--…)` resolves; the PNG/SVG export resolves them
+ // to literals (shared.tsx).
++import { carrierColour } from '../../components/charts/chartTheme'
+ const c = (n: number) => `var(--color-chart-${n})`
+ export const SOURCE_COLORS: Record<string, string> = {
+   'Grid import': c(2), solar: c(3), wind: c(4), gas: c(1), diesel: c(1), hydro: c(2),
+@@ -33,13 +34,12 @@ export const PROCESS_COLOR = c(1)
+ 
+ export function sourceColor(name: string, index: number): string {
+   if (isProcessNode(name)) return PROCESS_COLOR
+-  return SOURCE_COLORS[name.toLowerCase()] ?? SOURCE_COLORS[name]
+-    ?? PALETTE[index % PALETTE.length]
++  return carrierColour(name, index)
+ }
+ 
+ export function destinationColor(name: string): string {
+   if (isProcessNode(name)) return PROCESS_COLOR
+-  return name === 'Losses' ? LOSS_COLOR : name === 'Export' ? EXPORT_COLOR : DEST_COLOR
++  return name === 'Losses' ? LOSS_COLOR : name === 'Export' ? EXPORT_COLOR : carrierColour('load')
+ }
+ 
+ /** MWh with a unit prefix that keeps three significant figures. */
+@@ -73,7 +73,7 @@ export function sankeyData(rows: EnergyFlowRow[]): FlowSankey {
+ 
+   const links = new Map<string, FlowLink>()
+   const bump = (from: string, to: string, r: EnergyFlowRow) => {
+-    const key = `${from}\u0000${to}`
++    const key = `${from}\u0000${to}\u0000${r.source}`
+     const link = links.get(key) ?? { source: at.get(from)!, target: at.get(to)!, value: 0, rows: [], color: '' }
+     link.value += r.mwh
+     link.rows.push(r)

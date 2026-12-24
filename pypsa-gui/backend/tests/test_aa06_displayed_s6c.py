@@ -284,7 +284,7 @@ def test_grid_forming_with_nothing_run_serves_its_not_run_payloads_never_204(
         assert body["binding"][f"{part}_state"] == "not_run"
 
 
-@pytest.mark.parametrize("state", ["stale", "incomplete"])
+@pytest.mark.parametrize("state", ["stale", "incomplete", "not_evaluated"])
 def test_a_control_strategy_out_of_date_or_incomplete_is_shown(client, hub, state):
     hub.payloads["control_strategy"] = {**SHOWN["control_strategy"], "state": state}
     hub.payloads["gfm"] = {**SHOWN["gfm"], "state": "stale"}
@@ -870,7 +870,7 @@ def test_the_s6c_views_claim_displayed_data_and_the_registry_holds():
             displayed_adapters.for_target({"panel_id": "results", "results_tab": tab})
             is displayed_adapters.ADAPTERS[tab]
         )
-    for tab in ("grid_code", "electrical_design", "investment"):
+    for tab in ("grid_code", "investment"):
         assert views[tab].verification == "mounted_view"
     displayed_adapters.check_registry(result_views.RESULT_VIEWS)
 
