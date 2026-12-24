@@ -724,7 +724,13 @@ def seeded(request):
 
 
 @pytest.fixture
-def baseline(client, session_ctx, install_network, tmp_path, ties, template, seeded):
+def goal_h(request):
+    """The site's reliability goal, h/yr."""
+    return getattr(request, "param", 2.0)
+
+
+@pytest.fixture
+def baseline(client, session_ctx, install_network, tmp_path, ties, template, seeded, goal_h):  # fmt: skip
     """The shipped template's network as the run's project (eh_microgrid
     unless parametrized), its battery candidate capped at `seeded` MW (5 MW
     by default: the seeded undersized battery; None ships it as built), with
@@ -745,7 +751,7 @@ def baseline(client, session_ctx, install_network, tmp_path, ties, template, see
     assert response.status_code == 200, response.text
     ctx = session_ctx(client)
     ctx.solver_state["solver_config"] = SolverConfig(
-        **{**T.solver_config(template), "target_lole_h": 2.0}
+        **{**T.solver_config(template), "target_lole_h": goal_h}
     )
     binding = PyPSAService.bind_request_context(ctx)
     cell = PyPSAService.bind_turn_cell()
@@ -1761,9 +1767,35 @@ def goal_granted(session, site, detached):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("seeded", [None], indirect=True)
-@pytest.mark.parametrize("template", list(REFS), indirect=True)
+@pytest.mark.parametrize("goal_h", [2.0], indirect=True)
+@pytest.mark.parametrize("template", ["eh_microgrid"], indirect=True)
+def test_a_goal_that_failed_starts_leave_open_stops_the_run(
+    goal_granted, rated, fake_report, template, seeded, goal_h
+):
+    """E4-40: with failed starts counted, the shipped microgrid's shortfall lies
+    on both sides of 2 h/yr: the run stops at the result gate and asks, it
+    doesn't hand off."""
+    from tests.test_harness_run_loops import go
+    from tests.test_harness_run_report_handoff import runner as run_runner
+    from tests.test_harness_runner import Clicks
+
+    task, path = goal_granted(REFS[template])
+    run = go(run_runner(Clicks(refs={"solve.2"})), path, task)["run"]
+    assert (run["stage"], run["status"]) == ("result_gate", "needs_user")
+    gate = run["stages"]["result_gate"]["gate"]
+    assert gate["passed"] is False
+    [lole] = [r for r in gate["rules"] if r["rule"] == "eh.adequacy.lole"]
+    assert (lole["verdict"], lole["facts"][0]["value"]) == ("not_evaluated", "not_confident")
+    assert "it never counts as met" in lole["reason"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("seeded", [None], indirect=True)
+@pytest.mark.parametrize(
+    "template, goal_h", [("eh_microgrid", 4.0), ("eh_microgrid_staged", 2.0)], indirect=True
+)
 def test_the_hand_off_run_on_each_template(
-    goal_granted, rated, fake_report, template, seeded
+    goal_granted, rated, fake_report, template, seeded, goal_h
 ):
     """The shipped profile on its shipped template (no seeded battery), the
     EH study with its off-grid stress, the island check and the LOLE coupling
@@ -1774,8 +1806,9 @@ def test_the_hand_off_run_on_each_template(
     - the EH study charges 2 of its 2 + K = 3 reserved solves: ens_solve 1,
       dtc_stress 1 (K = 1, the subsea tie), frontier skipped;
     - the island check survives on its one solve, no L2 round, an empty ledger;
-    - the coupling loop meets the goal on its first solve: 2 h/yr on the
-      network's horizon (1 year, h/yr; the staged 18 years, 36 h per horizon),
+    - the coupling loop meets the goal on its first solve: 4 h/yr on the
+      network's horizon of 1 year (2 h/yr stays open since failed starts count,
+      see the test above); the staged 2 h/yr on 18 years, 36 h per horizon,
       and its closing re-solve restores the base: 2 solves of 4 reserved;
     - mg.island.frequency (not_run, 12c runs no campus study),
       mg.fuel.autonomy (not_modelled) and both mg.ic.* rules (not_run, no
@@ -1860,7 +1893,7 @@ def test_the_hand_off_run_on_each_template(
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
     assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
-    assert loop["target_lole_h"] == pytest.approx(2.0 * years)
+    assert loop["target_lole_h"] == pytest.approx(goal_h * years)
     assert loop["basis"] == (
         "hours_per_year" if template == "eh_microgrid" else "hours_per_horizon"
     )
