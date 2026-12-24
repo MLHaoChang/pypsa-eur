@@ -30,8 +30,10 @@ each machine's (bus number, machine ID) from the RAW's own counter, so the
 .dyr and the CSV attach to the machines the .raw declares.
 
 **Values.** A genset's H, x''d, x_d (its saturated ``xd_sat``) and droop come
-from its island data; the rest of GENSAL, DEGOV1 and SEXS are typical values,
-listed in the README as ``typical (assumed)``. Every gas engine is a DEGOV1
+from its island data. DEGOV1's time constants and gain are measured on one set
+(``governor.MEASURED``); a genset they do not hold alone on its island gets no
+governor and the pack says it is incomplete (``psse_pack.INCOMPLETE``). The rest of
+GENSAL, DEGOV1 and SEXS are typical values, listed in the README as ``typical (assumed)``. Every gas engine is a DEGOV1
 too (owner decision): a diesel model approximates it, ledgered. A GFM's
 droops, P range and current limit come from its island data, converted from
 its P_n to the inverter's S_n base; the rest are the WECC specifications'
@@ -76,6 +78,7 @@ from gridspine.ingest.campus import LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
+from gridspine.static import governor
 from gridspine.static.campus_flow import apply_hour
 from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
                                              is_placeholder)
@@ -86,16 +89,13 @@ TYPICAL = "typical (assumed)"
 #: of x''d and X_q a share of X_d, so the reactance ordering holds.
 GENSAL_TYPICAL = {"d": 0.0, "xd_p": 0.25, "t_do_p": 2.0, "t_do_pp": 0.03, "t_qo_pp": 0.05, "s1": 0.1, "s12": 0.4}
 XQ_SHARE, XL_SHARE, XDP_OVER_XDPP = 0.6, 0.5, 1.5
-#: DEGOV1 values a campus genset does not state (assumed). M = 1: droop on
-#: electrical power; K = 1 / DROOP; an isochronous governor has DROOP = 0
-#: and K = 1 / ISO_DROOP, on P_n. DEGOV1 and TGOV1 read the droop, K and the
-#: limits on MBASE (NERC governor guide, June 2019, Table 1.4), so what a
-#: genset states on P_n is converted (``_per_mbase``).
-DEGOV1_TYPICAL = {"m": 1, "t1": 0.2, "t2": 0.1, "t3": 0.5, "t4": 1.0, "t5": 0.1, "t6": 0.2, "td": 0.024,
-                  "tmin": 0.0, "te": 0.1}
+#: The droop a blocked TGOV1 writes. DEGOV1 and TGOV1 read the droop and the limits on MBASE (NERC governor
+#: guide, June 2019, Table 1.4), so what a genset states on P_n is converted (``_per_mbase``,
+#: ``governor.drafted``).
 ISO_DROOP = 0.04
 #: SEXS values (assumed); EMAX by the island data's ``excitation``.
 SEXS_TYPICAL = {"ta_tb": 0.1, "tb": 10.0, "k": 50.0, "te": 0.05, "emin": 0.0}
+_DEGOV1_FIELDS = ("m", "t1", "t2", "t3", "k", "t4", "t5", "t6", "td", "tmax", "tmin", "droop", "te")
 SEXS_EMAX = {"avr_pmg": 4.0, "avr_shunt": 3.0}
 #: The WECC example values for what the campus does not state.
 REGFM_A1_EXAMPLE = {"XL": 0.15, "kpv": 0.0, "kiv": 5.86, "Emax": 1.15, "Emin": 0.0, "kppmax": 0.01, "kipmax": 0.1,
@@ -121,8 +121,15 @@ LEDGER = (
     LEDGER_GRID,
     "campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: "
     "mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n",
-    "campus bundle: the droop, gain and power limits of a genset's DEGOV1 and TGOV1 are converted from P_n to the "
-    "machine's MBASE: DROOP = R MBASE / P_n, K = P_n / (R MBASE), Pmax = P_n / MBASE. Both models read them on MBASE "
+    "campus bundle: a DEGOV1's K and T1 to T6 were measured on one 320 kW / 400 kVA diesel set (C. Shah et al., arXiv "
+    "2204.13894, Table I, page 7), which does not say on which power K is given nor how long the engine's delay is: K is "
+    f"written on MBASE, the delay is {governor.ASSUMED['td']:g} s (assumed). Each genset was checked alone on its island "
+    "at rated output and constant power, for small changes only: stable at once and "
+    f"{governor.DELAY_FACTOR:g} times the delay, with a phase margin of at least {governor.MIN_MARGIN_DEG:g} degrees (our "
+    "choice), with K read on either power. Its fuel limit is P_n / MBASE, so below nominal speed it gives a little less "
+    f"than rated power. T5 is {governor.MEASURED['t5'] * 1000:g} ms: run with a time step well below it",
+    "campus bundle: the droop and power limits of a genset's DEGOV1 and TGOV1 are converted from P_n to the "
+    "machine's MBASE: DROOP = R MBASE / P_n, Pmax = P_n / MBASE. Both models read them on MBASE "
     "(NERC, Application Guide for Modeling Turbine-Governor and Active Power-Frequency Controls in Stability Studies, "
     "June 2019, Table 1.4); not run in PSS/E",
 )
@@ -200,7 +207,7 @@ def _source(campus, uid, param):
 
 
 def _genset_records(campus, uid, block, num, mid, mbase):
-    """The genset's GENSAL, DEGOV1 and SEXS lines, and the values drafted."""
+    """The genset's GENSAL, DEGOV1 and SEXS lines, the values drafted, and why it has no governor (or None)."""
     v = block["values"]
     p = campus.params.set_index(["element", "param"])["value"]
     xd_pp = float(p[(uid, "xd_pp")])
@@ -218,12 +225,12 @@ def _genset_records(campus, uid, block, num, mid, mbase):
     lines = [f"{num:>6d} 'GENSAL' '{mid:<2s}' " + "".join(f"{gensal[k]:10.5f}" for k in DYR_CONS["GENSAL"]) + " /"]
 
     iso = block.get("governor") == "isochronous"
-    droop = 0.0 if iso else float(v["droop_pct"]) / 100.0
+    droop, no_governor = governor.droop_of(block), None
     if steam_of is not None:
         rec, dr = _sourced_record(uid, num, mid, "TGOV1", _steam_governor(campus, uid, steam_of, iso, droop, mbase))
         lines.append(rec)
         drafted += dr
-    elif block.get("prime_mover", "reciprocating") != "reciprocating":
+    elif not governor.is_reciprocating(block):
         cc = block.get("prime_mover") == "combined_cycle"
         rec, dr = _sourced_record(uid, num, mid, "GGOV1", {
             "r": (droop, "campus (isochronous)" if iso else _source(campus, uid, "droop_pct")),
@@ -232,7 +239,9 @@ def _genset_records(campus, uid, block, num, mid, mbase):
         lines.append(rec)
         drafted += dr
     else:
-        lines.append(_degov1(campus, uid, iso, droop, mbase, num, mid, drafted))
+        rec, dr, no_governor = _degov1(campus, uid, block, mbase, num, mid)
+        lines += [rec] if rec else []
+        drafted += dr
 
     if block["excitation"] != "none":
         if block.get("exciter", "SEXS") == "ESST4B":
@@ -249,7 +258,7 @@ def _genset_records(campus, uid, block, num, mid, mbase):
             rec, dr = _sourced_record(uid, num, mid, "IEEEST", {})
             lines.append(rec)
             drafted += dr
-    return lines, drafted
+    return lines, drafted, no_governor
 
 
 #: The island-block key of a split-off steam turbine: its combined-cycle unit.
@@ -348,15 +357,24 @@ def _sourced_record(uid, num, mid, model, campus_values):
     return rec, [(uid, model, k, float(val), src) for k, (val, src) in values.items()]
 
 
-def _degov1(campus, uid, iso, droop, mbase, num, mid, drafted):
-    """The reciprocating genset's DEGOV1 line, its droop, K and TMAX on MBASE."""
-    gov, share = dict(DEGOV1_TYPICAL), _per_mbase(campus, uid, mbase)
-    gov.update(droop=droop / share, k=share / (ISO_DROOP if iso else droop), tmax=share)
-    gsrc = {"droop": "campus (isochronous)" if iso else f"{_source(campus, uid, 'droop_pct')} x MBASE / P_n",
-            "k": "1 / DROOP" if not iso else f"P_n / ({ISO_DROOP} MBASE) (assumed)", "tmax": "P_n / MBASE"}
-    drafted += [(uid, "DEGOV1", k, gov[k], gsrc.get(k, TYPICAL)) for k in ("m", "t1", "t2", "t3", "k", "t4", "t5",
-                                                                           "t6", "td", "tmax", "tmin", "droop", "te")]
-    return format_record(num, mid, "DEGOV1", gov)
+def _degov1(campus, uid, block, mbase, num, mid) -> tuple:
+    """``(line, drafted values, None)`` of the reciprocating genset's DEGOV1, or ``(None, [], why)`` when the
+    written record does not hold the genset alone on its island (``governor.fits``)."""
+    droop, h = governor.droop_of(block), float(block["values"]["H_s"])
+    gov = governor.drafted(float(campus.units.at[uid, "p_mw"]), mbase, droop)
+    line = format_record(num, mid, "DEGOV1", gov, version=DYR_VERSION)
+    ok, worst = governor.fits(_read_degov1(line), h)
+    if not ok:
+        return None, [], (f"no governor: the one this tool drafts is {governor.refusal(worst)} at an inertia of {h:g} s, "
+                          "at full load, alone on the island. Ask the supplier for the governor's data")
+    src = {"droop": f"{_source(campus, uid, 'droop_pct')} x MBASE / P_n" if droop else "campus (isochronous)",
+           "tmax": "P_n / MBASE", **dict.fromkeys(governor.MEASURED, governor.MEASURED_SOURCE)}
+    return line, [(uid, "DEGOV1", k, gov[k], src.get(k, TYPICAL)) for k in _DEGOV1_FIELDS], None
+
+
+def _read_degov1(line) -> dict:
+    """The values of a DEGOV1 line as PSS/E reads them."""
+    return dict(zip(_DEGOV1_FIELDS, map(float, line.split("'")[4].replace("/", " ").split()), strict=True))
 
 
 def _gfm_rows(campus, uid, block, num, mid):
@@ -470,7 +488,9 @@ def _draft_records(raw_campus) -> tuple:
             if block is None:
                 omitted.append((uid, "a genset without island data: no H, droop or excitation to draft from"))
                 continue
-            gl, gd = _genset_records(raw_campus, uid, block, num, mid, mbase)
+            gl, gd, no_governor = _genset_records(raw_campus, uid, block, num, mid, mbase)
+            if no_governor:
+                omitted.append((uid, no_governor))
             lines += gl
             drafted += gd
             for ln in gl:
@@ -584,7 +604,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
-            [*own_ledger, *ledger], assignment, shunts_manifest(net))
+            [*own_ledger, *ledger], assignment, shunts_manifest(net), psse.get("incomplete"))
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
                 "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv",
                           *([DC_LOAD_CSV] if len(dc_load) else []), ASSIGNMENT, "README.md", "manifest.json"],
@@ -594,6 +614,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if filter_branches:  # the key only with a chosen set, so other manifests are unchanged
         manifest["harmonic_filter"] = {"raw_fixed_shunts": [b.name for b in filter_branches],
                                        "basis": RAW_COMMENT, "emt_pack": FILTER_NOT_IN_EMT}
+    if "incomplete" in psse:  # only then, so a complete pack keeps its bytes
+        manifest["incomplete"] = psse["incomplete"]
     if kinds:  # a campus without a load keeps its bytes
         manifest["load_models"] = {
             u: {"load_kind": k.kind, "kind_source": k.source, "model": DC_LOAD_MODEL if k.kind == IT_LOAD else None,
@@ -633,8 +655,9 @@ def model_assignment(campus, net, drafted, gfm, omitted, kinds) -> pd.DataFrame:
             unsourced = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
             steam_of = campus.island["units"][uid].get(_STEAM_OF)  # a drafted unit has an island block
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
-                         "placeholder" if len(unsourced) else "modelled",
-                         (f"steam turbine of combined-cycle {steam_of}; GENSAL for a round-rotor GENROU (assumed); "
+                         "missing" if uid in why else "placeholder" if len(unsourced) else "modelled",
+                         (f"{why[uid]}; " if uid in why else "")
+                         + (f"steam turbine of combined-cycle {steam_of}; GENSAL for a round-rotor GENROU (assumed); "
                           if steam_of else "")
                          + ("typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in unsourced.items())
                             + " (see Drafted values)" if len(unsourced) else "every value sourced")))
@@ -671,10 +694,12 @@ def _refusal(model) -> str:
     raise ContractError(f"{model} is now pinned; write its record instead of listing it")
 
 
-def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, shunts):
+def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, shunts,
+            incomplete=None):
     if grid_id is None:
         raise ContractError("the campus net has no grid machine to trip; the islanding event cannot be named")
     lines = [f"# {campus.name}: island hour {hour}", "",
+             *([incomplete["why"], ""] if incomplete else []),
              "A PSS/E v33 handoff for the client-grade island study (island plan I8). The first-pass "
              "checks that chose this hour are screenings; this case is for the study that decides.", "",
              "## Event", "",
@@ -702,7 +727,7 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
     lines += ["", "## Model assignment", "",
               f"Per unit, in {ASSIGNMENT}: modelled (every value sourced), placeholder (written, or refused by "
               "name, with typical or assumed values), pending (parameters by name, record refused until its "
-              "layout is pinned) or missing (no parameters, no record; never defaulted).", "",
+              "layout is pinned) or missing (no record, or no governor; never defaulted).", "",
               "| unit | kind | records | status | note |", "|---|---|---|---|---|"]
     lines += [f"| {r.unit_id} | {r.kind} | {r.records or '-'} | {r.status} | {r.note} |"
               for r in assignment.itertuples()]

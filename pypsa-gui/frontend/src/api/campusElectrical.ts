@@ -204,10 +204,15 @@ export interface PsseBundle {
   /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
    *  load parameters; null when it has no load to say it of. */
   load_kinds_known?: boolean | null
+  /** PSS/E cases only: the gensets that lack a governor or any dynamic model; null when none does. */
+  incomplete?: PackIncomplete | null
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
+
+/** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
+export interface PackIncomplete { no_governor?: string[]; no_dynamics?: string[]; why?: string }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
 export interface PsseBundles {
@@ -265,8 +270,9 @@ export interface EmtJudgment {
   run_stale?: boolean
   cases?: EmtJudgmentCase[]
   status_counts?: Record<string, number>
-  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
-  header?: { plant_ratings?: string | null } | null
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings, `incomplete`
+   *  only for a pack in which a genset has no governor or no dynamic model. */
+  header?: { plant_ratings?: string | null; incomplete?: PackIncomplete | null } | null
 }
 
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
