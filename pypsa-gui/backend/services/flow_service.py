@@ -1348,6 +1348,7 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     goal field the project stores (``cfg``, W3b-R) is not raised: the stored
     value, not the template's, is the one the run uses."""
     from services.reliability_goal import STORED, effective_goal
+    from services.study_chain.data_gaps import outage_rate_text
 
     goal = effective_goal(cfg or {}, template)
     stored = {k for k, v in goal.items() if v["source"] == STORED}
@@ -1365,6 +1366,11 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         value = row.get("value")
         unit = row.get("unit")
         shown = f"{_shown(value)} {unit}" if unit else _shown(value)
+        # Easier to read; ``value`` below stays as stored, as it binds the acknowledgement.
+        if row.get("field") == "outage_rate_value":
+            shown = outage_rate_text(value) or shown
+        elif row.get("field") == "mttr_hours" and isinstance(value, float):
+            shown = f"{value:,.10g} {unit}" if unit else f"{value:,.10g}"
         plain_label, shown = _plain_words(item, shown)
         # "<label>: <value> <unit> (assumed): <hint>"; without a label the
         # item, humanised (checklist §6.9: no raw ids in the UI).

@@ -754,6 +754,35 @@ def _reattach_component_series(n, attr: str, name: str,
             continue
 
 
+def _table_order(n, attr: str) -> list[tuple[str | None, pd.Index]]:
+    """``(table, its labels in order)`` for the component's row table (None) and every ``n.<attr>_t``
+    table, read before a remove+add."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    out = [(None, getattr(n, attr).index.copy())]
+    for ts_attr in (list(ts_store.keys()) if ts_store is not None else []):
+        out.append((ts_attr, ts_store[ts_attr].columns.copy()))
+    return out
+
+
+def _keep_table_order(n, attr: str, order: list[tuple[str | None, pd.Index]]) -> None:
+    """Put the re-added component back in its place, in its row table and its time-series tables.
+
+    ``n.add`` appends, so an edit moved the asset to the end of its table. The solve's input
+    fingerprint reads the tables in order, and a save writes the profiles back in their old order:
+    an edited project read out of date even after its next solve (engine check E7-03), and so did
+    one whose edit was undone. Labels not in ``order`` go last."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    for ts_attr, labels in order:
+        rows = ts_attr is None
+        df = getattr(n, attr) if rows else ts_store[ts_attr]
+        now = df.index if rows else df.columns
+        if now.equals(labels):
+            continue
+        place = {label: i for i, label in enumerate(labels)}
+        df.sort_index(axis=0 if rows else 1, inplace=True, kind="stable",
+                      key=lambda ix, place=place: pd.Index([place.get(x, len(place)) for x in ix]))
+
+
 def _rename_component_safely(n, component_class: str, old: str, new: str) -> None:
     if component_class == "Bus":
         from services.commercial.settlement_inputs import reserved_bus_name
@@ -898,6 +927,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
+        order = _table_order(n, attr)
         n.remove(component_class, name)
         # Re-add under the OLD name and rename separately. A rename by
         # remove+add does NOT re-point the components that REFER to this one:
@@ -916,6 +946,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         _apply_investment_parts(n, component_class, name, parts)
         _apply_fuel_curve(n, component_class, name, stamp=True)
         _reattach_component_series(n, attr, name, saved_series)
+        _keep_table_order(n, attr, order)
         if new_name == name:
             from services.dispatch_status import note_edit_kept
 

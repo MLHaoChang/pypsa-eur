@@ -30,7 +30,7 @@ Revision 8 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
 
-Revision 11 (E4-38): a supply counts only while an open branch path joins it to
+Revision 12 (E4-38): a supply counts only while an open branch path joins it to
 a load, loads that nothing open joins hold a pass back, and stores that reach
 only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 11
+ENGINE_REVISION = 12
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
