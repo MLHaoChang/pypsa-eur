@@ -58,7 +58,7 @@ import numpy as np
 import pandas as pd
 from xarray import DataArray
 
-from services.solver import module_stages, module_units
+from services.solver import module_stages, module_units, window_state
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +308,7 @@ def add_rows(n, sns) -> int:
     """Mask PyPSA's ramp cells of `units` and add this module's rows; returns the number of units covered."""
     for comp in COMPONENTS:
         module_units.correct_plant_rows(n, comp)
+        window_state.hold(n, sns, comp, COMPONENTS[comp])
     return sum(_component_rows(n, sns, comp) for comp in COMPONENTS)
 
 
@@ -348,7 +349,7 @@ def _component_rows(n, sns, comp: str) -> int:
     window = sns[0] != n.snapshots[0] and not before.empty
     if window:
         i = n.snapshots.get_loc(sns[0]) - 1
-        p_init, s_init = _hour_before(c, names, g, module, i)
+        p_init, s_init = _hour_before(c, names, i)
     else:
         initially_up = c.da.up_time_before.sel(**sel) > 0
         p_init = c.da.p_init.sel(**sel).where(initially_up, 0)
@@ -363,8 +364,6 @@ def _component_rows(n, sns, comp: str) -> int:
     p_prev = p.shift(snapshot=1) + p_init * first
     s = 1 * status_var
     s_prev = status_var.shift(snapshot=1) + s_init * first
-    if window:
-        start_up = _started_first(m, comp, start_up, s, s_init, first)
     kept, stopped = s - start_up, start_up - s + s_prev
 
     least, most = (x.sel(snapshot=sns, **sel) for x in c.get_bounds_pu(attr="p"))
@@ -545,43 +544,12 @@ def _relaxed_rows(
     )
 
 
-def _hour_before(c, names, g, module, i) -> tuple[DataArray, DataArray]:
-    """The output and the units on in snapshot ``i``, the hour before a window. A linearised plan may hold a part
-    of a unit there: as in the start and stop check (`process_uc._start_from_plan`), a whole unit below its
-    minimum load counts as off, and it then starts from no output."""
-    p = c.dynamic[COMPONENTS[c.name]].iloc[i].reindex(names).fillna(0.0)
-    status = c.dynamic["status"]
-    on = pd.Series(np.nan, index=names)
-    if not status.empty:
-        on = status.iloc[i].reindex(names)
-    count = np.maximum(
-        on.fillna(0.0).round(), np.ceil(p / module.where(module > 0) - 1e-6)
+def _hour_before(c, names, i) -> tuple[DataArray, DataArray]:
+    """The output and the units on in snapshot ``i``, the hour before a window (`window_state`)."""
+    on, p = window_state.on_and_output(
+        c, COMPONENTS[c.name], names, slice(i, i + 1)
     )
-    least = c.da.p_min_pu.isel(snapshot=i).sel(name=names).values * g["p_nom"]
-    whole = (p >= np.maximum(least * (1 - 1e-6), 1e-6 * g["p_nom"])) | (
-        (least <= 0) & (on.round() >= 1)
-    )
-    on = count.where(module > 0, whole.astype(float))
-    return (
-        DataArray(p.where(on > 0, 0.0).values, coords=[names]),
-        DataArray(on.astype(float).values, coords=[names]),
-    )
-
-
-def _started_first(m, comp, start_up, s, s_init, first):
-    """The starts, those of a later window's first hour by a variable of its own: PyPSA counts a unit that was
-    running before the window as started again there (it reads no status with a minimum up time of 0)."""
-    u0 = m.add_variables(
-        lower=0, coords=[s_init.indexes["name"]], name=f"{comp}-window_start_up"
-    )
-    at = {"snapshot": 0}
-    m.add_constraints(
-        u0 - s.isel(at) >= -s_init, name=f"{comp}-com-window-start-at-least"
-    )
-    m.add_constraints(
-        u0 - start_up.isel(at) <= 0, name=f"{comp}-com-window-start-is-booked"
-    )
-    return start_up * (1 - first) + u0 * first
+    return tuple(DataArray(x.iloc[0].to_numpy(), coords=[names]) for x in (p, on))
 
 
 def _only_the_off_start(n, m, comp, g, module, on_before_and_started, mask) -> None:

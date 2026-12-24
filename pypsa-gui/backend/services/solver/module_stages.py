@@ -254,9 +254,6 @@ class _Stages:
             starts = begun.sum(axis=2)
             for bound in found[f"{x.comp}-start_up"]:
                 ours = {"name": x.limit.index}
-                if f"{x.comp}-window_start_up" in self.m.variables:
-                    # PyPSA books the first hour of a later window by itself (`committable_ramp._started_first`).
-                    starts[0] = bound.sel(**ours).transpose("snapshot", "name")[0]
                 known = bound.sel(**ours).transpose("snapshot", "name")
                 bound.loc[ours] = known.copy(data=starts).where(known.notnull())
             before = np.minimum(c["before"].to_numpy(), on.shape[2])[None, :]
