@@ -21,6 +21,7 @@ import threading
 import pandas as pd
 
 from services.pypsa_service import PyPSAService
+from services.solver import inactive_parts
 from services.solver.assumptions import (
     _compute_loss_atol,
     _normalise_dynamic_indexes,
@@ -1041,6 +1042,7 @@ def _run_myopic_foresight(
             )
             return status, condition, iteration_undo
 
+        inactive_parts.zero_inactive_results(network, sns)
         # Post-iteration diagnostics. Together they make the LP's behaviour
         # fully visible:
         #   [CURT-POST]    — per-vintage build + curtailment (smoking gun for

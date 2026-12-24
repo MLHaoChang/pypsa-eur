@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 import numpy as np
@@ -167,13 +167,10 @@ def _to_serve(n, buses: pd.Index) -> list[str]:
     return found
 
 
-def zero_inactive_output(n, snapshots=None) -> None:
-    """Set the flow results (p, q, p0, q1, ...) of every inactive part to 0.
-
-    PyPSA resets only the active parts, so an old value would read as a result
-    of this flow. On a generator it would count: PyPSA adds the slack's share to
-    what is there, an old value or that of a seeding ``lpf()``.
-    """
+def _zero_inactive(
+    n, snapshots, is_result: Callable[[pd.DataFrame, str], bool]
+) -> None:
+    """Set the series of every inactive part to 0 where ``is_result(defaults, attribute)``."""
     sns = as_index(n, snapshots, "snapshots")
     for c in n.components:
         if c.static.empty or "active" not in c.static:
@@ -182,8 +179,35 @@ def zero_inactive_output(n, snapshots=None) -> None:
         if inactive.empty:
             continue
         for attr, out in c.dynamic.items():
-            if re.fullmatch(r"[pq]\d*", attr):
+            if is_result(c.defaults, attr):
                 out.loc[sns, out.columns.intersection(inactive)] = 0.0
+
+
+def zero_inactive_output(n, snapshots=None) -> None:
+    """Set the flow results (p, q, p0, q1, ...) of every inactive part to 0.
+
+    PyPSA resets only the active parts, so an old value would read as a result
+    of this flow. On a generator it would count: PyPSA adds the slack's share to
+    what is there, an old value or that of a seeding ``lpf()``.
+    """
+    _zero_inactive(n, snapshots, lambda _, attr: re.fullmatch(r"[pq]\d*", attr))
+
+
+def zero_inactive_results(n, snapshots=None) -> None:
+    """Set every result series of every inactive part to 0, after a solve that succeeded.
+
+    PyPSA writes the results of the active parts only, so a part switched off
+    since the last solve would keep its old ones, prices and storage levels
+    included. It also writes the demand of a load that is off. Sizes stay.
+    """
+    _zero_inactive(
+        n,
+        snapshots,
+        lambda defaults, attr: (
+            attr in defaults.index
+            and str(defaults.at[attr, "status"]).startswith("Output")
+        ),
+    )
 
 
 def _converged(n, buses: pd.Index, pf_result) -> pd.Series | None:
