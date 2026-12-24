@@ -510,11 +510,16 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
             }
         )
     units = {df: unit for df, _, unit in _SIZED}
+    units_of = {(_TABLES[c.component], c.id): k for c, k in chosen}
 
     def of_one(df: str, x: str, now: float, least: float) -> str:
         name, unit = W._clean(x), units[df]
         if x in plan.gone.get(df, ()):
-            return f"{name} leaves the project" + (f", with its {W._plain(now)} {unit}" if now else "")  # fmt: skip
+            k = units_of.get((df, x), 0)
+            if k:
+                return f"{name}: {'the unit above replaces' if k == 1 else f'the {k} units above replace'} its open size"  # fmt: skip
+            left = f", with its {W._plain(now)} {unit}" if now else ""
+            return f"{name} leaves the project{left}: the design has none of it"
         if math.isclose(now, least, abs_tol=1e-9):
             priced = x in plan.paid.get(df, ()) and _priced(n, df, x)
             return f"{name} stays at {W._plain(least)} {unit}" + (

@@ -16,6 +16,7 @@ import { useUIStore } from '../../store/uiStore'
 import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
+import { TakeDesign } from './IntegratedDesignTake'
 import { runWhen } from './runWhen'
 
 export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
@@ -231,6 +232,15 @@ function Answer({ answer: a, current }: { answer: DesignAnswer; current: boolean
 /** Out of date, or not known to be current: what changed since the run, above the figures of that run. */
 function Changed({ of }: { of: IntegratedDesign }) {
   const { rows, more } = of.changed
+  if (of.taken_at) {
+    const when = runWhen(of.taken_at)
+    return (
+      <div role="status" data-testid="design-taken" className="flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
+        <p>{of.text}</p>
+        {when && <p className="text-muted">Put into the project: {when}</p>}
+      </div>
+    )
+  }
   return (
     <div role="status" data-testid="design-changed" className="flex flex-col gap-1 rounded-card border border-border-2 bg-bg-2 px-4 py-2.5 text-[12px] text-text">
       {of.state === 'out_of_date' && <StatePill state="stale" />}
@@ -241,7 +251,8 @@ function Changed({ of }: { of: IntegratedDesign }) {
   )
 }
 
-export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
+/** `take`: the button that puts the design into the project. */
+export function IntegratedDesignView({ design, take }: { design: IntegratedDesign; take?: ReactNode }) {
   const { answer, state, text } = design
   if (!answer) {
     return state === 'none'
@@ -258,6 +269,7 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
       </p>
       {state !== 'current' && <Changed of={design} />}
       <Answer answer={answer} current={state === 'current'} />
+      {take}
       <IntegratedDesignTables tables={answer.tables} current={state === 'current'}>
         {answer.curve && <IntegratedDesignCurve curve={answer.curve} current={state === 'current'} />}
       </IntegratedDesignTables>
@@ -280,7 +292,9 @@ export default function IntegratedDesignTab() {
       {/* After a failed read an answer read earlier may no longer fit the project, so it is not shown either. */}
       {isError && <ResultState state={failedReadState(error)} reason={DESIGN_READ_FAILED} />}
       {/* The steps say already that a first run goes on. */}
-      {data && !isError && !(on && data.state === 'none') && <IntegratedDesignView design={data} />}
+      {data && !isError && !(on && data.state === 'none') && (
+        <IntegratedDesignView design={data} take={project && !on && <TakeDesign key={project} project={project} design={data} />} />
+      )}
     </PageBody>
   )
 }
@@ -290,7 +304,7 @@ export function IntegratedDesignLine({ open }: { open: () => void }) {
   const { data, isError } = useIntegratedDesign()
   if (isError || !data?.answer) return null
   const marks = data.answer.marks.map(m => m.text).join(' · ')
-  const age = data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
+  const age = data.taken_at ? ' (in the project)' : data.state === 'out_of_date' ? ' (out of date)' : data.state === 'unknown' ? ' (not known to be current)' : ''
   return (
     <button type="button" data-testid="design-summary-line" className="self-start text-left text-[12px] text-link underline underline-offset-2" onClick={open}>
       {INTEGRATED_DESIGN_TITLE}{age}: {marks} ›

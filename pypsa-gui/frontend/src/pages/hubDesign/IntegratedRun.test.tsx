@@ -197,7 +197,8 @@ describe('IntegratedRun', () => {
     run = at(1)
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop the run' }))
+    // Enter by mistake must not end a long run.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep running' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep running' }))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop the run' }))
     expect(http.post).not.toHaveBeenCalled()
@@ -207,6 +208,16 @@ describe('IntegratedRun', () => {
     await ready()
     expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`])
     expect(screen.getByTestId('integrated-run-ended').textContent).toBe('The run was stopped.')
+  })
+
+  it('a run that waits is cancelled, not stopped', async () => {
+    run = { ...IDLE, state: 'queued' }
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel the run' }))
+    expect(screen.getByTestId('integrated-run-steps').textContent).toContain('has not begun yet')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep waiting' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the run' }))
+    await waitFor(() => expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`]))
   })
 
   it('a stop that worked says nothing of the next run', async () => {

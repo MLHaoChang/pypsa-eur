@@ -1,0 +1,94 @@
+{
+ "eh_datacenter": {
+  "ready": true,
+  "reason": null,
+  "headline": "The design adds 4 units for € 19 m.",
+  "adds": {
+   "rows": [
+    {
+     "name": "genset_new",
+     "units": 2,
+     "size": "10 MW",
+     "together": "20 MW",
+     "year": "",
+     "price": "€ 12 m"
+    },
+    {
+     "name": "bess_new",
+     "units": 1,
+     "size": "5 MW",
+     "together": "5 MW",
+     "year": "",
+     "price": "€ 4.9 m"
+    },
+    {
+     "name": "Second transformer beside site_transformer",
+     "units": 1,
+     "size": "80 MW",
+     "together": "80 MW",
+     "year": "",
+     "price": "€ 2.7 m (assumed)"
+    }
+   ],
+   "more": 0
+  },
+  "holds": {
+   "rows": [
+    "genset_new: the 2 units above replace its open size.",
+    "bess_new: the unit above replaces its open size.",
+    "bess_smoothing_new leaves the project: the design has none of it."
+   ],
+   "more": 0
+  },
+  "budget": "",
+  "notes": [
+   "One undo takes all of it back, until you save or close the project."
+  ],
+  "reached": "Reliability goal reached",
+  "seen": "the digest"
+ },
+ "eh_datacenter_staged": {
+  "ready": true,
+  "reason": null,
+  "headline": "The design adds 3 units for € 16 m.",
+  "adds": {
+   "rows": [
+    {
+     "name": "genset_new_2030",
+     "units": 2,
+     "size": "10 MW",
+     "together": "20 MW",
+     "year": "2030",
+     "price": "€ 12 m"
+    },
+    {
+     "name": "bess_new_2027",
+     "units": 1,
+     "size": "5 MW",
+     "together": "5 MW",
+     "year": "2027",
+     "price": "€ 4.9 m"
+    }
+   ],
+   "more": 0
+  },
+  "holds": {
+   "rows": [
+    "genset_new_2027 leaves the project: the design has none of it.",
+    "genset_new_2030: the 2 units above replace its open size.",
+    "genset_new_2035 leaves the project: the design has none of it.",
+    "bess_smoothing_new leaves the project: the design has none of it.",
+    "bess_new_2027: the unit above replaces its open size.",
+    "bess_new_2030 leaves the project: the design has none of it.",
+    "bess_new_2035 leaves the project: the design has none of it."
+   ],
+   "more": 0
+  },
+  "budget": "",
+  "notes": [
+   "One undo takes all of it back, until you save or close the project."
+  ],
+  "reached": "Reliability goal reached",
+  "seen": "the digest"
+ }
+}

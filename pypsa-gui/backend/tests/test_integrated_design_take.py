@@ -255,9 +255,9 @@ def test_the_list_says_what_comes_and_what_leaves(client, opened):
         ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.7 m (assumed)"),
     ]  # fmt: skip
     assert told["holds"]["rows"] == [
-        "genset_new leaves the project.",
-        "bess_new leaves the project.",
-        "bess_smoothing_new leaves the project.",
+        "genset_new: the 2 units above replace its open size.",
+        "bess_new: the unit above replaces its open size.",
+        "bess_smoothing_new leaves the project: the design has none of it.",
     ]
     assert told["notes"] == [take.UNDO]
 
@@ -282,6 +282,18 @@ def edit(client, name, **fields):
     body = {"component_class": "Generator", "names": [name], "updates": fields}
     r = client.patch("/api/network/_bulk", json=body)
     assert r.status_code == 200, r.text
+
+
+#: The lists the page's own tests show.
+EXAMPLES = pathlib.Path(__file__).parents[2] / "frontend/src/pages/results/__fixtures__/integratedDesignTake.json"  # fmt: skip
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_page_is_tested_with_this_list(client, opened, tid):
+    """After a change of the list: put what this says is different into the file."""
+    name, *_ = opened(tid, TEMPLATES[tid])
+    told = listed(client, name) | {"seen": "the digest"}
+    assert json.loads(EXAMPLES.read_text())[tid] == told
 
 
 def refused(r) -> str:
@@ -605,7 +617,7 @@ def test_an_open_link_without_a_minimum_leaves_and_comes_back(client, opened):
     )
     n.add("Store", "tank", bus=a, e_nom_extendable=True, capital_cost=1.0)
     before, told = everything(ctx), listed(client, name)
-    assert {"tie leaves the project.", "tank leaves the project."} <= {*told["holds"]["rows"]}  # fmt: skip
+    assert {f"{x} leaves the project: the design has none of it." for x in ("tie", "tank")} <= {*told["holds"]["rows"]}  # fmt: skip
     assert use(client, name, told["seen"]).status_code == 200
     n = project(name).network
     assert "tie" not in n.links.index and "tank" not in n.stores.index

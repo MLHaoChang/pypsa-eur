@@ -40,7 +40,7 @@ const kind = (error: unknown) =>
   (error as { response?: { data?: { detail?: { error_kind?: string } } } } | null)?.response?.data?.detail?.error_kind
 
 /** The backend's sentence, where it refused; else the page's own. */
-const said = (error: unknown, own: string) => {
+export const said = (error: unknown, own: string) => {
   const r = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
   return r?.status === 409 || r?.status === 422 ? formatApiDetail(r.data?.detail, own) : own
 }
@@ -83,15 +83,15 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
           {run.started_at && <p className={note}>{soFar(run.started_at)}</p>}
         </div>
         {!readOnly && !asked && (
-          <Btn autoFocus={asked === false} disabled={stopping} onClick={() => setAsked(true)}><Square size={11} aria-hidden /> {stopping ? 'Stopping…' : 'Stop the run'}</Btn>
+          <Btn autoFocus={asked === false} disabled={stopping} onClick={() => setAsked(true)}><Square size={11} aria-hidden /> {stopping ? 'Stopping…' : run.state === 'queued' ? 'Cancel the run' : 'Stop the run'}</Btn>
         )}
       </div>
       {asked && (
         <div className="flex flex-col gap-2 text-[12px] text-text">
-          <p>A stopped run keeps nothing, and a new one starts from the beginning.</p>
+          <p>{run.state === 'queued' ? 'The run has not begun yet. It gives up its place, and a new one waits behind the others.' : 'A stopped run keeps nothing, and a new one starts from the beginning.'}</p>
           <div className="flex gap-2">
-            <Btn autoFocus onClick={() => { setAsked(null); focusHeading(); stop.mutate() }}>Stop the run</Btn>
-            <Btn onClick={() => setAsked(false)}>Keep running</Btn>
+            <Btn onClick={() => { setAsked(null); focusHeading(); stop.mutate() }}>{run.state === 'queued' ? 'Cancel the run' : 'Stop the run'}</Btn>
+            <Btn autoFocus onClick={() => setAsked(false)}>{run.state === 'queued' ? 'Keep waiting' : 'Keep running'}</Btn>
           </div>
         </div>
       )}
