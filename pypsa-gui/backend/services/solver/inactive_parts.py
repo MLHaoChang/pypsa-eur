@@ -93,7 +93,11 @@ def _committables_in_service(original: property) -> property:
     def committables(c) -> pd.Index:
         units = original.fget(c)
         # The ramp rows read a component of a few columns, without ``active`` (`committable_ramp`).
-        return units.difference(c.inactive_assets, sort=False) if "active" in c.static else units
+        return (
+            units.difference(c.inactive_assets, sort=False)
+            if "active" in c.static
+            else units
+        )
 
     return property(committables)
 
