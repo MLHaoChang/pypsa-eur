@@ -260,6 +260,26 @@ def _check_bus_v_nom(n) -> list[Issue]:
     return out
 
 
+def _check_bus_carriers(n) -> list[Issue]:
+    """A bus carrier the app doesn't know (`carrier_kind`), by name."""
+    from services.adequacy.rare_outages import quoted
+    from services.carrier_kind import blank_buses_not_electric, unknown_bus_carriers
+
+    out = [_warn("bus_carrier_missing", "Bus", bus,
+        f"Bus “{bus}” has no carrier, and all its loads name another energy, such as {kind}. So nothing there counts "
+        f"as electric, neither the loads nor the generators. If the bus carries electricity, set its carrier to AC. "
+        f"If not, set it to what the bus carries, for example {kind}.")
+        for bus, kind in blank_buses_not_electric(n).items()]
+    for carrier, buses in unknown_bus_carriers(n).items():
+        one = len(buses) == 1
+        out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
+            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
+            "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
+            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
+    return out
+
+
 def _check_bus_references(n) -> list[Issue]:
     """Every component bus reference must point at an existing bus."""
     out: list[Issue] = []
@@ -709,6 +729,10 @@ def _check_sclopf(n, cfg) -> list[Issue]:
             "transformers to check (all of them, a voltage threshold or a "
             "list), or switch N-1 security off under What the Run computes."))
         return out
+    from services.solver.open_branches import hourly_opening_text, shut_by_the_hour
+
+    if by_the_hour := shut_by_the_hour(n, n.snapshots):
+        out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "
@@ -1216,6 +1240,7 @@ def _check_myopic_capacity_lock(n, periods) -> list[Issue]:
 # code here.
 STAGE2_CODES = frozenset({
     "stage2_multi_period", "stage2_zero_impedance", "stage2_no_explicit_slack",
+    "stage2_slack_bus_no_generator", "stage2_slack_bus_gone",
     "stage2_multi_slack", "rolling_with_ac_pf", "myopic_with_ac_pf"})
 
 
@@ -1232,8 +1257,10 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         PyPSA's `n.pf()` doesn't accept a `pd.MultiIndex` snapshot index.
       • Hard error if any Line has both `r=0` AND `x=0` — produces a
         singular admittance matrix; Newton-Raphson cannot start.
+      • Hard error if `ac_pf_slack_bus` names a bus without a generator in
+        service: the flow's slack is a generator.
       • Warn if no generator has `control='Slack'` AND the user didn't set
-        an explicit `ac_pf_slack_bus` — `_pick_ac_pf_slack_bus` will pick
+        an explicit `ac_pf_slack_bus` — PyPSA will pick
         one, but flag it so users understand the auto-pick is happening.
       • Warn if more than one Slack-controlled generator exists in the same
         sub-network — PyPSA needs exactly one slack per island.
@@ -1263,6 +1290,16 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     # is acceptable. Only warn when none of those are in place AND the user
     # might be expecting their network to "just work".
     user_bus = (getattr(cfg, "ac_pf_slack_bus", "") or "").strip()
+    if user_bus in n.buses.index:
+        from services.ac_pf_service import no_slack_generator, slack_candidates
+
+        if slack_candidates(n, user_bus).empty:
+            out.append(_err("stage2_slack_bus_no_generator", "Bus", user_bus,
+                no_slack_generator(user_bus)))
+    elif user_bus:
+        from services.ac_pf_service import slack_bus_gone
+
+        out.append(_warn("stage2_slack_bus_gone", "", "", slack_bus_gone(user_bus)))
     if not user_bus:
         gen_slack_count = 0
         bus_slack_count = 0
@@ -1273,8 +1310,8 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
-                "blank. Stage 2 will auto-pick the bus with the largest "
-                "generation. Set a Slack generator (right panel → Control) "
+                "blank. Stage 2 will use the first generator in service of each "
+                "electrical island. Set a Slack generator (right panel → Control) "
                 "to take control of the choice."))
 
         # Multi-slack within one sub-network — only a warning since PyPSA's
@@ -2426,11 +2463,16 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+_MARGIN_CHECK_SECONDS = 10.0
+
+
 def _check_capex_budget(n, solver_config) -> list[Issue]:
     """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
     from services.solver import capex_budget
 
     issues: list[Issue] = []
+    if capex_budget.unreadable(solver_config):
+        issues.append(_warn("capex_budget_unreadable", "", "", capex_budget.UNREADABLE))
     if capex_budget.not_applied(solver_config):
         issues.append(_warn("capex_budget_not_applied", "", "",
                             f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
@@ -2525,7 +2567,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
     from services.solver.adequacy import ReserveMarginError
 
     try:
-        facts = reserve_margin_facts(n, solver_config)
+        facts = reserve_margin_facts(n, solver_config, seconds=_MARGIN_CHECK_SECONDS)
     except ReserveMarginError as exc:
         # Not a crashed diagnosis: the margin cannot read the network, and the
         # solve would refuse the same way. Say so here, by name (DC 20 b).
@@ -2552,9 +2594,35 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    from services.solver.adequacy import left_out_messages
+    from services.solver.adequacy import left_out_messages, unreachable_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
+
+    if facts.get("too_slow"):
+        issues.append(_warn(
+            "reserve_margin_left_to_the_solve", "", "",
+            f"This check stopped after {_MARGIN_CHECK_SECONDS:.0f} s: with this many connections and "
+            "different hours, what reaches every load takes longer to work out. The solve works it out "
+            "in full. If the reserve margin can't be reached, the solve fails or the results show the "
+            "margin as not met.",
+        ))
+
+    if facts.get("longer_solve"):
+        issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
+
+    if facts.get("warning"):
+        issues.append(_warn("reserve_margin_ring", "", "", facts["warning"]))
+
+    no_rate = list(facts.get("imports_without_data") or [])
+    if no_rate:
+        from services.solver.margin_flow import quoted
+
+        issues.append(_warn(
+            "reserve_margin_import_without_outage_data", "", "",
+            f"The reserve margin takes these grid imports as always available, because they have no "
+            f"outage data: {quoted(no_rate)}. Enter an outage rate if they "
+            "can fail.",
+        ))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2586,15 +2654,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                f"No plan built from your candidate set can reach the "
-                f"{margin:.1%} reserve margin{where}: it requires "
-                f"{required:,.1f} MW of derated firm capacity against a "
-                f"{float(per.get('peak_mw', 0.0)):,.1f} MW peak, and the "
-                f"whole fleet — every extendable at its p_nom_max, derated — "
-                f"tops out at {reachable:,.1f} MW. Raise a p_nom_max, add "
-                "candidate capacity, or lower the margin. (This is a "
-                "preflight error rather than an infeasible LP because every "
-                "term of it is a constant before the solve.)",
+                unreachable_text(n, margin, where, per),
             ))
 
     defaults = list(facts.get("carrier_default") or [])
@@ -2651,7 +2711,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     try:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses
         from services.adequacy.occurrence import FLAG_COL, flag_is_set
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
@@ -2742,8 +2802,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     if flags is not None and any(flag_is_set(v) for v in flags):
         try:
             buses = getattr(n, "buses", None)
-            elec = set(electrical_columns(n, list(buses.index))) \
-                if buses is not None else set()
+            elec = electric_buses(n) if buses is not None else set()
             for g, _cap, _series, mrow in _membership_walk(n, elec):
                 if str(g) in seen or not _flagged(g):
                     continue
@@ -2836,6 +2895,25 @@ def _check_fuel_curves(n) -> list[Issue]:
     return issues
 
 
+def _check_assumed_ranges(df, cls: str) -> list[Issue]:
+    """A range that cannot be read, on a unit without a rate of its own: the reliability studies refuse the unit."""
+    from services.adequacy import assumed_ranges as ranges
+
+    if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+        return []
+    out = []
+    typed = df["outage_rate_value"] if "outage_rate_value" in df.columns else None
+    for name in df.index:
+        if typed is not None and typed.notna()[name]:
+            continue
+        try:
+            ranges.range_of(df.loc[name])
+        except ranges.AssumedRangeError as exc:
+            out.append(_warn("assumed_range_unreadable", cls, str(name),
+                             f"The good and bad case of its failures cannot be used: {exc}"))
+    return out
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2856,6 +2934,7 @@ def _check_outage_params(n) -> list[Issue]:
         ("stores", "Store"), ("links", "Link"), ("lines", "Line"),
     ):
         df = getattr(n, component, None)
+        issues += _check_assumed_ranges(df, cls)
         if df is None or df.empty or "outage_rate_value" not in df.columns:
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
@@ -2879,6 +2958,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     if any(i.code in ("snapshots_empty", "buses_empty") for i in issues):
         return issues
     issues += _check_bus_v_nom(n)
+    issues += _check_bus_carriers(n)
     issues += _check_bus_references(n)
     # Ungated on purpose — see _check_carrier_emissions docstring. Not
     # conditioned on co2_price or a global constraint, unlike the

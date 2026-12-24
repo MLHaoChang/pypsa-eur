@@ -394,6 +394,22 @@ def test_a_native_margin_loop_rule_never_starts_an_agent_turn(
     assert "loop" not in run or run["loop"]["kind"] != "L2"
 
 
+def test_the_lole_rule_says_that_a_staged_plan_was_judged_on_its_average(
+    granted, ok, loops, monkeypatch
+):
+    """E4-11: the loop's mark reaches the step's copy of the record and the rule's note."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+
+    with_rules(monkeypatch, engine_rule())
+    loops.finish_with(
+        status="met", solves_used=2, probe_solves=1, judges_the_average=True
+    )
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    row = _engine_row(record)
+    assert (row["verdict"], row["note"]) == ("pass", LOOP_JUDGES_THE_AVERAGE)
+
+
 def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
     granted, ok, loops, monkeypatch
 ):

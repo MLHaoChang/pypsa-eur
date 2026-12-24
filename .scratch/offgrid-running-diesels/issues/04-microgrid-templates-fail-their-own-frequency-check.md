@@ -11,6 +11,8 @@ Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), results
 
 The figures are for the sizes since the sizing pays for battery wear (#3213). At the critical hours alone all 10 hours fail in `eh_microgrid` and 28 of 34 in `eh_microgrid_staged`. A battery is empty or full in 55 and 249 of the failing hours. The staged solve holds power for each event but no energy; with E3-10, which holds the energy as well, 36 of its hours fail.
 
+Which hours the diesels of `eh_microgrid` stand still is a tie in the solve: other hours cost the same (3,470,746), so the pinned hours are one of several equal answers, and only the repair below ends that. If they move: run the solve twice, compare sizes, energy and cost with the hours before, and change the pin only when the cost of both is the same or the new cost is explained.
+
 Causes, read and measured:
 
 - `eh_microgrid` ships with `island_constraints` false, so its solve holds none of the island's events. All diesels stand still in the failing hours.
