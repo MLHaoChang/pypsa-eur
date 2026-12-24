@@ -164,17 +164,33 @@ def system_metric(
     *,
     target: float | None = None,
     undecided: str | None = None,
+    as_one=None,
 ) -> dict:
     """The agreed metric for an ``rbd.RBDModel``: one headline value with the
     target beside it (Guided) and its LOLE and EUE. The load is the model's
     ``critical_peak_mw``; a model without one is refused. ``undecided``: why a
     model that reaches the target doesn't settle it (``rbd_stages.judged``); one that
-    misses it does."""
+    misses it does.
+
+    ``as_one`` (``rbd_stages.Judged``): the same site with every generator as one
+    unit. Several units of one generator can fail together, which ``model`` leaves
+    out, so a verdict stands only when both agree. Neither is a strict bound: with
+    three of four units out as the loss, partly joint failures reach up to 4/3 of the
+    one unit's rate; at the measured shares, a few per cent, the truth lies between."""
     if target is not None:
         target = _availability(target)
     load = _load(model.assumptions.get("critical_peak_mw"))
     sys_row = ram.system_ram(model.root, support)
     a = sys_row.operational
+    meets, why = None if target is None else a >= target, None
+    if meets is not None and as_one is not None:
+        single = ram.system_ram(as_one.root, support).operational
+        if (single >= target) != meets:
+            from services.adequacy.rbd_stages import JOINT_FAILURES
+
+            meets, why = None, JOINT_FAILURES
+    if meets and undecided:
+        meets, why = None, undecided
     return {
         "metric": METRIC_KEY,
         "label": AGREED_METRIC.label,
@@ -183,10 +199,8 @@ def system_metric(
         "value_pct": percent(a),
         "target": target,
         "target_pct": None if target is None else percent(target),
-        "meets_target": None
-        if target is None or (undecided and a >= target)
-        else a >= target,
-        "undecided": undecided if target is not None and a >= target else None,
+        "meets_target": meets,
+        "undecided": why,
         "downtime_minutes_per_year": downtime_minutes(a),
         "lole_hours_per_year": lole_hours(a),
         "lole_label": LOLE_LABEL,

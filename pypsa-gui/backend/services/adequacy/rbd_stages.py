@@ -80,25 +80,50 @@ class Judged(NamedTuple):
     undecided: str | None = None
     #: ``(period, its diagram)`` for each period that has one; empty for one stage.
     periods: tuple = ()
+    #: The worst diagram with every generator as one unit, where ``model`` splits any
+    #: (``verdict``); None otherwise.
+    as_one: object = None
 
 
-def judged(n, model) -> Judged:
+#: Why a goal that only one of the two ways of counting reaches isn't decided (GK A2 on E6-23).
+JOINT_FAILURES = (
+    "The result depends on how often several units of one generator fail together, "
+    "and that isn't counted yet."
+)
+
+
+def judged(n, model, units=None) -> Judged:
     """The diagram of the period with the most hours down: a plan reaches a goal only
     when every period does (STAGE-GOAL-1). ``model``, the diagram of the whole plan
     ``n``, takes everything that is ever built at the highest load of any period; it
-    stands for a plan with one stage."""
+    stands for a plan with one stage. ``units``: as ``rbd.template_rbd`` took them for
+    ``model``."""
     from services.adequacy import rbd
 
-    found, gaps = [], []
-    for stage, _, net in stage_networks(n):
-        try:
-            of_stage = rbd.template_rbd(net)
-        except ValueError as exc:
-            gaps.append(f"{stage} has no reliability diagram. {rbd.plain_refusal(exc)}")
-            continue
-        found.append((rbd.availability(of_stage.root), stage, of_stage))
+    def worst(units) -> tuple:
+        found, gaps = [], []
+        for stage, _, net in stage_networks(n):
+            try:
+                of_stage = rbd.template_rbd(net, units=units)
+            except ValueError as exc:
+                gaps.append(
+                    f"{stage} has no reliability diagram. {rbd.plain_refusal(exc)}"
+                )
+                continue
+            found.append((rbd.availability(of_stage.root), stage, of_stage))
+        return found, gaps
+
+    found, gaps = worst(units)
+    as_one = None
+    if any(
+        c.asset
+        for m in (model, *(m for *_, m in found))
+        for c in rbd.components(m.root)
+    ):
+        single = worst(None)[0]
+        as_one = min(single, key=lambda x: x[0])[2] if single else rbd.template_rbd(n)
     why = f"The goal is not decided: {' '.join(gaps)}" if gaps else None
     if not found:
-        return Judged(model, undecided=why)
-    _, stage, worst = min(found, key=lambda x: x[0])
-    return Judged(worst, stage, why, tuple((p, m) for _, p, m in found))
+        return Judged(model, undecided=why, as_one=as_one)
+    _, stage, of_stage = min(found, key=lambda x: x[0])
+    return Judged(of_stage, stage, why, tuple((p, m) for _, p, m in found), as_one)

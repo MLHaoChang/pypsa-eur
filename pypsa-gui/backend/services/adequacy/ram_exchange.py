@@ -125,7 +125,7 @@ def generator_units(model, generators: Iterable[str]) -> list[rbd.Component]:
     def walk(b, cap: float) -> None:
         if isinstance(b, rbd.Component):
             mw = min(float(b.capacity_mw), cap)
-            if b.name in names and mw > 0.0:
+            if rbd.asset_of(b) in names and mw > 0.0:
                 units.append(dataclasses.replace(b, capacity_mw=mw))
             return
         own = getattr(b, "capacity_mw", None)
@@ -177,7 +177,7 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     # A unit is out when anything on its own path is out (its step-up branch,
     # its balance-of-plant blocks): q_eff = 1 - its block derate (GK A 5).
     path = _path_derates(model, gens)
-    q_eff = {c.name: 1.0 - path.get(c.name, 1.0 - _q(c)) for c in units}
+    q_eff = {c.name: 1.0 - path.get(rbd.asset_of(c), 1.0 - _q(c)) for c in units}
     pmf = outage_count_pmf(q_eff[c.name] for c in units)
     # tail[k] = P(more than k out) = 1 - cdf[k].
     tail = np.clip(1.0 - np.cumsum(pmf), 0.0, 1.0)
@@ -244,7 +244,7 @@ def refused_periods(floor: Mapping) -> str:
 def _supply_block(root, gens: set[str]):
     """The top-level block that holds the generators, and the others beside it."""
     tops = list(rbd._children(root)) if isinstance(root, rbd.Series) else [root]
-    held = [b for b in tops if any(c.name in gens for c in rbd.components(b))]
+    held = [b for b in tops if any(rbd.asset_of(c) in gens for c in rbd.components(b))]
     return held, [b for b in tops if b not in held]
 
 
@@ -434,8 +434,9 @@ def _path_derates(model, generators: Iterable[str]) -> dict[str, float]:
 
     def walk(b, factor: float) -> None:
         if isinstance(b, rbd.Component):
-            if b.name in names:
-                out[b.name] = factor * (1.0 - _q(b))
+            if (g := rbd.asset_of(b)) in names:
+                # The units of one generator have one path and one q, so one derate.
+                out[g] = min(factor * (1.0 - _q(b)), out.get(g, 1.0))
             return
         kids = rbd._children(b)
         if isinstance(b, rbd.Series):
@@ -470,7 +471,10 @@ def availability_check(model, target_availability, judged=None) -> dict:
     as its lever."""
     of = judged or rbd_stages.Judged(model)
     out = AV.system_metric(
-        of.model, target=_target(target_availability), undecided=of.undecided
+        of.model,
+        target=_target(target_availability),
+        undecided=of.undecided,
+        as_one=of.as_one,
     )
     out["period"] = of.period
     out["lever"] = R.FIRM_FLOOR
@@ -482,9 +486,9 @@ def constraints_out(
     generators: Iterable[str],
     target_availability,
     run_id: str,
+    judged=None,
     pairs: Iterable[str] = (),
     planned: bool = False,
-    judged=None,
 ) -> dict:
     """The RAM stage's exchange: ``{"rows", "floor", "need", "need_text",
     "check", "derates"}``. ``pairs`` as in ``supply_need``. The cover is for

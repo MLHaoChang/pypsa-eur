@@ -55,6 +55,7 @@ from dataclasses import asdict, dataclass, replace
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.rbd import (
     MW_TOL,
+    asset_of,
     Component,
     KofN,
     Parallel,
@@ -475,12 +476,32 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     mixed: list = []
     zones: list[Component] = []
     gsu_added = False
-    for child in supply.children:
-        on_src = (
-            isinstance(child, Component)
-            and child.name in gens.index
-            and gens.at[child.name, "bus"] == src
+
+    def on_source(c) -> bool:
+        return (
+            isinstance(c, Component)
+            and asset_of(c) in gens.index
+            and gens.at[asset_of(c), "bus"] == src
         )
+
+    # The units of one generator share its library step-up transformer.
+    shared: dict[str, list] = {}
+    children: list = []
+    for c in supply.children:
+        if step_up and on_source(c) and c.asset:
+            if c.asset not in shared:
+                children.append(c.asset)
+            shared.setdefault(c.asset, []).append(c)
+        else:
+            children.append(c)
+    for child in children:
+        if isinstance(child, str):
+            behind = shared[child]
+            mw = min(demand, sum(c.capacity_mw for c in behind))
+            child = KofN(child, tuple(behind), threshold_mw=mw, capacity_mw=mw)
+            on_src = True
+        else:
+            on_src = on_source(child)
         if not on_src and child.name not in explicit:
             kept.append(child)  # e.g. a grid interface: only its link is a zone
             zones += [c for c in components(child) if c.name in branch_names]
@@ -500,9 +521,9 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             )
         zones += components(unit)
         carriers = {
-            gens.at[c.name, "carrier"]
+            gens.at[asset_of(c), "carrier"]
             for c in components(child)
-            if c.name in gens.index
+            if asset_of(c) in gens.index
         }
         known = {k for c in carriers if (k := fuel_kind(c)) is not None}
         unknown = sorted(

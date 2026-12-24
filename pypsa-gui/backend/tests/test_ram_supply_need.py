@@ -32,7 +32,7 @@ GENS = ["g1", "g2", "g3"]
 
 
 def exchange(model, goal, pairs=()):
-    ex = X.constraints_out(model, GENS, goal, "r1", pairs, planned=True)
+    ex = X.constraints_out(model, GENS, goal, "r1", pairs=pairs, planned=True)
     return ex, ex["need"], X.floor_row(ex["rows"])
 
 

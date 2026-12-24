@@ -45,7 +45,7 @@ user input; ``rbd_table`` is the Expert RBD table.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -82,6 +82,13 @@ class Component:
     capacity_mw: float = 0.0
     source: str = ""
     note: str = ""
+    #: The network's element this is one unit of; "" where it is the element itself.
+    asset: str = ""
+
+
+def asset_of(c: Component) -> str:
+    """The network's name for what ``c`` is, or is one unit of."""
+    return c.asset or c.name
 
 
 @dataclass(frozen=True)
@@ -604,7 +611,7 @@ def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
     return out, refused
 
 
-def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
+def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
     """The site's RBD from its tags and topology, with no user input; no
     component is picked by its name.
 
@@ -638,6 +645,11 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     Outage data come from ``occurrence.resolve_outage_params``. A credited
     unit without any is taken as FAILED (q = 1) and flagged: unknown
     reliability on a supply path fails closed (GK A standing ruling).
+
+    ``units`` (``unit_sizes.UnitSources``) draws a generator of a known unit size as
+    that many units, each with the generator's own outage data and its name in
+    ``asset`` (E6-23); one of no known size stays one unit, and
+    ``assumptions["unit_sizes"]`` says so. Without it every generator is one unit.
 
     With ``balance_of_plant`` (the default) the step-up transformers, fuel
     supply, MV switchgear, cooling, controls and protection blocks of issue
@@ -750,11 +762,25 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     variable = set(p_max_pu_t.columns)
     supply: list = []
 
-    def firm_unit(g, row) -> Component | None:
-        """Generator ``g`` as a credited component, at the capacity COPT and
-        the MC give it (a static ``p_max_pu`` folded in), or None after
+    sizes: dict = {}
+    if units is not None:
+        from services.adequacy.unit_sizes import unit_sizes
+
+        sizes = unit_sizes(
+            n,
+            "Generator",
+            gens.index,
+            {g: solved_capacity(row) for g, row in gens.iterrows()},
+            units.cfg,
+            units.island,
+        )
+    counted: dict[str, str] = {}
+
+    def firm_units(g, row) -> list[Component]:
+        """Generator ``g`` as its credited units, together at the capacity COPT and
+        the MC give it (a static ``p_max_pu`` folded in), or none after
         listing it as not credited with its reason."""
-        cap = solved_capacity(row)
+        built = cap = solved_capacity(row)
         reason = None
         if g in variable:
             reason = "variable output: no firm credit"
@@ -775,8 +801,24 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             not_credited.append(
                 _not_credited(g, "Generator", solved_capacity(row), reason)
             )
-            return None
-        return _component(g, gp, cap)
+            return []
+        one = _component(g, gp, cap)
+        if g not in sizes:
+            return [one]
+        split = sizes[g]
+        counted[str(g)] = split.source
+        k = len(split.sizes_mw)
+        if k < 2:
+            return [one]
+        return [
+            replace(
+                one,
+                name=f"{g}, unit {i} of {k}",
+                capacity_mw=mw * cap / built,
+                asset=str(g),
+            )
+            for i, mw in enumerate(split.sizes_mw, start=1)
+        ]
 
     elec = set(electrical_columns(n, list(n.buses.index)))
     for name in _grid_imports(n, elec) or []:
@@ -789,7 +831,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         upstream = [
             u
             for g, gr in gens[gens.bus == row.bus0].iterrows()
-            if (u := firm_unit(g, gr)) is not None
+            for u in firm_units(g, gr)
         ]
         if not upstream:
             continue  # nothing firm behind the import: no supply through it
@@ -816,8 +858,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         )
 
     for g, row in gens[gens.bus == src].iterrows():
-        if (u := firm_unit(g, row)) is not None:
-            supply.append(u)
+        supply += firm_units(g, row)
     # Units behind their own explicit step-up branch (issue 14, GK C1): the
     # branch is in series with them, as the grid interface's link is.
     explicit_step_ups: list[str] = []
@@ -833,18 +874,20 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             )
         )
     for bus, (comp, bname, cap) in step_ups.items():
-        units = [
-            u
-            for g, gr in gens[gens.bus == bus].iterrows()
-            if (u := firm_unit(g, gr)) is not None
+        behind = [
+            u for g, gr in gens[gens.bus == bus].iterrows() for u in firm_units(g, gr)
         ]
-        if not units:
+        if not behind:
             continue
-        mw = min(cap, sum(u.capacity_mw for u in units))
+        mw = min(cap, sum(u.capacity_mw for u in behind))
+        if len(behind) > 1:
+            # As on one fuel line: up when what runs carries the demand, and then
+            # counted at that. Every unit up would make many small ones look worse.
+            mw = min(mw, source_demand)
         pool = (
-            units[0]
-            if len(units) == 1
-            else KofN(f"Units on {bus}", tuple(units), threshold_mw=mw, capacity_mw=mw)
+            behind[0]
+            if len(behind) == 1
+            else KofN(f"Units on {bus}", tuple(behind), threshold_mw=mw, capacity_mw=mw)
         )
         block = f"{bus} via {bname}"
         explicit_step_ups.append(block)
@@ -897,6 +940,8 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             ],
             # Supply blocks behind an explicit step-up branch (issue 14).
             "explicit_step_ups": explicit_step_ups,
+            # Where each generator's unit size comes from (E6-23).
+            **({"unit_sizes": counted} if units is not None else {}),
             **({"loads_off": off} if off else {}),
         },
     )

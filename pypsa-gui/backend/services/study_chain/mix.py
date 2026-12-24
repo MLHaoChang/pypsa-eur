@@ -754,7 +754,7 @@ def _availability(n, target: float | None) -> dict:
 
     try:
         of = judged(n, template_rbd(n))
-        m = AV.system_metric(of.model, target=target, undecided=of.undecided)
+        m = AV.system_metric(of.model, target=target, undecided=of.undecided, as_one=of.as_one)
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run

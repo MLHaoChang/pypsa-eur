@@ -50,6 +50,13 @@ class UnitSplit(NamedTuple):
     assumed: bool
 
 
+class UnitSources(NamedTuple):
+    """Where the sizes come from besides the network: the solver settings, and the island settings as a dict."""
+
+    cfg: object = None
+    island: Mapping | None = None
+
+
 def _entered(name: str, value) -> float:
     if (
         isinstance(value, bool)

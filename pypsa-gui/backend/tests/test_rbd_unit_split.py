@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E6-23: the reliability diagram counts a generator in the units it is made of, as the plan does. Figures by hand."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from project_templates import eh_templates as T
+from services.adequacy import ram_exchange as X
+from services.adequacy import rbd, rbd_stages
+from services.adequacy.unit_sizes import UnitSizeConflict, UnitSources
+from services.study_chain import availability as AV
+from tests.test_rbd_stages import _site
+
+Q = 0.1
+
+
+def _units(**mw):
+    return UnitSources(SimpleNamespace(firm_power_unit_mw=mw))
+
+
+def _one_plant(p_nom=40.0, peak=20.0, grid=False):
+    """`g2` alone (or beside the 30 MW import, out 1 %) feeds the servers; it is out 10 % of the time."""
+    n = _site({2030: peak})
+    n.remove("Generator", "old")
+    n.generators.loc["g2", "p_nom"] = p_nom
+    if not grid:
+        n.links.loc["import", "p_nom"] = 0.0
+    return n
+
+
+def _model(n, units=None, **kw):
+    return rbd.template_rbd(n, units=units, **{"balance_of_plant": False, **kw})
+
+
+def _names(m):
+    return [c.name for c in rbd.components(m.root)]
+
+
+def test_a_generator_of_known_size_is_drawn_as_its_units():
+    """40 MW of 10 MW units for 20 MW: up while at least two of four run, 1 - (4 * 0.1^3 * 0.9 + 0.1^4) = 99.63 %."""
+    n = _one_plant()
+    split = _model(n, _units(g2=10.0))
+    assert _names(split)[:4] == [f"g2, unit {i} of 4" for i in range(1, 5)]
+    assert {rbd.asset_of(c) for c in rbd.components(split.root)} == {"g2", "feeder"}
+    assert rbd.availability(split.root) == pytest.approx(0.9963)
+    assert rbd.availability(_model(n).root) == pytest.approx(0.9)
+    assert split.assumptions["unit_sizes"]["g2"] == "10 MW from the Unit size field"
+
+
+def test_a_rest_is_the_last_unit_and_an_unknown_size_stays_one_unit():
+    n = _one_plant(p_nom=36.67)
+    units = [c for c in rbd.components(_model(n, _units(g2=10.0)).root) if c.asset]
+    assert [c.capacity_mw for c in units] == pytest.approx([10.0, 10.0, 10.0, 6.67])
+    whole = _model(n, _units())
+    assert (
+        _names(whole) == ["g2", "feeder"]
+        and "one unit" in whole.assumptions["unit_sizes"]["g2"]
+    )
+    assert "unit_sizes" not in _model(n).assumptions
+
+
+def test_a_lower_availability_limit_lowers_every_unit():
+    n = _one_plant()
+    n.generators.loc["g2", "p_max_pu"] = 0.5
+    units = [c for c in rbd.components(_model(n, _units(g2=10.0)).root) if c.asset]
+    assert [c.capacity_mw for c in units] == [5.0] * 4
+
+
+def test_two_entered_sizes_that_differ_are_refused_naming_both():
+    n = _one_plant()
+    n.generators.loc["g2", "p_nom_mod"] = 20.0
+    with pytest.raises(UnitSizeConflict, match="10 MW .* 20 MW"):
+        _model(n, _units(g2=10.0))
+
+
+def test_the_floor_covers_the_largest_units_and_the_derate_is_one_per_generator():
+    """The import of 30 MW (out 1 %) and four units of 10 MW (out 10 %). More than two out: P(3 or 4 of the four)
+    = 0.0037, and with the import out P(2 or more of the four) = 0.0523, so 0.99 * 0.0037 + 0.01 * 0.0523 = 0.42 %;
+    more than one: 0.99 * 0.0523 + 0.01 * 0.3439 = 5.5 %. A goal of 99.5 % takes k 2: 30 + 10 MW."""
+    n = _one_plant(grid=True)
+    split = X.firm_floor(_model(n, _units(g2=10.0)), n.generators.index, 0.995)
+    assert (split["k"], split["cover_mw"], split["n_units"]) == (2, 40.0, 5)
+    assert split["p_exceed"] == pytest.approx(0.99 * 0.0037 + 0.01 * 0.0523)
+    # As one unit of 40 MW: more than one out is 0.1 %, k 1, and the cover is the whole plant.
+    whole = X.firm_floor(_model(n), n.generators.index, 0.995)
+    assert (whole["k"], whole["cover_mw"], whole["n_units"]) == (1, 40.0, 2)
+    for m in (_model(n, _units(g2=10.0)), _model(n)):
+        assert X.block_derates(m, n.generators.index)["g2"] == pytest.approx(0.9)
+
+
+@pytest.mark.parametrize("p_nom", [40.0, 80.0])
+def test_a_shared_step_up_transformer_stays_a_single_point_of_failure(p_nom):
+    """Above 11 kV every unit of `g2` sits behind one library step-up transformer: with it out nothing runs."""
+    n = _one_plant(p_nom=p_nom)
+    n.buses.loc[["mv", "it"], "v_nom"] = 110.0
+    m = rbd.template_rbd(n, units=_units(g2=10.0))
+    trafos = [c for c in rbd.components(m.root) if "step-up" in c.name]
+    assert len(trafos) == 1
+    supply = m.root.children[0]
+    from services.adequacy.common_cause import with_q
+
+    assert rbd.availability(with_q(supply, {trafos[0].name: 1.0})) == 0.0
+    # The units behind it carry the demand while enough of them run: more of them never looks worse than one.
+    assert rbd.availability(supply) > rbd.availability(
+        rbd.template_rbd(n).root.children[0]
+    )
+
+
+def test_every_unit_has_its_own_breaker():
+    """Beside the units: the feeder and the step-up transformer they share."""
+    n = _one_plant()
+
+    def zones(units):
+        m = rbd.template_rbd(n, units=units)
+        return next(
+            c.note for c in rbd.components(m.root) if "failure to trip" in c.name
+        )
+
+    assert "over 3 zones" in zones(None) and "over 6 zones" in zones(_units(g2=10.0))
+
+
+@pytest.mark.parametrize(
+    ("peak", "target", "meets"),
+    [
+        (20.0, 0.99, None),
+        (20.0, 0.85, True),
+        (20.0, 0.999, False),
+        (40.0, 0.85, None),
+        (40.0, 0.6, True),
+    ],
+)
+def test_a_verdict_stands_only_when_both_ways_of_counting_agree(peak, target, meets):
+    """For 20 MW: 99.63 % in units, 90 % as one. For 40 MW every unit is needed: 0.9^4 = 65.61 % in units, 90 % as one."""
+    n = _one_plant(peak=peak)
+    units = _units(g2=10.0)
+    model = _model(n, units)
+    of = rbd_stages.Judged(model, as_one=_model(n))
+    got = AV.system_metric(
+        of.model, target=target, undecided=of.undecided, as_one=of.as_one
+    )
+    assert got["meets_target"] is meets
+    assert got["undecided"] == (rbd_stages.JOINT_FAILURES if meets is None else None)
+
+
+def test_the_judged_diagram_carries_the_one_unit_count_only_where_something_is_split():
+    n = _one_plant()
+    for units, split in ((_units(g2=10.0), True), (_units(), False), (None, False)):
+        of = rbd_stages.judged(n, rbd.template_rbd(n, units=units), units)
+        assert (of.as_one is not None) is split
+        assert any(c.asset for c in rbd.components(of.model.root)) is split
+        if split:
+            assert not any(c.asset for c in rbd.components(of.as_one.root))
+
+
+def test_no_known_size_leaves_the_diagram_as_it_was():
+    n = T.build("eh_microgrid") if hasattr(T, "build") else T.BUILDERS["eh_microgrid"]()
+    plain, asked = rbd.template_rbd(n), rbd.template_rbd(n, units=_units())
+    assert rbd.rbd_table(plain) == rbd.rbd_table(asked)
