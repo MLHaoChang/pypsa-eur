@@ -45,12 +45,22 @@ const num = (v: number | null | undefined) =>
 const range = (r: [number, number] | null) =>
   !r ? '—' : r[0] === r[1] ? num(r[0]) : `${num(r[0])}–${num(r[1])}`
 
-/** A control-mode row in the Controls block's words, which Guided shows instead of the engine's mode
+/** A control-mode row in the Controls block's words, which Guided shows instead of the engine's
  *  keys; the card's digest is unchanged, as the rows are only displayed. */
 const modeLabel = (v: EditCardRow['old']) => (typeof v === 'string' ? controlModeLabel(v) : v)
-const modeWordsRow = (r: EditCardRow): EditCardRow =>
-  r.field === 'control' && !r.words ? { ...r, words: { old: modeLabel(r.old), new: modeLabel(r.new) } } : r
-const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(modeWordsRow) })
+/** Q(V) points as pairs, "(0.9, 0.33) (0.97, 0)": as one string they would not wrap in Guided's narrow column. */
+const pointsLabel = (v: unknown) =>
+  (Array.isArray(v) ? v.map(p => `(${Array.isArray(p) ? p.join(', ') : p})`).join(' ') : v) as EditCardRow['old']
+const WORDED: Record<string, (v: EditCardRow['old']) => EditCardRow['old']> = { control: modeLabel, qu_points: pointsLabel }
+const wordedRow = (r: EditCardRow): EditCardRow => {
+  const say = WORDED[r.field]
+  return say && !r.words ? { ...r, words: { old: say(r.old), new: say(r.new) } } : r
+}
+const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(wordedRow) })
+
+/** The card's notes with the action named as Guided's button names it. */
+const guidedNotes = (c: EditCard): EditCard =>
+  ({ ...c, rows: c.rows.map(r => (r.role === 'note' && r.note ? { ...r, note: guidedAction(r.note) } : r)) })
 
 /** Open the unit's properties, mode-aware, with Back naming where the section sits (`back`). */
 function openUnit(component: string, entity: string, back: string) {
@@ -189,7 +199,7 @@ export default function CampusControlStrategySection(
       )}
       {card && (
         <div className="mt-2 space-y-2" data-testid="cs-card">
-          <EditCardTable card={card} guided={guided} />
+          <EditCardTable card={guided ? guidedNotes(card) : card} guided={guided} />
           <div className="flex gap-2">
             <Btn onClick={() => apply.mutate(card.digest)} disabled={apply.isPending} data-testid="cs-apply">
               <Check size={13} /> Apply to the island data and the campus file

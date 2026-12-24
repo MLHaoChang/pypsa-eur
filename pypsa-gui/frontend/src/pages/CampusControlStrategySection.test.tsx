@@ -180,13 +180,15 @@ describe('CampusControlStrategySection ready', () => {
       ...READY, cut_off: CUT, loss: lossOf('fails', 'fails', 'It fails.'),
       applied: {
         at: 1798130768, before: { verdict: 'passes', cause: 'passes' },
-        rows: [{ component_class: 'Settings', name: 'BESS1', field: 'control', label: 'Control mode', old: 'gfl_qu', new: 'gfm_droop', unit: '', role: 'typed' }],
+        rows: [{ component_class: 'Settings', name: 'BESS1', field: 'control', label: 'Control mode', old: 'gfl_qu', new: 'gfm_droop', unit: '', role: 'typed' },
+          { component_class: 'Settings', name: 'PV1', field: 'qu_points', label: 'Q(V) points', old: null, new: [[0.9, 0.33], [1.1, -0.33]] as never, unit: '', role: 'typed' }],
       },
     })
     renderSection()
     const box = await screen.findByTestId('cs-applied')
     expect(box.textContent).toMatch(/fails with the settings applied on 24 December\. Before, it passed\. The values before were:/)
     expect([...box.querySelectorAll('th')].map(h => h.textContent)).toEqual(['Asset', 'Field', 'Before', 'In use now', 'Unit'])
+    if (uiMode === 'guided') expect(box.textContent).toContain('(0.9, 0.33) (1.1, -0.33)')
     if (uiMode === 'guided') expect(box.textContent).not.toMatch(/gfl_qu|gfm_droop/)
   })
 
