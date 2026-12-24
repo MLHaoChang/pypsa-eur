@@ -270,6 +270,19 @@ def hourly_opening_text(names: list[Branch]) -> str:
     )
 
 
+def opening_text(n, sns: pd.Index) -> str | None:
+    """For the run's log: which branches the solve leaves out of their ring, and in how many hours."""
+    hours = in_a_ring(n, sns)
+    if not hours:
+        return None
+    listed = "; ".join(
+        f"{cls.lower()} “{name}” in {int(out.sum())} of {len(sns)} hours"
+        for (cls, name), out in sorted(hours.items())[:5]
+    )
+    more = f" and {len(hours) - 5} more" if len(hours) > 5 else ""
+    return f"Can carry nothing, so left out of the ring it lies in: {listed}{more}."
+
+
 def by_opening(n, sns: pd.Index) -> list[tuple[pd.Index, list[Branch]]]:
     """``sns`` in groups with the same shut branches, the group with the fewest last."""
     if n.has_scenarios or not _any_shut(n):

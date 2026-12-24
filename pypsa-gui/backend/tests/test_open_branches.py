@@ -177,7 +177,11 @@ def _config(strategy: str = "full", **config) -> ss.SolverConfig:
 def test_the_app_solves_it(strategy):
     n = _ring() if strategy == "full" else _sized_periods()
     n.lines_t.s_max_pu["ab"] = [0, 1, 0, 1] * (len(n.snapshots) // 4)
-    done = _run(n, _config(strategy))
+    status, log, _state = _solve(n, _config(strategy))
+    assert status == "ok", log[-3000:]
+    half, whole = len(n.snapshots) // 2, len(n.snapshots)
+    assert f"line “ab” in {half} of {whole} hours" in log
+    done = n.generators_t.p["unit"].round(4).tolist()
     assert done == [100.0, 15.0, 100.0, 15.0] * (len(n.snapshots) // 4)
 
 
@@ -189,12 +193,6 @@ def _solve(n, config) -> tuple[str, str, dict]:
         config, n, threading.RLock(), threading.Event(), log, lambda **kw: state.update(kw)
     )
     return status, "\n".join(map(str, log.queue)), state
-
-
-def _run(n, config) -> list[float]:
-    status, log, _state = _solve(n, config)
-    assert status == "ok", log[-3000:]
-    return n.generators_t.p["unit"].round(4).tolist()
 
 
 def _random(seed: int) -> pypsa.Network:
