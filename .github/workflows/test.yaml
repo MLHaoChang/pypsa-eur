@@ -7,17 +7,19 @@ on:
   pull_request:
     branches:
     - master
-    # `unlabeled` so that taking `lands-in-batch` off starts the full test.
-    types: [opened, synchronize, reopened, unlabeled]
+    # The label events are for `lands-in-batch` only: putting it on ends the run a
+    # push has just started, taking it off starts the full test.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
   - cron: "0 5 * * 1-6"
   - cron: "0 5 * * 0"
   workflow_dispatch:
 
-# Cancel any in-progress runs when a new run is triggered. Taking off any label
-# but `lands-in-batch` runs nothing, so it gets a group of its own and cancels nothing.
+# Cancel any in-progress runs when a new run is triggered. A label event that says
+# nothing about testing (another label, a closed PR, a batch PR) gets a group of
+# its own, so it cancels nothing; its jobs all skip.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'unlabeled' && github.event.label.name != 'lands-in-batch' && format('-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'lands-in-batch' || github.event.pull_request.state != 'open' || startsWith(github.head_ref, 'claude/batch-')) && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -32,9 +34,10 @@ jobs:
   changes:
     name: Changes
     if: >-
-      github.event_name != 'pull_request' || (
-      (github.event.action != 'unlabeled' ||
-      (github.event.label.name == 'lands-in-batch' && github.event.pull_request.state == 'open')) &&
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'lands-in-batch' &&
+      github.event.pull_request.state == 'open' && !startsWith(github.head_ref, 'claude/batch-')) ||
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
       (!contains(github.event.pull_request.labels.*.name, 'lands-in-batch') ||
       startsWith(github.head_ref, 'claude/batch-')))
     runs-on: ubuntu-latest

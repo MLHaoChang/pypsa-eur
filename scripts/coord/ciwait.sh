@@ -79,7 +79,10 @@ check() {
   runs=$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
     --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, (.started_at // ""), .id] | @tsv') || return 0
   [[ -n $runs ]] || return 0  # no runs yet: not ready
-  fail=$(awk -F'\t' '$1 == "completed" && $2 != "success" && $2 != "skipped" && $2 != "neutral" \
+  label=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" --label-skip <<<"$runs")
+  fail=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
+      for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 }
+    $1 == "completed" && $2 != "success" && $2 != "skipped" && $2 != "neutral" && !($5 in gone) \
     && !($2 == "cancelled" && $3 == "Integration (macos)") { print $3, $2; exit }' <<<"$runs")
   if [[ -n $fail ]]; then hit="FAIL $pr $fail"; return 0; fi
   pending=$(awk -F'\t' '$1 != "completed" { print $3 }' <<<"$runs")
@@ -87,11 +90,8 @@ check() {
   # checks exist, "none pending" is not ready (ci_required.py).
   missing=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" <<<"$runs" | tr '\n' ' ')
   [[ -z $pending && -n $missing ]] && return 0
-  # Every `Changes` run skipped (label `lands-in-batch`): nothing was tested.
-  if [[ -z $pending ]] && awk -F'\t' '$3 == "Changes" { seen = 1; if ($2 != "skipped") ran = 1 }
-    END { exit !(seen && !ran) }' <<<"$runs"; then
-    hit="UNTESTED $pr $sha"; return 0
-  fi
+  # Skipped by the label `lands-in-batch`: nothing to call ready.
+  if [[ -z $pending ]] && grep -qx untested <<<"$label"; then hit="UNTESTED $pr $sha"; return 0; fi
   if [[ -z $pending ]]; then hit="READY $pr $sha"; return 0; fi
   if [[ $pending == "Integration (macos)" ]]; then
     IFS=$'\t' read -r since mid < <(awk -F'\t' '$3 == "Integration (macos)" { print $4 "\t" $5; exit }' <<<"$runs")

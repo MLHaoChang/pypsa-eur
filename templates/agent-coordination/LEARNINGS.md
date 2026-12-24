@@ -438,5 +438,5 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 ## 24 Dec 2026: a PR that lands in a batch ran its own full test as well (OWN-RUNS-1)
 
 - **Every push to a batch member queued a full test that the batch's test repeats, and the coordinator cancelled those runs by hand.**
-  - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); taking the label off runs it. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED when every `Changes` check run on the head is skipped.
+  - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); putting it on ends the run a push just started, taking it off starts one. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED; a skipped run never stands in for one that ran, a failure stays a failure, and a cancelled run that was later run again and passed counts no more.
   - Lives in: reference repo `.github/workflows/test.yaml`, `scripts/coord/premerge.sh`, `ciwait.sh`.

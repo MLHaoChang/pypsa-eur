@@ -377,13 +377,14 @@ if runs=$(command -v gh >/dev/null &&
       bad=$(awk -F'\t' -v id="$id" '$4 != id' <<<"$bad")
     done <<<"$bad"
   fi
+  # A PR labelled `lands-in-batch` skips the Test workflow. Skipped is not passed
+  # (OWN-RUNS-1): the head reads as untested, and what ran keeps its result.
+  label=$(python3 "$script_dir/ci_required.py" --label-skip <<<"$runs")
+  bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
+    for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
   [[ -n $waived ]] && printf '%s' "$waived"
-  # A PR labelled `lands-in-batch` skips the Test workflow: its `Changes` job is
-  # skipped and every other job with it. Skipped is not passed (OWN-RUNS-1), so
-  # block unless some `Changes` run on this head did more than skip.
-  if awk -F'\t' '$3 == "Changes" { seen = 1; if ($1 != "completed" || $2 != "skipped") ran = 1 }
-    END { exit !(seen && !ran) }' <<<"$runs"; then
+  if grep -qx untested <<<"$label"; then
     echo "  own tests skipped, needs the batch's full test"
     fail=1
     reasons+=("own tests skipped, needs the batch's full test")
@@ -409,7 +410,7 @@ if runs=$(command -v gh >/dev/null &&
     ((running)) && msg+=("$running running")
     ((failed)) && msg+=("$failed failed")
     reasons+=("checks: $(IFS=,; echo "${msg[*]}" | sed 's/,/, /g')")
-  else
+  elif ! grep -qx untested <<<"$label"; then
     echo "all success or skipped"
   fi
 else
