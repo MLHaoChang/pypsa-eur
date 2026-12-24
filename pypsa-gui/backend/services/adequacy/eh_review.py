@@ -301,7 +301,7 @@ def review_report(report: dict, record: dict | None = None,
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
-        from services.adequacy.rare_outages import quoted
+        from services.adequacy.rare_outages import outages_of
 
         need = rare_held["draws_needed"]
         draws = int(cert.get("draws") or 500)
@@ -310,7 +310,7 @@ def review_report(report: dict, record: dict | None = None,
                 if need and need <= _MC_MAX_DRAWS else [])
         add("certification_inconclusive", "medium",
             "Certification not decided: the runs hold too few outages"
-            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
     elif verdict == "inconclusive" and cert.get("undecided"):

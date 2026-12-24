@@ -204,7 +204,8 @@ def test_a_store_drained_behind_its_feeder_is_missing_in_the_hub_later():
 
     base = run(inputs, (), 300)
     assert base["lole_hours"] == 0.0
-    res = rare_outages.with_rare_outages(base, inputs, run)
+    # The feeder's own line; ``joint_line`` comes on top (E4-39).
+    res = rare_outages._with_lines(base, inputs, run)
     [(*_, place, _)] = [x for x in rare_outages._chains(inputs, ()) if x[0] == "f"]
     marked, _ = rare_outages._with_certain(inputs, (), place)
     chance = rare_outages.touch_probability(1e-5, 48.0, hours)

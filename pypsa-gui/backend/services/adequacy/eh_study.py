@@ -677,10 +677,24 @@ def _stage_mc_certify(st: _Study) -> None:
                      "draws_needed": max(x["draws_needed"] for x in held)}
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
-    verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=math.inf if hi is None else hi, pockets=pockets,
-        rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years, short=scope.get("critical_parts"))
+    def _bounded(verdict, note, hi):
+        return cf.bounded_verdict(
+            verdict, note, hi=hi, pockets=pockets, rows=feeders,
+            weights=inputs.weights, target_h=target_h, years=horizon_years,
+            short=scope.get("critical_parts"))
+
+    if rare_held:
+        # What would withhold the pass without those lines is said first: more
+        # draws would not bring it back.
+        feeder_bound = None
+        lines_h = sum(float(x["upper_h"]) for x in res["rare_outages"])
+        _, also, bound = _bounded("pass", None, hi - lines_h)
+        if bound:
+            note = f"{also} {note}"
+            rare_held["text"] = note
+    else:
+        verdict, note, feeder_bound = _bounded(
+            verdict, note, math.inf if hi is None else hi)
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(pockets, inputs.weights)
