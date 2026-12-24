@@ -415,6 +415,7 @@ def test_every_solve_site_installs_the_wrapper(module):
 SOLVE_FUNCTIONS = {
     ("project_templates/_build.py", "_verify_feasible"),
     ("routers/clustering.py", "_build_busmap"),
+    ("services/ac_pf_service.py", "_make_slack"),
     ("services/adequacy/island_survival.py", "_solve"),
     ("services/adequacy/sizing_loop_runner.py", "solve_once"),
     ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
