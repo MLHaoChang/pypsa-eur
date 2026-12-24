@@ -196,6 +196,19 @@ describe('the Summary tab (M3)', () => {
     expect(onOpen.mock.calls.map(c => c[0])).toEqual(['emissions', 'adequacy', 'capex'])
   })
 
+  it('says how the demand charge was taken to a full year, where no Overview tab says it (E1-07)', async () => {
+    const commercial = { demand_charge_note: 'The monthly demand charge for the full year is estimated.' }
+    api.getCostBreakdown.mockResolvedValue({ ...COST, commercial })
+    renderTab()
+    const card = await screen.findByTestId('summary-cost')
+    expect((await within(card).findByTestId('demand-charge-note')).textContent).toBe(commercial.demand_charge_note)
+    cleanup()
+    api.getCostBreakdown.mockResolvedValue({ ...COST, commercial, by_period: [{ period: 2030, capex: 4e6, opex: 5e5, total: 4.5e6 }] })
+    renderTab()
+    await screen.findByText('Operating cost')
+    expect(screen.queryByTestId('demand-charge-note')).toBeNull()
+  })
+
   it('a failed expansion compute reads as unavailable, not a missing line (ui-modern 06)', async () => {
     api.getCostBreakdown.mockResolvedValue({ ...COST, capex_expansion: null })
     renderTab()

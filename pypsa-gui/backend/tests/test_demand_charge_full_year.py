@@ -225,7 +225,7 @@ def test_an_item_for_some_months_only_is_not_established():
         "demand_months_not_established",
         "demand_months_scaled",
     } <= set(terms["flags"])
-    assert "winter is not established" in block["demand_charge_note"]
+    assert "“winter” is not established" in block["demand_charge_note"]
     # The totals keep what the LP charged, so the objective still reconciles.
     assert sum(ox for *_, ox in terms["items"]) == pytest.approx(13 * ONE_MONTH)
 
@@ -430,7 +430,7 @@ def test_nothing_is_scaled_without_an_item_for_every_month():
     assert not L.demand_scaled_by_config(n, _commercial(_tariff(winter)))
     info = _spec(n, winter)["info"]
     note = L.demand_year_note(info)
-    assert "estimated" not in note and "winter is not established" in note
+    assert "estimated" not in note and "“winter” is not established" in note
     assert info["scaled_months"] == [] and len(info["not_established"]) == 11
     # With an item for every month beside it, the other months are scaled and still missing for the first.
     info = _spec(n, _item(), winter)["info"]
@@ -464,9 +464,33 @@ def test_a_seasonal_item_of_an_old_solve_states_no_figure_either():
         assert (block["demand_charge"] is None) is unknown
         assert ("demand_charge_seasonal_not_established" in terms["flags"]) is unknown
         assert (
-            "winter is not established" in (block.get("demand_charge_note") or "")
+            "“winter” is not established" in (block.get("demand_charge_note") or "")
         ) is unknown
         assert "demand_recipe_changed" not in terms["flags"]
+
+
+def test_a_period_that_lists_all_twelve_months_is_billed_all_year():
+    def spec(*months):
+        periods = [{"name": str(m[0]), "rate": 12.0, "months": m} for m in months]
+        return _spec(_flat(), _item(periods=periods))["info"]
+
+    assert spec(list(range(1, 13)))["seasonal_items"] == []
+    assert (
+        spec(list(range(1, 13)))["scaled_months"]
+        == _spec(_flat(), _item())["info"]["scaled_months"]
+    )
+    # Two half years have their own rates, and only one of them is modelled.
+    assert spec([1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12])["seasonal_items"]
+
+
+def test_the_note_names_at_most_five_items():
+    def said(count):
+        return L.demand_year_note({"seasonal_items": [f"d{i}" for i in range(count)]})
+
+    assert said(1).startswith("The full-year demand charge of “d0” is not")
+    assert "of “d0” and “d1” is not" in said(2)
+    assert "of “d0”, “d1”, “d2”, “d3” and “d4” is not" in said(5)
+    assert "“d3”, “d4” and 2 more is not" in said(7)
 
 
 def test_the_bill_and_the_report_say_that_the_plan_counts_more():

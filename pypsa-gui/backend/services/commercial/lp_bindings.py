@@ -1177,8 +1177,9 @@ def _of_label(inv: np.ndarray, p) -> np.ndarray:
 
 def month_restricted(item: TariffItem) -> bool:
     """An item billed in some months only: the modelled months cannot say
-    what the others bill, so its year is not established (as in finance)."""
-    return any(per.months for per in item.periods)
+    what the others bill, so its year is not established (as in finance).
+    A period that lists all twelve is billed all year."""
+    return any(per.months and len(set(per.months)) < 12 for per in item.periods)
 
 
 def demand_lp_items(cfg: CommercialConfig) -> list:
@@ -1487,6 +1488,14 @@ def _times(f: float) -> str:
     return "less than 0.01" if f < 0.005 else f"{f:.2f}".rstrip("0").rstrip(".")
 
 
+def _quoted(names: list[str], limit: int = 5) -> str:
+    """“a”, “b” and “c”; past `limit` names, how many more there are."""
+    shown = [f"“{name}”" for name in names[:limit]]
+    if len(names) > limit:
+        shown.append(f"{len(names) - limit} more")
+    return " and ".join([", ".join(shown[:-1]), shown[-1]] if len(shown) > 1 else shown)
+
+
 def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
     """What a solve did to its monthly demand charge, period by period: `estimated`
     with the months' weights where the period leaves out months, `touched` with the
@@ -1532,7 +1541,7 @@ def demand_year_note(info: dict | None) -> str | None:
             "how much of it is covered, twelve months together."):
         out.append(said)
     if seasonal:
-        out.append(f"The full-year demand charge of {', '.join(seasonal)} is not established, "
+        out.append(f"The full-year demand charge of {_quoted(seasonal)} is not established, "
                    "because it applies in some months only. The plan counts the modelled "
                    "months.")
     return " ".join(out) or None
