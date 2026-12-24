@@ -69,7 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SizingCriteria, apply_hour
+from gridspine.static.campus_flow import SizingCriteria, apply_hour, copy_net
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
@@ -335,8 +335,13 @@ def compensation_bus(campus) -> str:
     return str(net.bus.at[lv[0] if lv else pcc, "name"])
 
 
-def _pcc_q(net):
-    pp.runpp(net)
+def _pcc_q(net, flows=None):
+    if flows is None:
+        pp.runpp(net)
+    else:
+        solved = flows.run(net)
+        net["res_shunt"] = solved.res_shunt.copy()         # what a bank gives is read from the caller's net
+        net = solved
     return float(net.res_ext_grid["q_mvar"].sum())
 
 
@@ -345,13 +350,14 @@ def _clamp(x, cap):
 
 
 def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: float = 0.01,
-                  max_iter: int = 30, residual: bool = True, fixed_shunts=()) -> ReactiveResult:
+                  max_iter: int = 30, residual: bool = True, fixed_shunts=(), flows=None) -> ReactiveResult:
     """Correct one hour into the band (see the module docstring). Works on a
     copy of the campus net. ``fixed_shunts``: ``[(bus name, q_mvar)]``,
     always-in capacitive shunts (a harmonic filter's fundamental Mvar,
-    ``harmonic_filter.py``) counted before any correction."""
+    ``harmonic_filter.py``) counted before any correction. ``flows``: the
+    ``PreparedFlows`` that solve it, for many hours of one campus."""
     work = copy.copy(campus)
-    work.net = copy.deepcopy(campus.net)
+    work.net = copy.deepcopy(campus.net) if flows is None else copy_net(campus.net)
     apply_hour(work, rows)
     net = work.net
     names = dict(zip(net.bus["name"].astype(str), net.bus.index))
@@ -394,7 +400,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         return out
 
     try:
-        q0 = _pcc_q(net)
+        q0 = _pcc_q(net, flows)
     except pp.LoadflowNotConverged:
         return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False)
     lim = req.q_limit_mvar
@@ -429,7 +435,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         q_now = math.nan
         for _ in range(max_iter):
             supplied = allocate(target, with_residual, one_way)
-            q_now = _pcc_q(net)
+            q_now = _pcc_q(net, flows)
             err = q_now - edge
             if abs(err) <= tol:
                 break
@@ -457,17 +463,17 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
             if abs(q_now - edge) > tol:
                 full = allocate(sign * cap, False)                     # continuous at their limit
                 outside = lambda q: max(abs(q) - lim - tol, 0.0)            # 0 in the band
-                best_k, best_d = 0, outside(_pcc_q(net))
+                best_k, best_d = 0, outside(_pcc_q(net, flows))
                 for k in range(1, len(ladder) + 1):
                     switch(k)
-                    d = outside(_pcc_q(net))
+                    d = outside(_pcc_q(net, flows))
                     if d < best_d:
                         best_k, best_d = k, d
                     if d == 0.0 or d > best_d:
                         break                       # the fewest steps in the band, or past the best
                 switch(best_k)
                 allocate(full, False)
-                q_now = settle(full + _pcc_q(net) - edge, residual, one_way=True)
+                q_now = settle(full + _pcc_q(net, flows) - edge, residual, one_way=True)
     except pp.LoadflowNotConverged:
         return ReactiveResult(False, q0, math.nan, state["q_inv"], state["q_comp"], state["unit_q"], False)
     q_comp = state["q_comp"]

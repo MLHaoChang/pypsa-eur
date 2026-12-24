@@ -197,6 +197,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
+    PreparedFlows,
     SizingCriteria,
     held_transformers,
     size_transformers,
@@ -866,17 +867,17 @@ def _p_ref(campus, pcc: pd.DataFrame):
 def _size_context(spec, req, hourly, hours):
     """What every hour of ``size_campus`` shares; built once per worker (``every_hour.judge_hours``)."""
     by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
-    return build_campus(spec), req, {h: by_hour.get(h, hourly.iloc[:0]) for h in hours}
+    return build_campus(spec), PreparedFlows(), req, {h: by_hour.get(h, hourly.iloc[:0]) for h in hours}
 
 
 def _size_hour(context, at) -> dict:
     """One hour of ``size_campus``: its rows of the per-hour tables without the hour (hours that are alike share
     them), its flows and its reactive correction."""
-    campus, req, by_hour = context
+    campus, flows, req, by_hour = context
     rows = by_hour[at]
     try:
-        cases = solve_cases(campus, rows)
-        r = reactive_need(campus, rows, req)
+        cases = solve_cases(campus, rows, flows=flows)
+        r = reactive_need(campus, rows, req, flows=flows)
     except Exception as exc:
         raise ContractError(f"The load flow of period {at[0]} hour {at[1]} failed: {exc}") from exc
     out = {"trafo": [], "bus": [], "pcc": [], "q": [], "line": [], "cap": [], "reactive": r,
