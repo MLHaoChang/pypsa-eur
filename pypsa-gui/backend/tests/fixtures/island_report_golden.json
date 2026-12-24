@@ -212,14 +212,14 @@
           "ok",
           400.0,
           0.0,
-          null
+          "The fuel is not checked: where the fuel of \u201cG\u201d comes from is not known from the carrier."
         ],
         [
           "seamless",
           "ok",
           1410.0,
           1010.0,
-          null
+          "The fuel is not checked: where the fuel of \u201cG\u201d comes from is not known from the carrier."
         ]
       ],
       "title": "Cost of island capability"
