@@ -84,7 +84,7 @@ def correct_plant_rows(n, comp: str) -> None:
       per module, so the plant leaves the first.
     - ``com-down-time``: with a minimum down time at most one module may run. Here: at most those not held down.
     - ``com-status-min_up_time_must_stay_up``: exactly one module runs while the one that ran before the solve must
-      stay on. Here: at least one."""
+      stay on. Here: that one beside all that started since, for they are within their minimum up time too."""
     m, g = n.model, n.c[comp].static
     names = several(g)
     if names.empty or f"{comp}-status" not in m.variables:
@@ -93,8 +93,10 @@ def correct_plant_rows(n, comp: str) -> None:
     status = m[f"{comp}-status"]
     held = _leave(m, f"{comp}-com-status-min_up_time_must_stay_up", names)
     if held is not None:
+        kept_on = {"name": held.indexes["name"]}
+        begun = (1 * m[f"{comp}-start_up"].sel(**kept_on)).cumsum("snapshot")
         m.add_constraints(
-            status.sel(name=held.indexes["name"]) >= 1,
+            status.sel(**kept_on) - begun >= 1,
             name=f"{comp}-com-modules-stay-up",
             mask=held,
         )
@@ -177,7 +179,8 @@ def add(
     was_out = out.shift(snapshot=1) + held * first
     kept, ended = on - begun, begun - on + was_on
     rows("start-is-on", begun - on <= 0)
-    # Not needed for the right cost (the plant's rows leave an idle module for each start), but it helps the solver.
+    # Modules that are off are alike, and the plant's rows leave one of them free for each start. So this row, the
+    # down time in `_stay` and "on-is-built" are not needed for the right cost: they help the solver.
     rows("start-was-off", begun + was_on <= 1)
     rows("stop", ended >= 0)
     rows("stops", ended.sum("module") - m[f"{comp}-shut_down"].sel(**at) <= 0, None)
@@ -185,7 +188,8 @@ def add(
     rows(
         "ramp-up",
         ramp - x["up"] * size * kept - x["start"] * size * begun <= 0,
-        x["mask_up"] & each,
+        # A module that stood still starts within its limit also where the output of the one that ran is unknown.
+        (x["mask_up"] | (x["mask_off"] & (first > 0) & ~ran)) & each,
     )
     rows(
         "ramp-down",

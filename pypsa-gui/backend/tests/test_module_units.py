@@ -34,10 +34,10 @@ def _net(load, unit, *, kind="Generator", modules=2, plant=None, power=None):
     else:
         given |= {"p_nom": P}
     at = {"bus0": "fuel", "bus1": "b"} if kind == "Link" else {"bus": "b"}
-    for name in (
-        ["u"] if plant in ("fixed", "built") else [f"u{k}" for k in range(modules)]
-    ):
+    names = ["u"] if plant in ("fixed", "built") else [f"u{k}" for k in range(modules)]
+    for name in names:
         n.add(kind, name, **at, **given)
+        given["up_time_before"] = 0  # of a plant that ran before, one module did
     return n
 
 
@@ -113,6 +113,9 @@ def _random_case(seed):
         ("min_down_time", [0, 2, 3]),
     ):
         unit[key] = pick(few)
+    unit["up_time_before"] = pick([0, 1])
+    if unit["up_time_before"]:  # what must stay on needs a load for its minimum
+        load = [max(at, 4.0) for at in load]
     for key in ("ramp_limit_up", "ramp_limit_down"):
         unit[key] = pick([0.1, 0.3, 0.8])
     for key in ("ramp_limit_start_up", "ramp_limit_shut_down"):
@@ -161,6 +164,121 @@ def test_the_limits_of_a_start_and_a_stop_follow_the_hour():
             assert _solve(_net(load, unit, power=power, plant="fixed"))[
                 0
             ] == pytest.approx(apart, abs=1e-3)
+
+
+def test_a_module_that_makes_room_for_another_pays_for_its_stop():
+    """10 MW, then 4: a module comes down by 1 an hour at most, so it stops (40) and the other starts at 4."""
+    unit = {"ramp_limit_down": 0.1, "shut_down_cost": 40.0}
+    cost, plan = _solve(_net([10.0, 4.0], unit, plant="fixed"))
+    assert (cost, plan) == (pytest.approx(54.0), [10.0, 4.0])
+    assert cost == pytest.approx(_solve(_net([10.0, 4.0], unit))[0])
+
+
+def test_a_module_that_must_stay_on_stays_on():
+    """Its power costs 200, bought power 100. It ran for an hour and must run three: 4 MW in the first two hours."""
+    unit = {"min_up_time": 3, "up_time_before": 1, "marginal_cost": 200.0}
+    cost, plan = _solve(_net([4.0] * 4, unit, plant="fixed"))
+    assert (cost, plan) == (pytest.approx(2400.0), [4.0, 4.0, 0.0, 0.0])
+
+
+def test_the_module_that_ran_before_may_be_the_one_that_runs_less():
+    """It stops at once; the other, which stood still, runs from the second hour on: 4, 5, 6 and 6 of the 6 MW."""
+    unit = {
+        "p_min_pu": 0.3,
+        "start_up_cost": 30.0,
+        "min_down_time": 3,
+        "up_time_before": 1,
+    }
+    unit |= {"ramp_limit_up": 0.1, "ramp_limit_down": 0.1}
+    unit |= {"ramp_limit_start_up": 0.5, "ramp_limit_shut_down": 0.5}
+    load = [0.0, 4.0, 6.0, 6.0, 6.0]
+    cost, plan = _solve(_net(load, unit, plant="fixed"))
+    assert cost == pytest.approx(151.0) == pytest.approx(_solve(_net(load, unit))[0])
+    assert plan == [0.0, 4.0, 5.0, 6.0, 6.0]
+
+
+@pytest.mark.parametrize("limits", [{"ramp_limit_up": 0.1}, {"ramp_limit_up": 0.8}])
+def test_beside_a_module_that_ran_before_another_starts_within_its_limit(limits):
+    """One module ran before the study, at an output nobody typed, so it may give all of its 10 MW. The other starts
+    at 4: 14 of the 20 MW in the first hour. It could give 10 too, because the first hour had no limits at all."""
+    unit = {**limits, "ramp_limit_start_up": 0.4, "up_time_before": 1}
+    cost, plan = _solve(_net([20.0, 14.0], unit, plant="fixed"))
+    assert (cost, plan) == (pytest.approx(628.0), [14.0, 14.0])
+    assert cost == pytest.approx(_solve(_net([20.0, 14.0], unit))[0])
+
+
+def test_the_module_that_must_stay_on_is_the_one_that_ran():
+    """It ran for an hour, must run three and cannot follow the load down: 5, 4, 5, 6 and off. A plant that let another
+    start in its place gave 12 MW in the first hour (3,462)."""
+    unit = {
+        "p_min_pu": 0.3,
+        "shut_down_cost": 10.0,
+        "min_up_time": 3,
+        "min_down_time": 3,
+        "up_time_before": 1,
+    }
+    unit |= {"ramp_limit_up": 0.1, "ramp_limit_down": 0.1}
+    unit |= {"ramp_limit_start_up": 1.0, "ramp_limit_shut_down": 0.7}
+    load = [28.0, 4.0, 24.0, 16.0, 4.0]
+    cost, plan = _solve(_net(load, unit, modules=3, plant="fixed"))
+    assert (
+        cost
+        == pytest.approx(4145.0)
+        == pytest.approx(_solve(_net(load, unit, modules=3))[0])
+    )
+    assert plan[0] == pytest.approx(5.0)
+
+
+def test_the_plan_says_which_module_started_in_the_first_hour():
+    """The started one gives 4 MW at most, so the 10 are of the one that ran, which cannot come down fast. With the 10
+    taken for the started one, and the other stopped at once, the cost was 552."""
+    unit = {
+        "p_min_pu": 0.3,
+        "start_up_cost": 30.0,
+        "shut_down_cost": 10.0,
+        "up_time_before": 1,
+    }
+    unit |= {"ramp_limit_up": 0.1, "ramp_limit_down": 0.1}
+    unit |= {"ramp_limit_start_up": 0.4, "ramp_limit_shut_down": 0.7}
+    load = [14.0, 6.0, 4.0, 8.0, 14.0]
+    cost = _solve(_net(load, unit, plant="fixed"))[0]
+    assert cost == pytest.approx(849.0) == pytest.approx(_solve(_net(load, unit))[0])
+
+
+def test_none_stops_while_all_are_within_their_minimum_up_time():
+    """One ran for an hour before, two start in the first: 9 MW at least in the second hour, where 6 are needed. So
+    one start less: 10 MW at most per module, 20 of the 24 in the first hour."""
+    unit = {"p_min_pu": 0.3, "min_up_time": 3, "up_time_before": 1}
+    load = [24.0, 6.0]
+    cost, plan = _solve(_net(load, unit, modules=3, plant="fixed"))
+    assert (cost, plan) == (pytest.approx(426.0), [20.0, 6.0])
+    assert cost == pytest.approx(_solve(_net(load, unit, modules=3))[0])
+
+
+def test_a_start_and_a_stop_limit_alone_are_enough_to_plan_the_modules_apart():
+    """Without a ramp limit. The rows of the plant alone gave 2,700."""
+    unit = {
+        "p_min_pu": 0.5,
+        "start_up_cost": 30.0,
+        "shut_down_cost": 40.0,
+        "min_up_time": 2,
+        "min_down_time": 3,
+    }
+    unit |= {"ramp_limit_start_up": 0.5, "ramp_limit_shut_down": 0.7}
+    load = [30.0, 5.0, 15.0, 10.0, 25.0, 10.0]
+    cost = _solve(_net(load, unit, modules=3, plant="fixed"))[0]
+    assert (
+        cost
+        == pytest.approx(2997.0)
+        == pytest.approx(_solve(_net(load, unit, modules=3))[0])
+    )
+
+
+def test_what_ran_the_hour_before_is_held_to_the_limit_of_that_hour():
+    """One module gives 10 MW, then the 5 that the next hour allows: 15. Two at once would be 8 MW at least."""
+    unit = {"ramp_limit_up": 0.8, "ramp_limit_down": 0.8}
+    cost, plan = _solve(_net([10.0, 5.0], unit, power=[1.0, 0.5], plant="fixed"))
+    assert (cost, plan) == (pytest.approx(15.0), [10.0, 5.0])
 
 
 @pytest.mark.parametrize("seed", range(4))

@@ -342,6 +342,7 @@ def _component_rows(n, sns, comp: str) -> int:
         module.where(module > 0, g["p_nom"]).astype(float).values, coords=[names]
     )
     first = DataArray([1] + [0] * (len(sns) - 1), coords=[sns])
+    everywhere = active  # also the first hour after an unknown output
     before = c.dynamic[COMPONENTS[comp]]
     window = sns[0] != n.snapshots[0] and not before.empty
     if window:
@@ -404,6 +405,7 @@ def _component_rows(n, sns, comp: str) -> int:
                 snapshot=sns[1:], **at
             ),
             active.sel(**at),
+            everywhere.sel(**at),
         )
     _modules_apart(
         n,
@@ -419,6 +421,7 @@ def _component_rows(n, sns, comp: str) -> int:
             "shut": shut,
             "mask_up": mask_up,
             "mask_down": mask_down,
+            "mask_off": everywhere & ~no_up,
         },
         size,
         p,
@@ -507,10 +510,13 @@ def _stop_row(p, kept, stopped, most, shut):
     )
 
 
-def _module_rows(m, comp, start_row, stop_row, active) -> None:
+def _module_rows(m, comp, start_row, stop_row, active, everywhere) -> None:
     """Of several modules, the ones that start and the ones that stop next hour are held to their limits by the
-    plant's output itself; the ramp rows hold only its change."""
-    m.add_constraints(start_row <= 0, name=f"{comp}-com-modules-start-up", mask=active)
+    plant's output itself; the ramp rows hold only its change. A start needs no output of the hour before, so its row
+    is there ``everywhere``."""
+    m.add_constraints(
+        start_row <= 0, name=f"{comp}-com-modules-start-up", mask=everywhere
+    )
     if active.sizes["snapshot"] > 1:
         m.add_constraints(
             stop_row <= 0,
