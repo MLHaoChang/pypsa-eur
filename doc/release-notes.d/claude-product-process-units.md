@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The simulation of the delivered share now follows machines that are either off or above a minimum load, such as an ammonia synthesis or an ore mill, with their minimum running and standstill times and their ramps. A restart counts from the return of the supply. No page shows a result of it yet.

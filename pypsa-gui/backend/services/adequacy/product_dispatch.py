@@ -12,6 +12,8 @@ that its caller gives it.
   weigh one against the other. First the losses: an hour before every later one, and in an hour the loads by rank, so
   no loss is placed while a store could still serve. Then as little as possible from the product stores; then the
   amounts at their deadline; then the other missed amounts, in the order of serving and early; then full stores.
+* **Units that are off or above a minimum load** (``product_units``) run in the hours that lose least over the whole
+  window, rank by rank, with the fewest trips first (``_choose``). The steps above then serve in these hours.
 * **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: product stores
   give no more than the losses ask for. The deadlines inside the window are rows of the plan.
 * **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.

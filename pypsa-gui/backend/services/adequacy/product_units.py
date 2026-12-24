@@ -4,14 +4,14 @@
 Units that are either off or above a minimum load, in the plan of ``product_dispatch`` (issue 16, part 1).
 
 * **In the plan** a unit has four more columns per hour: on, start, stop and trip. A trip is a stop within its minimum
-  running time. The plan keeps trips as few as it can before it serves the load the unit works for, so one happens only
-  when stores, batteries and the lower ranks have given what they can and the minimum load or the ramp still can't be
-  held (GK A2).
+  running time, or from more than its limit for stops. The plan keeps trips as few as it can before it serves the load
+  the unit works for, so one happens only when stores, batteries and the lower ranks have given what they can and the
+  minimum load or the ramp still can't be held. A unit that would trip soon is not started (GK A2).
 * **From plan to plan** a unit has a ``State``. The hours to its next start count from the return of its supply: from
   the first hour in which a plan without any waiting would run it. They count from the stop itself only where a plan
   with every machine running saw both the stop and the restart (GK A2): a calm spell inside the window is known in
   advance, an outage is not.
-* **Ramps** hold while a unit runs. It stops from any load, and it starts within its own limit.
+* **Ramps** hold while a unit runs. It starts and stops within limits of its own. A trip breaks the limit for stops.
 """
 
 from __future__ import annotations
