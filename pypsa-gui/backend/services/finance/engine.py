@@ -45,9 +45,11 @@ from scipy.optimize import brentq
 
 from services.finance.added_energy import (
     COST_NOT_ADDED,
+    NO_ELECTRICITY,
     NOT_ESTABLISHED,
     added_costs,
     added_energy,
+    product_reason,
 )
 from services.finance.case import (
     CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
@@ -394,6 +396,8 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if (op.electricity() or case.counterfactual) and inc_net is not None and cash["equity_post_tax"] is not None and \
             fin.cost_of_equity is not None:
         e_tot, why = added_energy(case, op, cf_op, fin.cost_of_equity)
+    elif not op.electricity() and not case.counterfactual:
+        why = product_reason(case) or NO_ELECTRICITY
     if e_tot is not None:
         value = inc_net + added_costs(op, cf_op)
         r = fin.cost_of_equity
