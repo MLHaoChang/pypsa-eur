@@ -273,6 +273,7 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
 LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
 STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
+STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS | STORAGE_LAZY_COLUMNS
 
 
 class LinkCreate(_AssumedRange):
@@ -552,6 +553,10 @@ class StorageUnitCreate(_AssumedRange):
     inv_energy_overnight: float | None = None
     inv_energy_lifetime: float | None = None
     inv_energy_fom_share: float | None = None
+    # The harmonic screen's inputs (E6-03), written only when sent (`STORAGE_UNIT_LAZY_COLUMNS`).
+    rated_mva: StrictFinite | None = None
+    harmonic_source: str | None = None
+    harmonic_spectrum: str | None = None
     # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
     # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
     relief_control: str | None = None

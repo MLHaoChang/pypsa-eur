@@ -302,7 +302,7 @@ def test_x2_a_float_input_refuses_a_tick(client, install_network):
 def test_x3_the_new_inputs_make_no_process_unit():
     from services.solver.process_uc import process_mask
 
-    from gridspine.drivers.campus_study import harmonic_units
+    from gridspine.ingest.harmonic_sources import harmonic_units, process_units
 
     n = _plain_net()
     n.add("Bus", "b2", carrier="AC")
@@ -313,7 +313,13 @@ def test_x3_the_new_inputs_make_no_process_unit():
         n.loads.loc["l", k] = v
     mask = process_mask(n.links)
     assert list(mask.index) == ["k"] and not mask.any()
-    assert harmonic_units(n, "b").empty
+    # they are harmonic sources though (E6-03), and still no process unit
+    assert process_units(n, harmonic_units(n, "b")).empty
+    units = harmonic_units(n, "b")
+    assert list(zip(units["component"], units["unit"])) == [
+        ("Load", "l"),
+        ("Generator", "g"),
+    ]
 
 
 def test_x4_untouched_loads_and_generators_gain_no_column(tmp_path):
@@ -463,6 +469,12 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
     for payload in recorded.values():
         for group in payload["groups"]:
             group["fields"] = [f for f in group["fields"] if f["key"] not in added]
+    # E6-03 added the harmonic screen's three inputs to the StorageUnit, and nothing else.
+    added = {"rated_mva", "harmonic_source", "harmonic_spectrum"}
+    groups = recorded["StorageUnit"]["groups"]
+    assert added <= {f["key"] for g in groups for f in g["fields"]}
+    for g in groups:
+        g["fields"] = [f for f in g["fields"] if f["key"] not in added]
     now = {
         c: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
         for c, v in recorded.items()
