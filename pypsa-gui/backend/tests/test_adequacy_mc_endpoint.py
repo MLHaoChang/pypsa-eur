@@ -992,7 +992,7 @@ def _undrawn_connection() -> pypsa.Network:
         mttr_hours=500.0,
     )
     n.loads["p_set"] = 100.0
-    return n
+    return firm_gas(n)
 
 
 def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
@@ -1106,5 +1106,5 @@ def test_the_check_reaches_a_goal_on_gas_only_where_the_supply_is_firm(
     )
     result = _check(client, install_network, _on_gas(""), target=100.0)
     assert result["no_failure_data"]["text"].startswith(
-        "Reached only if the supplier may not cut the gas, which is not stated."
+        "Reached, if the gas supply is firm (assumed, not answered)."
     )

@@ -57,6 +57,7 @@ from services import chat_service, chat_tools
 from services.adequacy import elcc
 from services.adequacy.margin_lever import STEP_OVERSHOOT
 from services.adequacy.margin_loop_runner import PROBE_MARGIN
+from tests.firm_gas import firm_gas
 from tests.test_lc06_d05_foresight import seam  # noqa: F401
 from tests.test_workflow_tools import helpers_state  # noqa: F401
 
@@ -175,7 +176,7 @@ def loop_network(load: float) -> pypsa.Network:
     gas_unit(n, 'F', ML_Q, p_nom=ML_F_MW, marginal_cost=10.0)
     gas_unit(n, 'X', ML_Q, p_nom=0.0, p_nom_extendable=True, p_nom_max=150.0,
              capital_cost=ML_CAPEX, marginal_cost=50.0)
-    return n
+    return firm_gas(n)  # the oracles count the units alone
 
 
 def built_at(m: float, load: float) -> float:
@@ -378,7 +379,7 @@ def elcc_network(load: float) -> pypsa.Network:
     n = one_bus(48, load)
     gas_unit(n, 'G1', 0.1, p_nom=80.0, marginal_cost=10.0)
     gas_unit(n, 'P', 0.0, p_nom=30.0, marginal_cost=10.0)
-    return n
+    return firm_gas(n)  # the oracles count the units alone
 
 
 @pytest.mark.parametrize('load', [100.0, 95.0], ids=['load_100', 'load_95'])

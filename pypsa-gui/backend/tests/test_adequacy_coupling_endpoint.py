@@ -26,6 +26,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from tests.firm_gas import firm_gas
 from tests.loop_draws import answer_looks
 
 from services.adequacy.enough_draws import LOOP_STREAM, MAX_LOOP_DRAWS
@@ -94,7 +95,7 @@ def _network() -> pypsa.Network:
         outage_rate_basis="EFORd",
         mttr_hours=4.0,
     )
-    return n
+    return firm_gas(n)  # what the loop does, not the gas supply
 
 
 def _barren_network() -> pypsa.Network:
@@ -1506,7 +1507,7 @@ def _undrawn_connection() -> pypsa.Network:
         mttr_hours=5000.0,
     )
     n.loads["p_set"] = 100.0
-    return n
+    return firm_gas(n)
 
 
 def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(

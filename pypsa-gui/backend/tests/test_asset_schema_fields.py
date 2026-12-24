@@ -35,7 +35,9 @@ CUSTOM_COLUMNS = {
 # `GlobalConstraintCreate.carrier`), allowed for that class only.
 CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_production_value",
                            # Grid-to-process issue 15: the heat and steam level.
-                           "temperature_c", "pressure_bar"}, "Carrier": {"unit"},
+                           "temperature_c", "pressure_bar",
+                           # E4-42: the site's gas supply.
+                           "gas_supply_can_be_cut", "gas_outages_per_year", "gas_outage_hours"}, "Carrier": {"unit"},
                    # Typed-cost-units issue 02: the declared DC/AC ratio (models/process_unit.py).
                    # homer-parity 02a: the fuel curve; 02b: the run-hour pair (services/fuel_curve.py).
                    "Generator": {"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",

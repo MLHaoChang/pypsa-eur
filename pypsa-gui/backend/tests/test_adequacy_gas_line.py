@@ -209,6 +209,14 @@ def test_without_gas_the_other_machines_keep_their_place():
     assert got == pytest.approx(H * 0.05, rel=0.04)
 
 
+def test_a_network_that_was_just_solved_is_judged_without_gas_too():
+    n = site(1)
+    n.generators["marginal_cost"] = 1.0
+    n.optimize(solver_name="highs")
+    assert n.model.solver_model is not None  # PyPSA refuses to copy it like this
+    assert np.allclose(fleet(G.without_gas(n)).residual, 1.0)
+
+
 def test_without_gas_an_engine_without_failure_data_gives_nothing_either():
     n = site(1, carrier="biogas", gas_supply_can_be_cut="yes", q=float("nan"))
     assert np.allclose(fleet(G.without_gas(n)).residual, 1.0)
@@ -409,7 +417,7 @@ def test_a_goal_reached_only_with_gas_is_reached_on_a_condition_where_nobody_sai
     assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
     text = payload["no_failure_data"]["text"]
     assert text.startswith(
-        "Reached only if the supplier may not cut the gas, which is not stated. With gas "
+        "Reached, if the gas supply is firm (assumed, not answered). With gas "
     )
     assert G.UNSTATED not in payload["not_counted"]
 
@@ -537,3 +545,12 @@ def test_the_assumed_failure_data_do_not_say_reached_beside_a_goal_that_gas_deci
     assert result["goal"]["verdict"] == "not_confident"
     assert result["no_failure_data"]["cause"] == G.KEY
     assert said["text"] is None and said["figure"]
+
+
+def test_the_capacity_table_leaves_nothing_out_where_the_gas_never_fails():
+    n = site(2)
+    assert "a failure of the gas supply line" in G.capacity_table_note(
+        n, fleet(n).units
+    )
+    n.buses[G.RATE_COL], n.buses[G.HOURS_COL] = 0.0, 1.0
+    assert G.capacity_table_note(n, fleet(n).units) is None

@@ -32,6 +32,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from tests.firm_gas import firm_gas
 from tests.loop_draws import answer_looks
 
 from services.adequacy.enough_draws import LOOP_STREAM, MAX_LOOP_DRAWS
@@ -217,7 +218,7 @@ def _network(p_nom_max: float = 200.0, firm_mw: float = 60.0) -> pypsa.Network:
           p_nom_extendable=True, p_nom_min=0.0, p_nom_max=p_nom_max,
           capital_cost=400.0, marginal_cost=250.0,
           outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
-    return n
+    return firm_gas(n)  # what the loop does, not the gas supply
 
 
 def _unbounded_network() -> pypsa.Network:

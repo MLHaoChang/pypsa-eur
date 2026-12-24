@@ -1,0 +1,6 @@
+{
+ "served_by_tool": {
+  "GET /api/network/gas_supply": "list_components",
+  "PUT /api/network/gas_supply": "update_component"
+ }
+}

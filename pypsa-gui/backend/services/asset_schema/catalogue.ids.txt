@@ -5,8 +5,10 @@ bus.control
 bus.country
 bus.critical_bus
 bus.energy_per_tonne
+bus.failures_of_the_gas_supply
 bus.grid_point_of_connection
 bus.header_pressure
+bus.hours_without_gas
 bus.inverter_based_capacity
 bus.latitude
 bus.longitude
@@ -18,6 +20,7 @@ bus.nominal_voltage
 bus.product_value
 bus.short_circuit_level_at_the_connection
 bus.sub_network
+bus.supplier_may_cut_the_gas
 bus.supply_temperature
 bus.unit
 bus.voltage_set_point

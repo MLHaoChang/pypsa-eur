@@ -1,0 +1,8 @@
+{"binding_overrides": [
+ {"file": "api/gasSupply.ts", "method": "GET", "url": "/api/network/gas_supply",
+  "routes": [["GET", "/api/network/buses"]],
+  "reason": "the site's gas supply as fields of its buses (country, gas_supply_can_be_cut, gas_outages_per_year, gas_outage_hours), which the assistant reads with the bus table"},
+ {"file": "api/gasSupply.ts", "method": "PUT", "url": "/api/network/gas_supply",
+  "routes": [["PUT", "/api/network/buses/{name}"]],
+  "reason": "writes the same fields through update_bus, the function of the bus route, on every bus of the site"}
+]}

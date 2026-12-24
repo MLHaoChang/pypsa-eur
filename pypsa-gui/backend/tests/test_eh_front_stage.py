@@ -30,6 +30,7 @@ from services.adequacy import eh_study as S
 from services.adequacy import front as fr
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
+from tests.firm_gas import firm_gas
 from tests.eh_stage_fixtures import VOLL, certifiable_weak_network
 
 FRONT = ("apply_pack", "ens_solve", "front", "assemble")
@@ -490,9 +491,8 @@ MASTER_READINESS_DIGEST = "b4572ee04f3ec292"
 
 @pytest.mark.live_solve
 def test_a_study_without_front_is_masters():
-    report = _run(
-        certifiable_weak_network(), _pack(10.0), stages=None, budget=6, mc_draws=30
-    )
+    n = firm_gas(certifiable_weak_network())
+    report = _run(n, _pack(10.0), stages=None, budget=6, mc_draws=30)
     assert "front" not in [s.stage for s in report.pipeline.stages]
     # master's report had no valued_to_year (template-e2e 28, None on this single-period run): leave it out, so
     # the digest still pins every field master wrote.
@@ -546,7 +546,7 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
     # What the hours leave out: pinned here by value.
     [gas] = report.sections["certification"].payload.pop("not_counted")
-    assert "“base” and “peaker” at once" in gas
+    assert gas == "Extreme cold and a gas shortage are not counted."
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,

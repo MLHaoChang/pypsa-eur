@@ -321,6 +321,9 @@ def without_gas(n, buses=None, stated=("yes", "")):
     cut = {u: at for u, at in on_gas(n, buses).items() if contract(n, at[1]) in stated}
     if not cut:
         return n
+    from services.adequacy.redundancy import _detach_solver_model
+
+    _detach_solver_model(n)  # a network with its solver attached cannot be copied
     out = n.copy()
     for unit, (component, _bus) in cut.items():
         frame = getattr(out, f"{component}_t")
@@ -348,7 +351,7 @@ def held(doubt: dict[str, str], with_h: float, without_h: float | None) -> dict:
             "site that needs no gas, can settle it."
         )
     else:
-        text = f"Reached only if the supplier may not cut the gas, which is not stated. {figures} State it under Gas supply."
+        text = f"Reached, if the gas supply is firm (assumed, not answered). {figures} State it under Gas supply."
     return {
         "names": [u.removeprefix("link:") for u in doubt],
         "text": text,
@@ -410,9 +413,13 @@ def capacity_table_note(n, fleet, buses=None) -> str | None:
     from services.adequacy.rare_outages import quoted
 
     there = {str(u.name) for u in fleet if _gives(u)}
-    names = [u.removeprefix("link:") for u in on_gas(n, buses) if u in there]
-    if not names:
+    units = {u: at for u, at in on_gas(n, buses).items() if u in there}
+    if not units:
         return (off_site(n, fleet, buses) or "").removesuffix(".") or None
+    data, _code = failure_data(n, units)
+    if isinstance(data, End) and data.out <= 0.0:
+        return None  # the user's own record: it never fails
+    names = [u.removeprefix("link:") for u in units]
     at_once = " at once" if len(names) > 1 else ""
     return f"This table does not hold a failure of the gas supply line, which would stop {quoted(names)}{at_once}"
 

@@ -36,6 +36,7 @@ import pypsa
 import pytest
 
 from services import chat_service, chat_tools
+from tests.firm_gas import firm_gas
 from tests.eh_stage_fixtures import certifiable_weak_network
 from tests.test_lc06_d05_foresight import seam  # noqa: F401
 from tests.test_workflow_tools import helpers_state  # noqa: F401
@@ -50,7 +51,7 @@ EUE_REL = 1e-6
 
 
 def zonal_network(*, hub_load=HUB_LOAD, grid_load=GRID_LOAD, base_q=0.0, common_mode=None) -> pypsa.Network:
-    n = certifiable_weak_network()
+    n = firm_gas(certifiable_weak_network())  # nothing fails by chance here, the gas supply neither
     n.remove('Generator', 'peaker')
     for c, name in (('Generator', 'base'), ('Generator', 'grid_supply'), ('Link', 'import_poc')):
         n.df(c).at[name, 'outage_rate_value'] = 0.0
