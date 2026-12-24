@@ -200,10 +200,11 @@ def review_report(report: dict, record: dict | None = None,
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
+    beside = f", {rests}" if (rests := stored_if(cert)) else ""
     if verdict == "fail" and fuel_held:
         add("certification_fail", "high",
             f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
-            f"{_fmt(target, 'h/yr')} target, because the assumed fuel runs out",
+            f"{_fmt(target, 'h/yr')} target{beside}",
             {**ev, "fuel": cert.get("fuel")}, fuel_held, [])
     elif verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
@@ -214,7 +215,7 @@ def review_report(report: dict, record: dict | None = None,
             tighter = max(round((pack_ens or 10.0) / 4.0, 4), 0.01)
             add("certification_fail", "high",
                 f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
-                f"{_fmt(target, 'h/yr')} target",
+                f"{_fmt(target, 'h/yr')} target{beside}",
                 ev,
                 "The plan sits near its ENS limit, so it sheds energy by design "
                 "and the sampled LOLE follows. Tighten the ENS target so the "
@@ -230,7 +231,7 @@ def review_report(report: dict, record: dict | None = None,
             # sees). Only the user can choose which firm capacity to add.
             add("certification_fail", "high",
                 f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
-                f"{_fmt(target, 'h/yr')} target — outage-driven",
+                f"{_fmt(target, 'h/yr')} target — outage-driven{beside}",
                 ev,
                 "The deterministic plan already serves the demand "
                 f"(achieved ENS {_fmt(achieved0, '‱')}), so tightening the "

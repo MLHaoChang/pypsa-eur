@@ -872,7 +872,7 @@ def _stage_mc_certify(st: _Study) -> None:
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
-        **({"fuel_if": rests} if (rests := fuel_tank.only_if(inputs)) else {}),
+        **({"fuel_if": rests} if (rests := fuel_tank.only_if(inputs, verdict != "fail")) else {}),
         **({"fuel": fuel} if (fuel := fuel_tank.followed(inputs)) else {}),
         **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
         "verdict": verdict,

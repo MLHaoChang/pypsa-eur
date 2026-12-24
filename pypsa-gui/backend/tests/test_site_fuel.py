@@ -172,6 +172,22 @@ def test_an_assumed_tank_holds_72_h_at_full_power_of_every_genset_on_it(
     assert "at full power" not in fuel_tank.with_fuel("", own)
 
 
+@pytest.mark.parametrize(
+    "entered",
+    [{"fuel_tank_mwh": (100.0, OWN)}, {"fuel_delivery_h": (2000.0, OWN)}],
+)
+def test_one_entered_value_that_lets_the_tank_run_empty_shows(tmp_path, entered):
+    """Owner, FUEL-TANK-3: with both values assumed the fuel lasts; with one changed it may not, and that counts."""
+    n = _site(tie=2.0)
+    assumed = _applied(n, _project(tmp_path))[0]
+    changed = _applied(n, _project(tmp_path, **entered))[0]
+    endless = _applied(n, None)[0]
+    a, b, c = (
+        mc.simulate(x, draws=300, seed=1)[0].mean() for x in (endless, assumed, changed)
+    )
+    assert a == b < c
+
+
 def test_off_the_grid_an_assumed_size_stays_as_it_is(tmp_path):
     project = _project(tmp_path, fuel_delivery_h=(72.0, OWN))
     inputs = _applied(_site(tie=0.0), project)[0]

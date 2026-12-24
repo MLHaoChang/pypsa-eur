@@ -525,8 +525,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Converged", F.fmt_number(payload.get("converged"))),
         ("ENS target met by the plan", F.fmt_number(payload.get("ens_met"))),
         ("Verdict", F.fmt_text(payload.get("verdict")) + (
-            f", {rests}"
-            if payload.get("verdict") == "pass" and (rests := stored_if(payload)) else "")),
+            f", {rests}" if (rests := stored_if(payload)) else "")),
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]

@@ -18,7 +18,7 @@ Builds on #3324 (the engine can follow a tank) and FUEL-TANK-1 (the tank's size 
 | met | size and delivery entered | met |
 | met | either assumed | met, "if the tank holds 570 MWh (assumed)" |
 | met | no size, or no delivery time off the grid | not decided |
-| missed | missed also if generators don't charge batteries | missed; if a value is assumed and endless fuel would meet it, it names the tank (owner, FUEL-TANK-2) |
+| missed | missed also if generators don't charge batteries | missed; if a value is assumed and endless fuel would meet it, it says so. "if the tank holds 210 MWh (assumed)" stands beside every verdict on an assumed tank (owner, FUEL-TANK-3) |
 | missed | met if generators don't charge batteries | not decided |
 
 - The reruns use the same draws and as many of them.

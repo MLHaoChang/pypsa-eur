@@ -980,7 +980,7 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     assert cert["verdict"] == "pass"
     assert cert["fuel_if"] == IF_LASTS
 
-    def surfaces(cert, inputs):
+    def surfaces(cert, inputs, verdict="pass"):
         report = {
             "mc_lole_h": cert["mc_lole_h"],
             "sections": {"certification": {"status": "ok", "payload": cert}},
@@ -988,11 +988,13 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
         review = review_report(report)
         summary = {
             **review["summary"],
-            "verdict": "pass",
+            "verdict": verdict,
             "mc_lole_h_per_year": cert["mc_lole_h"],
             "target_lole_h": 8000.0,
         }
-        [found] = [f for f in review["findings"] if f["id"] == "certification_pass"]
+        [found] = [
+            f for f in review["findings"] if f["id"] == f"certification_{verdict}"
+        ]
         inp = G._Inputs.__new__(G._Inputs)
         inp.__dict__.update(
             eh_study={"report": report},
@@ -1002,8 +1004,8 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
         )
         rows = dict(_t_certification(cert).rows)
         metrics = {
-            "lole_hours": 1.0,
-            "lole_ci": [0.5, 1.5],
+            "lole_hours": 1.0 if verdict == "pass" else 9.0,
+            "lole_ci": [0.5, 1.5] if verdict == "pass" else [8.0, 10.0],
             "event_h": 1.0,
             "n_samples": 500,
         }
@@ -1013,8 +1015,14 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
             "the study's finding, which the chat reads": found["title"],
             "the grid checklist": G._lole_row(inp)["note"],
             "the report": rows["Verdict"],
-            "the Reliability tab": str(_goal_block(metrics, target, 3.0, inputs)),
-            "the loops": goal_note("met", inputs),
+            "the Reliability tab": str(
+                _goal_block(
+                    metrics, target, 3.0, inputs, still_missed=lambda _tank: True
+                )
+            ),
+            "the loops": goal_note(
+                "met" if verdict == "pass" else "unreachable", inputs
+            ),
         }
 
     for where, said in surfaces(cert, inputs).items():
@@ -1032,6 +1040,13 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     words = "if the tank holds 570 MWh (assumed) and if a fuel delivery takes 72 h (assumed)"
     for where, said in surfaces({**cert, "fuel_if": only_if(assumed)}, assumed).items():
         assert words in said and IF_LASTS not in said, where
+    # A missed goal names it just as well (owner, FUEL-TANK-3), endless fuel never.
+    failed = {**cert, "verdict": "fail", "fuel_if": only_if(assumed, met=False)}
+    for where, said in surfaces(failed, assumed, "fail").items():
+        assert "570 MWh (assumed)" in said and IF_LASTS not in said, where
+    assert only_if(inputs, met=False) == ""
+    for where, said in surfaces({**cert, "verdict": "fail"}, inputs, "fail").items():
+        assert IF_LASTS not in said, where
     # Nothing burns a fuel, or all of it is on a tank that is followed.
     plain = {k: v for k, v in cert.items() if k != "fuel_if"}
     for where, said in surfaces(
@@ -1167,8 +1182,12 @@ def test_a_miss_that_only_the_charging_of_batteries_makes_is_not_decided(
     "assumed, endless, words",
     [
         ({}, False, []),  # entered: nothing is doubted, and nothing is drawn again
-        ({"size_assumed": True}, False, ["600 MWh (assumed)", "Enter the size"]),
-        ({"delivery_assumed": True}, False, ["72 h (assumed)", "how long"]),
+        (
+            {"size_assumed": True},
+            False,
+            ["If the fuel always lasted", "Enter the size"],
+        ),
+        ({"delivery_assumed": True}, False, ["how long a delivery"]),
         ({"size_assumed": True}, True, []),  # missed whatever the tank holds
     ],
 )

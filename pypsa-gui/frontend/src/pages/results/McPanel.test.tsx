@@ -541,8 +541,8 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'not_confident', held: 'Enter the size of your tank to decide it.' }))
       .toBe('Not decided. Enter the size of your tank to decide it.')
     // Missed on an assumed tank: missed, and it names the tank.
-    expect(mcGoalText({ ...g, verdict: 'miss', held: 'This is with a tank of 1 MWh (assumed).' }))
-      .toBe('Goal missed: above the 3 h/yr goal. This is with a tank of 1 MWh (assumed).')
+    expect(mcGoalText({ ...g, verdict: 'miss', holds: 'if the tank holds 1 MWh (assumed)', held: 'Enter it.' }))
+      .toBe('Goal missed: above the 3 h/yr goal, if the tank holds 1 MWh (assumed). Enter it.')
     // E4-43: what the pass rests on, in the server's words.
     expect(mcGoalText({ ...g, verdict: 'pass', holds: 'if the fuel lasts through every outage' }))
       .toBe('Target met: at or under the 3 h/yr goal, if the fuel lasts through every outage')

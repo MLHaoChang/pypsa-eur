@@ -228,7 +228,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
     return { label, value: '', state: 'unavailable', open,
       reason: 'The study ran, but its shortfall figure is not established.' }
   }
-  const verdict = r.verdict === 'pass' ? (r.fuelIf ? `Certified ${r.fuelIf}` : 'Certified') : r.verdict === 'fail' ? 'Not certified'
+  const verdict = r.verdict === 'pass' ? (r.fuelIf ? `Certified ${r.fuelIf}` : 'Certified') : r.verdict === 'fail' ? (r.fuelIf ? `Not certified, ${r.fuelIf}` : 'Not certified')
     : r.verdict === 'inconclusive' ? 'Not decided' : null
   const basis = r.target == null ? 'No goal set'
     : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr`

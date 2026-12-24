@@ -355,7 +355,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   // metric both leave the verdict empty: the next step is to set a target.
   const held = (payload.fuel_held as { text?: string } | null | undefined)?.text
   const fuel = typeof held === 'string' ? held : null
-  const next = verdict === 'fail' ? (fuel ?? CERTIFICATION_NEXT.fail)
+  const rests = typeof payload.fuel_if === 'string' ? payload.fuel_if : null
+  const next = verdict === 'fail' ? `${rests ? `This holds ${rests}. ` : ''}${fuel ?? CERTIFICATION_NEXT.fail}`
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : fuel ? fuel
@@ -363,7 +364,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
-      : verdict === 'pass' ? (typeof payload.fuel_if === 'string' ? `This pass holds ${payload.fuel_if}.` : null)
+      : verdict === 'pass' ? (rests ? `This pass holds ${rests}.` : null)
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
           ? CERTIFICATION_NEXT.noTarget : null
   return {

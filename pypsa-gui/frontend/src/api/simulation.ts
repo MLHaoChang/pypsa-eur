@@ -940,7 +940,7 @@ export interface EhCertificationPayload {
   rare_outages_held?: EhRareOutagesHeld | null
   /** Why the fuel leaves the verdict open, or the assumed tank a fail rests on (E4-43). */
   fuel_held?: { text: string } | null
-  /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
+  /** What a pass rests on, "if the fuel lasts through every outage", or a pass or fail on an assumed tank (E4-43). */
   fuel_if?: string
   metric?: string
   target_lole_h?: number | null
@@ -1210,7 +1210,7 @@ export type EhReview =
         rare_outages_held?: EhRareOutagesHeld | null
   /** Why the fuel leaves the verdict open, or the assumed tank a fail rests on (E4-43). */
   fuel_held?: { text: string } | null
-        /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
+        /** What a pass rests on, "if the fuel lasts through every outage", or a pass or fail on an assumed tank (E4-43). */
         fuel_if?: string
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null

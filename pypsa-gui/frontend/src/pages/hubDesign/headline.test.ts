@@ -37,8 +37,13 @@ describe('headline (§5.5)', () => {
 
   it('fail on an assumed tank: names the tank, not the top risk (E4-43)', () => {
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5,
-      fuel_held: { text: 'This is with a tank of 1 MWh (assumed).' } }), report()))
-      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal. This is with a tank of 1 MWh (assumed).')
+      fuel_if: 'if the tank holds 1 MWh (assumed)', fuel_held: { text: 'With fuel it would be met.' } }), report()))
+      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, if the tank holds 1 MWh (assumed). '
+        + 'With fuel it would be met.')
+    expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5,
+      fuel_if: 'if the tank holds 1 MWh (assumed)' }), report()))
+      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, if the tank holds 1 MWh (assumed), '
+        + 'driven by the plan\'s energy limit')
   })
 
   it('fail without ranked risks: driven by the plan\'s energy limit', () => {

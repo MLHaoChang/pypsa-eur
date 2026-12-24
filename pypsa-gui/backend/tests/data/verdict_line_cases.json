@@ -1,6 +1,8 @@
 [
   {"summary": {"verdict": "fail", "mc_lole_h_per_year": 12.38, "target_lole_h": 3}, "lead": "Not certified: about 12.4 h/yr of shortfall vs a 3 h/yr goal"},
   {"summary": {"verdict": "fail", "mc_lole_h_per_year": 7.6, "target_lole_h": 2.5}, "lead": "Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal"},
+  {"summary": {"verdict": "fail", "mc_lole_h_per_year": 7.6, "target_lole_h": 2.5, "fuel_if": "if the tank holds 210 MWh (assumed)", "fuel_held": {"text": "If the fuel always lasted, the goal would not be missed."}}, "lead": "Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, if the tank holds 210 MWh (assumed). If the fuel always lasted, the goal would not be missed."},
+  {"summary": {"verdict": "fail", "mc_lole_h_per_year": 7.6, "target_lole_h": 2.5, "fuel_if": "if the tank holds 210 MWh (assumed)"}, "lead": "Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, if the tank holds 210 MWh (assumed)"},
   {"summary": {"verdict": "pass", "mc_lole_h_per_year": 0.4, "target_lole_h": 2}, "lead": "Certified: about 0.4 h/yr of shortfall, under the 2 h/yr goal."},
   {"summary": {"verdict": "pass", "mc_lole_h_per_year": 0, "target_lole_h": 2}, "lead": "Certified: no shortfall expected, under the 2 h/yr goal."},
   {"summary": {"verdict": "pass", "mc_lole_h_per_year": 0.4, "target_lole_h": 2, "fuel_if": "if the fuel lasts through every outage"}, "lead": "Certified: about 0.4 h/yr of shortfall, under the 2 h/yr goal, if the fuel lasts through every outage."},

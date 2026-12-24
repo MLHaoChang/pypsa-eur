@@ -614,8 +614,9 @@ def _goal_block(metrics: dict, target: dict, target_horizon, inputs, *,
         goal = {**goal, "held": held}
     return {"target_lole_h": float(target["value"]),
             "target_source": target["source"], **goal,
-            # E4-43: what a pass rests on, in words.
-            **({"holds": rests} if goal["verdict"] == "pass" and (rests := only_if(inputs)) else {})}
+            # E4-43: what a pass, or a miss on an assumed tank, rests on, in words.
+            **({"holds": rests} if goal["verdict"] in ("pass", "miss")
+               and (rests := only_if(inputs, goal["verdict"] == "pass")) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

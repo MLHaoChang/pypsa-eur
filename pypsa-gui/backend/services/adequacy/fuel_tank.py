@@ -143,10 +143,12 @@ def endless(inputs) -> list:
     return [x for x in inputs.fuel_units if x not in held]
 
 
-def only_if(inputs) -> str:
-    """What a met goal rests on: fuel that is taken as endless, or a tank size or
-    delivery time nobody entered. "" where it rests on neither."""
-    said = [IF_LASTS] if endless(inputs) else []
+def only_if(inputs, met: bool = True) -> str:
+    """What a goal that is ``met`` rests on: fuel that is taken as endless, or a
+    tank size or delivery time nobody entered. A missed one names the assumed tank
+    alone (owner, FUEL-TANK-3): endless fuel only helps it. "" where it rests on
+    neither."""
+    said = [IF_LASTS] if met and endless(inputs) else []
     tank = inputs.tank
     if tank and tank.size_assumed:
         said.append(f"if the tank holds {tank.fuel_mwh:,.0f} MWh (assumed)")
@@ -156,9 +158,13 @@ def only_if(inputs) -> str:
 
 
 def stored_if(payload) -> str:
-    """``only_if`` as a stored result holds it (``fuel_if``); one from before the
-    tank was read from the project lists the units with endless fuel alone."""
-    return payload.get("fuel_if") or (IF_LASTS if payload.get("fuel_assumed") else "")
+    """``only_if`` as a stored result holds it (``fuel_if``), beside a goal that is
+    met or missed; one from before the tank was read from the project lists the
+    units with endless fuel alone."""
+    if payload.get("verdict") not in ("pass", "fail"):
+        return ""
+    said = payload.get("fuel_if") or (IF_LASTS if payload.get("fuel_assumed") else "")
+    return "" if payload["verdict"] == "fail" and said == IF_LASTS else said
 
 
 def undecided(inputs, met: bool, still_missed) -> str:
@@ -202,10 +208,7 @@ def missed_on(inputs, still_missed) -> str:
         )
         if on
     )
-    return (
-        f"This is with a tank of {_tank_words(tank)}. If the fuel always lasted, the goal "
-        f"would not be missed. Enter {enter} to check your own."
-    )
+    return f"If the fuel always lasted, the goal would not be missed. Enter {enter} to check your own."
 
 
 def followed(inputs) -> dict | None:
