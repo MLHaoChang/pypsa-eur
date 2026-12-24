@@ -91,7 +91,7 @@ def without_a_largest_size(n) -> list[str]:
     end at the largest one."""
     from services.solver.built_rings import keeps_its_ohms
 
-    df = n.lines
+    df = n.lines.loc[list(n.c.lines.active_assets)]
     open_ended = df["s_nom_extendable"].astype(bool) & ~np.isfinite(df["s_nom_max"])
     return [
         name
