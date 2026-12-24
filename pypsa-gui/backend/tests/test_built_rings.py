@@ -122,7 +122,7 @@ def test_random_networks_match_a_grid_of_sizes(seed):
 
 def test_the_prices_are_what_a_little_more_load_costs():
     n = _ring()
-    Search(n, n.snapshots, _solver(n)).run()
+    assert not Search(n, n.snapshots, _solver(n)).run().prices_held
     price = n.buses_t.marginal_price["b"]
     cost = []
     for more in (-0.5, 0.5):
@@ -157,14 +157,14 @@ def test_out_of_time_keeps_the_best_plan_that_fits():
 def test_a_search_that_ends_early_at_its_bound_is_not_out_of_time():
     n = _random(3, 2)
     report = Search(n, n.snapshots, _solver(n), seconds=1e6).run()
-    assert report.gap < 1e-4 and report.not_tried == 0 and not report.prices_held
+    assert report.gap < 1e-4 and report.not_tried == 0
 
 
 def test_whole_units():
     n = _random(3, 2, unit=25.0)
     report = Search(n, n.snapshots, _solver(n)).run()
     size = n.lines.s_nom_opt.to_dict()
-    assert report.prices_held  # a unit can't grow by a little
+    assert report.prices_held  # neither a whole unit nor 0 can grow by a little
     # One unit more or less of each, and none of it.
     near = {
         c: {0.0, *(min(max(size[c] + d, 0.0), 150.0) for d in (-25.0, 0.0, 25.0))}

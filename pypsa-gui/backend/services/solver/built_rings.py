@@ -88,7 +88,7 @@ class Report:
     plain_says: float = np.nan
     plain_costs: float = np.nan
     not_tried: int = 0
-    #: The prices are those of a solve with the sizes held.
+    #: The prices are those of a solve with the sizes held, also of a candidate that isn't built.
     prices_held: bool = False
     keeps_ohms: list[Branch] = field(default_factory=list)
 
@@ -538,7 +538,7 @@ class Search:
                     return ahead
             box /= 10
         final = self.built(sizes)
-        self.report.prices_held = bool(sizes)
+        self.report.prices_held = True
         if final is None or (wrong := misses(n, self.sns, sizes)):
             what = open_branches.named(self.names if final is None else wrong)
             raise NoPlan(
