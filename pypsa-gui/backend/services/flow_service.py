@@ -1062,7 +1062,7 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                          scr.get("note") or "The grid strength (SCR) at the point of "
                          "connection could not be established.", "eh_readiness",
                          "connection", component="Bus", fld="eh_sk_mva"))
-    if not r.get("critical_buses"):
+    if not r.get("critical_buses") and not (r.get("dtc") or {}).get("critical_loads"):
         out.append(_item("eh_no_critical_load", "warning",
                          "No load is marked must-stay-on: tag the critical bus "
                          "(eh_critical).", "eh_readiness", "loads", component="Bus",

@@ -481,7 +481,8 @@ def review_report(report: dict, record: dict | None = None,
         elif "eh_critical" in low or "critical bus" in low or "no critical" in low:
             rec = ("Tag the bus(es) whose demand must survive islanding as "
                    "critical (Properties → Energy Hub → Critical bus, or "
-                   "update_component Bus attrs {eh_critical: true}).")
+                   "update_component Bus attrs {eh_critical: true}). A single "
+                   "load elsewhere can be marked on its own card.")
         elif "eh_sk_mva" in low or "scr" in low:
             rec = ("Enter the grid short-circuit level (eh_sk_mva) and the "
                    "inverter capacity (eh_ibr_mva) on the PoC bus(es) named in "
@@ -616,7 +617,7 @@ def review_report(report: dict, record: dict | None = None,
                 {"lossy_links": stress.get("priority_caveat_links"),
                  "line_losses": stress.get("priority_caveat_line_losses")},
                 "Critical Loads behind the named lossy Links may be shed first; "
-                "read their per-Load numbers with that caveat.")
+                "their unserved energy is then too high, never too low.")
     if planning:
         solved = [c for c in planning.get("contingencies") or []
                   if c.get("status") in ("ok", "optimal")]

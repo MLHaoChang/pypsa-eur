@@ -1113,7 +1113,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-dtc-priority-caveat')).textContent)
-      .toMatch(/lossy Links feeder can invert the priority/)
+      .toMatch(/lossy Links feeder can invert the priority.*too high, never too low\.$/)
   })
 
   it('shows a per_load refusal', async () => {

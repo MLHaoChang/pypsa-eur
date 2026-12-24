@@ -206,6 +206,15 @@ def test_a_site_with_only_marked_loads_can_be_stressed():
     assert config.critical_load_ids == ["cooling"] and config.critical_bus_ids == []
 
 
+@pytest.mark.parametrize("critical_loads, warned", [(["cooling"], False), ([], True)])
+def test_a_marked_load_ends_the_question_for_one(critical_loads, warned):
+    from services import flow_service
+
+    ready = {"critical_buses": [], "dtc": {"critical_loads": critical_loads}}
+    items = flow_service._readiness_items(ready, voll_noted=True)
+    assert ("eh_no_critical_load" in {i["code"] for i in items}) is warned
+
+
 def test_the_planning_overlay_keeps_the_marked_load():
     n = _site()
     config = eh_study.derive_dtc_config(n, M.default_weak_flexible_pack())
