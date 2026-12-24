@@ -274,9 +274,13 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 
 
 #: Private and used in another module: the look-ups of one tagged value of the
-#: file, and the island net, whose only borrower ``units_from_campus`` refuses.
+#: file, the island net, whose only borrower ``units_from_campus`` refuses, and
+#: the running units, which read unit data and whose borrower
+#: ``island_static_hour`` refuses.
 BORROWED = {
     ("handoff/campus_bundle.py", "_source"),
+    ("static/frequency.py", "_running_campus"),
+    ("static/frequency.py", "_running_shares"),
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
     ("static/island_sc_seq.py", "_p"),
