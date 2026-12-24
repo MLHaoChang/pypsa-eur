@@ -72,18 +72,15 @@ def save(db, user, project, revision, mode):
     return {'mode': mode, 'revision': str(next_revision)}
 
 
-def capture(session, tool_name=None, args=None):
+def capture(session, tool_name=None, args=None, *, refs=None):
     """Read fresh authoritative owner/project state at ordinary tool admission.
 
     With a tool and its arguments the projects the call names are read beside
     the open one (`harness.named_projects`): the strictest rule and the lowest
-    role of all of them count."""
-    return _capture(session, named_projects.changed(tool_name, args))
-
-
-def _capture(session, refs):
+    role of all of them count. `refs` reads what an earlier call reached."""
     from services import chat_tools
 
+    refs = named_projects.changed(tool_name, args) if refs is None else refs
     project_id = PyPSAService.get_active_context().project_uuid
     if not project_id and not refs:
         return None  # Unsaved drafts have no saved-project rules.
@@ -180,7 +177,7 @@ def require_current(snapshot, session):
     """A later rule (even a change-and-restore) needs fresh tool admission.
 
     The projects the call names are in the snapshot, so the same ones are read."""
-    fresh = _capture(session, tuple(ref for ref, _ in (snapshot or {}).get('named', ())))
+    fresh = capture(session, refs=tuple(ref for ref, _ in (snapshot or {}).get('named', ())))
     if fresh != snapshot:
         # Edit rights lost since admission refuse with the role's own kind,
         # not a generic revocation (project-viewer-role 01, GK B R3). An

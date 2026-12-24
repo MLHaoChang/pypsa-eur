@@ -564,7 +564,7 @@ def test_an_export_tool_reports_network_busy_through_dispatch(overlaps, monkeypa
     monkeypatch.setattr(dirty_state, "mark_dirty", lambda: None)
     monkeypatch.setattr(dirty_state, "bump_revision", lambda: None)
     # No database user here: the org restriction read is not what this checks.
-    monkeypatch.setattr(restrictions, "capture", lambda session: None)
+    monkeypatch.setattr(restrictions, "capture", lambda *a, **k: None)
     monkeypatch.setattr(restrictions, "require_allowed", lambda r, tier: None)
     overlaps.left = -1
     session = ChatSession(model="m", owner_user_id=_user().id)

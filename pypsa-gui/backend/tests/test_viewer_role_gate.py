@@ -557,7 +557,7 @@ def test_require_allowed_refuses_a_viewer_every_write_tier(tier, mode):
 def test_a_role_lost_after_approval_refuses_at_execution(monkeypatch):
     edit = {"mode": "standard", "revision": "r", "project_role": "edit"}
     monkeypatch.setattr(
-        restrictions, "capture", lambda s: {**edit, "project_role": "view"}
+        restrictions, "capture", lambda *a, **k: {**edit, "project_role": "view"}
     )
     with pytest.raises(HTTPException) as refused:
         restrictions.require_current(edit, object())
@@ -862,7 +862,9 @@ def test_no_project_snapshot_admits_every_tier():
 
 def test_a_rule_lost_without_a_snapshot_is_a_plain_revocation(monkeypatch):
     monkeypatch.setattr(
-        restrictions, "capture", lambda s: {"mode": "standard", "project_role": "view"}
+        restrictions,
+        "capture",
+        lambda *a, **k: {"mode": "standard", "project_role": "view"},
     )
     with pytest.raises(HTTPException) as refused:
         restrictions.require_current(None, object())

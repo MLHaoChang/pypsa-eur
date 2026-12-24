@@ -216,7 +216,7 @@ def test_a_running_investment_case_refuses_the_chat_step(guards):
 
     # The fixture's project id has no saved-project row; admission is not
     # what this test is about.
-    guards.mp.setattr(restrictions, "capture", lambda session: None)
+    guards.mp.setattr(restrictions, "capture", lambda *a, **k: None)
     q = _Queue()
     guards.mp.setattr(sq, "solve_queue", q)
     guards.mp.setattr(
