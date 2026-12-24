@@ -123,7 +123,8 @@ def test_the_study_hands_voltage_and_use_through_the_route(hub, load_mw):  # noq
 
 @pytest.mark.parametrize("damage", [b"campus: [", b"\xff\xfe", None, "unit"])
 def test_a_campus_file_that_cannot_be_read_claims_nothing(hub, damage):  # noqa: F811
-    """No valid YAML, no UTF-8, no file of the run's own, a unit at a bus the file does not hold."""
+    """No valid YAML, no UTF-8, no file of the run's own, a unit at a bus the file does not hold. A file
+    that is no YAML refuses the list: what stands for the network's equipment is not known either (E6-13)."""
     run = fake_investment(
         hub, [inv_row("cable PV", "CB_33_AL240", "cable", 1, length_km=1.0)]
     )
@@ -135,6 +136,11 @@ def test_a_campus_file_that_cannot_be_read_claims_nothing(hub, damage):  # noqa:
         (run / "campus.yaml").unlink(missing_ok=True)
     else:
         (run / "campus.yaml").write_bytes(damage)
+    if isinstance(damage, bytes):
+        assert ce._only_plant(run, {"cable PV"}) == set()
+        with pytest.raises(yaml.YAMLError):
+            ce.extra_owner_assets(hub)
+        return
     (asset,) = ce.extra_owner_assets(hub)
     assert asset["only_plant"] is False
 
