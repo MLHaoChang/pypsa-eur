@@ -6,12 +6,13 @@ flow plus loss against the rating, so 100 MW less the loss are left. Before, the
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pypsa
 import pytest
 
 from services.solver import line_losses, solve_rules
-from services.solver.assumptions import _compute_loss_atol
 from services.solver_service import SolverConfig
 
 TRUE = 3 / 220**2 * 100**2
@@ -33,7 +34,7 @@ def _net(hours=2, load=300.0, cheap=10.0, **line):
 def _solve(n):
     status = n.optimize(
         solver_name="highs",
-        transmission_losses=_compute_loss_atol(n),
+        transmission_losses=True,
         log_to_console=False,
     )
     assert status[1] == "optimal"
@@ -128,5 +129,249 @@ def test_a_plan_with_losses_reads_out_of_date():
     n, rule = _net(), "line_losses_leave_the_rating"
     assert rule in solve_rules.touching(n, SolverConfig(transmission_losses=True))
     assert rule not in solve_rules.touching(n, SolverConfig())
+    # What the energy-hub report and the study chain, with the sizing loop's stage, compare their stored rules with.
+    state = {"solver_config": SolverConfig(transmission_losses=True)}
+    project = SimpleNamespace(network=n, solver_state=state)
+    assert rule in solve_rules.touching_in(project)
+    assert rule in solve_rules.touching_with_a_margin(project)
     n.lines["r"] = 0.0
     assert not line_losses.touches(n, SolverConfig(transmission_losses=True))
+
+
+def _fixed(n, kind, size):
+    """``n`` with its sized branch entered as it would be built."""
+    if n.is_solved:
+        n.model.solver_model = None
+    m = n.copy()
+    df = m.c[kind].static
+    if kind == "Line":
+        if df.at["ab", "type"]:
+            df.loc["ab", "num_parallel"] *= size / df.at["ab", "s_nom"]
+        df.loc["ab", ["x", "r"]] *= df.at["ab", "s_nom"] / size
+    df.loc["ab", "s_nom"] = size
+    df["s_nom_extendable"] = False
+    return m
+
+
+def _cost(n):
+    """With what PyPSA takes out of the objective: today's size of a sized branch at its price."""
+    _solve(n)
+    return float(n.objective + n.objective_constant)
+
+
+def _sized(kind="Line", **more):
+    n = _net(load=100.0, cheap=50.0)
+    n.loads_t.p_set["load"] = [100.0, 60.0]
+    n.remove("Line", "ab")
+    size = {"s_nom": 25.0, "s_nom_extendable": True, "s_nom_max": 400.0}
+    own = {"x": 10.0, "r": 9.0} if kind == "Line" else {"x": 0.1, "r": 0.02}
+    n.add(kind, "ab", bus0="a", bus1="b", **{**size, **own, **more})
+    return n
+
+
+@pytest.mark.parametrize("dear", [False, True], ids=["cheap line", "dear line"])
+@pytest.mark.parametrize("kind", ["Line", "Transformer"])
+@pytest.mark.parametrize("rating", [1.0, [0.7, 1.0]], ids=["", "hourly"])
+def test_a_sized_line_has_the_losses_of_its_size(kind, dear, rating):
+    """Of 25 MVA today. A cheap line is built larger than the load needs, because that saves losses."""
+    n = _sized(kind, capital_cost=20.0 if dear else 0.02)
+    n.c[kind].dynamic["s_max_pu"]["ab"] = rating
+    cost = _cost(n)
+    size = n.c[kind].static.at["ab", "s_nom_opt"]
+    paid = n.c[kind].static.at["ab", "capital_cost"]
+    built = _fixed(n, kind, size)
+    assert _cost(built) + paid * size == pytest.approx(cost, rel=1e-5)
+    loss = n.c[kind].dynamic["loss"]["ab"], built.c[kind].dynamic["loss"]["ab"]
+    assert loss[0].tolist() == pytest.approx(loss[1].tolist(), rel=1e-3, abs=1e-3)
+    needed = max(100.0 / r for r in (n.c[kind].dynamic["s_max_pu"]["ab"]))
+    assert dear or size > 1.3 * needed
+    # No other size is cheaper.
+    for other in (0.6, 0.8, 0.95, 1.05, 1.25, 2.0):
+        if size * other <= 400.0:
+            there = _cost(_fixed(n, kind, size * other)) + paid * size * other
+            assert there >= cost * (1 - 1e-5)
+
+
+def test_a_sized_line_held_at_a_size_has_the_losses_of_that_size():
+    n = _sized(s_nom_min=200.0, capital_cost=1.0)
+    n.lines["s_nom_max"] = 200.0
+    _solve(n)
+    assert _loss(n)[0] == pytest.approx(
+        _loss(_solved(_fixed(n, "Line", 200.0)))[0], rel=1e-5
+    )
+
+
+def _solved(n):
+    _solve(n)
+    return n
+
+
+@pytest.mark.parametrize("today, true", [(0.0, 0.40), (20.0, 0.10), (80.0, 0.40)])
+def test_one_line_for_80_mw_whatever_its_size_today(today, true):
+    """3 Ohm as entered. From 0 MW that is its resistance at any size; from 20 MW it is a quarter once built.
+    Half the loss is on either side of the flow, and flow plus loss count against the size."""
+    n = _net(
+        load=80.0,
+        s_nom=today,
+        s_nom_extendable=True,
+        s_nom_max=300.0,
+        capital_cost=50.0,
+    )
+    _solve(n)
+    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(80.0 + 1.5 * true, abs=0.03)
+    assert _loss(n).tolist() == pytest.approx([true, true], abs=0.02)
+
+
+def test_a_line_of_size_0_keeps_its_typed_resistance():
+    n = _sized(s_nom=0.0, capital_cost=1.0)
+    _solve(n)
+    flow = n.lines_t.p0["ab"] + _loss(n)
+    assert _loss(n)[0] == pytest.approx(9 / 220**2 * flow[0] ** 2, rel=0.05)
+
+
+def test_the_first_run_of_a_line_with_a_type_gives_what_the_second_gives():
+    """Its resistance comes from the type, and PyPSA fills it in during the solve."""
+    n = _net(load=100.0)
+    n.remove("Line", "ab")
+    kind = {"type": "Al/St 240/40 2-bundle 220.0", "length": 50.0, "s_nom": 400.0}
+    n.add("Line", "ab", bus0="a", bus1="b", **kind)
+    assert n.lines.at["ab", "r"] == 0.0
+    assert line_losses.touches(n, SolverConfig(transmission_losses=True))
+    _solve(n)
+    first = _loss(n).tolist()
+    _solve(n)
+    assert first == pytest.approx(_loss(n).tolist())
+    true = n.lines.at["ab", "r"] / 220**2 * n.lines_t.p0["ab"][0] ** 2
+    assert first[0] == pytest.approx(true, rel=0.05)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_ring_with_losses_costs_what_it_costs_once_built(seed):
+    from services.solver.built_rings import Search
+    from tests.test_built_rings import _random
+
+    n = _random(seed, 2)
+    n.lines["r"] = 0.2 * n.lines["x"]
+
+    def solve():
+        return n.optimize(
+            solver_name="highs",
+            transmission_losses=True,
+            include_objective_constant=False,
+        )
+
+    report = Search(n, n.snapshots, solve).run()
+    assert report.bound <= report.cost * (1 + 1e-6)
+    n.model.solver_model = None
+    m = n.copy()
+    paid = 0.0
+    for name in ("C0", "C1"):
+        size = float(n.lines.at[name, "s_nom_opt"])
+        paid += size * n.lines.at[name, "capital_cost"]
+        if size < 1e-3:
+            m.remove("Line", name)
+            continue
+        m.lines.loc[name, ["x", "r"]] *= m.lines.at[name, "s_nom"] / size
+        m.lines.loc[name, "s_nom"] = size
+        m.lines.loc[name, "s_nom_extendable"] = False
+    assert _cost(m) + paid == pytest.approx(report.cost, rel=1e-4)
+
+
+@pytest.mark.parametrize("tap", [0.9, 1.0, 1.1])
+@pytest.mark.parametrize("sized", [False, True])
+def test_a_transformer_with_a_tap_ratio_reaches_its_rating(tap, sized):
+    n = _net()
+    n.remove("Line", "ab")
+    n.add("Transformer", "ab", bus0="a", bus1="b", x=0.1, r=0.01, s_nom=100.0)
+    n.transformers["tap_ratio"] = tap
+    if sized:
+        n.transformers["s_nom_extendable"] = True
+        n.transformers["s_nom_max"] = 100.0
+    _solve(n)
+    t = n.transformers_t
+    assert (t.p0["ab"] + t.loss["ab"]).tolist() == pytest.approx([100.0] * 2, rel=1e-6)
+    true = n.transformers.at["ab", "r_pu_eff"] * t.p0["ab"] ** 2
+    assert t.loss["ab"].tolist() == pytest.approx(true.tolist(), rel=0.01)
+
+
+def test_a_sized_line_without_a_largest_size():
+    n = _sized(capital_cost=1.0)
+    limited = _cost(n)
+    n = _sized(capital_cost=1.0, s_nom_max=float("inf"))
+    assert _cost(n) == pytest.approx(limited)
+    # A line of size 0 keeps its resistance at every size, so its loss has no largest one.
+    n = _sized(s_nom=0.0, s_nom_max=float("inf"))
+    with pytest.raises(ValueError, match="largest size .* ab"):
+        _solve(n)
+
+
+def test_the_segments_never_lie_below_the_loss():
+    """In shares of the loss at full load, at every flow. Above it they are 0.64 % at most."""
+    ends = line_losses.ENDS
+    for k in range(1001):
+        u = k / 1000
+        there = max((a + b) * u - a * b for a, b in zip(ends, ends[1:]))
+        assert -1e-12 <= there - u * u <= 0.0064 + 1e-12
+
+
+def _app(n, install_network, **cfg):
+    import queue
+    import threading
+
+    from services.solver_service import run_simulation
+
+    n = install_network(n)
+    log: queue.Queue = queue.Queue()
+    status, _condition = run_simulation(
+        SolverConfig(transmission_losses=True, voll=0.0, **cfg),
+        n,
+        threading.RLock(),
+        threading.Event(),
+        log,
+        lambda **_kw: None,
+    )
+    assert status == "ok", "\n".join(map(str, log.queue))[-3000:]
+    return n
+
+
+def test_a_period_with_nothing_left_to_size_has_losses(install_network):
+    n = _net(load=50.0)
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2040], range(2)], names=["period", "timestep"]
+        )
+    )
+    n.investment_periods = [2030, 2040]
+    n.loads_t.p_set["load"] = 50.0
+    n.add("Generator", "new", bus="a", marginal_cost=1.0, capital_cost=1.0)
+    n.generators.loc["new", ["p_nom_extendable", "p_nom_max"]] = [True, 500.0]
+    for df in (n.generators, n.lines):
+        df["build_year"], df["lifetime"] = 2030, 40.0
+    n = _app(n, install_network, multi_investment_periods=True, solve_strategy="myopic")
+    true = 3 / 220**2 * n.lines_t.p0["ab"] ** 2
+    assert (true > 0.1).all()
+    assert _loss(n).tolist() == pytest.approx(true.tolist(), rel=0.05)
+
+
+@pytest.mark.parametrize("fixed_sizes", ["off", "nameplate"])
+def test_a_rolling_run_has_losses(fixed_sizes, install_network):
+    n = _net(hours=6, load=50.0)
+    n.set_snapshots(pd.date_range("2030-01-01", periods=6, freq="h"))
+    cfg = {"solve_strategy": "rolling", "rolling_horizon": 3, "rolling_overlap": 1}
+    n = _app(n, install_network, fixed_sizes=fixed_sizes, **cfg)
+    true = 3 / 220**2 * n.lines_t.p0["ab"] ** 2
+    assert (true > 0.1).all()
+    assert _loss(n).tolist() == pytest.approx(true.tolist(), rel=0.05)
+
+
+def test_the_check_of_the_units_after_the_plan_has_losses():
+    from services.solver import process_uc
+
+    n = _net(load=50.0)
+    cfg = SolverConfig(transmission_losses=True)
+    status, _condition, cost = process_uc._solve_window(
+        n, n.snapshots, False, cfg, {}, {}
+    )
+    assert status == "ok"
+    assert _loss(n).tolist() == pytest.approx([3 / 220**2 * 50.0**2] * 2, rel=0.05)
+    assert cost == pytest.approx(10.0 * 2 * (50.0 + _loss(n)[0]))

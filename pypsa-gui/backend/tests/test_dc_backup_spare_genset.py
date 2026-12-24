@@ -583,3 +583,21 @@ def test_a_site_without_an_import_link_reads_that_reason_first():
     assert (
         proof["reason"] == "the network has no grid import link to cut for the outage"
     )
+
+
+def test_a_switched_off_critical_load_and_a_spare_count_together(monkeypatch):
+    """Both rules at once: the strings are sized for the critical loads that are on, beside the gensets
+    less the spares of the tier, at the assessment and in the saved project."""
+    t, spec, n, island = _template("2N", "hybrid")
+    off = dc_backup.critical_loads(island)
+    n.add("Load", "second_hall", bus=n.loads.at[off[0], "bus"], p_set=25.0)
+    island["units"]["second_hall"] = copy.deepcopy(island["units"][off[0]])
+    n.loads.loc[off, "active"] = False
+    monkeypatch.setattr(dc_backup, "_proof", lambda *a, **kw: {"verdict": "pass"})
+    prices = dc_backup.pack_prices(t.TEMPLATE_PACK_VERSION)
+    assessed = dc_backup.assess(n, island, spec, years=20, prices=prices, **_run())
+    saved = dc_backup.project_bess_sizing(n, island, "eh_datacenter", spec, None, t)
+    for sizing in (assessed["sizing"], saved):
+        assert sizing["critical_peak_mw"] == pytest.approx(25.0)
+        assert sizing["firm_genset_mw"] == 20.0
+        assert any(all(x in note for x in off) for note in sizing["notes"])

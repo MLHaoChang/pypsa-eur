@@ -346,6 +346,9 @@ class CostBlock(BaseModel):
     # the reason says why, and is set if and only if the cost is None.
     total_system_cost_eur: float | None
     total_system_cost_reason: CostNotEstablishedReason | None = None
+    # The part of it the sizing charged for the wear of battery cells (`solver.battery_wear`): no payment.
+    # None where none was charged.
+    battery_wear_eur: float | None = None
     excludes_shed_cost: Literal[True] = True
     # Multi-period runs discount via investment_period_weightings.objective,
     # making the figure an NPV — not the annualised number a reliability

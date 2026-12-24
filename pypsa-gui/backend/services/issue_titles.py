@@ -25,6 +25,8 @@ ISSUE_TITLES: dict[str, str] = {
     # Buses and connections
     "bus_v_nom_invalid": "Bus voltage must be positive",
     "bus_ref_missing": "Connection to a bus is missing",
+    "bus_carrier_missing": "Bus has no carrier and doesn't count as electric",
+    "bus_carrier_unknown": "Bus carrier isn't known to the app",
     "bus_ref_unknown": "Connected bus does not exist",
 
     # Loads
@@ -55,6 +57,9 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "battery_wear_counted_twice": "Battery wear may be counted twice",
+    "battery_wear_not_counted": "Battery wear can't be counted",
+    "battery_wear_unreadable": "Saved battery wear can't be read",
     "storage_initial_ignored": "Initial state of charge is ignored (cyclic storage)",
 
     # Links, lines and transformers
@@ -99,6 +104,7 @@ ISSUE_TITLES: dict[str, str] = {
     "sclopf_with_transmission_losses": "N-1 security cannot be combined with line losses",
     "sclopf_shut_by_the_hour": "N-1 security can't run with a line or transformer that is shut in some hours",
     "sclopf_sizes_in_a_ring": "N-1 security can't run while the solve chooses a size in a ring",
+    "sizes_in_a_ring_take_many_solves": "Sizing lines in a ring takes many solves",
     "rolling_sizes_in_a_ring": "The rolling-horizon strategy can't choose a size in a ring",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",
@@ -178,6 +184,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
 
     # Outages and availability
+    "assumed_range_unreadable": "Assumed failure data cannot be used",
     "outage_params_implausible": "Outage data looks implausible",
     "profile_and_outage_modelled": "Outages may be counted twice (profile and sampled outages)",
     "availability_may_include_outages": "Availability may already include outages",

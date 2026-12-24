@@ -67,8 +67,6 @@ from services.solver.assumptions import (  # noqa: F401
     _apply_modelling_assumptions,
     _canonical_load_carrier_key,
     _clear_dispatch_fix,
-    _compute_loss_atol,
-    forget_loss_prices,
     _normalise_dynamic_indexes,
     _resolve_mip_kwargs,
     _resolve_presolve_kwargs,
@@ -101,6 +99,7 @@ from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
+from services.solver import run_deadline as _run_deadline
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -144,6 +143,7 @@ from services.solver import linked_periods as _linked_periods
 from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
+from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import open_branches as _open_branches
 from services.solver import process_uc as _process_uc
@@ -572,6 +572,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
@@ -802,6 +805,9 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
+    # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
+    extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.
@@ -839,6 +845,7 @@ def _seal_applied(network, record) -> None:
         network.meta[APPLIED_KEY] = record
 
 
+@_run_deadline.one_run()
 def run_simulation(
     config: SolverConfig,
     network: pypsa.Network,
@@ -1509,6 +1516,7 @@ def run_simulation(
                                 _windows = _operational.run_windows(
                                     network, horizon=H, overlap=O,
                                     solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
                                     extra_functionality=extra_fn,
                                     **proc_uc_kwargs,
                                     **merged_solver_options,
@@ -1552,6 +1560,7 @@ def run_simulation(
                                 horizon=H,
                                 overlap=O,
                                 solver_name=config.solver_name,
+                                transmission_losses=bool(config.transmission_losses),
                                 extra_functionality=extra_fn,
                                 **proc_uc_kwargs,
                                 **merged_solver_options,
@@ -1572,13 +1581,6 @@ def run_simulation(
                         else:
                             status, condition = "ok", "optimal"
                     else:
-                        # Auto-scale the secant loss tolerance so small-r lines
-                        # don't trip the spurious flow-cap bug (see
-                        # _compute_loss_atol docstring). When transmission_losses
-                        # is off we pass False as before.
-                        tl_kwarg = _compute_loss_atol(network) if config.transmission_losses else False
-                        if isinstance(tl_kwarg, dict):
-                            phase(f"Transmission losses: secants, atol={tl_kwarg['atol']:.2e} MW (auto-scaled for smallest line)")
                         # Linearised unit commitment for the island's fixed
                         # gensets (campus island I2c): the plain solve only,
                         # committed for this solve and restored after it.
@@ -1589,13 +1591,9 @@ def run_simulation(
 
                             def _solve_once() -> tuple[str, str]:
                                 _check_stop(stop_event, phase, "before the next solve")
-                                losses = False
-                                if config.transmission_losses:
-                                    losses = _compute_loss_atol(network)  # it follows the sizes
-                                    forget_loss_prices(network)
                                 got = network.optimize(
                                     solver_name=config.solver_name,
-                                    transmission_losses=losses,
+                                    transmission_losses=bool(config.transmission_losses),
                                     multi_investment_periods=config.multi_investment_periods,
                                     extra_functionality=extra_fn,
                                     log_fn=str(tmp_log),
@@ -1667,6 +1665,7 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
                         # Inside the finally: a failure here is reported, never hides the solve's own error
                         # or skips the restores below.
@@ -2210,6 +2209,8 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
+        if status not in ("ok", "optimal"):
+            _built_rings.notes_stay(network)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

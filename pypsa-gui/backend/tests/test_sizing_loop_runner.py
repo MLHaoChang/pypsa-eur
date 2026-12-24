@@ -153,6 +153,21 @@ def test_a_line_of_a_ring_has_the_impedance_of_its_size(held):
     assert n.lines.x.equals(x) and got["network"].lines.x.equals(x)
 
 
+def test_all_rounds_share_one_time_limit(monkeypatch):
+    from services.solver import run_deadline
+
+    real, left = slr.built_rings.size, []
+
+    def size(*args, **kw):
+        left.append(run_deadline.left())
+        return real(*args, **kw)
+
+    monkeypatch.setattr(slr.built_rings, "size", size)
+    monkeypatch.setattr(run_deadline, "_now", lambda: 10.0 * len(left))
+    run_sizing(_tiny(), _config(), _inputs(reduce=False))
+    assert len(left) > 1 and left == [run_deadline.LONGEST_S - 10.0 * k for k in range(len(left))]
+
+
 def test_the_runner_leaves_the_network_and_config_untouched():
     n, cfg = _tiny(), _config()
     before = _fingerprints(n, cfg)

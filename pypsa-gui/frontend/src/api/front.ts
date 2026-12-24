@@ -24,6 +24,8 @@ export interface FrontMc {
 export interface FrontPointValues {
   capex_eur_per_yr: number | null
   opex_eur_per_yr: number | null
+  /** The part of opex sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur_per_yr?: number | null
   total_eur_per_yr: number | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
@@ -97,6 +99,7 @@ export interface FrontRecord {
   edited_since_study?: boolean | null
   /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
   corrected_since_study?: boolean
+  corrected_since_text?: string
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null
