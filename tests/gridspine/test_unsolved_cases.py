@@ -500,7 +500,7 @@ def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
 
 
 def test_nothing_is_bought_when_no_hour_has_a_solution():
-    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+    with pytest.raises(ContractError, match="no hour has a load-flow"):
         purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
 
 

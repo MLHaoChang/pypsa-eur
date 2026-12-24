@@ -416,6 +416,7 @@ def extend(inputs, repeats: int, *, earlier=None):
             )
             for p in inputs.pockets
         ),
+        import_firm=tuple((x, _series(mw, index)) for x, mw in inputs.import_firm),
         planned_out=tuple(sorted(masks.items())),
         planned_states=(),
         run_up=before,

@@ -17,6 +17,7 @@ from services.adequacy import joint_outages as J
 from services.adequacy import mc, mc_zonal, rare_outages
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
+from services.adequacy.grid_connection import BatteryUse, either_h, span_both
 from services.adequacy.lole_verdict import lole_verdict, plan_verdict
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 
@@ -83,6 +84,37 @@ def test_the_line_names_them_and_what_settles_it():
     # A goal above the figure is met, and enough runs need no line.
     assert _judged(site, seed, goal=1.5)[2]["verdict"] == "pass"
     assert "rare_outages" not in _judged(site, 1, draws=9000)[1]
+
+
+def test_the_range_over_both_battery_results_keeps_the_line():
+    """The app cannot tell which connection limits the site, so the range covers the result with the battery's help
+    and the one without. Of the two units out together the first run saw nothing; both ends need the line."""
+    use = BatteryUse("bat", "connection_unknown", "connection_unknown", "Not known.")
+    # 20 MWh carry the 10 MW for two of about 100 hours together.
+    site = _two(
+        storage=(BAT,),
+        battery_uses=(use,),
+        connection_unknown=(("plain_link", ("tie",), True),),
+    )
+    for seed in range(40):
+        res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=seed, beside=True)
+        both = span_both(res)
+        beside = both["batteries"].get("beside", both)
+        assert beside["lole_hours"] <= res["lole_hours"]
+        out = rare_outages.with_rare_outages(both, site, None)
+        assert out["lole_ci"][0] == min(res["lole_ci"][0], beside["lole_ci"][0])
+        assert out["lole_ci"][1] >= max(0.876 - 1e-9, beside["lole_ci"][1])
+        found = lole_verdict(
+            out["lole_hours"],
+            out["lole_ci"],
+            0.5,
+            out["event_h"],
+            200,
+            20_000,
+            out.get("rare_outages"),
+            other_h=either_h(out),
+        )
+        assert found["verdict"] != "pass"
 
 
 def test_one_unit_out_reads_as_before():
@@ -237,9 +269,11 @@ def test_a_must_stay_on_bus_is_never_underestimated(seed):
         assert mean < bound + 3.0 * error
 
 
+@pytest.mark.parametrize("rule", ["free", "held", "control"])
 @pytest.mark.parametrize("seed", range(8))
-def test_storage_only_takes_hours_away(seed):
-    """In every single draw of the simulation, whatever the site."""
+def test_storage_only_takes_hours_away(seed, rule):
+    """In every single draw of the simulation, whatever the site; where a grid connection in service holds the
+    batteries back too (BATTERY-RELIEF-2)."""
     rng = np.random.default_rng(100 + seed)
     hours = 96
     step = np.full(hours, 3.0) if seed % 2 else None
@@ -253,6 +287,11 @@ def test_storage_only_takes_hours_away(seed):
         StorageSpec(f"s{i}", rng.uniform(1, 8), rng.uniform(2, 50), 0.9, 0.9)
         for i in range(2)
     )
+    if rule != "free":
+        site = replace(site, import_idx=(0, 1))
+    if rule == "control":
+        control = mc.ReliefControl(("a", "b"), response_s=1.0, failure_on_demand=0.3)
+        stores = (replace(stores[0], control=control), stores[1])
     bare = mc.simulate(site, draws=500, seed=seed)
     with_it = mc.simulate(replace(site, storage=stores), draws=500, seed=seed)
     for x, y in zip(with_it, bare):
