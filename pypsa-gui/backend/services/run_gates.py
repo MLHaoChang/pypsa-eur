@@ -1245,11 +1245,8 @@ def _mg_settings(env):
         return NoEvidence(exc.state, str(exc))
 
 
-def _mg_survival(env):
-    """The run's own island check (12b): `survives` or `fails` (each
-    shortfall named) while it is current on the live network and island
-    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
-    step of the project's own solve the check did not take (C1)."""
+def _mg_check(env):
+    """`run_actions.mg_outcome` of the run's island check, or NoEvidence."""
     from services import dirty_state, run_actions
     island = _mg_settings(env)
     if isinstance(island, NoEvidence):
@@ -1257,15 +1254,40 @@ def _mg_survival(env):
     if not hasattr(env.ctx, "network_revision"):
         return NoEvidence("edited", "the network's edit counter cannot be read")
     out = run_actions.mg_outcome(env.task, dirty_state.revision(env.ctx), run_actions.settings_digest(island))
-    if "no_evidence" in out:
-        return NoEvidence(out["no_evidence"], out["reason"])
+    return NoEvidence(out["no_evidence"], out["reason"]) if "no_evidence" in out else out
+
+
+def _mg_survival(env):
+    """The run's own island check (12b): `survives` or `fails` (each
+    shortfall named) while it is current on the live network and island
+    settings (B4); no evidence otherwise (B5, B7, M10). The basis names each
+    step of the project's own solve the check did not take (C1)."""
+    from services import run_actions
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
     skipped = [run_actions.MG_SKIPPED.get(k, str(k)) for k in out["result"]["skipped"]]
     basis = ("The island check solved without " + "; ".join(skipped) + ".") if skipped else None
     return Detailed(out["state"], [f"{s['row']}: {s['sentence']}" for s in out["result"]["shortfalls"]], basis)
 
 
 def _mg_fuel(env):
-    """GK A Q5: fuel autonomy is not modelled, so the rule never reads it."""
+    """The run's own island check on the fuel (E4-19): held or short, with
+    what it counted; no evidence where no tank of the model feeds a genset
+    (GK A Q5), or where the fuel comes by pipeline."""
+    from services.solver import island as rows
+
+    out = _mg_check(env)
+    if isinstance(out, NoEvidence):
+        return out
+    facts = {"fuel": out["result"]["fuel"]}
+    fuel = facts["fuel"]
+    if short := rows.fuel_shortfall(facts):
+        return Detailed(False, [f"{rows.capital(short)}."], rows.fuel_notes(facts) or None)
+    if fuel.get("status") == "row" and not fuel.get("unchecked"):
+        return Detailed(True, [], rows.fuel_notes(facts) or None)
+    if why := rows.fuel_if_assumed(facts) or rows.fuel_not_held(facts):
+        return NoEvidence("not_checked", why)
     return NoEvidence("not_modelled", MG_NO_FUEL)
 
 
@@ -1365,8 +1387,8 @@ def _eh_contingencies(task):
 
 
 def _mg_frequency(env):
-    """M11, B6: the island hours the run's own campus run fails the frequency
-    judge in, each (period, hour) once and named; a count of hours of the
+    """M11, B6: the hours, of all hours of the plan, that fail the frequency check of
+    the run's own campus run, each (period, hour) once and named; a count of hours of the
     campus run's year, not weighted (`run_actions.MG_FREQUENCY_BASIS`)."""
     from services import dirty_state, run_actions
     if env.project is None:
@@ -1383,6 +1405,8 @@ def _mg_frequency(env):
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    if out.get("not_judged"):
+        detail.append(out["not_judged"])
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 
 

@@ -279,8 +279,10 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
     return { state: 'stale', text: 'Grid-forming settings: the grid checks changed; recommend them again.' }
   }
   const n = Object.keys(rec.settings).length
-  const text = rec.status === 'recommended' ? `recommended for ${n} unit${n === 1 ? '' : 's'}, not applied yet`
-    : rec.status === 'unchanged' ? 'the current settings pass with margin'
+  const where = rec.hours_limit ? ` ${rec.hours_limit}` : ''
+  const text = rec.status === 'recommended'
+    ? `recommended for ${n} unit${n === 1 ? '' : 's'}, not applied yet${where && `; they pass${where}`}`
+    : rec.status === 'unchanged' ? `the current settings pass with margin${where}`
       : rec.status === 'not_achievable'
         ? `no setting passes: capacity is needed${gfm.island_rows_now === false ? ISLAND_ROWS_OFF_TAIL : ''}`
         : 'the search stopped at its cap; recommend again'

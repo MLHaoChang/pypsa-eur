@@ -55,7 +55,7 @@ const REPORT: IslandReport = {
       model: 'steady-state island load flow (pandapower)', caveat: CAVEAT,
       columns: ['period', 'hour', 'viable', 'assumed'],
       rows: [[0, 3, true, 'g.droop_pct'], [0, 5, false, null]], assumed_rows: [0] },
-    { id: 'freq_events', group: 'frequency', title: 'Frequency events at the island hours (E1–E6)',
+    { id: 'freq_events', group: 'frequency', title: 'Frequency events at every hour (E1–E6)',
       model: 'frequency screening', caveat: CAVEAT,
       columns: ['period', 'hour', 'event', 'ok'], rows: [[0, 3, 'E1', false]], assumed_rows: [] },
   ],
@@ -185,6 +185,36 @@ describe('island section: the report', () => {
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
   })
 
+  it("shows a table's note, and only where it has one", async () => {
+    const note = 'Shown for comparison with the unit trip. It does not change the verdict.'
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, note } : t) })
+    expect(within(await screen.findByTestId('island-table-static_flow')).getByTestId('island-table-note').textContent).toBe(note)
+    expect(screen.getAllByTestId('island-table-note')).toHaveLength(1)
+  })
+
+  it('wraps the long sentences of a summary, and names the unit-trip column', async () => {
+    const long = 'With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour.'
+    const table = { ...REPORT.tables[1], assumed_rows: [] }
+    renderReport({ ...REPORT, tables: [
+      { ...table, id: 'freq_summary', note: 'Below.', columns: ['item', 'value'], rows: [['running_rule', long]] },
+      { ...table, id: 'freq_events', columns: ['event', 'trips'], rows: [['E3', long]] }] })
+    const summary = within(await screen.findByTestId('island-table-freq_summary')).getByText(long)
+    expect(summary.className).toContain('whitespace-normal')
+    expect(summary.className).not.toContain('truncate')
+    const box = screen.getByTestId('island-table-freq_summary')
+    expect(within(box).getByTestId('island-table-scroll').nextElementSibling).toBe(within(box).getByTestId('island-table-note'))
+    const events = screen.getByTestId('island-table-freq_events')
+    expect(within(events).getByText(long).className).toContain('truncate')
+    expect(events.textContent).toContain('What trips')
+  })
+
+  it('says above the verdicts that only chosen hours were judged', async () => {
+    const id = REPORT.tables.find(t => t.group === 'static')!.id
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === id ? { ...t, hours_note: 'Judged at the chosen hours only, 5 of 168.' } : t) })
+    const notes = await screen.findAllByTestId('island-hours-note')
+    expect(notes.map(n => n.textContent)).toEqual(['Judged at the chosen hours only, 5 of 168.'])
+  })
+
   it('says what ran, what has not, and links to Grid connection', async () => {
     renderReport()
     const note = await screen.findByTestId('island-missing')
@@ -207,6 +237,7 @@ describe('island section: the form', () => {
     await user.click(screen.getByLabelText('Seamless'))
     // The backup numbers are read-only here; section 5 edits them.
     expect(screen.getByTestId('island-sustained_h-value').textContent).toBe('24')
+    expect(screen.getByTestId('island-fuel_pipeline_holds-value').textContent).toBe('no (fuel by pipeline is not checked)')
     await user.click(screen.getByLabelText(/Linearised unit commitment/))
     await user.click(screen.getByRole('button', { name: /Save island config/ }))
     await waitFor(() => expect(api.patchIsland).toHaveBeenCalledTimes(1))
@@ -320,6 +351,32 @@ describe('island section: the form', () => {
     await screen.findByTestId('island-form')
     await user.click(screen.getByLabelText('Seamless'))
     expect((screen.getByRole('button', { name: /Run cost-of-islanding study/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a staged project: the run button is disabled, with the reason as visible text beside it', async () => {
+    const message = 'Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035.'
+    api.island.mockResolvedValue({ config: CONFIG, study: null, revision: 'r1', study_refusal: {
+      error_kind: 'island_study_multi_period_unsupported', message, years: [2027, 2030, 2035] } })
+    renderSection()
+    const said = await screen.findByTestId('island-study-refusal')
+    expect(said.textContent).toBe(message)
+    const button = screen.getByRole('button', { name: /Run cost-of-islanding study/ }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-describedby')).toBe(said.id)
+    expect(said.parentElement).toBe(button.parentElement)
+  })
+
+  it('shows a reason in full, wrapped and left-aligned, with an empty cost cell', () => {
+    const why = 'Every battery and generator the island limits could size has a fixed size, so the study applied no island limit.'
+    renderReport({ ...REPORT, tables: [{ ...REPORT.tables[1],
+      columns: ['scenario', 'status', 'objective', 'cost of island capability', 'reason'],
+      rows: [['seamless', 'Not checked', null, null, why]] }] })
+    const cells = [...screen.getByTestId('island-table-costs').querySelectorAll('tbody td')].map(td => td.textContent)
+    expect(cells.slice(0, 5)).toEqual(['Seamless', 'Not checked', '', '', why])
+    const cell = screen.getByTestId('island-reason')
+    expect(cell.className).toMatch(/whitespace-normal/)
+    expect(cell.className).toMatch(/text-left/)
+    expect(cell.className).not.toMatch(/truncate/)
   })
 
   it('says when the project has no island requirements', async () => {

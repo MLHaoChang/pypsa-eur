@@ -392,10 +392,12 @@ MG_TRANSITION_ROCOF = 2.0
 
 #: The island's grid-forming battery settings (study-harness 40, owner SH40-FREQ-1):
 #: 2 % droop and τ_f 0.3 s (equivalent H about 7 s), retuned from 4 % and 0.1 s so
-#: both microgrid templates pass the island frequency check (E2, E3, E5) at their
-#: own island hours. The GFM settings recommender asked for 4 % / 0.53 s on the
+#: both microgrid templates passed the island frequency check (E2, E3, E5) at their
+#: own island hours, with standing diesels counted. Without them (OFFGRID-DIESEL-1)
+#: some hours fail: ``.scratch/offgrid-running-diesels/issues/04-*``. The GFM settings recommender asked for 4 % / 0.53 s on the
 #: single-year island and 1.8 % / 0.045 s on the staged one; this one setting
-#: passes both with the stiffer droop and the higher inertia.
+#: passed both then, with the stiffer droop and the higher inertia. With the stored
+#: energy counted (E3-02) both fail again; no setting mends an empty battery.
 MG_GFM_DROOP_PCT = 2.0
 MG_GFM_TAU_F_S = 0.3
 
@@ -413,9 +415,32 @@ def _mg_island_blocks(T) -> tuple[dict, dict, dict]:
     return bess, pv, wind
 
 
-def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
+#: The microgrids' fuel tank where the example's own years are kept (``tank_for_72h`` of the built network; a test
+#: compares them).
+MG_TANK_MWH, MG_STAGED_TANK_MWH = 570.0, 920.0
+
+
+def tank_for_72h(n) -> float:
+    """MWh of diesel for the 72 hours of the plan in which the diesels must give most while the rest of the site's
+    supply works, rounded up to 10 (FUEL-TANK-1; three days as in BBK, Praxis im Bevoelkerungsschutz 13, p. 17). The
+    battery is left out, so it is never too little. Wind and sun: what stands today."""
+    from services.adequacy.fuel_source import default_efficiency
+
+    renewable = [g for g in ("pv_plant", "wind_turbines") if g in n.generators.index]
+    load = n.get_switchable_as_dense("Load", "p_set")
+    feeder = float(n.links.at["hospital_feeder", "efficiency"])
+    need = load["residential"] + load["hospital_load"] / feeder
+    made = n.get_switchable_as_dense("Generator", "p_max_pu")[renewable] * n.generators.loc[renewable, "p_nom"]
+    left = (need - made.sum(axis=1)).clip(lower=0.0)
+    hours = left.groupby(level=0) if left.index.nlevels > 1 else [(None, left)]
+    most = max(sum(year.to_numpy()[np.arange(i, i + 72) % len(year)]) for _, year in hours for i in range(len(year)))
+    return 10.0 * float(np.ceil(most / default_efficiency() / 10.0))
+
+
+def _mg_requirements(T, ride_through_storage: list[str], tank_mwh: float) -> dict:
     a = T._a
     return {
+        "fuel_tank_mwh": a(tank_mwh),
         "bridge_s": a(600.0), "sustained_h": a(24.0), "fuel_autonomy_h": a(24.0),
         "genset_redundancy_n": a(1), "scenarios": ["seamless"],
         "frequency_limits": {"transition": {**T._LIMITS, "rocof_hz_per_s": a(MG_TRANSITION_ROCOF)},
@@ -425,7 +450,7 @@ def _mg_requirements(T, ride_through_storage: list[str]) -> dict:
     }
 
 
-def _mg_island(T, years=YEARS) -> dict:
+def _mg_island(T, years=YEARS, tank_mwh=MG_STAGED_TANK_MWH) -> dict:
     """The island's own sidecar: diesel droop and a grid-forming battery
     holding the steady island (``seamless``; the tie is open, so there is no
     import to lose at 0⁺), with one candidate of each kind per period."""
@@ -442,7 +467,7 @@ def _mg_island(T, years=YEARS) -> dict:
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
     return {"units": units,
-            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]])}
+            "requirements": _mg_requirements(T, ["island_battery", *[f"bess_new_{y}" for y in years]], tank_mwh)}
 
 
 def _mg_island_single_year(T) -> dict:
@@ -457,7 +482,7 @@ def _mg_island_single_year(T) -> dict:
     units["wind_turbines"] = copy.deepcopy(wind)
     units["hospital_load"] = {"kind": "load", "critical": True}
     units["residential"] = {"kind": "load", "critical": False}
-    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"])}
+    return {"units": units, "requirements": _mg_requirements(T, ["island_battery", "bess_new"], MG_TANK_MWH)}
 
 
 # ── The registries ──────────────────────────────────────────────────────────
@@ -568,7 +593,8 @@ def register(T) -> None:
     T._PLANNED_META["eh_h2_hub_staged"] = lambda p, _spec: _h2_meta(T, p)
     T._PLANNED_META["eh_microgrid_staged"] = lambda p, _spec: _mg_meta(T, p)
     T._PLANNED_ISLAND["eh_h2_hub_staged"] = lambda p: _h2_island(T, p.years)
-    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(T, p.years)
+    T._PLANNED_ISLAND["eh_microgrid_staged"] = lambda p: _mg_island(
+        T, p.years, tank_for_72h(build_eh_microgrid_staged(T, p)))
 
 
 def _h2_island(T, years=YEARS) -> dict:
@@ -790,11 +816,12 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost)",
              "source": "assumed",
-             "note": _measured("measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + "
-                     "6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
-                     "+37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
+             "note": _measured("measured 2026-12-23 on this plan, sized at the real rate: battery 6 (existing) + "
+                     "6.42 / 6.42 / 2.66 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
+                     "+38.3 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
                      "3.27 MW) with the retuned grid-forming settings: no "
-                     "island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge "
+                     "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
+                     "2026-12-23, with every hour judged, 33 hours fail); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -807,6 +834,10 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
+            "As shipped, this example currently fails its island frequency check in 33 of its 504 "
+            "hours: the loss of the PV in 28 of them, the largest load step in 5 and the loss of a unit in 1 "
+            "(one hour fails two). In most of them the frequency settles more than 1 Hz off, which the plan "
+            "does not limit for these events; in 9 a battery is empty or full.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

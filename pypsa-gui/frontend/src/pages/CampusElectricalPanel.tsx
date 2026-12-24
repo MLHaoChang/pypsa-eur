@@ -5,7 +5,7 @@
 // - transformer ratings;
 // - reactive compensation at the PCC;
 // - short circuit against the switchgear;
-// - PCC grid-code compliance, at the critical hours, by AC load flow;
+// - PCC grid-code compliance, at every hour, by AC load flow;
 // - what to buy from the asset library to meet it, at least cost (plan C9);
 // - optionally, the joint optimisation (a MILP, plan C11), run as a background
 //   job with progress and cancel (plan C12), its result beside the least-cost one.
@@ -77,7 +77,7 @@ import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
 import { useCampusMilpJob } from './useCampusMilpJob'
-import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRunProgress'
+import { elapsed, failureLine, itemText, stageLabel, stepText, useTick } from './campusRunProgress'
 
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
@@ -253,7 +253,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <div data-testid="campus-intro">
           <PageSection title={PART_TITLE[part]} hint="From the solved hub to its electrical design">
             <p className="text-[12px] text-muted">
-              A steady-state AC load-flow study at the hub's critical hours. It sizes the transformers and the
+              A steady-state AC load-flow study of every hour of the hub's run. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
               the chosen grid code. It is not a dynamic study, and not a compliance certificate.
             </p>
@@ -585,7 +585,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   )
 }
 
-/** The run's job, in words: queued or running (please wait, the stage, Abort),
+/** The run's job, in words: queued or running (the stage, the time it takes, Abort),
  *  or how the last one ended. A finished run says nothing: its results show. */
 function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: () => void; aborting: boolean }) {
   useTick(isActiveRun(job))
@@ -604,7 +604,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Recommending grid-forming settings from the island hours · {elapsed(job.started_at)}. The campus results
+        Recommending grid-forming settings{itemText(job) ? ` (${itemText(job)})` : ''} · {elapsed(job.started_at)}. The campus results
         below are current.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -626,7 +626,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes; please wait.
+        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, and a few hours for a plan of a whole year.
         The results below are the previous run's until it finishes.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -708,6 +708,7 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
@@ -832,6 +833,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="pf-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-2">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">
@@ -868,6 +870,23 @@ export function passNeedsLimit(s: CheckStatus, limit: number | null | undefined,
   return s === 'pass' && limit == null && (lo == null || hi == null) ? 'unknown' : s
 }
 
+/** "Fails in 3 of 168 hours", under a verdict; null for a check of no hour and for an older run. */
+export function hoursText(judged?: number | null, failing?: number | null, unsolved?: number | null, total?: number): string | null {
+  if (judged == null || failing == null) return null
+  // `total`: the hours of the run, for a check that judged chosen ones
+  const some = total != null && judged + (unsolved ?? 0) < total
+  const found = some ? `${failing > 0 ? `Fails in ${failing}, ` : ''}${judged} of ${total} hours judged`
+    : failing > 0 ? `Fails in ${failing} of ${judged} hours` : `${judged} ${judged === 1 ? 'hour' : 'hours'} judged`
+  return unsolved ? `${found}, ${unsolved} without a solution` : found
+}
+
+/** The backend's words for a verdict on chosen hours; the page says it under the verdict and below the table. */
+const CHOSEN_HOURS = /\s*Judged at the chosen hours only, \d+ of \d+\.$/
+
+function HoursNote({ text }: { text: string | null }) {
+  return text ? <span className="block text-[11px] text-muted whitespace-nowrap tabular-nums mt-0.5">{text}</span> : null
+}
+
 function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
   const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : STATUS_TEXT[s]
@@ -889,6 +908,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
   const rows: ComplianceRow[] = r.compliance_invested ?? r.compliance
+  // As is, the sizing judged every hour; the investment's own table solves the chosen ones.
+  const everyHour = new Map(r.compliance.map(c => [c.check, c]))
   // What the grid code asks that no steady-state check here can show, each named once.
   const rms = [...new Set((r.reported_requirements ?? []).map(q => q.requirement))]
   return (
@@ -902,7 +923,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       )}
       {(state.stale || state.grid_code_changed) && (
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          {state.stale && "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers."}
+          {state.stale && (state.chosen_hours_only
+            ? 'This run judged the chosen hours only, not every hour, so it can miss the worst one. Run the study again before using these numbers.'
+            : "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
@@ -920,7 +943,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
               <tr className="text-left text-muted">
                 <th className="font-normal pr-3">Check</th><th className="font-normal pr-3">As is</th>
                 <th className="font-normal pr-3">{invested ? 'With the assets (AC re-solved)' : 'With measures'}</th>
-                <th className="font-normal pr-3">Worst</th>
+                <th className="font-normal pr-3">{invested ? 'Worst with the assets' : 'Worst'}</th>
                 <th className="font-normal pr-3">Limit</th><th className="font-normal">Detail · rule</th>
               </tr>
             </thead>
@@ -930,8 +953,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 // own worst hour and case (a run from before they were kept has none: no hour is shown
                 // rather than the as-is one).
                 const w = c as InvestedComplianceRow
+                const now = everyHour.get(c.check) ?? c
                 const value = invested ? w.value_with_measures : c.value
-                const detail = invested ? w.detail_with_measures : c.detail
+                const detail = invested
+                  ? (r.hours ? w.detail_with_measures?.replace(CHOSEN_HOURS, '') : w.detail_with_measures) : c.detail
                 // the limit the displayed verdict used: the re-solved one when it was kept
                 const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
                 const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min
@@ -942,8 +967,15 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 return (
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_as_is, c.limit, c.limit_min, c.limit_max)} detail={c.detail} /></td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} /></td>
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail} />
+                      <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} />
+                      {/* the Worst and Limit columns are the re-solved ones: the as-is value stands with its own verdict */}
+                      {invested && now.value != null && (
+                        <HoursNote text={`Worst ${num(now.value, 3)} ${now.unit ?? ''}`.trim()
+                          + (now.limit != null && now.limit !== limit ? `, limit ${num(now.limit, 3)}` : '')} />
+                      )}</td>
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
+                      {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
                     </td>
@@ -974,6 +1006,15 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
+        {r.hours && (
+          <p data-testid="compliance-hours" className="text-[11px] text-muted mt-1">
+            {r.hours.hours_judged < r.hours.hours_total
+              ? `The checks as is cover the ${r.hours.hours_total} hours of the run; ${r.hours.hours_total - r.hours.hours_judged} of them have no load-flow solution.`
+              : `The checks as is cover all ${r.hours.hours_total} hours of the run.`}
+            {invested && r.hours.studied_further < r.hours.hours_total
+              && ` The re-check with the assets judged ${r.hours.studied_further} chosen hours, the worst ones of the sizing among them.`}
+          </p>
+        )}
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}
@@ -993,7 +1034,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       {grid && <CampusPowerFactorySection name={name} />}
 
       {design && <>
-      <PageSection panelSection="electrical_design" title="Transformers" hint="worst selected hour, intact and N-1, with the design margin">
+      <PageSection panelSection="electrical_design" title="Transformers" hint="worst hour, intact and N-1, with the design margin">
         <TableScroll>
           <table className="w-full text-[12px]">
             <thead>

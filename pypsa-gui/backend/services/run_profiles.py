@@ -760,7 +760,9 @@ DC_SCORECARD = (
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
-DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal"}
+DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal",
+                # A new gate needs a new profile version: @1 stays byte-equal for the runs started on it (L8).
+                "fuel_on_site": "not gated: read on the scorecard; the ride-through rules warn on every run"}
 
 
 def _dc_scorecard_rules():
@@ -1412,8 +1414,8 @@ def mg_budget_words(k: int) -> str:
 MG_PASS_SOLVES = mg_pass_solves(MG_CONTINGENCIES)
 # The profile's own budget, for the shipped templates' K = 1: 5 x 3 + 4 = 19.
 MG_BUDGET_SOLVES = mg_budget(MG_CONTINGENCIES)
-MG_FUEL_BASIS = ("The gensets' fuel lasts the island's fuel autonomy (h). The gensets draw no modelled "
-                 "fuel, so it is not evaluated and never counts toward a pass.")
+MG_FUEL_BASIS = ("The gensets' fuel lasts the island's fuel autonomy (h). Where they draw no modelled "
+                 "fuel, or it comes by pipeline, it is not evaluated and never counts toward a pass.")
 
 
 def _eh_microgrid(staged: bool) -> dict:

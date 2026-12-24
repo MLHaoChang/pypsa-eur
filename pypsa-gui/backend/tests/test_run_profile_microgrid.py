@@ -1809,7 +1809,7 @@ def test_the_hand_off_run_on_each_template(
       network's horizon (1 year, h/yr; the staged 18 years, 36 h per horizon),
       and its closing re-solve restores the base: 2 solves of 4 reserved;
     - mg.island.frequency (not_run, 12c runs no campus study),
-      mg.fuel.autonomy (not_modelled) and both mg.ic.* rules (not_run, no
+      mg.fuel.autonomy (not_checked) and both mg.ic.* rules (not_run, no
       investment case) are warns that read not_evaluated with their own value
       and words, never pass;
     - G2: solves used 6 = the queued solve 1 + the EH study 2 + the island
@@ -1867,17 +1867,18 @@ def test_the_hand_off_run_on_each_template(
         "mg.critical.tagged": ("pass", "block", "tagged"),
         "mg.island.critical_served": ("pass", "block", 0.0),
         "mg.island.frequency": ("not_evaluated", "warn", "not_run"),
-        "mg.fuel.autonomy": ("not_evaluated", "warn", "not_modelled"),
+        "mg.fuel.autonomy": ("not_evaluated", "warn", "not_checked"),
         "mg.ic.counterfactual": ("not_evaluated", "warn", "not_run"),
         "mg.ic.baseline_keeps": ("not_evaluated", "warn", "not_run"),
     }
+    # FUEL-TANK-1: the template's tank has an assumed size, which is no evidence.
+    assert verdicts["mg.fuel.autonomy"]["reason"].startswith("Reached, if the tank holds ")
     assert {
         rule: r["reason"]
         for rule, r in verdicts.items()
-        if r["verdict"] == "not_evaluated"
+        if r["verdict"] == "not_evaluated" and rule != "mg.fuel.autonomy"
     } == {
         "mg.island.frequency": "the run's own campus study has not finished",
-        "mg.fuel.autonomy": "the gensets draw no modelled fuel, so fuel autonomy is not checked",
         "mg.ic.counterfactual": "No investment case has been run",
         "mg.ic.baseline_keeps": "No investment case has been run",
     }

@@ -77,7 +77,6 @@ def test_two_concurrent_jobs_share_no_context_and_no_mutation_lock(
 
     monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
     solve_queue.reset_for_tests()
-    solve_queue._dispatchers = []
 
     for name in ("Par1", "Par2"):
         install_network(build_network(), name=name)
@@ -183,10 +182,10 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
 
     monkeypatch.setattr(solve_queue, "_run_job", stub_run_job)
     try:
-        # TWO live workers...
+        # TWO live workers (topped up, never by emptying `_dispatchers`: a reset
+        # cannot retire a worker that the list no longer names)...
         monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
         with solve_queue._lock:
-            solve_queue._dispatchers = []
             solve_queue._ensure_dispatcher_locked()
         # ...then a cap of ONE. More workers than slots is the state that parks
         # the second worker on `_slot_free.wait()`.

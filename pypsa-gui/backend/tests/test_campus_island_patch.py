@@ -354,3 +354,42 @@ def test_put_with_the_current_base_or_none_saves(island):
     assert out["config"]["requirements"]["scenarios"] == list(
         _config()["requirements"]["scenarios"]
     )
+
+
+@pytest.mark.parametrize("field", ce.CLEARABLE_REQUIREMENTS)
+def test_a_number_with_a_rule_of_its_own_can_be_cleared(island, field):
+    """E3-10: "not set" is a choice for these two, so an empty field must bring it back."""
+    ce.patch_island(island, {"requirements": {field: 2.0}})
+    assert _stored(island)["requirements"][field]["value"] == 2.0
+    before = _stored(island)["requirements"]
+    ce.patch_island(island, {"requirements": {field: None}})
+    assert _stored(island)["requirements"] == {
+        k: v for k, v in before.items() if k != field
+    }
+    ce.patch_island(island, {"requirements": {field: None}})  # already not set
+    assert field not in _stored(island)["requirements"]
+
+
+def test_the_tank_can_be_cleared(island):
+    """By name: the test above takes its fields from the list it checks."""
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": 600.0}})
+    assert "fuel_tank_mwh" in _stored(island)["requirements"]
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": None}})
+    assert "fuel_tank_mwh" not in _stored(island)["requirements"]
+
+
+def test_get_says_which_gensets_the_fuel_tank_serves(island):
+    """``g`` burns gas in the saved network, so an entered tank is not used."""
+    from services.project_registry import project_dir
+
+    nc = project_dir(island) / ce.NETWORK_FILE
+    import pypsa
+
+    for carrier, said in (
+        ("gas", "Not used: your gensets run on gas, which counts as a supply line."),
+        ("diesel", None),
+    ):
+        n = pypsa.Network(nc)
+        n.generators.loc["g", "carrier"] = carrier
+        n.export_to_netcdf(nc)
+        assert ce.get_island(island)["fuel_tank_use"] == said

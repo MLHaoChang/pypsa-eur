@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, notSetWords, PIPELINE_HOLDS_LABEL, pipelineHoldsWords } from './islandWords'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
@@ -76,7 +76,7 @@ const COLUMN_WORDS: Record<string, string> = {
   ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
-  method: 'Method', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
+  method: 'Method', trips: 'What trips', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
   lost_on_islanding: 'Lost on islanding', island_assumed: 'Island assumed', finding: 'Finding',
   i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current (kA)', fault_e_ka: 'Fault earth current (kA)',
   grid_e_ka: 'Grid earth current (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
@@ -86,7 +86,7 @@ const COLUMN_WORDS: Record<string, string> = {
   collapse_s: 'Collapse time (s)', trip_s: 'Trip time (s)', binding: 'Limiting check', worst: 'Worst case', emt: 'EMT check',
   block: 'Block', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
   dp_ac_mw: 'AC power step (MW)', import_lossless_mw: 'Import, lossless (MW)', losses_mw: 'Losses (MW)',
-  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
+  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', must_last_s: 'Battery must last (s)', lasts_min: 'Battery empty or full after (min)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
   pickup_complete: 'Pickup complete', ready_s: 'Ready after (s)', dropped: 'Dropped', energy_mwh: 'Energy used (MWh)',
   join_s: 'Joins after (s)', until_s: 'Holds until (s)', import_mw: 'Import (MW)', feasible: 'Feasible',
   ramp_s: 'Ramp time (s)', shortfall_mw: 'Shortfall (MW)', ups: 'UPS', drops: 'Drops', first_drop_s: 'First drop (s)',
@@ -100,7 +100,9 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
  *  reads as its name with spaces. A dotted field is a frequency limit of a named mode. */
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
-  genset_redundancy_n: 'Genset redundancy (N+k)', gfm_margin: 'Grid-forming margin',
+  fuel_tank_mwh: 'Fuel tank on site (MWh)', fuel_delivery_h: 'Time until a fuel delivery (h)', fuel_pipeline_holds: 'The fuel pipeline holds during a grid outage',
+  genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
+  battery_reserve_s: 'Battery must last after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
   ride_through_storage: 'Ride-through storage', pickup_blocks: 'Pickup blocks',
@@ -132,7 +134,10 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
   [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
+  [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
+  [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+  [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
 export function limitWords(raw: string): string {
   for (const [re, f] of LIMIT_PATTERNS) { const m = raw.match(re); if (m) return f(m) }
@@ -152,16 +157,23 @@ function cell(v: unknown): string {
 
 function ReportTable({ table }: { table: IslandTable }) {
   const assumed = new Set(table.assumed_rows)
+  // A summary's note speaks of its last sentences, so it stands below them.
+  const noteBelow = table.id.endsWith('_summary')
+  const note = table.note && <p className="text-[11px] text-muted my-1" data-testid="island-table-note">{table.note}</p>
   return (
     <div data-testid={`island-table-${table.id}`} className="mb-4">
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.hours_note && (
+        <p className="text-[11px] text-warn mb-1" data-testid="island-hours-note">{table.hours_note}</p>
+      )}
       {table.cable_r_basis && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
           {table.cable_r_basis}
         </p>
       )}
+      {!noteBelow && note}
       {table.id === 'binding' && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
           Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.
@@ -171,13 +183,13 @@ function ReportTable({ table }: { table: IslandTable }) {
           inputs, a ledger reason) stays on one line with the full text on
           hover, so an island-hours table of many rows keeps its height. */}
       <div className="max-h-[420px] overflow-auto border border-border rounded" data-testid="island-table-scroll">
-        <table className="text-[12px] whitespace-nowrap">
+        <table className={`text-[12px] whitespace-nowrap ${table.id === 'costs' ? 'w-full' : ''}`}>
           <thead className="sticky top-0 bg-bg-2 z-10">
-            <tr>{table.columns.map(c => <th key={c} className="text-left font-medium px-2">{columnWords(c)}</th>)}<th /></tr>
+            <tr>{table.columns.map(c => <th key={c} className={`text-left font-medium px-2 ${table.id === 'costs' ? 'whitespace-normal align-bottom min-w-[96px]' : ''}`}>{columnWords(c)}</th>)}<th /></tr>
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
-              <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
+              <tr key={i} className={table.id === 'costs' ? 'align-top' : undefined} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
                   const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
@@ -186,6 +198,14 @@ function ReportTable({ table }: { table: IslandTable }) {
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
+                  // A run's summary holds whole sentences: they wrap, so they are read without a hover.
+                  if (text.length > LONG && table.id.endsWith('_summary'))
+                    return <td key={j} className="px-2 min-w-[320px] max-w-[640px] whitespace-normal">{text}</td>
+                  // A reason is a full sentence, read in place: it wraps rather than hides behind a hover.
+                  if (table.id === 'costs' && col === 'reason') {
+                    return <td key={j} data-testid="island-reason"
+                      className="px-2 w-1/2 min-w-[200px] whitespace-normal text-left">{text}</td>
+                  }
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
                     : <td key={j} className="px-2">{text}</td>
@@ -196,6 +216,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           </tbody>
         </table>
       </div>
+      {noteBelow && note}
     </div>
   )
 }
@@ -247,6 +268,8 @@ export default function CampusIslandSection({ name }: { name: string }) {
     onError: e => setRefusal(errorText(e)),
   })
 
+  // A staged project: the study does not run on it, so the button says why instead of failing on a click.
+  const studyRefusal = island.data?.study_refusal?.message
   const req = config?.requirements
   const dirty = saved ? !!diff && Object.keys(diff.patch).length > 0
     : config !== null && JSON.stringify(config) !== JSON.stringify(saved)
@@ -292,16 +315,23 @@ export default function CampusIslandSection({ name }: { name: string }) {
               return (
                 <div key={field} className="flex gap-2 items-center text-[12px]">
                   <span className="w-56">{label}</span>
-                  <span id={`island-${field}`} data-testid={`island-${field}-value`} className="w-28 font-mono">
-                    {tagged?.value ?? 'not set'}
+                  <span id={`island-${field}`} data-testid={`island-${field}-value`}
+                    className={tagged || !ISLAND_REQUIREMENT_DEFAULTS[field] ? 'w-28 font-mono' : 'flex-1 text-muted'}>
+                    {tagged?.value ?? notSetWords(field, req.scenarios)}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
                     : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}
                 </div>
               )
             })}
+            <div className="flex gap-2 items-center text-[12px]">
+              <span className="w-56">{PIPELINE_HOLDS_LABEL}</span>
+              <span className="flex-1 text-muted" data-testid="island-fuel_pipeline_holds-value">
+                {pipelineHoldsWords(req.fuel_pipeline_holds)}
+              </span>
+            </div>
             <p className="text-[11px] text-muted" data-testid="island-backup-home">
-              The backup numbers are edited in Assets &amp; sizing.{' '}
+              The backup requirements are edited in Assets &amp; sizing.{' '}
               <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
                 onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
             </p>
@@ -333,11 +363,16 @@ export default function CampusIslandSection({ name }: { name: string }) {
             {refused.map(r => <li key={r}>{r}</li>)}
           </ul>
         )}
-        <div className="flex justify-end gap-2 mt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
           <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
-          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty}>
+          {studyRefusal && (
+            <p id="island-study-refusal" data-testid="island-study-refusal"
+              className="flex-1 min-w-[200px] text-[12px] text-muted">{studyRefusal}</p>
+          )}
+          <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty || !!studyRefusal}
+            aria-describedby={studyRefusal ? 'island-study-refusal' : undefined}>
             <Play size={13} /> {run.isPending ? 'Solving the variants…' : 'Run cost-of-islanding study'}
           </Btn>
         </div>

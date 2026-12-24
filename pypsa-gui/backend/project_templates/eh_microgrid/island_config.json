@@ -46,6 +46,10 @@
       "source": "assumed",
       "value": 24.0
     },
+    "fuel_tank_mwh": {
+      "source": "assumed",
+      "value": 570.0
+    },
     "genset_redundancy_n": {
       "source": "assumed",
       "value": 1

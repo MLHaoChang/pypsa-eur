@@ -28,13 +28,11 @@ def _island(tid):
     return IC.validate(T.ISLAND_CONFIG[tid])
 
 
-def _own_solve(n, tid):
-    """The template's own solve: the island rows only where its config has them on."""
-    rows = (
-        I.island_extra_functionality(_island(tid))
-        if T.solver_config(tid).get("island_constraints")
-        else None
-    )
+def _own_solve(n, tid, limits=None):
+    """The template's own solve: the island rows only where its config has them on (``limits`` says otherwise)."""
+    if limits is None:
+        limits = T.solver_config(tid).get("island_constraints")
+    rows = I.island_extra_functionality(_island(tid)) if limits else None
     kw = (
         {"multi_investment_periods": True}
         if isinstance(n.snapshots, pd.MultiIndex)
@@ -99,10 +97,14 @@ def test_the_shipped_plan_survives_with_the_facts_of_its_own_rows(solved, tid):
     assert (
         out["critical_loads"] == ["hospital_load"] and out["seamless_bridge"] == "held"
     )
-    assert out["fuel"] == {
-        "status": "not checked",
-        "reason": "the gensets have no fuel bus",
-    }
+    # FUEL-TANK-1: the template's tank is an assumed one, so it holds but proves nothing.
+    fuel = out["fuel"]
+    assert (fuel["status"], fuel["unchecked"]) == ("not checked", [])
+    [(tank, row)] = fuel["buses"].items()
+    assert tank == I.SITE_TANK and row["status"] == "pass"
+    size = _island(tid)["requirements"]["values"]["fuel_tank_mwh"]
+    assert fuel["tank"] == {"mwh": size, "holds": True}
+    assert 0 < row["need_mwh"] < row["have_mwh"] == size
     assert sorted(out["fixed"]) == sorted(left) and left
     periods = [str(int(p)) for p in n.investment_periods] or ["None"]
     assert list(out["periods"]) == periods
@@ -244,11 +246,12 @@ def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
 
 
 def _undersized():
-    """The single-year island with its battery cut to 0.2 MW and no new one to buy."""
+    """The single-year island with its battery cut to 0.2 MW and no new one to buy, planned without the
+    island limits: with them there is no such plan."""
     n = T.BUILDERS["eh_microgrid"]()
     n.storage_units.at["island_battery", "p_nom"] = 0.2
     n.storage_units.at["bess_new", "p_nom_max"] = 0.0
-    return _own_solve(n, "eh_microgrid")
+    return _own_solve(n, "eh_microgrid", limits=False)
 
 
 def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
@@ -257,9 +260,10 @@ def test_a_seeded_undersized_battery_fails_survival_with_the_row_named():
     # The 0.2 MW battery cannot form the island at the instant the tie is lost: a fixed check, named.
     assert out["reason"].startswith(
         "seamless islanding needs grid-forming MVA online at the instant (GFM storage and spinning gensets) "
-        "of (1 + gfm_margin) × the critical load: the plan as built is short by "
+        "of (1 + gfm_margin) × the critical load and the site's losses: the plan as built is short by "
     )
-    assert float(out["reason"].rsplit(" ", 1)[1]) > 0 and out["binding"] == []
+    missing = out["reason"].split("short by ")[1]
+    assert float(missing.split(" MVA. ")[0]) > 0 and out["binding"] == []
 
 
 @pytest.mark.parametrize("ending", [("warning", "infeasible"), ("ok", "optimal")])
@@ -279,9 +283,9 @@ def test_an_event_row_short_of_its_step_fails_with_the_shortfall_in_words(
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     sentence = (
-        "the largest load step is 7.50 MW, but the grid formers can pick up at most 3.50 MW at the "
-        "instant (GFM storage at its rating 2.00 MW, the online gensets' load step 1.50 MW): "
-        "4.00 MW is missing."
+        "the largest load step is 7.50 MW, but the units that can form the island can pick up at most 3.50 MW at "
+        "once: grid-forming batteries 2.00 MW (from full charging to full output), running gensets 1.50 MW. 4.00 MW "
+        "is missing."
     )
     assert out["state"] == S.FAILS and out["shortfalls"] == [
         {"row": "Island-e2-up", "sentence": sentence}
@@ -403,7 +407,8 @@ def test_an_ok_solve_without_the_rows_is_not_a_pass(solved):
     )
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "the study recorded no island limits, so what it checked is not known. "
+        "Run the study again.",
     )
 
 
@@ -678,6 +683,25 @@ def test_an_objective_that_is_not_a_finite_number_is_not_solved(objective):
     assert out["fixed"] == [] and out["periods"] == {} and out["missing"] == {}
 
 
+@pytest.mark.parametrize(
+    "facts, words",
+    [
+        ({"missing": {"genset": ["ghost"]}}, "which the network does not have"),
+        ({"critical_loads": []}, "no critical load"),
+        ({"periods": {"None": {"critical_peak_mw": 0.0}}}, "ask for 0 MW"),
+    ],
+)
+def test_a_check_that_left_a_limit_out_does_not_survive(solved, facts, words):
+    """Each clause of the shared rule on its own, not only skipped or empty facts."""
+
+    def solve(c, fn, **kw):
+        c._island_facts = {"critical_loads": ["hospital_load"], **facts}
+        return ("ok", "optimal")
+
+    out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
+    assert out["state"] == S.NOT_EVALUATED and words in out["reason"]
+
+
 def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(solved):
     def solve(c, fn, **kw):
         c._island_facts = {"skipped": "dispatch-only solve"}
@@ -686,7 +710,8 @@ def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(so
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "this solve could not size any battery or generator, so it applied no "
+        "island limit.",
     )
 
     def solve(c, fn, **kw):
@@ -826,6 +851,14 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
     S.fix_design(c)
     facts = I.add_island_rows(c, c.snapshots, _island("eh_microgrid"))
     assert facts == {
-        "skipped": "dispatch-only: nothing the rows can size is extendable"
+        "skipped": "dispatch-only: nothing the rows can size is extendable",
+        "fixed": [
+            "diesel_1",
+            "diesel_2",
+            "diesel_3",
+            "diesel_new",
+            "island_battery",
+            "bess_new",
+        ],
     }
     assert c._island_facts == facts

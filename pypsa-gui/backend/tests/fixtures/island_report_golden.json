@@ -3,7 +3,7 @@
   "missing": [
     "campus run with island tables",
     "island steady state and short circuit at the island hours",
-    "island frequency check at the island hours"
+    "island frequency check"
   ],
   "tables": [
     {
@@ -140,6 +140,11 @@
             "bess"
           ],
           "definition"
+        ],
+        [
+          "fuel_pipeline_holds",
+          false,
+          "definition"
         ]
       ],
       "title": "Island requirements"
@@ -188,7 +193,8 @@
         "scenario",
         "status",
         "objective",
-        "cost of island capability"
+        "cost of island capability",
+        "reason"
       ],
       "group": "study",
       "id": "costs",
@@ -198,19 +204,22 @@
           "baseline (no island rows)",
           "ok",
           400.0,
-          0.0
+          0.0,
+          null
         ],
         [
           "ups_bridged",
           "ok",
           400.0,
-          0.0
+          0.0,
+          "The fuel is not checked: where the fuel of \u201cG\u201d comes from is not known from the carrier."
         ],
         [
           "seamless",
           "ok",
-          1400.0,
-          1000.0
+          1410.0,
+          1010.0,
+          "The fuel is not checked: where the fuel of \u201cG\u201d comes from is not known from the carrier."
         ]
       ],
       "title": "Cost of island capability"
