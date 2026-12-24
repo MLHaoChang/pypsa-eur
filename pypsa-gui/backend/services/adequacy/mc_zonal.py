@@ -50,15 +50,22 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from services.adequacy.grid_connection import GRID_AREA_NOTE
 from services.adequacy.mc import (
     SHORTFALL_TOL,
     MCInputs,
     _active_storage,
+    _block_store_names,
     _check_stop,
-    _dispatch,
+    _dispatch_split,
     _follow_step,
     _fullest_first,
+    _fullest_first_split,
+    _no_failure_capacity,
     _PocketRun,
+    _relief,
+    _sample_capacity,
+    _trade,
     block_store_arrays,
     clock_field,
     mc_adequacy,
@@ -96,6 +103,8 @@ class GridArea:
     # WP4: common-mode events that take this area's Links AND its grid down
     # together — (CommonMode, ...), one two-state chain each.
     common_mode: tuple = ()
+    # BATTERY-RELIEF-2: the names of the firm-block Links in ``firm_import_mw``.
+    firm_links: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -213,7 +222,8 @@ class _AreaState:
     """Per-area arrays for one simulation call."""
 
     def __init__(self, area: GridArea, hub, units, ss, H, draws,
-                 grid_storage_enabled, initial_soc_frac, track=False):
+                 grid_storage_enabled, initial_soc_frac, track=False,
+                 relief=False):
         self.area = area
         # The trace sums cost a pass over (S, draws) per hour — only when
         # a caller asked for them.
@@ -221,10 +231,18 @@ class _AreaState:
         imp = frozenset(int(i) for i in area.import_idx)
         link_only = tuple(u if i in imp else _placeholder(u)
                           for i, u in enumerate(units))
-        self.link_t = np.ascontiguousarray(sample_capacity(
-            link_only, H, draws, _fresh(ss),
-            exclude=frozenset(range(len(units))) - imp,
-            periods=hub.periods, **_step_kw(hub)).T)
+        shared = {"exclude": frozenset(range(len(units))) - imp,
+                  "periods": hub.periods, **_step_kw(hub)}
+        self.link_parts: dict = {}
+        if relief:
+            idx = sorted(imp)
+            self.link_t, parts = _sample_capacity(
+                link_only, H, draws, _fresh(ss),
+                groups=tuple(frozenset({i}) for i in idx), **shared)
+            self.link_parts = dict(zip(idx, parts))
+        else:
+            self.link_t = np.ascontiguousarray(sample_capacity(
+                link_only, H, draws, _fresh(ss), **shared).T)
         self.firm = np.asarray(area.firm_import_mw, dtype=np.float64)
         self.ratio = np.asarray(area.delivery_ratio, dtype=np.float64)
         g = area.grid
@@ -308,6 +326,26 @@ class _AreaState:
             self.surplus_g = self.surplus_g * self.cm_up[h]
         return offered, np.minimum(offered, self.surplus_g * self.ratio[h])
 
+    def no_failure(self, units, H) -> np.ndarray:  # noqa: N803
+        """``(H,)`` MW the area sends to the hub with nothing failed in it or on
+        its Links (BATTERY-RELIEF-2, B4)."""
+        links = _no_failure_capacity(units, H, only=self.area.import_idx) + self.firm
+        g = self.area.grid
+        if g is None:
+            return links
+        surplus = np.maximum(-(g.residual - _no_failure_capacity(g.units, H)), 0.0)
+        return np.minimum(links, surplus * self.ratio)
+
+    def can_send(self, h, imp) -> np.ndarray:
+        """``(draws,)`` bool: whether anything can come through the area's Links
+        this hour, from its surplus or from its stores."""
+        sends = imp > 0.0
+        if self.grid_t is not None and self.n_s and self.ratio[h] > 0.0:
+            sends = sends | ((self.soc > 0.0) & (self.p_nom[:, None] > 0.0)).any(axis=0)
+        if self.cm_up is not None:
+            sends = sends & (self.cm_up[h] > 0.0)
+        return sends
+
     def support(self, h, deficit, offered, imp):
         """
         Remote support: grid storage covers what the hub still lacks,
@@ -372,12 +410,30 @@ class _AreaState:
             self.charge_mwh += charge
 
 
+def _in_service(hub, areas, offers, h) -> np.ndarray:
+    """``mc._Connections.at`` for a hub with grid areas: each connection of
+    ``mc.connection_names``, ``(connections, draws)`` bool."""
+    sampled: dict = {}
+    firm: dict = {}
+    for a, (_offered, imp) in zip(areas, offers):
+        sends = a.can_send(h, imp)
+        for i, part in a.link_parts.items():
+            sampled[i] = sends & (part[h] > 0.0)
+        for name in a.area.firm_links:
+            firm[str(name)] = sends
+    up = [sampled[int(i)] for i in hub.import_idx]
+    up += [firm[str(name)] & bool(mw[h] > 0.0) for name, mw in hub.import_firm]
+    return np.array(up, dtype=bool).reshape(len(up), areas[0].draws)
+
+
 def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           storage_enabled: bool = True,
                           grid_storage_enabled: bool = True,
                           initial_soc_frac: float = 1.0,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
+                          battery_help: bool | None = None,
+                          relief_seen: dict | None = None,
                           stop_event=None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
@@ -401,6 +457,10 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     and step 5 (charge = SoC gained). It never changes the result.
     ``pocket_drawn`` (DC COH 29b) and ``stop_event``: as
     ``mc._simulate_blocks``'s.
+    ``battery_help`` and ``relief_seen``: too. They concern the hub's stores
+    only; the grid's own work as described above. A connection is in service
+    while its Link is and something can come through it, and a shortage inside
+    the grid area counts like a full connection.
     """
     hub = z.hub
     if hub.common_cause or any(
@@ -436,8 +496,11 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                                        periods=hub.periods,
                                        **_step_kw(hub))
         run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
+    all_stores = _active_storage(hub, storage_enabled, ())
+    relief = _relief(hub, all_stores, battery_help, seed=ss, draws=draws)
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
-                        initial_soc_frac, track=trace is not None)
+                        initial_soc_frac, track=trace is not None,
+                        relief=relief is not None)
              for a in z.areas]
     add_order = sorted(range(len(z.areas)), key=lambda k: (
         min(z.areas[k].import_idx) if z.areas[k].import_idx else len(units), k))
@@ -449,7 +512,12 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         firm_total = firm_total + a.firm
     residual_raw = residual + firm_total
 
-    all_stores = _active_storage(hub, storage_enabled, ())
+    if relief is not None:
+        full = _no_failure_capacity(units, H, exclude=all_imp,
+                                    planned_out=hub.planned_out)
+        for k in add_order:
+            full = full + areas[k].no_failure(units, H)
+
     any_series = any(getattr(s, "capacity_series", None) is not None
                      for s in all_stores)
 
@@ -467,6 +535,9 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             a.start_block(start, end)
         if run is not None:
             run.start_block(all_stores, start, end, any_series=any_series)
+        if relief is not None:
+            relief.start_block(_block_store_names(all_stores, start, end,
+                                                  any_series=any_series))
         for h in range(start, end):
             _check_stop(stop_event)
             offers = [a.offer(h) for a in areas]
@@ -479,16 +550,26 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             deficit = residual_raw[h] - cap
             if run is not None:
                 deficit = run.split(h, deficit)
+            split = None
+            if relief is not None:
+                planned = residual_raw[h] - full[h]
+                if run is not None:
+                    planned = run.planned(h, planned)
+                split = relief.step(deficit, planned,
+                                    _in_service(hub, areas, offers, h), soc,
+                                    p_nom)
             w_h = weights[h]
             if by_time:
                 def flows(busy):
                     if run is None:
-                        rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                        rest, slope = _fullest_first_split(
+                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d,
+                            split, busy)
                         own, short = 0.0, False
                     else:
                         rest, slope, own, short = run.flow(
-                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, split,
+                            busy)
                     slopes = [slope]
                     for a, (o, i) in zip(areas, offers):
                         rest, slope = a.flow(h, rest, o, i, busy)
@@ -503,7 +584,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 dt = float(hub.step_h[h])
                 hours, mwh = _follow_step(
                     dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
-                    flows, tally)
+                    flows, tally, trade=_trade(split, dt))
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -511,11 +592,11 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
-                    deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order)
+                    deficit = _dispatch_split(deficit, soc, p_nom, e_nom,
+                                              eff_s, eff_d, order, split)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order)
+                                           eff_s, eff_d, order, split)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
@@ -526,6 +607,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
+    if relief is not None and relief_seen is not None and relief.matters:
+        relief_seen["matters"] = True
     if trace is not None:
         trace["areas"] = [{"own_mwh": a.own_mwh, "support_mwh": a.support_mwh,
                            "charge_mwh": a.charge_mwh} for a in areas]
@@ -555,7 +638,17 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
                               mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
+    if (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any(
+            a.grid is not None for a in z.areas):
+        res["batteries"]["notes"].append(GRID_AREA_NOTE)
     return res
+
+
+def _a_battery_counts(res: dict) -> bool:
+    """Whether the result has a battery that can carry the load for hours at all (not a UPS)."""
+    from services.adequacy.grid_connection import NOT_COUNTED
+
+    return any(u["use"] != NOT_COUNTED for u in (res.get("batteries") or {}).get("uses") or [])
 
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────
