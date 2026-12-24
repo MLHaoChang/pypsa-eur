@@ -59,6 +59,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from services.adequacy import fuel_tank
+
 logger = logging.getLogger(__name__)
 
 # Numerical dust must not count as a loss-of-load hour (spec §2.4 step 5); the
@@ -190,10 +192,14 @@ class MCInputs:
     # E4-35: the steps inside a period that do not follow the one before them:
     # there another sampled day or week begins (``run_up.stretch_starts``).
     stretches: tuple = ()
+    # E4-43: the fuel tank some units run on (``fuel_tank.Tank``). None: their
+    # fuel never runs out, exactly as before, bit for bit.
+    tank: fuel_tank.Tank | None = None
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
         _check_pockets(self)
+        fuel_tank.check(self.tank, self.units)
 
 
 @dataclass(frozen=True)
@@ -1679,30 +1685,36 @@ class _PocketRun:
         self.room: list = []
         self.give: list = []
         self.own_def: list = []
+        self.own_left: list = []
+        self.also: list = []
         self.in_pocket = None
 
     @classmethod
     def sample(cls, pockets, units, H, draws, seed, *,  # noqa: N803
                exclude=frozenset(), periods=None, step_h=None, run_up=(),
-               **shared) -> tuple:
+               also=(), **shared) -> tuple:
         """``(cap_t, run)``: the fleet's hour-major capacity, from the same
         unit paths ``sample_capacity`` draws, and the run with each pocket's
-        own-unit part of it and its cut-off path."""
+        own-unit part of it and its cut-off path. ``also``: more groups of unit
+        positions, whose parts ``run.also`` gets."""
         pos = {u.name: i for i, u in enumerate(units)}
         groups = tuple(frozenset(pos[x] for x in p.units if x in pos)
                        for p in pockets)
         cap_t, own_t = _sample_capacity(units, H, draws, seed, exclude=exclude,
-                                        periods=periods, groups=groups,
+                                        periods=periods, groups=(*groups, *also),
                                         step_h=step_h, run_up=run_up, **shared)
+        own_t, also_t = own_t[:len(groups)], own_t[len(groups):]
         blocks = tuple(periods) if periods else (("ALL", 0, H),)
         # Only passed when set, so a stand-in without the keyword still runs.
         paths: dict = {}
         sink = {"paths": paths} if any(p.feeder_mw for p in pockets) else {}
-        return cap_t, cls(pockets, own_t,
-                          _pocket_cuts(
+        run = cls(pockets, own_t,
+                  _pocket_cuts(
             pockets, H, draws, seed, blocks,
             **({} if step_h is None else {"step_h": step_h}),
             **_with(run_up), **sink), paths)
+        run.also = also_t
+        return cap_t, run
 
     def start_block(self, stores, start: int, end: int, *, any_series: bool):
         names = _block_store_names(stores, start, end, any_series=any_series)
@@ -1741,12 +1753,34 @@ class _PocketRun:
         return back, np.divide(arrive, back, out=np.ones(back.shape),
                                where=arrive < back)
 
-    def split(self, h: int, deficit):
+    def alone_without(self, k: int, h: int, mw) -> tuple:
+        """MW the pocket needs without ``mw`` of its units, what its feeders
+        deliver, and what can leave it."""
+        gap = float(self.pockets[k].load[h]) - (self.own_t[k][h] - mw)
+        return gap, self._carried(k, h), self._back(k, h)[0]
+
+    def room_left(self, k: int):
+        """MW the pocket could still take from the hub instead of what its own
+        units give, after what its stores charge from there."""
+        return np.maximum(self.room[k] - self.taken[k], 0.0)
+
+    def _note_taken(self, slope, eff_s) -> None:
+        if not self.also:
+            return
+        mw = np.maximum(slope, 0.0) / eff_s[:, None]
+        self.taken = [mw[inside].sum(axis=0) for inside in self.in_pocket]
+
+    def split(self, h: int, deficit, missing=None):
+        """The hub's deficit without the pockets that are on their own.
+        ``missing`` (E4-43): MW the units at the hub and in each pocket do not
+        give for want of fuel, which ``deficit`` already counts."""
         self.own_def, self.alone, self.room, self.give = [], [], [], []
         self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
+            if missing is not None:
+                gap = gap + missing[k + 1]
             short = gap > np.where(carried <= 0.0, 0.0, carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
             sent = np.minimum(np.maximum(-gap, 0.0), back)
@@ -1780,17 +1814,18 @@ class _PocketRun:
                                         np.where(m, p_nom[:, None], 0.0),
                                         e_nom, eff_s, eff_d, order)
             left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
+        self.own_left = self.own_def
         room = give = None
         if self.in_pocket.any():
             free = np.full(deficit.shape, np.inf)
             room = (self.room_of, np.array([*self.room, free]))
             give = (self.room_of, np.array([*self.give, free]))
         left = np.maximum(left, 0.0)
-        if not self._exports():
-            return _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room,
-                             give)
         before = soc.copy()
         rest = _dispatch(deficit, soc, left, e_nom, eff_s, eff_d, order, room, give)
+        self._note_taken(soc - before, eff_s)
+        if not self._exports():
+            return rest
         left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
 
         def serve(need, mine):
@@ -1798,6 +1833,11 @@ class _PocketRun:
                              e_nom, eff_s, eff_d, order)
 
         return self._export(rest, serve)
+
+    def no_stores(self) -> None:
+        """In place of ``dispatch`` where there are none."""
+        self.own_left = self.own_def
+        self.taken = [0.0] * len(self.pockets)
 
     def _exports(self) -> bool:
         return any(room.any() for room, _ in self.export)
@@ -1821,10 +1861,12 @@ class _PocketRun:
         own_slope = np.zeros(soc.shape)
         unserved = np.zeros(deficit.shape)
         short = np.zeros(deficit.shape, dtype=bool)
+        self.own_left = []
         for own, m in zip(self.own_def, self._mine()):
             own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
                                        e_nom, eff_s, eff_d, busy)
             own_slope += used
+            self.own_left.append(own)
             unserved += np.maximum(own, 0.0)
             short |= own > SHORTFALL_TOL
         power = np.maximum(
@@ -1835,6 +1877,7 @@ class _PocketRun:
             rest, slope = _within_room(rest, slope, deficit, soc, power, e_nom,
                                        eff_s, eff_d, busy, self.in_pocket,
                                        self.room, self.give)
+        self._note_taken(slope, eff_s)
         if self._exports():
             power = np.maximum(power - np.abs(_store_mw(slope, eff_s, eff_d)), 0.0)
 
@@ -1958,6 +2001,33 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     return _mixed_blocks(runs, seed=seed, pocket_drawn=pocket_drawn, **kw)
 
 
+def sample_with_tank(tank, pockets, units, H, draws, seed, *,  # noqa: N803
+                     periods, **shared) -> tuple:
+    """``(cap_t, run, tank run)`` for a fleet with a fuel tank (E4-43), on the
+    paths it has without one; ``run`` is None without pockets."""
+    groups = fuel_tank.TankRun.groups(tank, units, pockets)
+    also = tuple(idx for _, _, idx in groups)
+    if pockets:
+        cap_t, run = _PocketRun.sample(pockets, units, H, draws, seed,
+                                       periods=periods, also=also, **shared)
+        parts = run.also
+    else:
+        cap_t, parts = _sample_capacity(units, H, draws, seed, periods=periods,
+                                        groups=also, **shared)
+        run = None
+    return cap_t, run, fuel_tank.TankRun.sampled(tank, groups, parts, len(pockets))
+
+
+def without_fuel(h, deficit, run, tank, dt=None):
+    """The hub's deficit with the pockets on their own split off and with what
+    the units on the tank can give, ``dt`` as ``TankRun._share``'s."""
+    if tank is None:
+        return deficit if run is None else run.split(h, deficit)
+    missing = tank.missing(h, deficit, run, dt)
+    deficit = deficit + sum(missing)
+    return deficit if run is None else run.split(h, deficit, missing)
+
+
 def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = True,
                 exclude_storage=frozenset(), stop_event=None, **kw):
     """``run_up.make_plan`` on this module's simulation. ``stop_event``: as
@@ -1970,7 +2040,8 @@ def run_up_plan(inputs: MCInputs, *, from_level=None, storage_enabled: bool = Tr
                            exclude_storage=exclude_storage,
                            stop_event=stop_event, **kw)
 
-    if not _active_storage(inputs, storage_enabled, exclude_storage):
+    if inputs.tank is None and not _active_storage(
+            inputs, storage_enabled, exclude_storage):
         return None
     key = (from_level, storage_enabled, frozenset(exclude_storage),
            frozenset(kw.get("exclude", ())), float(kw.get("extra_firm_mw", 0.0)))
@@ -2005,7 +2076,12 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     if inputs.run_up:
         shared["run_up"] = inputs.run_up
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
-    if not pockets:
+    tank = None
+    if inputs.tank is not None:
+        cap_t, run, tank = sample_with_tank(
+            inputs.tank, pockets, inputs.units, H, draws, seed, exclude=exclude,
+            periods=inputs.periods, **shared)
+    elif not pockets:
         capacity = sample_capacity(inputs.units, H, draws, seed,
                                    exclude=exclude, periods=inputs.periods,
                                    **shared)
@@ -2016,6 +2092,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         cap_t, run = _PocketRun.sample(pockets, inputs.units, H, draws, seed,
                                        exclude=exclude, periods=inputs.periods,
                                        **shared)
+    if run is not None:
         run.count_drawn(pocket_drawn, counted(inputs))
 
     all_stores = _active_storage(inputs, storage_enabled, exclude_storage)
@@ -2059,24 +2136,31 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                          else start[place][0])
                 soc = np.repeat(level[:, None], draws,
                                 axis=1) if n_store else np.zeros((0, draws))
-            deficit = residual[h] - cap_t[h] - firm
-            if run is not None:
-                deficit = run.split(h, deficit)
+                if tank is not None:
+                    tank.fill()
+            deficit = full = residual[h] - cap_t[h] - firm
+            if not by_time or tank is None:
+                deficit = without_fuel(h, full, run, tank, dt=1.0)
             w_h = weights[h]
             if by_time:
                 def flows(busy):
+                    now = deficit if tank is None else without_fuel(h, full, run, tank)
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
-                        return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
-                                (slope,))
-                    rest, slope, own, short = run.flow(
-                        h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                            now, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                        own, short = 0.0, False
+                    else:
+                        rest, slope, own, short = run.flow(
+                            h, now, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                    burnt = (() if tank is None
+                             else tank.slopes(tank.fuel(h, rest, run), busy))
                     return (own + np.maximum(rest, 0.0),
-                            short | (rest > SHORTFALL_TOL), (slope,))
+                            short | (rest > SHORTFALL_TOL), (slope, *burnt))
 
                 dt = float(inputs.step_h[h])
-                hours, mwh = _follow_step(dt, draws, ((soc, e_nom),), flows)
+                hours, mwh = _follow_step(
+                    dt, draws, ((soc, e_nom), *(() if tank is None else tank.fleets())),
+                    flows, None if tank is None else lambda span: tank.arrive())
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -2093,6 +2177,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)
+            elif run is not None:
+                run.no_stores()
+            if tank is not None:
+                tank.after(tank.fuel(h, deficit, run), 1.0)
             # Weights scale ACCOUNTING only (module docstring): the chronology
             # above ran in modelled hours.
             short = deficit > SHORTFALL_TOL

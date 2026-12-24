@@ -175,6 +175,7 @@ def _quiet(inputs):
         planned_out=(),
         planned_states=(),
         pockets=pockets,
+        tank=None,  # the level of the stores is looked for with fuel at hand
     )
 
 
@@ -262,8 +263,20 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     full: dict = {}
     end: dict = {}
     run(quiet, calm, None, end, full, 1)
+    # E4-43: every tank starts the run-up full; what an outage before it had
+    # burnt is there again after a delivery.
+    longest = REPAIRS * _longest_repair(inputs, areas)
+    longest += 0.0 if inputs.tank is None else inputs.tank.delivery_h
     if not any(x.size for levels in full.values() for x in levels):
-        return None
+        if inputs.tank is None:
+            return None
+        return Plan(
+            max(math.ceil(longest / shortest), 1),
+            full,
+            True,
+            _longest_repair(inputs, areas),
+            stretches=most_in_one,
+        )
 
     def same(a: dict, b: dict) -> bool:
         return all(
@@ -289,7 +302,7 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
         met = _met(inputs, run, areas, full, most)
     refills = met is not None
     repair = _longest_repair(inputs, areas)
-    repeats = max(math.ceil(REPAIRS * repair / shortest), 1) + (refill or most)
+    repeats = max(math.ceil(longest / shortest), 1) + (refill or most)
     repeats = max(repeats, min(2 * met[0], most) if refills else most)
     if from_level is not None:
         level = {lab: [x * float(from_level) for x in v] for lab, v in full.items()}

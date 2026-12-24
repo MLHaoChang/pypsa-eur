@@ -63,6 +63,8 @@ from services.adequacy.mc import (
     clock_field,
     mc_adequacy,
     sample_capacity,
+    sample_with_tank,
+    without_fuel,
 )
 
 #: The grid area's substream key, appended to the batch seed's spawn key.
@@ -432,7 +434,7 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
                           grid_storage_enabled=grid_storage_enabled,
                           stop_event=stop_event)
 
-    if not (_active_storage(z.hub, storage_enabled, ()) or (
+    if not (z.hub.tank is not None or _active_storage(z.hub, storage_enabled, ()) or (
             grid_storage_enabled
             and any(a.grid is not None and a.grid.storage for a in z.areas))):
         return None
@@ -474,7 +476,12 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
     pockets = tuple(getattr(hub, "pockets", ()) or ())
-    if not pockets:
+    tank = None
+    if hub.tank is not None:
+        hub_t, run, tank = sample_with_tank(
+            hub.tank, pockets, hub_units, H, draws, _fresh(ss), exclude=all_imp,
+            periods=hub.periods, **_step_kw(hub))
+    elif not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
             periods=hub.periods, **_step_kw(hub)).T)
@@ -486,6 +493,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
                                        **_step_kw(hub))
+    if run is not None:
         run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
@@ -534,6 +542,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 for k, a in enumerate(areas):
                     a.start_block(first, last,
                                   None if start is None else start[place][k + 1])
+                if tank is not None:
+                    tank.fill()
             for a in areas:
                 a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]
@@ -543,33 +553,39 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             cap = hub_t[h]
             for k in add_order:
                 cap = cap + offers[k][1]
-            deficit = residual_raw[h] - cap
-            if run is not None:
-                deficit = run.split(h, deficit)
+            deficit = full = residual_raw[h] - cap
+            if not by_time or tank is None:
+                deficit = without_fuel(h, full, run, tank, dt=1.0)
             w_h = weights[h]
             if by_time:
                 def flows(busy):
+                    now = deficit if tank is None else without_fuel(h, full, run, tank)
                     if run is None:
                         rest, slope = _fullest_first(
-                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
+                            now, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
                         own, short = 0.0, False
                     else:
                         rest, slope, own, short = run.flow(
-                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                            h, now, soc, p_nom, e_nom, eff_s, eff_d, busy)
+                    burnt = (() if tank is None
+                             else tank.slopes(tank.fuel(h, rest, run), busy))
                     slopes = [slope]
                     for a, (o, i) in zip(areas, offers):
                         rest, slope = a.flow(h, rest, o, i, busy)
                         slopes.append(slope)
                     return (own + np.maximum(rest, 0.0),
-                            short | (rest > SHORTFALL_TOL), slopes)
+                            short | (rest > SHORTFALL_TOL), [*slopes, *burnt])
 
                 def tally(span):
                     for a in areas:
                         a.tally(span)
+                    if tank is not None:
+                        tank.arrive()
 
                 dt = float(hub.step_h[h])
                 hours, mwh = _follow_step(
-                    dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
+                    dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas),
+                                *(() if tank is None else tank.fleets())],
                     flows, tally)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
@@ -583,6 +599,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)
+            elif run is not None:
+                run.no_stores()
+            if tank is not None:
+                tank.after(tank.fuel(h, deficit, run), 1.0)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
