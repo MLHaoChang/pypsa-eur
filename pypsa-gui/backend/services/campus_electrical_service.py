@@ -1642,10 +1642,10 @@ RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
 
-def run_files_present(project) -> bool:
+def run_files_present(project, d: Path | None = None) -> bool:
     """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
-    must not take unknown for current asks this first."""
-    d = campus_dir(project)
+    must not take unknown for current asks this first. ``d``: the campus folder, the project's own by default."""
+    d = d or campus_dir(project)
     return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
                                      project_registry.project_dir(project) / NETWORK_FILE))
 
@@ -1683,7 +1683,7 @@ def _older_checks(d: Path) -> list[str]:
 
 
 def _stale(project, d: Path) -> bool:
-    return run_files_present(project) and (_inputs_changed(project, d) or bool(_older_checks(d)))
+    return run_files_present(project, d) and (_inputs_changed(project, d) or bool(_older_checks(d)))
 
 
 def _inputs_changed(project, d: Path) -> bool:
