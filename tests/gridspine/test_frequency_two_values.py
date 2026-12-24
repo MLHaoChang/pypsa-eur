@@ -117,7 +117,11 @@ def test_the_run_names_the_limit_in_its_rows_and_its_summary(tmp_path):
     hours = {
         (int(p), int(h)) for p, h in events.loc[was_ok, ["period", "hour"]].to_numpy()
     }
-    assert hours <= {tuple(h) for h in out["not_judged_hours"]}
+    # every hour of the plan is counted: those left open say why
+    left = {(p, h): why for p, h, why in out["not_judged_hours"]}
+    failing = {tuple(h) for h in out["failing_hours"]}
+    assert hours <= set(left) and set(left.values()) == {ROCOF_TEXT}
+    assert out["hours_judged"] == out["hours_total"] - len(set(left) - failing)
     with pytest.raises(ContractError, match="settings and the campus file differ"):
         D.gfm_settings_campus(run)
 
@@ -164,7 +168,8 @@ def test_a_rocof_window_with_two_values_leaves_the_rocof_unjudged(tmp_path):
     assert out["not_judged"] == [
         "not judged: the island settings and the campus file hold different values for the rate-of-change window: 250 ms and 500 ms"
     ]
-    assert not pd.read_csv(run / D.FREQ_E1_HOURLY_CSV)["ok"].map(F.passed).any()
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert len(events) and not events["ok"].map(F.passed).any()
 
 
 def test_a_scenario_only_one_file_holds_is_not_judged(tmp_path):
