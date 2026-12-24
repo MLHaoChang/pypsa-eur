@@ -186,6 +186,19 @@ def test_which_battery_is_empty_first_differs_from_shortage_to_shortage():
     assert _most(load, np.ones(48), [0], [1.0, 5.0]) == 4 + (2 + 2) + 2
 
 
+def test_batteries_that_may_give_less_or_are_many_count_at_every_level():
+    """Two shortages with two peaks each."""
+    load = np.zeros(48)
+    load[5:10] = [2.0, 4.0, 2.0, 4.0, 2.0]
+    load[20:25] = [5.0, 8.0, 5.0, 8.0, 5.0]
+    w = np.ones(48)
+    # A supply just above 2 MW: short three times without a battery, and with 5 MW from
+    # it at the two peaks of 8 MW, or with less at all four peaks.
+    assert _most(load, w, [0], [5.0]) == 3 + 2
+    assert _most(load, w, [0], [5.0], limited=True) == 3 + 4
+    assert _most(load, w, [0], [5.0] * 4) == 4 * (3 + 4)
+
+
 def _blocks(r, high):
     """A series of 48 hours in 2 to 12 blocks of whole MW."""
     cuts = np.sort(r.choice(np.arange(1, 48), r.integers(1, 12), replace=False))
