@@ -51,7 +51,7 @@ const modeLabel = (v: EditCardRow['old']) => (typeof v === 'string' ? controlMod
 /** Q(V) points as pairs, "(0.9, 0.33) (0.97, 0)": as one string they would not wrap in Guided's narrow column. */
 const pointsLabel = (v: unknown) =>
   (Array.isArray(v) ? v.map(p => `(${Array.isArray(p) ? p.join(', ') : p})`).join(' ') : v) as EditCardRow['old']
-const WORDED: Record<string, (v: EditCardRow['old']) => EditCardRow['old']> = { control: modeLabel, qu_points: pointsLabel }
+const WORDED: Partial<Record<string, (v: EditCardRow['old']) => EditCardRow['old']>> = { control: modeLabel, qu_points: pointsLabel }
 const wordedRow = (r: EditCardRow): EditCardRow => {
   const say = WORDED[r.field]
   return say && !r.words ? { ...r, words: { old: say(r.old), new: say(r.new) } } : r
