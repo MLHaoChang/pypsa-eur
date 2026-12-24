@@ -273,7 +273,7 @@ def test_template_rbd_mc_agrees_within_the_band(dc_network):
 
 def test_template_missing_outage_data_fails_closed(dc_network):
     n = dc_network.copy()
-    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.links.at["site_transformer", "outage_range"] = ""  # the template's two cases
     m = rbd.template_rbd(n)
     assert rbd.availability(m.root) == 0.0
     row = next(r for r in rbd.rbd_table(m) if r["name"] == "site_transformer")
@@ -714,7 +714,7 @@ def test_assumed_failed_reaches_the_model_and_the_system_row(dc_network):
     assert clean.assumptions["assumed_failed"] == []
     assert rbd.rbd_table(clean)[0]["note"] == ""
     n = dc_network.copy()
-    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
+    n.links.at["site_transformer", "outage_range"] = ""  # the template's two cases
     m = rbd.template_rbd(n, balance_of_plant=False)
     assert m.assumptions["assumed_failed"] == ["site_transformer"]
     system = rbd.rbd_table(m)[0]

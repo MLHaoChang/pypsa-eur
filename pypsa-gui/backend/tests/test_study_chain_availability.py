@@ -92,14 +92,16 @@ def dc_model():
 
 
 def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):
+    from tests.test_adequacy_bop import data_centre_by_hand
+
     m = av.system_metric(dc_model, target=0.999)
     a = m["availability"]
     # No support data on the template. The bad case of ASSUMED-RANGE-1, worked out by hand: the grid
-    # (0.069967 × 1,395.8 h a year out) and the four engines (12.33196 % out, all four needed) are both
-    # out 0.457 % of the time; the transformer (0.2065 %) and the balance of plant follow in series.
-    assert a == pytest.approx(0.99325694, abs=2e-7)
+    # and the four engines together 0.456 % of the time, the transformer without a spare 1.070 %
+    # (0.0283 failures a year of 3,311 h), and the balance of plant follow in series: 134.3 h a year.
+    assert a == pytest.approx(data_centre_by_hand(), abs=1e-9)
     assert m["lole_hours_per_year"] == pytest.approx((1 - a) * 8760.0)
-    assert m["lole_hours_per_year"] == pytest.approx(59.07, abs=0.01)
+    assert m["lole_hours_per_year"] == pytest.approx(134.32, abs=0.01)
     load = dc_model.assumptions["critical_peak_mw"]
     assert m["critical_load_mw"] == load > 0
     assert m["eue_mwh_per_year"] == pytest.approx(m["lole_hours_per_year"] * load)
@@ -110,7 +112,7 @@ def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):
         60 * m["lole_hours_per_year"]
     )
     assert m["meets_target"] is False and m["target_pct"] == pytest.approx(99.9)
-    assert av.system_metric(dc_model, target=0.99)["meets_target"] is True
+    assert av.system_metric(dc_model, target=0.98)["meets_target"] is True
     assert av.system_metric(dc_model)["meets_target"] is None
     assert m["note"] == "no maintenance inputs: operational equals inherent"
     assert m["availability"] == m["inherent_availability"]
