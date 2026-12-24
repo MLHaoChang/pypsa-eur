@@ -3934,9 +3934,12 @@ def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
         return chosen_sheet.UNKNOWN, "transformer_cost"
     if left_out:
         return chosen_sheet.STALE, "transformer_cost"
-    if "load_rule" in (chosen.get("row") or {}):
-        return state, None
-    at_one = _sized_at_pf_one(pdir, chosen_sheet.grid_link(chosen), ran)
+    try:
+        if "load_rule" in (chosen.get("row") or {}):
+            return state, None
+        at_one = _sized_at_pf_one(pdir, chosen_sheet.grid_link(chosen), ran)
+    except (AttributeError, TypeError):     # a damaged row, as `cost_left_out` reads one
+        at_one = None
     if at_one is None:
         return chosen_sheet.UNKNOWN, "load_power_factor"
     return (chosen_sheet.STALE, "load_power_factor") if at_one else (state, None)

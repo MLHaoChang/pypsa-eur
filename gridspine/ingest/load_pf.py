@@ -157,11 +157,13 @@ def links_at_pf_one(n) -> list[str]:
     return [x for x in links_off_ac(n) if x in p0 and p0[x].max() > DRAWS_MW]
 
 
-def buses_behind(n, link) -> set[str]:
-    """The AC buses that ``link`` (bus0 grid, bus1 campus) feeds: reached from its bus1 without passing its bus0."""
+def buses_behind(n, link, connections=()) -> set[str]:
+    """The AC buses that ``link`` (bus0 grid, bus1 campus) feeds: reached from its bus1 without passing its bus0, a
+    switched-off branch or one of the site's other grid ``connections`` (Links, by name)."""
     ac, grid = _ac(n), n.links.at[link, "bus0"]
-    ends = [(b0, b1) for frame in (n.lines, n.transformers, n.links.drop(index=link))
-            for b0, b1 in zip(frame["bus0"], frame["bus1"]) if ac.get(b0, False) and ac.get(b1, False)]
+    others = n.links.drop(index=[link, *n.links.index.intersection(list(connections)).drop(link, errors="ignore")])
+    ends = [(b0, b1) for frame in (n.lines, n.transformers, others)
+            for b0, b1, on in zip(frame["bus0"], frame["bus1"], frame["active"]) if on and ac.get(b0, False) and ac.get(b1, False)]
     found, front = set(), {n.links.at[link, "bus1"]}
     while front:
         found |= front
