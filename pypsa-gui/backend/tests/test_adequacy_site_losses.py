@@ -679,3 +679,42 @@ def test_a_section_with_the_most_supply_pays_its_feeder_once():
     n.links.loc["crit_feeder", ["efficiency", "p_min_pu"]] = [0.95, -1.0]
     n.links.loc["import_poc", "p_nom"] = 0.001
     assert 60.0 < _certified(n)["mc_lole_h"] < 120.0
+
+
+def _two_ways(n, a, b, kind):
+    """A feeder of 90 % and beside it 2 MW without a loss that never fail."""
+    n.add("Link", "poor", bus0=a, bus1=b, p_nom=50.0, efficiency=0.9, p_min_pu=-1.0,
+          carrier="AC", outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    if kind == "link":
+        n.add("Link", "small", bus0=a, bus1=b, p_nom=2.0, p_min_pu=-1.0,
+              carrier="AC", outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    else:
+        n.add("Line", "small", bus0=a, bus1=b, s_nom=2.0, x=0.1, r=0.0)
+
+
+@pytest.mark.parametrize("kind", ["link", "line"])
+def test_a_small_way_without_loss_does_not_carry_it_all(kind):
+    """Second pass (18): 10 MW behind both need 2 + 8 / 0.9 = 10.89 MW; there are 10.4."""
+    from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
+
+    n = _hub_with_one_critical_feeder()
+    n.buses["eh_critical"] = False
+    n.buses["v_nom"] = 10.0
+    n.remove("Link", "crit_feeder")
+    n.remove("Load", "town")
+    n.generators["p_nom"], n.generators["outage_rate_value"] = 5.2, 0.0
+    n.links.loc["import_poc", "p_nom"] = 0.001
+    _two_ways(n, "island", "crit", kind)
+    got = _certified(n)
+    assert got["verdict"] != "pass" and got["lole_ci"][1] == pytest.approx(8760.0)
+
+
+def test_a_small_way_beside_the_feeder_of_a_section_with_the_most_supply():
+    """Second pass (18): 10.1 MW left, 2 + 8.1 x 0.9 = 9.29 MW arrive for 9.6 MW of town."""
+    n = _section_with_a_set(hub=0.001, town=9.6, ohm=0.01)
+    n.generators.at["own", "p_nom"] = 20.1
+    n.links.loc["import_poc", "p_nom"] = 0.001
+    n.remove("Link", "crit_feeder")
+    _two_ways(n, "island", "crit", "link")
+    got = _certified(n)
+    assert got["verdict"] != "pass" and got["lole_ci"][1] == pytest.approx(8760.0)

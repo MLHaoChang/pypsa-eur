@@ -233,3 +233,18 @@ def test_a_way_without_loss_that_can_fail_joins_where_no_poorer_one_stands_besid
     n.links["outage_rate_value"], n.links["mttr_hours"] = [float("nan"), 0.01], 8.0
     [part] = _losses(n).parts
     assert part.buses == {"it", "far"} and part.worst is None
+
+
+@pytest.mark.parametrize("mw, hides", [(2.0, True), (10.0, True), (10.6, False)])
+def test_a_way_without_loss_that_is_too_small_does_not_hide_the_poorer_one(mw, hides):
+    """Second pass (18). The load of 10 MW stands behind another feeder of 95 %, so 10.53 MW have to come in."""
+    n = _site(
+        ("poor", "mv", "it", {"efficiency": 0.9}),
+        ("next", "it", "far", {"efficiency": 0.95}),
+        loads=(("far", 10.0),),
+    )
+    n.add("Line", "good", bus0="mv", bus1="it", s_nom=mw, x=0.1, r=0.0)
+    parts = _losses(n).parts
+    assert any(p.worst is not None for p in parts) is hides
+    if hides:
+        assert np.allclose(parts[-1].worst[0], 0.9)

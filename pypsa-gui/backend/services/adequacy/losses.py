@@ -24,8 +24,8 @@ electrolyser) are demand, not losses.
 **The reference** is the part joined without any loss that holds the most
 supply, the same for the whole study.
 
-A way without a loss joins its ends, but not where it can fail and a poorer way
-stands beside it: then it is one of several ways.
+A way without a loss joins its ends, but not where a poorer way stands beside it
+and it can fail or is too small to carry all: then it is one of several ways.
 
 **Several ways.** Which of them carries the power changes with the outages. The
 share is that of the way that loses least; ``Part.worst`` has that of the open
@@ -249,7 +249,6 @@ def site_losses(
     the way loses any power. ``supply``: MW per bus, that of
     ``stores`` apart; ``demand``: peak MW per bus."""
     buses = [str(b) for b in n.buses.index if str(b) in set(electric)]
-    steps = len(n.snapshots)
 
     def loses(share) -> bool:
         return bool(((share > 0.0) & (share < 1.0)).any())
@@ -258,7 +257,32 @@ def site_losses(
     plain = branch_shares(n, set(buses), lambda *_: float("inf"))
     if not any(loses(s) for w in plain.values() for s in w.values()):
         return None
-    node = _joined(buses, plain, _beside_a_loss(n, buses, plain, loses))
+    free = {x for x, ways in plain.items() if not any(map(loses, ways.values()))}
+    unsure = {x for x in free if x[0] == "links" and x[1] in _may_fail(n)}
+    if free - unsure:
+        # How much each may have to carry, with all of them one of several ways.
+        _first, behind = _found(n, buses, supply, demand, stores, plain, free)
+        unsure |= {
+            (comp, name)
+            for comp, name in free - unsure
+            for way, mw in way_mw(n, comp, name).items()
+            if way in plain[comp, name]
+            and float(mw.min()) < behind(way, lost=True) - 1e-9
+        }
+    apart = _beside_a_loss(buses, plain, unsure, loses)
+    return _found(n, buses, supply, demand, stores, plain, apart)[0]
+
+
+def _found(n, buses, supply, demand, stores, plain, apart) -> tuple:
+    """``(Losses or None, behind)`` where the branches in ``apart`` join nothing;
+    ``behind(way, lost)``: the most MW a branch may have to carry, with what is
+    lost on the poorest way after it where ``lost``."""
+    steps = len(n.snapshots)
+
+    def loses(share) -> bool:
+        return bool(((share > 0.0) & (share < 1.0)).any())
+
+    node = _joined(buses, plain, apart)
     groups: dict = {}
     for b in buses:
         groups.setdefault(node[b], []).append(b)
@@ -273,7 +297,21 @@ def site_losses(
     )
     reference = min(groups, key=lambda p: (-total(supply, [p]), p))
 
-    def behind(_comp, _name, way):
+    def poorest(p, loop=None, sent=False) -> float:
+        """The share of a MW that arrives from the reference, or past ``loop``,
+        at part ``p`` on the poorest way; ``sent``: from ``p`` to the reference."""
+        out = 1.0
+        while p in parent:
+            if loop and p in loop.nodes and len(loop.nodes) == 2:
+                break
+            share = (worst.get(p) or (into[p], back[p]))[sent]
+            out *= float(np.min(np.where(share > 0.0, share, 1.0)))
+            if loop and p in loop.nodes:
+                break
+            p = parent[p]
+        return out
+
+    def behind(way, lost=False):
         """The larger of what the parts behind a branch draw and send out
         (GK A2); in a loop, all of it and what hangs on it."""
         pair = {node[b] for b in way}
@@ -281,11 +319,15 @@ def site_losses(
         if loop is None:
             return 0.0  # beside a way without loss
         rest = set(groups) - loop.below
-        draws = total(demand, loop.below) + total(stores, loop.below)
-        sends = total(supply, loop.below) + total(stores, loop.below)
-        return max(draws, min(sends, total(demand, rest)))
+        draws, takes = total(demand, loop.below), total(demand, rest)
+        if lost:
+            draws = sum(total(demand, [p]) / poorest(p, loop) for p in loop.below)
+            takes = sum(total(demand, [p]) / poorest(p) for p in rest)
+            takes /= poorest(loop.start, sent=True)
+        held = total(stores, loop.below)
+        return max(draws + held, min(total(supply, loop.below) + held, takes))
 
-    shares = branch_shares(n, set(buses), behind)
+    shares = branch_shares(n, set(buses), lambda _comp, _name, way: behind(way))
     into, back, worst, parent, meshes = {}, {}, {}, {}, []
     for loop in loops:
         edges: dict = {}
@@ -341,13 +383,16 @@ def site_losses(
         for p in order
     )
     if not any(loses(x) for p in parts for x in (p.into, p.back, *(p.worst or ()))):
-        return None
+        return None, behind
     resistive = tuple(
         name
         for (comp, name), ways in shares.items()
         if comp != "links" and any(loses(s) for s in ways.values())
     )
-    return Losses(frozenset(groups[reference]), parts, resistive, tuple(sorted(meshes)))
+    found = Losses(
+        frozenset(groups[reference]), parts, resistive, tuple(sorted(meshes))
+    )
+    return found, behind
 
 
 def _may_fail(n) -> set:
@@ -367,17 +412,14 @@ def _may_fail(n) -> set:
     return {str(x) for x in found.index[out]}
 
 
-def _beside_a_loss(n, buses, shares, loses) -> set:
-    """The branches without a loss that can fail and have a poorer way beside
-    them: they join nothing."""
+def _beside_a_loss(buses, shares, unsure, loses) -> set:
+    """Those of ``unsure``, branches without a loss that can fail or are too
+    small, that have a poorer way beside them: they join nothing."""
     import networkx as nx
 
-    may = _may_fail(n)
-    fails = {x for x in shares if x[0] == "links" and x[1] in may}
-    fails = {x for x in fails if not any(loses(s) for s in shares[x].values())}
-    if not fails:
+    if not unsure:
         return set()
-    node = _joined(buses, shares, fails)
+    node = _joined(buses, shares, unsure)
     graph = nx.Graph()
     here: dict = {}
     for branch, ways in shares.items():
@@ -390,7 +432,7 @@ def _beside_a_loss(n, buses, shares, loses) -> set:
     for block in nx.biconnected_components(graph):
         inside = set().union(*(x for pair, x in here.items() if pair <= block))
         if any(lossy for _branch, lossy in inside):
-            out |= {branch for branch, _lossy in inside} & fails
+            out |= {branch for branch, _lossy in inside} & unsure
     return out
 
 
