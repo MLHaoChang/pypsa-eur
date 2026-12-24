@@ -64,9 +64,10 @@ def test_sse_done_waits_for_terminal_status(client):
     # "running" — exactly the post-sentinel / pre-finalise window.
     q = sim.BufferedLogQueue()
     # The context this "run" belongs to. The stream request resolves the same
-    # one (it adopts the process foreground as the session's scratch context),
+    # one (it adopts the marked process foreground as its scratch context),
     # so the generator and the worker below are looking at one state dict.
     run_ctx = PyPSAService.get_active_context()
+    run_ctx.adoptable = True  # for the session under test
     _write_state(
         run_ctx,
         status="running", condition=None, objective=None,
@@ -101,6 +102,7 @@ def test_sse_done_terminal_status_passes_through_immediately(client):
     q = sim.BufferedLogQueue()
     fail = {"category": "infeasible", "title": "No feasible solution",
             "hint": "Relax a binding limit.", "detail": "infeasible"}
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     _write_state(
         PyPSAService.get_active_context(),
         status="failed", condition="infeasible", objective=None,
