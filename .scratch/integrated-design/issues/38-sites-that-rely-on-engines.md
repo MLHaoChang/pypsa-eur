@@ -37,6 +37,7 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 | The same, **3 + 2** | **2.7** | 3.7 million, then the same extras |
 
 - **Both batteries fail too, each 1,008 h/yr, all of it down** (GK A2): `../repro/microgrid_batteries.py`. With batteries that never fail 5 diesels would read 2.07.
+- **The microgrid rows count a second hospital feeder,** as every microgrid table here. With the one that stands, no engine helps: it is out 5.83 h/yr at the bad end (#3295). Its cost is not in "extra": two bays of 40,300 and 1 km of cable, length assumed.
 - **Where a second type pays:** staged data centre yes; microgrids perhaps, it saves one diesel; one-year data centre no, as long as the gas supply is good enough. So it is offered, and the search decides by cost.
 - **The data centres' costs are on the old engine price** (581 EUR/kW, 165 EUR/MWh, #3275 @e33ccb90); rerun with ENGINE-PRICE-1 is open. The microgrids' do not change.
 - Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Not checked: staged microgrid, costs.

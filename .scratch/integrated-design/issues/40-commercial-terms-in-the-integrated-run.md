@@ -3,7 +3,7 @@
 
 # 40 Commercial terms in the integrated run
 
-Status: plan; PR 1 can start now
+Status: PR 1 with session_01G7qCujS1pzRwQcdFrePppF, which has E6-18's PRs in the same file; PR 2 plan
 Size: PR 1 S, PR 2 M
 Review: GK finance, GK A2
 Blocked by: PR 1: nothing. PR 2: PR 1, before 41

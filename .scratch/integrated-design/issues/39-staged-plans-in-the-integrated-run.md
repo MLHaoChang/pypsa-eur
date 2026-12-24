@@ -3,10 +3,10 @@
 
 # 39 Staged plans in the integrated run
 
-Status: plan, GK A2 reviews; part of E6-18
+Status: GO WITH CONDITIONS (GK A2, 24 December, worked in); part of E6-18
 Size: L, three PRs
 Review: GK A2, GK app (stored record); GK GridSpine for PR 2
-Blocked by: #3059; E6-18's two PRs (battery of the flicker rows, all missing inputs at once)
+Blocked by: PR 1: #3059 (or stacked on `claude/batch-1222-52`, which holds it) and E6-18's two PRs, which change the same file. PR 2: nothing. PR 3: PR 1, #3164, #3295 with E4-49, E4-38, E4-51
 
 **Goal:** The integrated run (plan, reliability check, dispatch check, plan again) works on a project with several investment periods. It stops five of nine templates today: data centre, microgrid, hydrogen hub, ammonia and concentrator, each staged.
 
@@ -34,13 +34,14 @@ Blocked by: #3059; E6-18's two PRs (battery of the flicker rows, all missing inp
 ## Conditions
 
 1. **One solve over all periods,** as the project's own solve does, never one period after the other. A project set to solve period by period says so in the basis note, as today.
-2. **Without a cut, round 1 at full hours is the project's own solve:** same objective, same sizes.
-3. **A cut belongs to a period.** It may only tighten, in its own period. A finding of 2035 never changes what 2027 needs, except through assets that stand in both.
-4. **Every check runs in every period,** on that period's hours, with the assets that stand then and its grid schedule. A battery is taken as it is at the end of the years the period stands for (issue 15, condition 2). The run converges only when all periods pass; the result names the period that decides.
-5. **One transformer size for the time it stands:** the largest need of its periods. Bought later: counted from its year on.
-6. The reliability goal holds in each period, never as a mean over them.
+2. **Without a cut, round 1 at full hours is the project's own solve:** same objective to 1e-6. Sizes may differ at the same cost, so they are compared by fixing them in the other solve.
+3. **A cut belongs to a period.** It may only tighten, in its own period. A finding of 2035 never changes what 2027 needs, except through assets that stand in both. A cut on power or energy counts everything that stands in that period as it is then: aged battery, retired units gone. **The solve sizes the battery on the same aged values as the check,** else each round asks for the same cut again.
+4. **Every check runs in every period,** on that period's hours, with the assets that stand then and its grid schedule. A battery is taken as it is at the end of the years the period stands for (issue 15, condition 2). The checks run on **all hours** of the period; only the solve may use a reduced year. The run converges only when all periods pass. "Not decided" is no pass: the run ends "not converged" and names period and cause.
+   - **A miss that no purchase in the solve can cure** (hospital feeder, repair time of the grid connection, gas supply) ends the run with that cause named and never leads to more units. The staged microgrid is that case after #3295: its one feeder is out 5.83 h/yr at the bad end, goal 3.
+5. **One transformer size for the time it stands:** the largest need over all hours of its periods, in MVA, active and reactive power together, both directions. Bought later: counted from its year on; the reliability check of that period then counts two, with their joint failure (1.5 h/yr).
+6. The reliability goal holds in each period, never as a mean over them: #3164's rule as it is, both ends per period, the worst period decides. The last plan gets a confirming run with new random numbers, the 5 % shared over all periods and rounds.
 7. The off-grid rules are per period already (`solver/island.py`); a test holds that.
-8. Cost: the discounted sum on the project's rate, and purchases by year. Two rounds are compared on that sum only.
+8. Cost: the discounted sum on the project's rate, and purchases by year. Two rounds are compared on that sum only, and only on the same hours: a round on reduced hours is first priced on all hours. The result is "a plan that passes", never "the cheapest".
 9. The stored record carries figures per period; a record written before stays readable.
 
 ## PRs

@@ -30,11 +30,11 @@
 | beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
-| beside, now | **40 PR 1:** hydrogen hubs and ammonia accepted by the integrated run | plan written, small | - |
-| after #3059 | **39, staged plans in the integrated run** (E6-18) | plan written, GK A2 reviews; three PRs | #3059, E6-18's two PRs |
+| beside, now | **40 PR 1:** hydrogen hubs and ammonia accepted by the integrated run | session_01G7qCujS1pzRwQcdFrePppF | E6-18's PRs, same file |
+| after #3059 | **39, staged plans in the integrated run** (E6-18) | GO; three PRs | PR 1: #3059 (batch branch 1222-52), E6-18's PRs. PR 2: nothing. PR 3: PR 1, #3164, #3295, E4-49, E4-38, E4-51 |
 | after 39 PR 1 | 40 PR 2, contracts and prices | plan written | 40 PR 1 |
 | after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
-| after 16 part 1 | 41, delivery goals in the integrated run (hybrid plant, products) | plan written, GK A2 reviews | 16 part 1, 02, 03, 40 PR 2, #3120 |
+| after 16 part 1 | 41, delivery goals in the integrated run (hybrid plant, products) | GO | 16 part 1, 02, 03, 40 PR 2, #3120 |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | decided for now (SECOND-ENGINE-1), plan has all three GOs | 37, 30 point 8 |
 | beside | 30 point 9, bad end for the grid connection | with failure data (5); decides the data centre | - |
 | beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
