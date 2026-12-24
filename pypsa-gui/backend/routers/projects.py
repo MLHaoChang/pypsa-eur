@@ -843,8 +843,12 @@ def saved_flow_only(project_dir: pathlib.Path) -> str | None:
         return None
     import pypsa
 
-    with PyPSAService.get_netcdf_io_lock():
-        n = pypsa.Network(str(project_dir / "network.nc"))
+    try:
+        with PyPSAService.get_netcdf_io_lock():
+            n = pypsa.Network(str(project_dir / "network.nc"))
+    except Exception:  # noqa: BLE001 - the study reads the file next and says what is wrong with it
+        logger.warning("whether %s holds only a power flow is not known", project_dir, exc_info=True)
+        return None
     return _drop_unopened_staged_flow(n, project_dir)[1]
 
 
