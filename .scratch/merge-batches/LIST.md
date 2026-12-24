@@ -25,8 +25,8 @@ A PR goes into the next batch as soon as its reviews are in on its last version;
 
 1. Batch 32 = claude/batch-1222-77 @074d25fe (join-a: #3185 #3211)
 2. Batch 33 = claude/batch-1222-76 @80efefe0 (join-b: #3264 #3326 #3164 #3337), with #3126 once it holds this batch
-3. Batch 34 = claude/batch-1222-78 @677d6ce1 (#3198 #3064)
-4. Batch 35 = claude/batch-1222-79 @34a23f3b (#3108), room for #3345
+3. Batch 34 = claude/batch-1222-78 @dfe502d7 (#3198 #3064)
+4. Batch 35 = claude/batch-1222-79 @c6c08024 (#3108), room for #3345
 4. #3323, #3309 → #3273 (both join batch 34 first), #3187 (joins batch 31 first) → #3158 → #3239 → #3115 → #3243 → #3276
 5. #3177 → #3294 → #3310 → #3312 → #3320; #3344 → #3353 → #3359; #3334; #3230
 6. Join-c (#3305) → #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343; form PR of #3126, E4-56, #3304
