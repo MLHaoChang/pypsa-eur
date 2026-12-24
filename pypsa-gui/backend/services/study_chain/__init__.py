@@ -63,6 +63,10 @@ class NetworkProbe:
     staged: bool = field(default=False, compare=False)
     #: It has one period and a connection schedule (``scheduled`` there).
     scheduled: bool = field(default=False, compare=False)
+    #: The solve rules that reach it today (``solve_rules.touching``).
+    solve_rules: dict = field(default_factory=dict, compare=False)
+    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
+    floor_rules: dict = field(default_factory=dict, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -118,6 +122,7 @@ def context_probe(ctx) -> NetworkProbe:
     from services.adequacy.energization import has_flat_schedule
     from services.period_utils import is_multi_period
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
@@ -130,7 +135,14 @@ def context_probe(ctx) -> NetworkProbe:
         return NetworkProbe(None, BUSY, **has)
     if not fp:
         return NetworkProbe(None, NO_FINGERPRINT, **has)
-    return NetworkProbe(fp, None, digests, **has)
+    return NetworkProbe(
+        fp,
+        None,
+        digests,
+        solve_rules=solve_rules.touching_in(ctx),
+        floor_rules=solve_rules.touching_with_a_margin(ctx),
+        **has,
+    )
 
 
 def _resident(name: str, registry_key: str):
@@ -601,6 +613,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         basis=basis,
         staged=probe.staged,
         scheduled=probe.scheduled,
+        solve_rules=probe.solve_rules,
+        floor_rules=probe.floor_rules,
     )
     if problem:
         problems = [problem]
@@ -743,6 +757,7 @@ def record_stage(
     reason: str | None = None,
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
+    solve_rules: Mapping[str, int] | None = None,
     guard=None,
     also=None,
     by_period: Mapping | None = None,
@@ -767,7 +782,8 @@ def record_stage(
     its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
-    (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
+    (DC 40c). ``solve_rules`` are the rules that reached the solve of a stage
+    that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all). ``by_period`` is a staged network's
@@ -825,6 +841,7 @@ def record_stage(
             criteria=criteria,
             by_period=by_period,
             schedule_counted=schedule_counted,
+            solve_rules=solve_rules,
             group=group,
             files=files,
             pins=pins,

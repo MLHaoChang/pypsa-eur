@@ -3,6 +3,7 @@
  * `_outcome` (an independent, identity-checked read of the job). The mark
  * follows that outcome, never a blanket ✓.
  */
+import type { ExportedSnapshot } from '../api/io'
 import {
   ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_DENIED_DETAIL_WORDS, TOOL_OUTCOME_DENIED_REASON_WORDS, TOOL_OUTCOME_FAILED_REASON_WORDS, TOOL_OUTCOME_PARTIAL_REASON_WORDS, TOOL_OUTCOME_STOPPING_REASON_WORDS, TOOL_OUTCOME_REASON_WORDS,
 } from './activityWords'
@@ -69,8 +70,39 @@ function classNoun(cls: string, n: number): string {
 /** What an export left out, in words (AA04-P11): "the MATPOWER format cannot hold 2 stores · 1 time series". Null when nothing. */
 export function notCarriedWords(block: ToolOutcomeBlock): string | null {
   if (toolOutcomeMark(block.outcome).outcome !== 'completed' || !block.notCarried) return null
-  const parts = Object.entries(block.notCarried).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
-  return `the MATPOWER format cannot hold ${parts.join(' · ')}`
+  return `the MATPOWER format cannot hold ${rowsInWords(block.notCarried)}`
+}
+
+/** The export pages' sentence about the same rows. Null when nothing is left out. */
+export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
+  const items = Object.entries(rows).filter(([, n]) => n > 0).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
+  if (!items.length) return null
+  return `Not in the file: ${items.length < 2 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`}.`
+}
+
+/** Which snapshot the MATPOWER case holds, when the network has more than one, and what in it is no result. */
+export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
+  if (!at) return null
+  return [hourSentence(at),
+    at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
+    at.extendable && 'Sizes are the entered ones, not those a solve chose.'].filter(Boolean).join(' ') || null
+}
+
+/** The loads with a gap in the hour of the MATPOWER case. Null when there is none. */
+export function matpowerGapSentence(at: ExportedSnapshot | null): string | null {
+  const gaps = at?.loads_without_figure
+  return gaps ? `${gaps} ${gaps === 1 ? 'load has' : 'loads have'} no figure for that hour; what is missing counts as 0.` : null
+}
+
+function hourSentence(at: ExportedSnapshot): string | null {
+  if (at.snapshots < 2) return null
+  const period = at.period == null ? '' : ` of period ${at.period}`
+  const hour = `${at.snapshot.replace('T', ' ').replace(/:00$/, '')}${period}`
+  return `The file holds one of ${at.snapshots} time steps: ${hour}, with ${at.highest ? 'the highest demand,' : 'a demand of'} ${+at.demand_mw.toFixed(2)} MW.`
+}
+
+function rowsInWords(rows: Record<string, number>): string {
+  return Object.entries(rows).map(([cls, n]) => `${n} ${classNoun(cls, n)}`).join(' · ')
 }
 
 /** The tools whose ordinary-turn result always carries `_outcome` (backend harness/outcomes.py JOB_TOOLS). */

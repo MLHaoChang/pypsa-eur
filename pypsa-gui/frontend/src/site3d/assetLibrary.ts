@@ -166,7 +166,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
     geometry: { template: 'plant', params: { minM2: 600, m2PerMw: 12, hallHeight: 20, extra: 'hrsg', extraHeight: 25, extraColor: '--color-scene-stack', stackDiameter: 6, stackHeight: 45, stackColor: '--color-scene-stack' } },
     // 30 m from a data hall: noise and exhaust separation from an occupied building (placeholder; NFPA 37 §4.1.4 asks only 1.5 m of a structure — the owner's norm sets this).
-    placement: { keepOutM: [{ from: ['load'], m: 30 }] },
+    placement: { keepOutM: [{ from: ['dataHall', 'load'], m: 30 }] },
     summary: s => `Gas turbine plant (${s.carrier}): ${fmt(s.amount, 'MW')}`,
   },
   thermal: {
@@ -175,7 +175,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
     geometry: { template: 'unitGrid', params: { unitW: 12.2, unitD: 2.44, unitH: 2.9, per: 2.5, perRow: 6, gap: 3, extra: 'stack', extraColor: '--color-scene-stack', heroable: true, anchor: 'emissive' } },
     // 30 m from a data hall: genset noise and exhaust separation from an occupied building (placeholder; NFPA 37 §4.1.4 asks only 1.5 m — the owner's norm sets this).
-    placement: { keepOutM: [{ from: ['load'], m: 30 }] },
+    placement: { keepOutM: [{ from: ['dataHall', 'load'], m: 30 }] },
     summary: s => `${typeLabel('thermal', s.carrier)}: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'enclosure')}${eachBox(s.each)}`,
   },
 
@@ -262,12 +262,19 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     geometry: { template: 'unitGrid', params: { unitW: 6, unitD: 4, unitH: 3, per: 100, perRow: 4, gap: 2, anchor: 'emissive' } },
     summary: s => `Offtake (${s.carrier}): ${fmt(s.amount, 'MW')} peak`,
   },
-  load: {
-    // The Load fallback: a data hall, sized from its IT load.
+  dataHall: {
+    // Sized from its IT load.
     hero: 'hall', zone: 'northeast',
     size: { Load: { param: 'p_set', unit: 'MW' }, Link: { param: 'p_nom', unit: 'MW' } },
     geometry: { template: 'hall', params: { minM2: 200, m2PerMw: 800, aspect: 1.6, height: 12, roofColor: '--color-scene-roof' } },
     summary: s => `Load (${s.carrier || 'electricity'}): ${fmt(s.amount, 'MW')} peak, ~${Math.round(s.areaM2)} m² hall`,
+  },
+  load: {
+    // The Load fallback: a plain building, sized as a hall is.
+    zone: 'northeast',
+    size: { Load: { param: 'p_set', unit: 'MW' } },
+    geometry: { template: 'hall', params: { minM2: 200, m2PerMw: 800, aspect: 1.6, height: 12, roofColor: '--color-scene-roof' } },
+    summary: s => `Load (${s.carrier || 'electricity'}): ${fmt(s.amount, 'MW')} peak, ~${Math.round(s.areaM2)} m² building`,
   },
 
   // ── Infrastructure ────────────────────────────────────────────────────────
@@ -312,7 +319,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
  */
 const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourToken'>; look: SiteAppearance }[] = [
   {
-    before: 'load',
+    before: 'dataHall',
     spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
     // Sized from the cooling load; the fill gauge is what results colour by it (loading bands).
     look: {

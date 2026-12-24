@@ -14,6 +14,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { StepClockNote } from './StepClockNote'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -434,6 +435,13 @@ export function McPanel() {
     queryFn: () => resultsApi.getElccCandidates(),
     enabled: open,
   })
+  // Said before the run (E4-10): how often the saved maintenance windows make it simulate. The editor's own query.
+  const { data: maintenance } = useQuery({
+    queryKey: nk(currentProject, 'results', 'fmeca', 'maintenance'),
+    queryFn: () => resultsApi.getMaintenance(),
+    enabled: open,
+    retry: false,
+  })
   const candidates = candidatePayload?.assets ?? []
   const maxAssets = candidatePayload?.max_assets ?? 0
   const assets = selectedAssets(candidates, selected)
@@ -497,11 +505,15 @@ export function McPanel() {
           </p>
 
           <ReliabilityGoalSummary testId="mc-goal" items={['target', 'mc_budget']} mcBudget={result?.draws ?? null} />
+          {maintenance?.simulation_note && (
+            <p id="mc-maintenance-note" className={`text-[10.5px]${maintenance.simulation_refused ? ' text-warn' : ''}`} data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => run.mutate()} disabled={running}
+              onClick={() => run.mutate()} disabled={running || !!maintenance?.simulation_refused}
+              aria-describedby={maintenance?.simulation_refused ? 'mc-maintenance-note' : undefined}
               className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent disabled:opacity-50"
-              title={blocked ?? undefined}
+              title={maintenance?.simulation_refused ? maintenance.simulation_note : blocked ?? undefined}
             >
               {running ? 'Sampling…' : 'Run study'}
             </button>
@@ -510,16 +522,17 @@ export function McPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="mc-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops at the next boundary — the batch or bisection probe already in flight finishes, and the rows priced so far are kept."
+                title="Stops soon — the batch of draws in flight is dropped, a bisection probe in flight finishes, and the rows priced so far are kept."
               >
                 <Square size={9} /> Abort
               </button>
             )}
             {payload?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="mc-aborted">
-                Stopped — the headline metrics are from the batches that
+                {result ? `Stopped — the headline metrics are from the batches that
                 finished, and only the ELCC rows priced before you aborted are
-                below. Rows that never ran are absent, not zero.
+                below. Rows that never ran are absent, not zero.`
+                  : 'Stopped before the first batch of draws finished, so there is no result.'}
               </span>
             )}
             {blocked && (
@@ -527,7 +540,7 @@ export function McPanel() {
                 Blocked: {blocked}
               </span>
             )}
-            {payload?.error && (
+            {payload?.error && payload.status !== 'aborted' && (
               <span className="text-[10px] text-danger" data-testid="mc-error">
                 {payload.error}
               </span>
@@ -629,6 +642,8 @@ export function McPanel() {
             </p>
           )}
 
+          <StepClockNote clock={m?.clock} testId="mc-step-clock" />
+
           {result?.activity?.note && (
             <span
               className="self-start px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted"
@@ -695,6 +710,11 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
+                </span>
+              )}
+              {result?.maintenance && (
+                <span data-testid="mc-maintenance-summary" className="text-[10px] text-muted self-end">
+                  {result.maintenance.summary}.
                 </span>
               )}
               {m.converged === false && (
@@ -772,6 +792,11 @@ export function McPanel() {
                   </tbody>
                 </table>
               </div>
+              {!!m?.rare_outages?.length && (
+                <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
+                  Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
+                </p>
+              )}
               <p className="text-[10px] text-muted" data-testid="elcc-non-additivity">
                 Credits are marginal, last-in — each is measured against the same
                 baseline with every other asset present, so they do not sum to a
