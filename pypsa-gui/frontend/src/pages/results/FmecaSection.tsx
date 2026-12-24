@@ -2,6 +2,7 @@
 // (GET /results/fmeca), under the FMEA worksheet. Expert reads the whole table
 // in the xlsx's column order and words (backend `fmeca.COLUMNS`); Guided reads
 // the single points of failure as sentences. Read-only: nothing to complete.
+import { noDiagramWords } from './diagramRefusal'
 import { useState } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -211,7 +212,7 @@ export default function FmecaSection() {
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
-          reason="The FMECA needs one critical bus, and every other critical load on the bus that supplies it. This network has it otherwise." />
+          reason={`The FMECA needs the diagram. ${noDiagramWords(error)}`} />
       : <ResultState state={failedReadState(error)} reason="The FMECA could not be read. Try again in a moment." />
   } else if (guided) {
     body = <GuidedSentences rows={rows} />

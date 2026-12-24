@@ -92,6 +92,14 @@ def differences(n, island: dict | None) -> tuple[list[str], list[str]]:
     return sorted(there - here), sorted(here - there)
 
 
+def quoted(names: Iterable[str], most: int = 5) -> str:
+    """Names for a sentence: “a”, “b” and “c”; from the sixth on, how many more."""
+    names = [f"“{x}”" for x in names]
+    if len(names) > most:
+        names = [*names[:most], f"{len(names) - most} more"]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+
+
 def note(n, island: dict | None) -> str | None:
     """The sentence beside every figure of the critical load in a project whose
     electrical model marks other loads as critical than its network; None otherwise."""
@@ -101,16 +109,18 @@ def note(n, island: dict | None) -> str | None:
     parts = []
     if there:
         parts.append(
-            f"The electrical model counts {', '.join(there)} as critical, but the "
+            f"The electrical model counts {quoted(there)} as critical, but the "
             "reliability figures don't."
         )
     if here:
         parts.append(
-            f"The reliability figures count {', '.join(here)} as critical, but the "
+            f"The reliability figures count {quoted(here)} as critical, but the "
             "electrical model doesn't."
         )
     return " ".join(parts) + (
-        " Mark the same loads as critical in both, then run the reliability study again."
+        " Tick “Critical load” on the load's card, or change the critical loads in the "
+        "island settings, so that both mark the same loads. Then run the reliability "
+        "study again."
     )
 
 

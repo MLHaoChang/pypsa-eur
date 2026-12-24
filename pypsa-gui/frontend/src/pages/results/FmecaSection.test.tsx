@@ -49,7 +49,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('the critical load', () => {
-  const NOTE = "The electrical model counts cooling as critical, but the reliability figures don't."
+  const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
   it.each(['guided', 'expert'] as const)('names a differing electrical model in %s', async mode => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { critical_load_note: NOTE }) as never)
     renderIt(mode)
@@ -153,7 +153,7 @@ describe('states', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } })
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(err)
     renderIt('expert')
-    expect(await screen.findByText(/needs one critical bus, and every other critical load on the bus that supplies it/)).toBeTruthy()
+    expect(await screen.findByText(/^The FMECA needs the diagram. The diagram needs one bus marked as critical, and every other critical load/)).toBeTruthy()
   })
 
   it('reads a failed fetch as unavailable', async () => {

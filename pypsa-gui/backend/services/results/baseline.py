@@ -310,7 +310,7 @@ def _other_critical_loads(n, storage) -> tuple[str, ...]:
 
     there, here = critical_load.differences(n, critical_load.sidecar(storage))
     names = sorted({*there, *here})
-    return (f"critical_loads_differ:{', '.join(names)}",) if names else ()
+    return (f"critical_loads_differ:{critical_load.quoted(names)}",) if names else ()
 
 
 def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:

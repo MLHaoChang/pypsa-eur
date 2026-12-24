@@ -1021,8 +1021,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
-  critical_loads_differ: v => `The electrical model and the reliability study don't mark the same loads as critical (${v}). `
-    + "The value per MWh of critical load uses the reliability study's marks.",
+  critical_loads_differ: v => `The electrical model and the reliability study don't mark the same loads as critical: ${v}. `
+    + "The value per MWh of critical load uses the reliability study's marks. Mark the same loads in both.",
   contract_ends: v => {
     const at = v.lastIndexOf(':')
     return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `

@@ -1409,7 +1409,8 @@ def _fmeca_payload() -> dict:
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, {"error_kind": "no_diagram", "message": str(exc),
+                                  "plain": exc.plain}) from exc
     except (CommonCauseError, MaintenanceError) as exc:
         raise _ram_error(exc) from exc
 
@@ -1448,7 +1449,8 @@ def get_common_cause():
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         # As the PUT: the network has no RBD to name members in.
-        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc),
+                                  "plain": rbd.plain_refusal(exc)}) from exc
     known = {c["name"] for c in candidates}
     groups = stored.groups if stored else ()
     return {
@@ -1493,7 +1495,7 @@ def put_common_cause(body: CommonCausePut):
                 except ValueError as exc:
                     # The network has no RBD to name members in. Only this
                     # call's refusal is cc_no_diagram (GK B (98)).
-                    raise RamInputError("cc_no_diagram", str(exc)) from exc
+                    raise RamInputError("cc_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     common_cause.split_tree(tree, groups)
                 except common_cause.CommonCauseError:
@@ -1568,7 +1570,8 @@ def get_maintenance():
         candidates, note = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(
-            422, {"error_kind": "mw_no_diagram", "message": str(exc)}
+            422, {"error_kind": "mw_no_diagram", "message": str(exc),
+                  "plain": rbd.plain_refusal(exc)}
         ) from exc
     known = {c["name"] for c in candidates}
     return {
@@ -1627,7 +1630,7 @@ def put_maintenance(body: MaintenancePut):
                 try:
                     model = rbd.template_rbd(n)
                 except ValueError as exc:
-                    raise RamInputError("mw_no_diagram", str(exc)) from exc
+                    raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     known = {c.name for c in rbd.components(model.root)}
                     missing_components(windows, known)

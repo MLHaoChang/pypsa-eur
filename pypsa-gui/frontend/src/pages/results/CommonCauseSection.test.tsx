@@ -1,4 +1,5 @@
 // DC chain 72: the Expert common-cause groups editor (UX 50's layout).
+import { DIAGRAM_NEEDS_WORDS } from './diagramRefusal'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
@@ -158,7 +159,7 @@ describe('CommonCauseSection', () => {
     expect(screen.getByTestId('cc-unknown').textContent).toContain('“Gas A” names elements no longer in the diagram: Genset 9.')
   })
   it.each([
-    ['cc_no_diagram', NO_DIAGRAM_WORDS],
+    ['cc_no_diagram', `${NO_DIAGRAM_WORDS} ${DIAGRAM_NEEDS_WORDS}`],
     ['cc_diagram_invalid', 'the diagram has two critical loads'],
   ])('a %s read shows the diagram state, with no replace', async (kind, words) => {
     vi.mocked(resultsApi.getCommonCause).mockRejectedValue(refusal(422, kind, 'the diagram has two critical loads'))

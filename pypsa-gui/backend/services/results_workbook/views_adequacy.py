@@ -350,7 +350,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                     groups=groups)
     except FmecaRefusal as exc:
-        return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
+        return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],

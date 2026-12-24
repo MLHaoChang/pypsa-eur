@@ -1088,7 +1088,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
   })
 
   it('names loads the electrical model marks critical and the study does not', async () => {
-    const NOTE = "The electrical model counts cooling as critical, but the reliability figures don't."
+    const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT, critical_load_note: NOTE,
     } as never)

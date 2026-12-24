@@ -112,11 +112,48 @@ def test_the_sentence_names_the_loads_only_one_side_marks():
     n = _site(marked=False)
     assert cl.note(n, _island("servers")) is None
     text = cl.note(n, _island("servers", "cooling"))
-    assert "electrical model counts cooling as critical, but the reliability" in text
+    assert "electrical model counts “cooling” as critical, but the reliability" in text
     assert "The reliability figures count" not in text
     text = cl.note(n, _island("offices"))
-    assert "counts offices as critical" in text
-    assert "The reliability figures count servers as critical" in text
+    assert "counts “offices” as critical" in text
+    assert "The reliability figures count “servers” as critical" in text
+    assert "Tick “Critical load” on the load's card" in text
+
+
+def test_names_in_a_sentence_are_quoted_and_cut_after_five():
+    assert cl.quoted(["a"]) == "“a”"
+    assert cl.quoted(["a", "b"]) == "“a” and “b”"
+    assert cl.quoted("abcde") == "“a”, “b”, “c”, “d” and “e”"
+    assert cl.quoted("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
+
+
+@pytest.mark.parametrize(
+    ("buses", "far", "words"),
+    [
+        ([], False, "No bus is marked as critical. Select the bus on the map and tick"),
+        (
+            ["it", "mv"],
+            False,
+            "Several buses are marked as critical: “it” and “mv”.",
+        ),
+        (
+            ["it"],
+            True,
+            "The critical load “pumps” is neither on the critical bus nor on",
+        ),
+    ],
+)
+def test_a_network_without_a_diagram_says_why_in_plain_words(buses, far, words):
+    n = _site()
+    n.buses["eh_critical"] = [b in buses for b in n.buses.index]
+    if far:
+        n.add("Bus", "yard")
+        n.add("Load", "pumps", bus="yard", p_set=1.0)
+        n.loads["eh_critical"] = n.loads.index == "pumps"
+    with pytest.raises(rbd.NoDiagram) as exc:
+        rbd.template_rbd(n)
+    assert exc.value.plain.startswith(words)
+    assert "eh_critical" not in exc.value.plain and "RBD" not in exc.value.plain
 
 
 def test_no_sentence_when_one_side_marks_nothing():
@@ -139,7 +176,7 @@ def test_the_sentence_reads_the_projects_own_settings(tmp_path):
     ctx = SimpleNamespace(network=n, storage_dir=tmp_path)
     assert cl.note_field(ctx) == {}
     n.loads["eh_critical"] = False
-    assert "counts cooling as critical" in cl.note_field(ctx)["critical_load_note"]
+    assert "counts “cooling” as critical" in cl.note_field(ctx)["critical_load_note"]
     (tmp_path / SIDECAR_NAME).write_text("{not json")
     assert cl.note_field(ctx) == {}
 
@@ -168,7 +205,7 @@ def test_the_study_and_the_failure_table_serve_the_sentence_until_the_mark_is_se
     for url in ("/api/results/eh_study", "/api/results/fmeca"):
         body = client.get(url)
         assert body.status_code == 200, body.text
-        assert "counts cooling as critical" in body.json()["critical_load_note"]
+        assert "counts “cooling” as critical" in body.json()["critical_load_note"]
     before = client.get("/api/results/fmeca").json()["critical_peak_mw"]
     load = client.get("/api/network/loads").json()
     cooling = next(x for x in load if x["name"] == "cooling")
