@@ -480,7 +480,7 @@ TOOLS: list[dict[str, Any]] = [
         "[{period, contract_id, payer, payee, value_stream, quantity_mwh, amount, "
         "flags}], flags}, gap: {periods, gates, ...}, provenance}; "
         "(cfe_score): {per_period: {'_'|period: {score, load_mwh, clean_mwh, "
-        "matched_mwh, ...}}, flags, notes}; "
+        "matched_mwh, converter_draw_mwh, ...}}, flags, notes, words (what the share counts)}; "
         "(renewable_fraction): {fraction (share of the electricity used on site, load "
         "plus what conversion units draw, from renewables, 0-1, null with reason when "
         "nothing served), renewable_mwh, nonrenewable_mwh, served_mwh, conversion_mwh, "
@@ -1060,7 +1060,7 @@ TOOLS: list[dict[str, Any]] = [
         "'eh_reference_design' (assembled Energy Hub ReferenceDesignReport "
         "from the last EH study: headline ENS / MC LOLE / cost, a "
         "`certification` verdict, frontier points, fmea_top ranking, TEA "
-        "with LCOE + LCOH flag, and a completeness map — a section that is "
+        "with cost per MWh served + LCOH flag, and a completeness map — a section that is "
         "`not_established` or `skipped` carries its reason in `note`). Returns "
         "{status:'no_data', kind, message} when nothing has been computed — "
         "read `message` for the missing precondition, do NOT report zero "
@@ -2011,8 +2011,8 @@ TOOLS: list[dict[str, Any]] = [
         "import_matpower",
         "Import a MATPOWER case file (.m). Returns ImportSummary {buses, "
         "generators, lines, links, storage_units, stores, loads, transformers, "
-        "snapshots, range_flags, range_flags_total} per schemas.py:455-464. "
-        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. Safety: destructive.",
+        "snapshots, range_flags, range_flags_total, notes} per schemas.py:455-464. "
+        "range_flags is up to 200 values outside the catalogue's range or min-above-max pairs, loaded unchanged; range_flags_total counts them all, null when the check failed. notes are what the reader had to assume, in sentences: tell the user. Safety: destructive.",
         {
             "bytes_b64": {"type": "string"},
             "filename": {"type": "string"},
@@ -2047,14 +2047,28 @@ TOOLS: list[dict[str, Any]] = [
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
     ),
-    _empty(
+    _t(
         "export_matpower",
-        "Export the active network in MATPOWER case format and return the new "
-        "file's metadata {file_id, filename, size}. "
+        "Export the active network in MATPOWER case format, at one snapshot, and return the new "
+        "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
+        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
+        {
+            "snapshot": {
+                "type": "string",
+                "description": "Another snapshot, by its ISO time as in the network.",
+            },
+            "period": {
+                "type": "integer",
+                "description": "Its investment period, where the network has several.",
+            },
+        },
     ),
 
     # ── Audit / Undo (4) ───────────────────────────────────────────────────
@@ -4114,9 +4128,10 @@ TOOLS: list[dict[str, Any]] = [
         "asset's provenance (a part priced only through an annual capital_cost is "
         "back-calculated and flagged); 'asset_schema': the field descriptors an asset card "
         "shows for component (grouped, in order); 'attribute_catalog': PyPSA's attribute "
-        "metadata for component. asset_schema and attribute_catalog need component. "
+        "metadata for component; 'assumed_ranges': each machine an asset's outage_range can name, "
+        "with its good and bad case and their sources. asset_schema and attribute_catalog need component. "
         "Safety: read.",
-        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog"]},
+        {"view": {"type": "string", "enum": ["asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges"]},
          "component": {"type": "string", "enum": COMPONENT_CLASS_ENUM}},
         ["view"],
     ),
@@ -4784,7 +4799,8 @@ TOOL_ROUTES: dict[str, list] = {
     # network topology and sites (8) — LV08 B1, in process through `_route`.
     "get_asset_reference": [("GET", "/api/network/asset_costs"),
                             ("GET", "/api/network/asset_schema/{component}"),
-                            ("GET", "/api/network/catalog/{component}")],
+                            ("GET", "/api/network/catalog/{component}"),
+                            ("GET", "/api/network/assumed_ranges")],
     "geocode_place": [("GET", "/api/geocode")],
     "derive_lengths_from_geometry": [("POST", "/api/network/lengths/from_geometry")],
     "rescale_line_impedances": [("POST", "/api/network/lines/rescale_impedances")],

@@ -581,7 +581,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-archetype').textContent).toMatch(/strong_grid/)
     expect(screen.getByTestId('eh-report-ens-cap').textContent).toMatch(/10/)
     expect(screen.getByTestId('eh-report-cost').textContent).toMatch(/€/)
-    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/€.*\/MWh/)
+    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/Cost per MWh served \(study\) €.*\/MWh/)
     expect(screen.getByTestId('eh-section-target').getAttribute('data-status'))
       .toBe('ok')
     expect(screen.getByTestId('eh-section-frontier').getAttribute('data-status'))
@@ -1422,6 +1422,20 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(rows).toContainEqual(['note', '1', 'DSR preflight: bus flex hosts a battery'])
     expect(rows.every(r => r.length === 3)).toBe(true)
   })
+
+  it('writes the worst period of a staged plan beside the average, and no verdict on unreadable periods (E4-11)', () => {
+    const row = (period: string, hours: number) =>
+      ({ period, years: 5, lole_h_per_year: hours, lole_ci_h_per_year: [hours, hours], verdict: hours > 3 ? 'fail' : 'pass' })
+    const stages = [row('2030', 0), row('2035', 4.38)]
+    const csv = (payload: object) => reportSummaryCsvRows(
+      { ...WITH_PIPE, mc_lole_h: 2.92, certified: false, sections: { certification: { payload } } } as never)
+    expect(csv({ stages, worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', 2.92], ['headline', 'worst_period', '2035'], ['headline', 'worst_period_lole_h', 4.38],
+      ['headline', 'certified', false]]))
+    expect(csv({ stages: [], worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', ''], ['headline', 'certified', ''],
+      ['headline', 'periods', "The study's periods cannot be read. Run the reliability study again."]]))
+  })
 })
 
 
@@ -1758,6 +1772,41 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.textContent).not.toMatch(/0\.00/)
   })
 
+  it.each([
+    [undefined, 'not established'],
+    [true, 'out of date: run the study again'],
+  ])('says why there is no cost per MWh (out of date: %s)', async (outOfDate, words) => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: null, lcoh_eur_per_kg: 2, notes: null, lcoe_note: 'The reason.',
+        lcoe_out_of_date: outOfDate },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoe-flag')
+    expect(flag.textContent).toBe(`Cost per MWh served (study) ${words}`)
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The reason.')
+  })
+
+  it('says under the headline why each cost of an older study is missing', async () => {
+    const report = {
+      ...REPORT, cost_at_target_eur: null, cost_note: 'The cost reason.',
+      tea: { lcoe_eur_per_mwh: null, lcoh_eur_per_kg: null, notes: null, lcoe_note: 'The other reason.',
+        lcoe_out_of_date: true },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-flag')).textContent)
+      .toBe('Cost@target out of date: run the study again')
+    expect(screen.queryByTestId('eh-report-cost')).toBeNull()
+    expect(screen.getAllByTestId('eh-report-cost-reason').map(p => p.textContent))
+      .toEqual(['The cost reason.', 'The other reason.'])
+  })
+
   it('says that the hydrogen cost of an older study is out of date', async () => {
     const report = {
       ...REPORT,
@@ -1771,6 +1820,18 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     const flag = await screen.findByTestId('eh-report-lcoh-flag')
     expect(flag.textContent).toContain('out of date: run the study again')
     expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The study counted every plant for all periods.')
+  })
+
+  it('names the electrolysers that never run beside a cost of hydrogen that includes them', async () => {
+    const report = { ...REPORT, tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: 1.43, lcoh_status: 'ok' as const, notes: null,
+      idle_electrolysers: ['spare', 'old'] } }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-reason')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare, old.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {
@@ -1824,6 +1885,12 @@ describe('import model in the certification (2026-09-27)', () => {
   it('labels each import model and never invents one', () => {
     expect(importModelLabel(cert({ import_model: 'zonal', fleet_scope: scope() })))
       .toMatch(/grid-side surplus sampled.*cap 50 MW/)
+    // A grid without outage data is held to its size, not sampled (E4-51).
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'outage_and_grid_limited',
+      fleet_scope: scope() })))
+      .toBe('Link outages sampled; the grid gives no more than its generators have left, and has no outage data (cap 50 MW)')
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'grid_limited', fleet_scope: scope() })))
+      .toMatch(/^Links firm; the grid gives no more/)
     expect(importModelLabel(cert({ import_model: 'sampled_unit', fleet_scope: scope() })))
       .toMatch(/Link outages sampled/)
     expect(importModelLabel(cert({ import_model: 'islanded',
@@ -1893,6 +1960,9 @@ describe('zonal open items: grid areas, COPT import, common mode (2026-09-28)', 
     expect(two).toMatch(/2 grid areas, 1 sampled/)
     expect(two).toMatch(/grid storage dispatched: grid_bat/)
     expect(two).toMatch(/poc_b.*unbounded.*no occurrence data/)
+    // Held to its size, with no unit to sample (E4-51).
+    expect(gridAreasSummary({ mode: 'hub_side', grid_areas: [area({ units: [], n_units: 0, sampled: false, limited: true })] }))
+      .toBe('1 grid area, 0 sampled; poc_a: no more than the grid\'s generators have left (no outage data, so none fails)')
   })
 
   it('lists common-mode events, applied or with the reason they are not', () => {

@@ -279,4 +279,6 @@ def test_islanded_certify_network_link_has_no_occurrence_data():
     """Premise of the off_grid fixture: nothing to sample on its PoC."""
     n = islanded_certify_network()
     frozen = _freeze(n)
-    assert frozen.scope["import_model"] == "firm_block"
+    assert [m["model"] for m in frozen.scope["import_link_models"]] == ["firm_block"]
+    # Nothing stands behind it, so it brings nothing (E4-51).
+    assert frozen.scope["import_firmness"] == "grid_limited"

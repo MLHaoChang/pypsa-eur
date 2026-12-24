@@ -188,12 +188,14 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
+    # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
+    critical_feeder_mw: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
     @property
     def zonal(self) -> bool:
-        return any(a.get("sampled") for a in self.grid_areas)
+        return any(a.get("sampled") or a.get("limited") for a in self.grid_areas)
 
     @property
     def common_mode_sampled(self) -> bool:
@@ -227,7 +229,10 @@ class FleetScope:
             return None
         sampled = base in ("sampled_unit", "mixed")
         if self.zonal:
-            return "outage_and_grid_sampled" if sampled else "grid_sampled"
+            # A grid without outage data is limited by its size, not sampled.
+            grid = ("grid_sampled" if any(a.get("sampled") for a in self.grid_areas)
+                    else "grid_limited")
+            return f"outage_and_{grid}" if sampled else grid
         if base == "firm_block" and self.common_mode_sampled:
             # Review of WP4 (R2): a firm block under a sampled common-mode
             # event is not "planning_limit_only" any more.
@@ -374,13 +379,13 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
     so an outage of such a Link is never drawn by the MC itself."""
-    from services.adequacy.critical_feeders import critical_feeder_rows
+    from services.adequacy.critical_feeders import critical_feeders
 
     scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders = critical_feeder_rows(
+    scope.critical_feeders, scope.critical_feeder_mw = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -774,6 +779,9 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
         note += (f"; {len(sampled)} of {len(scope.grid_areas)} grid area(s) "
                  f"sampled ({sum(a['n_units'] for a in sampled)} unit(s)): the "
                  "hub receives Σ min(Link availability, area surplus) each hour")
+        if firm := [lk for a in scope.grid_areas if a.get("limited") for lk in a["links"]]:
+            note += (f". Behind {', '.join(firm)} no generator has outage data: "
+                     "none fails, but the Links bring no more than they have left")
     if extra:
         note += f"; {extra}"
     return note
@@ -812,6 +820,48 @@ def _hub_side_copy(network, excluded_buses: list[str]):
     return nn
 
 
+def _link_series(scope: FleetScope, links, horizon: int):
+    """What ``links`` can bring to the hub per snapshot (MW), and the MW
+    delivered per MW they take from the grid."""
+    deliv = np.zeros(horizon, dtype=np.float64)
+    send = np.zeros(horizon, dtype=np.float64)
+    for lk in links:
+        deliv += scope.link_grid[lk]["delivered"]
+        send += scope.link_grid[lk]["sending"]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return deliv, np.where(send > 0, deliv / send, 1.0)
+
+
+def _supply_size_known(side, solved: bool) -> bool:
+    """Whether the generators and storage of a grid ``side`` say what it can
+    supply: none at all is 0 MW, which is also all a solve can import. Not when
+    a generator still waits for its size from a solve, or when power also comes
+    in through a converter, which the engines do not count."""
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.metrics import electrical_columns
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    elec = set(electrical_columns(side, list(side.buses.index)))
+    links = side.links
+    own = {lk for e in list_storages(side) if e.layout == SPLIT
+           for lk in (e.charger, e.discharger)}
+    into = [c for c in links.columns if c[:3] == "bus" and c[3:].isdigit() and c != "bus0"]
+    if any(lk not in own and str(links.at[lk, "bus0"]) not in elec
+           and any(str(links.at[lk, c]) in elec for c in into) for lk in links.index):
+        return False
+    return solved or not any(
+        cap <= 0 and bool(side.generators.at[g, "p_nom_extendable"])
+        for g, cap, _series, _row in _membership_walk(side, elec, keep_zero_capacity=True))
+
+
+def _grid_binds(network, side, residual, deliv, ratio) -> bool:
+    """Whether a grid ``side`` of ``network`` that never fails has, in some
+    hour, less left after its own loads than its Links can bring (E4-51)."""
+    left = np.maximum(-np.asarray(residual, dtype=np.float64), 0.0) * ratio
+    solved = network.generators_t.p.shape[1] > 0
+    return bool((left < deliv - 1e-9).any()) and _supply_size_known(side, solved)
+
+
 def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     """
     The zonal grid areas → ``(ZonalInputs | None, reason | None)``.
@@ -820,10 +870,13 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     reaches (surplus in one grid cannot reach another except through the
     hub), in the order the Links are listed; area ``k`` samples from
     substream ``GRID_STREAM_KEY − k``. An area whose snapshot has no sampled
-    unit (or refuses) keeps ``grid=None``: its Links see an unbounded
-    surplus, i.e. v1 for those Links, and the payload says why. Zonal
-    applies when at least one area is sampled; otherwise the certification
-    stays on v1 and the reasons go into the note.
+    unit never fails: where it has less left in some hour than its Links
+    bring, it is counted at its size and its own demand (E4-51). Where it
+    always has enough, its supply's size is not known, or it refuses, it keeps
+    ``grid=None``: its Links see an unbounded surplus, i.e. v1 for those
+    Links, and the payload says why. Zonal applies when at least one area is
+    counted; otherwise the certification stays on v1 and the reasons go into
+    the note.
     """
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.occurrence import OutageRateError
@@ -856,22 +909,17 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     for k, c in enumerate(comps):
         links = [m.name for m in live if scope.link_grid[m.name]["comp"] == c]
         firm = np.zeros(H, dtype=np.float64)
-        deliv = np.zeros(H, dtype=np.float64)
-        send = np.zeros(H, dtype=np.float64)
         for lk in links:
-            info = scope.link_grid[lk]
-            deliv += info["delivered"]
-            send += info["sending"]
             if lk not in sampled_links:
-                firm += info["delivered"]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.where(send > 0, deliv / send, 1.0)
+                firm += scope.link_grid[lk]["delivered"]
+        deliv, ratio = _link_series(scope, links, H)
         keep = set(scope.grid_components[c])
         grid, why = None, None
         try:
-            g = snapshot_inputs(_hub_side_copy(
-                network, [b for b in all_buses if b not in keep]), cfg=cfg)
-            if g.units:
+            side = _hub_side_copy(
+                network, [b for b in all_buses if b not in keep])
+            g = snapshot_inputs(side, cfg=cfg)
+            if g.units or _grid_binds(network, side, g.residual, deliv, ratio):
                 grid = g
             else:
                 why = ("no occurrence data (no unit in this grid area carries "
@@ -905,8 +953,10 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             delivery_ratio=np.ascontiguousarray(ratio),
             stream=k))
         entry = {"area": k, "links": links, "buses": sorted(keep),
-                 "sampled": grid is not None, "reason": why,
+                 "sampled": grid is not None and bool(grid.units), "reason": why,
                  "copt_surplus_fraction_min": None}
+        if grid is not None and not grid.units:
+            entry["limited"] = True  # no outage data: held to what it has left (E4-51)
         if grid is not None:
             try:
                 f = expected_surplus_fraction(
@@ -932,8 +982,11 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                                    if grid.residual.size else None),
                 "storage": stores,
                 "storage_dispatched": bool(stores),
-                "note": ("sampled as its own area: its fleet and demand "
-                         "(residual after its must-take)"
+                "note": (("sampled as its own area: its fleet and demand "
+                          "(residual after its must-take)" if grid.units else
+                          "counted as its own area: its generators have no "
+                          "outage data, so none fails, but the Links bring no "
+                          "more than they have left after its own demand")
                          + ("; storage dispatched grid-first, then as remote "
                             "support bounded by the Link headroom, charging "
                             "only from surplus not offered to the hub (power "
@@ -1233,7 +1286,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.copt_error = snap.mc_error
             return snap
     snap.scope = scope.as_payload()
-    if not inputs.units and snap.zonal_inputs is not None:
+    if not inputs.units and snap.zonal_inputs is not None and any(
+            a.common_mode or (a.grid is not None and a.grid.units)
+            for a in snap.zonal_inputs.areas):
         # Nothing sampled on the hub side, but the grid behind a firm Link
         # is: the two-area MC can still certify; the COPT has no unit to rank.
         snap.mc_inputs = inputs
@@ -1285,7 +1340,9 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     (for a bounded row an upper bound, its ``upper_bound`` flag set)."""
     from services.adequacy import critical_feeders as cf
 
-    pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg)
+    pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg,
+                               feeder_mw=scope.critical_feeder_mw)
+    cf.name_partial_feeders(scope.critical_feeders, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0)
     w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
     for p in pockets:

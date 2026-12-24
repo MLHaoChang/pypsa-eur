@@ -41,6 +41,7 @@ import math
 import pathlib
 import re
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 from services.adequacy.occurrence import (
     VALID_BASES,
     _as_float,
@@ -338,6 +339,8 @@ def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
             continue
         if f == "mttr_hours" and component in STORAGES:
             out[f] = "storage"
+        elif not own_rate and resolved["source"] == RANGE_SOURCE:
+            out[f] = "range"
         elif f == "mttr_hours" and not own_rate and not is_repair_time(value):
             out[f] = "no_time"
         elif not own_rate and (f != "mttr_hours" or resolved["mttr_source"] != "asset"):
@@ -357,6 +360,12 @@ def _unused_sentence(unused: dict[str, str], resolved) -> str:
             f"The asset's own {_names(no_rate)} {verb} not used, because the asset has no "
             f"outage rate of its own; {instead}. To use {'them' if several else 'it'}, enter "
             "an outage rate too.")
+    if on_range := [f for f, why in unused.items() if why == "range"]:
+        several = len(on_range) > 1
+        parts.append(
+            f"The asset's own {_names(on_range)} {'are' if several else 'is'} not used, because "
+            "the asset takes an assumed range, which brings its own. To use "
+            f"{'them' if several else 'it'}, enter an outage rate too.")
     if why := unused.get("mttr_hours"):
         if why == "no_time":
             parts.append(

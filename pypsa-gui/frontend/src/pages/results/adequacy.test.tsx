@@ -336,10 +336,11 @@ describe('ramChipText / ramChipTitle', () => {
       { name: 'h', rate_source: 'carrier_default' },
       { name: 'i', rate_source: 'asset' },
       { name: 'j', rate_source: 'missing' },
+      { name: 'k', rate_source: 'assumed_range' },
     ] }
     expect(ramChipTitle(p)).toBe(
       'Outage-rate provenance: g: rate from the library (NERC), repair time from the asset; '
-      + 'h: from the library; i: from the asset; j: no outage rate')
+      + 'h: from the library; i: from the asset; j: no outage rate; k: from the assumed range')
   })
 
   it('is empty without provenance lists', () => {

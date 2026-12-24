@@ -28,7 +28,10 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
-from services.solver.split_storage import size_conflicts, tied_unpriced_members
+from services.solver import inactive_parts
+from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+
+inactive_parts.install()
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -237,6 +240,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
             f"Carrier '{carrier}' looks like a fossil fuel but has co2_emissions = 0, "
             f"so every emissions figure for it is zero.{hint}"))
     return out
+
+
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
 
 
 def _check_bus_v_nom(n) -> list[Issue]:
@@ -2063,6 +2074,11 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += [_err("split_storage_sizes", "Store", name,
                  f"Split storage {name}: {why}; change its sizes, bounds or hours.")
             for name, why in size_conflicts(n)]
+    out += [_err("split_storage_stages", "Store", name,
+                 f"Split storage “{name}” has size limits per period, and the solve cannot yet keep its power and "
+                 "its energy together in each period. Remove the limits per period from its charger, discharger "
+                 "and cells, or use one battery per stage, each with its build year.")
+            for name in staged_members(n)]
 
     # Links — Link.efficiency is a generic conversion coefficient (not
     # bounded by thermodynamics like Generator.efficiency). Heat pumps
@@ -2395,6 +2411,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2500,6 +2536,12 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
         ))
+
+    not_counted = dict(facts.get("not_counted") or {})
+    if not_counted:
+        from services.solver.adequacy import not_counted_message
+        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
+                            not_counted_message(not_counted)))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2781,6 +2823,25 @@ def _check_fuel_curves(n) -> list[Issue]:
     return issues
 
 
+def _check_assumed_ranges(df, cls: str) -> list[Issue]:
+    """A range that cannot be read, on a unit without a rate of its own: the reliability studies refuse the unit."""
+    from services.adequacy import assumed_ranges as ranges
+
+    if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+        return []
+    out = []
+    typed = df["outage_rate_value"] if "outage_rate_value" in df.columns else None
+    for name in df.index:
+        if typed is not None and typed.notna()[name]:
+            continue
+        try:
+            ranges.range_of(df.loc[name])
+        except ranges.AssumedRangeError as exc:
+            out.append(_warn("assumed_range_unreadable", cls, str(name),
+                             f"The good and bad case of its failures cannot be used: {exc}"))
+    return out
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2804,6 +2865,7 @@ def _check_outage_params(n) -> list[Issue]:
         ("stores", "Store"), ("links", "Link"), ("lines", "Line"),
     ):
         df = getattr(n, component, None)
+        issues += _check_assumed_ranges(df, cls)
         if df is None or df.empty or not (
                 {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
@@ -2842,6 +2904,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)
@@ -2917,6 +2980,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

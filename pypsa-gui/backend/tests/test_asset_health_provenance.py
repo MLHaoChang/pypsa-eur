@@ -288,6 +288,19 @@ def test_a_typed_repair_time_without_any_record_is_unsourced():
     assert row["reason"].endswith("To use them, enter an outage rate too.")
 
 
+def test_beside_an_assumed_range_neither_basis_nor_repair_time_is_used():
+    n = _set(_network(rate=None), mttr_hours=500.0, outage_range="ball_mill")
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert row["used"] is False
+    assert row["reason"].endswith(
+        "The asset's own repair time is not used, because the asset takes an assumed range, "
+        "which brings its own. To use it, enter an outage rate too.")
+    n.generators["outage_rate_basis"] = "FOR"
+    row = _gas1(H.provenance_report(n, []))["unsourced"]
+    assert "own rate basis and repair time are not used, because the asset takes" in row["reason"]
+    assert row["reason"].endswith("To use them, enter an outage rate too.")
+
+
 def test_a_repair_time_is_compared_with_the_one_the_engines_read():
     """500 h typed without a rate: the engines read it with the library's rate."""
     n = _set(_network(rate=None), mttr_hours=500.0)
