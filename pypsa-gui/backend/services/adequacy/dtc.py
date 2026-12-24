@@ -473,6 +473,7 @@ def run_dtc_stress(
                 status, condition = run_simulation(
                     cfg_i, nn, lock, stop_event, log_queue,
                     state_update=lambda **kw: sink.update(kw),
+                    uc_check=False,
                 )
             row: dict[str, Any] = {
                 "contingency": str(link_id),
@@ -691,6 +692,7 @@ def run_dtc_planning(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             solves_attempted += 1
             cost = None

@@ -99,21 +99,86 @@ def build_client():
     SSE frame so the panel renders disabled rather than crashing.
     """
     import os
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
         return None, "missing_api_key"
     try:
         import anthropic  # noqa: PLC0415
     except ImportError:
         return None, "sdk_not_installed"
     try:
-        # SDK reads ANTHROPIC_API_KEY from env by default — we DO NOT pass it
-        # explicitly as a kwarg so the literal value can't accidentally
-        # show up in __repr__ / logs. (v6 plan invariant.)
-        client = anthropic.Anthropic()
+        # The key is passed, so the client sends the configured key and nothing
+        # else, whatever the SDK version. The client's repr does not show it.
+        client = anthropic.Anthropic(api_key=api_key)
     except Exception as exc:  # noqa: BLE001 — surface as typed error frame
         logger.warning("chat: anthropic client init failed: %s", redaction.redact_for_log(exc))
         return None, "unauthorized"
     return client, None
+
+
+#: Headers the SDK or HTTP itself needs. They stay as they are on a request to a
+#: profile's own address, also when `ANTHROPIC_CUSTOM_HEADERS` names them.
+_PROTOCOL_HEADERS = frozenset({
+    "accept", "accept-encoding", "anthropic-beta", "anthropic-version",
+    "connection", "content-length", "content-type", "host",
+    "transfer-encoding", "user-agent",
+})
+
+
+def build_profile_client(api_key: str | None, base_url: str | None):
+    """
+    The SDK client for a profile with a key slot of its own, or with no key.
+
+    With `base_url`, requests go to that address and nowhere else: redirects
+    are not followed, and the only credential sent is `api_key` as `x-api-key`
+    (none when it is None). The SDK also reads credentials and extra headers
+    from `ANTHROPIC_*` variables, which are meant for the instance's own
+    endpoint, so a request hook decides what leaves instead.
+
+    Without `base_url`, the client uses the instance's endpoint with this key,
+    which must then be given. Raises when the client cannot be built.
+    """
+    import os
+
+    import anthropic  # noqa: PLC0415
+
+    if base_url is None:
+        if not api_key:
+            raise ValueError("a profile without an address needs a key")
+        return anthropic.Anthropic(api_key=api_key)
+
+    # The variable's format is the SDK's: one "Name: value" per line.
+    named = {
+        line.split(":", 1)[0].strip().lower()
+        for line in os.environ.get("ANTHROPIC_CUSTOM_HEADERS", "").split("\n")
+        if ":" in line
+    }
+    drop = (named - _PROTOCOL_HEADERS) | {"x-api-key", "authorization"}
+
+    def only_the_profiles_credential(request) -> None:
+        for name in drop:
+            if name in request.headers:
+                del request.headers[name]
+        if api_key:
+            request.headers["x-api-key"] = api_key
+
+    class _HTTPClient(anthropic.DefaultHttpxClient):
+        # The SDK closes its own HTTP client this way; one passed in is ours.
+        def __del__(self) -> None:
+            try:
+                self.close()
+            except Exception:  # noqa: BLE001 — also runs at interpreter exit
+                pass
+
+    return anthropic.Anthropic(
+        # The SDK requires a value; the hook above sends the real one, or none.
+        api_key=api_key or "none",
+        base_url=base_url,
+        http_client=_HTTPClient(
+            follow_redirects=False,
+            event_hooks={"request": [only_the_profiles_credential]},
+        ),
+    )
 
 
 def map_sdk_exception(exc: Exception) -> tuple[str, str]:
@@ -125,6 +190,8 @@ def map_sdk_exception(exc: Exception) -> tuple[str, str]:
       * RateLimitError → rate_limited
       * APIStatusError 429 → rate_limited
       * APIStatusError other 4xx → invalid_request (TERMINAL — see below)
+      * APIStatusError 3xx → invalid_request (a profile's own address answered
+        with a redirect; the message names no address)
       * Other APIStatusError → upstream_error
       * Anything else → internal_error
 
@@ -147,6 +214,11 @@ def map_sdk_exception(exc: Exception) -> tuple[str, str]:
         status = getattr(exc, "status_code", None)
         if status == 429:
             return "rate_limited", redaction.redact_for_log(exc)
+        if isinstance(status, int) and 300 <= status < 400:
+            return "invalid_request", (
+                "The model endpoint answered with a redirect, which is not followed. "
+                "Check its Base URL."
+            )
         if isinstance(status, int) and 400 <= status < 500:
             # Whole-range on purpose, which does sweep in 408 Request Timeout
             # (arguably transient). Accepted: 408 is not observed from this

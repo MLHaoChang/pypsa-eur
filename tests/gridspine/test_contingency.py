@@ -3,10 +3,8 @@
 Backend for branch outages is lightsim2grid's `ContingencyAnalysisCPP` on a
 GridModel built from the pandapower net; unit outages go through pandapower on
 a copy, because a generator is not a branch id and its lost MW has to land on
-the slack. Both paths report the SAME loading definition — from/HV-side
-current over rating — because lightsim2grid returns the from side only.
-pandapower's own `loading_percent` is two-sided, so the two are cross-checked
-here by measuring, not by asserting equality.
+the slack. Both paths report the SAME loading definition, the larger of both
+ends, which is pandapower's own `loading_percent`.
 
 Probed on case39 before any of this was written (2026-09-05): lightsim2grid
 matches pandapower to 1e-10 in |V| and 5e-10 in from-side kA on the connected
@@ -39,7 +37,7 @@ from gridspine.static.contingency import (
     N1_LEDGER,
     V_MAX_PU,
     V_MIN_PU,
-    branch_loading_pct,
+    solved_loading_pct,
     screen_n1,
     severity,
 )
@@ -134,7 +132,7 @@ def test_a_branch_outage_matches_a_pandapower_solve_of_the_same_outage(screened,
     row = screened.set_index("contingency_id").loc[cid]
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
     assert row["max_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].max(), abs=1e-6)
-    want = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values).max()
+    want = max(net.res_line["loading_percent"].max(), net.res_trafo["loading_percent"].max())
     assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6)
 
 
@@ -145,21 +143,15 @@ def test_a_unit_outage_matches_a_pandapower_solve_with_the_gen_out(screened, sna
     pp.runpp(net)
     row = screened.set_index("contingency_id").loc["G_BUS_32"]
     assert row["min_vm_pu"] == pytest.approx(net.res_bus["vm_pu"].min(), abs=1e-6)
-    want = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values).max()
+    want = max(net.res_line["loading_percent"].max(), net.res_trafo["loading_percent"].max())
     assert row["max_branch_loading_pct"] == pytest.approx(want, rel=1e-6)
 
 
-def test_from_side_loading_is_within_a_measured_band_of_pandapowers_two_sided(snapshot):
-    """Not equality — pandapower takes the max of both ends. Pin the deviation
-    so a definition drift shows up as a number, and record that band."""
+def test_loading_is_pandapowers_two_sided_loading(snapshot):
     net = copy.deepcopy(snapshot["net"])
     pp.runpp(net)
-    ours = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
     theirs = np.concatenate([net.res_line["loading_percent"].values, net.res_trafo["loading_percent"].values])
-    assert (ours <= theirs + 1e-6).all(), "from-side loading can never exceed the two-sided max"
-    # Measured 6.08 percentage points on case39 (2026-09-05); the bound leaves room
-    # for a different hour, not for a different definition.
-    assert np.max(theirs - ours) < 8.0, np.max(theirs - ours)
+    assert solved_loading_pct(net) == pytest.approx(theirs, rel=1e-9)
 
 
 # --------------------------------------------------------------------------
@@ -190,7 +182,7 @@ def test_violation_count_matches_the_limits(screened, snapshot):
     net = copy.deepcopy(snapshot["net"])
     net.line.at[net.line.index[0], "in_service"] = False
     pp.runpp(net)
-    ld = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
+    ld = solved_loading_pct(net)
     vm = net.res_bus["vm_pu"].values
     want = int((ld > LOADING_MAX_PCT).sum() + ((vm < V_MIN_PU) | (vm > V_MAX_PU)).sum())
     assert int(row["n_violations"]) == want

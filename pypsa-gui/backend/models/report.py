@@ -15,9 +15,9 @@ the boundary with a clear ValidationError instead of half-loading.
 """
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field as PField, model_serializer
+from pydantic import BaseModel, ConfigDict, Field as PField, field_validator, model_serializer
 
 
 class _Model(BaseModel):
@@ -167,6 +167,15 @@ class RevisedFrom(_Model):
     comment_id: str
 
 
+# The one value `ReportDocument.figures_format` has today; any other reads as absent.
+FIGURES_FORMAT = 1
+
+
+def known_figures_format(value: Any) -> int | None:
+    """A stored mark, or None for one that is missing, malformed or not known."""
+    return value if type(value) is int and value == FIGURES_FORMAT else None
+
+
 class ReportDocument(_Model):
     schema_version: Literal[1] = 1
     report_id: str
@@ -193,6 +202,15 @@ class ReportDocument(_Model):
     # business-case 19: the report variant (variant, n, study_id) a new report was
     # generated with; kept on a regenerate, left out of the stored JSON when None.
     variant: dict | None = PField(default=None, exclude_if=lambda v: v is None)
+    # How the report's figures were read (`FIGURES_FORMAT`), set by the server when all of them are
+    # read anew. A later version keeps its base's figures, so it keeps this value, absent too. Not
+    # shown and not exported; left out of the stored JSON when None.
+    figures_format: int | None = PField(default=None, exclude_if=lambda v: v is None)
+
+    @field_validator("figures_format", mode="before")
+    @classmethod
+    def _unknown_is_absent(cls, value: Any) -> int | None:
+        return known_figures_format(value)
 
 
 class ReportMeta(_Model):

@@ -38,7 +38,7 @@ import {
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
-import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
@@ -115,6 +115,7 @@ export default function FmeaTab() {
 }
 
 function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
+  const why = useOutOfDateReasons()
   const currentProject = useUIStore(s => s.currentProject)
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const engineText = useTerm('fmea_engine')
@@ -267,12 +268,12 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={why.reason} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={why.reason} />
         </div>
       )}
 

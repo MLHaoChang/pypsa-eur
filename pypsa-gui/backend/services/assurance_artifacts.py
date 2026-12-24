@@ -50,13 +50,19 @@ _SCOPE_KEYS = ("scope", "solve_stamp")
 
 
 def solve_stamp(network):
-    """The solve's recorded input fingerprints, as the result-freshness check reads them."""
+    """The solve's recorded input fingerprints, as the result-freshness check reads them, and the solve rules that
+    reached it, when there are any: the same inputs solved again under a corrected rule are another solve."""
+    from services.solver import solve_rules
+
     meta = getattr(network, "meta", None) or {}
     stamp = {
         "input": meta.get("assistant_solve_input_fingerprint"),
         "exact": meta.get("assistant_solve_exact_input_fingerprint"),
     }
-    return stamp if all(isinstance(v, str) and v for v in stamp.values()) else None
+    if not all(isinstance(v, str) and v for v in stamp.values()):
+        return None
+    rules = solve_rules.recorded(network)
+    return {**stamp, "rules": dict(rules)} if rules else stamp
 
 
 def _resident(project_id):
@@ -87,8 +93,9 @@ def _scope(manifest, project_id):
         return "input_as_drawn"
     if (
         not isinstance(stamp, dict)
-        or set(stamp) != {"input", "exact"}
-        or not all(isinstance(v, str) and v for v in stamp.values())
+        or set(stamp) - {"rules"} != {"input", "exact"}
+        or not all(isinstance(stamp[k], str) and stamp[k] for k in ("input", "exact"))
+        or not isinstance(stamp.get("rules", {}), dict)
         or stamp["input"] != manifest["validity"]["input_fingerprint"]
     ):
         raise _Integrity("manifest")

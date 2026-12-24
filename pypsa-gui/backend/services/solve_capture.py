@@ -65,9 +65,20 @@ def sidecars() -> tuple[str, ...]:
             TEMPLATE_FILE, grid_limits.SIDECAR_NAME)
 
 
+def captured_only() -> tuple[str, ...]:
+    """Files a capture holds that are no sidecar of the solve: the common-cause
+    groups a contingency rule names. They are a RAM input (GK A (55) Q2-4), so
+    no study basis and no write-back compare reads them from here; a rule that
+    uses them has them in the exact input fingerprint
+    (`contingency_dispatch.fingerprint_part`)."""
+    from services.adequacy.ram_inputs import CC_FILE
+    return (CC_FILE,)
+
+
 def solve_inputs() -> tuple[str, ...]:
-    """Every file a capture holds (C6b): the hydrate set and the sidecars."""
-    return HYDRATE_FILES + sidecars()
+    """Every file a capture holds (C6b): the hydrate set, the sidecars and the
+    files only a capture takes."""
+    return HYDRATE_FILES + sidecars() + captured_only()
 
 
 @contextlib.contextmanager
@@ -109,8 +120,19 @@ def _source(project_dir: pathlib.Path, name: str) -> pathlib.Path | None:
 
 def sidecar_hashes(project_dir) -> dict:
     """sha256 of each sidecar present for `project_dir` (absent ones omitted)."""
+    return _hashes(project_dir, sidecars())
+
+
+def rule_file_hashes(project_dir, config) -> dict:
+    """sha256 of the `captured_only` files when `config` has a contingency
+    rule, the one reader of them in a solve; else empty."""
+    from services.solver import contingency_dispatch
+    return _hashes(project_dir, captured_only()) if contingency_dispatch.entries_of(config) else {}
+
+
+def _hashes(project_dir, names) -> dict:
     base = pathlib.Path(project_dir)
-    found = {name: _source(base, name) for name in sidecars()}
+    found = {name: _source(base, name) for name in names}
     return {name: _sha256(path) for name, path in found.items() if path is not None}
 
 
@@ -145,7 +167,7 @@ def capture(ctx, project_dir, solver_config_json: str | None) -> dict:
         identity = current(ctx, project_dir)
         (tmp / "metadata.json").write_text(json.dumps({"network_revision": identity["network_revision"]}))
         src = pathlib.Path(project_dir)
-        for name in sidecars():
+        for name in sidecars() + captured_only():
             path = _source(src, name)
             if path is not None:
                 (tmp / name).parent.mkdir(parents=True, exist_ok=True)

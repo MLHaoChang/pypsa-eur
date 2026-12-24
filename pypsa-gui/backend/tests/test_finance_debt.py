@@ -82,7 +82,7 @@ def test_s3f_the_gearing_with_fee_deviation_is_exactly_the_sam_one_step_term():
 def _case(debt, *, cod=date(2033, 1, 1), close=date(2031, 3, 1), phasing=(0.6, 0.4),
           years=20, revenue=200_000.0, capex=1_000_000.0, reserves_rate=0.02, lines=None):
     fin = FinanceInputs(financial_close=close, cod_by_asset={"pv": cod}, capex_phasing=list(phasing),
-                        contingency_share=0.0, analysis_years=years, escalation={"ppa": 0.0},
+                        contingency_share=0.0, analysis_years=years, escalation={"ppa": 0.0, "capex": 0.0},
                         degradation_by_asset={"pv": 0.0}, debt=debt, reserves_rate=reserves_rate)
     lines = lines or (TemplateLine("rev", "ppa_settlement", revenue, "ppa"),)
     return FinanceCase(inputs=fin, owner="o", base_year=cod.year, cod=cod,
@@ -188,7 +188,7 @@ def test_a_negative_cfads_year_pays_nothing_under_sculpting():
              TemplateLine("om", "fom", -50_000.0, "opex"))
     case = _case([_t(sculpting="dscr_target", dscr_target=1.3, tenor_years=6)], lines=lines)
     case = dataclasses.replace(case, inputs=case.inputs.model_copy(
-        update={"escalation": {"ppa": 0.0, "opex": 0.0}}))
+        update={"escalation": {"ppa": 0.0, "opex": 0.0, "capex": 0.0}}))
     d, tl = _run(case)
     assert d.established()
     assert d.tranches[0].service[5:8] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)

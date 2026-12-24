@@ -77,11 +77,12 @@ def used(n_workers, n_items) -> int:
     return max(1, min(max(1, int(n_workers)), n_items))
 
 
-def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None) -> list:
+def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None, progress=None) -> list:
     """``[fn(init(*initargs), item) for item in items]``, the context built
     once per process, over ``used(n_workers, len(items))`` processes.
     ``fn`` and ``init`` must be module-level functions, and the arguments
-    and results picklable."""
+    and results picklable. ``progress(done, len(items))`` is told, in the
+    caller, as items finish."""
     items = list(items)
     n = used(n_workers, len(items))
     if n <= 1:
@@ -90,6 +91,8 @@ def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None) 
             if should_stop is not None and should_stop():
                 raise Stopped
             out.append(fn(context, item))
+            if progress is not None:
+                progress(len(out), len(items))
         return out
     pool = ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"), initializer=_start,
                                initargs=(init, initargs))
@@ -109,6 +112,8 @@ def ordered_map(fn, items, init, initargs=(), *, n_workers=1, should_stop=None) 
                     f.cancel()
                 wait(futures[:failed[0]])
                 raise next(f.exception() for f in futures[:failed[0] + 1] if f.exception() is not None)
+            if progress is not None and finished:
+                progress(len(items) - len(pending), len(items))
         out = [f.result() for f in futures]
         done_ok = True
         return out

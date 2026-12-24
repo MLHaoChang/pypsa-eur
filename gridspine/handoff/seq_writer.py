@@ -97,6 +97,7 @@ from gridspine.handoff.raw_writer import (
     trafo_impedance,
 )
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import PSSE_SPLIT, R20_WRITTEN, export_note, line_r20
 from gridspine.static.island_sc import _param
 from gridspine.static.island_sc_seq import (
@@ -281,6 +282,7 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
     Write the .seq for ``campus.net`` (as ``write_raw`` numbers it, with the
     same ``f_hz`` for the zero-sequence charging); return the assumptions applied.
     """
+    refuse_built(campus)
     if version not in VERSIONS:
         raise ContractError(f"SEQ version {version!r} not in {VERSIONS}")
     if case not in CASES:
