@@ -462,6 +462,9 @@ def test_the_real_template_fix_targets_resolve():
         if not f:
             continue
         assert f["section"] in SECTION_IDS, r["key"]
+        if f["field"] == "gas_supply":  # a card of its own: `flowNavigation.ts`
+            assert (f["section"], f["component"]) == ("connection", ""), r["key"]
+            continue
         if not f["component"]:
             assert f["field"] in GOAL_FIELDS and f["section"] == "scenarios", r["key"]
             continue
