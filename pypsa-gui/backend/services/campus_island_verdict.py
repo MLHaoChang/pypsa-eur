@@ -28,9 +28,10 @@ import yaml
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
+    from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = ISLAND_HOURLY_CSV = None
+    cs = F = ISLAND_HOURLY_CSV = load_yaml = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -228,12 +229,12 @@ def _pickup_blocks(run, gaps) -> int | None:
     """How many blocks E4 picks up, from the campus file the run used; None,
     a gap, when it does not say."""
     try:
-        spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+        spec = load_yaml((run / cs.CAMPUS_YAML).read_bytes())
         blocks = [float(b) for b in spec["campus"]["island"]["pickup_blocks"]["value"]]
         if not blocks:
             raise ValueError(cs.CAMPUS_YAML)
         return len(blocks)
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, yaml.YAMLError):
         gaps.append(
             "the list of pickup blocks in the run's campus file is missing or cannot be read"
         )

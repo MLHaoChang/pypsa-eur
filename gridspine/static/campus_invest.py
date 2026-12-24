@@ -13,7 +13,8 @@ report is then a real AC result.
 * **Every transformer group** (parallel units between the same two buses).
   A group is always a need, because its units must be bought, unless every
   unit is ``existing`` and part one finds the group adequate: then keeping
-  it is a candidate at zero cost.
+  it is a candidate at zero cost. An hour without a load flow solution with
+  every unit in does not take that away (``_too_small``).
 * **The reactive gap**, capacitive and inductive: part one's compensation in
   Mvar at the worst hour. It is always a need; at a gap of zero its only
   candidate is "none" until a check fails on it.
@@ -127,7 +128,8 @@ A cable or bus that first fails in a re-check becomes a need then.
 5. The loop stops when every check passes, when a need runs out of
    candidates (it is reported unresolved, with the failing check, and the
    state with its last candidate is re-checked once more so the report is
-   an AC result), when a re-solve does not converge, or at ``max_iter``.
+   an AC result), when a re-solve does not converge and the overloads of
+   its other cases are repaired, or at ``max_iter``.
 
 **Timing.** Each asset is chosen once for the whole horizon, sized for the
 worst period, and invested in the first period that needs it:
@@ -206,13 +208,15 @@ from gridspine.static.campus_compliance import (
     withdraw_unsolved,
 )
 from gridspine.static.campus_flow import (
+    SIZING_REASON,
     SizingCriteria,
     held_transformers,
     size_transformers,
     solve_cases,
     trafo_groups,
+    units_text,
 )
-from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation
+from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation, supplier_rating
 from gridspine.static.campus_sc import campus_fault_levels, judge
 from gridspine.static.campus_taps import PCC_TAP_CONTROL, Taps, compliance_note, tap_table
 from gridspine.templates.campus_assets import annualised_cost, library_entries, value
@@ -368,6 +372,11 @@ def _installed(hourly):
     return {int(p): set(b.loc[b["status"] == 1, "unit_id"]) for p, b in hourly.groupby("period")}
 
 
+def ever_built(installed) -> set:
+    """The units of ``_installed`` that are in service in some period; another one has no equipment to buy."""
+    return set().union(*installed.values())
+
+
 def taps_dispatch(campus, rows, req, tapper):
     """One hour of the re-check (plan C15): C8's dispatch with the taps
     (``Taps.settle``), then every case solved with it, the taps set per
@@ -443,7 +452,7 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
                   sc, converged, tap_table([]) if taps is None else taps, tapper, tuple(hunted))
 
 
-def _compliance(study, req, profile) -> pd.DataFrame:
+def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
@@ -452,7 +461,8 @@ def _compliance(study, req, profile) -> pd.DataFrame:
                                                          "tie_open": study.campus.tie_normally_open},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(study.campus), pcc=_pcc_table(study))
+        held=held_transformers(study.campus), pcc=_pcc_table(study), trial=trial,
+        rating=supplier_rating(study.campus))
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
@@ -468,11 +478,11 @@ def _compliance(study, req, profile) -> pd.DataFrame:
             f"worst {line.at[j, 'cable']} ({line.at[j, 'case']})"
         case = str(line.at[j, "case"])
     else:
-        peak, status, where, detail, case = math.nan, "pass", (None, None), "no cable", None
+        peak, status, where, detail, case = math.nan, "pass", (None, None), "" if len(net.line) else "no cable", None
     cable = {"check": "cable_loading", "status_as_is": status, "status_with_measures": status, "value": peak,
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
-    if len(line):
+    if len(net.line):
         withdraw_unsolved(cable, unsolved_cases(study.q, _pcc_table(study)))
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
@@ -736,6 +746,19 @@ def _outage_total(study, members):
     return float(rows.groupby(["period", "hour", "case"])["s_mva"].sum().max()) if len(rows) else 0.0
 
 
+def _too_small(r, members, flows, criteria) -> bool:
+    """True when the sizing row ``r`` says so, or an outage of the group's own
+    unit leaves an hour without a solution that has one with every unit in.
+    An hour without a solution with every unit in does not say which group is
+    at fault, so on its own it is no reason to buy."""
+    if r.adequate:
+        return False
+    own = [f"N-1:{m}" for m in members] if len(members) >= 2 and criteria.n_minus_1 else []
+    lost = any(cases["intact"].converged and any(c in cases and not cases[c].converged for c in own)
+               for cases in flows.values())
+    return lost or not r.unconverged_hours or r.utilisation > 1.0 or bool(getattr(r, SIZING_REASON, ""))
+
+
 def _fail_period(group, members, study, criteria, periods):
     """The first period in which the group as described fails (part one's
     per-unit adequacy, or a loading over 100 %), or the first period."""
@@ -745,7 +768,7 @@ def _fail_period(group, members, study, criteria, periods):
             continue
         row = size_transformers(flows, study.campus, criteria).set_index("group").loc[group]
         t = study.trafo[(study.trafo["period"] == p) & study.trafo["trafo"].isin(members)]
-        if not bool(row["adequate"]) or float(t["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
+        if _too_small(row, members, flows, criteria) or float(t["loading_pct"].astype(float).max()) > 100.0 + 1e-9:
             return p
     return periods[0]
 
@@ -763,17 +786,26 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
         hv, lv = buses[r.group]
         s_tot = float(r.max_s_intact_mva)
         s_n1 = float(r.max_s_n1_mva) * (r.units - 1) if r.units >= 2 else s_tot
+        ratings = [float(trafos[m]["sn_mva"]["value"]) for m in members]
+        if r.unconverged_hours:        # the hours with a result are no reason to buy less than there is
+            has = sum(ratings)
+            firm = has - max(ratings) if r.units >= 2 else has
+            s_tot, s_n1 = max(s_tot, has / (1 + criteria.margin)), max(s_n1, firm / (1 + criteria.margin))
         existing = {m: copy.deepcopy(trafos[m]) for m in members if trafos[m].get("existing")}
         cands = _rank(_trafo_candidates(library, kv[hv], kv[lv], s_tot, s_n1, int(r.units), criteria)
                       + _add_candidates(library, kv[hv], kv[lv], existing, s_tot, _outage_total(study, members),
                                         criteria, parallel))
         peak = study.trafo.loc[study.trafo["trafo"].isin(members), "loading_pct"].astype(float).max()
         whole = len(existing) == len(members)
-        if whole and bool(r.adequate) and not peak > 100.0 + 1e-9:
+        too_small = _too_small(r, members, study.flows, criteria)
+        if whole and not too_small and not peak > 100.0 + 1e-9:
             cands = [Candidate("keep (existing)", (), 0.0, existing=True), *cands]
         # what a replacement of the existing units would say failed (``_replace_reason``)
-        if not bool(r.adequate):
-            failed = (f"{int(r.units)} x {r.unit_rating_mva:g} MVA as is, {r.required_unit_mva:.2f} MVA a unit "
+        if too_small and r.unconverged_hours and not r.utilisation > 1.0:
+            failed = (f"the load flow with the present {units_text(ratings)} found no solution in "
+                      f"{int(r.unconverged_hours)} hour{'s' if r.unconverged_hours > 1 else ''}")
+        elif too_small:
+            failed = (f"{units_text(ratings).replace('×', 'x')} as is, {r.required_unit_mva:.2f} MVA a unit "
                       f"needed with the {criteria.margin * 100:g} % design margin")
         elif peak > 100.0 + 1e-9:
             failed = f"loaded to {peak:.1f} % as is"
@@ -790,8 +822,9 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
     cap_need = float(comp.at["capacitive", "required_mvar"]) * (1 + criteria.margin)
     ind_need = float(comp.at["inductive", "required_mvar"]) * (1 + criteria.margin)
     cbus = compensation_bus(camp)
+    sized = math.isfinite(cap_need) and math.isfinite(ind_need)   # not without one hour that has a result
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
-                      _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id), first))
+                      _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id) if sized else [], first))
     over = study.line[study.line["loading_pct"].astype(float) > 100.0 + 1e-9]
     for name in dict.fromkeys(over["cable"]):
         needs.append(_cable_need(str(name), study, library, criteria, spec))
@@ -817,6 +850,8 @@ def _no_candidate(need):
         return (f"no library transformer at the group's voltages carries {t['s_tot']:.1f} MVA intact "
                 f"({t['s_n1']:.1f} MVA with a unit out) in 1 to {MAX_UNITS} units with the margin")
     if need.kind == "reactive":
+        if math.isnan(t["cap"]):
+            return "the compensation is not sized: no studied hour has a result"
         return (f"no library combination at {t['kv']:g} kV covers {t['cap']:.1f} Mvar capacitive and "
                 f"{t['ind']:.1f} Mvar inductive")
     if need.kind == "cable":
@@ -847,11 +882,12 @@ def _taken(c):
             *(str(x["name"]) for x in c.get("compensation") or [])}
 
 
-def _bays(c, bus):
+def _bays(c, bus, built):
+    """The connections at ``bus``, one bay each; of the units only those in ``built`` (``ever_built``)."""
     n = sum(1 for t in (c.get("transformers") or {}).values() if bus in (str(t["hv_bus"]), str(t["lv_bus"])))
     n += sum(int(cb.get("parallel", 1)) for cb in (c.get("cables") or {}).values()
              if bus in (str(cb["from_bus"]), str(cb["to_bus"])))
-    n += sum(1 for u in c["units"].values() if str(u["bus"]) == bus)
+    n += sum(1 for k, u in c["units"].items() if str(u["bus"]) == bus and str(k) in built)
     n += sum(1 for x in c.get("compensation") or [] if str(x["bus"]) == bus)
     return n + (1 if str(c["pcc"]["bus"]) == bus else 0)
 
@@ -905,8 +941,8 @@ def _apply(spec, needs, lib_by_id):
             names += _names(t["members"][0], n - len(names), _taken(c) | set(t["members"]))
             for i, name in enumerate(names):
                 tr = _from_library(e, t["hv_bus"], t["lv_bus"])
-                if i == 0 and first.get("pypsa_name"):
-                    tr["pypsa_name"] = first["pypsa_name"]
+                if i == 0:
+                    tr.update({k: first[k] for k in ("pypsa_name", "pypsa_names") if first.get(k)})
                 old[name] = tr
         elif need.kind == "reactive":
             comps = c.setdefault("compensation", [])
@@ -943,6 +979,16 @@ def _apply(spec, needs, lib_by_id):
 # the re-check: which checks fail, and which need each maps to
 # --------------------------------------------------------------------------
 
+def drawn_as(spec) -> dict:
+    """``{need: [pypsa_name, ...]}``: the project's elements that the transformers and cables of a need stand for."""
+    c, groups = spec["campus"], {}
+    for name, t in (c.get("transformers") or {}).items():
+        groups.setdefault(frozenset((str(t["hv_bus"]), str(t["lv_bus"]))), {})[str(name)] = t.get("pypsa_name")
+    out = {f"transformer {'+'.join(sorted(g))}": list(g.values()) for g in groups.values()}
+    out |= {f"cable {name}": [cb.get("pypsa_name")] for name, cb in (c.get("cables") or {}).items()}
+    return {need: sorted({str(x) for x in names if x}) for need, names in out.items()}
+
+
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is
     the grid's set-point, never escalated (owner, 2026-10-13)."""
@@ -951,12 +997,10 @@ def _excursion(compliance):
 
 
 def _failures(study, compliance, needs, req, criteria):
-    """``[(need key, check, detail, direction)]`` for the re-checked state."""
+    """``[(need key, check, detail, direction)]`` for the re-checked state.
+    With a case that does not converge: the overloads of the other cases, and
+    the load flow last."""
     out = []
-    if not study.converged:
-        bad = [k for k, r in study.reactive.items() if not r.converged] + \
-              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
-        return [(None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
     camp = study.campus
     buses = _group_buses(camp)
     sizing = study.sizing.set_index("group")
@@ -967,7 +1011,8 @@ def _failures(study, compliance, needs, req, criteria):
         members = trafo_groups(camp)[group]
         peak = float(study.trafo.loc[study.trafo["trafo"].isin(members), "loading_pct"].astype(float).max())
         row = sizing.loc[group]
-        if peak > 100.0 + 1e-9 or not bool(row["adequate"]):
+        small = not bool(row["adequate"]) if study.converged else row["utilisation"] > 1.0
+        if peak > 100.0 + 1e-9 or small:
             out.append((need.key, "transformer_loading",
                         f"{group}: loading up to {peak:.1f} %; with the {criteria.margin:.0%} margin "
                         f"{row['worst_unit']} carries {row['utilisation']:.1%} of its own rating", 0))
@@ -975,6 +1020,10 @@ def _failures(study, compliance, needs, req, criteria):
         peak = float(rows["loading_pct"].astype(float).max())
         if peak > 100.0 + 1e-9:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
+    if not study.converged:
+        bad = [k for k, r in study.reactive.items() if not r.converged] + \
+              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
+        return [*out, (None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():
@@ -1242,7 +1291,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
-def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=None, span_source=None):
+def _investment(needs, added, spec, study, library, lib_by_id, periods, built, spans=None, span_source=None):
     """The investment table, the cost per period and the horizon's scope
     (module docstring; plan C14 for the purchases)."""
     if spans is None:
@@ -1294,7 +1343,7 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
             e = lib_by_id[lid]
             length = need.target.get("length_km") if kind == "cable" else None
             if kind == "switchgear":
-                n = _bays(c, need.target["bus"])
+                n = _bays(c, need.target["bus"], built)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
@@ -1438,7 +1487,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control)
-        compliance = _compliance(study, req, profile)
+        compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
@@ -1452,6 +1501,13 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 history.append({"iteration": it, "need": key, "from": label, "to": label, "check": check,
                                 "detail": detail})
         fails = [f for f in fails if f[1] != "pcc_voltage"]
+        # the overloads of the other cases are repaired first; then a case without a solution ends the search
+        lost = [f for f in fails if f[1] == "load_flow"]
+        fails = [f for f in fails if f[1] != "load_flow"]
+        if lost and (not fails or stop or it == max_iter):
+            needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
+            history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
+                            "detail": lost[0][2]})
         if not fails or stop:
             break
         if it == max_iter:
@@ -1462,11 +1518,6 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                                 f"{check}: {detail}; stopped at the iteration cap ({max_iter})")
             break
         by_key = {n.key: n for n in needs}
-        if fails[0][1] == "load_flow":
-            needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=fails[0][2]))
-            history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
-                            "detail": fails[0][2]})
-            break
         done = set()
         for key, check, detail, extra in fails:
             if key in done:
@@ -1502,8 +1553,8 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 after = need.choice.label
             history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check,
                             "detail": detail})
-    investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods, spans,
-                                            span_source)
+    investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
+                                            ever_built(installed), spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,

@@ -34,6 +34,7 @@ import pickle
 import pandas as pd
 
 from gridspine.schema.island import REQ_DEFAULTS
+from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built
 from gridspine.static import fault_heat as FH
 from gridspine.static import island_flow as IF
@@ -151,7 +152,7 @@ def island_cases(campus, rows, unit_rows=None) -> dict:
 
 def _assumed_params(campus, elements, fields=None):
     p = campus.params
-    sel = p[(p["source"] == "assumed") & p["element"].astype(str).isin({str(e) for e in elements})]
+    sel = p[p["source"].map(is_assumed) & p["element"].astype(str).isin({str(e) for e in elements})]
     if fields is not None:
         sel = sel[sel["param"].isin(fields)]
     return {f"{e}.{f}" for e, f in zip(sel["element"], sel["param"])}

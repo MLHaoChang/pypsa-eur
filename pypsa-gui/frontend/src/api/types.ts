@@ -67,6 +67,8 @@ export interface Link {
   overnight_cost: number | null
   discount_rate: number | null
   build_year: number; lifetime: number | null
+  /** Links with the same text are one cable or transformer. */
+  physical_connection?: string | null
 }
 export interface Generator {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).
@@ -1444,6 +1446,8 @@ export interface InvestmentCaseReport {
   case_id: string
   reference_design_id?: string | null
   assumptions_hash: string
+  /** When the run stored this report (epoch seconds); absent on one stored before the field. */
+  created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
   excludes_shed_cost?: true

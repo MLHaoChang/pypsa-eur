@@ -230,6 +230,13 @@ def test_the_frequency_summary_names_what_fails(saved):
     assert [r[1] for r in t["rows"] if r[0] == "ledger"] == ["frequency: a ledger line"]
 
 
+def test_each_governor_note_is_a_row_of_the_frequency_summary(saved):
+    notes = ["GEN1: a note", "GEN2: another, with a comma"]
+    _freq(_run_dir(saved), summary={"governor_notes": notes})
+    t = _tables(island_report(saved))["freq_summary"]
+    assert [r[1] for r in t["rows"] if r[0] == "governor_notes"] == notes
+
+
 def test_every_table_names_its_group_in_the_plan_order(saved):
     from gridspine.ranking.campus import ISLAND_CRITERIA
 

@@ -225,16 +225,6 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     return json_digest(parts), parts
 
 
-def _solve_rules_changed(ctx) -> bool:
-    from services.pypsa_service import PyPSAService
-    from services.solver import solve_rules
-
-    ctx = ctx or PyPSAService.get_active_context()
-    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get("assistant_solve_input_fingerprint"):
-        return False  # no solve recorded: nothing the case could have read
-    return bool(solve_rules.outdated_in(ctx))
-
-
 def after_stale_run(report: dict, ctx=None) -> dict:
     """The case valued the run the inputs have since left (provenance-graph 13): an edit that keeps the
     dispatch's shape leaves the dispatch digest alone, so the key reads fresh while the optimisation's own
@@ -247,7 +237,7 @@ def after_stale_run(report: dict, ctx=None) -> dict:
         return report
     if runs.kept_run_stale(ctx):
         part = "dispatch"
-    elif _solve_rules_changed(ctx):
+    elif runs.solve_rules_changed(ctx):
         part = "solve_rules"
     else:
         return report
@@ -487,7 +477,7 @@ def start_investment_case(
         stored = report.model_dump(mode="json")
         # Beside the inputs, not among them: no part of the staleness key.
         stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
-        state_update(**{"investment_case_report": stored})
+        state_update(**{"investment_case_report": {**stored, "created_at": time.time()}})
         return True
 
     def worker():

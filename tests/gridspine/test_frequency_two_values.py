@@ -13,6 +13,7 @@ import pytest
 from gridspine.drivers import campus_study as D
 from gridspine.schema.contracts import ContractError
 from gridspine.static import frequency as F
+from gridspine.static import governor
 from tests.gridspine.test_campus_island_frequency_driver import campus_spec, write_run
 
 ROCOF = "frequency_limits.transition.rocof_hz_per_s"
@@ -119,6 +120,19 @@ def test_the_run_names_the_limit_in_its_rows_and_its_summary(tmp_path):
     assert hours <= {tuple(h) for h in out["not_judged_hours"]}
     with pytest.raises(ContractError, match="settings and the campus file differ"):
         D.gfm_settings_campus(run)
+
+
+def test_the_governor_note_holds_nothing_to_a_limit_with_two_values(
+    tmp_path, monkeypatch
+):
+    asked = []
+    monkeypatch.setattr(
+        governor, "frequency_notes", lambda campus, f_min: asked.append(f_min) or []
+    )
+    run = write_run(tmp_path / "run", campus_spec())
+    for path in (None, ROCOF, "frequency_limits.transition.f_min_hz"):
+        D.island_frequency_campus(run, differences=path and {path: (48.0, 47.0)})
+    assert asked[0] == asked[1] > 40 and asked[2] is None
 
 
 def test_two_values_of_the_pickup_leave_the_pickup_and_its_bridge_unjudged(tmp_path):

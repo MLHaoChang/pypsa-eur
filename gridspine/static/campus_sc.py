@@ -28,18 +28,29 @@ bus (DC 14) takes from its LV voltage, so its board is judged rather than
 left unrated; the draft writes it as ``assumed``, and an LV voltage not in
 the table gets no rating ("not evaluated").
 
+**Switches.** ``campus_fault_levels`` takes the campus in the position it
+stands in; a bus without supply has no figure. ``position_fault_levels``
+runs it in every position the interlocks allow, also in those they allow
+only while one transformer or cable is out: with two incomers and a coupler
+that never all close, that is where one transformer meets the machines of
+both sides. It adds what a closed switch carries for a fault on either side.
+
 The calculation runs on a copy; ``campus.net`` is not changed. Allowed to
 import pandapower (``static/``).
 """
+import json
 import math
+from typing import NamedTuple
 
 import pandas as pd
 
-from gridspine.schema.switches import refuse_built
+from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import allowed_positions, contacts, refuse_built
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.series_caps import PROTECTION, series_caps
+from gridspine.static.switches import dead_buses, joined, with_position
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
 PEAK_FACTOR = {50: 2.5, 60: 2.6}
@@ -48,6 +59,21 @@ PEAK_FACTOR = {50: 2.5, 60: 2.6}
 #: nominal kV: typical low-voltage switchboard ratings (IEC 61439-2) and a
 #: medium-voltage motor-control board at 4.16 kV (IEC 62271-200). Assumed.
 DEFAULT_LV_IK_RATED_KA = ((0.4, 65.0), (0.415, 65.0), (0.48, 65.0), (0.69, 50.0), (4.16, 40.0))
+#: The most switch positions whose fault levels are calculated in one period:
+#: about 10 s at 70 ms each (nine boards). Above it only those with at most one
+#: operation are, and no board reads as a pass.
+MAX_FAULT_POSITIONS = 128
+#: Which figure a switch is judged on (``_switch_rows``).
+FULL, SHARE, SHARE_UNKNOWN, NOT_CLOSED = "bus", "share", "share_unknown", "not_closed"
+#: The impedance of a closed switch, in ohm per kV² of its voltage, that gives
+#: its current: pandapower joins the buses of one without.
+SWITCH_OHM = 1e-8
+#: How well what a switch carries for a fault on its two sides must add up to
+#: the fault current of the bus.
+SHARE_TOL = 0.01
+NO_SUPPLY = "no supply in this switch position"
+NO_SUPPLY_ANYWHERE = "Not judged: no supply in any calculated switch position"
+OWN_NOT_CALCULATED = "; the fault current of its own machines and converters is not calculated"
 #: Tolerance on the kV key, as for the other float keys (``_standard_mva``).
 KV_KEY_TOL = 1e-9
 
@@ -94,20 +120,24 @@ def _end_of_fault_ka(campus, installed, island, net) -> dict:
     return out
 
 
-def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) -> pd.DataFrame:
+def campus_fault_levels(campus, installed, *, island=False, minimum=True, end_of_fault=False) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
-    ``detail``. ``island`` takes the grid out (GC-08b). ``end_of_fault``
-    adds ``ikss_min_end_ka``, the minimum for protection with the cables as
-    hot as the fault leaves them; ``ikss_min_ka`` has them at their operating
-    limit."""
-    refuse_built(campus)
+    ``detail``. ``island`` takes the grid out (GC-08b), and refuses
+    switches. Without ``minimum`` the min case is left out (NaN).
+    ``end_of_fault`` adds ``ikss_min_end_ka``, the minimum for protection with
+    the cables as hot as the fault leaves them, and refuses switches too;
+    ``ikss_min_ka`` has them at their operating limit."""
+    if island or end_of_fault:
+        refuse_built(campus)
+    dead = dead_buses(campus.net) if campus.switches else set()
     net = machine_net(campus, installed, island=island)
     VF.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()
-    VF.calc_sc(net, case="min")
-    ik_min = net.res_bus_sc["ikss_ka"].copy()
+    if minimum:
+        VF.calc_sc(net, case="min")
+    ik_min = net.res_bus_sc["ikss_ka"].copy() if minimum else ik_max * math.nan
     ik_end = _end_of_fault_ka(campus, installed, island, net) if end_of_fault else {}
     p = campus.params
     ratings = p[p["param"] == "ik_rated_ka"].set_index("element")
@@ -128,8 +158,225 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) 
             rated = float(ratings.at[name, "value"])
             adequate, detail = judge(row["ikss_max_ka"], row["ip_max_ka"], rated, f_hz)
             row.update(rated_ka=rated, rating_source=ratings.at[name, "source"], adequate=adequate, detail=detail)
+        if i in dead:                 # its machines are no supply: nobody runs them alone here
+            row.update(ikss_max_ka=math.nan, ip_max_ka=math.nan, ikss_min_ka=math.nan, adequate=None, detail=NO_SUPPLY)
         row["detail"] += cap_note
         if end_of_fault and not ik_end[i][1]:
             row["detail"] += f"; {NOT_SETTLED}"
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+class FaultLevels(NamedTuple):
+    """The fault levels of one period over the switch positions
+    (:func:`position_fault_levels`)."""
+    buses: pd.DataFrame
+    positions: pd.DataFrame
+    switches: pd.DataFrame
+
+
+def fault_positions(campus) -> tuple:
+    """
+    ``([(position, out)], total)``: the positions to calculate, the normal one
+    first, with the transformer or cable that is out (None: nothing is), and
+    how many there are. An element that is out is asked only for positions the
+    interlocks forbid otherwise: any other one has one source more without it.
+    ``total`` is None when there are too many to list.
+    """
+    others = sorted({m for k in campus.interlocks.values() for m in k["members"]} - set(campus.switches))
+
+    def ways(most):
+        found = [(p, None) for p, _ in allowed_positions(campus, max_operations=most)]
+        intact = [p for p, _ in found]
+        for x in others:
+            found += [(p, x) for p, _ in allowed_positions(campus, out=[x], max_operations=most) if p not in intact]
+        return found
+
+    try:
+        full = ways(None)
+    except ContractError:                              # more than allowed_positions lists
+        full = None
+    if full is not None and len(full) <= MAX_FAULT_POSITIONS:
+        return full, len(full)
+    return ways(1)[:MAX_FAULT_POSITIONS], None if full is None else len(full)
+
+
+def _elements(net) -> list:
+    """The transformers and cables in service: each can be the one that is out."""
+    return [str(x) for t in ("trafo", "line") for x in net[t].loc[net[t]["in_service"].astype(bool), "name"]]
+
+
+def not_calculated(done, total) -> str:
+    """Why nothing passes when only ``done`` of ``total`` positions are calculated ("" when all are)."""
+    if done == total:
+        return ""
+    if total is None:
+        return f"only {done} switch positions are calculated, and there are too many to list, so this is not judged"
+    return f"{total - done} of {total} switch positions are not calculated, so this is not judged"
+
+
+def _in_position(campus, position, out):
+    placed = with_position(campus, position, out=[out] if out else [])
+    for table in ("trafo", "line"):
+        placed.net[table].loc[placed.net[table]["name"] == out, "in_service"] = False
+    return placed
+
+
+def _utilisation(ik_ka, ip_ka, f_hz):
+    """What decides between two positions: ``judge`` compares both with one rating."""
+    return max(ik_ka, ip_ka / PEAK_FACTOR[f_hz])
+
+
+def _shares(campus, installed) -> dict:
+    """
+    ``{contact: (Ik'' in kA, peak in kA)}``: the larger of what each closed
+    contact carries for a fault on its two sides, fed from the other side.
+    Only where that is known: not beside another closed way, where pandapower
+    gives 0 or any split, and only when the two sides add up to the fault
+    current of the bus.
+    """
+    net = machine_net(campus, installed)
+    # every closed switch gets the impedance: pandapower fails on a mix of switches with and without
+    net.switch = net.switch[net.switch["closed"].astype(bool)].astype({"z_ohm": "float64"})
+    sw = net.switch
+    ways = {i: (int(sw.at[i, "bus"]), int(sw.at[i, "element"])) for i in sw.index}
+    own = {c for name, row in campus.switches.items() for c, *_ in contacts(name, row)}
+    alone = []
+    for i, (a, b) in ways.items():
+        sw.at[i, "closed"] = False
+        node = joined(net)
+        sw.at[i, "closed"] = True
+        if sw.at[i, "name"] in own and node[a] != node[b]:
+            alone.append(i)
+    sw["z_ohm"] = SWITCH_OHM * net.bus.loc[sw["bus"], "vn_kv"].to_numpy() ** 2
+    VF.calc_sc(net, case="max", ip=True, branch_results=True, return_all_currents=True)
+    out = {}
+    for i in alone:
+        a, b = ways[i]
+        sides = [net.res_switch_sc.loc[(i, bus)] for bus in (a, b)]
+        whole = float(net.res_bus_sc.at[a, "ikss_ka"])
+        ik = [float(side["ikss_ka"]) for side in sides]
+        ip = [float(side["ip_ka"]) for side in sides]
+        if min(*ik, *ip) > 0 and abs(sum(ik) - whole) <= SHARE_TOL * whole:
+            out[str(sw.at[i, "name"])] = (max(ik), max(ip))
+    return out
+
+
+def _switch_rows(campus, installed, levels, f_hz) -> list:
+    """
+    One row per closed contact with supply in the position of ``campus``.
+    ``basis`` says which figure is judged: ``bus``, the full fault current,
+    which a switch never exceeds; ``share``, its own, when the full one is
+    above its rating; ``share_unknown``, the full one for want of its own.
+    """
+    at, shares, rows = levels.set_index("bus"), None, []
+    for name, row in campus.switches.items():
+        rating = row["ik_rated_ka"]
+        for contact, bus, _, _ in contacts(name, row):
+            if not campus.net.switch.loc[campus.net.switch["name"] == contact, "closed"].all():
+                continue
+            ik, ip, basis = float(at.at[bus, "ikss_max_ka"]), float(at.at[bus, "ip_max_ka"]), FULL
+            if math.isnan(ik):
+                continue
+            adequate, used = None, math.nan
+            if rating is not None:
+                adequate, _ = judge(ik, ip, rating["value"], f_hz)
+                if not adequate:
+                    shares = _shares(campus, installed) if shares is None else shares
+                    basis = SHARE if contact in shares else SHARE_UNKNOWN
+                    ik, ip = shares.get(contact, (ik, ip))
+                    adequate, _ = judge(ik, ip, rating["value"], f_hz)
+                used = _utilisation(ik, ip, f_hz) / rating["value"]
+            rows.append({"switch": name, "ikss_max_ka": ik, "ip_max_ka": ip, "basis": basis, "utilisation": used,
+                         "rated_ka": math.nan if rating is None else rating["value"],
+                         "rating_source": None if rating is None else rating["source"], "adequate": adequate})
+    return rows
+
+
+def position_fault_levels(campus, installed) -> FaultLevels:
+    """
+    :func:`campus_fault_levels` over the positions of :func:`fault_positions`.
+
+    ``buses`` has its rows with the highest Ik'' max and the highest peak of
+    all positions, which is within the rating exactly when every position is,
+    and Ik'' min in the normal position (``ikss_min_position``). ``moved`` (JSON ``{switch:
+    position}``) and ``out`` name the position with the highest utilisation of
+    either. A rated bus is adequate only when every position is calculated and
+    one gives it a figure. ``positions`` has every position that was
+    calculated, ``switches`` one row per switch (:func:`_switch_rows`) in the
+    position where it is closest to its rating; one that is closed nowhere
+    with supply has no figure and ``basis`` ``not_closed``.
+
+    The fault current of a bus is never higher with a transformer or cable
+    out, but the share of a switch can be: the grid then feeds more through
+    it. So where a switch passes on its share only, the position is also
+    calculated with each element out in turn. These calculations count
+    towards ``MAX_FAULT_POSITIONS``; a switch without all of them is not
+    judged.
+    """
+    ways, total = fault_positions(campus)
+    f_hz = int(round(float(campus.net.f_hz)))
+    levels, carried = [], []
+
+    def calculate(position, out):
+        placed = _in_position(campus, position, out)
+        moved = {k: p for k, p in position.items() if p != campus.switches[k]["normal_position"]}
+        at = {"moved": json.dumps(moved, sort_keys=True), "out": out}
+        found = campus_fault_levels(placed, installed, minimum=not levels)
+        levels.append(found.assign(**at))
+        rows = [{**row, **at} for row in _switch_rows(placed, installed, found, f_hz)]
+        carried.extend(rows)
+        return {r["switch"] for r in rows if r["basis"] == SHARE and r["adequate"]}, _elements(placed.net)
+
+    room, unsure = MAX_FAULT_POSITIONS - len(ways), set()
+    for position, out in ways:
+        on_share, elements = calculate(position, out)
+        if not on_share or out is not None:
+            continue
+        if len(elements) > room:
+            unsure |= on_share
+            continue
+        room -= len(elements)
+        for element in elements:
+            calculate(position, element)
+    open_question = not_calculated(len(ways), total)
+    every = pd.concat(levels, ignore_index=True)
+
+    buses = []
+    for row in levels[0].to_dict("records"):
+        mine = every[(every["bus"] == row["bus"]) & every["ikss_max_ka"].notna()].reset_index(drop=True)
+        rated = not math.isnan(row["rated_ka"])
+        if not len(mine):
+            detail = NO_SUPPLY_ANYWHERE + (OWN_NOT_CALCULATED if _has_source(campus, installed, row["bus"]) else "")
+            row.update(detail=detail, adequate=None)
+        else:
+            used = [_utilisation(r.ikss_max_ka, r.ip_max_ka, f_hz) for r in mine.itertuples()]
+            top = mine.loc[used.index(max(used))]
+            row.update(top[["ikss_max_ka", "ip_max_ka", "detail", "adequate", "moved", "out"]])
+            row.update(ikss_max_ka=mine["ikss_max_ka"].max(), ip_max_ka=mine["ip_max_ka"].max())
+            if rated and open_question and not mine["adequate"].eq(False).any():
+                row.update(adequate=None, detail=open_question)
+        buses.append(row)
+
+    switches = []
+    for name, entry in campus.switches.items():
+        mine = [r for r in carried if r["switch"] == name]
+        # a position over the rating decides, then the highest current, whichever figure it is judged on
+        top = max(mine, default=None, key=lambda r: (r["adequate"] is False,
+                                                     _utilisation(r["ikss_max_ka"], r["ip_max_ka"], f_hz)))
+        if top is None:
+            rating = entry["ik_rated_ka"] or {"value": math.nan, "source": None}
+            top = {"switch": name, "ikss_max_ka": math.nan, "ip_max_ka": math.nan, "basis": NOT_CLOSED, "utilisation": math.nan,
+                   "rated_ka": rating["value"], "rating_source": rating["source"], "adequate": None, "moved": "{}",
+                   "out": None}
+        if top["adequate"] and (open_question or name in unsure):
+            top = {**top, "adequate": None}
+        switches.append(top)
+    return FaultLevels(pd.DataFrame(buses).assign(ikss_min_position="normal", positions=len(ways),
+                                                    positions_total=total),
+                       every[["bus", "moved", "out", "ikss_max_ka", "ip_max_ka", "adequate"]], pd.DataFrame(switches))
+
+
+def _has_source(campus, installed, bus) -> bool:
+    units = campus.units
+    return bool(((units["bus"] == bus) & (units["kind"] != "load") & units.index.isin(list(installed))).any())

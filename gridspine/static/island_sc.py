@@ -260,8 +260,10 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
-    k, the rest out of service. ``island`` takes the grid out."""
-    refuse_built(campus)
+    k, the rest out of service. ``island`` takes the grid out, and refuses
+    switches."""
+    if island:
+        refuse_built(campus)
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
