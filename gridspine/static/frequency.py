@@ -276,29 +276,106 @@ class _Island:
             sat = new
         raise RuntimeError("the GFM saturation set did not settle")
 
-    def targets(self, x, t):
-        """The time derivatives of the governor states."""
-        dx = {}
-        for u, name, ikey, k, t_g, join, (step_mw, ramp, z_lo, z_hi) in self.gensets:
-            if t < join:
-                dx[name] = 0.0
-                continue
-            p = x[name]
-            ref = -k * (x["df"] + (x[ikey] / ISO_TI_S if ikey else 0.0))
-            dp_dt = (ref - p) / t_g
-            # anti-windup (``_genset_bounds``): a genset at a bound moves no
-            # faster outward than the bound does, so the RK4 stages inside a
-            # step never count power beyond it (``clamp`` holds it only after)
-            elapsed = t - join
-            room = step_mw + (ramp * elapsed if elapsed > 0.0 else 0.0)
-            if p >= min(room, z_hi) - 1e-12:
-                dp_dt = min(dp_dt, ramp if room < z_hi else 0.0)
-            if p <= max(-room, z_lo) + 1e-12:
-                dp_dt = max(dp_dt, -ramp if -room > z_lo else 0.0)
-            dx[name] = dp_dt
-            if ikey:
-                dx[ikey] = _hold_integral(u, p, x["df"], t)
-        return dx
+    def stepper(self, dp_event, damping):
+        """``step(x, t, dt, rocof)``: one RK4 step of ``x``, in place, and
+        False where the island is lost inside it; ``rocof`` is the balance at
+        ``(x, t)``, or None where it has to be taken again. Most of a study's
+        time is spent here, so the states are a list and ``balance`` is
+        written out (its sums in the same order, so the same numbers)."""
+        f0, gfm, held = self.f0, self.gfm, {}
+        names, at, gensets = ["df"], {}, []
+        for u, name, ikey, k, t_g, join, bounds in self.gensets:
+            at[name] = i = len(names)
+            names += [name, ikey] if ikey else [name]
+            gensets.append((i, u if ikey else None, -k, t_g, join, *bounds))
+        plain = [(at.get(name), name if model == "p" else None, mt, join) for model, name, mt, join in self.plain]
+        powers = [name for model, name, _, _ in self.plain if model == "p"]
+
+        def balance(v, t):
+            df = v[0]
+            m0, p0 = 0.0, -dp_event(t) - damping * df / f0
+            for i, name, mt, join in plain:
+                if i is not None:
+                    if t >= join:
+                        m0 += mt
+                        p0 += v[i]
+                elif name is None:
+                    m0 += mt
+                else:
+                    p0 += held[name]
+            sat, lim = set(), {}
+            for _ in range(len(gfm) + 1):
+                m, p = m0, p0
+                for name, gm, k, _, _, _, _ in gfm:
+                    if name in sat:
+                        p += lim[name]
+                    else:
+                        m += gm
+                        p -= k * df
+                if m <= 0.0:
+                    return None
+                rocof = p / m
+                new = set()
+                for name, gm, _, nk, base, hi, lo in gfm:
+                    if name in sat:
+                        new.add(name)
+                        continue
+                    dpu = nk * df - gm * rocof
+                    if base + dpu > hi + 1e-9 or base + dpu < lo - 1e-9:
+                        lim[name] = (hi if base + dpu > hi else lo) - base
+                        new.add(name)
+                if new == sat:
+                    return rocof
+                sat = new
+            raise RuntimeError("the GFM saturation set did not settle")
+
+        def deriv(v, t, rocof=None):
+            """The time derivatives of the states."""
+            if rocof is None:
+                rocof = balance(v, t)
+                if rocof is None:
+                    return None
+            out, df = [rocof], v[0]
+            for i, iso, nk, t_g, join, step_mw, ramp, z_lo, z_hi in gensets:
+                if t < join:
+                    out += [0.0, 0.0] if iso else [0.0]
+                    continue
+                p = v[i]
+                dp_dt = (nk * (df + (v[i + 1] / ISO_TI_S if iso else 0.0)) - p) / t_g
+                # anti-windup (``_genset_bounds``): a genset at a bound moves no
+                # faster outward than the bound does, so the RK4 stages inside a
+                # step never count power beyond it (``clamp`` holds it only after)
+                elapsed = t - join
+                room = step_mw + (ramp * elapsed if elapsed > 0.0 else 0.0)
+                if p >= (room if room < z_hi else z_hi) - 1e-12:
+                    dp_dt = min(dp_dt, ramp if room < z_hi else 0.0)
+                if p <= (-room if -room > z_lo else z_lo) + 1e-12:
+                    dp_dt = max(dp_dt, -ramp if -room > z_lo else 0.0)
+                out.append(dp_dt)
+                if iso:
+                    out.append(_hold_integral(iso, p, df, t))
+            return out
+
+        def rk4(x, t, dt, rocof):
+            for name in powers:
+                held[name] = x[name]
+            v, half = [x[name] for name in names], dt / 2
+            k1 = deriv(v, t, rocof)
+            k2 = deriv([a + half * b for a, b in zip(v, k1)], t + half) if k1 else None
+            k3 = deriv([a + half * b for a, b in zip(v, k2)], t + half) if k2 else None
+            k4 = deriv([a + dt * b for a, b in zip(v, k3)], t + dt) if k3 else None
+            if k4 is None:
+                return False
+            sixth = dt / 6.0
+            for name, a, b, c, d, e in zip(names, v, k1, k2, k3, k4):
+                x[name] = a + sixth * (b + 2 * c + 2 * d + e)
+            for i, join in late:                       # an integral starts with the first whole step
+                if t < join:
+                    x[names[i]] = v[i]
+            return True
+
+        late = [(i + 1, join) for i, iso, _, _, join, *_ in gensets if iso and join > 0.0]
+        return rk4
 
     def clamp(self, x, t):
         """Hold the genset states to their limits after a step."""
@@ -437,23 +514,8 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
         return Trace(t[:1], df[:1], {k: v[:1] for k, v in dp.items()}, {}, 0.0, math.nan,
                      _ups_logs(units, ups_log), batteries=batteries)
 
-    def deriv(state, tt, rocof=None):
-        if rocof is None:
-            rocof, _, _ = island.balance(state, tt, dp_event, damping)
-            if rocof is None:
-                return None
-        d = {"df": rocof}
-        d.update(island.targets(state, tt))
-        return d
-
-    def add(state, d, h):
-        out = dict(state)
-        for k, v in d.items():
-            out[k] = out[k] + h * v
-        return out
-
-    for i in range(n):
-        tt = t[i]
+    rk4 = island.stepper(dp_event, damping)
+    for i, tt in enumerate(t.tolist()):                # floats: numpy's scalars are slow to add
         rocof, dps, sat = island.balance(x, tt, dp_event, damping)
         if rocof is not None and advance and advance(float(tt), x["df"], rocof):
             rocof, dps, sat = island.balance(x, tt, dp_event, damping)
@@ -476,6 +538,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
                 batteries.setdefault(u.name, (float(tt), state))
         if left and _use_energy(units, left, {u: dp[u][i] for u in left}, dt):
             island = _Island(units, f0)
+            rk4 = island.stepper(dp_event, damping)
         crossed = _tripped(floor, x["df"], f0)
         if crossed is not None:
             trip = (float(tt), crossed)
@@ -484,21 +547,15 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
             break
         if i == n - 1:
             break
-        # k1 is the balance just taken at (x, tt); an event with
-        # ``advance`` may have changed itself since, so its k1 is taken again
-        k1 = deriv(x, tt, None if advance else rocof)
-        k2 = deriv(add(x, k1, dt / 2), tt + dt / 2) if k1 else None
-        k3 = deriv(add(x, k2, dt / 2), tt + dt / 2) if k2 else None
-        k4 = deriv(add(x, k3, dt), tt + dt) if k3 else None
-        if k4 is None:
+        # the step's first slope is the balance just taken at (x, tt); an event
+        # with ``advance`` may have changed itself since, so it is taken again
+        if not rk4(x, tt, dt, None if advance else rocof):
             collapse = float(tt + dt)
             _, _, sat = island.balance(x, tt, dp_event, damping)
             at_a_limit({u.name for u in units if u.name in sat and _energy_state(u, None)}, {}, collapse)
             t, df = t[:i + 1], df[:i + 1]
             dp = {k: v[:i + 1] for k, v in dp.items()}
             break
-        for k in k1:
-            x[k] = x[k] + dt / 6.0 * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k])
         island.clamp(x, tt + dt)
         _fw_step(units, x, tt + dt, dt)
         _ups_step(units, x, dt, ups_log, tt + dt)
@@ -2482,10 +2539,40 @@ def _at_the_end(trace) -> bool:
     return trace.t[-1] >= EVENT_T_MAX - 1e-9
 
 
+def _short_mw(units, trace, f0=F0):
+    """The MW the island is short of once every unit that can respond gives
+    all it has, signed as a load step (positive: a deficit); 0 where one has
+    room left. The frequency then runs away at a constant rate, which no
+    inertia or droop gain stops: the shortfall is that rate times the M that
+    turns."""
+    if trace.collapse is not None or len(trace.df) < 3:
+        return 0.0
+    dt = trace.t[-1] - trace.t[-2]
+    rate, before = (trace.df[-1] - trace.df[-2]) / dt, (trace.df[-2] - trace.df[-3]) / dt
+    if abs(rate) < 1e-6 or rate * trace.df[-1] <= 0.0 or abs(rate - before) > 1e-6 * abs(rate):
+        return 0.0
+    s, m = -math.copysign(1.0, rate), 0.0
+    for u in units:
+        if u.model in ("genset", "inertia"):
+            m += 2.0 * u.h * u.s_n / f0
+        if u.model == "genset":
+            room = max(0.0, u.p_n - u.p0) if s > 0.0 else u.p0
+            if u.ramp_mw_per_s <= 0.0:
+                room = min(room, u.step_mw)
+        elif u.model in ("gfm_droop", "gfm_vsm"):
+            room = s * ((u.hi if s > 0.0 else u.lo) - u.p0)
+        else:
+            continue
+        if (u.model == "genset" and trace.t[-1] <= u.join_s) or s * trace.dp[u.name][-1] < room - 1e-9:
+            return 0.0
+    return -rate * m
+
+
 def _settle_run(run, units, t_end, tries=5):
     """``run(units, t)`` from the caller's horizon, doubled until the trace
-    has settled (Δf moved less than 0.5 % + 1 mHz over its second half) or
-    collapsed; ``(trace, t)``."""
+    has settled (Δf moved less than 0.5 % + 1 mHz over its second half),
+    collapsed or runs away for want of power (``_short_mw``: it never
+    settles); ``(trace, t)``."""
     t = t_end
     for i in range(tries):
         if i:
@@ -2494,7 +2581,7 @@ def _settle_run(run, units, t_end, tries=5):
         if trace.collapse is not None or _at_the_end(trace):
             break
         half = trace.df[int(np.searchsorted(trace.t, 0.5 * trace.t[-1]))]
-        if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3:
+        if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3 or _short_mw(units, trace):
             break
     return trace, t
 
@@ -2517,7 +2604,11 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
     * a GFM at a limit → ``headroom_up``/``_down``: what the saturated GFMs
       were asked for beyond their range, from the event re-run without it;
       the droop and inertia cuts then come from that re-run, not from the
-      runaway trace (``_saturated_cuts``).
+      runaway trace (``_saturated_cuts``);
+    * every unit left at its limit and still short of power, with no GFM
+      among them → ``headroom_up``/``_down`` too: the MW missing
+      (``_short_mw``). No droop or inertia cut: the frequency has no settled
+      value to read one from.
 
     ``failing``: the binding limit the study gave the event. Where the
     re-run asks for nothing, one infeasible row says the failure was not
@@ -2530,6 +2621,10 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
                  "no machine joined and every GFM at a limit: the island needs a former, not a cut")]
     if m.saturated:
         out = _saturated_cuts(units, run, m, t_end, limits, f0, equipment_, window_ms)
+    elif short := _short_mw(units, tr, f0):
+        out = [("headroom_up" if short > 0.0 else "headroom_down", abs(short), "every unit at its limit",
+                "the power missing with every unit at its limit: the frequency's rate of change times M", True,
+                "the frequency runs away: droop and inertia are judged once the power is there")]
     else:
         out = _response_cuts(units, run, tr, m, v, t_end, limits, f0, equipment_, window_ms)
     if not out and failing is not None:
