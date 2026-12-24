@@ -444,3 +444,14 @@ def test_the_readiness_check_asks_for_the_largest_size():
         n = _sized(**{"s_nom": 0.0, "s_nom_max": float("inf")} | more)
         assert found(n) == []
         _solve(n)
+
+
+def test_a_line_that_is_switched_off_needs_no_largest_size():
+    n = _sized(s_nom=0.0, s_nom_max=float("inf"))
+    n.add("Line", "off", bus0="a", bus1="b", r=3.0, x=10.0, s_nom_extendable=True)
+    assert line_losses.without_a_largest_size(n) == ["ab", "off"]
+    n.lines.loc["off", "active"] = False
+    assert line_losses.without_a_largest_size(n) == ["ab"]
+    n.lines.loc["ab", "s_nom_max"] = 300.0
+    assert line_losses.without_a_largest_size(n) == []
+    _solve(n)
