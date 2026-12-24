@@ -118,7 +118,10 @@ class Relief:
         starts = over & ~self.overload
         self.overload = over
         for name, control in self.controls.items():
-            fails = self.rng[name, bool(counted)].random(self.draws) < control.failure_on_demand
+            fails = (
+                self.rng[name, bool(counted)].random(self.draws)
+                < control.failure_on_demand
+            )
             self.failed[name] = np.where(starts, fails, self.failed[name])
         if not over.any():
             return None
