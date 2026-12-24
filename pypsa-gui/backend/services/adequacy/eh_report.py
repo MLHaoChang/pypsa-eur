@@ -971,7 +971,11 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
-    if study_rules.outdated(stamp, ctx.network):
+    # A rule may read the report's stamp, or the figures on the study record.
+    if study_rules.outdated(stamp, ctx.network) or (
+        isinstance(record, dict) and record
+        and study_rules.outdated(record, ctx.network)
+    ):
         return {"state": "stale", "reason": "study_rules"}
     held = stamp.get("solve_rules") or {}
     today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))

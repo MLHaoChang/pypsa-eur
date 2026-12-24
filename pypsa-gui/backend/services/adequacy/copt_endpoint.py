@@ -425,13 +425,14 @@ def _sweep_out_of_date(sweep: dict | None) -> dict:
 
 
 def _sweep_refused(sweep: dict | None) -> dict:
-    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
-    basis), as ``sweep_basis_refused``; empty when there is none, so the
+    """LG-13c: the Links a finished sweep did not evaluate: a refused outage
+    basis as ``sweep_basis_refused``, no capacity as ``sweep_left_out``;
+    empty when there is none, so the
     payload keeps master's keys (GK A (38))."""
     if not sweep or sweep.get("status") not in ("done", "aborted"):
         return {}
-    refused = sweep.get("basis_refused")
-    return {"sweep_basis_refused": refused} if refused else {}
+    return {f"sweep_{k}": sweep[k] for k in ("basis_refused", "left_out")
+            if sweep.get(k)}
 
 
 def _sweep_fields(sweep: dict | None) -> dict:
@@ -478,8 +479,8 @@ def _study_fmea_modes(
             **_sweep_fields(sweep),
             **helped_everywhere_field(batteries),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
-            **({"study_basis_refused": payload["basis_refused"]}
-               if payload.get("basis_refused") else {}),
+            **{f"study_{k}": payload[k] for k in ("basis_refused", "left_out")
+               if payload.get(k)},
             # E7-02: what the class-A rows count (a study from before has none).
             **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),
             "study_finished_at": finished_at,

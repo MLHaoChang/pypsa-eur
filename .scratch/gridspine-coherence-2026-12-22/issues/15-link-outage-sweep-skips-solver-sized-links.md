@@ -26,3 +26,12 @@ Read the capacity through `copt.solved_capacity`, with the activity mask.
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `services/adequacy/sweep.py:601`
+
+## As built
+
+The size is `ActivityContext.capacity_by_period` (the solved size under activity, each step of a staged link from its own build year), at most `UNBUILT_LINK_MW` counting as not built. A study saved before this with a link ranking reads out of date through `study_rules` (rule `link_sweep_solved_size`), as a whole.
+
+Still open, both as before this change:
+
+- The FMEA worksheet does not show `sweep_left_out` or `study_left_out`, so its ranking can read as complete.
+- Report documents print `fmea_top` rows without saying that the study is out of date.

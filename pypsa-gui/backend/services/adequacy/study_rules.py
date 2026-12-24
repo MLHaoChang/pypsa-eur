@@ -41,6 +41,24 @@ def staged_links_or_stores(_record: dict, network) -> bool:
     return bool(staged(network, "Link") or staged(network, "Store"))
 
 
+def link_ranking_may_differ(record: dict, network) -> bool:
+    """Whether the study ranked link outages and the sweep could pick other links
+    in this project now: one with outage data is sized by a solve (the old sweep
+    read the entered size), or has no capacity because it is not active."""
+    from services.adequacy import sweep
+
+    try:
+        if not isinstance(record["report"]["sections"]["fmea_top"]["payload"]["rows"], list):
+            return False
+        return any(
+            reason == sweep.LEFT_OUT_INACTIVE
+            or bool(network.links.at[name, "p_nom_extendable"])
+            for name, _row, reason in sweep._links_with_outage_data(network)
+        )
+    except Exception:  # noqa: BLE001  no ranking, or a network that cannot be read
+        return False
+
+
 STAGED = "staged_links_and_stores"
 
 RULES: tuple[Rule, ...] = (
@@ -49,6 +67,14 @@ RULES: tuple[Rule, ...] = (
         staged_links_or_stores,
         "An app update now counts links and stores built in stages from their own build year. "
         "This study ran before it, so its early periods can show too few hours of unserved load. "
+        "Run the study again.",
+    ),
+    Rule(
+        "link_sweep_solved_size",
+        link_ranking_may_differ,
+        "An app update changed which links the outage ranking covers: links sized by "
+        "the solver are now included, and links with no capacity or not active are "
+        "left out. This study ran before it, so its list of link risks can be wrong. "
         "Run the study again.",
     ),
 )

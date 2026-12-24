@@ -1067,7 +1067,8 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
       <span data-testid="eh-readiness-solves">
         <span className="text-muted">Estimated solves </span>
         {r.estimated_solves} / {r.budget_solves}
-        <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
+        <span className="text-muted"> · Class-B Links {r.class_b.k}
+          {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">

@@ -141,8 +141,9 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            named = ({"basis_refused": _restore_b["basis_refused"]}
-                     if _restore_b.get("basis_refused") else {})
+            # The same for the Links with no capacity (``left_out``).
+            named = {k: _restore_b[k] for k in ("basis_refused", "left_out")
+                     if _restore_b.get(k)}
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
