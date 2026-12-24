@@ -14,3 +14,14 @@ An on/off unit that keeps running, with a minimum up time of 0, pays its start c
 **Do:** after #3259, use its start value for a window's first hour here too, for generators, links and process units. The stop cost and the first window (state before the study) need the same look.
 
 **Done when:** the case costs 548 both ways for minimum up times of 0, 1 and 3; random cases never charge a start without a stop before it; the templates that solve in windows are compared before and after.
+
+## Added 24 December (GK A, review of #3333; checked in PyPSA's `optimization/constraints.py:285-295`)
+
+The cause is wider than the start cost. PyPSA limits the hours a unit has been running to its minimum up time, so with a minimum of 0 (the default) every running unit reads as "off" at the start of each window. Likewise with a minimum down time of 0.
+
+- The start is paid again (the case above).
+- A stop in the first hour of a window is not booked: a single unit with a minimum down time of 3 hours comes back after 2.
+
+This holds for every on/off unit solved in windows, not only for plants of several modules.
+
+**Also do:** set the state at the start of a window from the last hour of the one before for every on/off unit, whatever its minimum times. **Also done when:** a unit with a minimum down time of 3 that stops in a window's first hour stays off for 3 hours, solved whole and in windows alike.
