@@ -268,6 +268,7 @@ HOW = {
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
+    "gridspine/static/campus_sc.py": BUILT,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_reactive.py": BUILT,
     "gridspine/static/campus_taps.py": BUILT,

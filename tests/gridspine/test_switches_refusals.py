@@ -183,7 +183,8 @@ NETS = {
     ),
     "static/campus_flow.py:_solve_controlled": ({"control_case"}, ("solve_cases",)),
     "static/campus_flow.py:solve_cases": ({"grid_equivalent"}, "itself"),
-    "static/campus_sc.py:campus_fault_levels": ({"series_caps"}, "itself"),
+    "static/campus_sc.py:_end_of_fault_ka": ({"calc_sc"}, ("campus_fault_levels",)),
+    "static/campus_sc.py:campus_fault_levels": ({"calc_sc", "series_caps"}, "itself"),
     "static/island_sc.py:machine_net": (
         {
             "bypass_for_faults",
@@ -193,15 +194,10 @@ NETS = {
         },
         "itself",
     ),
-    "static/island_sc.py:_island_min": (
-        {"current_source_fault"},
-        ("island_fault_levels",),
-    ),
     "static/island_sc.py:island_fault_levels": (
-        {"current_source_fault", "series_caps"},
+        {"calc_sc", "current_source_fault", "series_caps"},
         "itself",
     ),
-    "static/island_sc.py:_relay_current": ({"current_source_fault"}, ("relay_check",)),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
@@ -263,14 +259,15 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 
 #: Private and used in another module: the look-ups of one tagged value of the
 #: file, the island net, whose only borrower ``units_from_campus`` refuses, and
-#: the running units, which read unit data and whose borrower
-#: ``island_static_hour`` refuses.
+#: the running units and the units' ratings, which read unit data and whose
+#: borrowers ``island_static_hour`` and ``campus_fault_levels`` refuse.
 BORROWED = {
     ("handoff/campus_bundle.py", "_source"),
     ("static/frequency.py", "_running_campus"),
     ("static/frequency.py", "_running_shares"),
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
+    ("static/island_sc.py", "_sources"),
     ("static/island_sc_seq.py", "_p"),
 }
 
