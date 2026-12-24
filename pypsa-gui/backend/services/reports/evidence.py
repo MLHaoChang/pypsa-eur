@@ -46,8 +46,10 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
+from services.finance.irr_note import stored_notes
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -368,6 +370,9 @@ def _headline(eh_report: dict | None) -> dict[str, Any]:
         headline["tea"] = None
     if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
         headline["cost_note"] = note
+    # Only where there is some, so a report without battery wear keeps its content and hash.
+    if isinstance(wear := eh_report.get("battery_wear_eur"), (int, float)) and wear:
+        headline["battery_wear_eur"] = wear
     return headline
 
 
@@ -486,6 +491,9 @@ def _t_headline(headline: dict[str, Any], certification: dict | None = None) -> 
     if cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
+        if headline.get("battery_wear_eur"):
+            cost += (f"; {F.fmt_number(headline['battery_wear_eur'], unit='€')} of it is the wear of battery "
+                     "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
@@ -535,6 +543,23 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
                 "and fidelity — a screening convolution, an LP proxy and a "
                 "sampler are not interchangeable",
         source_path="/sections")
+
+
+def _battery_rows(payload: dict) -> list[tuple[str, str]]:
+    """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
+    other way where it differs; no row without a battery."""
+    batteries = payload.get("batteries")
+    notes = battery_notes(batteries)
+    if not notes:
+        return []
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(notes)))]
+    beside = batteries.get("beside")
+    names = {"battery_help": "with the batteries' help", "without_control": "without the control"}
+    which = beside.get("id") if isinstance(beside, dict) else None
+    if isinstance(which, str) and which in names:
+        rows.append((f"{FW.name('expected_shortfall')}, {names[which]}",
+                     F.fmt_number(beside.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)))
+    return rows
 
 
 #: A period's stored word in the words of the results page (UX (68)).
@@ -598,6 +623,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
         notes = notes if isinstance(notes, list) else []
         rows.append(("Time steps", F.fmt_text(
             " ".join(x for x in notes if isinstance(x, str)))))
+    rows += _battery_rows(payload)
     if payload.get("repair_note"):
         rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
@@ -1285,7 +1311,7 @@ def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable
             rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
         # An IRR that hangs on its early income is no headline (IRR-NOTE-1): the chapter shows it with its note.
-        marked = inv.get("irr_notes") or {}
+        marked = stored_notes(inv)
         for key, label, series in (("project_irr_post_tax_pct", "Project IRR after tax", "project_post_tax"),
                                    ("project_irr_pre_tax_pct", "Project IRR before tax", "project_pre_tax")):
             if _finite_number(inv.get(key)) and series not in marked:
@@ -1492,7 +1518,9 @@ def evidence_hash(evidence: Evidence) -> str:
         payload["no_reliability"] = True
     # An IRR's note says what the figures already say: a report from before it is no older study.
     said = tuple(text for section in payload["sections"].values()
-                 for text in ((section.get("payload") or {}).pop("irr_notes", None) or {}).values())
+                 for text in stored_notes(section.get("payload")).values())
+    for section in payload["sections"].values():
+        (section.get("payload") or {}).pop("irr_notes", None)
     if said:
         payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),

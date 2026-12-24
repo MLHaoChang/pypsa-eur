@@ -53,8 +53,8 @@ export function markTone(id: MarkId, current: boolean): string {
 }
 const ROW_TONE: Record<GoalRow['state'], string> = { reached: 'text-success', not_reached: 'text-danger', not_decided: 'text-text' }
 
-function openSection(id: FlowSectionId): void {
-  withReturnFrom(() => (useUIStore.getState().uiMode === 'guided' ? openSectionInGuided(id) : openSectionInExpert(id)), INTEGRATED_DESIGN_TITLE)
+export function openSection(id: FlowSectionId, back = INTEGRATED_DESIGN_TITLE): void {
+  withReturnFrom(() => (useUIStore.getState().uiMode === 'guided' ? openSectionInGuided(id) : openSectionInExpert(id)), back)
 }
 const OPEN: Record<PlaceId, () => void> = {
   assets: () => openSection('assets'),
