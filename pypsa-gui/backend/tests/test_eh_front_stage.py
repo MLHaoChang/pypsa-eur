@@ -497,6 +497,8 @@ def test_a_study_without_front_is_masters():
     # master's report had no valued_to_year (template-e2e 28, None on this single-period run): leave it out, so
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
+    # Nor the battery wear in the sizing (None: no battery here is charged for it): pinned here by value.
+    assert report.battery_wear_eur is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
     # So is the mark that the unit costs count years in service only (E1-27), and the cost per MWh's (E1-28).
     new = {
@@ -614,6 +616,7 @@ def test_a_study_without_front_is_masters():
             report.model_dump_json(
                 exclude={
                     "valued_to_year": True,
+                    "battery_wear_eur": True,
                     "tea": new,
                     "sections": {
                         "tea": {"payload": new},

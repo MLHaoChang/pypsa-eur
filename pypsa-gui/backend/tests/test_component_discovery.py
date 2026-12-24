@@ -109,6 +109,11 @@ def test_computed_outputs_are_not_presented_as_editable(session, component_class
     assert field['editability_reason'] == reason
 
 
+def test_a_transformers_circuit_is_editable(session):
+    field = next(i for i in schema(session, 'Transformer', query='model')['items'] if i['name'] == 'model')
+    assert field['editable'] is True and field['editability_reason'] == 'native_input'
+
+
 def test_unknown_queries_do_not_export_custom_columns_or_model_values(session, client):
     network = PyPSAService.get_network()
     network.generators['secret_fixture_column'] = 'DO-NOT-EXPORT'

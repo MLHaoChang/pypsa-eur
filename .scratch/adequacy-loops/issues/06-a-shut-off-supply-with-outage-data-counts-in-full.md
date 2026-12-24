@@ -3,7 +3,7 @@
 
 # 06 — A supply that cannot reach the site counts in full once its outage data is entered
 
-Status: needs-triage
+Status: done
 Rank: A
 Blocked by: #3226 (`_open_edges`)
 Gated: GK A; the plan goes to the gatekeeper first
@@ -30,3 +30,7 @@ So shutting a cable raises the firm capacity. #3226 leaves such a supply out onl
 - The margin constraint in the solve and the check before it use the same figure.
 - A stored plan that counted such a supply reads out of date (a solve rule).
 - The firm capacity of the nine shipped templates before and after.
+
+## Done
+
+GK A ruled that a supply counts by the hour, over the peak hours (E1-31): the hand case gives 49.5 MW with 1 % outages when the cable is shut, and 87.45 MW when it is shut in one of 24 peak hours. The N-1 firm-power rule counts a unit only when it reaches the site in every hour. What a branch can carry is issue 07.

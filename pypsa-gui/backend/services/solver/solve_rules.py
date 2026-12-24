@@ -53,6 +53,13 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _cells_wear(n, cfg) -> bool:
+    """The solve charges a battery's cells for the wear of their use (`battery_wear`)."""
+    from services.solver.battery_wear import reaches
+
+    return reaches(n, cfg)
+
+
 def _electric_by_bus(n, cfg) -> bool:
     """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
     adds its own, and the hours of unserved energy are counted at the solve."""
@@ -79,9 +86,16 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
-#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
-#: year brings that check with it (E1-23).
+def _margin_counts_reach(n, cfg) -> bool:
+    """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
+    from services.solver.adequacy import reach_changes_the_margin
+
+    return reach_changes_the_margin(n, cfg)
+
+
+#: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
+#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
+#: the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -97,6 +111,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    "battery_wear": (1, _cells_wear),
+    "margin_counts_reach": (1, _margin_counts_reach),
 }
 
 

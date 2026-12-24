@@ -514,18 +514,24 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     is the worst selected hour. ``recommended_mvar`` adds the sizing margin
     and rounds up to whole Mvar. A direction never needed is 0. A
     ``q_dyn_mvar`` > 0 (the STATCOM's dynamic slice for flicker, AS-05) adds a
-    ``dynamic`` row of its own, so it is never summed into the steady rows."""
+    ``dynamic`` row of its own, so it is never summed into the steady rows.
+    With hours without a result the column ``not_judged`` says so: the size
+    stands for the other hours only, and without one hour that has a result
+    there is no size (NaN). ``no_solution`` counts the hours in which the load
+    flow or the reactive correction found none, in words for another table to quote."""
     if not q_dyn_mvar >= 0:
         raise ValueError(f"q_dyn_mvar {q_dyn_mvar!r} must be >= 0")
     rows = []
+    solved = any(r.converged for r in results.values()) or not results
     for direction, sign in (("capacitive", 1.0), ("inductive", -1.0)):
         worst, where = 0.0, (None, None)
         for (period, hour), r in results.items():
             if r.converged and sign * r.q_comp_mvar > worst:
                 worst, where = sign * r.q_comp_mvar, (int(period), int(hour))
         rows.append({
-            "direction": direction, "required_mvar": worst,
-            "recommended_mvar": float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0 else 0.0,
+            "direction": direction, "required_mvar": worst if solved else math.nan,
+            "recommended_mvar": (float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0
+                                 else 0.0 if solved else math.nan),
             "worst_period": where[0], "worst_hour": where[1], "margin": criteria.margin,
         })
     if q_dyn_mvar > 0:
@@ -536,4 +542,20 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
+    lost = [key for key, r in results.items() if not r.converged and not r.no_supply]
+    if lost:
+        known = sum(not math.isnan(results[k].q0_mvar) for k in lost)     # only the correction has none
+        what = ("the load flow" if not known else "the reactive correction" if known == len(lost)
+                else "the load flow or the reactive correction")
+        count = f"{what} found no solution in {len(lost)} of {len(results)} hours"
+        if len(lost) == len(results):
+            where = f"any of the {len(lost)} studied hours" if len(lost) > 1 else "the studied hour"
+            why = f"Not judged: {what} found no solution in {where}."
+        else:
+            only = ", so the size is for the other hours only" if solved else ""
+            why = f"T{count[1:]}{only}. First one: period {lost[0][0]}, hour {lost[0][1]}."
+        for row in rows:
+            row[SIZING_REASON] = " ".join(x for x in (row.get(SIZING_REASON), why) if x)
+            if row["direction"] != "dynamic":     # that one does not come from the hours
+                row["no_solution"] = count
     return pd.DataFrame(rows)

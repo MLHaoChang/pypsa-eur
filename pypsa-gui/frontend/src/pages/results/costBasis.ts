@@ -127,6 +127,8 @@ export function objectiveGapReasons(
   if (big(nonext, total)) out.push({ words: `existing assets' fixed cost (${fmt(nonext)}) is not in it`, amount: -nonext })
   const reserve = dec.reserve_revenue_eur
   if (big(reserve, total)) out.push({ words: `reserve revenue ${moves(-reserve)}`, amount: -reserve })
+  const wear = dec.battery_wear_eur
+  if (big(wear, total)) out.push({ words: `the wear of the battery cells ${moves(wear)}`, amount: wear })
   const rest = dec.residual_gap_eur
   if (big(rest, total)) {
     out.push({ words: `other terms the optimiser counts ${rest < 0 ? `take ${fmt(-rest)} off` : `add ${fmt(rest)}`}`, amount: rest })
@@ -183,6 +185,7 @@ export function netRevenueBasis(dec: ObjectiveDecomposition | null | undefined):
   const also: string[] = []
   if (curtailment) also.push('its curtailment cost')
   if (big(dec.reserve_revenue_eur, total)) also.push('reserve revenue')
+  if (big(dec.battery_wear_eur, total)) also.push('the wear of the battery cells')
   // An extendable plant's curtailment cost lands in the residual, not the constant (GK B3 on #2158):
   // the residual cannot tell it from a penalty or slack, so the words name all three.
   if (!curtailment && big(dec.residual_gap_eur, total)) {
