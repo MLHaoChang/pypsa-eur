@@ -20,12 +20,14 @@ from services.solver_service import SolverConfig, run_simulation
 BACKEND = Path(__file__).resolve().parents[1]
 MODELS = Path(__file__).parent / "data" / "whole_numbers"
 
-#: Plants of on/off units, and the lowest cost of each. The first three are hand cases: their plan was checked row by row;
+#: Plants of on/off units, and the lowest cost of each. The first five are hand cases: their plan was checked row by row;
 #: the random ones were solved with a second solver.
 KNOWN = {
     "two_modules_970": 970.0,
     "three_modules_551": 551.0,
     "three_modules_1066": 1066.0,
+    "ramped_modules_88": 88.0,
+    "ramped_modules_172": 172.0,
     "random_plant_2030": 2030.0,
     "random_plant_22000": 22000.0,
 }
@@ -65,6 +67,16 @@ def test_no_wrong_answer_gets_through(name, tmp_path):
         except second_solve.SolvesContradict:
             stopped = True
         assert stopped is not right, seed
+
+
+@pytest.mark.parametrize("name", ["ramped_modules_88", "ramped_modules_172"])
+def test_plants_that_the_old_solver_got_wrong_without_presolve(name, tmp_path):
+    """HiGHS 1.14.0 called 89 and 173 optimal here, with its presolve off."""
+    for seed in range(5):
+        h = _loaded(name, seed, tmp_path)
+        h.setOptionValue("presolve", "off")
+        h.run()
+        assert _right((h.getModelStatus(), h.getInfo().objective_function_value), name), seed
 
 
 def test_the_step_that_the_message_names_leads_to_a_result(tmp_path):

@@ -2,8 +2,9 @@
 Every solve with whole-number decisions is checked by a second one (E1-39).
 
 HiGHS can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its presolve
-makes the fault (1.14.0: 18 of 10,200 random runs; 1.16.1: 3 of 10,700, each a false "infeasible"; without presolve
-none: ``scripts/compare_highs_scip.py``). So the model is solved once more without presolve, in a HiGHS object of its own, from the
+is the usual cause (1.14.0: 18 of 10,200 random runs; 1.16.1: 3 of 10,700, each a false "infeasible"; none of these
+runs without presolve: ``scripts/compare_highs_scip.py``). 1.14.0 also has wrong optima without presolve, in two small
+plants found later, which 1.16.1 gets right (``test_whole_numbers.py``). So the model is solved once more without presolve, in a HiGHS object of its own, from the
 first plan where there is one: that saves time and hides nothing, since the second solve still looks for a cheaper
 plan and gives a lower bound of its own.
 
@@ -382,7 +383,7 @@ class _Kept:
 
 _NEXT = (
     "What you can do: switch “Presolve” off in the solver settings and run again. That leaves out the part of the "
-    "solver at fault, but takes longer. Another random seed (solver option “random_seed”) can help too. It is a fault "
+    "solver that is usually at fault, but takes longer. Another random seed (solver option “random_seed”) can help too. It is a fault "
     "of the solver, not of your inputs."
 )
 
