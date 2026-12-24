@@ -5,6 +5,7 @@ A converter's oversize counts in the periods its battery stands in, the STATCOM 
 each row reads its own period's hours, and every size costs its typed annual cost in the periods it stands, at the
 period's weight. The hand values use the constants of `test_pcs_statcom` (generic, "assumed").
 """
+
 from __future__ import annotations
 
 import math
@@ -40,7 +41,9 @@ def _site(loads: dict, *, battery=(), weights=None):
     n.loads_t.q_set["dc"] = np.asarray(values, dtype=float) * flat.TAN_LOAD
     n.snapshot_weightings.loc[:, :] = [[8760.0 / len(loads[p])] * 3 for p, _ in hours]
     for p in loads:
-        n.investment_period_weightings.loc[p, ["objective", "years"]] = (weights or WEIGHTS)[p]
+        n.investment_period_weightings.loc[p, ["objective", "years"]] = (
+            weights or WEIGHTS
+        )[p]
     if battery:
         flat._bess(n, "small", 10.0)
         n.stores.loc["small", ["build_year", "lifetime"]] = battery
@@ -50,19 +53,27 @@ def _site(loads: dict, *, battery=(), weights=None):
 
 
 def _solve(n, after=None):
-    status, condition = n.optimize(solver_name="highs", extra_functionality=flat._then(n, after),
-                                   multi_investment_periods=True)
+    status, condition = n.optimize(
+        solver_name="highs",
+        extra_functionality=flat._then(n, after),
+        multi_investment_periods=True,
+    )
     assert status == "ok", condition
     return solution(n)
 
 
 def _sizes(n):
-    return {p: (at["q_ss"], at["s_x"].to_dict()) for p, at in ((p, standing(n, p)) for p in n.investment_periods)}
+    return {
+        p: (at["q_ss"], at["s_x"].to_dict())
+        for p, at in ((p, standing(n, p)) for p in n.investment_periods)
+    }
 
 
 def _equipment_cost(n):
     """The converter and STATCOM part of the solved objective: all of it but the energy at 10 EUR/MWh."""
-    w = n.snapshot_weightings.objective.mul(n.investment_period_weightings.objective, level=0)
+    w = n.snapshot_weightings.objective.mul(
+        n.investment_period_weightings.objective, level=0
+    )
     energy = float((n.generators_t.p["import"] * w).sum()) * 10.0
     return float(n.objective) - energy
 
@@ -76,12 +87,23 @@ def check_a_retired_converter():
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     _solve(n)
     got = _sizes(n)
-    assert got[EARLY] == (pytest.approx(100 * NEED - PCS_MVAR, rel=1e-6), {"small": pytest.approx(2.0, rel=1e-6)})
+    assert got[EARLY] == (
+        pytest.approx(100 * NEED - PCS_MVAR, rel=1e-6),
+        {"small": pytest.approx(2.0, rel=1e-6)},
+    )
     assert got[LATE] == (pytest.approx(105 * NEED, rel=1e-6), {})
-    assert got[EARLY][0] == pytest.approx(18.174, abs=1e-3) and got[LATE][0] == pytest.approx(26.047, abs=1e-3)
-    e_nom = float(n.stores.at["small", "e_nom_opt"])            # its energy costs 1 EUR/MWh a year, in 2030 only
+    assert got[EARLY][0] == pytest.approx(18.174, abs=1e-3) and got[LATE][
+        0
+    ] == pytest.approx(26.047, abs=1e-3)
+    e_nom = float(
+        n.stores.at["small", "e_nom_opt"]
+    )  # its energy costs 1 EUR/MWh a year, in 2030 only
     assert _equipment_cost(n) == pytest.approx(
-        flat.C_STATCOM * (5 * got[EARLY][0] + 10 * got[LATE][0]) + 5 * flat.C_PCS * 2.0 + 5 * e_nom, rel=1e-6)
+        flat.C_STATCOM * (5 * got[EARLY][0] + 10 * got[LATE][0])
+        + 5 * flat.C_PCS * 2.0
+        + 5 * e_nom,
+        rel=1e-6,
+    )
 
 
 def check_a_converter_bought_later():
@@ -90,21 +112,33 @@ def check_a_converter_bought_later():
     _solve(n)
     got = _sizes(n)
     assert got[EARLY] == (pytest.approx(60 * NEED, rel=1e-6), {})
-    assert got[LATE] == (pytest.approx(105 * NEED - PCS_MVAR, rel=1e-6), {"small": pytest.approx(2.0, rel=1e-6)})
+    assert got[LATE] == (
+        pytest.approx(105 * NEED - PCS_MVAR, rel=1e-6),
+        {"small": pytest.approx(2.0, rel=1e-6)},
+    )
     e_nom = float(n.stores.at["small", "e_nom_opt"])
     assert _equipment_cost(n) == pytest.approx(
-        flat.C_STATCOM * (5 * got[EARLY][0] + 10 * got[LATE][0]) + 10 * (flat.C_PCS * 2.0 + e_nom), rel=1e-6)
+        flat.C_STATCOM * (5 * got[EARLY][0] + 10 * got[LATE][0])
+        + 10 * (flat.C_PCS * 2.0 + e_nom),
+        rel=1e-6,
+    )
 
 
 def check_each_period_reads_its_own_hours():
     """The peak hour is the second of 2030 and the first of 2035."""
     n = _site({EARLY: [40.0, 60.0], LATE: [105.0, 50.0]})
     _solve(n)
-    assert {p: q for p, (q, _) in _sizes(n).items()} == {EARLY: pytest.approx(60 * NEED, rel=1e-6),
-                                                         LATE: pytest.approx(105 * NEED, rel=1e-6)}
+    assert {p: q for p, (q, _) in _sizes(n).items()} == {
+        EARLY: pytest.approx(60 * NEED, rel=1e-6),
+        LATE: pytest.approx(105 * NEED, rel=1e-6),
+    }
 
 
-HAND = [check_a_retired_converter, check_a_converter_bought_later, check_each_period_reads_its_own_hours]
+HAND = [
+    check_a_retired_converter,
+    check_a_converter_bought_later,
+    check_each_period_reads_its_own_hours,
+]
 
 
 @pytest.mark.parametrize("check", HAND)
@@ -117,13 +151,25 @@ def _all_stand(n, periods):
     return {p: [] if stores is None else list(stores.index) for p in periods}
 
 
-@pytest.mark.parametrize("attr, mutant, check", [
-    ("_standing_stores", _all_stand, check_a_retired_converter),
-    ("_standing_stores", _all_stand, check_a_converter_bought_later),
-    ("hours_in", lambda index, period: np.arange(len(index)), check_each_period_reads_its_own_hours),
-    ("hours_in", lambda index, period: np.flatnonzero(index.get_level_values(0) == index[0][0]),
-     check_each_period_reads_its_own_hours),
-])
+@pytest.mark.parametrize(
+    "attr, mutant, check",
+    [
+        ("_standing_stores", _all_stand, check_a_retired_converter),
+        ("_standing_stores", _all_stand, check_a_converter_bought_later),
+        (
+            "hours_in",
+            lambda index, period: np.arange(len(index)),
+            check_each_period_reads_its_own_hours,
+        ),
+        (
+            "hours_in",
+            lambda index, period: np.flatnonzero(
+                index.get_level_values(0) == index[0][0]
+            ),
+            check_each_period_reads_its_own_hours,
+        ),
+    ],
+)
 def test_a_wrong_period_fails_the_hand_case(monkeypatch, attr, mutant, check):
     monkeypatch.setattr(ps, attr, mutant)
     with pytest.raises(AssertionError):
@@ -134,17 +180,31 @@ def test_a_statcom_once_bought_stays_and_is_paid_for():
     n = _site({EARLY: [105.0], LATE: [60.0]})
     sol = _solve(n)
     assert {p: at["q_ss"] + at["q_dyn"] for p, at in sol["by_period"].items()} == {
-        p: pytest.approx(105 * NEED, rel=1e-6) for p in WEIGHTS}
+        p: pytest.approx(105 * NEED, rel=1e-6) for p in WEIGHTS
+    }
     assert sol["q_ss"] + sol["q_dyn"] == pytest.approx(105 * NEED, rel=1e-6)
-    assert _equipment_cost(n) == pytest.approx(15 * flat.C_STATCOM * 105 * NEED, rel=1e-6)
+    assert _equipment_cost(n) == pytest.approx(
+        15 * flat.C_STATCOM * 105 * NEED, rel=1e-6
+    )
 
 
 def test_no_statcom_before_the_grid_link_stands():
     n = _site({EARLY: [60.0], LATE: [105.0]})
     n.links.loc["trafo", ["build_year", "lifetime"]] = (LATE, 25.0)
-    n.add("Generator", "own", bus="campus", p_nom=60.0, build_year=EARLY, lifetime=5.0, marginal_cost=50.0)
+    n.add(
+        "Generator",
+        "own",
+        bus="campus",
+        p_nom=60.0,
+        build_year=EARLY,
+        lifetime=5.0,
+        marginal_cost=50.0,
+    )
     _solve(n)
-    assert {p: q for p, (q, _) in _sizes(n).items()} == {EARLY: 0.0, LATE: pytest.approx(105 * NEED, rel=1e-6)}
+    assert {p: q for p, (q, _) in _sizes(n).items()} == {
+        EARLY: 0.0,
+        LATE: pytest.approx(105 * NEED, rel=1e-6),
+    }
 
 
 def test_a_dynamic_floor_counts_per_period():
@@ -152,10 +212,15 @@ def test_a_dynamic_floor_counts_per_period():
     n = _site({EARLY: [60.0], LATE: [105.0]})
 
     def floor(n, sns):
-        n.model.add_constraints(ps._at(n.model["Statcom-q_dyn"], LATE) >= 3.0, name="Test-q_dyn")
+        n.model.add_constraints(
+            ps._at(n.model["Statcom-q_dyn"], LATE) >= 3.0, name="Test-q_dyn"
+        )
 
     _solve(n, floor)
-    assert (standing(n, EARLY)["q_dyn"], standing(n, LATE)["q_dyn"]) == (0.0, pytest.approx(3.0, abs=1e-9))
+    assert (standing(n, EARLY)["q_dyn"], standing(n, LATE)["q_dyn"]) == (
+        0.0,
+        pytest.approx(3.0, abs=1e-9),
+    )
 
 
 def test_freed_steady_mvar_serve_as_dynamic_mvar():
@@ -164,11 +229,16 @@ def test_freed_steady_mvar_serve_as_dynamic_mvar():
     n = _site({EARLY: [100.0], LATE: [100.0]}, battery=(LATE, 25.0))
 
     def floor(n, sns):
-        n.model.add_constraints(ps._at(n.model["Statcom-q_dyn"], LATE) >= 5.0, name="Test-q_dyn")
+        n.model.add_constraints(
+            ps._at(n.model["Statcom-q_dyn"], LATE) >= 5.0, name="Test-q_dyn"
+        )
 
     _solve(n, floor)
     late = standing(n, LATE)
-    assert late["q_ss"] + late["q_dyn"] == pytest.approx(100 * NEED, rel=1e-6) and late["q_dyn"] >= 5.0 - 1e-9
+    assert (
+        late["q_ss"] + late["q_dyn"] == pytest.approx(100 * NEED, rel=1e-6)
+        and late["q_dyn"] >= 5.0 - 1e-9
+    )
 
 
 # ── one period alone ─────────────────────────────────────────────────────────
@@ -181,7 +251,11 @@ def test_one_period_alone_equals_the_flat_network(weight):
     n = flat._campus([105.0, 60.0], [105.0 * flat.TAN_LOAD, 60.0 * flat.TAN_LOAD])
     flat._bess(n, "small", 10.0)
     want = flat._solve(n)
-    assert (got["q_ss"], got["q_dyn"], got["s_x"].to_dict()) == (want["q_ss"], want["q_dyn"], want["s_x"].to_dict())
+    assert (got["q_ss"], got["q_dyn"], got["s_x"].to_dict()) == (
+        want["q_ss"],
+        want["q_dyn"],
+        want["s_x"].to_dict(),
+    )
     assert float(one.objective) == pytest.approx(weight * float(n.objective), rel=1e-12)
 
 
@@ -189,21 +263,30 @@ def test_one_period_alone_equals_the_flat_network(weight):
 
 
 @pytest.mark.parametrize("discounted", [False, True])
-def test_the_cost_of_each_period_is_reported_and_the_objective_reconciles(tmp_path, discounted):
+def test_the_cost_of_each_period_is_reported_and_the_objective_reconciles(
+    tmp_path, discounted
+):
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.results.objective_decomposition import compute_objective_decomposition
     from services.solver_service import SolverConfig
 
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
-    cfg = flat._run(n, SolverConfig(multi_investment_periods=True, auto_discount_periods=discounted))
+    cfg = flat._run(
+        n, SolverConfig(multi_investment_periods=True, auto_discount_periods=discounted)
+    )
     for net in (n, flat._round_trip(n, tmp_path)):
         assert net.stores.at["small", "pcs_s_x_opt"] == pytest.approx(2.0, rel=1e-6)
-        assert net.links.at["trafo", "statcom_q_ss_opt"] == pytest.approx(105 * NEED, rel=1e-6)
+        assert net.links.at["trafo", "statcom_q_ss_opt"] == pytest.approx(
+            105 * NEED, rel=1e-6
+        )
         cb = compute_cost_breakdown(net, cfg)
         _, by_period = flat._pq_rows(cb)
         assert by_period[EARLY]["PCS/STATCOM"] == pytest.approx(
-            5 * (flat.C_STATCOM * (100 * NEED - PCS_MVAR) + flat.C_PCS * 2.0), rel=1e-6)
-        assert by_period[LATE]["PCS/STATCOM"] == pytest.approx(10 * flat.C_STATCOM * 105 * NEED, rel=1e-6)
+            5 * (flat.C_STATCOM * (100 * NEED - PCS_MVAR) + flat.C_PCS * 2.0), rel=1e-6
+        )
+        assert by_period[LATE]["PCS/STATCOM"] == pytest.approx(
+            10 * flat.C_STATCOM * 105 * NEED, rel=1e-6
+        )
         dec = compute_objective_decomposition(net, cb, cfg)
         assert abs(dec["residual_gap_eur"]) <= 1e-6 * abs(dec["lp_total"]), dec
     ps.clear_solution(n)
@@ -213,20 +296,35 @@ def test_the_cost_of_each_period_is_reported_and_the_objective_reconciles(tmp_pa
 def test_a_record_written_before_reads_as_it_did():
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     ps._set(n.stores, "small", {"pcs_s_x_opt": 2.0}, ps.RESULT_STORE_COLUMNS)
-    ps._set(n.links, "trafo", {"statcom_q_ss_opt": 10.0, "statcom_q_dyn_opt": 0.0}, ps.RESULT_LINK_COLUMNS)
-    n.meta[ps.PERIODS_KEY] = {"statcom": [[EARLY, 0.75], [LATE, 0.25]], "stores": {"small": [[EARLY, 1.0]]}}
-    assert ps.cost_items(n) == [("PCS oversize", EARLY, 12_000.0), ("STATCOM", EARLY, 60_000.0),
-                                ("STATCOM", LATE, 20_000.0)]
+    ps._set(
+        n.links,
+        "trafo",
+        {"statcom_q_ss_opt": 10.0, "statcom_q_dyn_opt": 0.0},
+        ps.RESULT_LINK_COLUMNS,
+    )
+    n.meta[ps.PERIODS_KEY] = {
+        "statcom": [[EARLY, 0.75], [LATE, 0.25]],
+        "stores": {"small": [[EARLY, 1.0]]},
+    }
+    assert ps.cost_items(n) == [
+        ("PCS oversize", EARLY, 12_000.0),
+        ("STATCOM", EARLY, 60_000.0),
+        ("STATCOM", LATE, 20_000.0),
+    ]
 
 
-@pytest.mark.parametrize("bad", ["x", {"statcom": 3}, {"statcom": [[EARLY, "a"]], "stores": {}}, None])
+@pytest.mark.parametrize(
+    "bad", ["x", {"statcom": 3}, {"statcom": [[EARLY, "a"]], "stores": {}}, None]
+)
 def test_a_record_that_cannot_be_read_books_nothing_and_says_so(bad):
     n = _site({EARLY: [100.0], LATE: [105.0]})
     _solve(n)
     ps.persist_solution(n)
     assert ps.cost_terms(n)["STATCOM"] > 0 and ps.cost_notes(n) == []
     n.meta[ps.STANDING_KEY] = bad
-    assert ps.cost_terms(n) == {} and any("cannot be read" in s for s in ps.cost_notes(n))
+    assert ps.cost_terms(n) == {} and any(
+        "cannot be read" in s for s in ps.cost_notes(n)
+    )
 
 
 def test_a_look_ahead_over_a_later_period_keeps_only_what_its_own_period_needs():
@@ -243,7 +341,9 @@ def test_a_look_ahead_over_a_later_period_keeps_only_what_its_own_period_needs()
 def test_two_stores_on_one_charger_are_refused():
     n = _site({EARLY: [60.0], LATE: [105.0]}, battery=(EARLY, 25.0))
     n.add("Store", "twin", bus="small store", e_nom=1.0)
-    n.stores.loc["twin", ["min_hours", "charger"]] = n.stores.loc["small", ["min_hours", "charger"]]
+    n.stores.loc["twin", ["min_hours", "charger"]] = n.stores.loc[
+        "small", ["min_hours", "charger"]
+    ]
     tag_pcs(n, "twin", r=0.2, capital_cost=1.0)
     with pytest.raises(PcsStatcomRefusal, match="share the charger small charger"):
         ps._wrap_with_pcs_statcom(n, None)
@@ -253,8 +353,17 @@ def test_two_stores_on_one_charger_are_refused():
 
 
 def _inputs(**kw):
-    return SimpleNamespace(**{"link": "trafo", "p_n_mw": None, "sk_mva": 200.0, "gfm_credit": 1.2, "escr_min": 2.0,
-                              "rating_assumed": False, **kw})
+    return SimpleNamespace(
+        **{
+            "link": "trafo",
+            "p_n_mw": None,
+            "sk_mva": 200.0,
+            "gfm_credit": 1.2,
+            "escr_min": 2.0,
+            "rating_assumed": False,
+            **kw,
+        }
+    )
 
 
 STATE = {"cuts": {}, "frozen": {}}
@@ -266,16 +375,26 @@ def check_reactive():
     check, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert check["ok"] and [r["period"] for r in check["periods"]] == [EARLY, LATE]
     for r, mw in zip(check["periods"], (100.0, 105.0)):
-        assert r["value"] == pytest.approx(mw * NEED, rel=1e-3)     # what stands: the need of the LP's rows
+        assert r["value"] == pytest.approx(
+            mw * NEED, rel=1e-3
+        )  # what stands: the need of the LP's rows
         assert r["limit"] == pytest.approx(
-            mw * (flat.TAN_LOAD - flat.TAN_REQ) + flat.X_TR * (mw / flat.PF_TR) ** 2 / flat.S_N, rel=1e-9)
+            mw * (flat.TAN_LOAD - flat.TAN_REQ)
+            + flat.X_TR * (mw / flat.PF_TR) ** 2 / flat.S_N,
+            rel=1e-9,
+        )
     # A transformer of 50 MVA loses more than the 125 MVA one the LP was given, in both periods; 2035,
     # with the STATCOM alone, is short by the difference and decides.
     small = 0.4 * flat.S_N
     check, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], small)
-    need = 105 * (flat.TAN_LOAD - flat.TAN_REQ) + flat.X_TR * (105 / flat.PF_TR) ** 2 / small
+    need = (
+        105 * (flat.TAN_LOAD - flat.TAN_REQ)
+        + flat.X_TR * (105 / flat.PF_TR) ** 2 / small
+    )
     assert not check["ok"] and check["limit"] == pytest.approx(need, rel=1e-9)
-    assert check["cut"] == {"pq_margin_mvar": pytest.approx(need - 105 * NEED, rel=1e-6)}
+    assert check["cut"] == {
+        "pq_margin_mvar": pytest.approx(need - 105 * NEED, rel=1e-6)
+    }
 
 
 def test_the_reactive_check_judges_each_period_on_what_stands_in_it():
@@ -290,7 +409,9 @@ def check_strength():
     _solve(n)
     check = slr._escr(n, _inputs(), SIZES)
     assert [(r["period"], r["ok"], r["value"]) for r in check["periods"]] == [
-        (EARLY, True, pytest.approx(2.144)), (LATE, False, pytest.approx(200 / 105))]
+        (EARLY, True, pytest.approx(2.144)),
+        (LATE, False, pytest.approx(200 / 105)),
+    ]
     assert not check["ok"] and check["value"] == pytest.approx(200 / 105)
     assert (check["lever"], check["cut"]) == ("none", {}) and "in 2035" in check["note"]
 
@@ -312,12 +433,15 @@ def test_the_strength_cut_reads_the_failing_period():
     assert check["cut"] == {"gfm_mva_min": pytest.approx(40 / 1.2)}
 
 
-@pytest.mark.parametrize("attr, mutant, check", [
-    ("store_stands", lambda n, s, p: True, check_strength),
-    ("hours_in", lambda index, period: np.arange(len(index)), check_strength),
-    ("standing", lambda n, p: solution(n), check_reactive),
-    ("hours_in", lambda index, period: np.arange(len(index)), check_reactive),
-])
+@pytest.mark.parametrize(
+    "attr, mutant, check",
+    [
+        ("store_stands", lambda n, s, p: True, check_strength),
+        ("hours_in", lambda index, period: np.arange(len(index)), check_strength),
+        ("standing", lambda n, p: solution(n), check_reactive),
+        ("hours_in", lambda index, period: np.arange(len(index)), check_reactive),
+    ],
+)
 def test_a_check_on_the_wrong_period_fails(monkeypatch, attr, mutant, check):
     monkeypatch.setattr(slr, attr, mutant)
     with pytest.raises(AssertionError):
