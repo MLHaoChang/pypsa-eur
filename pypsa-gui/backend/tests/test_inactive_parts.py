@@ -389,6 +389,7 @@ SOLVE_SITES = [
     "services.solver.pf_parts",
     "services.solver.pf_seed",
     "services.solver.process_uc",
+    "services.solver.real_starts",
     "services.adequacy.island_survival",
     "services.adequacy.sizing_loop_runner",
     "services.adequacy.sweep",
