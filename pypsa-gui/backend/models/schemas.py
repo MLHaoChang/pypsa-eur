@@ -1020,6 +1020,8 @@ class MatpowerImportSummary(ImportSummary):
     """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
 
     notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):
