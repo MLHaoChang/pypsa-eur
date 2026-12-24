@@ -978,11 +978,9 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         # links' MW and less what their bus needs first: in series with the
         # links, never all upstream units in series.
         eff = min(float(n.links.at[x, "efficiency"]) for x in names)
-        if eff < 1.0:
-            upstream = [replace(u, capacity_mw=u.capacity_mw * eff) for u in upstream]
         own, elsewhere = _needed_at(n, far, names)
         first = (own + elsewhere) * eff
-        left = sum(c.capacity_mw for c in upstream) - first
+        left = sum(c.capacity_mw for c in upstream) * eff - first
         if first > 0.0:
             not_credited.append(
                 _not_credited(
@@ -998,11 +996,11 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         carry = sum(cap for _, cap in links_in)
         most = min(carry, left)
         label = ", ".join(names)
-        pool = (
-            upstream[0]
-            if len(upstream) == 1 and not first
-            else shared_path(f"Upstream of {label}", upstream, most, first)
-        )
+        if len(upstream) == 1 and not first:
+            pool = upstream[0]
+        else:
+            sent = [replace(u, capacity_mw=u.capacity_mw * eff) for u in upstream]
+            pool = shared_path(f"Upstream of {label}", sent, most, first)
         across = [_component(name, params["links"], cap) for name, cap in links_in]
         path = (
             across[0]

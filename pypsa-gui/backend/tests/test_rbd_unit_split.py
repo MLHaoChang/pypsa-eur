@@ -584,6 +584,11 @@ def test_the_links_losses_come_off_what_the_engines_give():
     assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
     n.loads_t.p_set["servers"] = 18.1
     assert rbd.availability(_model(n).root) == 0.0
+    n.remove("Generator", "e2")
+    n.loads_t.p_set["servers"] = 9.0
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.9)
+    n.loads_t.p_set["servers"] = 9.1
+    assert rbd.availability(_model(n).root) == 0.0
 
 
 def test_wind_behind_the_link_gives_nothing_and_a_unit_counts_what_it_has():
@@ -615,4 +620,4 @@ def test_a_bus_with_needs_of_its_own_agrees_in_every_way_of_counting():
     )
     cuts = {frozenset(c) for c in fmeca.minimal_cut_sets(root, 2)}
     pairs = {frozenset(p) for p in (("e1", "e2"), ("e1", "e3"), ("e2", "e3"))}
-    assert pairs | {frozenset({"import"})} == cuts
+    assert pairs | {frozenset({"import"}), frozenset({"feeder"})} == cuts
