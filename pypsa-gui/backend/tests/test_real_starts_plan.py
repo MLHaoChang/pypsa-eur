@@ -246,8 +246,8 @@ def test_a_compared_solve_uses_the_plans_method(plan, setting, method):
 def test_without_a_record_or_process_units_the_settings_stay():
     from services.solver_service import SolverConfig
 
-    cfg = SolverConfig()
-    assert RS.with_the_plans_method(_process_net(), cfg) is cfg
+    chosen, cfg = SolverConfig(process_uc="linearised"), SolverConfig()
+    assert RS.with_the_plans_method(_process_net(), chosen) is chosen
     n = _planned("binary")
     n.links["eh_process"] = False
     assert RS.with_the_plans_method(n, cfg) is cfg

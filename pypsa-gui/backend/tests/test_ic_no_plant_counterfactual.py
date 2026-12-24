@@ -41,10 +41,11 @@ FLAG_OF = {
 def _block(monkeypatch, flags):
     for name in ("_avoided_co2", "_incremental_split", "_lost_product"):
         monkeypatch.setattr(R, name, lambda *_: None)
-    result = SimpleNamespace(flags=flags, reasons={})
+    result = SimpleNamespace(flags=flags, reasons={}, metrics={})
     template = SimpleNamespace(lines=[], first_year=2030)
     case = SimpleNamespace(
-        counterfactual=[template], templates=[template], counterfactual_hash=None
+        counterfactual=[template], templates=[template], counterfactual_hash=None,
+        inputs=SimpleNamespace(currency="EUR"),
     )
     return R._counterfactual_block(result, case)
 

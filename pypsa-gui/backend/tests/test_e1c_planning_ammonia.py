@@ -269,8 +269,7 @@ def test_it_solves_and_its_case_builds_from_2026(reset_backend):
                                   queue.SimpleQueue(), state_update=lambda **k: state.update(k))
     assert status in ("ok", "optimal"), (status, cond)
     assert list(n.investment_periods) == [2026, 2029, 2040]
-    assert [r["period"] for r in state["last_process_uc_check"]["periods"]] in (
-        [2026, 2029, 2040], ["2026", "2029", "2040"])
+    assert state["last_process_uc_check"] is None  # planned with real starts: nothing left to check
     Bl.clear_cache()
     base = Bl.solve_baseline(n, cfg, baseline_plan(n, cfg))
     case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),

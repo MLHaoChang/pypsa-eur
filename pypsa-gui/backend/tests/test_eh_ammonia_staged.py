@@ -191,8 +191,22 @@ def test_the_sidecars_are_current():
 
 
 @pytest.mark.live_solve
-def test_it_solves_linearised_with_a_binary_check_per_period(reset_backend):
+def test_it_plans_with_real_starts_and_has_prices(reset_backend):
+    from harness.solve_validity import has_fixed_start_prices
+    from services.solver import real_starts
+
     n, state, _ = _plan("base")
+    assert state["last_process_uc_check"] is None  # nothing left to check
+    record = real_starts.plan_record(n)
+    assert (record["process_uc_mode"], record["plan_method"]) == ("binary", "real_starts")
+    assert record["reached_gap"] <= 1e-3 and has_fixed_start_prices(n)
+    on = n.links_t.status["haber_bosch"]
+    assert ((on < 1e-6) | (on > 1 - 1e-6)).all()
+
+
+@pytest.mark.live_solve
+def test_it_solves_linearised_with_a_binary_check_per_period(reset_backend):
+    n, state, _ = _plan("linearised", process_uc="linearised")
     assert np.isfinite(n.objective) and n.objective > 0
     check = state["last_process_uc_check"]
     assert check["status"] == "ok"
@@ -252,7 +266,7 @@ def test_when_it_runs_it_never_runs_below_the_minimum_load_times_u(reset_backend
 
 @pytest.mark.live_solve
 def test_the_plan_pays_no_start_up_cost_and_the_check_reports_its_gap(reset_backend):
-    n, state, _ = _plan("base")
+    n, state, _ = _plan("linearised", process_uc="linearised")
     assert n.links.at["haber_bosch", "start_up_cost"] == 0.0
     for r in state["last_process_uc_check"]["periods"]:
         assert r["delta"] is not None and np.isfinite(r["delta"])
@@ -348,7 +362,7 @@ def test_the_re_fleet_scales_here_and_the_h2_hub_keeps_its_own(n0):
 
 @pytest.mark.live_solve
 def test_the_check_reports_a_finite_gap_in_every_period(reset_backend):
-    n, state, _ = _plan("base")
+    n, state, _ = _plan("linearised", process_uc="linearised")
     rows = state["last_process_uc_check"]["periods"]
     assert [r["period"] for r in rows] == list(YEARS)
     for r in rows:
