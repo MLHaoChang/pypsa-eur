@@ -115,19 +115,17 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
 
 @pytest.mark.parametrize(
     ("saved_mw", "library_mva", "meets", "firm_mw"),
-    [(58.0, 10.0, False, 10.0), (58.0, 30.0, False, 29.85), (0.0, 63.0, True, 62.685)],
+    [(58.0, 10.0, False, 10.0), (58.0, 30.0, True, 29.85), (0.0, 63.0, True, 62.685)],
 )
 def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     saved_mw, library_mva, meets, firm_mw
 ):
     """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
 
-    By hand, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out 3 % of the
-    time each, the grid link 0.2 %, the site transformer 0.2065 % (18.09 h a year, `test_template_outage_data`).
-    With 63 MW: 0.997935 * (1 - 0.002 * (1 - 0.97**4)) = 99.77 %. Without a link: 0.997935 * 0.97**4 = 88.35 %.
-    The engine gives that figure for a link too small to carry the load alone as well. It is strict on purpose:
-    gensets on one fuel line get no credit beside a partial grid connection (issue 55). The exact count is 99.25 %
-    at 10 MW and 99.77 % at 30 MW; both meet the 99 % target, and only the engine's strict rule fails them."""
+    By hand, without the balance-of-plant blocks: servers and cooling need 51.5 MW, more than the four gensets
+    of 10 MW (each out 3 % of the time), so the grid link (0.2 %) and the site transformer (0.2065 %, 18.09 h a
+    year, `test_template_outage_data`) are always needed. With 10 MW the site is short even with everything up.
+    With 30 MW (29.85 after losses) three gensets are needed too, with 63 MW none."""
     n, t = _setup(target=0.99)
     for col, v in (
         ("p_nom_extendable", True),
@@ -146,8 +144,8 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     plan = t.plan(state)
     assert plan["sizes"][f"links:{M.LINK}"] == library_mva
     seen = t.ram(plan, state)
-    transformer = 1 - 0.002065448
-    hand = transformer * (1 - 0.002 * (1 - 0.97**4) if meets else 0.97**4)
+    three = 0.97**4 + 4 * 0.03 * 0.97**3
+    hand = (1 - 0.002065448) * 0.998 * {10.0: 0.0, 30.0: three, 63.0: 1.0}[library_mva]
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
