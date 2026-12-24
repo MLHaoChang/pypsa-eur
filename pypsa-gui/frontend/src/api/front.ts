@@ -24,6 +24,8 @@ export interface FrontMc {
 export interface FrontPointValues {
   capex_eur_per_yr: number | null
   opex_eur_per_yr: number | null
+  /** The part of opex sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur_per_yr?: number | null
   total_eur_per_yr: number | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
