@@ -4,7 +4,7 @@
 # E1-57 Rolling windows read an always-on plant as just started
 
 Status: ready-for-agent (session_01G7qCunu65TwcJf3FSH2pXE, right after E1-56)
-Rank: A proposed, GK A decides
+Rank: A (GK A)
 Found by: the builder of E1-54 on master 631971ac, 2026-12-24; not repeated by the coordinator
 
 A study solved in rolling windows, with an always-on plant that has a ramp limit and any on/off unit of the same kind (generator or link). From the second window on PyPSA reads the always-on plant as just started.
