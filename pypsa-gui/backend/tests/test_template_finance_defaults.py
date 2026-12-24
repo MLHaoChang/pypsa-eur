@@ -57,7 +57,7 @@ def test_the_tax_rule_resolves_for_every_owned_asset(tid):
     )
     assert res.missing == []
     # Straight line throughout: a later stage cannot take the degressive election (P5).
-    assert "degressive_afa_elected" not in res.flags
+    assert not any(f.startswith("degressive_afa_elected") for f in res.flags)
 
 
 def test_depreciation_classes_follow_the_afa_table_where_it_lists_the_asset():

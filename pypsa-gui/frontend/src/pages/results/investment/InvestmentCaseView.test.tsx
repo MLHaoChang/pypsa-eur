@@ -163,6 +163,18 @@ describe('InvestmentCaseView', () => {
       .toMatch(/Out of date: the grid checks' equipment, the owner assets' investment columns changed/)
   })
 
+  it.each([
+    [['solve_rules'], 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'],
+    [['finance_inputs', 'solve_rules'], 'Out of date: finance inputs, how the app solves this project changed since this report was computed. Run the solve again, then the investment case.'],
+  ])('sends the user to the solve first when only the app changed: %j', async (changed, text) => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-stale').textContent).toBe(text)
+  })
+
   it('says in words that a case is out of date because the LCOE rule changed (E5-01)', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
       report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['case_rules'] } })

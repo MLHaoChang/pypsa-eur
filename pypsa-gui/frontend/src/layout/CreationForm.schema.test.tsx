@@ -71,6 +71,16 @@ describe('the creation form speaks the schema’s units', () => {
     expect(body).not.toHaveProperty('capital_cost')
   })
 
+  it('a conventional unit asks for its efficiency; left empty, none is sent (E5-34)', async () => {
+    renderItem('thermal')
+    expect(inputFor('Efficiency').value).toBe('')
+    fireEvent.change(inputFor('Efficiency'), { target: { value: '40' } })
+    expect((await submit('AC bus', '', networkApi.createGenerator)).efficiency).toBeCloseTo(0.4, 12)
+    cleanup(); vi.mocked(networkApi.createGenerator).mockClear()
+    renderItem('thermal')
+    expect(await submit('AC bus', '', networkApi.createGenerator)).not.toHaveProperty('efficiency')
+  })
+
   it('a heat pump’s COP snapped in by its type shows in % and posts as stored', async () => {
     renderItem('power_to_heat')
     fireEvent.change(inputFor('Type'), { target: { value: 'heat-pump-ground' } })

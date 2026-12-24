@@ -31,6 +31,9 @@ def workflow_environment(client, session_ctx, _auth_db, tmp_path, monkeypatch):
     path = tmp_path / "templates" / "ieee39"
     path.mkdir(parents=True)
     template.export_to_netcdf(path / "network.nc")
+    # The two costs are compared to the unit, and the units switch on and off: at the default gap of 1 % either solve
+    # may stop at a plan with starts the other has not (3,000 of 1.2 million apart, E1-39).
+    (path / "solver_config.json").write_text(json.dumps({"mip_gap": 0.0}))
     monkeypatch.setattr(projects, "_PROJECT_TEMPLATES_DIR", path.parent)
     with _auth_db[1]() as db:
         row = resolve_session_row(db, client.cookies.get(get_settings().session_cookie_name))
@@ -61,7 +64,16 @@ def last_preview_id(request):
     return {"preview_id": found[-1]}
 
 
-def phases(names):
+def ranked_hours():
+    """The hours the refined study ranks. They follow from the dispatch, and with every generator at the same cost many
+    dispatches are optimal: which one the solver returns is not the study's concern."""
+    from services import gridspine_service as gs, project_registry
+    with chat_tools._acting() as (db, user):
+        return sorted({int(r["hour"]) for r in gs.list_ranked_snapshots(project_registry.resolve_project(db, user, STUDY))})
+
+
+def phases(names, hours=()):
+    """``hours``: ``ranked_hours``, known only when the refined study has run."""
     return [
         ("baseline", f"In this disposable integration test, create a new ieee39 project named {BASE!r}. "
          "Read its generators, set every generator's marginal_cost to 10 with one preview and apply, "
@@ -131,11 +143,11 @@ def phases(names):
              ("gridspine_assess_connection", {"project_id": STUDY, "bus": "BUS_16", "load_mw": 1})]),
         ("assessment_followup", f"Finish the refined {STUDY!r} interpretation: avoid truncated whole-study "
          "output by reading gridspine_get_connection_assessments separately for EACH selected hour "
-         "(7, 8, 11, 18, 19, 22, 23), using its hour filter. Count only rows whose check is connection. "
+         f"({', '.join(map(str, hours))}), using its hour filter. Count only rows whose check is connection. "
          "Include 'connection_pass=X; connection_fail=Y' with the actual counts, and explain the failures "
          "and next investigation. Retain the steady-state/compliance limitations. Do not rerun engines.", [
              ("gridspine_get_connection_assessments", {"project_id": STUDY, "hour": h})
-             for h in (7, 8, 11, 18, 19, 22, 23)]),
+             for h in hours]),
     ]
 
 
@@ -172,6 +184,7 @@ def state_oracle(phase, frames, state, *, check_text=True):
     if phase == "baseline":
         n = saved(BASE)
         assert set(n.generators.marginal_cost) == {10} and n.objective > 0
+        assert PyPSAService.get_active_context().solver_state["solver_config"].mip_gap == 0.0
         state["baseline_objective"] = float(n.objective)
         state["generation_energy"] = float(n.generators_t.p.sum(axis=1).mul(n.snapshot_weightings.objective).sum())
         if check_text:
@@ -180,6 +193,7 @@ def state_oracle(phase, frames, state, *, check_text=True):
     elif phase == "sensitivity":
         n, base = saved(SENS), saved(BASE)
         assert set(n.generators.marginal_cost) == {20} and set(base.generators.marginal_cost) == {10}
+        assert PyPSAService.get_active_context().solver_state["solver_config"].mip_gap == 0.0
         assert abs(n.objective - base.objective - 10 * state["generation_energy"]) < 10
         assert any(c["tool_name"] == "compare_scenarios" for c in calls)
         state["sensitivity_objective"] = float(n.objective)
@@ -252,7 +266,10 @@ class WaitingFakeProvider(FakeProvider):
 def test_real_workflow_fixture_without_api(workflow_environment):
     session, names = workflow_environment
     state = {}
-    for phase, prompt, operations in phases(names):
+    for i, (phase, prompt, operations) in enumerate(phases(names)):
+        if phase == "assessment_followup":
+            _, prompt, operations = phases(names, ranked_hours())[i]
+            assert len(operations) >= state["baseline_ranked_hours"] > 0
         provider = WaitingFakeProvider([{"blocks": [{"type": "tool_use", "id": f"{phase}_{i}", "name": name,
                                                "input": args}]} for i, (name, args) in enumerate(operations)]
                                 + [{"blocks": [{"type": "text", "text": "fixture"}]}])
@@ -274,6 +291,8 @@ def test_live_autonomous_project_gridspine_workflow(workflow_environment, compre
     state = result["oracles"]
     for i, (phase, prompt, _) in enumerate(phases(names)):
         try:
+            if phase == "assessment_followup":
+                prompt = phases(names, ranked_hours())[i][1]
             if i < len(result["turns"]):
                 prior = result["turns"][i]
                 replay, old_ids = [], {}

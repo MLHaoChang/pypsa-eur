@@ -85,6 +85,7 @@ from gridspine.ingest.import_result import (
     ImportResult,
     Unmapped,
 )
+from gridspine.ingest.load_pf import FROM_FILE, Q_SET_SOURCE
 from gridspine.ingest.psse_dyr_parse import (
     LAYOUTS,
     machine_id,
@@ -328,6 +329,7 @@ def build_network(case: RawCase):
             p_set=p.values,
             q_set=q.values,
             active=[live(b, s) for b, s in zip(ld["I"], ld["STATUS"])],
+            **{Q_SET_SOURCE: FROM_FILE},
         )
         for col, src in (
             ("p_constant_power_mw", "PL"),

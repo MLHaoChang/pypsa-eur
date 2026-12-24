@@ -591,7 +591,7 @@ def test_the_monte_carlo_goal_and_the_loops_read_not_confident():
     from services.adequacy.lole_verdict import lole_verdict, not_confident_copy
 
     met = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000)
-    held = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000, "Too small.")
+    held = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000, withheld="Too small.")
     assert met["verdict"] == "pass" and "withheld" not in met
     assert (held["verdict"], held["confident"], held["withheld"]) == (
         "not_confident",
@@ -599,7 +599,9 @@ def test_the_monte_carlo_goal_and_the_loops_read_not_confident():
         "Too small.",
     )
     assert (
-        lole_verdict(1.5, [1.2, 1.8], 1.0, 0.1, 500, 10000, "Too small.")["verdict"]
+        lole_verdict(1.5, [1.2, 1.8], 1.0, 0.1, 500, 10000, withheld="Too small.")[
+            "verdict"
+        ]
         == "miss"
     )
     words = not_confident_copy(

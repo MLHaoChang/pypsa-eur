@@ -125,6 +125,42 @@ def test_both_tanks_are_extendable_priced_and_cyclic_per_period(n0):
     assert n0.stores.at["h2_storage", "overnight_cost"] == pytest.approx(60046.9)
 
 
+def test_the_site_already_has_a_free_tank_for_one_day_of_the_first_delivery(n0):
+    t = n0.stores.loc["nh3_tank_existing"]
+    assert (t.bus, t.carrier) == ("nh3", "NH3") and not t.e_nom_extendable
+    assert t.e_nom == pytest.approx(50.0 * A.MWH_PER_T)
+    assert t.e_nom == pytest.approx(24 * A.delivery_mw(2027))
+    assert t.overnight_cost == t.capital_cost == 0.0
+    assert t.e_cyclic and t.e_cyclic_per_period
+    row = next(r for r in T.TEMPLATE_META["eh_ammonia_staged"]["ledger"] if r["item"] == "existing NH3 tank")
+    assert row["source"] == "assumed"
+
+
+def test_the_site_as_it_stands_runs_the_plant_in_2027_only_with_its_tank(reset_backend):
+    """The investment case's comparison site: nothing new is built, the plant starts and stops for real."""
+    from services.results.baseline import baseline_network, reference_supplies
+    from services.results.finance_case import baseline_plan
+    from services.solver_service import run_simulation
+    from routers.projects import _solver_config_from_dict
+
+    def hours_on(with_tank):
+        n = T.BUILDERS["eh_ammonia_staged"]()
+        cfg = _solver_config_from_dict(T.solver_config("eh_ammonia_staged"))
+        cfg.process_uc, cfg.mip_gap, cfg.mip_time_limit_s = "binary", 0.01, 300
+        if not with_tank:
+            n.remove("Store", "nh3_tank_existing")
+        # Without the ramp limits, whose rows get their own correction: they don't decide this.
+        n.links.loc["haber_bosch", ["ramp_limit_up", "ramp_limit_down"]] = np.nan
+        site = baseline_network(n, baseline_plan(n, cfg), reference_supplies(n, cfg))
+        status, cond = run_simulation(cfg, site, threading.Lock(), threading.Event(), queue.SimpleQueue(),
+                                      state_update=lambda **k: None)
+        assert (status, cond) == ("ok", "optimal")
+        return int((site.links_t.p0["haber_bosch"].loc[2027] > 1e-3).sum())
+
+    assert hours_on(False) == 0
+    assert hours_on(True) > 84
+
+
 def test_the_ledger_has_a_row_for_every_ammonia_number(n0):
     ledger = " | ".join(f"{r['item']} {r['value']}" for r in T.TEMPLATE_META[TID]["ledger"])
     for needle in ("5.166", "5.93", "0.2473", "160 t/d", "0.4", "24 h / 8 h", "0.2", "97", "800", "50 / 100 / 150",

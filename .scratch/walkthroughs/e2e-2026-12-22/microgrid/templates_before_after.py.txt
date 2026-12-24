@@ -1,0 +1,17 @@
+import os, shutil
+import pandas as pd, pytest
+from services import campus_electrical_service as ce, campus_island_verdict as civ, project_registry
+from tests.test_campus_island_cuts_e2e import user_and_db  # noqa
+from tests.test_microgrid_gfm_demo import _frequency_check
+from tests.test_eh_staged_hubs import T, _solve
+@pytest.mark.parametrize("tid", os.environ["TIDS"].split(","))
+def test_t(user_and_db, reset_backend, monkeypatch, tmp_path, tid):
+    db, user = user_and_db
+    n = _solve(tid, monkeypatch, tmp_path)[0]
+    row = project_registry.create_root(db, user, tid)
+    d = project_registry.ensure_project_dir(row)
+    n.export_to_netcdf(str(d / "network.nc")); T.write_sidecars(d, tid); ce.draft(row)
+    run = _frequency_check(row)
+    out = f"{os.environ['OUT']}/{tid}"; shutil.rmtree(out, ignore_errors=True); shutil.copytree(run, out)
+    j = civ.judge(run)
+    open(out + "/verdict.txt", "w").write(f"{j.verdict}\n{j.record}\n{j.fails}\n" + pd.read_csv(run / "campus_freq_losses.csv").to_string())
