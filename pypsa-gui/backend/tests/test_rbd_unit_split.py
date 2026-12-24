@@ -762,3 +762,21 @@ def test_a_result_from_before_reads_out_of_date_where_the_link_counts_otherwise(
     n.remove("Generator", "e2")
     change(n)
     assert pin(n, _units()) == (SHARED_PATH_RULE if old else "")
+
+
+@pytest.mark.parametrize("way", ["away", "elsewhere"])
+def test_an_import_link_that_brings_the_site_nothing_is_left_out(way):
+    """One runs only away from the site, one ends at the neighbour's: engines behind them are no supply here."""
+    n = _engines_only(10.0)
+    n.add("Bus", "far", v_nom=11.0, carrier="AC")
+    _engine(n, "e3", "far")
+    _second_link(n)
+    end = "mv" if way == "away" else "neighbour"
+    if way == "elsewhere":
+        n.add("Bus", "neighbour", v_nom=11.0, carrier="AC")
+        n.links.loc["import 2", "p_min_pu"] = -1.0
+    n.links.loc["import 2", ["bus0", "bus1"]] = [end, "far"]
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
+    assert "e3" not in _names(m)
+    assert _said(m, "import 2") == []
