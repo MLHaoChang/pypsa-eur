@@ -12,7 +12,6 @@ import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
 import ScenarioBundleManager from './pages/scenarioBundle/ScenarioBundleManager'
 import BottomPanel from './layout/BottomPanel'
 import StatusBar from './components/StatusBar'
-import { CriticalBusCorrection } from './components/CriticalBusCorrection'
 import MapModeSwitcher from './components/MapModeSwitcher'
 import SnapshotPicker from './components/SnapshotPicker'
 import TopologyCanvas, { MINIMAP_MIN_CANVAS_PX } from './pages/TopologyCanvas'
@@ -841,7 +840,6 @@ export default function App() {
         </div>
 
         <FlowReturnButton />
-        <CriticalBusCorrection />
         <StatusBar />
         <CommandPalette />
         <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />

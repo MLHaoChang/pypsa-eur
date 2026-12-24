@@ -34,15 +34,10 @@ three back.
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
 
 import numpy as np
 
 from services import dc_candidates, dc_cooling_plant
-from services.dc_assumed import CORRECTED_KEY
-
-_log = logging.getLogger(__name__)
 
 #: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
 AMBIENT_KEYS = (
@@ -122,7 +117,6 @@ def update_dc_load(
     *,
     overwrite_series: bool = False,
     solver_state: dict | None = None,
-    on_opening: Callable[[], None] | None = None,
 ) -> dict:
     """Apply ``patch`` to the stored spec and, when PUE or critical share
     moved, to ``network``'s it_load and cooling series. Returns
@@ -140,23 +134,14 @@ def update_dc_load(
     (``dc_range_shortened``): the steps left out would have no load.
 
     ``solver_state`` is the live session's solver state (``solver_config``
-    in it), which a candidate change edits under the solver-state lock.
-
-    ``on_opening`` is set for the app's own correction (``due_on_opening``): it
-    saves the corrected network, and only then are the stored spec and the mark
-    written, so the two never say "corrected" over the old load. The share stays
-    an assumed value, and the mark makes the correction happen once."""
+    in it), which a candidate change edits under the solver-state lock."""
     from services.adequacy.dc_backup import (
         DcBackupError,
         _meta,
         _write_meta,
         project_spec,
     )
-    from services.dc_assumed import (
-        drop_changed,
-        share_kept_by_a_person,
-        stored_list,
-    )
+    from services.dc_assumed import drop_changed, stored_list
     from services.dc_load_profile import DcLoadError, check_critical_load
     from services.template_marker import write_lock
 
@@ -250,10 +235,6 @@ def update_dc_load(
         )
         if stored_share and _series_stay(network, tpl, tid, checked, planning):
             kept = True
-        elif stored_share and share_kept_by_a_person(_meta(project_dir)):
-            # Undone after the correction on opening: no edit moves it, and it
-            # refuses none that it was not refused for before.
-            kept = checked.it_share_at_design() <= 1.0
         elif stored_share and _share_is_the_templates(project_dir, tpl):
             # With no room beside the curtailable share it stays, with its notice
             # (``dc_load_inputs``); a PUE that cannot hold the losses is refused.
@@ -363,8 +344,6 @@ def update_dc_load(
                 raise DcLoadUpdateError(str(exc), exc.field, exc.kind) from None
             raise
     try:
-        if on_opening is not None:
-            on_opening()
         with write_lock(project_dir):
             meta = _meta(project_dir)
             old = meta["dc_load"]
@@ -392,11 +371,7 @@ def update_dc_load(
             # even at the same value. A project without a readable list (made
             # before it) keeps none: its marks are worked out at read time.
             if stored is not None:
-                meta["dc_load"]["assumed"] = (
-                    stored if on_opening is not None else drop_changed(stored, patch)
-                )
-            if on_opening is not None:
-                meta[CORRECTED_KEY] = True
+                meta["dc_load"]["assumed"] = drop_changed(stored, patch)
             _write_meta(project_dir, meta)
     except Exception:
         if saved is not None:
@@ -424,30 +399,6 @@ def update_dc_load(
             else {}
         ),
     }
-
-
-def due_on_opening(project_dir, tpl) -> bool:
-    """Whether the app may correct this project's critical share when it is
-    opened (E6-04): too small, never typed, with room for the IT load, and not
-    corrected before. An undo leaves the mark, so it holds for everyone. The
-    marker may come from an imported file: whatever cannot be read is not due."""
-    from services.adequacy.dc_backup import _meta, project_spec
-    from services.dc_load_inputs import critical_shortfall
-
-    try:
-        if _meta(project_dir).get(CORRECTED_KEY, False) is not False:
-            return False
-        _tid, spec, _planning = project_spec(project_dir, tpl)
-        return (
-            critical_shortfall(spec) is not None
-            and spec.it_share_at_design() + spec.curtailable_share <= 1.0 + 1e-9
-            and _share_is_the_templates(project_dir, tpl)
-        )
-    except Exception as exc:  # noqa: BLE001 - see the docstring
-        _log.info(
-            "no correction on opening: unreadable set-up (%s)", type(exc).__name__
-        )
-        return False
 
 
 def _share_is_the_templates(project_dir, tpl) -> bool:
