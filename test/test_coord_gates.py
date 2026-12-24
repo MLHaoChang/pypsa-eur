@@ -194,7 +194,7 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
     states = review_states(markers, head)
-    assert carried(states, markers, files, 7, head, "master")["GK"] == word
+    assert carried(states, markers, files, 7, head, "claude/x", "master")["GK"] == word
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -203,7 +203,7 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     [
         ("nothing", "claude/x", "carried ok", "waits"),
         ("fixed and approved", "claude/x", "ok", "waits"),
-        ("nothing", "claude/batch-top", "carried ok", None),
+        ("nothing", "claude/batch-top", "old ok", None),
         ("landed", "claude/x", "carried ok", None),
         ("rebuilt", "claude/x", "carried ok", "waits"),
         ("deleted", "claude/x", "old ok", "check"),
@@ -245,7 +245,7 @@ def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
     states = review_states(markers, head)
-    assert carried(states, markers, ENGINE, 7, head, "master")["GK"] == word
+    assert carried(states, markers, ENGINE, 7, head, branch, "master")["GK"] == word
     lines = waiting(7, head, branch, "master")
     if wait == "waits":
         assert lines == ["waits for batch claude/batch-a to land"]
@@ -324,5 +324,8 @@ def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
     fetch_targets.cache_clear()
     markers = [("GK", "OK", OLD)]
     states = review_states(markers, HEAD)
-    assert carried(states, markers, ENGINE, 7, HEAD, "master")["GK"] == "old ok"
+    assert (
+        carried(states, markers, ENGINE, 7, HEAD, "claude/x", "master")["GK"]
+        == "old ok"
+    )
     fetch_targets.cache_clear()

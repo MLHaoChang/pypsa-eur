@@ -149,8 +149,13 @@ def waiting(number, head, branch, base):
         return unread
 
 
-def carried(states, markers, files, number, head, base):
-    """``states`` with each "old ok" that ``carries.py`` holds as "carried ok"."""
+def carried(states, markers, files, number, head, branch, base):
+    """
+    ``states`` with each "old ok" that ``carries.py`` holds as "carried ok".
+
+    On a batch PR, which waits for no batch, a batch merge carries no OK.
+    """
+    own_batch = branch.startswith("claude/batch-")
     last = {who: sha for who, _, sha in markers}
     old = {who: last[who] for who, state in states.items() if state == "old ok"}
     if not old or any(GATE.match(f) for f in files) or not fetch_targets(base):
@@ -164,7 +169,7 @@ def carried(states, markers, files, number, head, base):
                 head,
                 f"refs/remotes/origin/{base}",
                 base,
-                "refs/remotes/origin/claude/batch-*",
+                None if own_batch else "refs/remotes/origin/claude/batch-*",
             )
         except (RuntimeError, OSError):
             continue
@@ -242,12 +247,9 @@ def main():
             )
             try:
                 head, states, markers, files, ci = job.result()
-                states = carried(
-                    states, markers, files, pr["number"], head, pr["base"]["ref"]
-                )
-                waits = waiting(
-                    pr["number"], head, pr["head"]["ref"], pr["base"]["ref"]
-                )
+                names = pr["head"]["ref"], pr["base"]["ref"]
+                states = carried(states, markers, files, pr["number"], head, *names)
+                waits = waiting(pr["number"], head, *names)
                 left = needs(files, states, ci, waits)
             except (RuntimeError, KeyError, ValueError) as exc:
                 failed = 1

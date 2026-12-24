@@ -1109,6 +1109,38 @@ def test_equal_content_does_not_skip_the_wait(repos, batch):
     assert f"{WAIT}: blocks" in out
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_on_a_batch_pr_a_batch_merge_carries_no_ok(repos, template_script, template):
+    """It waits for no batch, and any session can push a branch of that name."""
+    remote, clone = repos
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = {"branch": "claude/batch-mine", **(kw if template else {})}
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    commit(remote, {"m.py": "m\n"}, "m")
+    merge_into_pr(remote, "master")
+    publish_pr(remote, NOTES, "notes")
+    status, out = gate(clone, old, **kw)
+    assert status == 0 and f"GK OK @{old}: carries" in out, out
+    batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+    merge_into_pr(remote, "claude/batch-a")
+    status, out = gate(clone, old, **kw)
+    assert status == 1 and f"GK OK @{old}: stale" in out, out
+
+
+def test_a_batch_list_that_cannot_be_read_blocks(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    fake = clone.parent / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(
+        '#!/bin/bash\n[[ "$1" == fetch && "$*" == *claude/batch-* ]] && exit 1\n'
+        f'exec {shutil.which("git")} "$@"\n'
+    )
+    fake.chmod(0o755)
+    status, out = gate(clone, old)
+    assert status == 1 and "batch wait: not checked: blocks" in out, out
+
+
 def fixed_and_approved(remote):
     """A batch merged, a small fix on top, and the OK on that head."""
     approved_pr_merging_a_batch(remote)
@@ -1205,7 +1237,8 @@ def test_a_note_that_is_no_plain_file_is_named(repos, mode):
     assert sha[:7] in refused(clone, old)
 
 
-def test_a_directory_rename_split_is_no_clean_merge(repos):
+@pytest.mark.parametrize("moved_on", [True, False], ids=["merge", "equal-content"])
+def test_a_directory_rename_split_is_no_clean_merge(repos, moved_on):
     """git exits 1 and lists no path for it."""
     remote, clone = repos
     commit(remote, {f"d/f{i}": f"{i}\n" * 9 for i in range(1, 5)}, "d")
@@ -1227,7 +1260,8 @@ def test_a_directory_rename_split_is_no_clean_merge(repos):
     assert len(git(remote, "rev-list", "--parents", "-n1", head).split()) == 3
     git(remote, "update-ref", "refs/pull/7/head", head)
     git(remote, "checkout", "-q", "master")
-    commit(remote, {"m.py": "m\n"}, "m")
+    if moved_on:  # else the head is what git makes of the approved commit and master
+        commit(remote, {"m.py": "m\n"}, "m")
     assert "hand-merged" in refused(clone, old)
 
 

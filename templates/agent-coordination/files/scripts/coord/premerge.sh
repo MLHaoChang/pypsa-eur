@@ -299,7 +299,8 @@ verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
 }
 
 # The wait for a merged batch depends on the head, not on any OK. A batch PR (its
-# own branch is claude/batch-*, as GitHub names it) brings batches in by design.
+# own branch is claude/batch-*, as GitHub names it) brings batches in by design; any
+# session can push such a name, so there a batch merge carries no OK.
 branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
 if [[ $branch != claude/batch-* ]]; then
   if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$base_sha" "$base_branch" "$batches"); then
@@ -314,6 +315,8 @@ if [[ $branch != claude/batch-* ]]; then
     fail=1
     reasons+=("batch wait: not checked")
   fi
+else
+  batches=
 fi
 
 if verdicts=$(command -v gh >/dev/null &&
