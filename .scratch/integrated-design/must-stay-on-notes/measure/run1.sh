@@ -1,0 +1,3 @@
+# run1.sh worktree template...
+S=/tmp/claude-0/s/229233188968/scratchpad/rec; export OMP_NUM_THREADS=1; w=$1; shift
+for t in "$@"; do PYTHONPATH=/home/user/r-$w /root/.venv-pypsa-gui/bin/python $S/measure.py /home/user/r-$w/pypsa-gui/backend $S/$w-$t.json $t 2000 apply_pack,ens_solve,mc_certify,assemble >/dev/null 2>$S/$w-$t.err; done
