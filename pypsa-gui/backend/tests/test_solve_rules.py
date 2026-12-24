@@ -148,6 +148,7 @@ def test_no_merge_drops_a_rule():
         "converter_period_weights",
         "battery_wear",
         "shut_branch_opens_its_ring",
+        "sized_line_gets_its_impedance",
         "margin_counts_reach",
         "margin_branch_limits",
         "margin_rings",
