@@ -380,18 +380,74 @@ def test_two_assumed_supplies_that_could_each_carry_the_load_are_no_pass():
     assert "if the tank holds 900 MWh (assumed)" in I.fuel_if_assumed(facts)
 
 
-@pytest.mark.live_solve
-@pytest.mark.parametrize("source, mw", [("datasheet", 10.0), ("assumed", 0.0)])
-def test_only_an_entered_tank_reaches_the_solve(source, mw):
-    """The battery carries the ride-through, so only the fuel rows ask for a genset that can burn the tank."""
-    n = _net(("g0", "diesel", 0.0, 0.4))
+def _sized_genset(carrier="diesel", p_nom_max=50.0):
+    """A genset the plan may size, beside a battery that carries the ride-through: only the fuel rows ask for it."""
+    n = _net(("g0", carrier, 0.0, 0.4))
     n.generators.loc["g0", ["p_nom_extendable", "capital_cost"]] = [True, 1.0]
-    island = _island(n, fuel_tank_mwh=600.0, tank_source=source)
+    n.generators.loc["g0", "p_nom_max"] = p_nom_max
+    return n
+
+
+def _planned(n, island):
     island["units"]["g0"]["values"]["unit_mw"] = 5.0
-    assert n.optimize(
-        solver_name="highs", extra_functionality=I.island_extra_functionality(island)
-    ) == ("ok", "optimal")
+    extra = I.island_extra_functionality(island)
+    assert n.optimize(solver_name="highs", extra_functionality=extra) == (
+        "ok",
+        "optimal",
+    )
+    return n, n._island_facts["fuel"]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "carrier, said, mw, reads",
+    [
+        ("diesel", {"fuel_tank_mwh": 600.0}, 10.0, None),
+        # The gensets are sized whatever the assumed tank holds (GK A2), so only its size stays open.
+        (
+            "diesel",
+            {"fuel_tank_mwh": 700.0, "tank_source": "assumed"},
+            10.0,
+            "Reached, if",
+        ),
+        (
+            "diesel",
+            {"fuel_tank_mwh": 60.0, "tank_source": "assumed"},
+            10.0,
+            "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h",
+        ),
+        ("gas", {"holds": True}, 10.0, None),
+        ("gas", {}, 0.0, None),  # nobody said that the pipeline holds: not checked
+    ],
+)
+def test_the_gensets_are_sized_for_the_load_whatever_their_fuel(
+    carrier, said, mw, reads
+):
+    n = _sized_genset(carrier)
+    n, fuel = _planned(n, _island(n, **said))
     assert n.generators.at["g0", "p_nom_opt"] == pytest.approx(mw, abs=1e-6)
+    assert (I.fuel_if_assumed({"fuel": fuel}) or "").startswith(reads or "")
+    assert (fuel["status"] == "row") is (reads is None and mw > 0)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "tank, most, reads", [(200.0, 450.0, "Reached, if"), (100.0, 450.0, "Not decided")]
+)
+def test_an_assumed_tank_beside_a_store_with_a_largest_size(tank, most, reads):
+    """600 MWh are needed and the store gives at most ``most``: with 200 more it lasts, with 100 more it does not."""
+    n = _sized_store_beside("diesel")
+    n.stores.loc["tank0", "e_nom_max"] = most
+    extra = I.island_extra_functionality(
+        _island(n, fuel_tank_mwh=tank, tank_source="assumed")
+    )
+    assert n.optimize(solver_name="highs", extra_functionality=extra) == (
+        "ok",
+        "optimal",
+    )
+    said = I.fuel_if_assumed({"fuel": n._island_facts["fuel"]})
+    assert said.startswith(reads), said
+    assert ("; 150 MWh are needed" in said) is (reads == "Not decided")
 
 
 def test_a_damaged_record_of_the_tank_is_not_read():
