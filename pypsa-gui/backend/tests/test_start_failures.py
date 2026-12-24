@@ -15,6 +15,7 @@ import pytest
 from services.adequacy import rare_outages as ro
 from services.adequacy import start_failures as sf
 from services.adequacy import start_range, starts
+from services.adequacy.joint_unit_failures import joint_shares
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import mc_adequacy, simulate
 from services.adequacy.run_assumptions import start_rows
@@ -107,10 +108,8 @@ def test_the_users_own_group_replaces_the_assumed_one():
     three = sf.without_groups_of(model, {1})
     [group] = three.groups
     assert group.members == (0, 2, 3)
-    assert group.starts == starts.shares(starts.SHARED_STARTS, 3, high=False)
-    assert three.high.groups[0].starts == starts.shares(
-        starts.SHARED_STARTS, 3, high=True
-    )
+    assert group.starts == joint_shares(3, "start").of_one()
+    assert three.high.groups[0].starts == joint_shares(3, "start", high=True).of_one()
     assert sf.without_groups_of(model, {0, 1, 2}).groups == ()
     assert sf.without_groups_of(model, set()) == model
     assert sf.without_groups_of(None, {1}) is None

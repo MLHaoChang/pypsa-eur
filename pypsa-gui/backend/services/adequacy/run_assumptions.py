@@ -349,7 +349,7 @@ def start_rows(n) -> list[dict]:
     """How often the generators that have to start fail to, where that is
     assumed, and how often one cause takes several of them (E4-40)."""
     from services.adequacy import start_failures as sf
-    from services.adequacy.starts import SHARED_RUNNING, SHARED_STARTS, shares
+    from services.adequacy.joint_unit_failures import joint_shares
 
     def percent(x: float) -> str:
         return f"{_number(round(100 * x, 2))} %"
@@ -381,8 +381,8 @@ def start_rows(n) -> list[dict]:
             )
         if len(names) > 1:
             ends = [
-                sum(x for _k, x in shares(table, len(names), high=high))
-                for table in (SHARED_STARTS, SHARED_RUNNING)
+                sum(x for _k, x in joint_shares(len(names), mode, high=high).of_one())
+                for mode in ("start", "run")
                 for high in (False, True)
             ]
             out.append(

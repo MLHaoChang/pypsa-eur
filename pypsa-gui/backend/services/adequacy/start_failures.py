@@ -20,13 +20,8 @@ import dataclasses
 import math
 
 from services.adequacy.bop import GAS_CARRIERS, OIL_CARRIERS
-from services.adequacy.starts import (
-    SHARED_RUNNING,
-    SHARED_STARTS,
-    Group,
-    Starts,
-    shares,
-)
+from services.adequacy.joint_unit_failures import joint_shares
+from services.adequacy.starts import Group, Starts
 
 __all__ = [
     "CARRIERS",
@@ -102,6 +97,13 @@ def sets_of(n) -> list[str]:
     ]
 
 
+def _group(members: tuple, high: bool) -> Group:
+    start, run = (
+        joint_shares(len(members), m, high=high).of_one() for m in ("start", "run")
+    )
+    return Group(members, starts=start, running=run)
+
+
 def starts_of(n, units) -> Starts | None:
     """The sets among ``units``, which begin with ``n``'s own generators, or
     None when nothing has to start."""
@@ -116,13 +118,7 @@ def starts_of(n, units) -> Starts | None:
         for k, (_i, name) in enumerate(own):
             of.setdefault(_carrier(n, name), []).append(k)
         groups = tuple(
-            Group(
-                tuple(members),
-                starts=shares(SHARED_STARTS, len(members), high=high),
-                running=shares(SHARED_RUNNING, len(members), high=high),
-            )
-            for members in of.values()
-            if len(members) > 1
+            _group(tuple(members), high) for members in of.values() if len(members) > 1
         )
         return Starts(tuple(sets), groups=groups)
 
@@ -147,13 +143,7 @@ def without_groups_of(starts: Starts | None, taken) -> Starts | None:
             if members == g.members:
                 groups.append(g)
             elif len(members) > 1:
-                groups.append(
-                    Group(
-                        members,
-                        starts=shares(SHARED_STARTS, len(members), high=table_high),
-                        running=shares(SHARED_RUNNING, len(members), high=table_high),
-                    )
-                )
+                groups.append(_group(members, table_high))
         return dataclasses.replace(model, groups=tuple(groups), measured={})
 
     high = None if starts.high is None else left(starts.high, True)

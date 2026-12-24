@@ -10,6 +10,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from services.adequacy import joint_unit_failures as juf
 from services.adequacy import mc, starts
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
@@ -341,9 +342,11 @@ def test_a_cause_takes_each_set_in_its_share_of_the_failures(size):
 
 
 def test_a_larger_group_than_the_source_has_takes_the_shares_of_eight():
-    for table in (starts.SHARED_STARTS, starts.SHARED_RUNNING):
-        assert starts.shares(table, 9, high=True) == starts.shares(table, 8, high=True)
-        assert starts.shares(table, 1, high=True) == ()
+    for mode, table in (("start", juf.STARTS), ("run", juf.RUNNING)):
+        nine, eight, one = (
+            juf.joint_shares(m, mode, high=True).of_one() for m in (9, 8, 1)
+        )
+        assert dict(nine) == pytest.approx(dict(eight)) and one == ()
         for m, row in table.items():
             assert set(row) == set(range(2, m + 1))
             assert all(low < high for low, high in row.values())
@@ -354,10 +357,10 @@ def test_a_larger_group_than_the_source_has_takes_the_shares_of_eight():
 def test_the_events_hit_as_many_sets_as_the_sets_fail(m, high):
     """GK A2: events that take k of m come m x alpha_k / (alpha_1 + sum of k x
     alpha_k) x the rate of one set, and the sets hit are m x that rate."""
-    alpha = {k: x[high] for k, x in starts.SHARED_RUNNING[m].items()}
+    alpha = {k: x[high] for k, x in juf.RUNNING[m].items()}
     alpha[1] = 1.0 - sum(alpha.values())
     whole = sum(k * x for k, x in alpha.items())
-    share = dict(starts.shares(starts.SHARED_RUNNING, m, high=high))
+    share = dict(juf.joint_shares(m, "run", high=high).of_one())
     events = {k: m / k * x for k, x in share.items()}
     for k, x in events.items():
         assert x == pytest.approx(m * alpha[k] / whole)
