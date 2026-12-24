@@ -333,7 +333,7 @@ def _solve(n, *, operational: bool) -> dict:
     from tests.conftest import install_network_into_backend
 
     install_network_into_backend(n)
-    cfg = SolverConfig()
+    cfg = SolverConfig(process_uc="linearised")  # the plan that is checked
     sim_router._state["solver_config"] = cfg
     live = PyPSAService.get_network()
     if operational:
