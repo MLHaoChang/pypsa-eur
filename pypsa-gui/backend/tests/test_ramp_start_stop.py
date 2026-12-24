@@ -4,7 +4,9 @@ plant whose size the solve chooses."""
 from __future__ import annotations
 
 import itertools
+import queue
 import random
+import threading
 
 import numpy as np
 import pypsa
@@ -13,6 +15,7 @@ from scipy.optimize import linprog
 
 from services.solver import committable_ramp as R
 from services.solver import solve_rules
+from services.solver_service import SolverConfig, run_simulation
 
 P = 10.0
 BUY = 100.0
@@ -602,3 +605,37 @@ def test_a_gas_turbine_candidate_reads_out_of_date_only_where_the_ramp_is_slow()
     # A start of half an hour leaves 50 %, less than the 60 % an hour: the stop, without a limit, still counts.
     n.generators.loc["u", [R.RATE, R.START_H]] = [0.01, 0.5]
     assert R.touches(n)
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+@pytest.mark.parametrize("beside", [True, False])
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+def test_a_unit_built_in_a_later_stage_ramps_in_its_own_stages(strategy, beside, kind):
+    """Solved stage by stage, the first stage has no ramp rows for it, and needs none."""
+    n = _net([4.0, 6.0, 8.0], kind=kind)
+    n.set_investment_periods([2030, 2040])
+    c = n.c[kind]
+    if beside:
+        old = {
+            k: c.static.at["u", k]
+            for k in c.static
+            if k not in ("control", "sub_network", "p_nom_opt")
+        }
+        n.add(kind, "old", **{**old, "build_year": 2030, "lifetime": 5.0})
+    c.static.loc["u", ["build_year", "lifetime"]] = [2040, 20.0]
+    log = queue.SimpleQueue()
+    status = run_simulation(
+        SolverConfig(multi_investment_periods=True, solve_strategy=strategy),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        log,
+        state_update=lambda **_: None,
+    )
+    assert tuple(status) == ("ok", "optimal")
+    p = n.generators_t.p["u"] if kind == "Generator" else n.links_t.p0["u"]
+    assert p.loc[2030].tolist() == [0.0] * 3
+    assert p.loc[2040].round(6).tolist() == [4.0, 6.0, 8.0]
+    if beside:
+        p = n.generators_t.p["old"] if kind == "Generator" else n.links_t.p0["old"]
+        assert p.loc[2030].round(6).tolist() == [4.0, 6.0, 8.0]
