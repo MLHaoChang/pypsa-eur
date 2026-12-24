@@ -337,6 +337,13 @@ def test_no_plan_is_used_that_the_solver_did_not_finish(monkeypatch):
         m.solve_whole(m.costs, 1e-7)
 
 
+def test_the_solver_leaves_out_the_rule_that_can_crash_it():
+    """HiGHS 1.14's "Aggregator" ended the process on a random site; 1.16.1 solves the same plan. No exception would
+    reach the caller, so this keeps the rule off until the pinned version is one without the fault."""
+    m = P._Model(P.Dispatch(read_system(_site())), 48)
+    assert m.solver.getOptionValue("presolve_rule_off")[1] == 1 << 12
+
+
 # ── the end of the window, ranks, and units held back ─────────────────────
 
 
