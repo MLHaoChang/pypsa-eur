@@ -4873,10 +4873,11 @@ def preview_billing(body: BillingPreviewIn):
 
 
 @results_router.get("/cfe_score")
-def get_cfe_score():
+def get_cfe_score(hourly: bool = False):
     """Hourly 24/7 carbon-free matching of the site (P2 WP2.5,
     `services/results/cfe_score.py`). 204 before a solve or without a
-    commercial config."""
+    commercial config. ``?hourly=true`` adds each period's capped hourly rows
+    (DC 27 PR1); a plain bool, since the chat calls this handler directly."""
     from services.results.cfe_score import compute_cfe_score
 
     run = _results_run()
@@ -4887,7 +4888,7 @@ def get_cfe_score():
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
+    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df, hourly=hourly is True)
     return _not_solved() if payload is None else payload
 
 

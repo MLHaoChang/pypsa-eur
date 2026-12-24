@@ -151,14 +151,74 @@ def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
 
 def hour_keys(sns, timezone) -> np.ndarray:
     """Each snapshot's local clock hour (int64 ns), the score's matching unit."""
-    local = _lp._local_clock(sns, timezone)
+    local = _lp._local_clock(sns, timezone).as_unit("ns")   # `asi8` counts in the index's own unit
     return np.asarray(local.floor("h").asi8) if local.tz is None else \
         np.asarray(local.asi8 - (local.tz_localize(None).asi8
                                  - local.tz_localize(None).floor("h").asi8))
 
 
+# DC 27 PR1: the hourly rows behind each period's score, served only on request (`hourly=True`): the default
+# payload is master's, which the chat and the study chain read whole. Capped per period (MAX_HOURLY_ROWS) and over
+# the response (MAX_HOURLY_ROWS_RESPONSE shared among the periods); above the cap a run of consecutive rows is kept,
+# chosen by the fewest null rows, then the most unmatched energy (load − matched) over its known rows, then the
+# earliest, so an unknown hour never counts as 0. Runs within HOURLY_TIE_RTOL of the largest run's load tie: that is
+# rounding or solver noise. The true row count is served beside it (ruling #1353). Rows are
+# per period, so a run never spans periods.
+MAX_HOURLY_ROWS = 8784
+MAX_HOURLY_ROWS_RESPONSE = 17_568
+HOURLY_TIE_RTOL = 1e-6
+HOURLY_NOTE = (
+    "Each row is one local clock hour of the model's snapshots: weighted energy (Σ w·MW). The rows add up to the "
+    "period only when none is cut or null. On a sampled network, consecutive rows are not consecutive hours of the "
+    "year. A null is a value the run did not establish, never 0."
+)
+HOURLY_MISSING = "No hourly rows: {what} has no dispatch row in this run."  # a load, clean unit or link
+
+
+def _hour_label(key: int, tz) -> str:
+    """A local hour key (`hour_keys`) as its local ISO time, with its UTC offset in a zone (the two repeated
+    hours of an autumn clock change differ by it); a plain ISO time without a zone."""
+    t = pd.Timestamp(int(key))
+    return (t if tz is None else t.tz_localize("UTC").tz_convert(tz)).isoformat()
+
+
+def _hourly(hourly: pd.DataFrame, clean_h: pd.Series, tz, cap: int, missing: str | None) -> dict:
+    """Per local hour, the weighted energy (Σ w·MW, the score's own basis): load, clean supply, the matched part,
+    and ``weight_h``, the represented hours of the snapshots merged into that hour. A load not established in
+    the hour nulls its load, clean and matched; an unestablished clean source nulls clean and matched."""
+    total = len(hourly)
+    if missing is not None:
+        return {"rows": [], "total": total, "shown": 0, "truncated": total > 0, "reason": missing,
+                "note": HOURLY_NOTE}
+    load = hourly["load"].to_numpy(dtype=float)
+    clean = clean_h.to_numpy(dtype=float)
+    weight = hourly["w"].to_numpy(dtype=float)
+    lnan = hourly["lnan"].to_numpy() > 0
+    cnan = lnan | (hourly["cnan"].to_numpy() > 0)
+    matched = np.minimum(load, clean)
+    k = max(1, min(total, cap))
+    start = 0
+    if k < total:
+        ones = np.ones(k)
+        nulls = np.convolve(cnan.astype(float), ones, "valid")
+        unmatched = np.convolve(np.where(cnan, 0.0, load - matched), ones, "valid")
+        tol = HOURLY_TIE_RTOL * np.convolve(np.where(cnan, 0.0, np.abs(load)), ones, "valid").max()
+        fewest = np.flatnonzero(nulls == nulls.min())
+        start = int(fewest[np.argmax(unmatched[fewest] >= unmatched[fewest].max() - tol)])
+
+    def v(x, null):
+        return None if null else float(x)
+
+    rows = [{"snapshot": _hour_label(hourly.index[j], tz), "weight_h": float(weight[j]),
+             "load_mwh": v(load[j], lnan[j]), "clean_mwh": v(clean[j], cnan[j]),
+             "matched_mwh": v(matched[j], cnan[j])}
+            for j in range(start, min(total, start + k))]
+    return {"rows": rows, "total": total, "shown": len(rows), "truncated": len(rows) < total,
+            "reason": None, "note": HOURLY_NOTE}
+
+
 def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
-                      clean_carriers: list[str] | None = None) -> dict | None:
+                      clean_carriers: list[str] | None = None, hourly: bool = False) -> dict | None:
     commercial = getattr(cfg, "commercial", None)
     p = _frame(n, "generators_t", "p")
     if not commercial or p is None:
@@ -179,6 +239,8 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     served = _frame(n, "loads_t", "p")
     load_mw = np.zeros(len(sns))
     load_nan = np.zeros(len(sns), dtype=bool)
+    clean_nan = np.zeros(len(sns), dtype=bool)   # DC 27 PR1: hourly rows only; the score is unchanged
+    missing: list[str] = []
     for l in loads:
         if served is not None and l in served.columns:
             col = served[l].reindex(sns).to_numpy(dtype=float)
@@ -187,6 +249,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
                 load_nan |= np.isnan(col)
             load_mw += np.nan_to_num(col)
         else:
+            missing.append(f"load '{l}'")
             ps = _frame(n, "loads_t", "p_set")
             load_mw += (ps[l].reindex(sns).to_numpy(dtype=float) if ps is not None
                         and l in ps.columns else float(n.loads.at[l, "p_set"] or 0.0))
@@ -195,47 +258,87 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
 
     by_load, curt_flags = _dc_curt.curtailed_by_load(n)
     flags.extend(curt_flags)
+    # Hourly rows: an unestablished curtailment nulls the load in every row (the series is read whole or not at all).
+    hour_load_nan = load_nan | (_dc_curt.NOT_ESTABLISHED in curt_flags)
     for l, mw in by_load.items():
         if l in loads:
             load_mw -= np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0)
 
-    def gen(names) -> np.ndarray:
+    def gen(names, *, clean_units=False) -> tuple[np.ndarray, np.ndarray]:
+        """Summed output, and where any of it is not established (hourly rows only). A unit with no column is
+        established nowhere; a clean one leaves no clean figure to serve, so it withholds the rows."""
         out = np.zeros(len(sns))
+        nan = np.zeros(len(sns), dtype=bool)
         for g in names:
             if g in p.columns:
-                out += p[g].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
-        return out
+                col = p[g].reindex(sns)
+                nan |= col.isna().to_numpy()
+                out += col.fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
+            else:
+                nan[:] = True
+                if clean_units:
+                    missing.append(f"clean unit '{g}'")
+        return out, nan
 
-    total_site = gen(onsite)
-    clean_site = gen(onsite_clean)
+    total_site, site_nan = gen(onsite)
+    clean_site, clean_site_nan = gen(onsite_clean, clean_units=True)
     p0 = _frame(n, "links_t", "p0")
+
+    def link_nan(link, what) -> np.ndarray:
+        """Where the link's flow is not established. A save leaves out a table whose values are all the default 0
+        (`dispatch_status.output_default`), so on a solved run a wholly empty `p0` means that every link was idle."""
+        if p0 is None and link in n.links.index:
+            return np.zeros(len(sns), dtype=bool)
+        if p0 is None or link not in p0.columns:
+            missing.append(f"{what} '{link}'")
+            return np.zeros(len(sns), dtype=bool)
+        return p0[link].reindex(sns).isna().to_numpy()
+
+    exp_nan = link_nan(c.export_link, "export link") if c.export_link else np.zeros(len(sns), dtype=bool)
     exp = (p0[c.export_link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
            if c.export_link and p0 is not None and c.export_link in p0.columns
            else np.zeros(len(sns)))
     share = np.divide(clean_site, total_site, out=np.zeros(len(sns)), where=total_site > 0)
     consumed = clean_site - np.minimum(clean_site, exp * share)
+    # A non-clean on-site unit reaches the clean figure only through the export's pro-rata share.
+    clean_nan |= clean_site_nan | exp_nan | (site_nan & (exp > 0))
 
-    offsite = gen(d.offsite_assets) + d.offsite_baseload_mw
+    offsite_mw, offsite_nan = gen(d.offsite_assets, clean_units=True)
+    offsite = offsite_mw + d.offsite_baseload_mw
+    clean_nan |= offsite_nan
+    if any(f.startswith("ppa_volume_not_established:") for f in d.flags):   # a baseload PPA with no MW
+        clean_nan[:] = True
 
     # Grid import × its carbon-free share.
     imp = np.zeros(len(sns))
+    for link in d.import_links:
+        clean_nan |= link_nan(link, "import link")
     if p0 is not None:
         for link in d.import_links:
             if link in p0.columns:
                 imp += p0[link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
     grid = (np.zeros(len(sns)) if d.grid_cfe is None
             else imp * d.grid_cfe.to_numpy(dtype=float))
+    # A share is read whole or not at all (`settlement_inputs._read`): one set but not readable leaves the import's
+    # clean part unknown. With none set, the grid counts 0 by definition.
+    if d.grid_cfe is None and c.grid_cfe_share_ref is not None:
+        clean_nan |= imp > 0
 
     # Energy per row, summed into local hours, per investment period.
     hour = hour_keys(sns, c.timezone)
+    tz = _lp._local_clock(sns, c.timezone).tz
     multi = isinstance(sns, pd.MultiIndex)
     period = np.asarray(sns.get_level_values(0)) if multi else np.full(len(sns), None)
-    frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan,
+    frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan, "w": w,
+                          "lnan": hour_load_nan, "cnan": clean_nan,
                           "onsite": consumed * w, "offsite": offsite * w, "grid": grid * w})
     per_period: dict = {}
     groups = list(frame.groupby("p", sort=True)) if multi else [(None, frame)]
+    cap = min(MAX_HOURLY_ROWS, MAX_HOURLY_ROWS_RESPONSE // max(1, len(groups)))
+    why = HOURLY_MISSING.format(what=missing[0]) if missing else None
+    want_hourly = hourly
     for p_key, part in groups:
-        hourly = part.groupby("h")[["load", "onsite", "offsite", "grid"]].sum()
+        hourly = part.groupby("h")[["load", "onsite", "offsite", "grid", "w", "lnan", "cnan"]].sum()
         clean_h = hourly["onsite"] + hourly["offsite"] + hourly["grid"]
         load_total = float(hourly["load"].sum())
         matched = float(np.minimum(hourly["load"], clean_h).sum())
@@ -252,6 +355,8 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
             "grid_clean_mwh": float(hourly["grid"].sum()),
             "hours": int(len(hourly)),
         }
+        if want_hourly:
+            per_period[key]["hourly"] = _hourly(hourly, clean_h, tz, cap, why)
     return {"per_period": per_period, "flags": sorted(set(flags)), "notes": notes,
             "clean_carriers": sorted(clean), "site_buses": sorted(site_buses),
             "site_loads": loads, "onsite_clean_generators": onsite_clean}
