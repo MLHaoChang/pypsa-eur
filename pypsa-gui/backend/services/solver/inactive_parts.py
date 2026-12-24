@@ -15,9 +15,12 @@ issues 01 and 02):
 - ``optimize`` builds the energy balance of the stores when there is a store,
   switched on or not, and raises ``IndexError`` when none is on (issue 30).
   ``install`` leaves that step out then.
-- ``optimize`` writes the on/off limits and the ramp limits for every unit, and
-  raises ``KeyError`` or ``ValueError`` for one that is not in the model
-  (E3-12). ``install`` gives those steps the units in service only.
+- ``optimize`` writes the on/off limits of every on/off unit, and raises
+  ``KeyError`` for one that is not in the model; ``statistics.opex`` reads the
+  start-ups of each and then gives no operating cost at all for the class
+  (E3-12). ``install`` leaves the units never in service out of ``committables``.
+- ``optimize`` writes the ramp limits for every unit too, and raises
+  ``ValueError``. ``install`` gives that step the units in service only.
 
 The canaries in ``tests/test_inactive_parts.py``, ``tests/test_all_stores_off.py`` and
 ``tests/test_switched_off_on_off_units.py`` fail once PyPSA fixes these.
@@ -35,6 +38,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 from pypsa.common import as_index
+from pypsa.components.components import Components
 from pypsa.network.power_flow import find_cycles
 from pypsa.optimization import optimize as pypsa_optimize
 from scipy.sparse import csgraph
@@ -46,7 +50,8 @@ SOURCELESS_TOL = 1e-3
 
 def install() -> None:
     """Wrap ``pypsa.Network.determine_network_topology``, the stores' energy
-    balance, on/off limits and ramp limits of ``optimize``, once per process.
+    balance, on/off limits and ramp limits of ``optimize`` and the components'
+    ``committables``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -77,16 +82,20 @@ def install() -> None:
     pypsa_optimize.define_store_constraints = _store_constraints(
         pypsa_optimize.define_store_constraints
     )
-    for step in _UNIT_STEPS:
-        setattr(pypsa_optimize, step, _in_service_only(getattr(pypsa_optimize, step)))
+    pypsa_optimize.define_ramp_limit_constraints = _in_service_only(
+        pypsa_optimize.define_ramp_limit_constraints
+    )
+    Components.committables = _committables_in_service(Components.committables)
 
 
-#: The steps of ``optimize`` that take a component and forget that some of its units are not in the model.
-_UNIT_STEPS = (
-    "define_committability_variables_constraints_with_fixed_upper_limit",
-    "define_committability_variables_constraints_with_variable_upper_limit",
-    "define_ramp_limit_constraints",
-)
+def _committables_in_service(original: property) -> property:
+    @functools.wraps(original.fget)
+    def committables(c) -> pd.Index:
+        units = original.fget(c)
+        # The ramp rows read a component of a few columns, without ``active`` (`committable_ramp`).
+        return units.difference(c.inactive_assets, sort=False) if "active" in c.static else units
+
+    return property(committables)
 
 
 class _WithoutIdle:
