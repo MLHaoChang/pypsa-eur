@@ -545,6 +545,26 @@ def test_the_readiness_estimate_counts_a_link_that_has_no_size_yet():
     )
 
 
+def test_the_readiness_of_a_site_knows_its_link_without_a_size():
+    """At most the base, "good" and "spare": three solves, and two on a site whose Links all have a size."""
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy.eh_readiness import eh_readiness
+
+    def ranking(n):
+        out = eh_readiness(
+            n,
+            default_strong_grid_pack(),
+            budget_solves=30,
+            voll=VOLL,
+            stages=["apply_pack", "ens_solve", "fmea_top"],
+        )
+        (row,) = [r for r in out["stages"] if r["stage"] == "fmea_top"]
+        return row["solves"]
+
+    n = _sweep_net({"good": "FOR"})
+    assert ranking(_with_unbuilt(n.copy())) == ranking(n) + 1
+
+
 def _record(**extra):
     return {
         "status": "done",
