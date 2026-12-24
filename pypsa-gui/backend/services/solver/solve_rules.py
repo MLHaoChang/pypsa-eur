@@ -93,6 +93,13 @@ def _margin_counts_reach(n, cfg) -> bool:
     return reach_changes_the_margin(n, cfg)
 
 
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
 #: the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -113,6 +120,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "converter_period_weights": (1, _converter_period_weights),
     "battery_wear": (1, _cells_wear),
     "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
 }
 
 
