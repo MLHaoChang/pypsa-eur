@@ -13,6 +13,7 @@ follow the resistance that PyPSA fills in for a line with a type only during its
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import xarray as xr
 
 #: The segments end at these shares of the highest rating. They lie at most 0.64 % of the full-load loss above the
@@ -22,7 +23,7 @@ ENDS = (0.0, 0.1, 0.22, 0.36, 0.52, 0.68, 0.84, 1.0)
 
 def define_losses(n, sns, component: str, *args, **kwargs) -> None:
     """In place of PyPSA's rows, whose tolerances (``args``, ``kwargs``) say how many segments a line gets."""
-    from services.solver.built_rings import impedance_sizes
+    from services.solver import built_rings
 
     c = n.components[component]
     if n.has_scenarios:
@@ -31,24 +32,65 @@ def define_losses(n, sns, component: str, *args, **kwargs) -> None:
     if c.static.empty or component not in n.passive_branch_components:
         return
     df = c.static.loc[list(c.active_assets)]
-    follows = impedance_sizes(n, component)
-    sized = [name for name in df.index if follows.get(name, 0.0) > 0]
+    follows = built_rings.impedance_sizes(n, component)
+    sized = [name for name in df.index if name in follows]
     if sized:
-        _rows(n, sns, c, sized, [follows[name] for name in sized], None)
+        at_size = pd.Series(follows, dtype=float)[sized]
+        per_mva = _resistance(c, sized) * at_size
+        # Without a size today there is no resistance yet either: that of 1 MVA says it.
+        if none := [name for name in sized if not at_size[name] > 0]:
+            back = built_rings.give(n, {(component, name): 1.0 for name in none})
+            try:
+                n.calculate_dependent_values()
+                per_mva[none] = _resistance(c, none)
+            finally:
+                back()
+                n.calculate_dependent_values()
+        _rows(n, sns, c, sized, per_mva, None)
     # The others have one resistance at every size. A sized one of them has room for the flow of its largest size.
     others = df.loc[df.index.difference(sized)]
     if len(others):
         size = others["s_nom_max"].where(others["s_nom_extendable"], others["s_nom"])
-        if not np.isfinite(size).all():
-            names = ", ".join(size.index[~np.isfinite(size)])
-            raise ValueError(
-                f"Line losses need a largest size for a sized branch that has none today: {names}."
-            )
-        _rows(n, sns, c, list(others.index), size, size)
+        if names := without_a_largest_size(n):
+            raise ValueError(largest_size_message(names))
+        size = size.where(np.isfinite(size), 0.0)  # no resistance, so no loss
+        names = list(others.index)
+        _rows(n, sns, c, names, _resistance(c, names) * size, size)
 
 
-def _rows(n, sns, c, names: list[str], belongs_to, size) -> None:
-    """``belongs_to``: the size that the resistance of each branch is for. ``size``: None where the solve chooses it."""
+def without_a_largest_size(n) -> list[str]:
+    """The lines whose loss can't be counted: they keep their resistance at every size, and the segments of their loss
+    end at the largest one."""
+    from services.solver.built_rings import keeps_its_ohms
+
+    df = n.lines
+    open_ended = df["s_nom_extendable"].astype(bool) & ~np.isfinite(df["s_nom_max"])
+    return [
+        name
+        for name in df.index[open_ended & (df["r"] > 0)]
+        if keeps_its_ohms(n, ("Line", name))
+    ]
+
+
+def largest_size_message(names: list[str]) -> str:
+    from services.solver.margin_flow import quoted
+
+    one = len(names) == 1
+    return (
+        f"With line losses on, {quoted(names)} {'needs' if one else 'each need'} a “Maximum capacity”, because "
+        f"{'it has' if one else 'they have'} no size today and no line type. Enter one, choose a line type or switch "
+        "line losses off."
+    )
+
+
+def _resistance(c, names: list[str]) -> pd.Series:
+    resistance = c.static.loc[names, "r_pu_eff"].astype(float)
+    return resistance.where(np.isfinite(resistance) & (resistance > 0), 0.0)
+
+
+def _rows(n, sns, c, names: list[str], curve, size) -> None:
+    """``curve``: loss times size over the square of the flow, the same at every size. ``size``: None where the solve
+    chooses it."""
 
     def each(values) -> xr.DataArray:
         array = np.asarray(values, dtype=float)
@@ -56,9 +98,7 @@ def _rows(n, sns, c, names: list[str], belongs_to, size) -> None:
 
     m = n.model
     loss, flow = (m[f"{c.name}-{of}"].sel(name=names) for of in ("loss", "s"))
-    resistance = c.static.loc[names, "r_pu_eff"].astype(float)
-    curve = each(resistance.where(np.isfinite(resistance) & (resistance > 0), 0.0))
-    curve = curve * each(belongs_to)
+    curve = each(curve)
     pu = c.da.s_max_pu.sel(snapshot=sns, name=names)
     at = xr.DataArray(list(ENDS), dims="segment") * pu.max("snapshot")
     low, high = at.isel(segment=slice(None, -1)), at.isel(segment=slice(1, None))
