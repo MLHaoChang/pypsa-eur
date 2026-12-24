@@ -6,6 +6,8 @@ flow plus loss against the rating, so 100 MW less the loss are left. Before, the
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pypsa
 import pytest
@@ -128,5 +130,10 @@ def test_a_plan_with_losses_reads_out_of_date():
     n, rule = _net(), "line_losses_leave_the_rating"
     assert rule in solve_rules.touching(n, SolverConfig(transmission_losses=True))
     assert rule not in solve_rules.touching(n, SolverConfig())
+    # What the energy-hub report and the study chain, with the sizing loop's stage, compare their stored rules with.
+    state = {"solver_config": SolverConfig(transmission_losses=True)}
+    project = SimpleNamespace(network=n, solver_state=state)
+    assert rule in solve_rules.touching_in(project)
+    assert rule in solve_rules.touching_with_a_margin(project)
     n.lines["r"] = 0.0
     assert not line_losses.touches(n, SolverConfig(transmission_losses=True))
