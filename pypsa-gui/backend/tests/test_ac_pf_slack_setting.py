@@ -183,7 +183,9 @@ def test_a_bus_that_only_a_link_or_a_storage_feeds_is_refused(feeder):
         )
     status, _, lines = _run(n, "site")
     assert status[1] == "validation_failed"
-    assert any("a link or a storage unit cannot balance the flow" in line for line in lines)
+    assert any(
+        "a link or a storage unit cannot balance the flow" in line for line in lines
+    )
 
 
 def test_a_plain_solve_ignores_the_setting():
