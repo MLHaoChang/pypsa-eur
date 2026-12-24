@@ -262,6 +262,23 @@ def test_the_study_counts_the_number_on_the_load_before_the_campus_files():
         "B": {"value": 0.82, "source": "user"}, "G": None}
     assert unit["pf"]["value"] == 0.82 and out["campus"]["f_hz"] == 50
     assert with_card_pf(spec, net(a={"p_set": 10.0})) is spec
+    # only a load's units: a unit of another kind with the same name keeps its own
+    other = {"campus": {"units": {"G": {**unit, "kind": "pv"}}}}
+    assert with_card_pf(other, n) is other
+
+
+def test_a_typed_power_factor_states_its_mvar_at_the_peak():
+    row = stated_demands(net(a={"p_set": [4.0, 10.0, 7.0], "load_pf": 0.8})).loc["a"]
+    assert row.to_dict() == pytest.approx(  # 0.8: 3 Mvar for every 4 MW
+        {"p_mw": 10.0, "q_mvar": 7.5, "pf": 0.8, "pf_lowest": 0.8, "q_leading_mvar": 0.0})
+
+
+@pytest.mark.parametrize("empty", ["", None, math.nan])
+def test_an_empty_field_is_no_number_in_any_form(empty):
+    n = net(a={"p_set": 10.0})
+    n.loads["load_pf"] = pd.Series({"a": empty}, dtype=object)
+    refuse_unusable_demand(n)
+    assert load_mvar(n)[1].set_index("load").at["a", "source"] == "assumed"
 
 
 def test_a_prepared_run_holds_the_number_on_the_load_and_is_held_to_the_stored_file(tmp_path):
