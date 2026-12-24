@@ -10,12 +10,20 @@ the block its template ships today. A project without a template states nothing.
 The facts: the loads, what each one is and whether it is critical; per period, what grid the site has and whether it is
 a generating plant; and which links are one physical connection. A fact nobody stated is None, never a guess.
 
-Only a load's kind can come from the project or its template, and says so; every other fact is the network's own.
+A load's kind, the products and the proposed goals can come from the project or its template. A kind and a product say
+which; a proposed goal is always an assumption and gives the reason it was stated with. Every other fact is the
+network's own. What the project states wins, fact by fact: a key that is there and empty states none, a key
+that is not there falls back to the template.
 
 This module only reads: it takes the network it is given, so the caller holds the project's lock or passes a copy.
 
 ``site.loads`` is a list of ``{"component": "Load" or "Link", "name", "kind"}``. ``{year}`` in a name stands for one of
 the project's investment periods (``electrolyser_new_{year}``), so a project built for other years finds its own.
+
+``site.products`` is a list of ``{"load", "label", "unit", "store_may_bridge"}``: the Load that takes the product, whose
+yearly amount is the contract. ``site.goals`` is a list of ``{"index", "subject", "limit", "why"}``, for a product with
+its ``product`` (the load) and ``share_of``: the goals the app proposes, each an assumption. The goal for the hours short
+of all load is not here: it has a setting (``services/reliability_goal.py``).
 """
 
 from __future__ import annotations
@@ -26,7 +34,8 @@ from dataclasses import dataclass
 import networkx as nx
 import pandas as pd
 
-from services import template_marker
+from services import growth_placeholders, template_marker
+from services.integrated_design import contracts as C
 
 _log = logging.getLogger(__name__)
 
@@ -48,10 +57,10 @@ _YEAR = "{year}"
 PROJECT, TEMPLATE = "project", "template"
 
 #: What grid a site has. A connection the solve may still build is undecided.
-CONNECTED, EXPORT, ABSENT = "connected", "connected_export", "absent"
+CONNECTED, EXPORT, ABSENT = C.GRID_CONNECTED, C.GRID_EXPORT, C.GRID_ABSENT
 UNDECIDED = "undecided"
 #: The one period of a network without investment periods.
-SINGLE_PERIOD = "all"
+SINGLE_PERIOD = C.SINGLE_PERIOD
 
 
 @dataclass(frozen=True)
@@ -69,28 +78,37 @@ class LoadFact:
 
 def _stated_loads(marker: dict | None) -> tuple[list[dict], str]:
     """The usable rows of ``site.loads``, the project's own, else those its template ships today; and which of both."""
+    rows, source = _stated(marker, "loads")
+    out = [
+        r
+        for r in rows
+        if isinstance(r, dict)
+        and r.get("component") in tuple(_TABLES)
+        and isinstance(r.get("name"), str)
+        and r.get("kind") in LOAD_KINDS
+    ]
+    _left_out("load", len(rows) - len(out))
+    return out, source
+
+
+def _stated(marker: dict | None, key: str) -> tuple[list, str]:
+    """The rows of ``site.<key>``, the project's own, else those its template ships today; and which of both. A block
+    that is no object, or rows that are no list, state none."""
     if not isinstance(marker, dict):
         return [], PROJECT
     site, source = marker.get("site"), PROJECT
-    if site is None:
+    if site is None or (isinstance(site, dict) and site.get(key) is None):
         site = (template_marker.shipped_marker(marker.get("id")) or {}).get("site")
         source = TEMPLATE
-    rows = site.get("loads") if isinstance(site, dict) else None
-    out = []
-    for r in rows if isinstance(rows, list) else []:
-        if (
-            isinstance(r, dict)
-            and r.get("component") in tuple(_TABLES)
-            and isinstance(r.get("name"), str)
-            and r.get("kind") in LOAD_KINDS
-        ):
-            out.append(r)
-    if isinstance(rows, list) and len(out) < len(rows):
+    rows = site.get(key) if isinstance(site, dict) else None
+    return (rows if isinstance(rows, list) else []), source
+
+
+def _left_out(what: str, count: int) -> None:
+    if count:
         _log.warning(
-            "site facts: load rows that cannot be read are left out: %d",
-            len(rows) - len(out),
+            "site facts: %s rows that cannot be used are left out: %d", what, count
         )
-    return out, source
 
 
 def load_facts(marker: dict | None, n) -> tuple[LoadFact, ...]:
@@ -225,6 +243,150 @@ def read(marker: dict | None, n) -> SiteFacts:
         if len(links) > 1
         else (),
     )
+
+
+def site(marker: dict | None, n) -> C.Site | None:
+    """The site as the integrated design's records name it. None when it has no word for the grid: the grid is not
+    known, the solve may still build the connection, or the periods differ; and when a period has no years. ``type`` and
+    ``absent`` are the caller's to add: this module does not read the campus file."""
+    facts = read(marker, n)
+    grids = {p.grid.state for p in facts.periods.values()}
+    if len(grids) != 1 or not grids <= set(C.GRIDS):
+        return None
+    years = n.investment_period_weightings.get("years")
+    try:
+        periods = tuple(
+            C.Period(label, 1.0 if label == SINGLE_PERIOD else float(years[int(label)]))
+            for label in facts.periods
+        )
+    except C.ContractError:
+        return None
+    return C.Site(
+        type=None,
+        grid=grids.pop(),
+        critical_loads=tuple(f.name for f in facts.loads if f.critical),
+        periods=periods,
+    )
+
+
+def subjects(marker: dict | None, n) -> frozenset[str]:
+    """What a goal of this site can be about. Only what is known to be there: a load that is active, one
+    known to be critical, a product that ``products`` finds, and export where the grid takes power or the solve may
+    still build the link. Heat is not among them: nothing states yet which load is one."""
+    from services.adequacy.site_peak import electric_loads
+
+    facts = read(marker, n)
+    there = {name for name, on in _active(n, "loads", None).items() if on}
+    found = {
+        C.ALL_LOAD: bool(there & set(electric_loads(n))),
+        C.CRITICAL_LOAD: any(f.critical and f.name in there for f in facts.loads),
+        C.PRODUCT: bool(products(marker, n)),
+        C.EXPORT: any(p.grid.exports in (CONNECTED, UNDECIDED) for p in facts.periods.values()),
+        C.WHOLE_SITE: True,
+    }  # fmt: skip
+    return frozenset(subject for subject, is_there in found.items() if is_there)
+
+
+def products(marker: dict | None, n) -> tuple[C.Product, ...]:
+    """What the site promises to deliver besides power. The contract is the yearly amount of the product's Load in the
+    network. A product is left out when its Load is not in the network, takes electricity, has no amount in one of the
+    periods, or has a placeholder in one: an amount of the example, for years the user entered, is no contract. Also
+    when its bus counts in another unit than the one stated."""
+    from services.adequacy.site_peak import electric_loads
+
+    if getattr(n, "has_scenarios", False):
+        return ()
+    from services.process_products import bus_unit
+
+    rows, stated_by = _stated(marker, "products")
+    electric, out = set(electric_loads(n)) | _placeholders(marker), {}
+    for r in rows:
+        try:
+            name = r["load"]
+            if name in electric or name in out:
+                continue
+            by_period = _yearly(n, name)
+            unit = r["unit"]
+            if bus_unit(n, n.loads.at[name, "bus"]) not in ("", unit):
+                raise ValueError("the bus counts in another unit")
+            out[name] = C.Product(
+                id=name,
+                label=r["label"],
+                unit=unit,
+                contract=next(iter(by_period.values())),
+                contract_unit=f"{unit}/yr",
+                store_may_bridge=r.get("store_may_bridge") is True,
+                source=C.Source(
+                    C.CALCULATED,
+                    f"the yearly amount of {name} in the network; name and unit as the {stated_by} states them",
+                ),
+                contract_by_period=None if SINGLE_PERIOD in by_period else by_period,
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    _left_out("product", len(rows) - len(out))
+    return tuple(out.values())
+
+
+def _placeholders(marker: dict | None) -> set[str]:
+    """The loads whose amount is a placeholder in some period (``growth_inputs`` rows that are not set)."""
+    rows = marker.get("growth_inputs") if isinstance(marker, dict) else None
+    out = set()
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and r.get("set") is False:
+            for kind, (_, name, _) in growth_placeholders.KINDS.items():
+                if r.get("kind") == kind and name is not None:
+                    out.add(name)
+                elif r.get("kind") == kind and isinstance(r.get("value"), dict):
+                    out |= r["value"].keys()  # one kind names its loads in its value
+    return out
+
+
+def _yearly(n, load: str) -> dict[str, float]:
+    """The amount ``load`` takes in a year of each period. The modelled hours stand for the year by their weights."""
+    out = {}
+    for p in [*n.investment_periods] or [None]:
+        taken = -float(n.loads.at[load, "sign"]) * _values(n, "Load", "p_set", load, p)
+        weight = n.snapshot_weightings["generators"]
+        weight = weight if p is None else weight.loc[p]
+        amount = float((taken * weight).sum(skipna=False) / weight.sum())
+        if not _active(n, "loads", p)[load] or not amount > 0:
+            raise ValueError("a period without an amount")
+        out[SINGLE_PERIOD if p is None else str(p)] = amount * C.HOURS_A_YEAR
+    return out
+
+
+def proposed_targets(marker: dict | None, n) -> tuple[C.Target, ...]:
+    """The goals the app proposes for the site, each an assumption: a goal the user sets wins. Only one on something
+    the site has (``subjects``), and for a product one that ``products`` finds."""
+    rows, _ = _stated(marker, "goals")
+    has, known = subjects(marker, n), {p.id for p in products(marker, n)}
+    out: dict[tuple, C.Target] = {}
+    unread = 0
+    for r in rows:
+        try:
+            index, product = r["index"], r.get("product")
+            fits = r["subject"] in has and (product is None or product in known)
+            kind = C.INDICES[index]
+            target = C.Target(
+                index=index,
+                subject=r["subject"],
+                rule=kind.rule,
+                limit=r["limit"],
+                unit=kind.unit,
+                source=C.Source(C.ASSUMED, r["why"]),
+                product=product,
+                share_of=r.get("share_of"),
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            unread += 1
+            continue
+        if (index, target.subject) == ("lole", C.ALL_LOAD):
+            unread += 1  # it has a setting: never two values for one goal
+        elif fits:
+            out.setdefault(target.scope, target)
+    _left_out("goal", unread)
+    return tuple(out.values())
 
 
 def _connection_text(n, link) -> str:

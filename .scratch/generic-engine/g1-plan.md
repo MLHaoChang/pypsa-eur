@@ -25,11 +25,11 @@ The order is: the network, then the template's `site` block, else None. A fact i
 
 | Template | Grid | Critical loads | Product | Goal |
 |---|---|---|---|---|
-| eh_datacenter, _staged | connected | it_load | - | 3 h/yr |
+| eh_datacenter, _staged | connected | it_load | - | none stated: the site type proposes 3 h/yr for all load |
 | eh_microgrid, _staged | absent (the tie is at 0) | hospital_load | - | 3 h/yr |
-| eh_h2_hub, _staged | connected | process_load | hydrogen | 3 h/yr, 99 % |
-| eh_ammonia_staged | connected | process_load | ammonia | 3 h/yr, 99 % |
-| eh_concentrator_staged | connected | site_services | concentrate | 3 h/yr, 99 % |
+| eh_h2_hub, _staged | connected | process_load | hydrogen | 99 % |
+| eh_ammonia_staged | connected | process_load | ammonia | 99 % |
+| eh_concentrator_staged | connected | site_services | concentrate | 99 %; the site type proposes 3 h/yr for all load |
 | eh_ipp_hybrid | connected_export | none | - | 97 % of what the baseline as first dimensioned would deliver without failures |
 
 - **Critical is a fact of a Load only.** The electrolyser, the synthesis loop, the crusher and the mills are Links on a critical bus. By the bus rule alone they would all become critical. Today's readers count Loads only, and G1 keeps that.
@@ -84,3 +84,14 @@ The order is: the network, then the template's `site` block, else None. A fact i
 - **Not in 1a:** the digest of the facts for stored results (GK app condition 5). It comes with the first stored result that uses a fact.
 - **An electrolyser counts as a load,** also where its hydrogen comes back through a fuel cell. gridspine's rule does the same.
 - **A network without PyPSA's own columns is not handled:** PyPSA always makes them.
+
+## Built in 1b, chosen by me
+
+- **The contract is the yearly amount of the product's Load,** as the mean rate over the modelled hours times 8760. Its source is `calculated`. A number in the `site` block could differ from the network.
+- **A product without an amount in one of the periods is left out,** since `Product` refuses a contract of 0.
+- **The goal for the hours short of all load is never proposed here.** It has a setting (`target_lole_h`) and its own reader.
+- **`site()` is None when the periods have different grids.** `contracts.Site` has one word for the grid.
+- **Not in 1b: whether the site must run as an island.** No engine reads it and `contracts.Site` has no field for it. It comes with its first reader.
+- **`subjects()` says what a goal can be about:** electrical load, critical load, product, export, the site. Only what is known to be there, so an unknown grid gives no export goal. Heat is not among them until something states which load is one.
+- **The critical load's 3 h/yr is proposed for the two microgrids only** (the hospital), as the table of issue 03 has it. Elsewhere it stood beside a looser goal the user had set for all load.
+- **A delivery the project marks as a placeholder is no contract** (`growth_inputs` rows that are not set): the user entered years that the example has no amount for. `load_scale` rows name their loads in their value. The same for a product whose bus counts in another unit than the one stated.
