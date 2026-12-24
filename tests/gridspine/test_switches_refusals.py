@@ -62,7 +62,7 @@ UNITS_ONLY = {
     "ingest/load_pf.py": {"load_mvar"},  # the loads' power factors, a table
     "producers/campus.py": {"campus_hourly"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
-    "static/frequency.py": {"cold_gensets", "equipment"},
+    "static/frequency.py": {"cold_gensets", "energy_assumed", "equipment"},
     "static/island_sc.py": {"converter_k", "genset_machine"},
     "static/island_sc_seq.py": {
         "grid_zero_seq",
