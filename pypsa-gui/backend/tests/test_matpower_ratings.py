@@ -475,11 +475,11 @@ def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(clie
     assert "“line_5”\n" in _export(client)[0]
 
 
-def test_a_line_with_an_assumed_rating_of_0_is_not_named_twice(client):
+def test_a_line_with_an_assumed_rating_of_0_is_not_named_twice(client, install_network):
     n = _read(CASE5)
     n.lines["s_nom_source"] = ["assumed"] + ["file"] * 5
     n.lines["s_nom"] = [0.0] + [10.0] * 5
-    PyPSAService.set_network(n)
+    install_network(n)
     assert (_export(client)[1]["assumed_ratings"], _export(client)[1]["unrated"]) == (
         1,
         0,
