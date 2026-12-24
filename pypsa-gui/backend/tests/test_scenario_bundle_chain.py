@@ -780,6 +780,27 @@ def _heat(mult=1.3):
     }
 
 
+@pytest.mark.parametrize(("weather", "marked"), [(0.5, True), (1.0, False)])
+def test_a_run_from_before_weak_weather_reached_every_unit_is_out_of_date(
+    made, weather, marked
+):
+    """E4-48: such a run left units with failure data at full output. Other stresses stand."""
+    from harness.guards import fingerprint
+    from services.adequacy import stress as ST
+
+    ST.save_scenarios(
+        made.dirs[0], [{**_heat(), "renewable_availability_multiplier": weather}]
+    )
+    row, problem = B.stress_inputs_row(made.dirs[0])
+    before = fingerprint(
+        {
+            "scenarios": ST.load_scenarios(made.dirs[0]),
+            "bundle": ST.load_bundle_config(made.dirs[0]),
+        }
+    )
+    assert problem is None and (row["value"] != before) is marked
+
+
 def test_editing_a_forks_stress_scenario_marks_it_out_of_date(made, monkeypatch):
     from services.adequacy import stress as ST
 
