@@ -584,10 +584,25 @@ def _components(buses: list[str], edges) -> list[set[str]]:
     return comps
 
 
+def _refuse_loads_off(n, buses: set[str]) -> None:
+    """The buses carry no load because every one on them is switched off:
+    that, and not the boundary tags, is what to say."""
+    from services.adequacy.demand import NoLoadInService, refuse_no_load
+
+    if n.loads is None or "bus" not in n.loads.columns:
+        return
+    try:
+        refuse_no_load(n, [i for i, b in n.loads["bus"].items() if str(b) in buses])
+    except NoLoadInService as exc:
+        raise HubBoundaryError(str(exc)) from exc
+
+
 def _component_load(n, comp: set[str]) -> float:
     if n.loads is None or n.loads.empty or "bus" not in n.loads.columns:
         return 0.0
-    names = [str(l) for l in n.loads.index if str(n.loads.at[l, "bus"]) in comp]
+    from services.adequacy.demand import loads_in_service
+
+    names = [str(l) for l in loads_in_service(n) if str(n.loads.at[l, "bus"]) in comp]
     if not names:
         return 0.0
     w = n.snapshot_weightings.generators
@@ -672,6 +687,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     of their hub-side capacity (decision 6: import is firm only when its
     outages are modelled); the rest are excluded.
     """
+    from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
     from services.adequacy.occurrence import resolve_outage_params
 
     links, rule = select_import_links_with_rule(n, pack.import_overlay)
@@ -735,6 +751,8 @@ def hub_boundary_copy(n, pack: ArchetypePack):
         else:
             loads = sorted(((_component_load(mc, c), i)
                             for i, c in enumerate(comps)), reverse=True)
+            if loads and loads[0][0] <= 0:
+                _refuse_loads_off(mc, set(buses))
             if len(loads) > 1 and abs(loads[0][0] - loads[1][0]) <= 1e-9:
                 raise HubBoundaryError(
                     "hub side ambiguous: no eh_critical bus and two components "
@@ -751,6 +769,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
             f"{sorted(crit & far)} lie beyond the import boundary — eh_poc "
             "must tag the GRID-side bus")
     if _component_load(mc, hub) <= 0:
+        _refuse_loads_off(mc, hub)
         raise HubBoundaryError(
             "hub side has no load — the boundary tags probably point the "
             "wrong way (eh_poc must tag the GRID-side bus)")
@@ -772,7 +791,7 @@ def hub_boundary_copy(n, pack: ArchetypePack):
                     f"energy budget of {float(energy_budget):,.0f} MWh/yr — an "
                     "energy-limited import is not firm capacity in the MC")})
             continue
-        if src != "asset":
+        if src not in ("asset", RANGE_SOURCE):
             info["excluded_import_links"].append(
                 {"link": link, "reason": "no outage data on the Link — import "
                  "is a planning limit, not firm capacity (decision 6)"})

@@ -513,3 +513,69 @@ def test_the_pack_prices_the_technologies_and_they_compete_on_those_costs():
     assert short["fast"] > 1.0 and short["slow"] < 1e-3
     long = run(_peaks(on=6, off=18))
     assert long["slow"] > 1.0 and long["fast"] < 1e-3
+
+
+# ── limits per period on a split storage (until E1-21) ───────────────────────
+
+
+def _site_in_periods():
+    """Two periods; an extendable grid link and an extendable 4 h battery, split."""
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], hours], names=["period", "timestep"]))
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = 5.0
+    n.investment_period_weightings["objective"] = 5.0
+    n.add("Carrier", ["AC", "bess", "gas"])
+    n.add("Bus", ["grid", "site"], carrier="AC")
+    n.add("Generator", "market", bus="grid", carrier="gas", p_nom=500.0, marginal_cost=10.0)
+    n.add("Load", "load", bus="site", p_set=pd.Series([10.0, 30.0] * 4, n.snapshots))
+    n.add("Link", "imp", bus0="grid", bus1="site", carrier="AC", p_nom_extendable=True, p_nom_max=300.0,
+          capital_cost=1000.0, build_year=2030, lifetime=30.0)
+    n.add("StorageUnit", "cells", bus="site", carrier="bess", p_nom_extendable=True, p_nom_max=300.0, max_hours=4.0,
+          efficiency_store=0.95, efficiency_dispatch=0.95, capital_cost=20.0, cyclic_state_of_charge=True)
+    migrate_storage_unit(n, "cells")
+    return n
+
+
+def _limit(n, cls, name):
+    from services.vintage_service import set_bounds_for_asset
+
+    set_bounds_for_asset(n, cls, name, {"2030": {"p_nom_max": 40.0}, "2035": {"p_nom_max": 200.0}})
+
+
+@pytest.mark.parametrize("part", ["charger", "discharger", "cells"])
+def test_limits_per_period_on_any_part_are_refused_before_the_solve(part):
+    n = _site_in_periods()
+    if part == "cells":
+        _limit(n, "Store", "cells")
+    else:
+        _limit(n, "Link", n.stores.at["cells", part])
+    assert ("split_storage_stages", "cells") in _run_issues(n)
+
+
+@pytest.mark.parametrize("staged_import", [False, True])
+def test_a_battery_without_such_limits_still_solves(staged_import):
+    import queue
+    import threading
+
+    from services import solver_service
+    from services.pypsa_service import PyPSAService
+
+    n = _site_in_periods()
+    if staged_import:
+        _limit(n, "Link", "imp")
+    assert "split_storage_stages" not in {code for code, _ in _run_issues(n)}
+    PyPSAService.set_network(n)
+    status, condition = solver_service.run_simulation(
+        solver_service.SolverConfig(), n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
+        state_update=lambda **kw: None)
+    assert status == "ok", condition
+
+
+def test_saved_limits_without_periods_change_nothing():
+    n = _with_storage_unit(_peaks(on=4, off=8), p_nom_extendable=True, p_nom_max=100.0, max_hours=4.0,
+                           capital_cost=60e3)
+    migrate_storage_unit(n, "bess")
+    _limit(n, "Store", "bess")
+    assert "split_storage_stages" not in {code for code, _ in _run_issues(n)}

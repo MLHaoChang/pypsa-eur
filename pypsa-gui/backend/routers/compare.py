@@ -282,7 +282,7 @@ def get_compare_state(
         **_scenario_fields_from_meta(meta),
         created_at=meta.get("created_at"),
         last_saved=meta.get("last_saved"),
-        eh_study=_saved_study(src, meta),
+        eh_study=_saved_study(src, meta, temp_n),
     )
 
 
@@ -347,36 +347,54 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
         return True
 
 
-def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
+def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy | None:
     """The headline of the project's saved Guided study (issue 23), or None
     when it has no finished (``done``) one. A study the network was edited
     after, or whose revision is unknown, reads ``out_of_date``
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
+    from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
+    from services.adequacy.lole_verdict import read_stages
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
     if not isinstance(rec, dict) or rec.get("status") != "done":
         return None
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
-    edited = edited_since(rec, revision=int(meta.get("network_revision") or 0))
+    edited = edited_since(rec, revision=int(meta.get("network_revision") or 0), network=network)
     if edited is False and _inherited_marker_changed(project_dir, rec):
         edited = True
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified = report.get("certified")
+    certified, hours = report.get("certified"), report.get("mc_lole_h")
+    # E4-11: a staged plan is judged on its worst period, so that is the figure beside the verdict.
+    at = report
+    for key in ("sections", "certification", "payload"):
+        at = at.get(key) if isinstance(at, dict) else None
+    at = at if isinstance(at, dict) else {}
+    verdict = at.get("verdict")
+    read = read_stages(at)
+    if read is None:
+        certified = verdict = hours = worst = None
+    elif worst := read[1]:
+        hours = worst["lole_h_per_year"]
     period = report.get("period_basis")
+    old_cost = old_shortfall_cost(report)
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
-        cost_at_target_eur=_safe_float(report.get("cost_at_target_eur"), None),
+        cost_at_target_eur=None if old_cost else _safe_float(report.get("cost_at_target_eur"), None),
+        cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
-        mc_lole_h=_safe_float(report.get("mc_lole_h"), None),
+        mc_lole_h=_safe_float(hours, None),
         certified=certified if isinstance(certified, bool) else None,
+        worst_period=worst["period"] if worst else None,
+        periods_unreadable=read is None,
+        verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,
     )
 
 
@@ -447,6 +465,7 @@ def get_results_summary(
         is_multi_period=is_multi,
         periods=periods,
         has_solve=has_solve,
+        solve_outdated=has_solve and _solve_outdated(src, temp_n),
         capacity=capacity,
         dispatch=dispatch,
         loading=loading,
@@ -619,6 +638,17 @@ def _project_solver_config(directory: pathlib.Path):
         raise HTTPException(422, f"The project's saved solver settings cannot be used: {exc}")
 
 
+def _solve_outdated(directory: pathlib.Path, n) -> bool:
+    """Whether the saved project's solve is from before a solve rule that reaches it (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    try:
+        cfg = _project_solver_config(directory)
+    except HTTPException:
+        cfg = None  # unreadable settings: the rules read their defaults
+    return bool(solve_rules.outdated(n, cfg))
+
+
 def _price_limit(directory: pathlib.Path, n):
     """The MIP price gate for a saved project (assistant-assurance 17): the limit
     its solve recorded (`last_solve_settings`), else `n` under the project's own
@@ -767,6 +797,38 @@ def _fingerprint_request(request: dict, used_values: dict) -> dict:
     return {"intents": request["intents"], "critical_mw": request["critical_mw"], "used": used_values}
 
 
+def project_sizing_inputs(row, project, network, config, req: dict, grid_code: str | None = None):
+    """(inputs, resolved, sources, stage-4 digest): the request's `SizingInputs` fields resolved on the
+    project, as the preference comparison runs them (DC 32 PR2 shares it): the project's link, ramp, envelope and PoC values, its smoothing
+    floors, torsional bands and stage-4 inputs, then checked (`_check_inputs`). Raises the resolver's refusals."""
+    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
+    from services.adequacy.sizing_loop_runner import SizingInputs, _check_inputs, project_inputs
+
+    resolved, sources = _intent_inputs(row, project, network, config, req, grid_code=grid_code)
+    sizing = intent_inputs.apply_pq(network, resolved)
+    # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
+    # intent's run take the same inputs.
+    inputs = project_inputs(sizing, project.directory)
+    sources["xr"] = inputs["xr_source"]
+    # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
+    inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
+    # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
+    # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
+    # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
+    inputs["simulated_floors"], torsional = project_smoothing(
+        project.directory, network, inputs.get("ramp_mw_per_min"),
+        timezone=config_commercial(config).get("timezone") or None)
+    if torsional is not None:
+        inputs["torsional"] = torsional
+    # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
+    # target); read by the table only, never by a solve or the fingerprint below.
+    # The digest first: a project edit between the two reads then shows as out of date, never as current.
+    stage4_sha256 = sources_sha256(project.directory)
+    inputs = stage4_inputs(network, project.directory, inputs)
+    _check_inputs(network, SizingInputs(**inputs))
+    return inputs, resolved, sources, stage4_sha256
+
+
 @router.post("/{name}/intent-comparison", status_code=202)
 def post_intent_comparison(
     body: IntentComparisonRequest,
@@ -774,9 +836,8 @@ def post_intent_comparison(
     db: DBSession = Depends(get_db),
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
-    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
-    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, TransformerSizesRefusal, _check_inputs,
-                                                      project_inputs, refusals, run_sizing)
+    from services.adequacy.sizing_loop_runner import (SizingLoopRefusal, TransformerSizesRefusal, refusals,
+                                                      run_sizing)
     from services.compare import intent_jobs
     from services.compare.intent_table import compare_intents
     from services.design_intent import grid_code_warnings
@@ -798,28 +859,8 @@ def post_intent_comparison(
             # does not read yet; rows sent with the request would skip that check.
             raise HTTPException(422, "RAM rows: the comparison does not take them from the request; they come "
                                      "from the study's RAM record only")
-        resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
-        sizing = intent_inputs.apply_pq(network, resolved)
-        # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
-        # intent's run take the same inputs.
-        inputs = project_inputs(sizing, project.directory)
-        sources["xr"] = inputs["xr_source"]
-        # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
-        inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
-        # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
-        # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
-        # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
-        inputs["simulated_floors"], torsional = project_smoothing(
-            project.directory, network, inputs.get("ramp_mw_per_min"),
-            timezone=config_commercial(config).get("timezone") or None)
-        if torsional is not None:
-            inputs["torsional"] = torsional
-        # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
-        # target); read by the table only, never by a solve or the fingerprint below.
-        # The digest first: a project edit between the two reads then shows as out of date, never as current.
-        stage4_sha256 = sources_sha256(project.directory)
-        inputs = stage4_inputs(network, project.directory, inputs)
-        _check_inputs(network, SizingInputs(**inputs))
+        inputs, resolved, sources, stage4_sha256 = project_sizing_inputs(
+            row, project, network, config, body.inputs, grid_code=body.grid_code)
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.
             raise HTTPException(422, " ".join(refusals(config)))

@@ -238,7 +238,7 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="margin-loop-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note} testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -345,12 +345,12 @@ export function MarginLoopPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={'px-2 py-0.5 rounded text-[10px] font-semibold '
-                    + (STATUS_CLASS[payload.status]
+                    + (STATUS_CLASS[payload.status === 'met' && payload.no_failure_data ? 'not_confident' : payload.status]
                       ?? 'bg-panel border border-border')}
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status, !!payload.no_failure_data)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -374,12 +374,12 @@ export function MarginLoopPanel() {
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
                   data-testid="margin-loop-ceiling"
-                  title="The largest margin this candidate set can reach — above it no plan exists at all, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
+                  title="The largest margin this candidate set can reach — above it no plan exists with the supply and connections you allow, and the margin is refused by the same preflight the solver runs. The search stops at the smaller of that and the configuration schema's own cap, which is the second number when the two differ."
                 >
                   {ceilingLabel(payload.margin_ceiling,
                                 payload.search_ceiling ?? null, leverUnit)}
                 </span>
-                {payload.confident && (
+                {payload.confident && !payload.no_failure_data && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="margin-loop-confident"

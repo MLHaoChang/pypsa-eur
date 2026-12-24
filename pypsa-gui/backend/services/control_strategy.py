@@ -33,6 +33,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 
 import yaml
@@ -102,9 +103,14 @@ LINE_START = (
 )
 
 #: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
+#: ``no_connection``, ``unmarked_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
 #: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
 #: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
 NO_STRENGTH = {
+    "no_connection": "Does not apply: this project has no connection to the grid, so there is no "
+    "grid strength to base this control on.",
+    "unmarked_connection": "Not yet available: no bus is marked as the point of connection to the grid. "
+    "Mark it, then run the campus study.",
     "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
     "no grid strength to base this control on.",
     "no_converter": "Nothing to propose: the campus file has no converter.",
@@ -128,7 +134,7 @@ def _run(project):
 
 
 def _spec(project) -> dict:
-    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
+    return ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())
 
 
 def fingerprint(project) -> dict:
@@ -155,6 +161,59 @@ def _no_strength(project, run) -> str:
         units, _, _ = _units(_spec(project)["campus"])
         return "failed" if units else "no_converter"
     return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+
+
+#: A name or carrier that says grid; a site's own ("microgrid", "off-grid", "grid-forming") does not.
+_GRID_WORD = re.compile(
+    r"(?<!micro)(?<!micro[ _-])(?<!off)(?<!off[ _-])grid(?![ _-]?form)", re.I
+)
+
+
+def _points_to_a_grid(n) -> bool:
+    """Whether anything in the network says it is a grid: a role, or a bus, generator or link by its name
+    or carrier (``commercial.binding._grid_like`` reads buses so, for a hint about direction)."""
+    tables = (n.buses, n.generators, n.links)
+    return any(
+        _GRID_WORD.search(str(word))
+        for t in tables
+        for word in (*t.index, *t["carrier"])
+    ) or any(
+        t["eh_role"].isin(["grid_supply", "grid_import"]).any()
+        for t in tables
+        if "eh_role" in t
+    )
+
+
+def _without_grid(project) -> str | None:
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (nothing in
+    the network points to a grid), ``unmarked_connection`` (a grid, but no bus marked as the connection point) or
+    ``open_connection`` (every link there is held open); None otherwise, and when the project's network cannot be read."""
+    import pypsa
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
+
+    try:
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
+        poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
+        if not poc:
+            if _points_to_a_grid(n):
+                return "unmarked_connection"
+            # A plain AC or DC link may be an import too: the run then names what is missing.
+            plain = select_import_links(n, ImportOverlaySpec())
+            return None if plain else "no_connection"
+        return (
+            "open_connection"
+            if len(poc) == 1 and campus_draft._open_tie_rating(n, poc[0])
+            else None
+        )
+    except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
+        logger.warning(
+            "whether %s has a grid connection is not known", project.name, exc_info=True
+        )
+        return None
 
 
 def _mva(cell) -> float:
@@ -360,7 +419,7 @@ def _unreadable(exc) -> HTTPException:
             # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
             "error_kind": "control_strategy_input_unreadable",
             "message": "the campus file, the campus run or its strength results cannot be "
-            f"read: {exc}",
+            f"read: {ce.clip(exc)}",
         },
     )
 
@@ -371,7 +430,7 @@ def _rerun_failed(exc) -> HTTPException:
         status_code=422,
         detail={
             "error_kind": "control_strategy_rerun_failed",
-            "message": f"the short-circuit rerun failed: {exc}",
+            "message": f"the short-circuit rerun failed: {ce.clip(exc)}",
         },
     )
 
@@ -403,10 +462,8 @@ def _rerun(run, units, pcc):
     # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
-            with (
-                ce._netcdf_lock()
-            ):  # the run's network is read to check it is unchanged
-                one, lines = gcd.strength_rerun_campus(run, units, buses)
+            # No lock here: the driver takes it for its one read, not for the solves.
+            one, lines = gcd.strength_rerun_campus(run, units, buses)
         except gcd.RerunUnavailable as exc:
             one, lines = None, [LINE_NO_RERUN.format(why=exc)]
         except ce.ContractError:
@@ -438,7 +495,8 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
-    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run), ``unknown`` (the
+    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
+    ``cause`` says when the project has no grid connection to judge), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
     strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
@@ -464,8 +522,12 @@ def proposal(project) -> dict:
     table = run / ce.cs.STRENGTH_CSV
     kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)
     if not any(f.is_file() for f in kept):
-        out["reason"] = (
-            "Run the campus study first: the control strategy reads its grid-strength results"
+        cause = _without_grid(project)
+        out.update(
+            cause=cause,
+            reason=NO_STRENGTH[cause]
+            if cause
+            else "Run the campus study first: the control strategy reads its grid-strength results",
         )
         return out
     if (
@@ -489,6 +551,7 @@ def proposal(project) -> dict:
         )
         return out
     try:
+        spec = _spec(project)  # an unreadable file is refused, not called stale
         used = ce._profile_used(run)
         stale = (
             used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
@@ -498,7 +561,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out
@@ -514,7 +577,7 @@ def proposal(project) -> dict:
             "campus_sha256": m.get("campus_sha256"),
             "network_sha256": m.get("network_sha256"),
         }
-        spec = _spec(project)["campus"]
+        spec = spec["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
         strength, missing, no_row, islanded, cut_off = _strength(
@@ -633,7 +696,7 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
         try:
             sized = island_schema.ffr_sizing(rating)
         except ce.ContractError as exc:
-            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
+            raise HTTPException(status_code=422, detail=ce.clip(f"unit {uid}: {exc}"))
         plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",
