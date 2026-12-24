@@ -370,6 +370,14 @@ def test_a_number_with_a_rule_of_its_own_can_be_cleared(island, field):
     assert field not in _stored(island)["requirements"]
 
 
+def test_the_tank_can_be_cleared(island):
+    """By name: the test above takes its fields from the list it checks."""
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": 600.0}})
+    assert "fuel_tank_mwh" in _stored(island)["requirements"]
+    ce.patch_island(island, {"requirements": {"fuel_tank_mwh": None}})
+    assert "fuel_tank_mwh" not in _stored(island)["requirements"]
+
+
 def test_get_says_which_gensets_the_fuel_tank_serves(island):
     """``g`` burns gas in the saved network, so an entered tank is not used."""
     from services.project_registry import project_dir
