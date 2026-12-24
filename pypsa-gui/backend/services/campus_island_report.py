@@ -28,6 +28,12 @@ import math
 
 import pandas as pd
 
+try:
+    from gridspine.schema.sources import is_assumed
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
+
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
 
@@ -81,8 +87,6 @@ def _table(tid, title, model, columns, rows, assumed_rows=(), group="inputs"):
 
 
 def _requirements(island) -> dict:
-    from gridspine.schema.sources import is_assumed
-
     req = island["requirements"]
     rows, assumed = [], []
     for field in sorted(req["values"]):
@@ -104,8 +108,6 @@ def _requirements(island) -> dict:
 
 
 def _units(island) -> dict:
-    from gridspine.schema.sources import is_assumed
-
     rows, assumed = [], []
     for name in sorted(island["units"]):
         unit = island["units"][name]
