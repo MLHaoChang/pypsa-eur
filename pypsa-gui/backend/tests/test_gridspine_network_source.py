@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from db.models import Project, User
 from project_templates._build import build_ieee39
 from services import gridspine_service as gs
-from services import project_registry
+from services import project_registry, saved_solve
 
 CONFIG = {"hours": 24, "k": 1, "window": 24, "overlap": 0, "screen": False}
 _NC = {}
@@ -190,6 +190,17 @@ def _study_of(db, user, name, source):
     return row
 
 
+def _refused_as_out_of_date(run):
+    with pytest.raises(HTTPException) as refused:
+        run()
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error_kind"] == "saved_solve_out_of_date"
+
+
+def _files(row):
+    return {p.relative_to(gs.run_dir(row)): p.read_bytes() for p in gs.run_dir(row).rglob("*") if p.is_file()}
+
+
 def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, solved):
     """The project is found through the studies' own configs, also behind a reuse
     of a reuse, and also when this run's manifest says otherwise."""
@@ -205,22 +216,26 @@ def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, 
         return st["freshness"], st["source_unchecked"]
 
     assert [said(row) for row in (first, second, third)] == [("current", [])] * 3
+    judged = open(_nc(solved), "rb").read()
     with open(_nc(solved), "ab") as network:
         network.write(b"saved again")
     changed = ("stale", [PROJECT_NOTES["changed"]])
     assert [said(row) for row in (first, second, third)] == [("stale", []), changed, changed]
-    # run again from the same old dispatch, it still says so
-    assert gs.run_pipeline(db, second, queued=False)["source_unchecked"] == changed[1]
-    assert said(second) == changed
-    # the reuse of it has not taken that note over yet
-    assert said(third) == changed
+    # the project holds another solve: neither reuse is studied again (coherence 01)
+    for row in (second, third):
+        before = _files(row)
+        _refused_as_out_of_date(lambda row=row: gs.run_pipeline(db, row, queued=False))
+        assert _files(row) == before
+        assert said(row) == changed
     # the study that read the project reads something else now: nothing to compare with
     gs.set_dispatch_source(db, first, "generate", user=user)
-    assert said(second) == ("unknown", changed[1])
-    assert said(third) == ("stale", [PROJECT_NOTES["unknown"]])
+    assert said(second) == ("unknown", [PROJECT_NOTES["unknown"]])
+    assert said(third) == ("unknown", [PROJECT_NOTES["unknown"]])
     # a study that names its own run comes to an end too
+    with open(_nc(solved), "wb") as network:
+        network.write(judged)
     gs.update_config(first, {"from_dispatch": str(gs.run_dir(first))}, db=db, user=user)
-    assert said(second) == ("unknown", changed[1])
+    assert said(second) == ("unknown", [PROJECT_NOTES["unknown"]])
 
 
 def test_the_queued_run_of_a_reuse_knows_the_project_behind_it(user_and_db, study, solved):
@@ -240,8 +255,32 @@ def test_the_queued_run_of_a_reuse_knows_the_project_behind_it(user_and_db, stud
     assert written() == ([], [])
     with open(_nc(solved), "ab") as network:
         network.write(b"saved again")
-    changed = [PROJECT_NOTES["changed"]]
-    assert written() == (changed, changed)
+    before = _files(second)
+    _refused_as_out_of_date(written)
+    assert _files(second) == before
+
+
+def test_a_reuse_of_a_reuse_made_before_the_solve_check_runs_and_says_so(user_and_db, study, solved):
+    """No run of the chain recorded a solve check, so nothing can be refused: the queued run finds the project
+    through the studies' configs, notes that it was saved since, and reads out of date."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+    third = _study_of(db, user, "Third", {"from_dispatch": str(gs.run_dir(second))})
+    for row in (first, second, third):
+        (gs.run_dir(row) / saved_solve.CHECK_FILE).unlink()
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+
+    status = gs.run_study_dir(gs.gridspine_dir(third))
+
+    manifest = json.loads((gs.run_dir(third) / "manifest.json").read_text())
+    changed = PROJECT_NOTES["changed"]
+    assert manifest["dispatch_source"]["unchecked"] == [changed]
+    assert changed in manifest["ledger"]
+    assert (status["freshness"], status["source_unchecked"]) == ("stale", [changed])
 
 
 def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_and_db, study, solved):

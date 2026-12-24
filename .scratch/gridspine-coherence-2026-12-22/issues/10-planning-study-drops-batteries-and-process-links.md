@@ -86,3 +86,5 @@ The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).
 - The digest of the project is taken before its file is read. A save while the study runs then reads as a change of the project.
 - Text in a run's files that UTF-8 cannot hold is shown with `?`. Before, the status route answered 500.
 - A record of another shape, too large or too deep counts as no record. The lists name five elements and count the rest.
+
+**2026-12-24 · Joined with coherence 01 (GridSpine gatekeeper's asks for the merge).** A reuse whose project holds another solve is refused (409 `saved_solve_out_of_date`): the earlier run's files stay, and its status reads `stale` with the note. The note is carried into a new run only when nothing can be refused: a reuse of a reuse whose source runs recorded no solve check.
