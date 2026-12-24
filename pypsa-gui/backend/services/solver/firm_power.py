@@ -550,8 +550,9 @@ def cost_split(n, cfg) -> dict:
     A fixed asset's fixed cost is outside the objective; it is reported as ``capex_fixed_eur`` and is not in
     ``total_eur``. ``opex_eur`` is ``n.statistics.opex`` by asset. ``residual`` holds ``objective_constant``
     (PyPSA's ``-n.objective_constant``: the cost of an extendable's starting capacity, which the rows count
-    and the objective does not) and ``unexplained`` (custom LP terms; 0 on a plain solve), so
-    ``Σ total_eur + objective_constant + unexplained == n.objective`` exactly."""
+    and the objective does not), ``battery_wear`` where the sizing charged it (`battery_wear`; no payment) and
+    ``unexplained`` (custom LP terms; 0 on a plain solve), so
+    ``Σ total_eur + objective_constant + battery_wear + unexplained == n.objective`` exactly."""
     if isinstance(n.snapshots, pd.MultiIndex):
         raise FirmPowerRefusal(
             "the cost split reads single-period networks; this one has investment periods"
@@ -560,6 +561,7 @@ def cost_split(n, cfg) -> dict:
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
     from services.period_utils import in_the_run
+    from services.solver.battery_wear import charged, unreadable
     from services.solver.periodized_costs import periodized_capital_costs
 
     fixed_cost = periodized_capital_costs(n, cfg)
@@ -611,11 +613,17 @@ def cost_split(n, cfg) -> dict:
             acc[key] += r[key]
     constant = -float(getattr(n, "objective_constant", 0.0) or 0.0)
     total = float(sum(r["total_eur"] for r in rows))
-    unexplained = float(objective) - total - constant
+    wear = float(sum(w["objective_eur"] for w in charged(n)))
+    unexplained = float(objective) - total - constant - wear
     return {
         "rows": rows,
         "by_carrier": by_carrier,
         "total_eur": total,
-        "residual": {"objective_constant": constant, "unexplained": unexplained},
+        "residual": {
+            "objective_constant": constant,
+            **({"battery_wear": wear} if wear else {}),
+            **({"battery_wear_unreadable": True} if unreadable(n) else {}),
+            "unexplained": unexplained,
+        },
         "objective": float(objective),
     }

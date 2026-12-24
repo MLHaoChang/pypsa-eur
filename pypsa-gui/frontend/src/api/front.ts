@@ -24,6 +24,8 @@ export interface FrontMc {
 export interface FrontPointValues {
   capex_eur_per_yr: number | null
   opex_eur_per_yr: number | null
+  /** The part of opex sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur_per_yr?: number | null
   total_eur_per_yr: number | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
@@ -79,6 +81,8 @@ export interface FrontResult {
   maintenance_note?: string | null
   degenerate?: FrontDegenerate | null
   warning?: string | null
+  /** Units without an efficiency, so the CO₂ axis is too low (E5-34). */
+  efficiency_note?: string | null
   aborted?: boolean
   reference_co2_t_per_yr?: number | null
   /** The case's currency (ISO code): the network's own costs, labelled in it, not converted. */

@@ -55,6 +55,9 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "battery_wear_counted_twice": "Battery wear may be counted twice",
+    "battery_wear_not_counted": "Battery wear can't be counted",
+    "battery_wear_unreadable": "Saved battery wear can't be read",
     "storage_initial_ignored": "Initial state of charge is ignored (cyclic storage)",
 
     # Links, lines and transformers
@@ -66,6 +69,7 @@ ISSUE_TITLES: dict[str, str] = {
 
     # Carriers and emissions
     "carrier_zero_co2": "Fossil carrier has zero CO₂ emissions",
+    "generator_fuel_no_efficiency": "Fuel unit without an efficiency",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
 

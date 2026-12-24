@@ -452,7 +452,8 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     shed cost (the frontier's CostBlock basis), divided by the objective's
     years. ``capex`` is the objective's capacity terms (annualised capital
     and fixed O&M as the LP counts them) on the same basis; ``opex`` is the
-    rest: dispatch, fuel, import tariff, CO2 price. ``None`` when unreadable,
+    rest: dispatch, fuel, import tariff, CO2 price and the battery wear the
+    point names on its own (`battery_wear_eur_per_yr`). ``None`` when unreadable,
     never NaN (an unjudged value reads None and the result stays JSON)."""
     years = _objective_years(n)
     try:
@@ -468,6 +469,14 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
     if capex is None:
         return None, None, total
     return capex, total - capex, total
+
+
+def _wear_per_year(n) -> float | None:
+    """The part of ``opex`` that is the wear of battery cells, no payment; None without any."""
+    from services.adequacy.report import battery_wear_eur
+
+    wear, years = battery_wear_eur(n), _objective_years(n)
+    return _finite(wear / years) if wear and years > 0 else None
 
 
 def _finite(x) -> float | None:
@@ -584,6 +593,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
+            "battery_wear_eur_per_yr": _wear_per_year(work),
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,
@@ -1132,6 +1142,8 @@ def run_front_study(
     # read off the private copy: no lock, and the same state the points start from
     outage_model = lp_has_outage_model(base)
     points: list[dict] = []
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
     currency, currency_assumed = _currency(cfg)
     result = {
         "lever": lever_used,
@@ -1168,6 +1180,7 @@ def run_front_study(
         "currency_assumed": currency_assumed,
         "reference_co2_t_per_yr": None,
         "warning": non_convexity_warning(base, cfg),
+        "efficiency_note": efficiency_note(fuel_units_without_efficiency(base)),
         "aborted": False,
     }
     try:

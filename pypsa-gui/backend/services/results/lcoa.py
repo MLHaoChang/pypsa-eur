@@ -143,6 +143,7 @@ def compute_lcoa(n, cfg, *, result_df, price_limit=...):
 def _lcoa(n, cfg, names, result_df) -> dict:
     import numpy as _np
     import pandas as _pd
+    from services.compare.economics import link_efficiency_t, link_output_t
     from services.solver.periodized_costs import periodized_cost_view
     from services.solver_service import fom_per_horizon
 
@@ -230,7 +231,14 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         eff = _part(links.at[name, "efficiency"], "efficiency", name)
         consume = disp.clip(lower=0)
         mwh_per_t, basis = _mwh_per_t(n, links.at[name, "bus1"])
-        nh3_t = float((consume * energy_weights).sum()) * eff / mwh_per_t
+        nh3_t = (
+            float(
+                link_output_t(
+                    disp, link_efficiency_t(n, name, eff, sns), energy_weights
+                ).sum()
+            )
+            / mwh_per_t
+        )
         # A built Link that made no NH3 still carries its fixed cost into the fleet (GK B2 (7) L1).
         # The typed costs as entered: the per-horizon helpers fill a gap with 0.
         _part(links.at[name, "capital_cost"], "capital cost", name)
