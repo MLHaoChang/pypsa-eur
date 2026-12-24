@@ -313,6 +313,12 @@ GENERATOR: tuple[FieldSpec, ...] = (
     FieldSpec("control", "performance", "AC control", "Control type in the AC power flow only: PQ fixes P and Q, "
               "PV holds the voltage, Slack absorbs the imbalance. Slack also shows the external grid's short-circuit "
               "power and resistance-to-reactance ratio.", kind="enum", options=("PQ", "PV", "Slack")),
+    FieldSpec("q_max_mvar", "performance", "Maximum reactive power", "Most reactive power the generator can give to "
+              "hold the voltage. The AC power flow names the hours above it but doesn't keep to it. Leave empty when "
+              "unknown.", "Mvar", "Mvar"),
+    FieldSpec("q_min_mvar", "performance", "Minimum reactive power", "Least reactive power the generator can give, "
+              "negative for what it can take in. The AC power flow names the hours below it but doesn't keep to it. "
+              "Leave empty when unknown.", "Mvar", "Mvar"),
     FieldSpec("sk_max_mva", "performance", "Maximum short-circuit power", "Short-circuit power of the external "
               "grid at its strongest, for fault and harmonic studies. Leave empty when unknown.", "MVA", "MVA",
               reveal_when=_SLACK),
@@ -782,7 +788,7 @@ _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
-                                 "sk_min_mva", "rx_max", "rx_min"},
+                                 "sk_min_mva", "rx_max", "rx_min", "q_max_mvar", "q_min_mvar"},
                    "Load": {"rated_mva"},
                    "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},

@@ -184,6 +184,18 @@ def check_grid_strength_pair(component_class: str, row, submitted=None) -> None:
         raise ValueError(f"Minimum short-circuit power: it is above the maximum short-circuit power ({sk_shown(hi)} MVA).")
 
 
+def check_reactive_pair(component_class: str, row, submitted=None) -> None:
+    """A Generator's minimum reactive power never exceeds its maximum: `check_grid_strength_pair`'s rule for signed
+    values. A blank on either side skips it."""
+    if component_class != "Generator":
+        return
+    if submitted is not None and not ({"q_min_mvar", "q_max_mvar"} & set(submitted)):
+        return
+    lo, hi = (pd.to_numeric(row.get(c), errors="coerce") for c in ("q_min_mvar", "q_max_mvar"))
+    if lo is not None and hi is not None and lo > hi:
+        raise ValueError(f"Minimum reactive power: it is above the maximum reactive power ({sk_shown(hi)} Mvar).")
+
+
 def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
     """A Generator's DC/AC ratio: blank is NaN (not declared, never 1); else finite within (0, DC_AC_RATIO_MAX].
     One check for every write path and for pricing, which re-checks a stored value an import may have

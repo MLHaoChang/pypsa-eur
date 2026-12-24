@@ -393,6 +393,8 @@ def _fix_dispatch_for_ac_pf(n) -> None:
 
 #: A bus whose optimised balance is short by less than this (MW) is balanced.
 _BALANCE_TOL_MW = 1e-3
+#: Below this a machine counts as at its reactive limit, not beyond it.
+_REACTIVE_TOL_MVAR = 0.01
 
 
 def _shortage_by_bus(n, load: pd.DataFrame) -> pd.DataFrame:
@@ -484,6 +486,46 @@ def _above_rating(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[d
         out.append({"generator": str(name), "hours": int((over[name] > _BALANCE_TOL_MW).sum()),
                     "worst_mw": float(p.at[worst, name]), "limit_mw": float(limit.at[worst, name])})
     return out
+
+
+def _reactive(n, converged: list[bool | None]) -> dict:
+    """The machines that hold a voltage, against the reactive power they can give (engine check E2-21). The flow puts
+    no limit on it, so a voltage can be held that they cannot hold.
+
+    ``beyond``: outside their limits in the hours it solved, with the worst hour's Mvar. ``not_stated``: those that
+    lack a limit on one side or both. Machines on one bus hold its voltage together, so they are judged together: the
+    flow gives the reactive power of all to one of them."""
+    ok = np.array([x is True for x in converged])
+    gens = n.generators
+    slack_buses = set(n.sub_networks["slack_bus"]) if "slack_bus" in n.sub_networks else set()
+    usable = gens["active"].astype(bool) & gens["bus"].map(n.buses["carrier"]).isin(["", "AC"])
+    holds = usable & gens["control"].isin(["PV", "Slack"])
+    # On a slack bus where none is set to hold the voltage, the flow takes one: the one with the reactive power.
+    q_sum = n.generators_t.q.loc[ok].abs().sum().reindex(gens.index).fillna(0.0)
+    for bus in slack_buses - set(gens["bus"][holds]):
+        there = q_sum[usable & (gens["bus"] == bus)]
+        if there.max() > 0:
+            holds[there.idxmax()] = True
+    on = n.c.generators.get_activity_mask().loc[ok]
+    sides = {side: pd.to_numeric(gens[col], errors="coerce") if (col := f"q_{side}_mvar") in gens
+             else pd.Series(np.nan, gens.index) for side in ("max", "min")}
+    beyond = []
+    for bus, group in gens.index[holds].to_series().groupby(gens["bus"][holds]):
+        names = list(group)
+        q = n.generators_t.q.reindex(columns=names).loc[ok].fillna(0.0).sum(axis=1)
+        # The limits of the units that exist in the hour; one of them without a limit leaves the bus without one.
+        total = {side: on[names].mul(1.0).mul(limit[names].fillna(sign * np.inf), axis=1).fillna(0.0).sum(axis=1)
+                 for side, limit, sign in (("max", sides["max"], 1), ("min", sides["min"], -1))}
+        over = pd.concat([q - total["max"], total["min"] - q], axis=1).max(axis=1)
+        over = over[on[names].any(axis=1)]
+        if (over > _REACTIVE_TOL_MVAR).any():
+            worst = over.idxmax()
+            side = "max" if q[worst] > total["max"][worst] else "min"
+            beyond.append({"bus": str(bus), "generators": [str(g) for g in names],
+                           "hours": int((over > _REACTIVE_TOL_MVAR).sum()), "worst_mvar": float(q[worst]),
+                           "limit_mvar": float(total[side][worst]), "side": side})
+    missing = holds & (sides["max"].isna() | sides["min"].isna())
+    return {"beyond": beyond, "not_stated": [str(g) for g in gens.index[missing]]}
 
 
 def _convergence_rows(pf_result, snapshots) -> list[bool | None]:
@@ -765,6 +807,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ac_pf_snapshot = _snapshot_result_state(network)
     balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
+    reactive = _reactive(network, oks)
 
     return {
         "lopf_results": lopf_snapshot,
@@ -777,7 +820,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # lpf() (`pf(use_seed=True)`); empty when it started flat.
         "ac_pf_seeded_by": seeded_by,
         # What the flow did that the optimisation did not (E2-03, E2-05).
-        "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating,
+        "ac_pf_notes": {**load_notes, "balancing": balancing, "above_rating": above_rating, "reactive": reactive,
                         "without_generator": fed_by_links, "single_buses": alone},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,

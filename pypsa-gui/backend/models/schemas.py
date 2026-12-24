@@ -269,7 +269,8 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "fuel_price", "om_cost_per_run_hour", "lifetime_run_hours",
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
-                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
+                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min",
+                                    "q_max_mvar", "q_min_mvar"})
 LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
 STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS
 
@@ -423,6 +424,8 @@ class GeneratorCreate(_AssumedRange):
     sk_min_mva: StrictFinite | None = None
     rx_max: StrictFinite | None = None
     rx_min: StrictFinite | None = None
+    q_max_mvar: StrictFinite | None = None
+    q_min_mvar: StrictFinite | None = None
     # A PV generator's DC module rating / p_nom (p_nom is the AC rating); written only when sent, checked by
     # `eh_columns.dc_ac_ratio` (TC-02). None or blank = not declared.
     dc_ac_ratio: float | None = None

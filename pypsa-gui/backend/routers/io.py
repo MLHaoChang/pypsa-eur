@@ -489,6 +489,11 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
                                   (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
 
 
+def _reactive_limit(value, none: str) -> str:
+    """A generator's reactive limit as the format writes it: ``none`` is its infinity, for a limit nobody stated."""
+    return none if value is None or value != value else repr(round(float(value), 4))
+
+
 def _matpower_text(n, at=None) -> str:
     """The case at one snapshot: its demand, its fixed generation, and what each generator can deliver in it."""
     from jinja2 import Environment, FileSystemLoader
@@ -530,6 +535,8 @@ def _matpower_text(n, at=None) -> str:
         gens.append({
             "bus_i": bus_idx.get(row.bus, 1),
             "Pg": round(float(most[name] / 2 if fixed.isna()[name] else fixed[name]), 4),
+            "Qmax": _reactive_limit(row.get("q_max_mvar"), "Inf"),
+            "Qmin": _reactive_limit(row.get("q_min_mvar"), "-Inf"),
             "Vg": float(voltage.get(row.bus, 1.0)),
             "status": int(on[name]),
             "Pmax": round(float(most[name]), 4),
@@ -896,10 +903,12 @@ def _parse_matpower(n, text: str) -> None:
                 n.buses.at[bus_map[bus_i], "v_mag_pu_set"] = row[5]
             if control == "Slack":
                 bus_types[bus_i] = 2
+        # An infinite limit is none.
+        reactive = {k: v for k, v in zip(("q_max_mvar", "q_min_mvar"), row[3:5]) if math.isfinite(v)}
         n.add("Generator", f"gen_{i+1}",
               bus=bus_map.get(bus_i, f"bus_{bus_i}"),
               p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0, control=control, active=active,
-              marginal_cost=marginal_cost)
+              marginal_cost=marginal_cost, **reactive)
 
     demand = max(assumed_rating.total_load_mva(n.loads), base_mva)
 

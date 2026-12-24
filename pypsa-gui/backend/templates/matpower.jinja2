@@ -22,7 +22,7 @@ mpc.bus = [
 %% generator data
 %%  bus  Pg  Qg  Qmax  Qmin  Vg    mBase  status  Pmax       Pmin
 mpc.gen = [
-{% for g in gens %}	{{ g.bus_i }}  {{ g.Pg }}  0  999  -999  {{ g.Vg }}  100  {{ g.status }}  {{ g.Pmax }}  {{ g.Pmin }};
+{% for g in gens %}	{{ g.bus_i }}  {{ g.Pg }}  0  {{ g.Qmax }}  {{ g.Qmin }}  {{ g.Vg }}  100  {{ g.status }}  {{ g.Pmax }}  {{ g.Pmin }};
 {% endfor %}];
 
 %% branch data

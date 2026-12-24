@@ -91,6 +91,8 @@ _ELECTRICAL = frozenset(
         "sk_min_mva",
         "rx_max",
         "rx_min",
+        "q_max_mvar",
+        "q_min_mvar",
     }
 )
 _RELIABILITY = frozenset(

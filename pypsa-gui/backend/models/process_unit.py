@@ -48,7 +48,9 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
                   # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's external-grid strength.
                   "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
                   "harmonic_spectrum": "harmonic_spectrum", "sk_max_mva": "float_nonneg",
-                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
+                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg",
+                  # E2-21: what a machine that holds a voltage can give (+) and take (-).
+                  "q_max_mvar": "float_signed", "q_min_mvar": "float_signed"},
     "Load": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
              "harmonic_spectrum": "harmonic_spectrum"},
     "StorageUnit": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
