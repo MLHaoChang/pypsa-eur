@@ -326,4 +326,6 @@ def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not
     with pytest.raises(ValueError, match="load mill is infinite"):
         _flow(n)
     ctx.network = n
-    assert load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None  # polled: never raises
+    assert (
+        load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
+    )  # polled: never raises
