@@ -425,7 +425,7 @@ SOLVE_FUNCTIONS = {
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
     ("services/solver/myopic.py", "_solve_once"),
-    ("services/solver/open_branches.py", "define_voltage_law"),
+    ("services/solver/open_branches.py", "_write"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/pf_parts.py", "_parts"),
