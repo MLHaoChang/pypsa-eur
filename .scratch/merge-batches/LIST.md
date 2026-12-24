@@ -7,17 +7,17 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | Batch | PR | Exact version | Members | State |
 |---|---|---|---|---|
 | 17–21 | #3347 | 332991a5 | #3112 #3094 #3100 · #3122 #3288 #3278 #3221 #3201 #3073 · #3059 #3191 #3183 · #3156 #3037 #3146 · #3225 #3209 #3229 #3222 #3268 #3249 | **live since 09:24Z**, master 01896793 |
-| 22–26 | #3355 | f03f762c | #3110 #3121 #3285 #3286 #3287 · #3283 #3275 #3208 #3152 · #3281 #3282 #3297 #3311 #3259 #3302 #3349 · #3066 #3176 #3181 #3293 #3182 · #3330 #3316 #3078 #3154 | full test green; all approvals in; waits for master |
+| 22–26 | #3355 | f03f762c | #3110 #3121 #3285 #3286 #3287 · #3283 #3275 #3208 #3152 · #3281 #3282 #3297 #3311 #3259 #3302 #3349 · #3066 #3176 #3181 #3293 #3182 · #3330 #3316 #3078 #3154 | **live since 11:42Z**, master 4f40cbb7 |
 
 ## Built (branches claude/batch-1222-NN)
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: full test; merge rules and Security on this exact version |
+| 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: full test nearly done; all approvals in; waits for master's run |
 | 28 | 71 | 876567d1 | #3313 #3332 #3220 | nothing |
 | 29 | 73 | 8f27a5d9 | #3325 #3298 #3321 | nothing |
 | 30 | 74 | ff686102 | #3213 #3340 #3341 #3348 #3257 | nothing |
-| 31 | 75 | d14e89a7 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security, second pass |
+| 31 | 75 | d14e89a7 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
 
 ## Planned, in this order
 
