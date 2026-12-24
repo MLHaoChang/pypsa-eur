@@ -14,7 +14,8 @@ import pytest
 
 from services.finance.engine import run_case
 from services.period_utils import in_the_run
-from services.results.finance_case import owner_assets_digest
+from services.finance.investment_case_runner import assumptions_digest
+from services.results.finance_case import network_rules, owner_assets_digest
 from tests.test_finance_case_adapter import OWNED, _case, _edge7, _fin, _refused
 from tests.test_value_flow_reconciliation import _commercial, _network, _solve
 
@@ -248,3 +249,45 @@ def test_only_a_case_with_a_switched_off_plant_reads_out_of_date():
     assert owner_assets_digest(n, commercial) == stored
     n.storage_units["active"] = False
     assert owner_assets_digest(n, commercial) != stored
+
+
+SWITCHED = {"switched_off_beside": 1}
+
+
+def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
+    """The part changed the case before; the owner's own plants are in `owner_assets_digest`."""
+    commercial = _commercial(copy.deepcopy(OWNED))
+    n = _net(False)
+    n.add("Load", "hall", bus="site", p_set=1.0)
+    assert network_rules(n, commercial, {}) == {}
+    for plant, component in PLANTS.items():
+        n.c[component].static.loc[plant, "active"] = False
+    assert network_rules(n, commercial, {}) == {}
+    n.loads.loc["hall", "active"] = False
+    assert network_rules(n, commercial, {}) == SWITCHED
+    assert network_rules(None, commercial, {}) == {"switched_off_beside": 0}
+
+
+@pytest.mark.parametrize(
+    "component", ["Load", "Generator", "Link", "Line", "Transformer", "Store"]
+)
+def test_every_kind_of_part_beside_the_plants_counts(component):
+    n = _net(False)
+    ends = {"bus0": "grid", "bus1": "site"}
+    n.add(
+        component,
+        "beside",
+        active=False,
+        **(ends if component in ("Link", "Line", "Transformer") else {"bus": "site"}),
+    )
+    assert network_rules(n, _commercial(copy.deepcopy(OWNED)), {}) == SWITCHED
+    # Nobody owns anything: the same part, and no plant to leave to the other digest.
+    assert network_rules(n, None, None) == SWITCHED
+
+
+def test_the_key_of_every_other_case_stays():
+    base = {"finance": {}, "commercial": None, "dispatch": "d", "packs": {}}
+    assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
+    new, parts = assumptions_digest(**base, network_rules=SWITCHED)
+    assert new != assumptions_digest(**base)[0]
+    assert parts["case_rules"] == SWITCHED

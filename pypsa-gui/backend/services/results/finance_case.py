@@ -2224,6 +2224,30 @@ def owner_assets_digest(n, commercial) -> str:
         return json_digest({"error": type(exc).__name__})
 
 
+#: The parts whose switch the case follows beside the owner's plants (`_supply`, `_lossy_poc`, `_converting_links` …).
+_BESIDE = {"Load": "loads", "Generator": "generators", "Link": "links", "Line": "lines",
+           "Transformer": "transformers", "Store": "stores"}
+
+
+def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
+    are in `owner_assets_digest`. Never raises (a network it cannot read is version 0); the caller holds the
+    network lock."""
+    try:
+        vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
+        entries = vf.get("asset_owners") if isinstance(vf, dict) else None
+        owned = {(o.get("component"), o.get("asset_id")) for o in entries or () if isinstance(o, dict)}
+        off = any((comp, str(name)) not in owned
+                  for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
+                  for name in df.index.difference(in_the_run(df).index))
+        return {"switched_off_beside": 1} if off else {}
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        return {"switched_off_beside": 0}
+
+
 def _build_year(n, comp: str, name: str) -> int | None:
     """An asset's `build_year` as a year, or None when absent (S3, review B2):
     PyPSA's default 0, NaN, a non-integer value or one outside 1900..2200 (the
