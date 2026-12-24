@@ -43,6 +43,15 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _power_flow_with_stages(n, cfg) -> bool:
+    """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
+    It is refused now, so only a stored one is reached."""
+    from services.period_utils import has_stages
+
+    mode = cfg.get("mode") if isinstance(cfg, dict) else getattr(cfg, "mode", None)
+    return mode == "pf" and has_stages(n)
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
 #: with it (E1-23).
@@ -52,6 +61,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "power_flow_with_stages": (1, _power_flow_with_stages),
 }
 
 

@@ -7,8 +7,11 @@ edit after the solve still passes the dispatch checks. `/run_ac_pf` and the
 """
 from __future__ import annotations
 
+import pytest
+
 from services import run_separability as RS
 from tests.test_run_separability import _line_network, _wait_idle
+from tests.test_ac_pf_no_stages import staged_lines
 from tests.test_project_flow import edit, set_cfg, site  # noqa: F401  (fixtures)
 
 
@@ -34,10 +37,13 @@ def test_a_zero_impedance_edit_after_the_solve_is_refused(client, site, bound_ct
     _refused(client, bound_ctx, "stage2_zero_impedance")
 
 
-def test_multi_investment_periods_is_refused(client, site, bound_ctx, set_cfg):
-    site(_line_network(), name="pf_mip")
-    _solve(client)
+@pytest.mark.parametrize("still_on", [True, False])
+def test_a_project_with_investment_periods_is_refused(client, site, bound_ctx, set_cfg, still_on):
+    """The network decides, not the settings: switching the plan over periods off after the solve changes nothing."""
+    site(staged_lines(), name="pf_mip")
     set_cfg(multi_investment_periods=True)
+    _solve(client)
+    set_cfg(multi_investment_periods=still_on)
     _refused(client, bound_ctx, "stage2_multi_period")
 
 

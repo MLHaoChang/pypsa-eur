@@ -760,8 +760,12 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
     `LP_DISPATCH_SAVED` holds the LP's tables whatever its record says, so it
     is never disclosed (GK A 3). `ctx` defaults to the active context."""
     ctx = ctx or PyPSAService.get_active_context()
+    from services.ac_pf_service import without_staged_flow
+
     lp = data.get("lopf_results")
     with ctx.mutation_lock:
+        with ctx.solver_state_lock:
+            ctx.solver_state.update(without_staged_flow(ctx.network, ctx.solver_state))
         if isinstance(lp, dict) and lp and data.get("ac_pf_results"):
             from services.ac_pf_service import keep_lp_tables
             keep_lp_tables(ctx.network, lp)
@@ -793,6 +797,15 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
             "the AC power flow, not the LP, and its LP dispatch was not kept. "
             "Re-run the solve to see the LP dispatch.",
         )
+
+
+def _saved_condition(meta: dict, n) -> str:
+    """The saved solve's condition. A flow over investment periods is not kept (`without_staged_flow`): the
+    optimisation before it stands."""
+    from services.period_utils import has_stages
+
+    condition = meta.get("condition") or "optimal"
+    return "optimal" if condition in ("ac_pf_ok", "lopf+ac_pf_ok") and has_stages(n) else condition
 
 
 def _read_meta(project_dir: pathlib.Path) -> dict:
@@ -1999,7 +2012,7 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
     if has_dispatch_bundle and meta_bundle.get("has_results"):
         _sim_state_update(
             status="completed",
-            condition=meta_bundle.get("condition") or "optimal",
+            condition=_saved_condition(meta_bundle, n),
             objective=meta_bundle.get("objective"),
             solve_time=meta_bundle.get("solve_time"),
         )
@@ -4198,7 +4211,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
     if has_dispatch:
         meta = _read_meta(src)
         ctx.solver_state["status"] = "completed"
-        ctx.solver_state["condition"] = meta.get("condition") or "optimal"
+        ctx.solver_state["condition"] = _saved_condition(meta, nctx)
         ctx.solver_state["objective"] = meta.get("objective")
         ctx.solver_state["solve_time"] = meta.get("solve_time")
     else:
@@ -4661,7 +4674,7 @@ def load_project(
     if has_dispatch:
         _sim_state_update(
             status="completed",
-            condition=meta.get("condition") or "optimal",
+            condition=_saved_condition(meta, n),
             objective=meta.get("objective"),
             solve_time=meta.get("solve_time"),
         )
@@ -5461,13 +5474,15 @@ def get_results_bundle(
     # AC-PF dispatch (+ convergence) live ONLY in results_state.pkl — the netcdf
     # can't carry them. None when the project never ran Stage 2. Same shape as
     # _state["ac_pf_results"]: a {'<accessor>_t.<attr>': DataFrame} dict.
+    from services.period_utils import has_stages
+
     ac_pf_snap: dict | None = None
     ac_pf_convergence_list = None
     results_path = project_dir / "results_state.pkl"
     if results_path.exists():
         try:
             data = _unwrap_results_state(_safe_unpickle_results(results_path.read_bytes()))
-            if isinstance(data, dict):
+            if isinstance(data, dict) and not has_stages(temp_n):
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")

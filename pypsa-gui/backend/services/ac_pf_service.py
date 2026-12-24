@@ -188,6 +188,19 @@ def keep_lp_tables(n, lopf_results: dict) -> None:
     _restore_result_state(n, snap)
 
 
+def without_staged_flow(n, state: dict) -> dict:
+    """What to change in a loaded project's ``state`` whose stored AC power flow ran over investment periods (E3-11):
+    that flow counted every branch in every period, so it is no result, and the run says why. The optimisation's own
+    tables stay in the network. Empty when there is nothing to change."""
+    from services.period_utils import has_stages
+    from services.validation_service import AC_PF_NO_STAGES
+
+    if state.get("ac_pf_results") is None or not has_stages(n):
+        return {}
+    flow = {key: None for key in state if str(key).startswith("ac_pf_")}
+    return {**flow, "lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+
+
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     """
     Resolve the slack bus for the AC PF.

@@ -37,6 +37,11 @@ def is_multi_period(n) -> bool:
     return isinstance(getattr(n, "snapshots", None), pd.MultiIndex)
 
 
+def has_stages(n) -> bool:
+    """True when the network itself is planned in investment periods, whatever the solver settings say."""
+    return is_multi_period(n) or len(n.investment_periods) > 0
+
+
 def period_years_map(n) -> dict:
     """
     `{period -> investment_period_weightings.years}` for a multi-period network.

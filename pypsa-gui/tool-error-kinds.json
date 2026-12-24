@@ -529,7 +529,7 @@
     },
     "stage2_multi_period": {
       "surface": "inline",
-      "why": "run_ac_pf_stage was refused: multi_investment_periods is on, and PyPSA's power flow takes a flat snapshot index only. The detail says to use a single investment period; there is no conversation-wide recovery action."
+      "why": "run_ac_pf_stage was refused: the project has investment periods, and the AC power flow would count parts in years when they are not in service. The detail says to use a project without investment periods; there is no conversation-wide recovery action."
     },
     "stage2_zero_impedance": {
       "surface": "inline",
