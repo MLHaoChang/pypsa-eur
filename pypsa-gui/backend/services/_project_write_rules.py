@@ -170,6 +170,7 @@ PUT    /api/network/carriers/{name}  write active
 POST   /api/network/cluster  write active
 POST   /api/network/document_values/apply  write active
 POST   /api/network/equipment_table/apply  write active
+PUT    /api/network/gas_supply  write active
 POST   /api/network/generators  write active
 POST   /api/network/generators/upload_profile  write active
 DELETE /api/network/generators/{name}  write active

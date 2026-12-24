@@ -678,9 +678,9 @@ def test_a_bound_under_the_goal_does_not_block_a_pass():
     assert pay["verdict"] == "pass", report.sections["certification"].note
     assert pay["critical_feeders"][0]["lole_h"] == pytest.approx(0.0876, rel=0.02)
     assert pay["confident"] is True and pay["feeder_bound"] is None
-    # Next to a reached goal: the gas line both engines depend on is not simulated.
+    # Next to a reached goal: the gas line both engines depend on is simulated (E4-42), so only these two are left out.
     [gas] = pay["not_counted"]
-    assert "“gen_a” and “gen_b” at once" in gas
+    assert gas == "Extreme cold and a gas shortage are not counted."
 
 
 def test_solar_without_failure_data_leaves_the_goal_undecided_not_the_feeder():
@@ -810,7 +810,8 @@ def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
 @pytest.mark.live_solve
 def test_data_centre_with_a_reliable_transformer_passes():
     # 1e-5 × 8,760 ≈ 0.09 h/yr: the hub's ≈ 21 h/yr stays under 25 h/yr.
-    report = _run(_sun_never_fails(_dc(rate=1e-5)), _dc_pack())
+    # A gas supply nobody may cut: unanswered, the goal would be reached only on that condition (GAS-CONTRACT-1).
+    report = _run(firm_gas(_sun_never_fails(_dc(rate=1e-5))), _dc_pack())
     sec = report.sections["certification"]
     # GK A E3: composed, so the rare outage is its exact 0.0876 h/yr.
     assert sec.payload["critical_feeders"][0]["model"] == "composed"
@@ -1001,9 +1002,9 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
-    # So is what the hours leave out.
+    # So is what the hours leave out: the gas line itself is simulated (E4-42).
     [gas] = got["payload"].pop("not_counted")
-    assert "“gen_a” and “gen_b” at once" in gas
+    assert gas == "Extreme cold and a gas shortage are not counted."
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
     rare = got["payload"].pop("rare_outages")

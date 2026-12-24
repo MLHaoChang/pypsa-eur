@@ -70,6 +70,15 @@ def test_a_solved_size_that_differs_marks_it():
     assert R.outdated(_record(), n) is True
 
 
+def test_the_gas_supply_line_marks_only_studies_from_before_it(monkeypatch):
+    # Revision 15 simulates the line (E4-42). A later revision for something else must not mark a study that has it.
+    n = _net()
+    n.generators.loc["g", "carrier"] = "gas"
+    assert R.outdated(_record(**{R.ENGINE_KEY: 14}), n) is True
+    monkeypatch.setattr(R, "ENGINE_REVISION", 16)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 15}), n) is False
+
+
 @pytest.mark.parametrize("rate", [0.01, float("nan")])
 def test_a_link_marks_it_with_outage_data_or_without(rate):
     # Without, the two-area engine still summed its import in 32 bit.
