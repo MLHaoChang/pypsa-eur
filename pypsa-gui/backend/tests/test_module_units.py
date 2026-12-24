@@ -538,6 +538,37 @@ def test_out_of_time_with_more_modules_the_plan_with_fewer_is_kept(monkeypatch):
     assert module_stages.plan_caveat(n) is not None
 
 
+def test_a_plant_built_later_has_no_module_that_ran_before():
+    """Its inputs say that one did. The stop booked for it before the plant was there kept a module off in 2040, and a
+    fourth was built for 4,728."""
+    unit = {"p_min_pu": 0.3, "min_down_time": 4, "up_time_before": 1, **LATER}
+    unit |= {"ramp_limit_up": 0.3, "ramp_limit_down": 0.2}
+    load = [10.0, 8.0, 28.0, 28.0, 10.0, 10.0]
+    for plant in ("built", "apart, built"):
+        n = _net(load, unit, plant=plant, modules=5, periods=True)
+        cost, _ = _solve(n, multi_investment_periods=True)
+        assert cost == pytest.approx(4708.0)
+        assert n.generators.p_nom_opt.filter(like="u").drop("buy").sum() == 30.0
+
+
+@pytest.mark.parametrize("life", [STAYS, RETIRES, LATER])
+def test_rows_written_again_leave_the_rest_of_the_model_alone(life):
+    """The library behind PyPSA takes costs and rows of the whole model along where a plant is out of service for a time."""
+    unit = {"ramp_limit_up": 0.2, "start_up_cost": 30.0, **life}
+    n = _net([20.0, 5.0, 20.0, 5.0], unit, plant="fixed", periods=True)
+    n.optimize.create_model(multi_investment_periods=True)
+    m = n.model
+    R.wrap_lp(n, None)(n, n.snapshots)
+    rows, costs = set(m.constraints), m.objective.flat
+    (plants,) = module_stages._later.pop(m)
+    for _ in range(2):
+        module_units.remove(m, "Generator")
+        module_units.add(m, "Generator", plants.limit, plants.sized, **plants.rows)
+    assert len(m.constraints) > len(rows)
+    module_units.remove(m, "Generator")
+    assert set(m.constraints) == rows and m.objective.flat.equals(costs)
+
+
 def test_without_a_plan_for_the_given_starts_the_modules_are_searched(monkeypatch):
     searched = _searches(monkeypatch)
     plain = module_stages._Stages._with_the_starts_given
