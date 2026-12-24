@@ -601,7 +601,8 @@ describe('the joint optimisation beside the least-cost choice', () => {
   })
 
   it('names no change when only the app now solves it more accurately', async () => {
-    api.state.mockResolvedValue(withMilp({ results: milpResults(), stale: true, only_rules_changed: true }))
+    const summary = { ...milpResults().summary, hours_total: 168, hours_in_set: 19 }
+    api.state.mockResolvedValue(withMilp({ results: milpResults({ summary }), stale: true, only_rules_changed: true }))
     renderPanel()
     expect((await screen.findByTestId('milp-stale')).textContent).toBe('Out of date: the app now solves this more '
       + 'accurately. Run the joint optimisation again before using these numbers.')
