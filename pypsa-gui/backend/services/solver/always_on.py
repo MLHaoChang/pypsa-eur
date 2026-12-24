@@ -66,12 +66,29 @@ def _flag(c, name: str) -> pd.Series:
 
 
 def touches(n, cfg=None) -> bool:
-    """Whether a stored plan can hold such a row: solved in windows or period by period, with an always-on asset that
-    has a ramp limit and an on/off unit of the same kind."""
+    """Whether a stored result can hold such a row: the plan solved in windows or period by period, or the check of
+    the process units after it (`process_uc.binary_check`) solved on later hours, with an always-on asset that has a
+    ramp limit and an on/off unit of the same kind."""
     get = cfg.get if isinstance(cfg, dict) else lambda key: getattr(cfg, key, None)
-    if get("solve_strategy") not in ("rolling", "myopic"):
+    in_parts = get("solve_strategy") in ("rolling", "myopic")
+    if not in_parts and not _checked_later(n, cfg):
         return False
     return any(_beside_an_on_off_unit(n.c[kind]) for kind in ("Generator", "Link"))
+
+
+def _checked_later(n, cfg) -> bool:
+    """Whether the check after a relaxed plan solves a week that does not begin with the study: a later period, or
+    the weeks it samples from a year."""
+    from services.solver import process_uc
+
+    if process_uc.planning_uc_mode(n, cfg) not in ("linearised", "plain"):
+        return False
+    several = isinstance(n.snapshots, pd.MultiIndex)
+    for period in n.investment_periods if several else [None]:
+        for _first, hours in process_uc._windows(n, period):
+            if len(hours) and hours[0] != n.snapshots[0]:
+                return True
+    return False
 
 
 def _beside_an_on_off_unit(c) -> bool:

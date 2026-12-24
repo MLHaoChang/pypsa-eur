@@ -176,6 +176,55 @@ def test_which_stored_plans_read_out_of_date(net, cfg, reached):
         assert (always_on.RULE in solve_rules.touching(n, settings)) is reached
 
 
+PERIODS = {"multi_investment_periods": True}
+
+
+def _checked(limits=BOTH, *, periods=True, process=True, **unit):
+    """A process unit in a relaxed plan of one piece: checked period by period after it."""
+    return _net("Link", periods=periods, gas={"eh_process": process, **unit}, **limits)
+
+
+@pytest.mark.parametrize("limits", [BOTH, {"ramp_limit_down": 0.2}])
+def test_the_check_of_process_units_after_the_plan_too(limits):
+    """The second period was "unverified: … infeasible", also after a plan solved in one piece."""
+    state = {}
+    log = queue.SimpleQueue()
+    n = _checked(limits)
+    result = run_simulation(
+        SolverConfig(**PERIODS),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        log,
+        lambda **kw: state.update(kw),
+    )
+    assert result == ("ok", "optimal")
+    rows = state["last_process_uc_check"]["periods"]
+    assert [(r["period"], r["status"]) for r in rows] == [(2030, "ok"), (2040, "ok")]
+
+
+@pytest.mark.parametrize(
+    "net, cfg, reached",
+    [
+        ({}, PERIODS, True),
+        ({"limits": {"ramp_limit_up": 0.2}}, PERIODS, True),
+        ({}, {**PERIODS, "process_uc": "binary"}, False),  # no relaxed plan, no check
+        ({"process": False}, PERIODS, False),
+        ({"active": False}, PERIODS, False),
+        ({"periods": False}, {}, False),  # checked from the first hour on
+    ],
+)
+def test_which_stored_checks_read_out_of_date(net, cfg, reached):
+    assert always_on.touches(_checked(**net), SolverConfig(**cfg)) is reached
+
+
+@pytest.mark.parametrize("hours, reached", [(8760, True), (168, False)])
+def test_the_weeks_that_the_check_samples_from_a_year(hours, reached):
+    n = _checked(periods=False)
+    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
+    assert always_on.touches(n, SolverConfig()) is reached
+
+
 def test_a_limit_by_hour_counts():
     n = _net(marginal_quadratic=0.0)
     n.generators_t.ramp_limit_up["steam"] = np.nan
