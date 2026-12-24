@@ -23,7 +23,7 @@ function besideName(b: BatteryResult): string {
 
 /** A goal that only one of the results with and without the batteries' help meets, or whose other result is missing. */
 export const batteryUndecidedText = (goal: { settle_reason: string | null; worst_stage?: EhStage | null }): string =>
-  `Not confident${inPeriod(goal.worst_stage)}${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
+  `Not decided${inPeriod(goal.worst_stage)}${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
 
 /** The batteries of some results that these do not count after a failure, by name; null when they count them all. */
 export function uncountedBatteries(results: (BatteryResult | null | undefined)[]): string[] | null {

@@ -170,15 +170,15 @@ def test_the_readers_carry_the_treatment(unknown):
 
 def test_results_that_keep_the_batteries_help_say_so():
     from services.adequacy.engine_revision import battery_note_field
-    from services.adequacy.grid_connection import MARGIN_NOTE
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     n = _hub(True)
-    assert battery_note_field(n, MARGIN_NOTE) == {"battery_note": MARGIN_NOTE}
+    assert battery_note_field(n, SWEEP_NOTE) == {"battery_note": SWEEP_NOTE}
     n.remove("StorageUnit", "bess")
-    assert battery_note_field(n, MARGIN_NOTE) == {}
+    assert battery_note_field(n, SWEEP_NOTE) == {}
     islanded = _hub(True)
     islanded.links["p_nom"] = 0.0
-    assert battery_note_field(islanded, MARGIN_NOTE) == {}
+    assert battery_note_field(islanded, SWEEP_NOTE) == {}
 
 
 def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
