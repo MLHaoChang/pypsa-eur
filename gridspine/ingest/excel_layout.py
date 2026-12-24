@@ -132,6 +132,11 @@ SIZE_BUS = {
 STOCK_CLASSES = frozenset({"Store"})
 
 
+def is_input(status):
+    """Which attributes PyPSA marks as inputs, from its ``status`` column. A transformer's ``model`` has a space first."""
+    return status.astype(str).str.strip().str.startswith("Input")
+
+
 def size_unit(cls: str, bus_unit: str) -> str:
     """
     The unit of a class's size on a node of `bus_unit`: t/h (t for a stock) on a

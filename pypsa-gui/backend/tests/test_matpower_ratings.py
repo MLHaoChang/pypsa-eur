@@ -129,6 +129,11 @@ def test_a_row_that_ends_before_the_rating_has_no_limit():
     assert n.lines["s_nom_source"].tolist() == ["assumed"]
 
 
+def test_a_phase_shifter_without_a_ratio_has_a_ratio_of_1():
+    n = _read(_case("100", rest=" 0 0 0 10 1"))
+    assert n.transformers[["tap_ratio", "phase_shift"]].values.tolist() == [[1, 10]]
+
+
 def test_a_load_that_is_off_does_not_count():
     n = _read(_case("0", load=200))
     assert n.transformers["s_nom"].tolist() == [np.ceil(10 * np.hypot(200, 2))]
@@ -293,6 +298,17 @@ def test_a_rating_that_no_impedance_can_be_put_on_leaves_it(s_nom):
     assert after["s_nom_source"] == "file" and after["x"] == before["x"]
 
 
+def test_a_network_without_the_marks_takes_a_rating_as_before(client, install_network):
+    n = _read(CASE14)
+    n.transformers.drop(columns="s_nom_source", inplace=True)
+    install_network(n)
+    x = n.transformers.at["transformer_2", "x"]
+    _single(client, {"s_nom": 60.0})
+    assert n.transformers.at["transformer_2", "s_nom"] == 60
+    assert n.transformers.at["transformer_2", "x"] == x
+    assert "s_nom_source" not in n.transformers
+
+
 def test_a_transformer_with_a_type_keeps_its_stored_values():
     n = _read(_case("0"))
     n.transformers["type"] = "40 MVA 110/20 kV"
@@ -411,6 +427,8 @@ def test_a_rating_of_0_in_the_network_is_named_since_the_file_cannot_say_it(clie
     )
     n.lines["s_nom"] = 0.0
     assert "“line_5” and 1 more\n" in _export(client)[0]
+    n.lines.loc["line_6", "s_nom"] = 10.0
+    assert "“line_5”\n" in _export(client)[0]
 
 
 def test_a_types_own_rating_goes_out():

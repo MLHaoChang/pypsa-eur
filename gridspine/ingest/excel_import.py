@@ -389,7 +389,7 @@ class _Reader:
         allowed = set(
             defaults.index[
                 defaults["static"]
-                & defaults["status"].astype(str).str.startswith("Input")
+                & L.is_input(defaults["status"])
             ]
         )
         allowed |= self.custom.get(cls, set())
@@ -1041,7 +1041,7 @@ def unescape_formula(value: Any) -> Any:
 def _static_inputs(n: pypsa.Network, cls: str, custom: Mapping[str, set]) -> set[str]:
     """The columns a file may set on `cls` (E1): its static input attributes and the caller's allow-list."""
     d = n.components[L.LIST_NAME[cls]].defaults
-    inputs = d.index[d["static"] & d["status"].astype(str).str.startswith("Input")]
+    inputs = d.index[d["static"] & L.is_input(d["status"])]
     return set(inputs) | set(custom.get(cls, ()))
 
 

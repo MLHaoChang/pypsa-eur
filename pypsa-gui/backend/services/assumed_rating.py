@@ -33,6 +33,9 @@ ASSUMED = "assumed"
 LABEL = "rating assumed"
 # the nominal column a person types, and the marker column that qualifies it
 SOURCE_COLUMN = {"s_nom": "s_nom_source", "p_nom": "p_nom_source"}
+#: Per class whose ratings an importer may assume: the rating, and its marker.
+MARKERS = {cls: {nom: SOURCE_COLUMN[nom]} for cls, nom in
+           (("Line", "s_nom"), ("Transformer", "s_nom"), ("Generator", "p_nom"))}
 
 
 def is_assumed(row: Any, nom: str = "s_nom") -> bool:
@@ -80,3 +83,46 @@ def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> No
                     ):
                         if field not in before:
                             frame.at[name, field] *= k
+
+
+def with_the_number(n: Any) -> Any:
+    """
+    ``n`` for a sheet that a person edits: each marker names the number it is about, "assumed 250.0", so that a rating
+    typed over it is not read as assumed (``keep_unchanged``). ``n`` itself when no rating is assumed.
+    """
+    rows = [(cls, nom, column) for cls, markers in MARKERS.items() for nom, column in markers.items()
+            if column in n.static(cls) and (n.static(cls)[column] == ASSUMED).any()]
+    if not rows:
+        return n
+    n = n.copy()
+    for cls, nom, column in rows:
+        frame = n.static(cls)
+        mine = frame[column] == ASSUMED
+        frame.loc[mine, column] = [f"{ASSUMED} {float(v)!r}" for v in frame.loc[mine, nom]]
+    return n
+
+
+def keep_unchanged(n: Any) -> list[str]:
+    """
+    Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". Returns
+    a sentence for the transformers whose rating changed: their impedance is per unit of it, and a sheet does not say
+    whether it was changed too.
+    """
+    changed: list[str] = []
+    for cls, markers in MARKERS.items():
+        frame = n.static(cls)
+        for nom, column in markers.items():
+            for name, text in frame.get(column, {}).items():
+                if not isinstance(text, str) or not text.startswith(f"{ASSUMED} "):
+                    continue
+                same = text == f"{ASSUMED} {float(frame.at[name, nom])!r}"
+                frame.at[name, column] = ASSUMED if same else "file"
+                if not same and cls == "Transformer" and not frame.at[name, "type"]:
+                    changed.append(name)
+    if not changed:
+        return []
+    shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+    return [
+        f"The sheet gives a rating where the app had assumed one: {shown}. Impedances are per unit of the rating, so "
+        "check that x and r of these transformers are stated on the new one."
+    ]

@@ -26,6 +26,8 @@ from dataclasses import asdict, dataclass
 
 from fastapi import HTTPException
 
+from services import assumed_rating
+
 logger = logging.getLogger(__name__)
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -93,7 +95,13 @@ def _own_custom_columns(cls: str) -> list[str]:
     flag = [FLAG_COL] if cls == "Generator" else []
     return list(
         dict.fromkeys(
-            [*part_columns(cls), *eh_columns_for(cls), *flag, *_technology_column(cls)]
+            [
+                *part_columns(cls),
+                *eh_columns_for(cls),
+                *flag,
+                *_technology_column(cls),
+                *assumed_rating.MARKERS.get(cls, {}).values(),
+            ]
         )
     )
 
@@ -238,6 +246,7 @@ def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
             ]
             for cls, cols in custom.items()
         }
+    n = assumed_rating.with_the_number(n)
     return _gs()[2].write_workbook(
         n,
         columns=catalogue(),
@@ -454,6 +463,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     _refuse_invalid_names(n)
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
+    res.report.warnings.extend(assumed_rating.keep_unchanged(n))
     res.report.warnings.extend(refuse_bad_fuel_curves(n, unchanged))
     # A new project's sidecars are checked here, before any row exists (all or nothing).
     checked = _new_project_sidecars(res.sidecars) if new_project else (None, "", 0)
