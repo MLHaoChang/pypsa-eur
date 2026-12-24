@@ -6,6 +6,8 @@ feeder, or one that is built later, counted as the site's.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,10 +18,12 @@ from services.commercial.participants import meter_sides
 from services.results.billing import settlement_lines
 from services.results.cfe_converters import converters_per_period
 from services.results.cfe_score import compute_cfe_score, definition
+from services.results import finance_case
 from services.results.finance_case import _site_generation, network_rules
 from services.results.value_flows import _export_split
 from services.solver import cfe_constraint, dc_curtailment, solve_rules
 from services.solver_service import SolverConfig
+from tests import test_finance_case_adapter as adapter
 from tests.test_cfe_constraint import COMMERCIAL, HOURS, LOAD_MW, PV_PU, _site, _solve
 
 FAR_MW = 40.0
@@ -479,3 +483,239 @@ def test_a_charger_and_a_discharger_of_different_periods_bring_no_power_back():
         for year, site in lp.sites(n, PARSED).items()
     ]
     assert back == [{"site"}, {"site", "far"}]
+
+
+@pytest.mark.parametrize(
+    "network, periods",
+    [
+        (lambda: _with_far(active=False), [None]),
+        (lambda: _with_far(staged=True, active=False), [2030, 2035]),
+        (_never_joined, [2030, 2035]),
+    ],
+    ids=["off", "off in every period", "never joined"],
+)
+def test_a_ppa_on_what_the_site_uses_pays_nothing_for_a_plant_never_behind_the_meter(
+    network, periods
+):
+    n = network()
+    n.generators_t.p = pd.DataFrame(10.0, index=n.snapshots, columns=n.generators.index)
+    n.remove("Generator", ["pv", "gas"])
+    ppa = {
+        "type": "ppa",
+        "kind": "as_consumed_btm",
+        "id": "far",
+        "price": 20.0,
+        "tenor_years": 10,
+        "buyer": "site",
+        "seller": "epc",
+        "asset_ids": ["far_pv"],
+    }
+    pq = {
+        "intervals": {"loads": None},
+        "commercial_meter": {"export_mw": pd.Series(6.0, index=n.snapshots)},
+        "result_df": lambda n, frame, attr, _stage: getattr(n, frame).get(attr),
+    }
+    lines, _ = settlement_lines(n, lp._parse({**COMMERCIAL, "contracts": [ppa]}), pq)
+    assert [(x.period, x.quantity_mwh, x.amount) for x in lines] == [
+        (p, 0.0, 0.0) for p in periods
+    ]
+
+
+# ── the investment case ──────────────────────────────────────────────────────
+
+
+def _row(**tie):
+    """The site, a and b in a row of lines, a battery at b and a link from the grid to b."""
+    n = _site()
+    for bus in ("a", "b"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Line", "one", bus0="site", bus1="a", x=0.1, s_nom=50.0)
+    n.add("Line", "two", bus0="a", bus1="b", x=0.1, s_nom=50.0)
+    n.add("StorageUnit", "battery", bus="b", p_nom=5.0)
+    n.add("Link", "tie", bus0="grid", bus1="b", p_nom=10.0, **tie)
+    return n
+
+
+def _second_supply(**feeder):
+    """A priced supply behind a link on the grid's side of the meter."""
+    n = _site()
+    n.add("Bus", "plant", carrier="AC")
+    n.add("Generator", "supply2", bus="plant", p_nom=50.0, marginal_cost=70.0)
+    n.add("Link", "far_side", bus0="plant", bus1="grid", p_nom=50.0, **feeder)
+    return n
+
+
+@pytest.mark.parametrize("network", [_row, _second_supply])
+def test_a_stored_case_reads_out_of_date_where_a_bus_changes_its_side(network):
+    assert "site_boundary" not in network_rules(network(), COMMERCIAL, {})
+    off = network(active=False)
+    assert not lp.boundary_moved(off, PARSED)
+    assert network_rules(off, COMMERCIAL, {})["site_boundary"] == 1
+
+
+def test_a_switched_off_branch_to_an_empty_bus_leaves_a_stored_case():
+    n = _site()
+    n.add("Bus", "empty", carrier="AC")
+    n.add("Link", "spur", bus0="site", bus1="empty", p_nom=5.0, active=False)
+    assert "site_boundary" not in network_rules(n, COMMERCIAL, {})
+
+
+def test_the_commodity_price_waits_where_the_supply_changes_between_the_periods():
+    n = _second_supply(build_year=2035, lifetime=30.0)
+    n.generators.loc["supply2", "marginal_cost"] = 50.0  # the grid's own price
+    n.set_investment_periods([2030, 2035])
+    gens, why = finance_case._supply(n, finance_case._stages(n, PARSED))
+    assert sorted(gens) == ["grid_supply", "supply2"]
+    assert why == "supply_changes_between_periods"
+    n.links.loc["far_side", "build_year"] = 2030
+    gens, why = finance_case._supply(n, finance_case._stages(n, PARSED))
+    assert (sorted(gens), why) == (["grid_supply", "supply2"], None)
+
+
+def test_a_lossy_feeder_refuses_the_comparison_only_where_it_feeds_a_load():
+    n = _staged()
+    n.links.loc["feeder", ["p_min_pu", "efficiency"]] = [0.0, 0.9]
+    loads = {"site", "far"}
+    assert not finance_case._lossy_poc(n, PARSED, loads, 2030)
+    assert finance_case._lossy_poc(n, PARSED, loads, 2035)
+
+
+def _with_building(joined: str | None, at: str):
+    """The two-period edge site and a 0.5 MW building with a heat pump: on its own grid connection until 2040 and on the site's
+    feeder from then on ("later"), behind that feeder in both periods ("always"), or not there (None)."""
+    n = adapter._network(multi=True)
+    if joined is None:
+        return n
+    n.add("Bus", "building", carrier="AC")
+    n.add("Load", "building_load", bus="building", p_set=0.5)
+    n.add("Carrier", "heat")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Load", "heat_load", bus="heat", p_set=0.6)
+    n.add("Link", "heat_pump", bus0="building", bus1="heat", p_nom=1.0, efficiency=3.0)
+    year = 2040 if joined == "later" else 2030
+    n.add(
+        "Link",
+        "feeder",
+        bus0=at,
+        bus1="building",
+        p_nom=5.0,
+        p_min_pu=-1.0,
+        build_year=year,
+    )
+    if joined == "later":
+        n.add(
+            "Link",
+            "own",
+            bus0="grid",
+            bus1="building",
+            p_nom=5.0,
+            build_year=2030,
+            lifetime=10.0,
+        )
+    return n
+
+
+def _comparison(n):
+    """{period: {line: amount}} of the bill of the comparison site, and the flags."""
+    solved, cfg = adapter._solve(n, adapter._commercial(adapter.OWNED), multi=True)
+    case = adapter._case(solved, cfg, adapter._fin(annualise=True))
+    bills = {
+        t.first_year: {
+            k: line.amount
+            for k, line in adapter._lines(t).items()
+            if k.startswith("bill:")
+        }
+        for t in case.counterfactual
+    }
+    return bills, case.flags
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("at", ["poc", "site"])
+def test_the_comparison_bill_has_a_building_from_the_period_it_is_behind_the_meter(
+    reset_backend, at
+):
+    without, _ = _comparison(_with_building(None, at))
+    always, _ = _comparison(_with_building("always", at))
+    got, flags = _comparison(_with_building("later", at))
+    assert got[2030] == pytest.approx(without[2030])
+    assert got[2040] == pytest.approx(always[2040])
+    assert sum(got[2040].values()) < sum(without[2040].values()) - 1000.0
+    assert not [f for f in flags if f.startswith("counterfactual_not_established")]
+
+
+@pytest.mark.live_solve
+def test_the_site_of_today_sheds_and_buys_only_for_what_is_behind_the_meter(
+    reset_backend,
+):
+    """The comparison as the site stands today: 1 MW less for the building and its heat in every hour counts in
+    2040 alone, the period they are the site's."""
+    price, lhv = 5.0, 33.33
+    bought = {
+        "load": "heat_load",
+        "price_eur_per_kg": price,
+        "lhv_kwh_per_kg": lhv,
+        "co2_t_per_kg": 0.0,
+        "source": "test",
+    }
+    commercial = adapter._commercial(adapter.OWNED, reference_purchases=[bought])
+    n, cfg = adapter._solve(
+        _with_building("later", "site"), commercial, multi=True, voll=1000.0
+    )
+
+    def lost(mw):
+        names = ["building_load", "heat_load"]
+        return {"lost_load_t": pd.DataFrame(mw, index=n.snapshots, columns=names)}
+
+    today = SimpleNamespace(
+        network=n,
+        lost_load=lost(1.0),
+        digest="today",
+        plan=SimpleNamespace(flags=(), removed=(), kept=(), fixed=()),
+    )
+    case = adapter._case(
+        n, cfg, adapter._fin(annualise=True), lost_load=lost(0.0), baseline=today
+    )
+    got = {t.first_year: adapter._lines(t) for t in case.counterfactual}
+    shed, purchase = (
+        "counterfactual:shed_at_voll",
+        "counterfactual:purchase:heat_load",
+    )
+    assert not {shed, purchase} & {k for k, x in got[2030].items() if x.amount}
+    assert got[2040][shed].amount == pytest.approx(-1000.0 * 8760.0, rel=1e-6)
+    assert got[2040][purchase].amount == pytest.approx(
+        -8760.0 * 1000.0 / lhv * price, rel=1e-6
+    )
+
+
+@pytest.mark.live_solve
+def test_a_battery_shares_the_import_only_with_those_behind_the_meter(reset_backend):
+    n = _with_building("later", "site")
+    n.add(
+        "StorageUnit", "second", bus="building", p_nom=5.0, max_hours=2.0, active=True
+    )
+    n, cfg = adapter._solve(n, adapter._commercial(adapter.OWNED), multi=True)
+
+    def paid(charge):
+        n.storage_units_t.p_store["second"] = charge
+        case = adapter._case(n, cfg, adapter._fin(annualise=True))
+        return {
+            t.first_year: t.storage["bess"].charge_import_cost for t in case.templates
+        }
+
+    alone, beside = paid(0.0), paid(500.0)
+    assert alone[2030] > 0.0 and beside[2030] == pytest.approx(alone[2030])
+    assert beside[2040] < 0.5 * alone[2040]
+
+
+@pytest.mark.live_solve
+def test_what_charged_a_battery_is_open_while_it_is_not_behind_the_meter(reset_backend):
+    n = _with_building("later", "site")
+    n.storage_units.loc["bess", "bus"] = "building"
+    n, cfg = adapter._solve(n, adapter._commercial(adapter.OWNED), multi=True)
+    n.storage_units_t.p_store["bess"] = 1.0
+    case = adapter._case(n, cfg, adapter._fin(annualise=True))
+    first, second = (t.storage["bess"] for t in case.templates)
+    assert (first.charge_import_cost, first.charge_surplus_cost) == (None, None)
+    assert second.charge_import_cost is not None
+    assert "lcos_not_applicable:bess" in case.flags

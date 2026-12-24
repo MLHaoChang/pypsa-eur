@@ -571,16 +571,14 @@ def sites(n, cfg: CommercialConfig) -> dict:
 
 
 def hours_behind(n, cfg: CommercialConfig, buses: dict[str, str]) -> dict[str, np.ndarray]:
-    """{name: whether its bus is behind the meter, per snapshot} for each name in `buses` ({name: bus}) that a branch
-    built or retired between the periods puts there in some of them only. A name that isn't in it: always there."""
+    """{name: whether its bus is behind the meter, per snapshot} for each name in `buses` ({name: bus}) that is not
+    there in every period. A name that isn't in it: always there."""
     by_period = sites(n, cfg)
-    if len({frozenset(site) for site in by_period.values()}) == 1:
-        return {}
     level = n.snapshots.get_level_values(0)
     out = {}
     for name, bus in buses.items():
-        there = {p for p, site in by_period.items() if bus in site}
-        if 0 < len(there) < len(by_period):
+        there = [p for p, site in by_period.items() if bus in site]
+        if len(there) < len(by_period):
             out[name] = np.asarray(level.isin(there))
     return out
 

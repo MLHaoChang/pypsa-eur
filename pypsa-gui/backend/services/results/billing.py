@@ -164,8 +164,8 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
     refs = {c.id: _SI.reference_price(n, c) for c in cfg.contracts}
     site_links = _lp.site_link_generation(
         n, cfg, lambda k: pq["result_df"](n, "links_t", f"p{k}", "lopf"))
-    # A plant that a branch built or retired later puts behind the meter in some periods only: elsewhere the site
-    # uses none of its output, so an `as_consumed_btm` PPA has none there.
+    # The site uses nothing of a plant in a period in which it is not behind the meter: 0 under an
+    # `as_consumed_btm` PPA.
     behind = _lp.hours_behind(n, cfg, n.generators["bus"].astype(str).to_dict())
     load_bus = n.loads["bus"].astype(str).to_dict() if not n.loads.empty else {}
     ppa_rec = n.meta.get(_lp.META_PPA) or {}
@@ -208,14 +208,11 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
             dsr=(cut_frame(dsr_frame), dsr_flags),
             storage_discharge=cut_frame(raw["storage_discharge"]),
             link_output=cut_frame(raw["link_output"]),
-            # None behind the meter in this period: those of the others, which make 0 there (`at_site`).
-            site_party=cfg.site_party, site_generators=_lp.site_generators(n, cfg, p) or _lp.site_generators(n, cfg),
+            site_party=cfg.site_party, site_generators=_lp.site_generators(n, cfg, p),
             site_link_generation=cut_frame(site_links) if not site_links.empty else None)
         away = [g for g, there in behind.items() if g in inputs.generators.columns and not there[sel].any()]
-        gone = [k for k in site_links.columns if k in inputs.link_output.columns
-                and k not in _lp._converting_links(n, cfg, p)]
         at_site = replace(inputs, generators=inputs.generators.assign(**dict.fromkeys(away, 0.0)),
-                          link_output=inputs.link_output.assign(**dict.fromkeys(gone, 0.0))) if away or gone else inputs
+                          site_generators=inputs.site_generators or away)
         for c in cfg.contracts:
             try:
                 _refuse_double_count(c, raw["split_dischargers"])
