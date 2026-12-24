@@ -14,3 +14,5 @@ Build year 2030, no lifetime entered, upfront cost, periods 2030 and 2060. The d
 2. The asset runs on (its builder's proposal), the yearly cost stays the one of the default lifetime. Then what does the service after 25 years cost, and who sees that it is assumed?
 
 **In both cases:** solve, readers, budget, upfront cost and finance use one lifetime and one end of service; the assumed lifetime is named (SOURCE-FLAG-1). Lengthening the lifetime only for the solve is out: it lowers the yearly cost (about 7 % at 7 % interest over 31 instead of 25 years). Test: the case above; one with an entered lifetime (unchanged); existing plant without build year.
+
+**Ruling GK A, 2026-12-24:** rank A, option 1. The asset ends after the assumed 25 years, all results follow the solve, and the assumed lifetime is named. An old plant that leaves the plan only because of that assumption is named before the solve.
