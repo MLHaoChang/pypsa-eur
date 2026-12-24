@@ -685,6 +685,18 @@ def test_the_step_note_names_every_fast_repair():
     ][1]
     assert "“u3”, “u4” and 2 more are" in note and "u5" not in note
 
+    def notes(*extra):
+        plain = dataclasses.replace(z.hub, clock=clock)
+        return M.clock_field(plain, extra)["clock"]["notes"]
+
+    # Five are all named, none is "more".
+    assert "“u3” and “u4” are" in notes(*many[:5])[1]
+    # No fast repair: the input's own clock stays, and a unit that never fails is not named.
+    assert notes() == ["first"]
+    assert notes(types.SimpleNamespace(name="never", q=0.0, mttr_hours=1.0)) == [
+        "first"
+    ]
+
 
 def test_the_baseline_key_reads_the_step():
     kw = dict(draws=10, seed=0, cov_target=0.05, max_draws=10, batch=10)

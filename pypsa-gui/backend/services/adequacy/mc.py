@@ -852,7 +852,7 @@ def transition_probs(q, mttr_hours, *, name: str = "",
             f"(unavailability {q:g}, MTTR {mttr:g} h) pair")
     if mttr < step:
         p_fail = min(1.0, step / mttf)
-        p_repair = min(1.0, p_fail * (1.0 - q) / q)
+        p_repair = min(1.0, (1.0 - q) / q)
         return Transition(p_fail=p_fail, p_repair=p_repair, mttr_hours=step / p_repair,
                           mttf_hours=step / p_fail, q=p_fail / (p_fail + p_repair))
     if step != 1.0:

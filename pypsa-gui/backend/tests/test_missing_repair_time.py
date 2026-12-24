@@ -313,3 +313,30 @@ def test_an_older_study_with_a_common_outage_reads_out_of_date(
         n.links["common_mode_mttr_hours"] = hours
     assert study_rules.rate_without_repair_time({}, n) is missing
     assert study_rules.repair_shorter_than_a_step({}, n) is short
+
+
+def test_a_link_still_at_0_mw_is_refused_only_where_the_study_draws_its_outages():
+    """The sizing loops keep a link at 0 MW, because a later round may build it."""
+    from services.adequacy import eh_stages
+    from tests.test_energy_hub_import_outages import OVERLAY, _weak_capped
+
+    def scope(rate=0.03, **kw):
+        n = _weak_capped(0.0)
+        n.links.loc["import_poc", ["outage_rate_value", "mttr_hours"]] = [rate, NAN]
+        return eh_stages.hub_fleet_scope(n, OVERLAY, keep_zero_capacity=True, **kw)
+
+    with pytest.raises(MissingRepairTimeError, match="import_poc"):
+        scope()
+    left_out = {
+        "import_links": ["import_poc"],
+        "removed_buses": ["grid"],
+        "excluded_import_links": [{"link": "import_poc", "reason": "not counted"}],
+    }
+    for kw in (
+        {"sample_links": False},
+        {"boundary": left_out},
+        {"rate": 1.5},
+        {"rate": 0.0},
+    ):
+        [link] = scope(**kw).link_models
+        assert link.model == "islanded", kw
