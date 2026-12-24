@@ -1,0 +1,97 @@
+"""HiGHS solves a model with whole-number decisions without its presolve (E1-39).
+
+HiGHS 1.14.0 can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its
+presolve makes the fault when it runs again after the search restarts. 510 random on/off plants with 20 random
+seeds each: 18 of 10,200 runs wrong with presolve, none without it (checked with a second solver). At least two of
+its rules can do it, so leaving out single ones is not enough. A model without whole-number decisions keeps every
+setting: it has no such search.
+
+linopy builds every HiGHS model of the backend, PyPSA's too, so it is set there: ``install`` wraps
+``linopy.solvers.Highs._solve`` once per process, when the package ``services.solver`` is imported. A module that
+solves outside the package imports it; ``tests/test_whole_numbers.py`` fails for one that does not. ``gridspine``
+runs without the backend and passes the option itself.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+
+import highspy
+from linopy import solvers
+
+logger = logging.getLogger(__name__)
+
+#: The solve rule (`solve_rules`) that makes a plan solved with presolve read out of date.
+RULE = "whole_numbers_without_presolve"
+VERSION = 1
+
+_SIZED = (
+    ("generators", "p_nom"),
+    ("links", "p_nom"),
+    ("storage_units", "p_nom"),
+    ("stores", "e_nom"),
+    ("lines", "s_nom"),
+    ("transformers", "s_nom"),
+)
+
+
+def touches(n, cfg=None) -> bool:
+    """Whether a solve of ``n`` takes whole-number decisions: units that switch on and off (a relaxed plan's are
+    checked with them afterwards), or sizes in whole modules. Only HiGHS has the fault."""
+    solver = getattr(cfg, "solver_name", None) or "highs"
+    if str(solver).lower() != "highs":
+        return False
+    for comp in ("generators", "links"):
+        g = _active(getattr(n, comp))
+        if "committable" in g and g["committable"].fillna(False).astype(bool).any():
+            return True
+    for comp, size in _SIZED:
+        g = _active(getattr(n, comp))
+        if {f"{size}_mod", f"{size}_extendable"} <= set(g.columns):
+            sized = g[f"{size}_extendable"].fillna(False).astype(bool)
+            if (sized & (g[f"{size}_mod"].fillna(0.0) > 0)).any():
+                return True
+    return False
+
+
+def _active(g):
+    return g[g["active"].fillna(True).astype(bool)] if "active" in g else g
+
+
+def has_whole_numbers(h: highspy.Highs, model=None) -> bool:
+    """Of the model loaded in ``h``; ``model`` is linopy's own, where there is one, and spares a copy of the rows."""
+    if model is not None:
+        return bool(
+            len(model.binaries)
+            + len(model.integers)
+            + len(list(model.variables.semi_continuous))
+        )
+    continuous = highspy.HighsVarType.kContinuous
+    return any(kind != continuous for kind in h.getLp().integrality_)
+
+
+def switch_presolve_off(h: highspy.Highs) -> None:
+    """Whatever was asked for: a presolve a user pins would bring the fault back."""
+    h.setOptionValue("presolve", "off")
+    _status, now = h.getOptionValue("presolve")
+    if now != "off":
+        raise RuntimeError(
+            "HiGHS did not switch presolve off, which a solve with whole-number decisions needs."
+        )
+    logger.info("Whole-number decisions: HiGHS solves without presolve")
+
+
+def install() -> None:
+    plain = solvers.Highs._solve
+    if getattr(plain, RULE, False):
+        return
+
+    @functools.wraps(plain)
+    def solve(self, h, *args, **kwargs):
+        if has_whole_numbers(h, getattr(self, "model", None)):
+            switch_presolve_off(h)
+        return plain(self, h, *args, **kwargs)
+
+    setattr(solve, RULE, True)
+    solvers.Highs._solve = solve

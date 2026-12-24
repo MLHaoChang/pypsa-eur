@@ -239,6 +239,7 @@ BUILT = "takes a net or a built campus; the gate refuses to build one with switc
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 LIBRARY = "names the kinds of the equipment library"
+TEXT = "names a line of a text file, never a cable or an overhead line"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
 
 HOW = {
@@ -263,10 +264,12 @@ HOW = {
     "gridspine/producers/pypsa_nodal.py": GRID,
     "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
+    "gridspine/schema/refusal.py": TEXT,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_invest.py": GATE,
+    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_reactive.py": BUILT,
@@ -350,14 +353,18 @@ RAW = {
         "_needs",
         "_taken",
         "_trafo_candidates",
+        "drawn_as",  # their names only, switched on or off
         "select_assets",
     },
     "gridspine/static/campus_ratings.py": {
         "assumptions_table",
         "choose_cable",
     },  # library
-    # the name of a result table
-    "pypsa-gui/backend/services/campus_electrical_service.py": {"_results"},
+    # the name of a result table; and a draft made now, which writes no switches
+    "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_read_site_values",
+        "_results",
+    },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
         "_transformers",

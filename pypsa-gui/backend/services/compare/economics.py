@@ -80,7 +80,16 @@ def running_cost_t(n, component: str | None, name: str, flow: pd.Series, hourly_
     return cost if committed is None else cost + committed.reindex(flow.index).fillna(0.0) * weights
 
 
-def link_output_t(p0: pd.Series, efficiency: float, energy_weights: pd.Series) -> pd.Series:
+def link_efficiency_t(n, name: str, static_eff: float, sns) -> float | pd.Series:
+    """A Link's efficiency to bus1 as the LP reads it (E1-06): its hourly series over `sns` (a heat pump's
+    COP), else the single value. Validation refuses a series with gaps; a gap reads the single value here."""
+    tv = n.links_t.get("efficiency")
+    if tv is None or name not in tv.columns:
+        return static_eff
+    return tv[name].reindex(sns).fillna(static_eff).astype(float)
+
+
+def link_output_t(p0: pd.Series, efficiency: float | pd.Series, energy_weights: pd.Series) -> pd.Series:
     """A conversion Link's hourly output at bus1, in weighted MWh: forward flow x efficiency x energy weight.
 
     Reports issue 18: the LCOH denominator. Only p0 > 0 produces (a reverse-flow hour is the
@@ -789,7 +798,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     eff = 1.0
                 if not _math.isfinite(eff) or eff <= 0:
                     eff = 1.0               # as services.results.lcoh does, so the two counts agree
-                output_t = link_output_t(p0_series, eff, energy_weights)
+                output_t = link_output_t(p0_series, link_efficiency_t(n, link_name, eff, sns), energy_weights)
                 output_mwh_total = float(output_t.sum())
                 if output_mwh_total <= 1e-6:
                     continue

@@ -199,7 +199,8 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
 
     monkeypatch.setattr(solve_queue, "_run_job", stub_run_job)
     try:
-        # TWO live workers...
+        # TWO live workers (topped up, never by emptying `_dispatchers`: a reset
+        # cannot retire a worker that the list no longer names)...
         monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
         with solve_queue._lock:
             solve_queue._ensure_dispatcher_locked()

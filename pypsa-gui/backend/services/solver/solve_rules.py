@@ -15,7 +15,11 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
+
+from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
 
@@ -42,15 +46,69 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _co2_hourly_efficiency(n, cfg) -> bool:
+    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
+    from services.co2_override import priced_by_hourly_efficiency
+
+    return bool(priced_by_hourly_efficiency(n, cfg))
+
+
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
+def _schedule_on_sized_link(n, cfg) -> bool:
+    """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
+    and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
+    import numpy as np
+
+    from services.adequacy import energization as en
+
+    held = [
+        link
+        for link in en.energized_links(n)
+        if bool(n.links.at[link, "active"])
+        and np.isfinite(en.energization_mw(n, link)).any()
+    ]
+    if any(
+        bool(n.links.at[link, "p_nom_extendable"]) or en.built_in_steps(n, link)
+        for link in held
+    ):
+        return True
+    commercial = getattr(cfg, "commercial", None)
+    if not held or not commercial:
+        return False
+    from services.commercial import lp_bindings
+
+    c = lp_bindings._parse(commercial)
+    return (
+        c.poc_link in held
+        and c.connection is not None
+        and c.connection.kind == "firm"
+        and c.connection.capacity_fee is not None
+    )
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
-#: with it (E1-23).
+#: budget, limits per period, connection schedule or whole-number decision, which no rule reaches today. The first rule that reaches such a
+#: year brings that check with it (E1-23).
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    # The hourly carbon-free target counts what converters draw, not what they make.
+    "clean_energy_converter": (1, converters_reach),
+    "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "constant_load_growth": (1, _constant_load_growth),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
 }
 
 
@@ -105,10 +163,8 @@ def touching_in(ctx) -> dict[str, int]:
 def touching_with_a_margin(ctx) -> dict[str, int]:
     """`touching_in` as if the project also asked for a reserve margin: a scenario's planning stage adds one
     from its firm floor (`coupling.with_ram_floor`), which the project's own settings do not show."""
-    from services.solver_service import SolverConfig
-
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = copy.copy(state.get("solver_config") or SolverConfig())
+    cfg = copy.copy(state.get("solver_config") or SimpleNamespace())
     # Any margin does: a rule asks whether there is one.
     if isinstance(cfg, dict):
         cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1

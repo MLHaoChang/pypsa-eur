@@ -26,7 +26,10 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import inactive_parts
 from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
+
+inactive_parts.install()
 
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
