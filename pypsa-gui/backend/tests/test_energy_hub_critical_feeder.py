@@ -804,6 +804,7 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     from project_templates.eh_templates import build_eh_microgrid
 
     n = build_eh_microgrid()
+    n.generators["start_failure_rate"] = 0.0  # the feeder alone (E4-40 below)
     if outage is not None:
         n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
     report = _run(n, _pack())
@@ -818,6 +819,17 @@ def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
         ["hospital"],
     )
     assert row["lole_h"] == pytest.approx(hours, rel=1e-4)
+
+
+@pytest.mark.live_solve
+def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
+    """E4-40: as shipped, 2.66 h a year over 32,000 draws and 2.79 at the worst starts, whose range reaches 3.06."""
+    from project_templates.eh_templates import build_eh_microgrid
+
+    sec = _run(build_eh_microgrid(), _pack()).sections["certification"]
+    pay = sec.payload
+    assert pay["verdict"] == "inconclusive", sec.note
+    assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] < pay["lole_ci"][1]
 
 
 @pytest.mark.live_solve
@@ -837,6 +849,7 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
     from tests._outage_data_before import with_former_outage_data
 
     n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
+    n.generators["start_failure_rate"] = 0.0  # the feeder alone (E4-40)
     if former:
         n = with_former_outage_data(n)
     pay = _run(n, _pack()).sections["certification"].payload
@@ -1195,7 +1208,8 @@ def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
 
 
 @pytest.mark.parametrize(
-    "goal, verdict", [(14.7, "fail"), (19.0, "inconclusive"), (23.0, "pass")]
+    "goal, verdict",
+    [(14.7, "fail"), (19.0, "inconclusive"), (22.0, "inconclusive"), (23.0, "pass")],
 )
 def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verdict):
     """Four hours of load each evening on one set: 14.9 h a year, 14.6 of them the feeder's, and 21.4 at the worst
@@ -1214,7 +1228,8 @@ def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verd
     )
     assert pay["verdict"] == verdict
     if verdict == "inconclusive":
-        assert "not with the worst one measured" in sec.note
+        said = "not with the worst one measured" if goal < 21.4 else "isn't certain yet"
+        assert said in sec.note
 
 
 def test_the_generic_site_without_its_second_feeder_still_fails_certification():

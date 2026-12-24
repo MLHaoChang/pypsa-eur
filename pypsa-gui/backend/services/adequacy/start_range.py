@@ -411,3 +411,8 @@ HELD = (
     "The goal holds with the assumed chance that a generator fails to start, but not with the worst one measured. "
     "Enter the chance your generators have, or plan more supply."
 )
+#: The same where the hours at the worst values meet the goal, but not their range.
+UNSURE = (
+    "The goal holds with the assumed chance that a generator fails to start. With the worst one measured the expected "
+    "hours meet it too, but that isn't certain yet. Simulate more years, or enter the chance your generators have."
+)

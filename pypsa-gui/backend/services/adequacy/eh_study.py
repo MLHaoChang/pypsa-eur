@@ -784,11 +784,11 @@ def _stage_mc_certify(st: _Study) -> None:
     if worst:
         # E4-40: the range with the worst chance of a failed start, before
         # what is too rare for the draws.
-        from services.adequacy.start_range import HELD
+        from services.adequacy.start_range import HELD, UNSURE
 
         if (verdict == "inconclusive" and _passes({**res, "lole_ci": drawn_ci})
                 and not _passes({**res, "lole_ci": worst["range_h"]})):
-            note = f"{worst['text']} {HELD}"
+            note = f"{worst['text']} {HELD if worst['lole_hours'] > target_h else UNSURE}"
             rare_held = {"text": note, "names": [], "draws_needed": None, "starts": True}
         drawn_ci = worst["range_h"]
     if rare_held is None and verdict == "inconclusive" and res.get("rare_outages") and _passes(
