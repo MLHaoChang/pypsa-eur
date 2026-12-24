@@ -43,12 +43,13 @@ KNOWS = {
 }
 #: They read a unit's own data or the file's tagged values, never what is connected to what.
 UNITS_ONLY = {
-    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment", "steam_partner"},
+    "handoff/campus_bundle.py": {"kinds_of_loads", "model_assignment", "steam_partner"},
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
+    "ingest/load_pf.py": {"load_mvar"},  # the loads' power factors, a table
     "producers/campus.py": {"campus_hourly"},
-    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve"},
+    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},
     "static/island_sc.py": {"converter_k", "genset_machine"},
     "static/island_sc_seq.py": {
@@ -134,7 +135,7 @@ NETS = {
         "the run's file",
     ),
     "handoff/campus_bundle.py:export_campus_bundle": (
-        {"export_note", "model_assignment", "write_raw"},
+        {"export_note", "model_assignment", "shunts_manifest", "write_raw"},
         "itself",
     ),
     "handoff/campus_bundle.py:model_assignment": (
@@ -146,6 +147,7 @@ NETS = {
         "itself",
     ),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
+    "handoff/psse_pack.py:_incomplete": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
         {"branch_contingencies", "bus_section_contingencies", "registry_from_net"},
         ("write_psse_pack",),
@@ -166,6 +168,7 @@ NETS = {
             "export_note",
             "fault_bypasses",
             "machine_records",
+            "shunts_manifest",
             "unequal_dispatch",
             "write_con",
             "write_raw",
@@ -265,9 +268,15 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 
 
 #: Private and used in another module: the look-ups of one tagged value of the
-#: file, and the island net, whose only borrower ``units_from_campus`` refuses.
+#: file, the island net, whose only borrower ``units_from_campus`` refuses, and
+#: the running units, which read unit data and whose borrower
+#: ``island_static_hour`` refuses; and one study of a campus, whose borrower
+#: ``load_pf_cases`` builds that campus through the gate.
 BORROWED = {
+    ("static/campus_invest.py", "_study"),
     ("handoff/campus_bundle.py", "_source"),
+    ("static/frequency.py", "_running_campus"),
+    ("static/frequency.py", "_running_shares"),
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
     ("static/island_sc_seq.py", "_p"),

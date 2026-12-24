@@ -1,6 +1,6 @@
 # PPA solve inputs: a target IRR up to 1000 % and a blank contract with two PPAs are saved without an error
 
-Status: ready-for-agent
+Status: ready-for-agent (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

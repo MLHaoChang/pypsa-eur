@@ -115,6 +115,14 @@ _NO_RAW = object()  # equal to no RAW name
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
+#: Per battery kind, the checks that read active power: a genset without a governor keeps a constant power, so in a
+#: pack that is ``incomplete`` they are no pass.
+POWER_ROWS = {
+    "fault_3ph": ("active_power_recovery", "active_power_ramp"),
+    "fault_1ph": ("active_power_recovery", "active_power_ramp"),
+    "p_step": ("rise_time", "settling_time", "overshoot"),
+    "f_step": ("droop",),
+}
 NO_CONNECTED = "no connected channel (contract v1)"
 CONNECTED_READ = (
     "stays_connected is judged from the contract's 'connected' channel "
@@ -132,14 +140,21 @@ ONE_PHASE = "positive-sequence voltage; per-phase ride-through not judged"
 
 @dataclasses.dataclass(frozen=True)
 class Ratings:
-    """The plant's rated active (MW) and apparent (MVA) power, each with its source."""
+    """
+    The plant's rated active (MW) and apparent (MVA) power, each with its source.
+
+    ``mw_missing`` may say why there is no rated active power.
+    """
 
     rated_mw: float | None = None
     mw_source: str = ""
     rated_mva: float | None = None
     mva_source: str = ""
+    mw_missing: str = ""
 
     def __post_init__(self):
+        if self.mw_missing and self.rated_mw is not None:
+            raise ContractError("mw_missing is only for a missing rated_mw")
         for value, source, name in (
             (self.rated_mw, self.mw_source, "rated_mw"),
             (self.rated_mva, self.mva_source, "rated_mva"),
@@ -384,14 +399,14 @@ def _result_files(results: Path, case_id: str):
     return found[0] if found else None
 
 
-def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str):
+def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str, missing=""):
     """Channel ``name`` in pu of ``rating``, or the reason it cannot be."""
     if name not in frame:
         return None, f"the result has no {name!r} channel"
     if frame.units[name] != unit:
         return None, f"{name!r} is in {frame.units[name]!r}, expected {unit!r}"
     if rating is None:
-        return None, f"no {label} given: {name!r} cannot be put in pu"
+        return None, missing or f"no {label} given: {name!r} cannot be put in pu"
     return frame.channel(name) / rating, ""
 
 
@@ -404,7 +419,7 @@ def _p_base(ratings: Ratings) -> str:
     return (
         f"rated P = {ratings.mw_source}"
         if ratings.rated_mw is not None
-        else "no rated P"
+        else ratings.mw_missing or "no rated P"
     )
 
 
@@ -537,7 +552,7 @@ def _judge_one(
         pmw, _ = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
         if pmw is not None:
             take("p", pmw, "pu")
-            p_rows = ("active_power_recovery", "active_power_ramp")
+            p_rows = POWER_ROWS[case.kind]
         if case.kind == "fault_1ph":
             note = ONE_PHASE
     elif case.kind in ("v_step", "q_step", "p_step"):
@@ -560,12 +575,13 @@ def _judge_one(
                 if case.kind == "q_step"
                 else ("p_poc_mw", "MW", ratings.rated_mw, "rated P")
             )
-            y, why = _pu(frame, name, unit, rating, label)
+            missing = ratings.mw_missing if case.kind == "p_step" else ""
+            y, why = _pu(frame, name, unit, rating, label, missing)
             if y is None:
                 return _unknown_case(case.case_id, case.kind, why)
         take("y", y, "pu")
         if case.kind == "p_step":
-            p_rows = ("rise_time", "settling_time", "overshoot")
+            p_rows = POWER_ROWS[case.kind]
         elif case.kind == "q_step":
             q_rows = ("rise_time", "settling_time", "overshoot")
         y0 = _pre_mean(frame, y, case.t_event_s, PRE_WINDOW_S)
@@ -586,12 +602,14 @@ def _judge_one(
             return _unknown_case(
                 case.case_id, case.kind, "the result has no 'f_hz' channel"
             )
-        pmw, why = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
+        pmw, why = _pu(
+            frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P", ratings.mw_missing
+        )
         if pmw is None:
             return _unknown_case(case.case_id, case.kind, why)
         take("f", frame.channel("f_hz"), frame.units["f_hz"])
         take("p", pmw, "pu")
-        p_rows = ("droop",)
+        p_rows = POWER_ROWS[case.kind]
     else:
         return _unknown_case(
             case.case_id, case.kind, f"kind {case.kind!r} is not judged by GC-07"
@@ -638,6 +656,13 @@ def _judge_one(
     result["kind"] = case.kind
     result["judge_kind"] = jc["kind"]
     result["detail"] = cut
+    if ratings.mw_missing:
+        for row in result["rows"]:
+            if row["check"] == "active_power_recovery":
+                row["detail"] = f"{row['detail']}; {ratings.mw_missing}"
+                result["detail"] = (
+                    f"{cut}; {ratings.mw_missing}" if cut else ratings.mw_missing
+                )
     return result
 
 
@@ -709,6 +734,8 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "contract_version": manifest["contract_version"],
     }
     for c in cases:
+        if "incomplete" in manifest:
+            _no_power_pass(c, _lacks(manifest["incomplete"]))
         c.update(stamp)
         c["status"] = case_status(c["rows"])
         for row in c["rows"]:
@@ -723,7 +750,9 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "pack": manifest["pack"],
         "pack_version": manifest["pack_version"],
         **stamp,
-        "ratings": dataclasses.asdict(ratings),
+        "ratings": {  # why there is no rated P stands in rated_p_base
+            k: v for k, v in dataclasses.asdict(ratings).items() if k != "mw_missing"
+        },
         "rated_p_base": bases[0],
         "rated_mva_base": _mva_base(ratings) if own is None else bases[1],
         "connected": (
@@ -746,10 +775,40 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         header["system_case_results"] = [
             f for f in extra if f"{RESULTS_DIR}/{f}" in outputs
         ]
+    if "incomplete" in manifest:
+        header["incomplete"] = manifest["incomplete"]
     if own is not None:  # an unrated pack's header keeps master's keys (GK A R6)
         header["rating_source"] = own.rating_source
         header["campus_data_hash"] = own.campus_data_hash
     return {"header": header, "cases": cases}
+
+
+def _lacks(incomplete: dict) -> str:
+    """Why an ``incomplete`` pack passes no check on active power, short: which gensets lack what."""
+    said = []
+    for key, what in (("no_governor", "governor"), ("no_dynamics", "dynamic model")):
+        if units := [str(u) for u in incomplete.get(key) or ()]:
+            names = [f"“{u}”" for u in units[:5]]
+            names += [f"{len(units) - 5} more"] if len(units) > 5 else []
+            before = ", ".join(names[:-1])
+            said.append(
+                f"no {what} for {before + ' and ' if before else ''}{names[-1]}"
+            )
+    return f"Not judged: {', '.join(said) or 'the case is incomplete'}."
+
+
+def _no_power_pass(case: dict, why: str) -> None:
+    """
+    A pass that rests on the active power becomes unknown, for the reason ``why``; a fail stays, and a case
+    that fails keeps its own detail.
+    """
+    fails = any(row["status"] == FAIL for row in case["rows"])
+    for row in case["rows"]:
+        if row["check"] in POWER_ROWS.get(case["kind"], ()) and row["status"] == PASS:
+            row["status"] = UNKNOWN
+            row["detail"] = f"{row['detail']}; {why}" if row["detail"] else why
+            if not fails:
+                case["detail"] = why
 
 
 def _add_poll_log(result: dict, results: Path, case_id: str) -> None:

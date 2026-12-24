@@ -8,6 +8,7 @@ import {
   PQ_HEADLINE, PQ_NOT_OPEN, PQ_TITLE, PQ_UNAVAILABLE, PQ_VERDICT_WORDS, PQ_WINDOWS_NONE, PQ_WINDOWS_STALE,
   marginPct, pqIndicativeKey, worstLine,
 } from '../powerQualityWords'
+import { BUSY_REASON } from '../../../components/BusyRead'
 import type { PowerQualityCheck } from '../../../api/studyChain'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), record: vi.fn() }))
@@ -182,10 +183,23 @@ describe('PowerQualityBlock', () => {
   })
 
   it.each([[409, 'Not available for this run'], [500, 'Read failed']])('a %i reads "%s"', async (status, pill) => {
-    api.get.mockRejectedValue(Object.assign(new Error('x'), { response: { status, data: { detail: { error_kind: 'network_busy' } } } }))
+    api.get.mockRejectedValue(Object.assign(new Error('x'), { response: { status, data: { detail: { error_kind: 'other' } } } }))
     mount(<PowerQualityBlock />)
     expect(await screen.findByText(PQ_UNAVAILABLE)).toBeTruthy()
     expect(screen.getByText(pill)).toBeTruthy()
+  })
+
+  it('a busy project is said in the card, over the check read before', async () => {
+    api.get.mockResolvedValueOnce(CHECK)
+      .mockRejectedValue(Object.assign(new Error('x'), { response: { status: 409, data: { detail: { error_kind: 'network_busy' } } } }))
+    const qc = new QueryClient()
+    render(<QueryClientProvider client={qc}><PowerQualityBlock /></QueryClientProvider>)
+    expect(await screen.findByText(PQ_HEADLINE.fail)).toBeTruthy()
+    void qc.invalidateQueries()
+    expect(await screen.findByText(BUSY_REASON, undefined, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByRole('button', { name: `Try again: ${PQ_TITLE}` })).toBeTruthy()
+    expect(screen.getByText(PQ_HEADLINE.fail)).toBeTruthy()
+    expect(screen.queryByText(PQ_UNAVAILABLE)).toBeNull()
   })
 
   it('any other failure reads could not be read', async () => {

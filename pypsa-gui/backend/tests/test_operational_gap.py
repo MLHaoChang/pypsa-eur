@@ -669,6 +669,7 @@ def test_the_route_reads_a_malformed_record_as_stale_not_500(client, monkeypatch
     )
     monkeypatch.setitem(_state, "solver_config", cfg)
     PyPSAService.get_network().meta[G.GAP_KEY] = {"version": 99, "key": "x"}
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     r = client.get("/api/results/operational_gap")
     assert r.status_code == 200, r.text
     assert r.json()["flag"] == G.STALE

@@ -81,6 +81,8 @@ from gridspine.handoff.raw_writer import (
     _bus_numbers,
     fault_bypasses,
     raw_elements,
+    shunts_manifest,
+    shunts_readme,
     write_raw,
 )
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
@@ -127,6 +129,15 @@ SUBDIR = "psse_v35"
 PACK = "psse"
 PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
+#: What a pack says when a genset has no governor, or no dynamic model at all.
+INCOMPLETE = (
+    "This pack is incomplete. {}A run can look plausible and still be wrong. Its island cases give no "
+    "frequency result until {} data is added."
+)
+NO_GOVERNOR = "No governor is written for {}, so its engine keeps a constant power. "
+NO_DYNAMICS = (
+    "No dynamic model is written for {}: the campus file gives it no island data. "
+)
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
 MANIFEST = "manifest.json"
@@ -235,6 +246,40 @@ def _dyr_heads(dyr_lines) -> set:
         (int(h[1]), h[2].strip())
         for h in (_DYR_HEAD.match(ln) for ln in dyr_lines)
         if h is not None
+    }
+
+
+def _incomplete(campus, dyr_lines) -> dict:
+    """
+    What the gensets of ``dyr_lines`` lack, by unit: a machine without a governor record (``no_governor``) and
+    a genset without a machine record (``no_dynamics``), with the pack's words for it. Empty when none lacks any.
+    """
+    models = {}
+    for ln in dyr_lines:
+        if h := _DYR_HEAD.match(ln):
+            models.setdefault((int(h[1]), h[2].strip()), set()).add(ln.split("'")[1])
+    kinds = campus.units["kind"].to_dict()
+    no_governor, no_dynamics = [], []
+    for uid, num, mid, *_ in machine_records(campus.net):
+        own = models.get((num, mid.strip()), set())
+        if "GENSAL" in own:
+            if not own & {"DEGOV1", "GGOV1", "TGOV1"}:
+                no_governor.append(uid)
+        elif kinds.get(uid) == "genset":
+            no_dynamics.append(uid)
+    if not no_governor and not no_dynamics:
+        return {}
+    said = (NO_GOVERNOR.format(", ".join(no_governor)) if no_governor else "") + (
+        NO_DYNAMICS.format(", ".join(no_dynamics)) if no_dynamics else ""
+    )
+    needs = " and ".join(
+        ["the supplier's governor"] * bool(no_governor)
+        + ["the island"] * bool(no_dynamics)
+    )
+    return {
+        **({"no_governor": no_governor} if no_governor else {}),
+        **({"no_dynamics": no_dynamics} if no_dynamics else {}),
+        "why": INCOMPLETE.format(said, needs),
     }
 
 
@@ -811,6 +856,7 @@ def write_psse_pack(
             if bypasses
             else {}
         ),
+        **shunts_manifest(net),
         "dyr": {"not_written": no_record},
         "contingencies": {
             "written": int(len(cs)) - len(con_skipped),
@@ -834,6 +880,8 @@ def write_psse_pack(
     if ratings is not None:
         manifest.update(ratings.as_dict())
     manifest.update(system)
+    if incomplete := _incomplete(campus, sync_lines):  # only then, so bytes stay
+        manifest["incomplete"] = incomplete
     manifest.update(cited)
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
     # every file but the manifest, hashed from its bytes on disk (GC-27)
@@ -954,6 +1002,8 @@ def _system_readme(m) -> list:
 
 def _readme(m) -> str:
     lines = [f"# {m['case']}: PSS/E v{m['psse_version']} study pack", ""]
+    if "incomplete" in m:
+        lines += [f"**{m['incomplete']['why']}**", ""]
     if m["not_for_submission"]:
         mark = m["not_for_submission"]
         lines += [f"**{mark[:1].upper()}{mark[1:]}.**", ""]
@@ -986,6 +1036,7 @@ def _readme(m) -> str:
             "",
         ]
     lines += _system_readme(m)
+    lines += shunts_readme(m)
     lines += ["## Assumed values", ""]
     lines += [
         f"- {a['unit']}: {', '.join(a['models'])}, every value {a['source']} "

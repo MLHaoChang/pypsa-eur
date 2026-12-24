@@ -50,8 +50,9 @@ each one's samples. A window is the whole facility's load in its own event hour,
 phase. It is not the load at this bundle's dispatch hour, and nothing here is scaled to it:
 `load_elements` names the pack's load elements and `dispatch_load_mw` is their total at the
 dispatch hour, to compare with `window_mean_load_mw`. With more than one load element, how the
-window divides over them is to be supplied, so do not put a window on one load as it stands. The network
-does not say which of them are data-centre loads, so all that are in service are named.
+window divides over them is to be supplied, so do not put a window on one load as it stands. All loads
+in service are named, data-centre or not: `load_models` in the bundle's `manifest.json` states each
+load's kind, where it is known.
 `source` is `{SMOOTHED}` (load, POC and battery power from the load-side battery's smoothing run)
 or `{UNSMOOTHED}` (the load only; `source_reason` says why, and the empty POC and battery columns
 are in `to_be_supplied.csv`, not 0). Battery power is positive when it discharges:
