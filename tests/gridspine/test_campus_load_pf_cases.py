@@ -422,11 +422,13 @@ def test_the_driver_reads_the_bought_equipment_and_the_projects_active_front_end
     run = tmp_path / "run"
     cs.prepare_campus(run, draft, nc)
     cs.rank_campus(run, k=1)
+    ranked = (run / cs.SELECTED_CSV).read_bytes()
     bare = cs.load_pf_campus(run, k=1)
     assert list(bare["loads"]["unit"]) == [uid, uid] and list(bare["loads"]["pf_case"]) == [0.90, 1.0]
-    selected = (run / cs.SELECTED_CSV).read_bytes()
+    assert (run / cs.SELECTED_CSV).read_bytes() == ranked
     cs.size_campus(run)
     cs.invest_campus(run)
+    selected = (run / cs.SELECTED_CSV).read_bytes()                  # the sizing has added the worst hours
     out = cs.load_pf_campus(run, k=1)
     a, b = (check(x, "lower", "transformer_loading")["value"] for x in (bare, out))
     assert b / a == pytest.approx(80 / 63, rel=0.05)                 # the study swaps the 80 MVA draft for 63 MVA
