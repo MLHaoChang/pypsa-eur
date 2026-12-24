@@ -361,6 +361,16 @@ def test_a_stamp_with_no_words_leaves_no_empty_brackets_in_the_source(net):
     assert not [r for r in _rows(_collect(grid_risk=sec))[0].rows if "()" in r[-1]]
 
 
+@pytest.mark.parametrize("trafo", [True, False])
+def test_the_spread_of_the_repairs_is_named_as_assumed_where_the_line_stands(trafo):
+    text = " ".join(
+        _collect(grid_risk=_section(_network(trafo=trafo))).required_disclosures
+    )
+    assert (
+        f"{G.LABELS['n_1']} assumes that some repairs take longer" in text
+    ) is trafo
+
+
 def test_the_disclosures_join_with_a_colon_never_an_em_dash(net, tmp_path):
     """G2P-13 (docs/agents/review-ux.md): a colon, not an em dash, joins clauses."""
     campus = _write_campus(tmp_path / "run")

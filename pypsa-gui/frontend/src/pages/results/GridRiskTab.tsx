@@ -41,7 +41,7 @@ export function missingWord(word: string | null): string {
 export const SOURCE_WORDS: Record<GridRiskLineKey, string> = {
   ride_through: 'from the campus study',
   island: 'from the campus study',
-  n_1: 'from the N-1 screen',
+  n_1: 'from the N-1 screen. Assumed: some repairs take longer than the average, others less',
   connection: 'from the solve',
 }
 

@@ -50,7 +50,7 @@ describe('Grid risk to production (G2P-13)', () => {
     expect(bound.textContent).toContain('upper bound')
     expect(bound.textContent).toContain('the lines may overlap')
     expect(screen.queryByTestId('grid-risk-total-incomplete')).toBeNull()
-    expect(screen.getByTestId('grid-risk-n_1').textContent).toContain('from the N-1 screen')
+    expect(screen.getByTestId('grid-risk-n_1').textContent).toContain('from the N-1 screen. Assumed: some repairs take longer than the average, others less')
     // Guided names no file; Expert's table does.
     expect(screen.queryByText(/network\.nc/)).toBeNull()
     expect(screen.queryByTestId('grid-risk-table')).toBeNull()
