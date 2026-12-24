@@ -674,6 +674,73 @@ def test_a_pipeline_is_neither_a_pass_nor_a_fail_until_the_user_says_it_holds():
     assert _survival(n, _island(n))["state"] == S.FAILS
 
 
+def _beside_a_pipeline(tank, **gensets):
+    """One genset on a drawn supply and one on a tank with a supply of its own, each able to carry the 10 MW."""
+    n = _net(eta=(0.4, 0.4), supply=50.0)
+    _second_bus(n, **tank)
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    for column, value in gensets.items():
+        n.links.loc["g1", column] = value
+    return n
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("holds, built", [(False, 600.0), (True, 0.0)])
+def test_a_tank_to_size_does_not_count_on_a_pipeline_nobody_said_would_hold(
+    holds, built
+):
+    n = _beside_a_pipeline(SIZED)
+    island = _island(n, fuel_pipeline_holds=holds)
+    fuel = _planned(n, island)
+    assert fuel["status"] == "row"
+    assert n.stores.at["t2", "e_nom_opt"] == pytest.approx(built, abs=1e-2)
+    # the plan it gives is judged the same
+    n.stores.loc["t2", ["e_nom", "e_nom_extendable"]] = [built, False]
+    assert _survival(n, island)["state"] == S.SURVIVES
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "tank, gensets",
+    [
+        ({**SIZED, "e_nom_max": 300.0}, {}),
+        (SIZED, {"p_nom": 5.0 / 0.4}),
+        (SIZED, {"p_nom_extendable": True, "p_nom_max": 5.0 / 0.4}),
+        ({**SIZED, "e_max_pu": 0.0}, {}),
+    ],
+)
+def test_a_site_that_needs_the_pipeline_is_solved_and_not_judged(tank, gensets):
+    """A tank or a genset that cannot be made large enough: no plan without the pipeline, so the question stays."""
+    n = _beside_a_pipeline(tank, **gensets)
+    island = _island(n)
+    if "p_nom_max" in gensets:
+        island["units"]["g1"]["values"]["unit_mw"] = 5.0
+    assert _planned(n, island)["status"] == "pipeline"
+
+
+@pytest.mark.live_solve
+def test_a_burner_on_a_pipeline_needs_the_pipeline():
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    assert _survival(n, _island(n))["state"] == S.SURVIVES
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    out = _survival(n, _burner(n, _island(n)))
+    assert out["state"] == S.NOT_EVALUATED and "comes by pipeline" in out["reason"]
+
+
+@pytest.mark.live_solve
+def test_a_level_kept_every_hour_does_not_lean_on_the_pipeline():
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    n.generators.loc["delivery2", "marginal_cost"] = 90.0
+    n.links.loc["tie", "p_nom"] = 0.0
+    n.generators_t.p_max_pu["delivery2"] = [1.0] * 24 + [0.0] * 24
+    n.generators_t.p_max_pu["delivery"] = [1.0] * 40 + [
+        0.0
+    ] * 8  # the end of the day burns the tank
+    n.storage_units.loc["bess", ["p_nom_extendable", "capital_cost"]] = True, 1.0
+    _planned(n, _island(n))
+    assert n.stores_t.e["t2"].min() == pytest.approx(600.0, abs=1e-2)
+
+
 def test_hours_that_round_to_the_goal_are_shown_apart_from_it():
     short = {
         "status": "fail",

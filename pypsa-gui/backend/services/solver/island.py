@@ -2557,6 +2557,23 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         for b in {*piped, *held}:
             energy[b] = math.inf
 
+        # A pipeline nobody said would hold. Where the site can do without it, with every tank and genset
+        # that this solve sizes at its largest, nothing below counts on it: the plan builds what is missing.
+        doubtful = set() if pipeline_holds else set(piped)
+        if doubtful:
+            largest = {b: power[b] if free else sum(
+                out_mw[g] * float(n.links.at[g, "p_nom" if sizable_mw[g] is None else "p_nom_max"])
+                for g in gens_of[b] if out_mw[g] > 0) for b in buses}
+            without = {b: max(0.0, sum(
+                usable[s] if var is None else own[b][2][s] * float(n.stores.at[s, "e_nom_max"])
+                for s, var in var_of[b].items() if var is None or own[b][2][s] > 0) - burnt[b]) * eta[b] for b in buses}
+            if not any(burnt[b] for b in doubtful) and all(IF.holds(
+                    load, h, {b: max(0.0, largest[b] - lost.get(b, 0.0)) for b in buses}, without) for lost in losses):
+                energy.update(dict.fromkeys(doubtful, 0.0))
+            else:
+                states.add("pipeline")
+                doubtful = set()                       # the rows hold what they can; the answer stays open
+
         def needs(b, **given):
             """MWh of fuel ``b`` has to hold beside the others."""
             return burnt[b] + max(IF.need_of(b, load, h, c, {**energy, **given}) for c in cases) / eta[b]
@@ -2588,12 +2605,9 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             states.add("fail")
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
             continue                                   # a row on it would only make the solve infeasible
-        if piped and not pipeline_holds and not all(
-                IF.holds(load, h, c, {**energy, **dict.fromkeys(piped, 0.0)}) for c in cases):
-            states.add("pipeline")
-        _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}], buses=buses, gens_of=gens_of,
-                   out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free,
-                   needs=needs)
+        _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
+                   buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
+                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free, needs=needs)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
     if kept:
         out["kept_every_hour"] = sorted(kept)
