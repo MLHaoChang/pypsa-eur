@@ -466,6 +466,8 @@ def test_an_hour_earlier_counts_more_as_far_as_it_was_asked():
     d = P.Dispatch(read_system(_hub()), early=0.3)
     loss = d.cost(WINDOW)[0][:, list(d.short.values())]
     np.testing.assert_allclose(loss[0] / loss[WINDOW // 2], 1.3 / 1.15)
+    late = d.cost(WINDOW)[0][:, d.products[0].late]
+    assert late[0] / late[WINDOW // 2] == pytest.approx(1.5 / 1.25)
 
 
 def test_the_units_of_value_by_hand():
@@ -521,6 +523,23 @@ def test_each_step_of_the_prices_outweighs_the_ones_below(fuel_cell, order):
         through = 0.5 * 0.5 * (x.late[b] * (1 + P._EARLY_MAKE_UP) + x.gone[b])
         assert x.draw[h2] > clear * through
         assert x.loss[hub] * 0.5 > clear * x.draw[h2]
+
+
+def test_a_store_between_two_steps_serves_the_product_made_of_it():
+    """A hydrogen tank for ammonia, with no hydrogen contract: every loss it could save is dearer than its content."""
+    n = _network(24)
+    n.add("Bus", ["hub", "h2", "nh3"], carrier=["AC", "H2", "NH3"])
+    n.add("Generator", "supply", bus="hub", p_nom=50.0)
+    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=50.0, efficiency=0.5)
+    n.add("Link", "synthesis", bus0="h2", bus1="nh3", p_nom=20.0, efficiency=0.1)
+    n.add("Load", "nh3", bus="nh3", p_set=1.0)
+    n.add("Store", "tank", bus="h2", e_nom=60.0)
+    system = read_system(n)
+    x, h2, nh3 = P._prices(system), system.buses.index("h2"), system.buses.index("nh3")
+    assert x.loss[nh3] * 0.1 > 1.5 * x.draw[h2] > 0.0
+    found = P.Dispatch(system).run({"supply": _out(48, (10, 20))}, np.arange(48) % 24)
+    # 60 of hydrogen last for 6 of the 10 hours.
+    assert found.short["nh3"].sum() == pytest.approx(4.0, abs=1e-3)
 
 
 def test_a_make_up_earns_one_unit_of_value_at_least():
