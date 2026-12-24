@@ -35,6 +35,11 @@ def _model(sense=1, need=3.0, whole=True) -> highspy.Highs:
         (PLAN(970.0, 960.0), PLAN(965.0, 950.0), None),
         (PLAN(970.0, 970.0), PLAN(970.0, 970.0), None),
         (PLAN(970.0, 970.0), PLAN(969.9999999, 969.0), None),
+        # A model that costs next to nothing: a hundredth is no finding, more is.
+        (PLAN(0.004, 0.004), PLAN(0.0, 0.0), None),
+        (PLAN(0.5, 0.5), PLAN(0.0, 0.0), "second_cheaper"),
+        (PLAN(2e6, 2e6), PLAN(2e6 - 1.0, 2e6 - 1.0), None),
+        (PLAN(2e6, 2e6), PLAN(2e6 - 3.0, 2e6 - 3.0), "second_cheaper"),
         (PLAN(970.0, 970.0), PLAN(650.0, 650.0), "second_cheaper"),
         (PLAN(970.0, 900.0), PLAN(980.0, 975.0), "first_cheaper"),
         # The bound counts also where the second solve found no plan in its time.
@@ -168,5 +173,89 @@ def test_the_check_belongs_to_every_solve_with_whole_numbers(monkeypatch):
     assert two.said(checks) == (
         "A second solve without presolve found no contradiction to this plan."
     )
-    assert "did not finish" in two.said([two.Check(checks[0].first, None, False)])
+    late = two.Answer(None, 12.0, finished=False)
+    assert "did not finish" in two.said([two.Check(checks[0].first, late, False)])
     assert two.said([]) is None
+
+
+def _switch(size=1e6) -> highspy.Highs:
+    """A set that costs 100 to switch on gives 1 of a need of 1, else bought at 200: a switch at 0.000001 lets it all through."""
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.addVars(3, [0.0] * 3, [1.0, size, INF])
+    h.changeColIntegrality(0, highspy.HighsVarType.kInteger)
+    h.changeColCost(0, 100.0)
+    h.changeColCost(2, 200.0)
+    h.addRow(1.0, INF, 2, np.array([1, 2]), np.array([1.0, 1.0]))
+    h.addRow(0.0, INF, 2, np.array([0, 1]), np.array([size, -1.0]))
+    return h
+
+
+def test_a_plan_is_cleaned_before_it_speaks_against_the_other():
+    h = _switch()
+    h.run()
+    # As the solver may give it: "on" at 0.000001, so it costs next to nothing. With the switch at 0 it buys.
+    leaking = [1e-6, 1.0, 0.0]
+    assert two.broken_row(h, leaking) is None
+    assert two.cleaned(h, leaking, 1e-4, 10.0) == pytest.approx(200.0)
+    assert two.cleaned(h, [1.0, 1.0, 0.0], 100.0, 10.0) == pytest.approx(100.0)
+    # Without the purchase nothing is left of it.
+    h.changeColBounds(2, 0.0, 0.0)
+    assert two.cleaned(h, leaking, 1e-4, 10.0) is None
+
+
+def _second(monkeypatch, answer, plan):
+    """The second solve gives ``answer`` with ``plan``."""
+    other = types.SimpleNamespace(
+        getSolution=lambda: types.SimpleNamespace(col_value=plan),
+        getRunTime=lambda: 0.0,
+    )
+    monkeypatch.setattr(two, "_solved", lambda *_a, **_k: other)
+    monkeypatch.setattr(two, "_answer", lambda _h: answer)
+
+
+def test_a_leaking_plan_of_the_second_solve_is_no_contradiction(monkeypatch):
+    h = _switch()
+    h.run()
+    _second(monkeypatch, two.Answer(1e-4, 1e-4), [1e-6, 1.0, 0.0])
+    check = two.check(h, first=two.Answer(100.0, 100.0), plan=[1.0, 1.0, 0.0])
+    assert check.second.cost == pytest.approx(200.0)
+    # It was no plan at all: the first is kept, and nothing says that it was compared to the end.
+    h.changeColBounds(2, 0.0, 0.0)
+    check = two.check(h, first=two.Answer(100.0, 100.0), plan=[1.0, 1.0, 0.0])
+    assert check.second.cost is None and not check.finished
+
+
+def test_the_plan_to_be_kept_is_cleaned_too(monkeypatch):
+    h = _switch()
+    h.run()
+    leaking, second = [1e-6, 1.0, 0.0], two.Answer(100.0, 100.0)
+    _second(monkeypatch, second, [1.0, 1.0, 0.0])
+    check = two.check(h, first=two.Answer(1e-4, 1e-4), plan=leaking)
+    assert check.first.cost == pytest.approx(200.0)
+    h.changeColBounds(2, 0.0, 0.0)
+    with pytest.raises(two.SolvesContradict, match="With exact whole numbers"):
+        two.check(h, first=two.Answer(1e-4, 1e-4), plan=leaking)
+
+
+@pytest.mark.parametrize("cost", [17.0, None])
+def test_a_second_solve_that_says_nothing_is_no_check(monkeypatch, cost):
+    """It ended with an error, with "infeasible or unbounded", or without plan and bound."""
+    h = _model()
+    h.run()
+    nothing = two.Answer(finished=False)
+    monkeypatch.setattr(two, "_answer", lambda _h: nothing)
+    first = two.Answer(cost, 17.0) if cost else two.Answer(none=True)
+    check = two.check(h, first=first)
+    assert not check.compared
+    text = two.said([check])
+    assert text.startswith("Not checked") and "no contradiction" not in text
+    good = two.Check(first, two.Answer(17.0, 17.0), True)
+    assert two.said([good, check]).startswith("Not checked (1 of 2 solves)")
+
+
+def test_a_first_solve_out_of_time_still_gives_its_bound(monkeypatch):
+    h = _model()
+    h.run()
+    with pytest.raises(two.SolvesContradict):
+        two.check(h, first=two.Answer(None, 19.0, finished=False))

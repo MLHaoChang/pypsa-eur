@@ -8,8 +8,9 @@ first plan where there is one: that saves time and hides nothing, since the seco
 plan and gives a lower bound of its own.
 
 The two contradict each other if one's plan costs less than the other says a plan must cost, or if only one says that
-no plan exists. Two different costs within the allowed gap don't. That they agree proves nothing: the text to the user
-says only that no contradiction was found.
+no plan exists. Two different costs within the allowed gap don't. A whole number may be 0.000001 off, which lets a big
+size through a switch that is off: so the cheaper plan first gets exact whole numbers, and the cost it then has counts
+(``cleaned``). That the two agree proves nothing: the text to the user says only that no contradiction was found.
 
 linopy builds every HiGHS model here, PyPSA's too, so ``install`` wraps its one solve, once per process.
 """
@@ -44,8 +45,10 @@ __all__ = [
 
 #: Both solves together, in seconds, where the user set no limit.
 MOST_TIME = 86_400.0
-#: Of the cost: what rounding and HiGHS's own tolerances can move it by.
+#: Of the cost, plus an amount in money for a model that costs next to nothing: what rounding and HiGHS's own
+#: tolerances can move a cost by.
 REL_TOL = 1e-6
+LEAST_TOL = 0.01
 _MARK = "_second_solve"
 
 
@@ -71,6 +74,14 @@ class Check:
     first: Answer
     second: Answer | None
     finished: bool
+
+    @property
+    def compared(self) -> bool:
+        """Whether the second solve said anything the first can be held against."""
+        a = self.second
+        return a is not None and (
+            a.none or a.cost is not None or math.isfinite(a.bound)
+        )
 
 
 _collected: contextvars.ContextVar[list | None] = contextvars.ContextVar(
@@ -102,19 +113,22 @@ def said(checks) -> str | None:
     """What a result may say about them: never that its plan is proven."""
     if not checks:
         return None
-    if all(c.finished for c in checks):
-        return "A second solve without presolve found no contradiction to this plan."
+    missing = sum(not c.compared for c in checks)
     open_ = sum(not c.finished for c in checks)
-    return (
-        "The second solve without presolve did not finish in the time allowed"
-        + (f" ({open_} of {len(checks)} solves)" if len(checks) > 1 else "")
-        + ", so this plan was not fully compared with it. It found no contradiction so far."
-    )
+    of = f" ({{}} of {len(checks)} solves)" if len(checks) > 1 else ""
+    if missing:
+        return f"Not checked{of.format(missing)}: the second solve without presolve gave nothing to compare this plan with."
+    if open_:
+        return (
+            f"The second solve without presolve did not finish in the time allowed{of.format(open_)}, so this plan was "
+            "not fully compared with it. It found no contradiction so far."
+        )
+    return "A second solve without presolve found no contradiction to this plan."
 
 
 def tolerance(*answers: Answer) -> float:
     costs = [abs(a.cost) for a in answers if a.cost is not None]
-    return REL_TOL * max([1.0, *costs])
+    return LEAST_TOL + REL_TOL * max(costs, default=0.0)
 
 
 def contradiction(first: Answer, second: Answer, tol: float) -> str | None:
@@ -174,6 +188,36 @@ def _over(value, low, high, size):
     return np.where(by > 1e-5 * (1.0 + size), by, 0.0)
 
 
+def cleaned(h: highspy.Highs, plan, cost: float, time_left: float) -> float | None:
+    """
+    What ``plan`` costs with its whole numbers exact and the rest solved again, None if it then breaks a limit: it
+    was no plan. ``cost``, what the solver said, where that solve does not end.
+    """
+    lp = h.getLp()
+    kinds = np.array([int(k) for k in lp.integrality_])
+    x = np.asarray(plan, dtype=float)
+    low, high = np.array(lp.col_lower_), np.array(lp.col_upper_)
+    whole, may_be_nothing = np.isin(kinds, (1, 3, 4)), np.isin(kinds, (2, 3))
+    off = may_be_nothing & (np.abs(x) <= 1e-6)
+    low[whole] = high[whole] = np.round(x[whole])
+    low[off] = high[off] = 0.0
+    lp.col_lower_, lp.col_upper_, lp.integrality_ = low, high, []
+    again = highspy.Highs()
+    for key, value in {
+        "output_flag": False,
+        "time_limit": max(float(time_left), 1.0),
+    }.items():
+        again.setOptionValue(key, value)
+    if again.passModel(lp) == highspy.HighsStatus.kError:
+        return cost
+    _run(again)
+    if again.getModelStatus() == highspy.HighsModelStatus.kInfeasible:
+        return None
+    if again.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+        return cost
+    return (-1.0 if _maximised(h) else 1.0) * again.getInfo().objective_function_value
+
+
 def check(h: highspy.Highs, *, first: Answer | None = None, plan=None) -> Check:
     """Solve the model of ``h``, which has been solved, a second time. Raises ``SolvesContradict``."""
     first = _answer(h) if first is None else first
@@ -191,18 +235,29 @@ def check(h: highspy.Highs, *, first: Answer | None = None, plan=None) -> Check:
         logger.info("No time was left for the second solve without presolve")
         return Check(first, None, False)
     second = _answer(other)
+    left -= _time_of(other)
     why = contradiction(first, second, tolerance(first, second))
-    # Only a plan that holds every limit speaks against the other solve.
+    # The cheaper plan speaks against the other solve only with exact whole numbers.
     if why in ("first_none", "second_cheaper"):
-        by = broken_row(h, other.getSolution().col_value)
-        if by is not None:
+        exact = cleaned(h, other.getSolution().col_value, second.cost, left)
+        second = dataclasses.replace(
+            second, cost=exact, finished=second.finished and exact is not None
+        )
+    elif why is not None:
+        exact = cleaned(h, plan, first.cost, left)
+        if exact is None:
             raise SolvesContradict(
-                f"solves_contradict: The plan of the second solve breaks a limit of the model by {by:g}, so no result is used. {_NEXT}"
+                "solves_contradict: With exact whole numbers the plan breaks a limit of the model, so its result is "
+                f"not used. {_NEXT}"
             )
+        first = dataclasses.replace(first, cost=exact)
+    if why is not None:
+        why = contradiction(first, second, tolerance(first, second))
     if why is None:
-        logger.info("Second solve without presolve: no contradiction")
-        return Check(first, second, second.finished)
-    third = _solved(h, left - _time_of(other), None, seed=1)
+        found = Check(first, second, second.finished)
+        logger.info(said([found]))
+        return found
+    third = _solved(h, left, None, seed=1)
     raise SolvesContradict(
         _message(h, first, second, None if third is None else _answer(third))
     )
