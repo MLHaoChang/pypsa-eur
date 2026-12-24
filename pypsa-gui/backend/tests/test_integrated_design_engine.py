@@ -238,6 +238,11 @@ def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
 def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
     n = site()
     n.add("Generator", "old", bus="main", p_nom=0.5, p_max_pu=0.0, carrier="unknown")
+    own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    for name in ("a", "b"):
+        n.add(
+            "Generator", name, bus="main", p_nom=0.5, p_max_pu=0.0, carrier="e", **own
+        )
     r = design(tmp_path, n).result
     assert r.baseline.no_outage_data == ()
     assert r.upgrade.outcome == C.PROVEN
@@ -275,12 +280,17 @@ def test_maintenance_windows_are_dates_of_the_modelled_year(tmp_path, monkeypatc
 def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     n = site()
     n.add("StorageUnit", "pack", bus="main", p_nom=10.0, max_hours=4, carrier="battery")
+    new = dict(p_nom_extendable=True, p_nom_max=1.0, p_nom_mod=1.0, capital_cost=1.0)
+    n.add("StorageUnit", "more", bus="main", max_hours=4, carrier="battery", **new)
     r = design(tmp_path, n).result
     base = r.baseline.result
     (use,) = base.batteries
     assert (use.battery, use.use) == ("pack", C.BATTERY_HELD)
     assert {"full_stores"} <= {x.id for x in r.left_out}
     i = figure(base)
+    # A battery whose help is not counted keeps nothing open with its own failure data.
+    one_more = next(x for x in r.upgrade.simulated if x.units == C.UnitSet({"more": 1}))
+    assert i.assumed == figure(one_more).assumed == ()
     assert i.battery_matters and i.beside[0].value < i.value
     assert i.low == pytest.approx(i.beside[0].low) and i.value == pytest.approx(876, rel=0.05)  # fmt: skip
 
