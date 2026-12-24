@@ -45,6 +45,9 @@ class Tank:
     delivery_h: float
     #: Whether its units run to charge batteries.
     charges: bool = True
+    #: Whether nobody entered the size, or the delivery time.
+    size_assumed: bool = False
+    delivery_assumed: bool = False
 
     def __post_init__(self):
         if not (math.isfinite(self.fuel_mwh) and self.fuel_mwh > 0):

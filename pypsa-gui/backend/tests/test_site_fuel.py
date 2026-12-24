@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-43 part 2: the entered fuel tank reaches the outage simulation."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import pytest
+
+from project_templates import eh_templates as T  # noqa: N812
+from services.adequacy import fuel_source as FS  # noqa: N812
+from services.adequacy import fuel_tank, mc, site_fuel
+from services.adequacy.link_supply import assemble_fleet, loop_scope
+
+
+MICROGRID = pathlib.Path(T.__file__).parent / "eh_microgrid" / "island_config.json"
+
+
+def _project(tmp_path, **fields):
+    """The microgrid's island requirements with ``fields``: ``(value, source)``,
+    or None to leave one out."""
+    island = json.loads(MICROGRID.read_text())
+    for f, said in fields.items():
+        island["requirements"].pop(f, None)
+        if said:
+            island["requirements"][f] = {"value": said[0], "source": said[1]}
+    (tmp_path / "island_config.json").write_text(json.dumps(island))
+    return tmp_path
+
+
+def _site(carrier="diesel", tie=20.0, eta=0.4):
+    """The microgrid template with its sea cable at ``tie`` MW."""
+    n = T.BUILDERS["eh_microgrid"]()
+    n.links.loc["subsea_tie", ["p_nom", "p_max_pu"]] = tie, float(tie > 0)
+    gensets = n.generators.index[n.generators.index.str.startswith("diesel_")]
+    n.generators.loc[gensets, ["carrier", "efficiency"]] = carrier, eta
+    return n
+
+
+def _applied(n, project):
+    scope = loop_scope(n)
+    return site_fuel.apply(n, assemble_fleet(n, scope), scope, project)
+
+
+OWN = "datasheet"
+
+
+def test_the_entered_tank_is_simulated(tmp_path):
+    n = _site(tie=2.0)
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN), fuel_delivery_h=(48.0, OWN))
+    inputs, why = _applied(n, project)
+    assert why is None
+    tank = inputs.tank
+    assert (tank.fuel_mwh, tank.delivery_h) == (100.0, 48.0)
+    assert tank.units == (("diesel_1", 0.4), ("diesel_2", 0.4), ("diesel_3", 0.4))
+    assert not (tank.size_assumed or tank.delivery_assumed)
+    assert fuel_tank.endless(inputs) == []
+    endless = assemble_fleet(n, loop_scope(n))
+    a, b = (mc.simulate(x, draws=300, seed=1)[0].mean() for x in (endless, inputs))
+    assert b > a
+
+
+def test_with_a_grid_connection_a_delivery_takes_72_hours_until_one_is_entered(tmp_path):
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
+    tank = _applied(_site(), project)[0].tank
+    assert (tank.delivery_h, tank.delivery_assumed, tank.size_assumed) == (72.0, True, False)
+    # The microgrid's cable is not built, so a delivery time has to be entered.
+    inputs, why = _applied(_site(tie=0.0), project)
+    assert (inputs.tank, why) == (None, site_fuel.NO_DELIVERY)
+    assert fuel_tank.endless(inputs)
+
+
+def test_the_template_s_own_size_is_assumed(tmp_path):
+    tank = _applied(_site(), _project(tmp_path))[0].tank
+    assert (tank.fuel_mwh, tank.size_assumed) == (570.0, True)
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_without_a_size_the_fuel_stays_endless(tmp_path, saved):
+    project = _project(tmp_path, fuel_tank_mwh=None) if saved else None
+    inputs, why = _applied(_site(), project)
+    assert (inputs.tank, why) == (None, site_fuel.NO_SIZE)
+
+
+def test_gas_engines_are_not_on_the_tank(tmp_path):
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
+    inputs, why = _applied(_site("gas"), project)
+    assert (inputs.tank, why) == (None, None)
+    assert fuel_tank.endless(inputs) == ["diesel_1", "diesel_2", "diesel_3"]
+
+
+def test_an_efficiency_nobody_entered_is_the_default_one(tmp_path):
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
+    tank = _applied(_site(eta=1.0), project)[0].tank
+    assert {eta for _, eta in tank.units} == {FS.default_efficiency()}
+
+
+def test_a_broken_file_is_not_a_missing_tank(tmp_path):
+    from services.adequacy.island_config import ContractError
+
+    (tmp_path / "island_config.json").write_text("{")
+    with pytest.raises(ContractError):
+        _applied(_site(), tmp_path)
