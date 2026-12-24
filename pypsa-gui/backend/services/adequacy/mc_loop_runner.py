@@ -17,7 +17,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import IF_LASTS, endless, with_endless
+from services.adequacy.fuel_tank import only_if, with_endless
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -592,7 +592,7 @@ def _goal_block(metrics: dict, target: dict, target_horizon, inputs) -> dict | N
     return {"target_lole_h": float(target["value"]),
             "target_source": target["source"], **goal,
             # E4-43: what a pass rests on, in words.
-            **({"holds": IF_LASTS} if goal["verdict"] == "pass" and endless(inputs) else {})}
+            **({"holds": rests} if goal["verdict"] == "pass" and (rests := only_if(inputs)) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

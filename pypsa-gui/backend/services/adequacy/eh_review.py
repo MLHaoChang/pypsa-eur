@@ -20,7 +20,7 @@ import copy
 import math
 from typing import Any
 
-from services.adequacy.fuel_tank import IF_LASTS
+from services.adequacy.fuel_tank import stored_if
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 
@@ -370,7 +370,7 @@ def review_report(report: dict, record: dict | None = None,
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
-        fuel = f", {IF_LASTS}" if cert.get("fuel_assumed") else ""
+        fuel = f", {rests}" if (rests := stored_if(cert)) else ""
         add("certification_pass", "info",
             f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
             f"{_fmt(target, 'h/yr')} target with 95 % confidence{fuel}", ev,
@@ -637,8 +637,8 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
-        # E4-43: a pass holds only if the fuel does.
-        **({"fuel_assumed": True} if cert.get("fuel_assumed") else {}),
+        # E4-43: what a pass rests on, in words.
+        **({"fuel_if": rests} if (rests := stored_if(cert)) else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

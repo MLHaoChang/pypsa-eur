@@ -298,8 +298,6 @@ export const CERTIFICATION_NEXT = {
   // The draws and the target are the reliability goal's (W3b-R); the line
   // links there ("Change in Scenarios & optimisation ›").
   inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
-  // E4-43: no tank or pipeline is followed, so a pass rests on the fuel.
-  fuelAssumed: 'This pass holds if the fuel lasts through every outage.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
@@ -362,7 +360,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
-      : verdict === 'pass' ? (payload.fuel_assumed ? CERTIFICATION_NEXT.fuelAssumed : null)
+      : verdict === 'pass' ? (typeof payload.fuel_if === 'string' ? `This pass holds ${payload.fuel_if}.` : null)
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
           ? CERTIFICATION_NEXT.noTarget : null
   return {

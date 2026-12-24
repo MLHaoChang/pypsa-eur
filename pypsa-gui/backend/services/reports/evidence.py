@@ -46,7 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
-from services.adequacy.fuel_tank import IF_LASTS
+from services.adequacy.fuel_tank import stored_if
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -525,8 +525,8 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Converged", F.fmt_number(payload.get("converged"))),
         ("ENS target met by the plan", F.fmt_number(payload.get("ens_met"))),
         ("Verdict", F.fmt_text(payload.get("verdict")) + (
-            f", {IF_LASTS}"
-            if payload.get("verdict") == "pass" and payload.get("fuel_assumed") else "")),
+            f", {rests}"
+            if payload.get("verdict") == "pass" and (rests := stored_if(payload)) else "")),
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]

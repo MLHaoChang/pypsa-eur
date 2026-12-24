@@ -936,8 +936,8 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
-  /** The units whose fuel the study takes as endless (E4-43). */
-  fuel_assumed?: string[]
+  /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
+  fuel_if?: string
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1204,8 +1204,8 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
-        /** Some units burn a fuel the study takes as endless (E4-43). */
-        fuel_assumed?: boolean
+        /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
+        fuel_if?: string
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

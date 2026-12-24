@@ -47,7 +47,7 @@ import re
 import pathlib
 from typing import Any
 
-from services.adequacy.fuel_tank import IF_LASTS
+from services.adequacy.fuel_tank import stored_if
 
 logger = logging.getLogger(__name__)
 try:
@@ -2657,8 +2657,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
-    if verdict == "pass" and payload.get("fuel_assumed"):
-        why += f"; it is within the goal {IF_LASTS}"
+    if verdict == "pass" and (rests := stored_if(payload)):
+        why += f"; it is within the goal {rests}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

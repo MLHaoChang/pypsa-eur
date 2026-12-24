@@ -199,7 +199,7 @@ export function ResultsCard() {
     lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
-    fuelAssumed: summary.fuel_assumed,
+    fuelIf: summary.fuel_if,
     stale,
     earlierSolve,
     corrected: studyCorrected(study),

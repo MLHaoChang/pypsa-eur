@@ -74,6 +74,13 @@ ENDLESS = (
 )
 #: What a met goal rests on then, on every surface that shows the verdict.
 IF_LASTS = "if the fuel lasts through every outage"
+#: How a tank is followed, for the result.
+RULES = (
+    "The tank starts full. The first fuel burnt from a full tank orders a delivery, "
+    "which fills it whatever its size.",
+    "The gensets also run to charge the batteries.",
+    "A genset burns the same fuel per MWh at part load as at full load.",
+)
 
 
 def fuel_units(n, units) -> tuple:
@@ -96,16 +103,51 @@ def endless(inputs) -> list:
     return [x for x in inputs.fuel_units if x not in held]
 
 
+def only_if(inputs) -> str:
+    """What a met goal rests on: fuel that is taken as endless, or a tank size or
+    delivery time nobody entered. "" where it rests on neither."""
+    said = [IF_LASTS] if endless(inputs) else []
+    tank = inputs.tank
+    if tank and tank.size_assumed:
+        said.append(f"if the tank holds {tank.fuel_mwh:,.0f} MWh (assumed)")
+    if tank and tank.delivery_assumed:
+        said.append(f"if a fuel delivery takes {tank.delivery_h:g} h (assumed)")
+    return " and ".join(said)
+
+
+def stored_if(payload) -> str:
+    """``only_if`` as a stored result holds it (``fuel_if``); one from before the
+    tank was read from the project lists the units with endless fuel alone."""
+    return payload.get("fuel_if") or (IF_LASTS if payload.get("fuel_assumed") else "")
+
+
+def followed(inputs) -> dict | None:
+    """What a result says of the fuel it followed, or why it did not; None where
+    no unit burns from a tank."""
+    tank = inputs.tank
+    if tank is None:
+        return {"why_not": inputs.fuel_why} if inputs.fuel_why else None
+    return {
+        "tank_mwh": tank.fuel_mwh,
+        "tank_assumed": tank.size_assumed,
+        "delivery_h": tank.delivery_h,
+        "delivery_assumed": tank.delivery_assumed,
+        "units": [x for x, _ in tank.units],
+        "rules": list(RULES),
+    }
+
+
 def with_endless(warning: str, inputs) -> str:
     """A study's standing warning, with ``ENDLESS`` where it holds."""
-    return f"{warning} {ENDLESS}" if endless(inputs) else warning
+    if not endless(inputs):
+        return warning
+    return " ".join(filter(None, (warning, ENDLESS, inputs.fuel_why)))
 
 
 def met_only_if(status: str, inputs) -> str:
     """The sentence a loop adds to the plan that met its goal."""
-    if status != "met" or not endless(inputs):
-        return ""
-    return f" It meets the goal only {IF_LASTS}."
+    rests = only_if(inputs) if status == "met" else ""
+    return f" It meets the goal only {rests}." if rests else ""
 
 
 def check(tank: Tank | None, units) -> None:

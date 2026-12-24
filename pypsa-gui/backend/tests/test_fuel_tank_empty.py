@@ -878,6 +878,22 @@ def test_a_result_says_that_it_takes_the_fuel_as_endless():
     assert not said(dataclasses.replace(inputs, tank=_tank()))
 
 
+def test_a_result_says_which_tank_it_followed_or_why_none():
+    inputs = _site(H=24, fuel_units=(GENSET,))
+
+    def fuel(x):
+        return mc.mc_adequacy(x, draws=2, max_draws=2).get("fuel")
+
+    assert fuel(inputs) is None
+    why = dataclasses.replace(inputs, fuel_why="No tank size is entered.")
+    assert fuel(why) == {"why_not": "No tank size is entered."}
+    assert "No tank size is entered." in mc.mc_adequacy(why, draws=2, max_draws=2)["warning"]
+    said = fuel(dataclasses.replace(inputs, tank=_tank(size_assumed=True)))
+    assert (said["tank_mwh"], said["tank_assumed"], said["units"]) == (600.0, True, [GENSET])
+    assert (said["delivery_h"], said["delivery_assumed"]) == (72.0, False)
+    assert "charge the batteries" in " ".join(said["rules"])
+
+
 def test_gas_and_oil_are_fuel_and_the_table_names_it():
     import pypsa
 
@@ -918,14 +934,14 @@ def _certified():
 def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     from services.adequacy import grid_readiness as G  # noqa: N812
     from services.adequacy.eh_review import review_report
-    from services.adequacy.fuel_tank import IF_LASTS, met_only_if
+    from services.adequacy.fuel_tank import IF_LASTS, met_only_if, only_if
     from services.adequacy.mc_loop_runner import _goal_block
     from services.adequacy.verdict_line import verdict_line
     from services.reports.evidence import _t_certification
 
     cert, inputs = _certified()
     assert cert["verdict"] == "pass"
-    assert {"base", "peaker"} <= set(cert["fuel_assumed"])
+    assert cert["fuel_if"] == IF_LASTS
 
     def surfaces(cert, inputs):
         report = {
@@ -966,8 +982,19 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
 
     for where, said in surfaces(cert, inputs).items():
         assert IF_LASTS in said, where
+    # A result from before the tank was read from the project lists the units.
+    before = {k: v for k, v in cert.items() if k != "fuel_if"} | {"fuel_assumed": ["base"]}
+    for where, said in surfaces(before, inputs).items():
+        assert IF_LASTS in said, where
+    # An assumed tank is named as one.
+    burn = tuple((x, 0.4) for x in inputs.fuel_units)
+    tank = Tank("t", 570.0, burn, 72.0, size_assumed=True, delivery_assumed=True)
+    assumed = dataclasses.replace(inputs, tank=tank)
+    words = "if the tank holds 570 MWh (assumed) and if a fuel delivery takes 72 h (assumed)"
+    for where, said in surfaces({**cert, "fuel_if": only_if(assumed)}, assumed).items():
+        assert words in said and IF_LASTS not in said, where
     # Nothing burns a fuel, or all of it is on a tank that is followed.
-    plain = {k: v for k, v in cert.items() if k != "fuel_assumed"}
+    plain = {k: v for k, v in cert.items() if k != "fuel_if"}
     for where, said in surfaces(
         plain, dataclasses.replace(inputs, fuel_units=())
     ).items():

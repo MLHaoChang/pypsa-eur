@@ -47,7 +47,7 @@ describe('chapterTiles', () => {
 
   it('says what a certified figure rests on: the fuel is taken as endless (E4-43)', () => {
     const basis = (verdict: 'pass' | 'fail') => byId({ ...NONE, reliability: {
-      hasResults: true, running: false, lole: 1, target: 3, verdict, fuelAssumed: true } }).reliability.basis
+      hasResults: true, running: false, lole: 1, target: 3, verdict, fuelIf: 'if the fuel lasts through every outage' } }).reliability.basis
     expect(basis('pass')).toContain('Certified if the fuel lasts through every outage: the goal is 3 h/yr')
     expect(basis('fail')).toContain('Not certified: the goal is 3 h/yr')
   })
