@@ -266,10 +266,10 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
 
     Where sets have to start, the plan is judged, and its hours are given, at the worst values measured (E4-40): a loop
     must not stop at a plan that the study then can't pass. ``usual_starts`` has the hours at the assumed ones."""
-    from services.adequacy.mc import BatchStopped
+    from services.adequacy.mc import BatchStopped, exactly
 
     def run(hub, sides, draws):
-        return simulate(hub, sides, draws=draws, max_draws=draws, seed=loop_seed(seed),
+        return simulate(hub, sides, **exactly(draws), seed=loop_seed(seed),
                         stop_event=stop_event)  # fmt: skip
 
     usual, inputs = inputs, start_range.worst(inputs) or inputs

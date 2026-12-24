@@ -430,3 +430,19 @@ def test_a_run_up_leaves_the_counted_steps_their_numbers():
 
     assert 0.0 < fails(4).mean() < 10.0
     np.testing.assert_array_equal(fails(4), fails(40))
+
+
+def test_a_long_run_is_simulated_in_parts_and_takes_all_its_draws(monkeypatch):
+    """One block of 80,000 draws of a staged site took more memory than a computer has."""
+    sizes, real = [], mc._simulate_blocks
+
+    def seen(inputs, *, draws, **kw):
+        sizes.append(draws)
+        return real(inputs, draws=draws, **kw)
+
+    monkeypatch.setattr(mc, "_simulate_blocks", seen)
+    inputs = _site([_set("a")], _evening(2), 0.1)
+    for draws, parts in ((500, [500]), (5000, [2000, 2000, 1000])):
+        sizes.clear()
+        res = mc.mc_adequacy(inputs, seed=1, **mc.exactly(draws))
+        assert (res["n_samples"], sizes) == (draws, parts)

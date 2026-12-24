@@ -736,7 +736,7 @@ def against_goal(
     expected hours miss the goal stays as it is, since no upper end changes that and a loop passes through many such
     plans; False where the range itself is shown."""
     from services.adequacy.lole_verdict import lole_verdict
-    from services.adequacy.mc import MAX_DRAWS, mc_adequacy
+    from services.adequacy.mc import MAX_DRAWS, exactly, mc_adequacy
 
     if (
         skip_miss
@@ -760,7 +760,7 @@ def against_goal(
 
     def run(hub, _areas, draws):
         return mc_adequacy(
-            hub, draws=draws, seed=seed, max_draws=draws, stop_event=stop_event
+            hub, **exactly(draws), seed=seed, stop_event=stop_event
         )
 
     return with_rare_outages(

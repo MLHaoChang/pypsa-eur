@@ -71,6 +71,12 @@ SHORTFALL_TOL = 1e-6
 # product decision without capping validation.
 MAX_DRAWS = 2000
 
+
+def exactly(draws: int) -> dict:
+    """The arguments of a run of ``draws`` draws, no fewer, of which at most ``MAX_DRAWS`` are in memory at once: the
+    run with more failed starts (``start_range.line``) takes up to 40 times those of the run before it."""
+    return {"draws": min(draws, MAX_DRAWS), "max_draws": draws, "batch": MAX_DRAWS, "cov_target": -1.0}
+
 # One string, three clauses (spec §2.5). Every one of them is a way the number
 # is optimistic or incomplete, stated where the number is read.
 MC_WARNING_V1 = (
