@@ -33,3 +33,8 @@ Design first: which existing study writes which stage record on the base project
 - [ ] On a data-centre project, running a stage's study marks that stage done, and an upstream edit marks it out of date.
 - [ ] The first Guided gate passes on the base project in a test through the real route.
 - [ ] A stage with no runner says so in words.
+- [ ] The study basis names the bus of the connection for every template, read from the network: only when exactly one active connection is marked and its bus is clear, on the same side as in the two data-centre templates; several or none stay empty. A stored basis is byte-identical before and after, and a stage record made before stays readable.
+
+## Since G3 (the study is offered on every project)
+
+The app now says which stages it cannot mark as done and why (`services/study_chain/marking.py`, read from the writers). A new writer changes that by itself; one outside `bundle_chain.STAGE_RUNNERS` and `feedback_store` must be named in `marking.writers`, and a test asks for it.
