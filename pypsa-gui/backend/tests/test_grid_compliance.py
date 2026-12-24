@@ -403,9 +403,9 @@ def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypat
     _campus(hub)
     real = tracker._model_set
 
-    def edited_meanwhile(campus_bytes, network):
+    def edited_meanwhile(campus_bytes, *rest):
         _campus(hub, name="edited")  # lands after the bytes were read
-        return real(campus_bytes, network)
+        return real(campus_bytes, *rest)
 
     monkeypatch.setattr(tracker, "_model_set", edited_meanwhile)
     frozen = _freeze(client, hub, "04")["freeze"]
@@ -416,6 +416,37 @@ def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypat
     )  # the digest is of the same "x" bytes
     _campus(hub, name="x")
     assert frozen["data_hash"] == tracker.data_hash(hub)
+
+
+def test_the_frozen_set_holds_the_power_factors_a_study_counts(client, hub):
+    """LOAD-PF-3: the number typed on a load, and the assumed one where the project's was cleared after the draft."""
+    n = _network(hub)
+    n.add("Bus", "lv", v_nom=20.0)
+    n.add("Load", ["mill", "fan", "pump"], bus="lv", p_set=5.0)
+    n.loads["load_pf"] = float("nan")
+    n.loads.loc["mill", "load_pf"] = 0.9
+    text = CAMPUS.format(name="x")
+    for name, pf, source in (
+        ("mill", 0.82, "user"),
+        ("fan", 1.0, "project"),
+        ("pump", 0.7, "user"),
+    ):
+        text += (
+            f"    {name.upper()}:\n      kind: load\n      bus: MV1\n      pypsa_name: {name}\n"
+            f"      p_mw: {{value: 5.0, source: project}}\n      pf: {{value: {pf}, source: {source}}}\n"
+        )
+    _campus(hub, text)
+    frozen = _freeze(client, hub, "04")["freeze"]
+    ms = model_sets.read(tracker.model_sets_dir(hub) / f"{frozen['model_set_id']}.json")
+    units = ms.specs["detailed"]["campus"]["units"]
+    assert {k: u["pf"] for k, u in units.items() if "pf" in u} == {
+        "MILL": {"value": 0.9, "source": "project"},
+        "FAN": {"value": 0.95, "source": "assumed"},
+        "PUMP": {"value": 0.7, "source": "user"},
+    }
+    assert _row(client, "04")["freeze_state"] == "fresh"
+    n.loads.loc["mill", "load_pf"] = 0.8
+    assert _row(client, "04")["freeze_state"] == "stale"
 
 
 def test_only_a_fresh_freeze_is_citable(client, hub):

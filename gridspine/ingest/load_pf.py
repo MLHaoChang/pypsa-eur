@@ -20,7 +20,7 @@ import pandas as pd
 from gridspine.ingest.campus import IT_LOAD
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import clip
-from gridspine.schema.sources import PROJECT, WRITTEN_BY_DRAFT, is_assumed
+from gridspine.schema.sources import ASSUMED, PROJECT, WRITTEN_BY_DRAFT, is_assumed
 
 #: Power factor (lagging) of a load nobody gave one: the corrected value large sites aim for and grids ask of
 #: them. Motors without compensation are lower, and so is a thyristor rectifier without filters. Sources:
@@ -263,12 +263,30 @@ def left_out_mvar(n, name, pf) -> float:
     return max(float((q - p.clip(lower=0.0) * math.tan(math.acos(pf))).max()), 0.0)
 
 
-def with_card_pf(spec, n):
-    """``spec`` (a parsed campus file) with the power factor typed on each load in its unit (or units), tagged as the
-    project's; the same object when nothing changes. The study counts the load's own number before the file's."""
+def pf_on_loads(n) -> dict[str, float | None]:
+    """The power factor typed on each Load whose typed number counts, and None for a Load of which the project says
+    nothing. A Load with its own Mvar is left out."""
     sources, card = demand_sources(n), card_pf(n)
-    typed = {str(name): float(card[name]) for name in sources.index[sources == CARD]}
-    units = {uid: {**u, "pf": {"value": typed[str(u["pypsa_name"])], "source": PROJECT}}
-             for uid, u in spec["campus"]["units"].items()
-             if u.get("kind") == "load" and u.get("pypsa_name") is not None and str(u["pypsa_name"]) in typed}
-    return {**spec, "campus": {**spec["campus"], "units": {**spec["campus"]["units"], **units}}} if units else spec
+    return {str(name): float(card[name]) if source == CARD else None for name, source in sources.items() if source != STATED}
+
+
+def with_project_pf(spec, on_loads):
+    """``spec`` (a parsed campus file) with the power factors the study counts, for the ``on_loads`` of ``pf_on_loads``;
+    the same object when nothing changes. A number typed on a load counts before the file's, and is tagged as the
+    project's. One the draft took from the project, which gives none any more, becomes the default of the load's kind;
+    a number a person put into the file stays. What is no campus is returned as it is, for its reader to refuse."""
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    given, units = campus.get("units") if isinstance(campus, dict) else None, {}
+    for uid, u in given.items() if isinstance(given, dict) else ():
+        if not isinstance(u, dict):
+            continue
+        name = str(u.get("pypsa_name"))
+        if u.get("kind") != "load" or name not in on_loads:
+            continue
+        if on_loads[name] is not None:
+            units[uid] = {**u, "pf": {"value": on_loads[name], "source": PROJECT}}
+        elif isinstance(u.get("pf"), dict) and u["pf"].get("source") == PROJECT:
+            kind = u.get("load_kind")
+            kind = kind.get("value") if isinstance(kind, dict) else kind
+            units[uid] = {**u, "pf": {"value": default_load_pf(kind), "source": ASSUMED}}
+    return {**spec, "campus": {**campus, "units": {**given, **units}}} if units else spec

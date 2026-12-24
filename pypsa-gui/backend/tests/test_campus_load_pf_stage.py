@@ -6,6 +6,7 @@ equipment, out of date with the run, and a failure is shown with the results and
 
 import json
 
+import pandas as pd
 import pypsa
 import pytest
 import yaml
@@ -132,8 +133,26 @@ def test_a_reactive_demand_typed_on_the_load_reaches_the_study_and_is_not_varied
         pytest.approx(0.8),
         pytest.approx(0.8),
     )
-    demand = ce.get_state(hub)["site_load_demands"]["dc_load"]
+    state = ce.get_state(hub)
+    demand = state["site_load_demands"]["dc_load"]
     assert demand["q_mvar"] == pytest.approx(0.75 * demand["p_mw"])
+    assert "dc_load" not in state["site_loads_open"]
+
+
+def test_a_power_factor_cleared_after_the_draft_is_named_and_leaves_the_study(hub):  # noqa: F811
+    nc = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    n.loads["load_pf"] = pd.Series({"dc_load": 1.0}).reindex(n.loads.index)
+    n.export_to_netcdf(str(nc))
+    ce.draft(hub)
+    assert "dc_load" not in ce.get_state(hub)["site_loads_open"]
+    n.loads["load_pf"] = float("nan")
+    n.export_to_netcdf(str(nc))
+    ce.run(hub, {**SETTINGS, "invest": False})
+    assert "dc_load" in ce.get_state(hub)["site_loads_open"]
+    ran = yaml.safe_load((ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).read_text())
+    (u,) = [u for u in ran["campus"]["units"].values() if u["kind"] == "load"]
+    assert u["pf"]["source"] == "assumed" and u["pf"]["value"] in (0.95, 0.98)
 
 
 def test_a_demand_typed_after_the_draft_is_named_with_both_values(hub):  # noqa: F811

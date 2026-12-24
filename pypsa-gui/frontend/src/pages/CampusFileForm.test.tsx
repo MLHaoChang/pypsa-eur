@@ -88,6 +88,16 @@ it.each([
   if (note) expect(note.classList.contains('text-warn')).toBe(!want?.startsWith('Power factor'))
 })
 
+it.each([
+  [{ value: 1, source: 'project' }, 'cooling', 'The project no longer gives a power factor for this load, so the study assumes 0.95. To use your own, enter it above.'],
+  [{ value: 1, source: 'user' }, 'cooling', null],
+  [{ value: 1, source: 'project' }, 'other', null],
+])('says that a number the project no longer gives is not used: %j', (pf, open, want) => {
+  const load = { kind: 'load', bus: 'MV', pypsa_name: 'cooling', p_mw: { value: 14, source: 'project' }, pf }
+  render(<CampusFileForm tree={{ campus: { units: { COOLING: load } } }} siteLoadsOpen={[open]} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.queryByTestId('load-demand-note')?.textContent ?? null).toBe(want)
+})
+
 it.each(['assumed', 'project'])('marks a power factor typed over one that is %s as entered, so no later pick of a kind replaces it', source => {
   const load = { kind: 'load', bus: 'MV', pypsa_name: 'dc', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.98, source } }
   const onSet = vi.fn()

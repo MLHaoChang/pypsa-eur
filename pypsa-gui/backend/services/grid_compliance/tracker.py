@@ -36,6 +36,7 @@ counts as frozen.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import datetime, UTC
 from pathlib import Path
@@ -108,12 +109,8 @@ def require_deliverable(code: str) -> cat.Deliverable:
     return d
 
 
-def network_fingerprint(project) -> str | None:
-    """The network's LP-input fingerprint (solver outputs excluded), from the
-    resident context when the project is open (it holds unsaved edits), else
-    from the network on disk. None when it cannot be read."""
+def _context(project):
     from services import project_registry, workflow_tools
-    from services.provenance_graph import pins, runs
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_context(project_registry.registry_key(project))
@@ -122,36 +119,68 @@ def network_fingerprint(project) -> str | None:
             ctx = workflow_tools._load_context(project)
         except Exception:  # noqa: BLE001 — an unreadable network is no evidence
             return None
+    return ctx
+
+
+def _pf_on_loads(project) -> dict | None:
+    """What a study takes from the loads of the network that
+    `network_fingerprint` covers (`load_pf.pf_on_loads`); None when it cannot
+    be read."""
+    try:
+        from gridspine.ingest.load_pf import pf_on_loads
+    except ImportError:  # pragma: no cover - a build without gridspine freezes nothing, but still shows the state
+        return {}
+    from services.provenance_graph import pins, runs
+
+    if (ctx := _context(project)) is None:
+        return None
+    read = runs.locked_read(ctx, lambda: pf_on_loads(ctx.network))
+    return None if read is pins.UNREADABLE else read
+
+
+def network_fingerprint(project) -> str | None:
+    """The network's LP-input fingerprint (solver outputs excluded), from the
+    resident context when the project is open (it holds unsaved edits), else
+    from the network on disk. None when it cannot be read."""
+    from services.provenance_graph import pins, runs
+
+    ctx = _context(project)
+    if ctx is None:
+        return None
     # Bracketed like the other fingerprint readers (rule #1384 N1): an edit
     # that lands during the read is read again once, a second one is unreadable.
     value = runs.locked_read(ctx, lambda: runs.input_fingerprint(ctx))
     return None if value is pins.UNREADABLE else value
 
 
-def _inputs(project) -> tuple[dict, str] | None:
-    """The frozen campus files (``{name: bytes}``, those present) and the
-    network fingerprint, read once. None when the campus input is not written
+def _inputs(project) -> tuple[dict, str, dict] | None:
+    """The frozen campus files (``{name: bytes}``, those present), the
+    network fingerprint and `_pf_on_loads`, read once. None when the campus input is not written
     yet or the network cannot be read."""
     folder = ce.campus_dir(project)
     if not (folder / ce.CAMPUS_FILE).is_file():
         return None
     network = network_fingerprint(project)
-    if network is None:
+    if network is None or (on_loads := _pf_on_loads(project)) is None:
         return None
     files = {
         name: (folder / name).read_bytes()
         for name in FROZEN_FILES
         if (folder / name).is_file()
     }
-    return files, network
+    return files, network, on_loads
 
 
-def _digest(files: dict, network: str) -> str:
+def _digest(files: dict, network: str, on_loads: dict) -> str:
     h = hashlib.sha256()
     for name in FROZEN_FILES:
         if name in files:
             h.update(name.encode() + b"\0" + files[name])
     h.update(b"network\0" + network.encode())
+    # The fingerprint covers what the solve reads, which a typed power factor
+    # is not. Only when there is one: every earlier freeze keeps its digest.
+    if typed := {k: v for k, v in on_loads.items() if v is not None}:
+        h.update(b"load_pf\0" + json.dumps(typed, sort_keys=True).encode())
     return h.hexdigest()
 
 
@@ -408,12 +437,12 @@ def freeze(project, code: str) -> dict:
             409,
             "The project's network cannot be read, so its inputs cannot be frozen.",
         )
-    files, network = inputs
+    files, network, on_loads = inputs
     # Built before the lock: it reads the network and loads the campus, and the
     # tracker lock's waiters give up after store.LOCK_TIMEOUT_S. A campus save
     # does not take this lock, so holding it would not guard the inputs anyway.
-    ms = _model_set(files[ce.CAMPUS_FILE], network)
-    digest = _digest(files, network)
+    ms = _model_set(files[ce.CAMPUS_FILE], network, on_loads)
+    digest = _digest(files, network, on_loads)
     with editing(project) as tracker:
         entry = tracker.deliverables.setdefault(code, DeliverableState())
         _refuse_after_submission(entry, code)  # again under the lock: it may have moved
@@ -438,13 +467,15 @@ def _refuse_after_submission(entry, code: str) -> None:
         )
 
 
-def _model_set(campus_bytes: bytes, network: str):
-    """The GC-01 model set of the campus input ``campus_bytes``; refused with
+def _model_set(campus_bytes: bytes, network: str, on_loads: dict | None = None):
+    """The GC-01 model set of the campus input ``campus_bytes``, with the power
+    factors a study takes from the project's loads (``on_loads``: `_pf_on_loads`); refused with
     ``gc_freeze_refused`` when it does not parse or load; 503 in a build
     without gridspine."""
     ce.require_engine()
     try:  # guarded like model_sets (packaging test): the frozen build may lack gridspine
         from gridspine.ingest.aggregate import freeze as gc01_freeze
+        from gridspine.ingest.load_pf import with_project_pf
     except ImportError:  # pragma: no cover - build shape; require_engine answers first
         ce.require_engine()
         raise
@@ -456,7 +487,11 @@ def _model_set(campus_bytes: bytes, network: str):
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise _refused(UNREADABLE, exc) from exc
     try:
-        return gc01_freeze(spec, {"network": network}, aggregated=False)
+        return gc01_freeze(
+            with_project_pf(spec, on_loads or {}),
+            {"network": network},
+            aggregated=False,
+        )
     except (model_sets.ContractError, ValueError, TypeError, KeyError) as exc:
         raise _refused(OFF_LAYOUT, exc) from exc
 

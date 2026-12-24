@@ -184,7 +184,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
-from gridspine.ingest.load_pf import refuse_unusable_demand, stated_demands, with_card_pf
+from gridspine.ingest.load_pf import pf_on_loads, refuse_unusable_demand, stated_demands, with_project_pf
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
@@ -381,7 +381,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
     refuse_unusable_demand(n)
-    campus = with_card_pf(campus, n)
+    campus = with_project_pf(campus, pf_on_loads(n))
     hourly, pcc = campus_hourly(n, campus)
     periods = sorted(int(p) for p in pcc["period"].unique())
     weightings = period_weightings(n)

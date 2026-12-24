@@ -20,10 +20,11 @@ from gridspine.ingest.load_pf import (
     Q_SET_SOURCE,
     default_load_pf,
     load_mvar,
+    pf_on_loads,
     refuse_unusable_demand,
     stated_demands,
     stated_loads,
-    with_card_pf,
+    with_project_pf,
 )
 from gridspine.producers.campus import draft_campus, state_default_load_pf
 from gridspine.schema.contracts import ContractError
@@ -258,15 +259,15 @@ def test_the_study_counts_the_number_on_the_load_before_the_campus_files():
     unit = {"kind": "load", "pypsa_name": "a", "pf": {"value": 0.82, "source": "user"}}
     spec = {"campus": {"f_hz": 50, "units": {"A1": unit, "A2": dict(unit), "B": {**unit, "pypsa_name": "b"}, "G": {"kind": "pv"}}}}
     n = net(a={"p_set": 10.0, "load_pf": 0.9}, b={"p_set": 10.0, "q_set": 1.0, "load_pf": 0.9})
-    out = with_card_pf(spec, n)
+    out = with_project_pf(spec, pf_on_loads(n))
     assert {k: u.get("pf") for k, u in out["campus"]["units"].items()} == {
         "A1": {"value": 0.9, "source": "project"}, "A2": {"value": 0.9, "source": "project"},
         "B": {"value": 0.82, "source": "user"}, "G": None}
     assert unit["pf"]["value"] == 0.82 and out["campus"]["f_hz"] == 50
-    assert with_card_pf(spec, net(a={"p_set": 10.0})) is spec
+    assert with_project_pf(spec, pf_on_loads(net(a={"p_set": 10.0}))) is spec
     # only a load's units: a unit of another kind with the same name keeps its own
     other = {"campus": {"units": {"G": {**unit, "kind": "pv"}}}}
-    assert with_card_pf(other, n) is other
+    assert with_project_pf(other, pf_on_loads(n)) is other
 
 
 def test_a_typed_power_factor_states_its_mvar_at_the_peak():
@@ -296,3 +297,29 @@ def test_a_prepared_run_holds_the_number_on_the_load_and_is_held_to_the_stored_f
     assert ran["campus"]["units"][uid]["pf"] == {"value": 0.9, "source": "project"}
     stored = hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
     assert json.loads((tmp_path / "run" / CAMPUS_MANIFEST).read_text())["campus_sha256"] == stored
+
+
+@pytest.mark.parametrize("before", [{"load_pf": 1.0}, {"load_pf": 0.7}, {"q_set": 1.0}])
+def test_a_number_the_project_no_longer_gives_leaves_the_study(tmp_path, before):
+    """Drafted, then cleared: the run counts the load as a fresh draft does."""
+    n = solved_hub()
+    (name,) = n.loads.index[n.loads.index.isin(_electric(n))]
+    fresh = draft_campus(n).spec
+    for col, value in before.items():
+        n.loads[col] = pd.Series({name: value}).reindex(n.loads.index)
+    spec = draft_campus(n).spec
+    (uid,) = (k for k, u in spec["campus"]["units"].items() if u.get("pypsa_name") == name)
+    assert spec["campus"]["units"][uid]["pf"]["source"] == "project"
+    for col in before:
+        n.loads[col] = 0.0 if col == "q_set" else math.nan
+    n.export_to_netcdf(str(tmp_path / "n.nc"))
+
+    def ran(spec):
+        prepare_campus(tmp_path / "run", spec, tmp_path / "n.nc")
+        return yaml.safe_load((tmp_path / "run" / CAMPUS_YAML).read_text())["campus"]["units"][uid]["pf"]
+
+    assert ran(spec) == ran(fresh) == {"value": 0.95, "source": "assumed"}
+    spec["campus"]["units"][uid]["load_kind"] = {"value": "it", "source": "user"}
+    assert ran(spec) == {"value": 0.98, "source": "assumed"}
+    spec["campus"]["units"][uid]["pf"] = {"value": 0.7, "source": "user"}
+    assert ran(spec) == {"value": 0.7, "source": "user"}

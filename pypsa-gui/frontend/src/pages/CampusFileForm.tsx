@@ -125,10 +125,19 @@ function BehindNote({ path, value }: { path: Path; value: { value: unknown; sour
 const SiteLoadKinds = createContext<Record<string, string>>({})
 /** What the project states of each load's reactive demand now, `{element name: demand}`. */
 const SiteLoadDemands = createContext<Record<string, SiteLoadDemand>>({})
+/** The loads of which the project gives no reactive demand and no power factor now. */
+const SiteLoadsOpen = createContext<string[]>([])
 
 /** Where a load's stated power factor comes from, or that the project's own demand is another one now. A measured
  *  power factor stands on its own, but no number in the file can say "leading". */
-function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
+function DemandNote({ pf, demand, openAt }: { pf: unknown; demand?: SiteLoadDemand; openAt?: number }) {
+  if (openAt !== undefined && isTagged(pf) && pf.source === 'project') {
+    return (
+      <p data-testid="load-demand-note" className="text-warn">
+        The project no longer gives a power factor for this load, so the study assumes {openAt}. To use your own, enter it above.
+      </p>
+    )
+  }
   if (!demand || !isTagged(pf)) return null
   const n = (v: number) => String(Number(v.toPrecision(3)))
   const inFile = Number(pf.value)
@@ -173,6 +182,7 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const inFile = unit.load_kind
   const known: unknown = site[String(unit.pypsa_name)]
   const demand = useContext(SiteLoadDemands)[String(unit.pypsa_name)]
+  const open = useContext(SiteLoadsOpen).includes(String(unit.pypsa_name))
   const { value, source } = isTagged(inFile) ? inFile
     : inFile !== undefined ? { value: inFile, source: 'user' }
       : typeof known === 'string' ? { value: known, source: 'template' } : { value: OPEN, source: 'user' }
@@ -215,7 +225,7 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
       {onDefault && shown === 'electrolysis' && (
         <p data-testid="load-pf-note">A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.</p>
       )}
-      <DemandNote pf={pf} demand={demand} />
+      <DemandNote pf={pf} demand={demand} openAt={open ? defaultLoadPf(shown) : undefined} />
     </div>
   )
 }
@@ -269,23 +279,24 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
 
 const NO_KINDS: Record<string, string> = {}
 const NO_DEMANDS: Record<string, SiteLoadDemand> = {}
+const NONE_OPEN: string[] = []
 const NO_VALUES: SiteValues = {}
 const NONE_MISSING: SiteMissing = {}
 
 /** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds`, `siteLoadDemands`,
- *  `siteValues` and `siteMissing` are the state's `site_…` fields. */
-export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
-  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteValues?: SiteValues; siteMissing?: SiteMissing
+ *  `siteLoadsOpen`, `siteValues` and `siteMissing` are the state's `site_…` fields. */
+export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, siteLoadsOpen = NONE_OPEN, siteValues = NO_VALUES, siteMissing = NONE_MISSING, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>; siteLoadsOpen?: string[]; siteValues?: SiteValues; siteMissing?: SiteMissing
 }) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
+    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteLoadsOpen.Provider value={siteLoadsOpen}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
         {Object.entries(campus).map(([k, v]) => (
           <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
         ))}
       </div>
-    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
+    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadsOpen.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
   )
 }
