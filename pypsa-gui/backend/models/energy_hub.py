@@ -299,10 +299,7 @@ class SectionState(BaseModel):
 
 class TeaBlock(BaseModel):
     lcoe_eur_per_mwh: float | None = None
-    #: The rule that counted the energy under the cost per MWh (``eh_report.ENERGY_RULE``);
-    #: None in a report from before it.
-    energy_rule: int | None = None
-    #: Why a stored cost per MWh is out of date (``eh_report.mark_legacy_cost_per_mwh``).
+    #: Why there is no cost per MWh.
     lcoe_note: str | None = None
     lcoh_eur_per_kg: float | None = None
     notes: str | None = None
@@ -318,12 +315,15 @@ class TeaBlock(BaseModel):
     lcoa_note: str | None = None
     #: The currency of the cost figures above, as the engine reports it.
     currency: str | None = None
-
-    @model_serializer(mode="wrap")
-    def _only_when_set(self, handler):
-        """A report stored before these two fields keeps its shape, so its evidence hash holds."""
-        out = handler(self)
-        return {k: v for k, v in out.items() if v is not None or k not in ("energy_rule", "lcoe_note")}
+    #: The costs of hydrogen and ammonia count each plant for its years in service only (E1-27).
+    #: False on a report stored before that.
+    years_in_service: bool = False
+    #: Electrolysers built but never run: their fixed cost is in the cost of hydrogen.
+    #: None when that cost is not worked out, or on a report stored before it counted them.
+    idle_electrolysers: list[str] | None = None
+    #: The cost per MWh is over the electricity served, with the years and discounting of the cost
+    #: (E1-28). False on a report stored before that.
+    electricity_only: bool = False
 
 
 class GatesBlock(BaseModel):

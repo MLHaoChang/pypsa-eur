@@ -42,7 +42,6 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from models.commercial import contract_type
 from models.finance import FinanceInputs
 from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
@@ -117,7 +116,8 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
 
 
 # A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
-_CHANGED_WORDS = {"case_rules": "how the app works out this case"}
+_CHANGED_WORDS = {"case_rules": "how the app works out this case",
+                  "solve_rules": "how the app solves this project"}
 
 
 def changed_words(part: str) -> str:
@@ -149,12 +149,13 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
 
-    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost. A case with a PPA
-    or a CfD, the contract types `finance_case._is_sale` can mark.
+    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
+    `lcoe` 2 (E5-02): the cost the investment adds over the electricity it adds. It reaches every
+    case with a commercial config: only its build tells whether there is a comparison site and what
+    counts as electricity. A hand case without one keeps its key.
     `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
     with a write-off that depends on that date (`_has_dated_write_off`)."""
-    contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
-    rules = {"lcoe": 1} if any(contract_type(c) in ("ppa", "cfd") for c in contracts) else {}
+    rules = {"lcoe": 2} if commercial else {}
     if _has_dated_write_off(finance, commercial, extra_assets):
         rules["write_off"] = 1
     return rules
@@ -224,20 +225,35 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     return json_digest(parts), parts
 
 
+def _solve_rules_changed(ctx) -> bool:
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get("assistant_solve_input_fingerprint"):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
+
+
 def after_stale_run(report: dict, ctx=None) -> dict:
     """The case valued the run the inputs have since left (provenance-graph 13): an edit that keeps the
     dispatch's shape leaves the dispatch digest alone, so the key reads fresh while the optimisation's own
     verdict is stale. The report is then out of date on `dispatch`, as it was when an edit cleared the run.
+    The same for a run from before a corrected solve rule (`solve_rules`): the case reads that run's dispatch.
     Every reader of `staleness` (the report route, the business case, the scenarios) passes it through."""
     from services.provenance_graph import runs
 
     if not report.get("present") or report.get("stale") is not False:
         return report
-    if not runs.kept_run_stale(ctx):
+    if runs.kept_run_stale(ctx):
+        part = "dispatch"
+    elif _solve_rules_changed(ctx):
+        part = "solve_rules"
+    else:
         return report
     # The client reads the verdict first (`studyStale`), so it says stale too.
     verdict = {**(report.get("verdict") or {}), "state": "stale"}
-    return {**report, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed", "verdict": verdict}
+    return {**report, "stale": True, "changed": [part], "reason": "inputs_changed", "verdict": verdict}
 
 
 def recorded_parts(stored: Any) -> dict:
@@ -294,6 +310,9 @@ def staleness(stored: dict | None, current: tuple[str, dict] | None,
                    assumptions_hash=stored_hash, current_hash=None)
     else:
         changed = [x.field for x in v.broken if x.dst.startswith(studies.IC_PART)]
+        if "commercial" in changed:
+            # Which rules reach the case follows from the commercial config: the app did not change.
+            changed = [x for x in changed if x != "case_rules"]
         out.update(changed=sorted(changed) if stale else [],
                    reason=None if not stale else ("inputs_changed" if changed else "hash_differs"),
                    assumptions_hash=stored_hash, current_hash=current[0])
@@ -468,7 +487,7 @@ def start_investment_case(
         stored = report.model_dump(mode="json")
         # Beside the inputs, not among them: no part of the staleness key.
         stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
-        state_update(**{"investment_case_report": stored})
+        state_update(**{"investment_case_report": {**stored, "created_at": time.time()}})
         return True
 
     def worker():

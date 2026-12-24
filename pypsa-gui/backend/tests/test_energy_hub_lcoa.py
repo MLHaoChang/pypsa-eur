@@ -104,6 +104,13 @@ def test_lcoa_is_exact_over_each_part():
     assert out["currency"] == "EUR"
 
 
+def test_the_ammonia_made_follows_the_links_hourly_efficiency():
+    """E1-06: each hour at its own efficiency, the single value where the series is empty."""
+    n = _hb_network()
+    n.links_t.efficiency["hb"] = [3.0, float("nan")]
+    assert _lcoa(n)["total"]["nh3_t"] == pytest.approx((2 * 3.0 + 3 * 4.0) / 5.0)
+
+
 def test_two_synthesis_links_sum_numerators_and_denominators():
     n = _hb_network()
     n.add(
@@ -299,12 +306,15 @@ def test_a_study_without_ammonia_keeps_its_tea_block_but_the_new_null_fields():
     }
     assert dump == {
         "lcoe_eur_per_mwh": 10.0,
+        "lcoe_note": None,
+        "electricity_only": True,
         "lcoh_eur_per_kg": None,
-        "notes": "LCOE: the cost at the reliability target, without the cost of shed load, "
-        "divided by the energy served",
+        "notes": "Cost per MWh served: the cost at target, without the cost of unserved energy, "
+        "divided by the electricity served",
         "lcoh_status": "skipped",
         "lcoh_note": "LCOH skipped: the network has no electrolyser Links",
-        "energy_rule": 2,
+        "years_in_service": True,
+        "idle_electrolysers": None,
     }
 
 

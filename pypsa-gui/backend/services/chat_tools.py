@@ -3119,6 +3119,13 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    if p.get("lcoe_not_established"):
+        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
+    if p.get("irr_notes"):
+        # Out of the headlines, with its note beside it (IRR-NOTE-1).
+        out["irrs_with_a_note"] = {
+            f"{k}_irr": {"value": out["headlines"].pop(f"{k}_irr", _NE), "note": _cut(v, 400)}
+            for k, v in p["irr_notes"].items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -3490,6 +3497,8 @@ def _ic_rate(report: dict, sim_state) -> tuple[float, str]:
 
 
 def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
+    from services.finance.irr_note import note_of
+
     p = _section(report, "project").get("payload") or {}
     years = [int(y) for y in p.get("years") or []]
     eq = ((p.get("cash") or {}).get("equity_post_tax"))
@@ -3523,6 +3532,7 @@ def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
     return {
         "status": "ok",
         "equity_post_tax_irr": _ne(p.get("equity_post_tax_irr"), 6),
+        **({"equity_post_tax_irr_note": note} if (note := note_of(p, "equity_post_tax")) else {}),
         "equity_post_tax_npv_at_rate": _money(sum(float(c) * d for c, d in zip(eq, disc))),
         "sum_of_stream_pvs": _money(sum(pv.values())),
         "reconciles": residual <= 0.01 + 1e-9 * max(1.0, max(abs(float(v)) for v in eq)),
@@ -6242,11 +6252,10 @@ def export_excel() -> dict:
     )
 
 
-def export_matpower() -> dict:
-    from routers.io import _export_matpower_text
-    return _save_agent_export(
-        _export_matpower_text().encode("utf-8"), "network.m", "text/plain",
-    )
+def export_matpower(snapshot: str | None = None, period: int | None = None) -> dict:
+    from routers.io import _export_matpower
+    text, _, hour = _export_matpower(snapshot, period)
+    return {**_save_agent_export(text.encode("utf-8"), "network.m", "text/plain"), "exported_snapshot": hour}
 
 
 # ── Audit / Undo (4) ────────────────────────────────────────────────────────
@@ -8641,8 +8650,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT

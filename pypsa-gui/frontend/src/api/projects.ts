@@ -1,6 +1,9 @@
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import client, { formatApiDetail } from './client'
+import { appLog } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
+import { incompleteCopyToast } from '../utils/toasts'
 import type { AccessFields } from '../utils/viewerAccess'
 import type { SiteForm } from '../pages/hubDesign/genericSite'
 import type {
@@ -292,7 +295,7 @@ export const projectsApi = {
   // (Save-As, clone, first save). Without it, the backend stays bound to the
   // prior project and every subsequent save of the new name 409s until reload.
   // Save-a-Copy leaves it false so the original stays the active binding.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false) =>
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
@@ -300,7 +303,19 @@ export const projectsApi = {
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
       },
-    }).then(r => r.data),
+      ...(background ? { background: true } : {}),
+    }).then(r => {
+      // Shown here so that every save flow shows them; a flow that toasts its
+      // own success leaves that toast out when a notice is there.
+      const notice = r.data.side_files_warning
+      if (notice) {
+        appLog('WARN', notice)
+        incompleteCopyToast(notice)
+      }
+      // The save itself worked, so every caller goes on; only this tells the user what the copy lacks.
+      if (r.data.grid_study_warning) toast(r.data.grid_study_warning, { icon: '⚠️', duration: 12_000 })
+      return r.data
+    }),
   load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer

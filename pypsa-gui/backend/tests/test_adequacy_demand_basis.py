@@ -284,6 +284,8 @@ def test_D4_a_static_load_is_scaled_on_every_surface():
         restore()
     pd.testing.assert_frame_equal(n.loads_t.p_set, before)
     assert "l" not in n.loads_t.p_set.columns
+    n.loads.at["l", "p_set"] = 0.0
+    assert D.scaled_constant_loads(n, cfg) == []  # nothing to scale, so no solve is out of date
 
 
 def test_a_profile_and_a_constant_load_grow_alike_in_the_solve():
@@ -305,7 +307,7 @@ def test_a_profile_and_a_constant_load_grow_alike_in_the_solve():
 def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
     """E1-08, solved: 10 MW typed and 10 MW by profile, factor 1.5 in 2035. The business case's
     sales, the study's LCOE energy and the comparison read 20 and 30 MW, never the 20 typed."""
-    from services.adequacy.eh_report import served_energy_mwh_from_network
+    from services.adequacy.eh_report import served_electricity_mwh
     from services.business_case import linked_outputs as L
     from services.results.load_frames import lp_scaled_load_frame
 
@@ -314,8 +316,6 @@ def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
     n.add("Load", "profile", bus="b", p_set=10.0)
     n.loads_t.p_set["profile"] = 10.0
     cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.5})
-    raw = served_energy_mwh_from_network(n)
-    assert raw == pytest.approx(20.0 * 2 * H)
     assert lp_scaled_load_frame(n, cfg, from_state=False).loc[2035].sum(axis=1).eq(30.0).all()
     restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
     try:
@@ -325,8 +325,7 @@ def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
     assert "l" not in n.loads_t.p_set.columns
     made = n.generators_t.p.sum(axis=1)
     assert np.allclose(made, np.r_[np.full(H, 20.0), np.full(H, 30.0)])
-    assert served_energy_mwh_from_network(n) == pytest.approx(float(made.sum()))
-    assert served_energy_mwh_from_network(n, ens_mwh=100.0) == pytest.approx(float(made.sum()) - 100.0)
+    assert served_electricity_mwh(n, cfg) == (pytest.approx(float(made.sum())), None)
     solve = L.LinkedSolve(network=n, fresh=True)
     monkeypatch.setattr(L, "_unserved", lambda n, solve, bus: pd.DataFrame(
         0.0, index=n.snapshots, columns=["l", "profile"]))
@@ -336,57 +335,6 @@ def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
     n.loads_t.p.loc[2035, "profile"] = 5.0
     split = L._split(n, ["l", "profile"], pd.Series(4.0, index=n.snapshots))
     assert split.loc[2035].iloc[0].to_dict() == pytest.approx({"l": 3.0, "profile": 1.0})
-
-
-def test_the_studys_energy_leaves_out_a_product_typed_as_one_number():
-    """A hub's hydrogen offtake is no electricity, so it does not lower the cost per MWh."""
-    from services.adequacy.eh_report import served_energy_mwh_from_network
-
-    n = two_period_network(static_load=True)
-    before = served_energy_mwh_from_network(n)
-    n.add("Carrier", "H2")
-    n.add("Bus", "h2", carrier="H2")
-    n.add("Load", "h2_offtake", bus="h2", p_set=25.0)
-    assert served_energy_mwh_from_network(n) == before == pytest.approx(150.0 * 2 * H)
-    n.add("Load", "site_services", bus="b", p_set=3.0)
-    assert served_energy_mwh_from_network(n) == pytest.approx(153.0 * 2 * H)
-
-
-def test_a_stored_cost_per_mwh_from_before_is_marked_only_where_the_loads_count_anew(monkeypatch):
-    """A constant electric load beside a profile was left out; a hub's hydrogen offtake still is."""
-    from models.energy_hub import TeaBlock
-    from services.adequacy import eh_report as R
-
-    def stored(n, **tea):
-        monkeypatch.setattr(R, "_open_network", lambda: n)
-        return R.mark_legacy_report({"tea": {"lcoe_eur_per_mwh": 90.0, **tea}})["tea"]
-
-    n = two_period_network()
-    assert stored(n) == {"lcoe_eur_per_mwh": 90.0}
-    n.add("Bus", "h2", carrier="H2")
-    n.add("Load", "h2_offtake", bus="h2", p_set=25.0)
-    assert "lcoe_note" not in stored(n)
-    n.add("Load", "site_services", bus="b", p_set=3.0)
-    assert stored(n)["lcoe_note"] == R.LEGACY_COST_PER_MWH_NOTE
-    fresh = R.compute_tea(cost_eur=900.0, served_energy_mwh=10.0).model_dump(mode="json")
-    assert "lcoe_note" not in stored(n, **fresh) and stored(None) == {"lcoe_eur_per_mwh": 90.0}
-    # Without any profile every constant load counted, hydrogen too.
-    n.remove("Load", "l")
-    assert stored(n)["lcoe_note"] == R.LEGACY_COST_PER_MWH_NOTE
-    n.remove("Load", "h2_offtake")
-    assert "lcoe_note" not in stored(n)
-    # A report from before keeps its shape, so an exported document is not refused.
-    assert not {"energy_rule", "lcoe_note"} & set(TeaBlock(lcoe_eur_per_mwh=90.0).model_dump(mode="json"))
-
-
-def test_the_report_tables_say_that_the_cost_per_mwh_is_out_of_date():
-    from services.reports import evidence as E
-
-    for table in (E._t_tea, lambda tea: E._t_headline({"tea": tea})):
-        for note in ("Run the study again.", None):
-            rows = dict(table({"lcoe_eur_per_mwh": 90.0, "lcoe_note": note}).rows)
-            (value,) = (v for v in rows.values() if v.startswith("90"))
-            assert ("Run the study again." in value) is (note is not None)
 
 
 def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the_growth():
