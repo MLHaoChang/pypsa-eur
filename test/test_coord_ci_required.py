@@ -162,6 +162,26 @@ def test_after_the_label_comes_off_the_affected_tests_are_the_whole_run():
     assert ci.label_skip([*cut, *skip, *skipped]) == ({1, 2}, True)
 
 
+@pytest.mark.parametrize("passed", [True, False])
+def test_affected_tests_split_over_another_number_of_jobs_clear_a_cut_run(passed):
+    def jobs(result, n):
+        return [
+            (result, f"GUI backend affected tests {i}/{n}") for i in range(1, n + 1)
+        ]
+
+    cut = rows(*jobs("cancelled", 3))
+    skip = rows(("skipped", "Changes"), start=5)
+    names = ["Changes", "GUI frontend"]
+    result = ("success" if passed else "failure", ci.AFFECTED_ONLY)
+    later = rows(
+        *[("success", n) for n in names], *jobs("success", 2), result, start=10
+    )
+    assert ci.label_skip([*cut, *skip, *later]) == ({1, 2, 3}, not passed)
+    # Jobs cancelled after that pass still count as cut.
+    again = rows(*jobs("cancelled", 3), start=20)
+    assert ci.label_skip([*later, *again]) == (set(), False)
+
+
 def test_affected_tests_that_passed_later_clear_a_cancelled_backend_check():
     cut = rows(("cancelled", raw_backend_name()))
     passed = rows(("success", ci.AFFECTED_ONLY), start=9)

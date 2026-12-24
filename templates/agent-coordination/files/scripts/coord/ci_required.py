@@ -116,6 +116,9 @@ def label_skip(runs):
     cancelled = [r for r in runs if r[1] == "cancelled"]
     # Cancelled, then run again and passed: the later run counts.
     drop = {r[3] for r in cancelled if passed.get(r[2], 0) > r[3]}
+    # The next run can split the affected tests over another number of jobs.
+    jobs = [r for r in cancelled if r[2].startswith("GUI backend affected tests ")]
+    drop |= {r[3] for r in jobs if passed.get(AFFECTED_ONLY, 0) > r[3]}
     changes = [r[1] for r in runs if r[2] == CHANGES]
     if "skipped" not in changes:
         return drop, False
