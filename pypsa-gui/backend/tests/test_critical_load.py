@@ -511,3 +511,30 @@ def test_the_break_even_says_when_the_electrical_model_marks_other_loads(tmp_pat
     assert baseline._other_critical_loads(n, tmp_path) == (
         "critical_loads_differ:“cooling”",
     )
+
+
+def test_the_break_even_carries_the_flag_of_the_other_critical_loads(
+    monkeypatch, tmp_path
+):
+    """The second pass on #3344: the retry without the island rows adds it."""
+    from types import SimpleNamespace
+
+    from services.pypsa_service import PyPSAService
+    from services.results import baseline as B
+
+    monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
+    monkeypatch.setattr(B, "reference_supplies", lambda n, cfg: ())
+    monkeypatch.setattr(B, "_key", lambda *a, **k: "key")
+    monkeypatch.setattr(B, "_CACHE", {})
+    monkeypatch.setattr(
+        PyPSAService, "solve_target_context", staticmethod(lambda: None)
+    )
+    monkeypatch.setattr(B, "_other_critical_loads", lambda n, storage: ("the_flag",))
+    status = iter(["infeasible", "optimal"])
+    got = B.solve_baseline(
+        SimpleNamespace(),
+        SimpleNamespace(island_constraints=True),
+        B.BaselinePlan(removed=(), kept=(("Generator", "g"),), flags=()),
+        solve=lambda *a, **k: (next(status), ""),
+    )
+    assert "the_flag" in got.plan.flags

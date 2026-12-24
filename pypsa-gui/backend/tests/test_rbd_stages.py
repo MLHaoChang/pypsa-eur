@@ -209,54 +209,77 @@ def test_the_workbook_and_the_report_carry_the_same_stages_and_figures():
         assert all(f"{k}: {v}." in said for k, v in lines)
 
 
-def _undecided(n):
-    return rbd_stages.goal_undecided(n, rbd.template_rbd(n))
-
-
-def test_a_goal_is_not_decided_by_a_unit_that_is_gone_at_the_highest_load():
+def _judge(n, target):
+    """The mix ranking's figure and the exchange's check: the same verdict and period."""
     from services.adequacy import ram_exchange as X
     from services.study_chain import mix
 
-    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
-    why = _undecided(n)
-    assert "old (2030)" in why and "g2" not in why
-    # The mix ranking and the exchange both leave the goal open and say why.
-    got = mix._availability(n, 0.5)
-    assert got["meets_target"] is None and got["undecided"] == why
-    assert got["value"] is not None
-    check = X.constraints_out(rbd.template_rbd(n), n.generators.index, 0.5, "run", why)[
-        "check"
+    plan = rbd.template_rbd(n)
+    got = mix._availability(n, target)
+    check = X.constraints_out(
+        plan, n.generators.index, target, "run", rbd_stages.judged(n, plan)
+    )["check"]
+    keys = ("meets_target", "undecided", "period", "availability")
+    assert [check[k] for k in keys] == [
+        got["meets_target"],
+        got["undecided"],
+        got["period"],
+        got["value"],
     ]
-    assert check["meets_target"] is None and check["undecided"] == why
+    return got
 
 
-def test_a_goal_is_decided_when_everything_stands_at_the_highest_load():
-    from services.study_chain import mix
+def test_a_goal_met_only_after_the_engines_arrive_is_missed():
+    """GK A2: engines that all arrive in 2035 bring the plan's one diagram to a goal of
+    26.3 h a year, while the grid carries the site alone in 2027 and 2030."""
+    n = T.BUILDERS["eh_datacenter_staged"]()
+    n.generators.loc["genset_new_2035", ["p_nom", "p_nom_opt"]] = 60.0
+    n.generators.loc["genset_new_2035", "p_nom_extendable"] = False
+    n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "build_year"] = 2035
+    down = [
+        (1 - rbd.availability(rbd.template_rbd(net).root)) * 8760
+        for _, _, net in rbd_stages.stage_networks(n)
+    ]
+    assert down == pytest.approx([36.3, 36.3, 21.5], abs=0.05)
+    goal = 0.997
+    assert rbd.availability(rbd.template_rbd(n).root) > goal
+    got = _judge(n, goal)
+    assert got["meets_target"] is False and got["period"] == 2027
+    assert got["lole_hours_per_year"] == pytest.approx(36.3, abs=0.05)
 
-    # Gone after the highest load, or there throughout: the diagram is right for it.
-    for n in (
-        _site({2027: 35.0, 2030: 25.0}, old_until=2030),
-        _site({2027: 25.0, 2030: 35.0}),
-    ):
-        assert _undecided(n) is None
-        got = mix._availability(n, 0.5)
-        assert got["meets_target"] is True and got["undecided"] is None
-    # The same load in both periods: the one without the unit counts too.
-    assert "old (2030)" in _undecided(_site({2027: 35.0, 2030: 35.0}, old_until=2030))
+
+def test_the_delivered_data_centre_is_judged_on_its_last_period():
+    n = T.BUILDERS["eh_datacenter_staged"]()
+    got = _judge(n, 1 - 30.0 / 8760)
+    assert got["meets_target"] is False and got["period"] == 2035
+    assert got["lole_hours_per_year"] == pytest.approx(38.1, abs=0.05)
+    assert _judge(n, 1 - 39.0 / 8760)["meets_target"] is True
 
 
-def test_a_unit_built_after_the_highest_load_leaves_the_goal_open():
-    n = _site({2027: 35.0, 2030: 25.0})
-    n.generators.loc["g2", "build_year"] = 2030
-    assert "g2 (2027)" in _undecided(n)
+def test_a_unit_gone_at_the_highest_load_does_not_help_the_goal():
+    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
+    plan = rbd.availability(rbd.template_rbd(n).root)
+    got = _judge(n, plan)
+    assert got["value"] < plan and got["period"] == 2030
+    assert got["meets_target"] is False
+
+
+def test_a_period_without_a_diagram_leaves_a_goal_open_but_not_a_miss():
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.loads_t.p_set.loc[2027, "servers"] = 0.0
+    got = _judge(n, 0.5)
+    assert got["meets_target"] is None and "2027 has no" in got["undecided"]
+    got = _judge(n, 0.999999)
+    assert got["meets_target"] is False and got["undecided"] is None
 
 
 def test_the_replanning_loop_does_not_converge_on_an_open_goal(monkeypatch):
     from services.study_chain import feedback, feedback_template as FT
 
-    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.loads_t.p_set.loc[2027, "servers"] = 0.0
     monkeypatch.setattr(FT, "fixed", lambda network, caps: network)
     me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
     row = feedback._check_row(FT.Template.ram(me, {}, {"round": 1}))
     assert row["ok"] is True
-    assert "old (2030)" in feedback._unjudged("ram", row)
+    assert "2027 has no" in feedback._unjudged("ram", row)

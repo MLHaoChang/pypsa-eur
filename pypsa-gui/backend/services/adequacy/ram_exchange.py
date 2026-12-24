@@ -47,7 +47,7 @@ from collections.abc import Iterable, Mapping
 
 import numpy as np
 
-from services.adequacy import rbd
+from services.adequacy import rbd, rbd_stages
 from services.study_chain import availability as AV
 from services.study_chain import record as R
 
@@ -227,15 +227,15 @@ def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
     return _path_derates(model, generators)
 
 
-def availability_check(
-    model, target_availability, undecided: str | None = None
-) -> dict:
+def availability_check(model, target_availability, judged=None) -> dict:
     """The diagram's system availability against the target: the agreed
     metric itself (``availability.system_metric``), with the firm floor named
     as its lever."""
+    of = judged or rbd_stages.Judged(model)
     out = AV.system_metric(
-        model, target=_target(target_availability), undecided=undecided
+        of.model, target=_target(target_availability), undecided=of.undecided
     )
+    out["period"] = of.period
     out["lever"] = R.FIRM_FLOOR
     return out
 
@@ -245,10 +245,11 @@ def constraints_out(
     generators: Iterable[str],
     target_availability,
     run_id: str,
-    undecided: str | None = None,
+    judged=None,
 ) -> dict:
     """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
-    ``undecided``: why the check can't decide the target.
+    ``judged`` (``rbd_stages.judged``): the diagram the check is held against, when it
+    is not ``model``; the floor and the derates stay ``model``'s (E4-57).
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
@@ -288,7 +289,7 @@ def constraints_out(
     return {
         "rows": rows,
         "floor": floor,
-        "check": availability_check(model, target_availability, undecided),
+        "check": availability_check(model, target_availability, judged),
         "derates": derates,
     }
 

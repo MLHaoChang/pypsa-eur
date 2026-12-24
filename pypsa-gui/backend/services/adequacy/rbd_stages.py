@@ -6,6 +6,8 @@ the failure table (E4-55): the stage's own load, and only what stands in that st
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 _CLASSES = {
     "generators": "Generator",
     "links": "Link",
@@ -68,48 +70,33 @@ def stage_networks(n) -> list[tuple[int | str, float, object]]:
     return out
 
 
-def goal_undecided(n, model) -> str | None:
-    """Why ``model``, one diagram of the whole plan ``n``, can't decide an availability
-    goal, or None when it can: a unit in it does not stand, or not at its full size, in
-    the period with the highest critical load (GK A2 on E4-55)."""
+class Judged(NamedTuple):
+    """The diagram an availability goal is held against."""
+
+    model: object
+    #: The period it is of; None for a plan with one stage.
+    period: int | str | None = None
+    #: Why reaching the goal in ``period`` doesn't say that every period reaches it.
+    undecided: str | None = None
+
+
+def judged(n, model) -> Judged:
+    """The diagram of the period with the most hours down: a plan reaches a goal only
+    when every period does (STAGE-GOAL-1). ``model``, the diagram of the whole plan
+    ``n``, takes everything that is ever built at the highest load of any period; it
+    stands for a plan with one stage."""
     from services.adequacy import rbd
 
-    stages = stage_networks(n)
-    if not stages:
-        return None
-    peaks = []
-    for stage, _, net in stages:
+    found, gaps = [], []
+    for stage, _, net in stage_networks(n):
         try:
-            peak = rbd.template_rbd(net).assumptions["critical_peak_mw"]
+            of_stage = rbd.template_rbd(net)
         except ValueError as exc:
-            return (
-                f"The goal is not decided: {stage} has no reliability diagram of its own. "
-                f"{rbd.plain_refusal(exc)}"
-            )
-        peaks.append((stage, net, float(peak)))
-    top = max(p for _, _, p in peaks)
-    in_diagram = {c.name for c in rbd.components(model.root)}
-    missing: dict = {}
-    for stage, net, peak in peaks:
-        if peak < top * (1.0 - 1e-9):
+            gaps.append(f"{stage} has no reliability diagram. {rbd.plain_refusal(exc)}")
             continue
-        for comp in _CLASSES:
-            here = getattr(net, comp)
-            for name, row in getattr(n, comp).iterrows():
-                if name not in in_diagram or name in missing:
-                    continue
-                if name not in here.index:
-                    missing[name] = stage
-                elif comp in _SIZED:
-                    nom, opt = _SIZED[comp]
-                    col = opt if bool(row[f"{nom}_extendable"]) else nom
-                    if here.at[name, col] < row[col] * (1.0 - 1e-6) - 1e-6:
-                        missing[name] = stage
-    if not missing:
-        return None
-    units = ", ".join(f"{name} ({stage})" for name, stage in missing.items())
-    return (
-        "The goal is not decided: the diagram counts equipment that does not stand, or "
-        f"not at its full size, in a period with the highest critical load: {units}. "
-        "The failure table has a diagram for each period."
-    )
+        found.append((rbd.availability(of_stage.root), stage, of_stage))
+    why = f"The goal is not decided: {' '.join(gaps)}" if gaps else None
+    if not found:
+        return Judged(model, undecided=why)
+    _, stage, worst = min(found, key=lambda x: x[0])
+    return Judged(worst, stage, why)
