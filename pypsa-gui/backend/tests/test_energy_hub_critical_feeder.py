@@ -12,6 +12,7 @@ hospital's only feeder first; the hand check is 0.01 × 8,760 h = 87.6 h/yr.
 
 from __future__ import annotations
 
+import math
 import queue
 import threading
 
@@ -161,8 +162,13 @@ def test_each_stage_of_a_staged_hub_carries_its_feeder_hours():
     # Hand check: 0.01 × 8,760 h = 87.6 h/yr, over 5 and 10 years.
     assert stages[2030]["lole_hours"] == pytest.approx(438.0)
     assert stages[2035]["lole_hours"] == pytest.approx(876.0)
-    assert stages[2030]["lole_ci"] == pytest.approx([438.0, 438.0])
-    assert stages[2035]["lole_ci"] == pytest.approx([876.0, 876.0])
+    # Integrated design 34: the two units, out hardly ever, have 50 draws each. The other 400 show no shortfall, which
+    # leaves room for ln(1 / 0.025) steps of 8,760 / 168 h a year in them, beside the feeder's 1 %.
+    room = 0.99 * math.log(40.0) * 8760.0 / HOURS / 400
+    assert stages[2030]["lole_ci"] == pytest.approx([438.0, 438.0 + 5 * room], rel=1e-5)
+    assert stages[2035]["lole_ci"] == pytest.approx(
+        [876.0, 876.0 + 10 * room], rel=1e-5
+    )
     assert pay["lole_h_per_horizon"] == pytest.approx(438.0 + 876.0)
     assert pay["lole_ci"][0] == pytest.approx(438.0 + 876.0)
     assert pay["lole_ci"][1] is None  # a missed goal has no upper end (E4-32)
@@ -710,7 +716,12 @@ def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
 
 
 @pytest.mark.live_solve
-def test_a_data_centre_behind_a_rare_grid_outage_is_drawn_until_it_is_seen():
+@pytest.mark.parametrize("own_draws", [True, False])
+def test_a_data_centre_behind_a_rare_grid_outage_is_drawn_until_it_is_seen(
+    own_draws, request
+):
+    if not own_draws:
+        request.getfixturevalue("no_groups")
     n = _dc()
     # One transformer without a spare each: 18.09 h/yr on the site, 18.40 in the grid connection.
     data = {
@@ -722,8 +733,12 @@ def test_a_data_centre_behind_a_rare_grid_outage_is_drawn_until_it_is_seen():
     sec = _run(n, _dc_pack()).sections["certification"]
     cert = sec.payload
     # The first 200 draws hold no outage of the connection: on their own they would pass 25 h/yr. The study draws
-    # on until they hold enough of them (E4-32), and then finds both.
-    assert cert["n_samples"] >= 3585
+    # on until they hold enough of them (E4-32), and then finds both. With draws of its own the connection is in the
+    # first look (integrated design 34).
+    if own_draws:
+        assert "grid_import" in [x["name"] for x in cert["rare_groups"]]
+    else:
+        assert cert["n_samples"] >= 3585
     assert cert["lole_h_per_year"] == pytest.approx(18.09 + 18.40, rel=0.1)
     assert cert["verdict"] == "fail" and cert["lole_ci"][0] > 25.0
 
@@ -812,7 +827,18 @@ def test_a_storage_unit_the_mc_does_not_count_keeps_the_pocket_bounded():
     _assert_still_bounded(_run(n, _pack()))
 
 
-def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(monkeypatch):
+def test_a_reliable_sampled_pocket_with_draws_of_its_own_is_judged():
+    """The feeder below, with draws of its own: 1e-6 x 8,760 = 0.00876 h/yr (the battery gives 9.8 of the 10 MW)
+    against a goal of 0.001 h/yr. It misses, and the study can say so."""
+    n = _with_battery(_hub_with_one_critical_feeder(feeder_rate=1e-6))
+    pay = _run(n, _pack(target_lole_h=1e-3)).sections["certification"].payload
+    assert pay["verdict"] == "fail"
+    assert 1e-3 < pay["lole_ci"][0] < 0.00876
+
+
+def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass(
+    monkeypatch, no_groups
+):
     # GK A B3: a feeder out 1e-6 of the time reads 0 with CI [0, 0]. A goal
     # below what one draw's outage counts ends undecided, with the draws it
     # would take (E4-32), never a pass or a miss.
@@ -878,7 +904,7 @@ def test_composed_and_sampled_pockets_are_each_counted_once():
 
 
 @pytest.mark.parametrize("case", ["composed", "reliable"])
-def test_a_study_with_only_composed_pockets_is_unchanged(case, monkeypatch):
+def test_a_study_with_only_composed_pockets_is_unchanged(case, monkeypatch, no_groups):
     # GK A B1: pockets with nothing of their own stay in closed form, so the
     # certification is the whole dict it was before DC COH 28 (pinned from
     # master 298c73bf).
@@ -1019,7 +1045,7 @@ def _generic_site(target_h, monkeypatch, *, second_feeder=True):
     from models.energy_hub import default_strong_grid_pack
     from project_templates import eh_site as site
 
-    monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 16_000)
+    monkeypatch.setattr(enough_draws, "MAX_LOOP_DRAWS", 32_000)
     base = default_strong_grid_pack()
     pack = base.model_copy(
         update={
@@ -1047,7 +1073,9 @@ def test_the_generic_site_template_certifies_on_its_two_feeders(monkeypatch):
     assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}
     assert pay["verdict"] == "pass"
     assert pay["feeder_bound"] is None
-    assert pay["n_samples"] == 16_000
+    # By default it draws on to 256,000, where the double outage is drawn often enough. At 16,000 the upper end is
+    # still over the goal by 0.1 h/yr: the grid connection's own draws weigh 2/3 of a usual one each.
+    assert pay["n_samples"] == 32_000
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     assert lo < 0.219 < hi < 2.0
 
@@ -1098,7 +1126,9 @@ def _run_stages(n, pack, stages):
     )
 
 
-def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range(monkeypatch):
+def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range(
+    monkeypatch, no_groups
+):
     # 2,000 draws, the most here, hold about nine of its outages: more than none, fewer than ten. The simulation's own upper end is
     # 1.49 h/yr, under the goal of 3; with the feeder's 1.752 h/yr on it there is no pass.
     from services.adequacy import critical_feeders as cf
@@ -1124,7 +1154,7 @@ def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range(monkeypatc
     assert pay["verdict"] == "inconclusive"
 
 
-def test_a_rare_outage_with_its_own_line_is_in_the_range_once(monkeypatch):
+def test_a_rare_outage_with_its_own_line_is_in_the_range_once(monkeypatch, no_groups):
     """By hand: units of 60 MW and a grid of 1 MW at the hub; the town needs 50 MW in the first half and 70 in the second. A unit of
     30 MW behind the feeder runs in the second half only, beside the hospital's 10 MW. So all is well with the feeder
     in. With it out (1e-5 of the time) the hospital is short in the first half, the hub in the second: 0.0876 h/yr
