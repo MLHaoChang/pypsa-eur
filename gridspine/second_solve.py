@@ -328,8 +328,9 @@ class _Kept:
 
 
 _NEXT = (
-    "What you can do: run it again with another random seed (solver option “random_seed”) or, if you have one, with "
-    "another solver. Keep a copy of the project: it shows a fault of the solver, not of your inputs."
+    "What you can do: switch “Presolve” off in the solver settings and run again. That leaves out the part of the "
+    "solver at fault, but takes longer. Another random seed (solver option “random_seed”) can help too. It is a fault "
+    "of the solver, not of your inputs."
 )
 
 

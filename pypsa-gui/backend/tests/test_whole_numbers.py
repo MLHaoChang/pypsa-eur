@@ -66,6 +66,25 @@ def test_no_wrong_answer_gets_through(name, tmp_path):
         assert stopped is not right, seed
 
 
+def test_the_step_that_the_message_names_leads_to_a_result(tmp_path):
+    """HiGHS 1.16.1 calls this plant impossible at this seed, on every run: the same button would never help."""
+    name = "random_plant_22000"
+    h = _loaded(name, 30, tmp_path)
+    h.run()
+    assert h.getModelStatus() == highspy.HighsModelStatus.kInfeasible
+    with pytest.raises(second_solve.SolvesContradict) as stop:
+        second_solve.check(h)
+    assert "says that no plan exists" in str(stop.value) and "22,000.00" in str(stop.value)
+    assert "switch “Presolve” off" in str(stop.value)
+
+    h = _loaded(name, 30, tmp_path)
+    h.setOptionValue("presolve", "off")
+    h.run()
+    check = second_solve.check(h)
+    assert check.finished and check.first.cost == pytest.approx(22000.0)
+    assert check.second.cost == pytest.approx(22000.0)
+
+
 def _plant(**unit) -> pypsa.Network:
     n = pypsa.Network(snapshots=range(3))
     n.add("Bus", "b")

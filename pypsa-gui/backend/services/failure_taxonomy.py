@@ -42,8 +42,9 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "solves_contradict",
         "Two solves of the same model contradict each other",
         "The solver gave two answers that can't both be right, so no result is stored. "
-        "This is a fault of the solver, not of your inputs. Run it again with another "
-        "random seed (solver option random_seed), or with another solver if you have one.",
+        "This is a fault of the solver, not of your inputs. Switch Presolve off in the "
+        "solver settings and run again; that takes longer. Another random seed (solver "
+        "option random_seed) can help too.",
     ),
     (
         ("site_location_missing",),
