@@ -1509,8 +1509,33 @@ def _undrawn_connection() -> pypsa.Network:
     return n
 
 
-def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+def test_an_outage_with_draws_of_its_own_misses_the_goal(
     client, install_network, monkeypatch
+):
+    """The same connection in simulated years of its own: 168 h x 1e-7 of the hours, and a little more for the outage
+    that starts in the week, are above the goal of 1e-5 h. The loop knows that no plan meets it."""
+    stubs = _Stubs(lole_seq=[0.0])
+    import services.adequacy.mc as mc
+
+    seen = []
+
+    def real(*a, _run=mc.mc_adequacy, **kw):
+        seen.append(_run(*a, **kw))
+        return seen[-1]
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(mc, "mc_adequacy", real)
+    _setup(client, install_network, _undrawn_connection())
+    goal = {"target_lole_h": 1e-5, "draws": 200, "seed": SEED, "max_solves": 2}
+    r = client.post(LOOP_URL, json=goal)
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "budget_exhausted" and body["nearest"] is None
+    assert seen and all(1e-5 < x["lole_ci"][0] <= x["lole_hours"] for x in seen)
+
+
+def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
+    client, install_network, monkeypatch, no_groups
 ):
     """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
     A merge that drops any of the three would say "met" again (second pass (18))."""
