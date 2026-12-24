@@ -489,15 +489,6 @@ def get_loads():
     return _get_component("Load", "loads")
 
 
-@router.get("/loads/reactive-basis")
-def get_loads_reactive_basis():
-    """What counts for each load while its power factor is empty (`load_reactive.without_card`)."""
-    from services import load_reactive
-
-    with PyPSAService.get_lock():
-        return {"rows": load_reactive.without_card(PyPSAService.get_active_context())}
-
-
 @router.post("/loads", status_code=201)
 def create_load(load: LoadCreate):
     unset_lazy = LOAD_LAZY_COLUMNS - load.model_fields_set
@@ -844,7 +835,8 @@ def get_asset_schema(component: str) -> dict:
 def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
     the class-level unit from `asset_schema/{component}`. With `bus` the asset need not exist: the creation form
-    asks what a new asset attached to that bus would read (`name` is then only a label)."""
+    asks what a new asset attached to that bus would read (`name` is then only a label). For a Load also
+    ``reactive``: what counts while its power factor is empty (`load_reactive.without_card`), None off an AC bus."""
     if component not in CLASS_ATTR:
         raise HTTPException(400, f"No asset schema for '{component}'.")
     n = PyPSAService.get_network()
@@ -855,8 +847,15 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
             raise HTTPException(400, "bus must not be empty.")
         if bus not in n.buses.index:
             raise HTTPException(404, f"Bus '{bus}' not found")
-    return {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
-            "costs": asset_fields.cost_units(n, component, name, bus)}
+    out = {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
+           "costs": asset_fields.cost_units(n, component, name, bus)}
+    if component == "Load" and bus is None:
+        from services import load_reactive
+
+        with PyPSAService.get_lock():
+            rows = load_reactive.without_card(PyPSAService.get_active_context())
+        out["reactive"] = next((x for x in rows if x["load"] == name), None)
+    return out
 
 
 @router.get("/asset_schema/{component}/table_units")

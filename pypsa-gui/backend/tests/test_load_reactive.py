@@ -410,8 +410,14 @@ def test_the_field_is_saved_checked_and_cleared_through_the_api(
         r = client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": bad})
         assert r.status_code in (400, 422) and "above 0 and up to 1" in r.text
     assert n.loads.at["mill", "load_pf"] == 0.9
-    r = client.get(f"{url}/reactive-basis")
-    assert [x["load"] for x in r.json()["rows"]] == ["mill"]
+    r = client.get("/api/network/asset_schema/Load/units/mill")
+    assert r.json()["reactive"] == {
+        "load": "mill",
+        "source": "assumed",
+        "pf": 0.95,
+        "series": False,
+        "file_zero": False,
+    }
     assert (
         client.put(
             f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": None}

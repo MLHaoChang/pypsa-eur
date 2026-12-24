@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { networkApi } from '../../api/network'
+import { assetSchemaApi } from '../../api/assetSchema'
 import type { LoadReactiveBasis } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -39,9 +39,9 @@ export function loadPfHint(text: string | undefined, qSet: string | undefined, b
 export function LoadPowerFactorHint({ load, text, qSet }: { load: string; text?: string; qSet?: string }) {
   const project = useUIStore(s => s.currentProject)
   const { data } = useQuery({
-    queryKey: nk(project, 'loads', 'reactive-basis'), queryFn: networkApi.getLoadsReactiveBasis, refetchOnMount: 'always',
+    queryKey: nk(project, 'loads', 'reactive', load), queryFn: () => assetSchemaApi.units('Load', load), refetchOnMount: 'always',
   })
-  const hint = loadPfHint(text, qSet, data?.find(r => r.load === load))
+  const hint = loadPfHint(text, qSet, data?.reactive ?? undefined)
   return hint && (
     <div role="note" data-testid="load-pf-hint" className={`col-span-2 -mt-0.5 text-[10px] ${hint.warn ? 'text-warn' : 'text-muted'}`}>
       {hint.text}
