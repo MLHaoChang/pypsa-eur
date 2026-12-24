@@ -16,7 +16,7 @@ const nav = vi.hoisted(() => ({
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_PROPOSED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
+import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_OWN, GOAL_PROPOSED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
 
 const all = examples as unknown as Record<string, GoalPage>
 const TEMPLATES = Object.keys(all).filter(k => k.startsWith('eh_'))
@@ -251,6 +251,12 @@ describe('IntegratedGoal', () => {
     stored = all.eh_datacenter
     render(ui())
     await screen.findByText(GOAL_PROPOSED)
+  })
+
+  it('a goal of the user’s own values alone is not called proposed', async () => {
+    stored = all.stricter
+    render(ui())
+    await screen.findByText(GOAL_OWN)
   })
 
   it('ticks, picks and changes the days, and undoes all of it', async () => {

@@ -66,6 +66,11 @@ _MOST_TEXT = 200
 #: percent typed as a number.
 MOST_OF_NO_FAILURES = 2.0
 BY_USER = C.Source("user", "set in the project")
+STRICTER = (
+    "it is stricter than your own value for all load, so the app does not tick it"
+)
+#: The indices of a proposal that ``beside_own`` can leave out.
+_OF_CRITICAL = {"lole": "expected shortfall", "eens": "energy not supplied", "outage_frequency": "interruptions"}  # fmt: skip
 
 
 class GoalError(ValueError):
@@ -88,23 +93,20 @@ def offer_of(marker: Mapping | None, n: Any, config: Mapping) -> Offer:
     from services import site_facts
 
     cfg = SimpleNamespace(**config)
+    products, left_out = site_facts.read_products(marker, n, cfg)
+    goals = site_facts.goals_left_out(marker, n, cfg, products)
     return Offer(
-        subjects=site_facts.subjects(marker, n, cfg),
-        products=site_facts.products(marker, n, cfg),
-        proposed=site_facts.proposed_targets(marker, n, cfg),
-        left_out=(
-            *site_facts.products_left_out(marker, n, cfg),
-            *(
-                (SUBJECTS[s].capitalize(), why)
-                for s, why in site_facts.goals_left_out(marker, n, cfg)
-            ),
-        ),
+        subjects=site_facts.subjects(marker, n, cfg, products),
+        products=products,
+        proposed=site_facts.proposed_targets(marker, n, cfg, products),
+        left_out=(*left_out, *((SUBJECTS[s].capitalize(), why) for s, why in goals)),
     )
 
 
 @dataclass(frozen=True)
 class Read:
-    """The goal, and the limits the user set in other settings that are not part of it: each name with the reason."""
+    """The goal, and what is not part of it though the project has it, each name with the reason: a limit the user set
+    in another setting, and a proposal that is stricter than their own value (``beside_own``)."""
 
     goal: C.Goal
     left_out: tuple[tuple[str, str], ...] = ()
@@ -288,7 +290,8 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
         targets = [(_of_setting(x, settings), x) for x in own]
         scopes = {t.scope for t, _ in targets}
         targets += [(t, {}) for t in offer.proposed if t.scope not in scopes]
-    targets = _without_stricter(targets)
+    stricter = _stricter(targets)
+    targets = [t for t, _ in targets if t not in stricter]
     scoped = {(t.index, t.subject) for t in targets}
     listed = {(x["index"], x["subject"]) for x in stored.get("targets", ())}
     left_out = [
@@ -296,6 +299,7 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
         for key, (_, source) in settings.items()
         if key not in scoped and source == BY_USER
     ]
+    left_out += [(f"{_OF_CRITICAL[t.index]} of the critical load", STRICTER) for t in stricter]  # fmt: skip
     try:
         goal = C.Goal(stored["minimise"], tuple(targets), offer.products)
     except C.ContractError as e:
@@ -314,15 +318,15 @@ def beside_own(subject: str, limit: float | None, own: float | None) -> bool:
     return subject == C.CRITICAL_LOAD and None not in (limit, own) and limit < own
 
 
-def _without_stricter(targets: list[tuple[C.Target, Mapping]]) -> list[C.Target]:
-    """The targets that count, of these with their stored entries (``beside_own``)."""
+def _stricter(targets: list[tuple[C.Target, Mapping]]) -> list[C.Target]:
+    """The targets that do not count, of these with their stored entries (``beside_own``)."""
     own = {(t.index, t.duration): t.limit for t, x in targets if t.subject == C.ALL_LOAD and is_own(t.source, x.get("confirmed"))}  # fmt: skip
     return [
         t
         for t, x in targets
-        if x.get("chosen")
-        or is_own(t.source, x.get("confirmed"))
-        or not beside_own(t.subject, t.limit, own.get((t.index, t.duration)))
+        if not x.get("chosen")
+        and not is_own(t.source, x.get("confirmed"))
+        and beside_own(t.subject, t.limit, own.get((t.index, t.duration)))
     ]
 
 

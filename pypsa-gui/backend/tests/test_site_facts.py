@@ -20,6 +20,7 @@ import pytest
 from gridspine.ingest import campus
 from gridspine.producers.campus import draft_campus
 from services import site_facts as S
+from services.adequacy import demand
 from services.integrated_design import contracts as C
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -1045,7 +1046,10 @@ def test_a_goal_that_is_left_out_says_why():
     n = _site()
     assert S.proposed_targets(block, n) == ()
     assert S.goals_left_out(block, n) == (
-        ("critical_load", "no load in the network is known to be critical"),
+        (
+            "critical_load",
+            "no load in the network is known to be critical. Mark its bus as a critical bus",
+        ),
         ("export", "the site cannot export"),
     )
     unmarked = _site(tag=False)
@@ -1064,23 +1068,29 @@ def test_a_product_that_is_left_out_says_why():
     def why(block, n=None):
         n = _hub() if n is None else n
         assert S.products(block, n) == ()
-        ((name, reason),) = S.products_left_out(block, n)
+        ((name, reason),) = S.read_products(block, n)[1]
         return name, reason
 
-    assert S.products_left_out(_block(), _hub()) == ()
+    assert S.read_products(_block(), _hub())[1] == ()
     assert why(_block([ROW | {"load": "x"}]))[1] == "its load is not in the network"
-    assert why(_block([ROW | {"load": "load"}])) == ("Hydrogen", "its load takes electricity")  # fmt: skip
-    assert why(_block(), _hub(p_set=0.0))[1] == "it has no amount"
+    assert why(_block([ROW | {"load": "load"}])) == ("Hydrogen", "its load takes electricity, so it already counts as load")  # fmt: skip
+    assert why(_block(), _hub(p_set=0.0))[1] == "it has no amount. Set the yearly amount of its load"  # fmt: skip
     n = _hub()
     n.set_investment_periods([2030, 2035])
     n.loads_t.p_set["offtake"] = [2.0 * (p == 2030) for p, _ in n.snapshots]
-    assert why(_block(), n)[1] == "it has no amount in 2035"
+    assert why(_block(), n)[1] == "it has no amount in 2035. Set the yearly amount of its load for 2035"  # fmt: skip
     n = _hub()
     n.buses.loc["h2", "unit"] = "MWh"
-    assert why(_block(), n)[1] == "the network counts it in MWh, not in t"
+    assert why(_block(), n)[1] == "the network counts it in MWh, not in t. Set the unit of its bus to t"  # fmt: skip
     rows = [{"set": False, "kind": "load_scale", "value": {"offtake": 1.5}}]
-    assert "not set yet" in why(_block() | {"growth_inputs": rows})[1]
-    assert why(_block([ROW, ROW]), _hub(p_set=0.0))[1] == "it has no amount"  # once
+    unset = "its amount is not set yet for the years of this project. Set the yearly amount of its load"
+    assert why(_block() | {"growth_inputs": rows})[1] == unset
+    n = _hub()
+    n.set_investment_periods([2027, 2030, 2035])
+    assert why(_block() | {"growth_inputs": rows}, n)[1] == f"{unset} for 2027, 2030 and 2035"  # fmt: skip
+    assert why(_block([ROW, ROW]), _hub(p_set=0.0))[1].startswith(
+        "it has no amount."
+    )  # once
     for label in (3, "", None):
         assert why(_block([ROW | {"load": "x", "label": label}]))[0] == "A product"
     assert why(_block([3])) == ("A product", "what the project states about it cannot be read")  # fmt: skip
@@ -1101,8 +1111,40 @@ def test_the_contract_is_what_the_solve_has_to_deliver():
     cfg.load_scalers = {"2035": 0.0}
     assert S.products(_block(), n, cfg) == S.proposed_targets(_block(), n, cfg) == ()
     assert "product" not in S.subjects(_block(), n, cfg)
-    ((_, why),) = S.products_left_out(_block(), n, cfg)
-    assert why == "its growth factor leaves no amount in a period"
+    ((_, why),) = S.read_products(_block(), n, cfg)[1]
+    assert why == "its growth factor leaves no amount in a period. Set one above 0"
+
+
+def test_a_project_has_at_most_as_many_products_as_a_goal():
+    most = C.MAX_PRODUCTS
+    n = _hub()
+    loads = [f"offtake_{i}" for i in range(most + 2)]
+    n.add("Load", loads, bus="h2", p_set=2.0)
+    rows = [ROW | {"load": x} for x in loads]
+    assert S.read_products(_block(rows[:most]), n)[1] == ()
+    for more, name in ((1, "1 more product"), (2, "2 more products")):
+        found, left = S.read_products(_block(rows[: most + more]), n)
+        assert [p.id for p in found] == loads[:most]
+        assert left == ((name, "a project can have at most 50"),)
+
+
+def test_growth_factors_that_cannot_be_read_leave_every_product_out(monkeypatch):
+    def fails(*_):
+        raise ValueError("no factors")
+
+    monkeypatch.setattr(demand, "load_scale_factors", fails)
+    unread = "what the project states about it cannot be read"
+    assert S.read_products(_block(), _hub()) == ((), (("Hydrogen", unread),))
+
+
+def test_the_facts_of_a_goal_take_products_that_are_known_already(monkeypatch):
+    n, block = _hub(), _block()
+    known = S.products(block, n)
+    of = (S.subjects, S.proposed_targets, S.goals_left_out)
+    fresh = [f(block, n) for f in of]
+    monkeypatch.setattr(S, "read_products", None)
+    assert [f(block, n, None, known) for f in of] == fresh
+    assert S.proposed_targets(block, n, None, ()) == ()
 
 
 def test_what_a_project_states_wins_fact_by_fact(networks):

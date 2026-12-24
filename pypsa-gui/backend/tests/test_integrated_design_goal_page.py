@@ -9,6 +9,7 @@ tested on what this gives today (``frontend/src/pages/hubDesign/__fixtures__/int
 import dataclasses
 import itertools
 import json
+import threading
 import uuid
 from pathlib import Path
 
@@ -483,8 +484,9 @@ def test_a_proposal_stricter_than_the_users_own_value_is_not_ticked():
     assert ticked(page(WEAK, CARE)) == (True, True)
     own = {**WEAK, "target_lole_h": 10.0}
     v = page(own, CARE)
-    assert ticked(v) == (True, False) and not v["changed"]
-    assert row(v, CRITICAL)["off_note"].endswith(P.STRICTER.strip())
+    # The row says why it is off; no note says it again.
+    assert ticked(v) == (True, False) and not v["changed"] and not v["notes"]
+    assert row(v, CRITICAL)["off_note"].endswith(" It is stricter than your own value for all load, so the app does not tick it.")  # fmt: skip
     assert [t.subject for t in G.read(own, None, CARE).goal.targets] == [C.ALL_LOAD]
     for no_looser in (3.0, 2.0):
         assert ticked(page({"target_lole_h": no_looser}, CARE)) == (True, True)
@@ -631,6 +633,59 @@ def test_the_contract_grows_as_the_demand_of_the_solve_does(client, hydrogen, ct
     assert client.put(CONFIG_URL, json=grows).status_code == 200
     v = client.get(_url(hydrogen)).json()
     assert next(g for g in v["groups"] if g["id"] == "product/offtake")["reference"] == "Contract: 17,520 t a year in 2030 and 35,040 in 2035."  # fmt: skip
+
+
+def test_no_page_while_a_solve_runs_and_the_right_contract_after_it(client, hydrogen, ctx_of, monkeypatch):  # fmt: skip
+    ctx = ctx_of(hydrogen)
+    ctx.network = n = F._hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = 2.0
+    typed = n.loads_t.p_set.copy()
+    grows = {"multi_investment_periods": True, "investment_periods": [2030, 2035], "load_scalers": {"2035": 2.0}}  # fmt: skip
+    assert client.put(CONFIG_URL, json=grows).status_code == 200
+    end = threading.Event()
+
+    def solve():
+        """The solve holds the grown loads in the open network until it ends."""
+        n.loads_t.p_set.loc[2035, "offtake"] = 4.0
+        ctx.solver_state["thread"] = t = threading.Thread(target=end.wait, daemon=True)
+        t.start()
+
+    def ask():
+        return client.get(_url(hydrogen)), client.post(_url(hydrogen, "check"), json={})
+
+    def refused(r):
+        d = r.json()["detail"]
+        assert (r.status_code, d["error_kind"], d["message"]) == (409, "solver_in_flight", route.SOLVING)  # fmt: skip
+
+    try:
+        solve()
+        for r in ask():
+            refused(r)
+        # One that ends during the read has changed what was read before.
+        with monkeypatch.context() as m:
+            m.setattr(G, "offer_of", lambda *_: (end.set(), ctx.solver_state["thread"].join(10)))  # fmt: skip
+            refused(client.get(_url(hydrogen)))
+        end.clear()
+        # One that begins during the read, whether the read then fails or not.
+        for fails in (False, True):
+            ctx.solver_state["thread"] = None
+
+            def begins(*_, fails=fails):
+                solve()
+                if fails:
+                    raise KeyError("half")
+
+            with monkeypatch.context() as m:
+                m.setattr(G, "offer_of", begins)
+                refused(client.get(_url(hydrogen)))
+    finally:
+        end.set()
+        ctx.solver_state["thread"].join(10)
+    n.loads_t.p_set = typed
+    for r in ask():
+        assert next(g for g in r.json()["groups"] if g["id"] == "product/offtake")["reference"] == "Contract: 17,520 t a year in 2030 and 35,040 in 2035."  # fmt: skip
+    ctx.solver_state["thread"] = None
 
 
 def test_a_network_that_cannot_be_read_gives_no_page(client, hydrogen, ctx_of, monkeypatch):  # fmt: skip
@@ -830,7 +885,7 @@ def examples(monkeypatch) -> dict:
         "nothing_more": page(WEAK, critical=dict(on=True, value="5")),
         "product_gone": page(kept, LOAD),
         "stricter": page({**WEAK, "target_lole_h": 10.0}, CARE),
-        "no_product": page(WEAK, dataclasses.replace(LOAD, left_out=(("Hydrogen", "its amount is not set yet for the years of this project"),))),
+        "no_product": page(WEAK, dataclasses.replace(LOAD, left_out=(("Hydrogen", "its amount is not set yet for the years of this project. Set the yearly amount of its load for 2027, 2030 and 2035"),))),
         "left_out": page({**WEAK, "co2_limit_t_per_yr": 4000.0}, LOAD, co2=dict(on=False)),
     }  # fmt: skip
     return out

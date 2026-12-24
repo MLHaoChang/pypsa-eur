@@ -74,9 +74,6 @@ NO_RELIABILITY = (
 )
 NO_PROPOSAL = "No proposal. Tick it to type your own value."
 NO_VALUE = "has no value yet"
-STRICTER = (
-    " It is stricter than your own value for all load, so the app does not tick it."
-)
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
 PLACES = {
@@ -451,7 +448,7 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
     minimise = edits.minimise or stored["minimise"]
     if edits.rows.keys() - {r.id for r in before}:
         notes.append(GONE)
-    notes += [f"“{W._clean(name)}” cannot have a goal: {W._clean(why)}." for name, why in offer.left_out]  # fmt: skip
+    notes += [f"“{W._clean(name)}” cannot have a goal: {W._sentence(why)}" for name, why in offer.left_out]  # fmt: skip
 
     draft = W.Draft(C.Goal(C.CAPEX, (), _products(rows, offer)))
     told = {r.id: W._Of(_shape(r, draft.goal.products), draft) for r in rows}
@@ -471,9 +468,10 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         sentence = W.goal_sentence(W.Draft(found.goal, periods))
         if wrong:
             sentence += f" Not counted yet: {W._and(told[x].inside for x in wrong)}."
-        # One with a wrong number is left out for now only, and that is said already.
+        # One with a wrong number is left out for now only, and that is said already, as a stricter proposal is in its row.
+        limits = {name for _, name in G.SETTINGS.values()}
         said = {G.SETTINGS[r.scope[:2]][1] for r in rows if r.held and r.id in wrong}
-        notes += [_left_out(name, why, now) for name, why in found.left_out if name not in said]  # fmt: skip
+        notes += [_left_out(name, why, now) for name, why in found.left_out if name in limits - said]  # fmt: skip
         if patch is not None:
             patch[G.FIELD] = G.validate(patch[G.FIELD])
     except G.GoalError as e:
@@ -583,7 +581,7 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
         if (subject, product) not in out:
             p, reference = products.get(product), ""
             if p is not None:
-                reference = f"Contract: {_contract(p)}."
+                reference = f"Contract: {W.contract(p)}."
             elif subject == C.EXPORT:
                 reference = "A share is counted against what the plant as first sized would export without failures, on the same weather."
             out[subject, product] = {
@@ -596,23 +594,6 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
             }
         out[subject, product]["rows"].append(_row(r, rows, told, wrong))
     return list(out.values())
-
-
-def _whole(amount: float) -> str:
-    """An amount worked out from the model: no more digits than it has a meaning in."""
-    return W._plain(round(amount) if amount >= 1000 else amount, 4)
-
-
-def _contract(p: C.Product) -> str:
-    """The amount promised in a year, or that of each period."""
-    unit = W._UNITS.get(p.contract_unit, W._clean(p.contract_unit, 20))
-    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
-    if len(set(amounts.values())) < 2:
-        return f"{_whole(p.contract)} {unit}"
-    return W._and(
-        f"{x}{'' if i else f' {unit}'} in {W._clean(k)}"
-        for i, (k, x) in enumerate(amounts.items())
-    )
 
 
 def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
@@ -634,7 +615,8 @@ def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
         "can_confirm": r.on and _assumed(r) and not r.confirmed,
         "off_note": ""
         if r.on
-        else _off_note(r, amount) + (STRICTER if _beside_own(r, rows) else ""),
+        else _off_note(r, amount)
+        + (f" {W._sentence(W._capital(G.STRICTER))}" if _beside_own(r, rows) else ""),
         "within": _within(r, rows, told, wrong),
         "problem": wrong[r.id][1] if r.id in wrong else "",
     }

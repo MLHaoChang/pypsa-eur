@@ -100,6 +100,7 @@ class GoalEdits(_Strict):
 
 
 NOT_OPEN = "The project is not open. Open it to see and set its goal."
+SOLVING = "A solve is running. The goal can be read when it ends."
 
 
 def _offer(proj: AuthorizedProject, template: dict | None, config: dict) -> goal.Offer:
@@ -108,7 +109,21 @@ def _offer(proj: AuthorizedProject, template: dict | None, config: dict) -> goal
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if ctx is None:
         raise HTTPException(status_code=409, detail=NOT_OPEN)
-    return ctx_read(ctx, lambda n: goal.offer_of(template, n, config))
+    _no_solve(ctx)
+    try:
+        return ctx_read(ctx, lambda n: goal.offer_of(template, n, config))
+    finally:
+        # One that began during the read has changed the network under it, whatever came of the read.
+        _no_solve(ctx)
+
+
+def _no_solve(ctx) -> None:
+    """409 while a solve runs: until it ends the network has its changes, such as loads that have grown already."""
+    from routers.simulation import _solver_in_flight_ctx
+
+    if _solver_in_flight_ctx(ctx):
+        detail = {"code": "solver_in_flight", "error_kind": "solver_in_flight", "message": SOLVING}  # fmt: skip
+        raise HTTPException(status_code=409, detail=detail)
 
 
 def _goal_page(

@@ -262,6 +262,29 @@ def test_a_setting_too_large_for_a_goal_is_named_and_blocks_only_where_it_counts
     )
 
 
+@pytest.mark.parametrize("index", ["lole", "eens"])
+def test_a_stricter_proposal_that_does_not_count_is_named(index):
+    unit = C.INDICES[index].unit
+    care = C.Target(index, C.CRITICAL_LOAD, C.AT_MOST, 1.0, unit, ASSUMED)
+    offer = G.Offer(LOAD_ONLY.subjects | {C.CRITICAL_LOAD}, (), (care,))
+    own = {"index": index, "subject": C.ALL_LOAD}
+    if index == "lole":
+        for stored in (None, goal(own, {**HOSPITAL, "source": {"kind": "assumed", "text": "x"}})):  # fmt: skip
+            got = everything(stored, offer, target_lole_h=3.0)
+            assert [t.subject for t in got.goal.targets] == [C.ALL_LOAD]
+            assert got.left_out == (("expected shortfall of the critical load", G.STRICTER),)  # fmt: skip
+        assert everything(None, offer, target_lole_h=0.5).left_out == ()
+    else:
+        proposed = {"index": index, "subject": C.CRITICAL_LOAD, "limit": 1.0, "source": {"kind": "assumed", "text": "x"}}  # fmt: skip
+        ((name, why),) = everything(goal({**own, "limit": 3.0}, proposed), offer).left_out  # fmt: skip
+        assert name.endswith(" of the critical load") and why == G.STRICTER
+
+
+def test_every_index_on_both_loads_has_a_name_for_the_critical_one():
+    both = {C.ALL_LOAD, C.CRITICAL_LOAD}
+    assert set(G._OF_CRITICAL) == {i for i, k in C.INDICES.items() if both <= set(k.subjects)}  # fmt: skip
+
+
 def test_a_target_that_is_off_keeps_its_value_and_does_not_count():
     off = {**SHARE, "product": "nh3", "off": True}
     assert G.validate(goal(off))["targets"] == [off]

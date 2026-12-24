@@ -26,6 +26,7 @@ export const GOAL_READ_FAILED = 'The goal could not be read.'
 export const GOAL_CHECK_FAILED = 'The change could not be checked, so it cannot be saved yet.'
 export const GOAL_CHECKING = 'Checking what you typed…'
 export const GOAL_PROPOSED = 'Nothing new to save: the proposed goal counts as it stands.'
+export const GOAL_OWN = 'Nothing new to save: your goal counts as it stands.'
 export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
 /** How long the page waits after a key before it asks the backend. */
 export const CHECK_AFTER_MS = 250
@@ -133,12 +134,13 @@ function GoalOf({ project }: { project: string }) {
   }
   const failed = !clean && asked === edits && checked.isError
   const wrong = settled && !readOnly && !save.isError && page.problem
-  const counts = page.groups.some(g => g.rows.some(r => r.on))
+  const ticked = page.groups.flatMap(g => g.rows.filter(r => r.on))
+  const own = ticked.every(r => r.source?.typed || r.source?.confirmed)
   const why = readOnly ? 'This project is read-only.'
     : save.isError ? GOAL_SAVE_FAILED
       : failed ? [refusal(checked.error), GOAL_CHECK_FAILED].filter(Boolean).join(' ')
         : !settled ? GOAL_CHECKING : page.problem ? `Cannot be saved: ${page.problem.text}`
-          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !counts ? 'Nothing new to save.' : GOAL_PROPOSED)
+          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !ticked.length ? 'Nothing new to save.' : own ? GOAL_OWN : GOAL_PROPOSED)
             : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
   return (
     <IntegratedGoalView page={page} mode={mode} edits={edits} edit={edit} disabled={readOnly || save.isPending}
