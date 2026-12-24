@@ -53,6 +53,7 @@ RULE_MODULES = {
     "services.adequacy.mc",
     "services.adequacy.copt",
     "services.adequacy.critical_feeders",
+    "services.adequacy.critical_load",
     "services.adequacy.link_supply",
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
@@ -81,7 +82,15 @@ RULE_MODULES = {
 #: What the engine imports and no digest holds, with why it changes no figure.
 CHANGES_NO_FIGURE = {
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
+    "services.adequacy.dc_backup": {
+        "critical_loads": "the electrical model's marks, for a sentence beside a figure"
+    },
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.island_config": {
+        "ContractError": "the electrical model's file, for that sentence",
+        "SIDECAR_NAME": "the electrical model's file, for that sentence",
+        "load_island_config": "the electrical model's file, for that sentence",
+    },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
         "floor_row": "the reserve of a sizing run, which no design runs",
