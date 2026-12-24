@@ -346,9 +346,10 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     The loop samples the hub side, its grid_import Link a two-state unit, and
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
-    - eh_h2_hub meets the goal on the first solve, the rule passes and the
-      run completes (block before, pass now). Its 1.46 h/yr is two sampled
-      shortfall events; a third would miss the 2 h/yr goal;
+    - eh_h2_hub ends undecided too since E4-39: 4 of its 500 runs have a
+      shortfall, which fits a mean of up to 3.3 h/yr against a goal of 2.
+      20,000 runs give 1.55 h/yr (1.27 to 1.84), so once the loop draws on by
+      itself (E4-32) it meets the goal and the run completes again;
     - eh_h2_hub_staged ends undecided on the import's outages alone: 32.0 h
       over the horizon against a goal of 36, where one more bad draw would
       miss it. The rule is not evaluated and the run stops at the result
@@ -358,7 +359,7 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
 
-    met = template == "eh_h2_hub"
+    met = False  # E4-32 brings back: template == "eh_h2_hub"
     task, path = goal_granted(REFS[template])
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)

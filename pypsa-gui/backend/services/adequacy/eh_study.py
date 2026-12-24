@@ -786,10 +786,22 @@ def _stage_mc_certify(st: _Study) -> None:
     is_below = below_floor(target_h, floor)
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
-    verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years, short=scope.get("critical_parts"))
+    def _bounded(verdict, note, hi):
+        return cf.bounded_verdict(
+            verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
+            rows=feeders, weights=inputs.weights, target_h=target_h,
+            years=horizon_years, short=scope.get("critical_parts"))
+
+    if rare_held:
+        # What would withhold the pass without those lines is said first: more
+        # runs would not bring it back.
+        feeder_bound = None
+        _, also, bound = _bounded("pass", None, float(drawn_ci[1]))
+        if bound:
+            note = f"{also} {note}"
+            rare_held["text"] = note
+    else:
+        verdict, note, feeder_bound = _bounded(verdict, note, hi)
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
