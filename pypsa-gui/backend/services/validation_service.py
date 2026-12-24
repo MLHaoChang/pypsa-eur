@@ -730,14 +730,14 @@ def _check_sclopf(n, cfg) -> list[Issue]:
         if getattr(cfg, "solve_strategy", "full") != "myopic":
             out.append(_err("sclopf_grid_changes", "", "",
                 "N-1 security can't cover all investment periods in one solve when a line or transformer is in "
-                "service in some periods only: it would check every period with the grid of the last one. Solve "
-                "period by period (the myopic-foresight strategy), or switch N-1 security off under What the Run "
-                "computes."))
+                "service in some periods only: it would check every period with the grid of the last one. Choose "
+                "“Myopic foresight” in Solver settings, which solves period by period, or switch N-1 security off "
+                "under What the Run computes."))
         elif getattr(cfg, "sclopf_scope", "horizon") != "current_period" and getattr(cfg, "lf_aggregate_future", False):
             out.append(_err("sclopf_grid_changes", "", "",
                 "N-1 security can't look ahead to later investment periods when a line or transformer is in "
-                "service in some periods only: it would check this period with the grid of a later one. Set the "
-                "N-1 scope to 'current period', or switch the look-ahead off."))
+                "service in some periods only: it would check this period with the grid of a later one. Set "
+                "“Contingency scope” to “Current period”, or switch off “Limited foresight”."))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "
