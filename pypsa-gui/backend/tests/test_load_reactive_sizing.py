@@ -8,6 +8,7 @@ import math
 from types import SimpleNamespace
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 
