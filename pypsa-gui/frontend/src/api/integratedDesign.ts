@@ -2,6 +2,7 @@
 // (`backend/services/integrated_design/words.py`). Every sentence is made there, for the page,
 // the report and the assistant alike: the page prints them and never compares a figure with a limit.
 import client from './client'
+import type { EhArchetype } from './simulation'
 import { nk } from '../utils/queryKeys'
 
 export type DesignState = 'none' | 'current' | 'out_of_date' | 'unknown' | 'unreadable' | 'other_version'
@@ -153,6 +154,8 @@ export interface IntegratedDesign {
   text: string
   stored_at: string | null
   because: string[]
+  /** Since when the project holds the units of this design, null when it does not. */
+  taken_at: string | null
   changed: Rows<{ name: string; before: string; now: string }>
   answer: DesignAnswer | null
 }
@@ -212,6 +215,7 @@ export interface GoalPage {
   /** The body for `PUT /simulation/solver_config`; null when there is nothing to store or something is wrong. */
   patch: Record<string, unknown> | null
   minimise: { value: string; options: { id: string; name: string; text: string; not_yet: string }[] }
+  site_type: EhArchetype
   every_period: string
   groups: GoalGroup[]
   no_reliability: string
@@ -226,7 +230,35 @@ export interface DesignGoalEdits {
   make_up?: Record<string, { value?: string; confirmed?: boolean }>
 }
 
+export type RunState = 'queued' | 'running' | 'stopped' | 'failed' | 'idle'
+export type RunStepId = 'baseline' | 'upgrade' | 'compliance'
+/** Where the run is (`backend/services/integrated_design/run.py`). `idle`: nothing runs, and the last run, if there
+ *  was one, stored its result. */
+export interface DesignRun {
+  state: RunState
+  steps: { id: RunStepId; state: 'waiting' | 'running' | 'done' | 'failed' }[]
+  /** How many sets of units were simulated once; both null outside the second step. */
+  sets_done: number | null
+  sets: number | null
+  /** The job of the run under way; null when nothing runs. */
+  job_id: string | null
+  /** After `stopped` or `failed`: why, as a sentence, in which step, and when. */
+  reason: string | null
+  ended_in: RunStepId | null
+  ended_at: string | null
+  /** When the run that goes on left the queue; null while it waits. */
+  started_at: string | null
+}
+
+const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/integrated-design/run`
+
 export const integratedDesignApi = {
+  run: (project: string): Promise<DesignRun> => client.get(runUrl(project), { skipErrorToast: true } as never).then(r => r.data),
+  /** Starts a run of the project as it is saved. */
+  startRun: (project: string): Promise<DesignRun> =>
+    client.post(runUrl(project), undefined, { skipErrorToast: true } as never).then(r => r.data),
+  stopRun: (project: string): Promise<DesignRun> =>
+    client.post(`${runUrl(project)}/abort`, undefined, { skipErrorToast: true } as never).then(r => r.data),
   goal: (project: string): Promise<GoalPage> =>
     client.get(`/projects/${encodeURIComponent(project)}/integrated-design/goal`, { skipErrorToast: true } as never)
       .then(r => r.data),
@@ -243,3 +275,4 @@ export const integratedDesignApi = {
 export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')
 /** Under the design's own key: a change of the goal or the project reads both again. */
 export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const
+export const designRunKey = (project: string | null) => [...integratedDesignKey(project), 'run'] as const

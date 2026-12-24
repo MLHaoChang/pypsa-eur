@@ -336,7 +336,8 @@ def _project_busy(project) -> str | None:
         return "the frequency cuts are being applied to this project"
     key = project_registry.registry_key(project)
     for job in sq.solve_queue.list_jobs():
-        if job.get("project_key") == key and job.get("status") in ("queued", "running"):
+        if (job.get("project_key") == key and job.get("status") in ("queued", "running")
+                and not sq.has_own_lane(job.get("kind"))):
             return f"the project has a {job.get('kind')} job {job.get('status')}"
     return None
 

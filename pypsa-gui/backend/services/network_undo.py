@@ -30,9 +30,10 @@ from services.user_timeseries import (
 )
 
 
-def push_undo_snapshot():
+def push_undo_snapshot(taken: dict | None = None):
     """
     Capture current network + user-ts state and push onto the undo stack.
+    ``taken``: see ``undo_service.push``.
     Returns the entry's ``undo_service.discard`` token, or None when skipped.
 
     Called by the HTTP middleware in main.py before every mutating request so
@@ -74,7 +75,7 @@ def push_undo_snapshot():
             candidate_config = dc_candidates.snapshot_config(
                 PyPSAService.get_active_context())
         return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
-                                 profile_cutouts, candidate_config)
+                                 profile_cutouts, candidate_config, taken)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
@@ -133,12 +134,32 @@ def apply_undo():
     # and changes nothing (GK B (100) 1, DC COH 12b).
     from services import dc_candidates
 
+    def keep_the_step():
+        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
+                          result["profile_cutouts"], result["candidate_config"], result["taken"])
+
     try:
         candidate_plan = dc_candidates.undo_plan(result)
     except dc_candidates.UndoRefused as exc:
-        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
-                          result["profile_cutouts"], result["candidate_config"])
+        keep_the_step()
         raise HTTPException(500, str(exc)) from exc
+    taken = None
+    if result["taken"] is not None:
+        from services.integrated_design import take
+
+        try:
+            taken = take.Undoing(PyPSAService.get_active_context(), result["taken"])
+        except take.Refused as exc:
+            if candidate_plan is not None:
+                candidate_plan.rollback()
+            keep_the_step()
+            raise HTTPException(409, str(exc)) from exc
+        except Exception as exc:  # whatever it is, the step stays
+            if candidate_plan is not None:
+                candidate_plan.rollback()
+            keep_the_step()
+            raise HTTPException(500, "The settings for running without the grid could not be written, so nothing was "
+                                     "undone. Try again.") from exc
     # PyPSA ≥ 1.0 import_from_netcdf also requires a path — round-trip via tempfile.
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
@@ -194,6 +215,8 @@ def apply_undo():
     except BaseException:
         if candidate_plan is not None:
             candidate_plan.rollback()
+        if taken is not None:
+            taken.rollback()
         raise
     finally:
         tmp.unlink(missing_ok=True)
@@ -214,12 +237,16 @@ def apply_undo():
         # The candidates' finance entries go back with their marker rows (DC COH 12b).
         if candidate_plan is not None:
             candidate_plan.finish(PyPSAService.get_active_context())
+        if taken is not None:
+            taken.finish(PyPSAService.get_active_context())
     change_log_service.log("undo", "Network", "", "Undone last action")
     out = {"undone": True, "remaining": undo_service.depth()}
     if not_restored:
         # The network is back but the growth rows are not: never fully done
         # (GK B K4, UM10-UNDO-1).
         out["template_meta"] = {"restored": False, "reason": not_restored}
+    if taken is not None and taken.notes:
+        out["notes"] = taken.notes
     return out
 
 

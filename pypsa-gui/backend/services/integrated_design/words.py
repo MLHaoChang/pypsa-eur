@@ -114,6 +114,7 @@ _SUBJECTS = {
 _INDICES = {
     "lole": "Expected shortfall{of}",
     "eens": "Energy not supplied{of}",
+    "eens_share": "Energy not supplied{of}",
     "outage_frequency": "Interruptions{of}{length}",
     "outage_hours": "Hours without supply{of}{length}",
     "hours_below_contract": "{what} below its contract",
@@ -122,7 +123,7 @@ _INDICES = {
     "co2": "CO₂ emissions",
 }
 #: Digits after the point; one for every other index.
-_DIGITS = {"outage_frequency": 2, "co2": 0}
+_DIGITS = {"outage_frequency": 2, "eens_share": 3, "co2": 0}
 _UNITS = {
     "h/yr": "h a year",
     "1/yr": "a year",
@@ -219,6 +220,23 @@ def _plain(value: float, digits: int = 6) -> str:
     return f"{Decimal(text):,f}"
 
 
+def _whole(amount: float) -> str:
+    """An amount worked out from the model: no more digits than it has a meaning in."""
+    return _plain(round(amount) if amount >= 1000 else amount, 4)
+
+
+def contract(p: C.Product) -> str:
+    """The amount promised in a year, or that of each period."""
+    unit = _UNITS.get(p.contract_unit, _clean(p.contract_unit, 20))
+    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
+    if len(set(amounts.values())) < 2:
+        return f"{_whole(p.contract)} {unit}"
+    return _and(
+        f"{x}{'' if i else f' {unit}'} in {_clean(k, 20)}"
+        for i, (k, x) in enumerate(amounts.items())
+    )
+
+
 def _decimals(text: str) -> int:
     return len(text.partition(".")[2])
 
@@ -267,7 +285,10 @@ class _Of:
             if t.product in products and "{what}" in _INDICES[t.index]
             else _lower(self.name)
         )
-        if share:
+        if t.share_of == C.OF_DEMAND:
+            self.unit = "%"
+            self.short = self.long = "% of the demand"
+        elif share:
             export = "export" if t.subject == C.EXPORT else "amount"
             of = (
                 "the contract"
@@ -283,10 +304,14 @@ class _Of:
         if isinstance(t, C.Index):
             return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
+        if t.index == "eens_share":
+            # A limit can be a ten-thousandth of a percent: a figure has a digit more than it.
+            typed = _decimals(_plain(t.limit * self.scale, 12))
+            self.digits = max(self.digits, typed + 1)
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
-            if share
+            if share and t.share_of != C.OF_DEMAND
             else f"{self.inside} of {self.limit} {self.long}"
         )
 
@@ -982,7 +1007,8 @@ def _missing(t: _Told) -> list[dict]:
         them = "it" if len(names) == 1 else "them"
         out.append(
             _line(
-                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}",
+                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}. "
+                f"Enter {'its' if len(names) == 1 else 'their'} failure rate and repair time",
                 "assets",
             )
         )
@@ -1079,7 +1105,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
                 "name": _clean(name, most),
-                "value": _clean(value),
+                "value": _clean(value, most),
                 "source": _source(source),
             }
 
@@ -1124,8 +1150,9 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
         add(
             "goal",
             f"{_clean(p.label, 60)}: contract",
-            f"{_plain(p.contract)} {p.contract_unit}",
+            contract(p),
             p.source,
+            2 * MOST_NAME,
         )
     if r.short_interruption is not None:
         b = r.short_interruption
@@ -1228,9 +1255,18 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+#: Its units are the project's own now, so the result is of the project before that, and nothing else has run since.
+TAKEN = (
+    "The units of this design are in the project now. This result was calculated before that. Studies made "
+    "earlier do not have them."
+)
+
+
+def view(
+    design: S.Design, most_inputs: int = MOST_ROWS, taken_at: str | None = None
+) -> dict:
     """What the page, the report and the assistant show of a stored design (module docstring).
-    The report lists more of the assumed inputs."""
+    The report lists more of the assumed inputs. ``taken_at``: since when the project holds exactly this design."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1244,10 +1280,13 @@ def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
     )
     return {
         "state": state,
-        "text": APP_CHANGED
+        "text": TAKEN
+        if taken_at
+        else APP_CHANGED
         if state == S.OUT_OF_DATE and set(design.because) == {f"pin:{I.RULES}"}
         else STATE_WORDS[state],
         "stored_at": _time(design.stored_at) if shown else None,
+        "taken_at": _time(taken_at),
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
         "answer": _answer(shown, most_inputs) if shown else None,

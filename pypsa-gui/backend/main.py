@@ -157,8 +157,9 @@ logger = logging.getLogger(__name__)
 # Prefixes whose non-GET mutations should be captured in the undo stack.
 _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
-# and the info probe which is a GET anyway but listed for safety).
-_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+# and the info probe which is a GET anyway but listed for safety). Taking an
+# integrated design over makes its own step, which it cannot do without.
+_UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"}
 
 
 def _authentication_required() -> JSONResponse:
@@ -427,8 +428,16 @@ _SOLVER_BLOCKING_EXEMPT_SUFFIXES = ("/activate",)
 # segment deeper in some other route does not ride the exemption. A route that
 # is added under `studies/` and DOES mutate the network (S4's run) must take
 # its own `_solver_in_flight_ctx` check against the context it solves.
+#
+#   * `/api/projects/{name}/integrated-design/goal/check` — changes nothing (a
+#     POST for its body), and refuses during a solve of the PATH project itself,
+#     in words for the user (`routers/integrated_design.py::_no_solve`).
 _SOLVER_BLOCKING_EXEMPT_PATTERNS = (
     re.compile(r"^/api/projects/[^/]+/studies(/|$)"),
+    re.compile(r"^/api/projects/[^/]+/integrated-design/goal/check$"),
+    # The start and the stop of an integrated design, which works on a private copy (DESIGN-QUEUE-1). The start says
+    # itself when the open project is being changed.
+    re.compile(r"^/api/projects/[^/]+/integrated-design/run(/abort)?$"),
 )
 
 
@@ -1513,6 +1522,8 @@ app.include_router(vintage.router, prefix="/api/network", tags=["vintage"])
 # AS-09 spectrum input: the tier-split write sits under /api/network (lock gate, auto-undo); the trace
 # analysis changes nothing and sits outside it.
 app.include_router(spectrum.router, prefix="/api/network", tags=["spectrum"])
+# "Use this design" (issue 45) edits the network, so it is behind every gate of this prefix; it makes its own undo step.
+app.include_router(integrated_design.network_router, prefix="/api/network", tags=["integrated-design"])
 app.include_router(spectrum.analysis_router, prefix="/api/spectrum", tags=["spectrum"])
 app.include_router(changelog.router, prefix="/api/changelog", tags=["changelog"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["simulation"])
