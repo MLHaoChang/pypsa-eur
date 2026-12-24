@@ -94,10 +94,12 @@ BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functio
 
 
 #: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
-#: connection agreement and the price adders, the site party by contract checks, and the value flows
-#: only after the solve (participants, results, finance case). An allowlist: any other truthy key
+#: connection agreement and the price adders, the site party by contract checks, and the value flows,
+#: the CO2 price path and the purchases a product is compared with only after the solve (participants, results,
+#: finance case); `test_sizing_loop_commercial` holds the last two against the project's solve. An allowlist: any other truthy key
 #: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
-COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+COMMERCIAL_NO_LP_KEYS = frozenset({"co2_price", "poc_link", "reference_purchases", "site_party", "timezone",
+                                   "value_flows"})
 #: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
 #: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
 COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
