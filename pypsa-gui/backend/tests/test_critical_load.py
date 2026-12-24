@@ -293,6 +293,25 @@ def test_units_on_one_fuel_line_too_small_alone_count_beside_the_grid(grid_mw, d
     assert got == pytest.approx(_up(grid, fuel, units, demand), abs=1e-12)
 
 
+def test_the_data_centre_diagram_by_hand():
+    """51.5 MW at the switchboard with the cooling: the grid's 39.8 MW and two of the
+    four 10 MW units, neither enough without the other; the transformer carries the
+    servers alone."""
+    n = T.BUILDERS["eh_datacenter"]()
+    got = rbd.template_rbd(n, balance_of_plant=False)
+    assert got.assumptions["source_demand_mw"] == pytest.approx(51.5, abs=0.05)
+    q = {c.name: c.q for c in rbd.components(got.root)}
+    unit, down = 1 - q["genset_1"], q["genset_1"]
+    two = 1 - down**4 - 4 * unit * down**3
+    grid = (1 - q["grid_import"]) * (1 - q["grid_supply"])
+    hand = grid * two * (1 - q["site_transformer"])
+    assert rbd.availability(got.root) == pytest.approx(hand, abs=1e-12)
+    assert (1 - hand) * 8760 == pytest.approx(36.56, abs=0.01)
+    # The balance of plant adds hours, not a second count of the units.
+    full = rbd.template_rbd(n)
+    assert (1 - rbd.availability(full.root)) * 8760 == pytest.approx(39.14, abs=0.01)
+
+
 def test_a_pool_that_carries_the_demand_alone_keeps_its_strict_rule():
     units = [_unit(f"u{i}", 0.03, 10.0) for i in range(4)]
     fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.002, 30.0)
