@@ -220,7 +220,7 @@ from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, rea
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved, supply_of
 from gridspine.static.campus_invest import HourRun, ParallelRules, period_spans, select_assets, unsolved_hours
 from gridspine.static.campus_joint import JointLimit, select_joint
-from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
+from gridspine.static.campus_load_pf import demand_table, leading_left_out, load_pf_cases, withhold_leading
 from gridspine.static.campus_ratings import (
     CableAssumptions,
     SwitchgearAssumptions,
@@ -1214,8 +1214,11 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    out["compliance"] = withhold(withhold_leading(out["compliance"], _load_demands(run_dir)),
-                                 branch_differences(run_dir))
+    demands = _load_demands(run_dir)
+    out["compliance"] = withhold(withhold_leading(out["compliance"], demands), branch_differences(run_dir))
+    if left := leading_left_out(demands):
+        # Beside ``band_distance``: it was measured without these loads' reactive power.
+        out["scope"]["leading_left_out"] = left
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))

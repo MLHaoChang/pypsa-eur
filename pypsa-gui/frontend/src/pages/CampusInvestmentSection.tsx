@@ -244,6 +244,7 @@ const Q_TOL_MVAR = 0.011
 function BandDistanceLine({ scope }: { scope?: InvestScope | null }) {
   const rows = scope?.band_distance ?? []
   const left = scope?.band_hours_outside ?? 0
+  const leading = scope?.leading_left_out ?? []
   if (!rows.length && !left) return null
   const part = (d: BandDistance, i: number) => {
     const first = i === 0
@@ -252,9 +253,13 @@ function BandDistanceLine({ scope }: { scope?: InvestScope | null }) {
   }
   const outside = rows.some(d => -d.mvar > Q_TOL_MVAR)
   return (
-    <p data-testid="invest-band-distance" className={`text-[12px] mb-2 ${outside ? 'text-warn' : ''}`}>
+    <p data-testid="invest-band-distance" className={`text-[12px] mb-2 ${outside || (rows.length && leading.length) ? 'text-warn' : ''}`}>
       {rows.length > 0 && `Distance to the operator's reactive limit: ${rows.map(part).join(', ')}. `
-        + 'Judged with everything in service; not judged in outages. '}
+        + (leading.length
+          ? 'Calculated with everything in service, without outages. Leaves out a leading reactive demand: '
+            + `${leading.map(d => `${d.load} (${mvarText(d.mvar)})`).join(', ')}, `
+            + 'so the true distance is smaller when the site supplies reactive power. '
+          : 'Judged with everything in service; not judged in outages. ')}
       {left > 0 && `${left === 1 ? '1 hour lies' : `${left} hours lie`} outside the power range of the operator's curve, `
         + 'so no limit is known there.'}
     </p>

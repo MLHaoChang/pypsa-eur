@@ -91,17 +91,23 @@ def demand_table(spec, demands) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=list(DEMAND_TABLE))
 
 
+def leading_left_out(demands) -> list[dict]:
+    """``{load, mvar}`` of every leading reactive demand the campus file leaves out: it has no way to say "leading"."""
+    if demands is None:
+        return []
+    left = demands[demands["q_leading_mvar"] > 0].drop_duplicates("load")
+    return [{"load": str(r.load), "mvar": float(r.q_leading_mvar)} for r in left.itertuples(index=False)]
+
+
 def withhold_leading(table, demands, columns=("status_as_is", "status_with_measures")) -> pd.DataFrame:
     """``table`` with a pass of ``LEADING_CHECKS`` turned into ``unknown`` in ``columns`` while a leading demand is
     left out of the campus file, naming the loads and their Mvar in the detail. A fail stays a fail. The power factor's
     source does not matter: the file has no way to say "leading", so no number in it contradicts the demand."""
-    if demands is None:
-        return table
-    left = demands[demands["q_leading_mvar"] > 0].drop_duplicates("load")
-    if left.empty:
+    left = leading_left_out(demands)
+    if not left:
         return table
     out = table.copy()
-    said = ", ".join(f"{r.load} ({r.q_leading_mvar:.3g} Mvar)" for r in left.itertuples(index=False))
+    said = ", ".join(f"{d['load']} ({d['mvar']:.3g} Mvar)" for d in left)
     note = f"Not judged, because the campus file leaves out a leading reactive demand: {said}."
     for col in columns:
         hit = out["check"].isin(LEADING_CHECKS) & (out[col] == "pass")
