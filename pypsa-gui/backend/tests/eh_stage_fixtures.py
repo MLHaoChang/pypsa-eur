@@ -20,6 +20,8 @@ import pypsa
 
 HOURS = 8
 #: VOLL the fixtures are meant to be solved with (peaker mc > VOLL → cap binds).
+#: Not for a template's figures: far below a template's own price, it builds another design.
+#: Measure a template with ``tests/measure_template.py``.
 VOLL = 150.0
 
 
