@@ -182,6 +182,26 @@ def test_an_empty_flicker_cut_asks_for_no_smoothing():
     assert EF._asks_smoothing(n, {})
 
 
+def test_a_marked_battery_leaves_a_solve_that_asks_for_no_smoothing_as_it_was():
+    """The solve gets its own extra function back, not one more that adds nothing; a limit does get
+    its rows."""
+    n = _flat()
+    _unit(n)
+    n.add("Bus", "far")
+    n.add("Link", "tie", bus0="ac", bus1="far")
+
+    def user(n, snapshots):
+        pass
+
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+    n.links["cut_pst_rhs_mva"] = math.nan
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+    n.links.loc["tie", "cut_pst_rhs_mva"] = 5.0
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is not user
+    n.storage_units["smoothing_tier"] = False
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+
+
 @pytest.mark.parametrize("floor", ["power_floor_mw", "energy_floor_mwh"])
 def test_either_floor_alone_needs_a_marked_battery_that_is_in_service(floor):
     n = _flat()
