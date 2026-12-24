@@ -1,0 +1,8 @@
+{
+ "kinds": {
+  "cc_unit_without_carrier": {
+   "surface": "inline",
+   "why": "No route yet: the fuel store was asked for without every unit's carrier, so nothing was added. An internal fault: the model reports it. The message names the units."
+  }
+ }
+}

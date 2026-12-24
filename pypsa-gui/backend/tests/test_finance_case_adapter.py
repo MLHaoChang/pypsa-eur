@@ -363,7 +363,9 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     export = n.links_t.p0["export"].to_numpy(float)
     assert float((w * export).sum()) > 0
     inputs, vf, ledger, _res = _ledger(n, cfg)
-    case = _case(n, cfg)
+    # The BESS keeps its capacity here: the identity below is the year's as solved (its wear:
+    # `test_battery_fade.py`).
+    case = _case(n, cfg, _fin(degradation_by_asset={"pv": 0.005, "bess": [0.0]}))
     (t,), (cf,) = case.templates, case.counterfactual
     assert (t.first_year, t.money_year, case.base_year, case.cod) == (2030, 2030, 2030, COD)
     # The template is the ledger's owner net to the cent (the C5 pair nets 0).
@@ -418,7 +420,8 @@ def test_the_integration_fixture_end_to_end(reset_backend):
     assert _refused(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": date(2030, 7, 1)})).code == \
         "cod_mismatch"
     h = finance_case_hash(case)
-    assert len(h) == 16 and h == finance_case_hash(_case(n, cfg))
+    assert len(h) == 16
+    assert finance_case_hash(_case(n, cfg)) == finance_case_hash(_case(n, cfg)) != h
     assert h != finance_case_hash(_case(n, cfg, _fin(wacc_nominal=0.08)))
 
 
@@ -1169,7 +1172,7 @@ def test_a_solve_that_charged_the_whole_output_gives_no_case(reset_backend):
         _case(n, cfg, f, owner=owner)
     n.meta[L.META_LINKS]["lp_recipe"] = 6
     for owner, f in fin.items():
-        with pytest.raises(FinanceRefused, match="ppa_recipe_changed.*new solve.*ppa1"):
+        with pytest.raises(FinanceRefused, match="ppa_recipe_changed.*new solve.*contract “ppa1” on"):
             _case(n, cfg, f, owner=owner)
 
 

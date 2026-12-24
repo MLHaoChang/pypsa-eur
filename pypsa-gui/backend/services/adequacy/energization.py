@@ -90,7 +90,7 @@ def _base_pu(n, link: str) -> np.ndarray:
     return np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"]))
 
 
-def apply_energization(n):
+def apply_energization(n, sizes: dict[str, float] | None = None):
     """Write p_max_pu = min(own p_max_pu, E/p_nom) on every scheduled Link,
     for one solve. Returns the undo (idempotent). A Link whose p_nom is not
     positive is left alone; an hour without a schedule value keeps its own
@@ -100,11 +100,12 @@ def apply_energization(n):
     (the import_cap lever, the pack overlay, a firm agreement without a fee).
     An extendable import Link (a firm agreement with a connection fee makes
     the PoC extendable) is capped at E/p_nom of its static p_nom, not of its
-    solved size: not yet supported, see slice P5c."""
+    solved size: not yet supported, see slice P5c. ``sizes`` names the capacity of a Link the caller pinned by equal
+    bounds (the sizing loop's frozen transformer), read in place of its static p_nom."""
     saved: dict[str, pd.Series | None] = {}
     for link in energized_links(n):
         e = energization_mw(n, link)
-        p_nom = float(n.links.at[link, "p_nom"])
+        p_nom = float((sizes or {}).get(link, n.links.at[link, "p_nom"]))
         if e is None or not p_nom > 0:
             continue
         ts = n.links_t.p_max_pu

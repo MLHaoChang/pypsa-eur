@@ -89,6 +89,9 @@ def test_capex_is_the_ledger_upfront_booked_in_year_zero(bundles, option):
     v = bundles[option].view
     assert close(v.kpis.capex_total, _gold(option)["capex_total"])
     assert close(v.years[0].capex, _gold(option)["capex_total"])
+    # So the first payment is the whole investment: no option's IRR hangs on its early income (IRR-NOTE-1),
+    # and the ranking by IRR needs no test of its own for it.
+    assert not any("irr_hangs_on_early_income" in f for f in bundles[option].result.flags)
 
 
 def test_the_battery_capex_is_not_the_single_lifetime_back_calculation(bundles):

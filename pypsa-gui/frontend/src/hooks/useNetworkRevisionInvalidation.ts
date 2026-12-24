@@ -4,6 +4,9 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 
+/** The results that follow the hub study, by their name under `results`. */
+const HUB_RESULTS: readonly string[] = ['eh_study', 'eh_review']
+
 /**
  * Re-read the hub study record and its review when the network is edited
  * (P33b 10b).
@@ -22,8 +25,10 @@ import { nk } from '../utils/queryKeys'
  * last sample is kept, so re-enabling (Expert → edit → Guided) with a moved
  * revision invalidates once. A single `prev` is enough: returning to a project
  * after another tab edited it is covered by react-query's refetch-on-mount.
+ *
+ * `results` names other results to re-read instead; pass a constant list.
  */
-export function useNetworkRevisionInvalidation(enabled: boolean): void {
+export function useNetworkRevisionInvalidation(enabled: boolean, results = HUB_RESULTS): void {
   const qc = useQueryClient()
   const project = useUIStore(s => s.currentProject)
   const { data } = useQuery({
@@ -40,8 +45,7 @@ export function useNetworkRevisionInvalidation(enabled: boolean): void {
     prev.current = { project, revision }
     if (!before || before.project !== project) return
     if (before.revision !== revision) {
-      void qc.invalidateQueries({ queryKey: nk(project, 'results', 'eh_study') })
-      void qc.invalidateQueries({ queryKey: nk(project, 'results', 'eh_review') })
+      for (const name of results) void qc.invalidateQueries({ queryKey: nk(project, 'results', name) })
     }
-  }, [enabled, revision, project, qc])
+  }, [enabled, revision, project, qc, results])
 }

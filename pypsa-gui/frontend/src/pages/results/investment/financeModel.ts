@@ -205,6 +205,8 @@ interface HeadlineSpec {
   /** Shown only when the report has storage (an LCOS block with assets). */
   storage?: boolean
   asks?: string
+  /** `asks` of a case with a comparison site. */
+  asksAdded?: string
 }
 
 /** The storage LCOS block of the project payload (owner decision 6), or null. */
@@ -217,11 +219,16 @@ function hasStorage(payload: Obj): boolean {
   return !!b && isObj(b.assets) && Object.keys(b.assets).length > 0
 }
 
+/** The sizing leaves out tax, and its prices do not rise: neither NPV is what it maximises. */
+export const SIZED_BEFORE_TAX = 'Sized before tax: the sizing finds the lowest yearly cost before tax. It does not aim for the highest NPV.'
+
 export const HEADLINES: HeadlineSpec[] = [
   { id: 'project_irr_pre_tax', label: figureName('project_irr_pre_tax'), kind: 'pct',
     top: 'project_irr_pre_tax', section: 'project', keys: ['project_pre_tax_irr'] },
   { id: 'project_irr_post_tax', label: figureName('project_irr'), kind: 'pct',
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
+  { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
@@ -241,7 +248,8 @@ export const HEADLINES: HeadlineSpec[] = [
   { id: 'lcoe', label: figureName('lcoe_nominal'), kind: 'price',
     top: 'lcoe_finance_consistent_eur_per_mwh', section: 'project', keys: ['lcoe_nominal_per_mwh'],
     // WALK-IMPROVE-1 (a): the two break-even prices answer different questions.
-    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.' },
+    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.',
+    asksAdded: 'Break-even for the added output: one price for every MWh the investment adds over the comparison site that repays the cost it adds, at the case’s finance terms.' },
   { id: 'lcoe_real', label: figureName('lcoe_real'), kind: 'price', section: 'project',
     keys: ['lcoe_real_per_mwh'], optional: true },
   { id: 'lcos', label: 'Storage LCOS (charging included, nominal)', kind: 'price', section: 'project',
@@ -252,6 +260,11 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'ppa_price_for_target_irr_eur_per_mwh', section: 'project', keys: ['solved_ppa_price'],
     asks: 'Break-even for the PPA alone: the PPA’s price that reaches the target equity IRR, with the market sales and other revenue kept as they are.' },
 ]
+
+/** The LCOE divides by the added electricity (E5-02): a report with the reason's key and a comparison site. */
+function dividesAdded(payload: Obj): boolean {
+  return 'lcoe_not_established' in payload && payload.has_counterfactual === true
+}
 
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
@@ -272,6 +285,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
         ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
+        ?? (h.id.startsWith('lcoe') && typeof payload.lcoe_not_established === 'string'
+          ? h.id === 'lcoe_real' ? 'for the same reason as above' : payload.lcoe_not_established : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
@@ -282,7 +297,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
     const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
+      ...(h.asks ? { asks: h.asksAdded && dividesAdded(payload) ? h.asksAdded : h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
@@ -305,7 +320,18 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       && Math.abs(lc.value - eq.value) < 0.5) {
     lc.aside = SAME_AS_EQUITY_NPV
   }
-  return out
+  // An IRR that hangs on its early income (IRR-NOTE-1) stands with its note below the other figures, never as the headline.
+  const marked = out.filter(h => h.value !== null && irrNote(report, h.id) !== null)
+  for (const h of marked) h.aside = irrNote(report, h.id)!
+  return [...out.filter(h => !marked.includes(h)), ...marked]
+}
+
+/** The note beside an IRR that hangs on the income after a very small first payment (`irr_note.py`), else null. */
+export function irrNote(report: InvestmentCaseReportPayload, id: string): string | null {
+  const key = HEADLINES.find(h => h.id === id)?.keys?.[0]
+  const notes = payloadOf(report, 'project').irr_notes
+  const note = key?.endsWith('_irr') && isObj(notes) ? notes[key.slice(0, -'_irr'.length)] : null
+  return typeof note === 'string' ? note : null
 }
 
 export const SAME_AS_EQUITY_NPV = 'Same as equity NPV: there is no counterfactual.'
@@ -434,6 +460,30 @@ export function gateLegs(report: InvestmentCaseReportPayload): Array<[string, st
   if (!legs) return []
   return Object.entries(legs).map(([k, v]) => [k.replace(/_/g, ' '),
     v == null ? NOT_ESTABLISHED : String(v)])
+}
+
+const percent = (v: number) => `${Number((v * 100).toFixed(4))} %`
+
+/** Why the sizing and the finance inputs count price rises differently (REAL-RATE-1), from the
+ *  record of the solve the case was built on; nothing when that record states no inflation. */
+export interface InflationNote { text: string; fix: 'finance_inputs' | 'inflation_rate' }
+
+export function inflationNotes(report: InvestmentCaseReportPayload): InflationNote[] {
+  const p = payloadOf(report, 'gates')
+  const block = isObj(p.wacc) ? p.wacc : p
+  const legs = isObj(block.legs) ? block.legs : {}
+  const values = isObj(block.values) ? block.values : {}
+  const sizing = values.lp_inflation_rate, finance = values.inflation
+  const out: InflationNote[] = []
+  if (legs.inflation === 'differs' && typeof sizing === 'number') {
+    out.push({ fix: 'finance_inputs', text: typeof finance === 'number'
+      ? `Sizing used ${percent(sizing)} inflation and the finance inputs use ${percent(finance)}, so the two count price rises differently. Set both to the same value, then solve again.`
+      : `Sizing used ${percent(sizing)} inflation and the finance inputs state none, so the two count price rises differently. Set both to the same value, then solve again.` })
+  }
+  if (legs.annuity_basis === 'differs' && typeof sizing === 'number' && sizing > 0) {
+    out.push({ fix: 'inflation_rate', text: 'These results were sized without taking inflation out of the discount rate, so the yearly cost of each investment is higher than with the way the app counts now. Change it beside the inflation rate, then solve again.' })
+  }
+  return out
 }
 
 /** The incremental-vs-counterfactual statement (plan C13) as the report
@@ -733,6 +783,8 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  // The app's own rules, not an input (`services/solver/solve_rules.py`).
+  solve_rules: 'how the app solves this project',
   // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
   case_rules: 'how the app works out this case',
 }
@@ -893,14 +945,21 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** "2039", "2039 and 2051"; at most five years, then "and N more". */
+function yearsWords(when: string): string {
+  const years = when.split(',')
+  if (years.length > 5) return `${years.slice(0, 5).join(', ')} and ${years.length - 5} more`
+  return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
   equity_post_tax: STREAM_FLAG('equity cash flow after tax'),
   ledger_party_unknown: v => `The paying or receiving party is not established for ${v}.`,
-  ppa_bounds_not_indexed: v => `The floor and cap of contract ${assetLabel(v)} stay as typed in every year; only its market price and premium grow.`,
-  contract_market_growth_missing: v => `Contract ${assetLabel(v)} pays a market price, and no growth rate is stated for export prices, so its later years are not established.`,
+  ppa_bounds_not_indexed: v => `The floor and cap of contract “${v}” stay as typed in every year. Its market price grows with the export price, and its premium with the contract's own indexation.`,
+  contract_market_growth_missing: v => `Contract “${v}” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export revenue on ${exportTargetWords(v)} degrades in proportion to each owner's generator output.`,
@@ -927,6 +986,9 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_not_established: v => `The comparison site is not established: ${v.replace(/_/g, ' ')}.`,
   counterfactual_bill_not_established: v => `The comparison site's bill is not established${inPeriod(v)}.`,
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
+  bought_energy_not_aged: v => `The case buys energy under contract “${v}” from a plant it does not own, and does not count that plant's ageing. The payment, the bill the energy saves and any export revenue stay at the level of the modelled year.`,
+  market_sales_less_contract: v => `Market sales leave out the energy sold under contract “${v}”: it earns the contract's price only.`,
+  counterfactual_keeps_contract_fee: v => `The fixed fee of contract “${v}” does not count towards the investment: not all of its plant is new with the project, so the comparison keeps the contract too.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,
@@ -945,6 +1007,10 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const split = v.lastIndexOf(':')
     return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
+  extra_asset_same_as_network_asset: v => {
+    const [asset, element] = sameEquipment(v)
+    return sameEquipmentWords([asset], element)
+  },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
@@ -962,6 +1028,23 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   ledger_conservation_not_established: () => 'Whether the cash ledger balances is not established.',
   extra_asset_money_year_unstated: () => 'No case money year is stated to compare with the additional equipment costs.',
   // IBA-02: the flags a data-centre case emits (finance_case.py, engine.py, tax.py, lcos.py).
+  battery_fade_curve_over_zero: v => `${sentenceStart(assetLabel(v))} loses capacity by its wear curve: a stated 0 % does not switch that off. To state that it loses none, choose "No loss" under Degradation.`,
+  battery_fade_losing_years: v => {
+    const years = v.split('+').map(Number)
+    const [first, last] = [years[0], years[years.length - 1]]
+    const when = first === last ? `In ${first}` : last - first === years.length - 1 ? `From ${first} to ${last}` : `In ${years.join(', ')}`
+    return `${when} the batteries cost this owner more than they bring in, so their wear is not counted ${years.length === 1 ? 'in that year' : 'in those years'}: a smaller battery would lose less.`
+  },
+  battery_fade_not_established: v => `The wear of ${assetLabel(v.split(':')[0])} is not counted, because a price or a flow without it is not known, so later years are optimistic.`,
+  battery_fade_other_owner: v => `${sentenceStart(assetLabel(v))} belongs to another owner. Its wear is not counted in this owner's figures.`,
+  battery_fade_site_needs_it: v => {
+    const at = v.lastIndexOf(':')
+    return `The site's connection cannot replace ${energyWords(v.slice(at + 1))} a year from ${assetLabel(v.slice(0, at))}. That part is not reduced as it loses capacity, so later years are optimistic.`
+  },
+  battery_fade_straight_line: v => v === 'resale'
+    ? 'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.'
+    : `The tariff item “${v}” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.`,
+  battery_fade_fee_not_faded: v => `Fees and reserve payments for ${assetLabel(v)} are not reduced as it loses capacity, so later years are optimistic.`,
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
@@ -969,16 +1052,48 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   investment_in_money_of: v => `The investment has the price of ${v}: the growth rate for capex moves the overnight cost to that year.`,
   investment_money_not_moved: v => `No growth rate for capex is stated, so the investment keeps its price of ${v} although it is placed a year earlier.`,
   cod_mid_year_counts_full: v => `Operation starts on ${v}, but the case counts that calendar year in full, so its first year of income is too high. To leave the part year out, enter 1 January of the next year.`,
+  contract_paid: v => {
+    const [last, first, ...id] = v.split(':').reverse()
+    const name = `Contract “${id.reverse().join(':')}”`
+    return first === last ? `${name} is paid in ${first} only.` : `${name} is paid from ${first} to ${last}.`
+  },
+  contract_never_paid: v => `Contract “${v}” is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its tenor and first year.`,
+  contract_cut_by_horizon: v => {
+    const at = v.lastIndexOf(':')
+    return `Contract “${v.slice(0, at)}” runs on after ${v.slice(at + 1)}, the last year of the case: the later years are not counted.`
+  },
+  contract_years_before_plant: v => {
+    const at = v.lastIndexOf(':'), years = Number(v.slice(at + 1))
+    return `Contract “${v.slice(0, at)}” starts ${years} ${years === 1 ? 'year' : 'years'} before its plant: ${years === 1 ? 'that year is' : 'those years are'} used up.`
+  },
   contract_ends: v => {
     const at = v.lastIndexOf(':')
-    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `
+    return `Contract “${v.slice(0, at)}” pays until ${v.slice(at + 1)}, inside the case's horizon: `
       + 'its revenue stops after that year.'
   },
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
     + 'so the price that reaches the target IRR is not unique.',
-  lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
+  lcoe_on_incremental_value: () => 'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
+  lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
+  // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
+  depreciation_class_closed: v => {
+    const segs = v.split(':')      // an asset name may contain ':'
+    const cls = segs.pop() ?? '', when = segs.pop() ?? ''
+    const tail = cls.slice(cls.indexOf('_') + 1)
+    const bought = when.includes('-')
+      ? `a purchase on ${new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+      : `purchases in ${yearsWords(when)}`
+    return `The tax write-off set for “${assetLabel(segs.join(':'))}” is not available for ${bought}: `
+      + `${cls.startsWith('afa_') ? `straight-line over ${tail} years` : `Class ${tail}`} is used instead.`
+  },
+  first_year_allowance_closed: v => {
+    const at = v.lastIndexOf(':')
+    return `The first-year tax allowance is not available for “${assetLabel(v.slice(0, at))}” in ${yearsWords(v.slice(at + 1))}: `
+      + 'the ordinary half-year rule is used instead.'
+  },
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }
 
@@ -991,6 +1106,21 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const DECLINING_BALANCE = 'degressive_afa_elected:'
+
+/** “a”, “b” and “c”; after five names, "and N more". */
+function namedAssets(names: string[]): string {
+  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
+  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+}
+
+/** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
+function decliningBalanceWords(names: string[]): string {
+  const many = names.length > 1
+  return `${names.length ? namedAssets(names) : 'An asset'} ${many ? 'have no depreciation class of their own, so they are' : 'has no depreciation class of its own, so it is'} `
+    + `written off on the German declining balance, because ${many ? 'their' : 'its'} acquisition date falls in a period that allows it. `
+    + `To use straight-line instead, set ${many ? 'their depreciation classes' : 'its depreciation class'} in the finance inputs.`
+}
 
 /** Every flag key the list words, folds or leaves to another block; `projectFlagKeys.json`
  *  lists the same set for the template smoke (IBA-02). */
@@ -1010,11 +1140,17 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *    sentence is that no-load one (`no_load_basis`);
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
- *    (a backend contract test pins it). */
+ *    (a backend contract test pins it);
+ *  - `lcoe_not_established:*`, when its reason stands beside the LCOE;
+ *  - `*:irr_hangs_on_early_income:*`, when its note stands beside the IRR. */
 export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<string> {
   const cf = counterfactualBasis(report)
-  const raw = payloadOf(report, 'project').counterfactual
+  const project = payloadOf(report, 'project')
+  const raw = project.counterfactual
+  const flags = Array.isArray(project.flags) ? project.flags as string[] : []
   return new Set([
+    ...(typeof project.lcoe_not_established === 'string' ? flags.filter(f => f.startsWith('lcoe_not_established:')) : []),
+    ...(isObj(project.irr_notes) ? flags.filter(f => f.includes(':irr_hangs_on_early_income:')) : []),
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
@@ -1030,13 +1166,46 @@ export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = 
   return projectFlagLines(flags, stated).map(line => line.text)
 }
 
+const SAME_EQUIPMENT = 'extra_asset_same_as_network_asset:'
+
+/** `<study asset>#<k>:<network element>` as its two names; the element's name may hold a colon itself. */
+function sameEquipment(v: string): [string, string] {
+  const split = v.search(/#\d+:/)
+  const cut = split < 0 ? v.lastIndexOf(':') : v.indexOf(':', split)
+  return [assetLabel(v.slice(0, cut)), v.slice(cut + 1)]
+}
+
+function sameEquipmentWords(assets: string[], element: string): string {
+  const named = assets.slice(0, 5).map(a => `“${a}”`)
+  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
+    + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
+}
+
+/** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
+export function writeOffLines(flags: unknown): string[] {
+  return (Array.isArray(flags) ? flags as string[] : [])
+    .filter(f => /^(depreciation_class|first_year_allowance)_closed:/.test(f)).flatMap(f => projectFlagWords([f]))
+}
+
 /** `projectFlagWords` with each line's code for its title: a line short of words keeps its code, never shown as text. */
 export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = new Set()):
   { text: string; code: string | null }[] {
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
-  let lifetimeSaid = false
+  // A paid contract has one line on its years (E5-20); how it ends comes from its other flag.
+  const endOf = (code: string) => new Set(flags.filter(f => f.startsWith(`${code}:`)).map(f => f.slice(code.length + 1, f.lastIndexOf(':'))))
+  const [endsEarly, cut] = [endOf('contract_ends'), endOf('contract_cut_by_horizon')]
+  const paid = new Set(flags.filter(f => f.startsWith('contract_paid:')).map(f => f.split(':').slice(1, -2).join(':')))
+  const drawnFrom = new Map<string, string[]>()      // network element -> the study's units drawn from it
+  for (const f of flags) {
+    if (!f.startsWith(SAME_EQUIPMENT)) continue
+    const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+    drawnFrom.set(element, [...(drawnFrom.get(element) ?? []), asset])
+  }
+  const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
+  let lifetimeSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1048,6 +1217,17 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(SAME_EQUIPMENT)) {
+      // One line for a network element, where its first unit stood: N-1 buys two or more units for one.
+      const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+      const assets = drawnFrom.get(element) ?? []
+      return asset === assets[0] ? [line(sameEquipmentWords(assets, element), f)] : []
+    }
+    if (f.startsWith(DECLINING_BALANCE)) {
+      if (decliningSaid) return []
+      decliningSaid = true
+      return [line(decliningBalanceWords(declining), f)]
     }
     if (f.startsWith(NOT_REPLACED)) {
       const segs = f.slice(NOT_REPLACED.length).split(':')      // an asset name may contain ':'
@@ -1061,6 +1241,15 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
     if (BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (key === 'contract_ends' || key === 'contract_cut_by_horizon') {
+      if (paid.has(f.slice(colon + 1, f.lastIndexOf(':')))) return []
+    }
+    if (key === 'contract_paid') {
+      const id = f.split(':').slice(1, -2).join(':')
+      const text = PROJECT_FLAG_WORDS.contract_paid(f.slice(colon + 1))
+      return [line(cut.has(id) ? `${text.slice(0, -1)}, the last year of the case. Its later years are not counted.`
+        : endsEarly.has(id) ? `${text} The case runs on after that without it.` : text, f)]
+    }
     const words = PROJECT_FLAG_WORDS[key]
     return [line(words ? words(colon < 0 ? '' : f.slice(colon + 1)) : UNDESCRIBED_FLAG, f)]
   })

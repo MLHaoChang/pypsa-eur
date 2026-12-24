@@ -187,6 +187,50 @@ def market_premium_years(n, cfg, *, result_df, years, base_year: int, market_gro
     return out
 
 
+def exported_under_contract(n, cfg, *, contracts, price: np.ndarray, result_df, years,
+                            in_force, outside: set[str], sellers: dict[str, tuple[str, np.ndarray]]
+                            ) -> tuple[dict, dict]:
+    """The market revenue of the MWh that `contracts` sell and that also leave through the export
+    Link in the same interval (E5-09): the plant earns the contract's price on them, so the case
+    takes this off. `price` is what the site earns per MWh exported, per snapshot; `sellers` gives
+    each contract's seller and the part of each interval's export whose revenue that seller
+    receives (`value_flows.export_share`): it gives up no more than that.
+
+    ({(contract, period): {year: amount in the price's money}}, {(contract, period): MWh the
+    contract sells that did not leave in that interval, in its worst year}). A seller's export goes to its
+    contracts with a buyer `outside` the site first, whose energy has to leave it, then to the
+    others; contracts of one group share it by the MWh they settle. `in_force(contract, year)` says
+    which of them count in a year, so when one ends the others get its part. Both are NaN where the output or the
+    export of an interval is unknown. `cfg` is the solver config (`market_premium_years`)."""
+    pq = physical_quantities(n, cfg, result_df=result_df)
+    pq["result_df"] = result_df
+    amounts: dict[tuple[str, int | None], dict[int, float]] = {}
+    unmatched: dict[tuple[str, int | None], float] = {}
+    for p, sel, inputs in _settlement_periods(n, _lp._parse(cfg.commercial), pq):
+        exported = np.clip(np.asarray(inputs.export_mw, dtype=float), 0.0, None) * inputs.weights
+        mwh = {c.id: _K.physical_mwh(c, inputs) for c in contracts}
+        by_group: dict[frozenset[str], dict[str, float]] = {}
+        for y in years:
+            ids = frozenset(c.id for c in contracts if in_force(c, y))
+            if ids and ids not in by_group:
+                left, by_group[ids] = {who: exported * np.asarray(part)[sel] for who, part in sellers.values()}, {}
+                for who, group in ((who, {i for i in side if sellers[i][0] == who})
+                                   for side in (ids & outside, ids - outside) for who in left):
+                    if not group:
+                        continue
+                    total = np.sum([mwh[i] for i in group], axis=0)
+                    part = np.divide(np.minimum(total, left[who]), total,
+                                     out=np.zeros_like(total), where=total > 0)
+                    left[who] = left[who] - total * part
+                    for i in group:
+                        by_group[ids][i] = float((mwh[i] * part * price[sel]).sum())
+                        gap = float((mwh[i] * (1.0 - part)).sum())
+                        unmatched[i, p] = float(np.maximum(gap, unmatched.get((i, p), 0.0)))
+            for i in ids:
+                amounts.setdefault((i, p), {})[int(y)] = by_group[ids][i]
+    return amounts, unmatched
+
+
 def _settlement_periods(n, cfg, pq: dict):
     """`(period, its snapshots, its settlement inputs)` for each modelled period."""
     iv = pq["intervals"]

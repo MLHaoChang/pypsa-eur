@@ -36,16 +36,21 @@ export function CfeScoreLine({ cfe }: { cfe: CfeScorePayload | null }) {
     .filter(([, s]) => s != null && Number.isFinite(s))
   if (rows.length === 0) return null
   return (
+    <div>
     <p className="text-[11.5px] text-text" data-testid="cfe-score" title={figureHint('cfe_score')}>
       {CFE_LABEL}:{' '}
       {rows.map(([k, s], i) => (
         <span key={k} className="font-mono">{i > 0 ? ', ' : ''}{rows.length > 1 || k !== '_' ? `${periodLabel(k)} ` : ''}{(s! * 100).toFixed(1)} %</span>
       ))}</p>
+    {!!cfe?.words?.length && (
+      <p className="text-[10px] text-muted" data-testid="cfe-score-words">{cfe.words.join(' ')}</p>
+    )}
+    </div>
   )
 }
 
 interface Row { key: string; contract: string; line: string; parties: string; mwh: number | null
-                price: number | null; amount: number | null; oldSolve?: boolean }
+                price: number | null; amount: number | null; oldSolve?: string }
 
 /** The rows of one period: each settled contract line, then the export when it is priced. */
 function rowsOf(payload: BillingPayload, k: string): Row[] {
@@ -53,7 +58,7 @@ function rowsOf(payload: BillingPayload, k: string): Row[] {
     key: `${l.contract_id}-${l.value_stream}-${i}`, contract: idWords(l.contract_id),
     line: streamLabel(l.value_stream), parties: `${partyWords(l.payer)} → ${partyWords(l.payee)}`,
     mwh: l.quantity_mwh, price: settledPrice(l), amount: l.amount,
-    oldSolve: l.flags.includes('ppa_recipe_changed') }))
+    oldSolve: l.flags.includes('ppa_recipe_changed') ? l.contract_id : undefined }))
   const ex = payload.export?.[k]
   if (ex) {
     rows.push({ key: 'export', contract: 'Export', line: 'Export revenue', parties: '—',
@@ -85,7 +90,7 @@ export function ContractsTable({ payload, cfe, currency }: {
       {periods.map(k => {
         const rows = rowsOf(payload, k)
         const noPrice = rows.some(r => r.price == null && !r.oldSolve)
-        const oldSolve = rows.filter(r => r.oldSolve).map(r => r.contract)
+        const oldSolve = rows.flatMap(r => r.oldSolve ?? [])
         return (
           <section key={k} className="rounded-card border border-border bg-bg overflow-hidden" data-testid={`contracts-period-${k}`}>
             <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex justify-between items-center">
@@ -119,7 +124,7 @@ export function ContractsTable({ payload, cfe, currency }: {
               {noPrice && <p className="text-[11px] text-muted" data-testid="contracts-no-price">—: no volume, so no price.</p>}
               {oldSolve.length > 0 && (
                 <p className="text-[11px] text-warn" data-testid="contracts-old-solve">
-                  No price or amount for {[...new Set(oldSolve)].join(', ')}: the last solve charged it on the plant's whole output,
+                  No price or amount for {[...new Set(oldSolve)].map(id => `“${id}”`).join(', ')}: the last solve charged it on the plant's whole output,
                   though it covers only a part. Run the solve again to see them.</p>)}
               <p className="text-[11px] text-muted">
                 The payer pays the payee the amount; — marks a party the run does not name. The price is the amount over the volume, so a

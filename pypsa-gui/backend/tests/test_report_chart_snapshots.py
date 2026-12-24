@@ -935,7 +935,8 @@ def test_v3_w8_a_neighbouring_section_id_is_still_draftable(tmp_path):
         sections=["executive_summary"],
     )
     assert job.section_ids == ["executive_summary"]
-    assert report_job.CHARTS_SECTION_ID == "charts_from_results"
+    assert CHARTS_SECTION_ID == "charts_from_results"
+    assert CHARTS_SECTION_ID in report_job.CODE_ONLY
 
 
 def test_v3_no_snapshot_text_reaches_the_admitted_facts_or_the_slice(tmp_path):
@@ -1005,7 +1006,7 @@ def test_v1_the_assistants_evidence_report_has_no_charts_section(
 
 
 def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
-    project, monkeypatch
+    client, project, bound_ctx, project_row, monkeypatch
 ):
     from routers import report_jobs
 
@@ -1023,7 +1024,7 @@ def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
 
     from models.report import ReportDocument  # noqa: F401
 
-    proj = SimpleNamespace(directory=pdir, name=name)
+    proj = SimpleNamespace(directory=pdir, name=name, uuid=project_row(name).id)
     monkeypatch.setattr("services.adequacy.worksheet.load_worksheet", lambda d: None)
     from fastapi import HTTPException
 
@@ -1038,10 +1039,11 @@ def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
     monkeypatch.setattr(
         "services.reports.evidence.collect_evidence", lambda **k: evidence
     )
-    call()
-    with report_job.assistant_strict():
+    with bound_ctx(client):
         call()
-    call(harness_run={"run": 1})
+        with report_job.assistant_strict():
+            call()
+        call(harness_run={"run": 1})
     assert seen == [True, False, False]
 
 

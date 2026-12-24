@@ -177,10 +177,11 @@ def test_the_pinned_digests_move_only_by_the_gas_efficiency(monkeypatch):
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     from tests.test_energization_per_period import _fps
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
-    assert _fps(T.build_eh_datacenter()) == (
+    assert _fps(at_the_nominal_rate(T.build_eh_datacenter())) == (
         "261a43a33485960fb15d3d7d4656975cb9e3e5267a6cf1c83f54da2b4333a404",
         "98d060e8464324caef6d637b4b90e7514ed7783ba9708c4970b788797fb2813a",
     )
@@ -394,7 +395,12 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     import tests.test_reserve_attestation as RA
-    from tests.test_energy_hub_template_staged import _digest, _without_technology
+    from tests._outage_data_before import with_former_outage_data
+    from tests.test_energy_hub_template_staged import (
+        _digest,
+        _without_technology,
+        at_the_nominal_rate,
+    )
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
@@ -413,15 +419,18 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     )
     import numpy as np
 
-    n = T.build_eh_datacenter()
+    n = at_the_nominal_rate(T.build_eh_datacenter())
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         rows = [a for a in T.DC_EXISTING if a in df.index]
         df.loc[rows, ["overnight_cost", "discount_rate"]] = np.nan
     # DC01-OUTAGE-1's two grid-supply cells, back at master's NaN.
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == "a8009428fe2aab95"
+    # DC 21 M1: without the `eh_technology` label, and with the
+    # transformer's failure data from before OUTAGE-DATA-1, master's digest.
+    assert (
+        _digest(_without_technology(with_former_outage_data(n))) == "a8009428fe2aab95"
+    )
 
 
 # ── branches the mutant runs left open ─────────────────────────────────────
