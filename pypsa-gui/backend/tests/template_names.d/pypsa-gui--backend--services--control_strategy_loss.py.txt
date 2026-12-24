@@ -1,0 +1,6 @@
+SUDDEN = ("seamless", "ups_bridged")
+"ups_bridged",
+): "It checks a restart: the site goes dark, the UPS carries only the loads behind it, and "
+"the gensets restart the rest (UPS-bridged).",
+"UPS carries only the loads behind it, and the gensets restart the rest (UPS-bridged).",
+"Tick Seamless or UPS-bridged under Scenarios in the island data, then run the campus study again.",
