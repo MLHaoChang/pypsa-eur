@@ -598,6 +598,17 @@ def test_a_battery_drawn_as_a_store_is_named_and_counts_for_nothing():
     assert payload["store_batteries"] == ["bat"] and "batteries" not in payload
 
 
+def test_a_battery_drawn_by_hand_is_named_too():
+    from services.solver.split_storage import STORE_COLUMNS
+    from services.solver.storage_inventory import list_storages
+
+    n = _as_store(_hub())
+    n.stores = n.stores.drop(columns=[c for c in n.stores if c in STORE_COLUMNS])
+    n.stores.at["bat", "carrier"] = "battery"
+    assert not list_storages(n)
+    assert reserve_margin_facts(n, _cfg())["stash"]["store_batteries"] == ["bat"]
+
+
 @pytest.mark.parametrize("of", ["charger", "discharger"])
 def test_a_store_that_can_never_deliver_is_not_named(of):
     from services.solver.storage_inventory import list_storages

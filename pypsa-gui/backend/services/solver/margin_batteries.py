@@ -175,7 +175,11 @@ def drawn_as_stores(n, periods) -> list[str]:
     reads storage units only, so it leaves them out."""
     from services.carrier_kind import electric_buses
     from services.solver import bess_roles
-    from services.solver.storage_inventory import SPLIT, list_storages
+    from services.solver.storage_inventory import (
+        SPLIT,
+        list_storages,
+        untagged_batteries,
+    )
 
     def shifts(name) -> bool:
         try:
@@ -183,8 +187,12 @@ def drawn_as_stores(n, periods) -> list[str]:
         except ValueError:  # the solve refuses such a role by name
             return True
 
-    entries = [e for e in list_storages(n) if e.layout == SPLIT]
-    if not entries:
+    ways = {
+        e.name: ([e.charger], [e.discharger])
+        for e in list_storages(n)
+        if e.layout == SPLIT
+    } | untagged_batteries(n)
+    if not ways:
         return []
     electric = electric_buses(n)
     stages = _stages(n, "Link", n.links.index)
@@ -194,11 +202,11 @@ def drawn_as_stores(n, periods) -> list[str]:
         for P in periods
     ]
     return [
-        e.name
-        for e in entries
-        if e.bus in electric
-        and shifts(e.name)
-        and any({e.charger, e.discharger} <= on for on in by_period)
+        name
+        for name, (charging, discharging) in ways.items()
+        if shifts(name)
+        and any(n.links.at[x, "bus1"] in electric for x in discharging)
+        and any(on & set(charging) and on & set(discharging) for on in by_period)
     ]
 
 
