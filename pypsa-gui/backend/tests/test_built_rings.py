@@ -603,6 +603,7 @@ def test_long_names_and_many_entries_are_cut():
         "sized": [["Line", "x" * 500]] * 50,
         "gap": 0.0,
         "more_as_entered": 0.0,
+        "entered_fails": False,
         "not_tried": 0,
         "prices_held": False,
         "keeps_impedance": [],
