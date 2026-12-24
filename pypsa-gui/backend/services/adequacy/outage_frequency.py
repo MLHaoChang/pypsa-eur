@@ -53,7 +53,7 @@ SHORT_NOT_JUDGED = (
     "outages of whole steps only."
 )
 NOT_IN_IT = (
-    "Not worked out yet: outages too rare for the simulated years, and faults of "
+    "Not worked out yet: outages that rarely come together, and faults of "
     "switchgear, protection and cooling."
 )
 FEEDERS_NOT_GIVEN = (
@@ -273,7 +273,8 @@ def interruptions(
     ones; None for all in one, which takes more memory.
 
     ``range``: 95 % (``outage_range``), with ``few_draws`` where the estimate does
-    not stand alone. ``upper_end_lacks``: what the upper end does not hold yet.
+    not stand alone. ``upper_end_rare``: the part of its upper end that comes from
+    the ``rare_outages``. ``upper_end_lacks``: what the upper end does not hold yet.
 
     ``critical``: ``{"does_not_apply": reason}`` without one, else the
     ``counts`` a goal is held against. ``cut_last``: the project states that the
@@ -287,29 +288,41 @@ def interruptions(
     count does not, the hours of the count's own run."""
     from services.adequacy.critical_feeders import _union
     from services.adequacy.feeder_interruptions import per_period
-    from services.adequacy.mc import mc_adequacy
+    from services.adequacy.mc import BatchStopped, mc_adequacy
     from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
     from services.adequacy.outage_range import (
         FEW_DRAWS,
         MIN_DRAWS_WITH_ONE,
         weighted_range,
     )
+    from services.adequacy.rare_interruptions import rare_lines
     from services.adequacy.run_up import repeated
 
-    count = Count(critical)
-    # A target no run meets: exactly ``draws``.
-    kw = {
-        "draws": min(int(first or draws), int(draws)),
-        "max_draws": int(draws),
-        "seed": seed,
-        "cov_target": -1.0,
-        "stop_event": stop_event,
-        "count": count,
-    }
-    if areas:
-        run = zonal_mc_adequacy(ZonalInputs(hub=inputs, areas=tuple(areas)), **kw)
-    else:
-        run = mc_adequacy(inputs, **kw)
+    def simulate(hub, sides):
+        count = Count(critical)
+        # A target no run meets: exactly ``draws``.
+        kw = {
+            "draws": min(int(first or draws), int(draws)),
+            "max_draws": int(draws),
+            "seed": seed,
+            "cov_target": -1.0,
+            "stop_event": stop_event,
+            "count": count,
+        }
+        if sides:
+            z = ZonalInputs(hub=hub, areas=tuple(sides))
+            return zonal_mc_adequacy(z, **kw), count
+        return mc_adequacy(hub, **kw), count
+
+    def again(hub, sides):
+        """One more run for an outage too rare for the first; None once stopped."""
+        try:
+            return simulate(hub, sides)[1]
+        except BatchStopped:
+            return None
+
+    run, count = simulate(inputs, areas)
+    rare = rare_lines(inputs, areas, run["n_samples"], count.subjects, again)
     stores = bool(inputs.storage) or any(
         a.grid is not None and a.grid.storage for a in areas
     )
@@ -345,17 +358,20 @@ def interruptions(
             # An interruption by the feeders while the hub is short as well, or the
             # other way round, is no new one: the lower end leaves those out.
             low = low * (1.0 - short / total) + more * (1.0 - mine / total)
+            unseen = sum(x["most"][label][s] for x in rare)
             with_one = int(np.count_nonzero(events[s]))
             rows[s] = {
                 "per_year": (float(events[s].mean()) + more) / years,
                 "hours_per_year": _union(mine, short, total) / years,
-                "range": [low / years, (high + more) / years],
+                "range": [low / years, (high + more + unseen) / years],
                 "draws_with_one": with_one,
             }
             if with_one < MIN_DRAWS_WITH_ONE:
                 rows[s]["few_draws"] = FEW_DRAWS
             if feeders:
                 rows[s]["per_year_feeders"] = more / years
+            if rare:
+                rows[s]["upper_end_rare"] = unseen / years
             if carried:
                 rows[s]["hours_per_year_carried"] = (
                     _union(float(own[s].mean()), short, total) / years
@@ -371,6 +387,10 @@ def interruptions(
     return {
         "by_period": out,
         "n_samples": run["n_samples"],
+        "rare_outages": [
+            {"name": x["name"], "kind": x["kind"], "simulated": x["simulated"]}
+            for x in rare
+        ],
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
         "notes": [
             *lacks,

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Outages too rare for the simulated years now raise the upper end of the interruptions a year. Each such unit, shared event or feeder gets a line of its own, from a simulation in which it fails in every simulated year, weighted by the chance that it does. No page shows the count yet.
