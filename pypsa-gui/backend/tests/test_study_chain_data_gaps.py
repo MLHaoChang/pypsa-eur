@@ -442,7 +442,7 @@ def test_every_row_has_one_shape():
 def test_the_real_template_fix_targets_resolve():
     """eh_datacenter as built: each row's fix names a flow section, a component
     that exists, its first entity in the network, and a field that is a column
-    of that component's table, or the goal."""
+    of that component's table, the outage rate, or the goal."""
     from project_templates import eh_templates as T
     from services.adequacy.run_assumptions import run_assumptions
     from services.flow_sections import SECTION_IDS
@@ -467,7 +467,11 @@ def test_the_real_template_fix_targets_resolve():
             continue
         static = n.components[f["component"]].static
         assert f["entity"] in static.index, (r["key"], f["entity"])
-        assert f["field"] in static.columns, r["key"]
+        # The first write adds the outage rate's column, on every component a row can name
+        # (test_template_outage_data.py writes it through the route and reads it back).
+        assert f["field"] in static.columns or f["field"] == "outage_rate_value", r[
+            "key"
+        ]
     by = {r["key"]: r for r in out}
     lole = by["ledger:field://target_lole_h"]
     assert (
@@ -489,7 +493,6 @@ def test_a_dc_load_that_is_not_an_object_is_an_unreadable_row(tmp_path):
 def test_fields_no_write_route_is_checked_for_have_no_link():
     for field in (
         "outage_rate_basis",
-        "outage_rate_value",
         "connection_ramp",
         "oscillation",
     ):

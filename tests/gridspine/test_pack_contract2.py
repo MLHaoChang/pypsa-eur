@@ -31,6 +31,7 @@ from gridspine.readback.pack import (
     CONNECTED_READ,
     KNOWN_CONTRACT_VERSIONS,
     NO_CONNECTED,
+    Ratings,
     _truncated,
     judge_pack,
     status_counts,
@@ -407,7 +408,7 @@ def test_a_written_v2_emt_pack_reads_connected(tmp_path):
 P_STEP = _case(P_STEP_ID, "p_step", {"step_pu": 0.1}, "06")
 
 
-def _cut(tmp_path, case, channels, end, trip=None):
+def _cut(tmp_path, case, channels, end, trip=None, ratings=RATINGS):
     """The judgment of ``case`` (t_end_s 1.5 s) on a record that stops at ``end``."""
     pack = _pack2(tmp_path, [case])
     status = np.ones_like(T) if trip is None else np.where(T >= trip, 0.0, 1.0)
@@ -420,7 +421,7 @@ def _cut(tmp_path, case, channels, end, trip=None):
         },
         T[keep],
     )
-    return judge_pack(pack, PROFILE, RATINGS)
+    return judge_pack(pack, PROFILE, ratings)
 
 
 def _recovering(took):
@@ -509,6 +510,16 @@ def test_a_voltage_held_past_the_cut_is_not_a_violation(tmp_path):
     ch["v_poc_pu"] = ("pu", np.where(T < 0.2, 1.0, 0.3))
     got = _cut(tmp_path, FAULT, ch, 0.30)["cases"][0]
     assert (got["status"], got["rows"]) == ("unknown", [])
+
+
+def test_a_cut_record_of_a_plant_without_a_rated_power_says_both(tmp_path):
+    why = "the site has loads"
+    j = _cut(tmp_path, FAULT, _recovering(0.03), 0.4, ratings=Ratings(mw_missing=why))
+    (case,) = j["cases"]
+    assert case["detail"].endswith(f"; {why}") and "ends at 0.4 s" in case["detail"]
+    row = _rows(case)["active_power_recovery"]
+    assert row["status"] == "unknown"
+    assert row["detail"].endswith(why)
 
 
 def test_a_recovery_limit_one_sample_past_the_cut_is_unknown(tmp_path):

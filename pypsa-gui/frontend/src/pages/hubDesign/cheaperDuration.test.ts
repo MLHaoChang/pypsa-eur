@@ -38,6 +38,10 @@ describe('cheaperDuration', () => {
     expect(plain(cheaperDuration(finding(), levers(), report()))).toBe(SENTENCE)
   })
 
+  it('offers nothing from a table older than the latest solve', () => {
+    expect(cheaperDuration(finding(), { ...levers(), stale: true }, report())).toBeNull()
+  })
+
   it('offers no row the pack does not permit (te 49)', () => {
     const table = levers(opt(4, 3_500_000), opt(24, 3_100_000, { exceeds_pack_cap: true }))
     expect(cheaperDuration(finding(), table, report())).toBeNull()

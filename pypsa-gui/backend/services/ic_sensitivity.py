@@ -408,7 +408,9 @@ def evaluate(
         detail["wacc"] = cfg.finance["wacc_nominal"]
     else:
         cfg.finance, detail["floored"] = S.degradation_step(
-            dict(cfg0.finance or {}), delta
+            dict(cfg0.finance or {}),
+            delta,
+            storages={*n0.storage_units.index, *n0.stores.index},
         )
 
     side = PyPSAService.build_context()
@@ -423,6 +425,7 @@ def evaluate(
             stop_event,
             queue.SimpleQueue(),
             state_update=lambda **kw: sink.update(kw),
+            uc_check=False,
         )
     if stop_event.is_set():
         raise StepAborted()
@@ -453,6 +456,7 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     from services.finance.engine import run_case
+    from services.finance import irr_note
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -465,6 +469,16 @@ def evaluate(
     return {
         "npv": _num(m.get("project_post_tax_npv")),
         "irr": _num(m.get("project_post_tax_irr")),
+        **(
+            {
+                "irr_note": note,
+                "irr_note_figures": irr_note.figures(
+                    result.flags, m, "project_post_tax"
+                ),
+            }
+            if (note := irr_note.notes(result.flags, m).get("project_post_tax"))
+            else {}
+        ),
         "flags": list(result.flags),
         **detail,
     }
@@ -927,6 +941,7 @@ def _publish_step(
     error: dict | None = None,
     metrics: dict | None = None,
     sections: dict | None = None,
+    warnings: list[str] | None = None,
 ):
     """The outcome row. Best effort, as every publisher: a failure is logged."""
     from services import run_evidence as RE
@@ -946,6 +961,7 @@ def _publish_step(
             error=error,
             metrics=metrics,
             sections=sections,
+            warnings=warnings,
         )
     except Exception:  # noqa: BLE001 - the outcome stays unpublished, never invented
         logger.exception(
@@ -1138,7 +1154,13 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
         "flags": [str(f) for f in vals.get("flags") or []][:20],
     }
     if (
-        _publish_step(token, "completed", metrics=metrics, sections={"step": step})
+        _publish_step(
+            token,
+            "completed",
+            metrics=metrics,
+            sections={"step": step},
+            warnings=[f"IRR: {vals['irr_note']}"] if vals.get("irr_note") else None,
+        )
         is None
     ):
         # The values could not be kept: the attempt still gets its outcome row.

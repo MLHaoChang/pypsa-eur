@@ -72,14 +72,18 @@ def _lines(n, cfg, owner="developer", **fin):
     fin = {
         "annualise": True,
         "cod_by_asset": {"pv": COD, "bess": COD},
-        "degradation_by_asset": {"pv": 0.0},
+        # No wear: what a contract pays is compared year by year.
+        "degradation_by_asset": {"pv": 0.0, "bess": [0.0]},
         **fin,
     }
     if "bess" not in n.storage_units.index:
         fin["cod_by_asset"] = {"pv": COD}
+        fin["degradation_by_asset"] = {
+            a: v for a, v in fin["degradation_by_asset"].items() if a != "bess"
+        }
     if "wind" in n.generators.index:
         fin["cod_by_asset"] = {**fin["cod_by_asset"], "wind": COD}
-        fin["degradation_by_asset"] = {"pv": 0.0, "wind": 0.0}
+        fin["degradation_by_asset"] = {**fin["degradation_by_asset"], "wind": 0.0}
     case = _case(n, cfg, _fin(**fin), owner=owner)
     op = build_operating(case, build_timeline(case))
     return case, op, lambda key, year: op.lines[key][op.tl.index(year)]

@@ -21,7 +21,7 @@ def lp_scaled_load_frame(n, cfg=None, source: str = "lopf", from_state: bool = T
     Prefers ``loads_t.p`` (the solver OUTPUT, which already carries the LP-time
     ``load_scalers`` growth) when present; otherwise falls back to
     ``loads_t.p_set`` (the BASE input profile) and re-applies the per-carrier /
-    per-period scalers from ``cfg``. Returns a DataFrame (snapshots × loads) or
+    per-period scalers from ``cfg``; a load typed as one number gets a column. Returns a DataFrame (snapshots × loads) or
     ``None``. Never mutates the source frame.
 
     ``from_state``: when True (default, live network) the LP-stage `_state`
@@ -39,19 +39,13 @@ def lp_scaled_load_frame(n, cfg=None, source: str = "lopf", from_state: bool = T
         df = getattr(getattr(n, "loads_t", None), "p", None)
     already_scaled = df is not None and not df.empty
     if not already_scaled:
-        df = getattr(getattr(n, "loads_t", None), "p_set", None)
-    if df is None or df.empty:
-        return None
-    if not already_scaled:
         # Phase 12c-0: the fallback is the LP's own resolution, from the one
         # module that owns it — the previous inline copy diverged from the LP
         # (no `multi_investment_periods` gate, `f == f` for `isfinite`, an
         # `"electrical"` carrier fallback; v3 review, finding 7).
-        from services.adequacy.demand import lp_demand_frame
-        df = lp_demand_frame(n, cfg)
-        if df is None or df.empty:
-            return None
-    return df
+        from services.adequacy.demand import lp_demand_frame, with_constant_loads
+        df = with_constant_loads(n, lp_demand_frame(n, cfg))
+    return None if df is None or df.empty else df
 
 
 def corrected_marginal_prices(n, from_state: bool = True, *, result_df=None):

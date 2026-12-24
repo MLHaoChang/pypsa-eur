@@ -91,6 +91,10 @@ SWITCHED_OFF_LCOE = (
 )
 BUSY = ("unavailable", "The project is busy. Try again in a moment.")
 INPUTS_CHANGED = ("stale", "The inputs changed since this solve.")
+RULES_CHANGED = (
+    "stale",
+    "The app now solves this project more accurately. Run it again.",
+)
 LOAD_FLOW_REPLACED = ("unavailable", "A load flow replaced the results of this solve.")
 NOT_COMPARED = (
     "unavailable",
@@ -185,6 +189,8 @@ SOLVE_FINGERPRINTS = (
 
 def _unverified(ctx):
     """Why `calculations.solve_matches_inputs` said no, in its own order."""
+    from services.solver import solve_rules
+
     state = ctx.solver_state
     if state.get("ac_pf_results") is not None or state.get("lopf_results") is not None:
         return LOAD_FLOW_REPLACED
@@ -193,6 +199,8 @@ def _unverified(ctx):
     # Nothing recorded, nothing compared: not the same as a comparison that failed.
     if not all(ctx.network.meta.get(key) for key in SOLVE_FINGERPRINTS):
         return NOT_COMPARED
+    if solve_rules.outdated_in(ctx):
+        return RULES_CHANGED
     return INPUTS_CHANGED
 
 
@@ -350,6 +358,11 @@ def _checked(ctx, card_id):
             code = next((s.get("reason") for s in slots if s["metric"] == metric), None)
             if _no_tile(card_id, code):
                 return None
+            if card_id == "lcoe" and raw.get("lcoe_not_established"):
+                why = raw["lcoe_not_established"]
+                return _card(
+                    card_id, state="unavailable", reason=f"{why[0].upper()}{why[1:]}."
+                )
             if card_id == "time_to_power":
                 state, why = _ttp_words(code)
                 return _card(card_id, state=state, reason=why)

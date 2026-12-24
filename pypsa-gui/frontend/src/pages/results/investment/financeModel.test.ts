@@ -103,6 +103,38 @@ describe('the report', () => {
     expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
   })
 
+  it('an LCOE that is not established says why, in the report’s own words (E5-02)', () => {
+    const why = 'the investment adds almost no electricity'
+    const rows = headlines({ lcoe_finance_consistent_eur_per_mwh: null, sections: { project: { status: 'ok', payload: {
+      lcoe_nominal_per_mwh: null, lcoe_real_per_mwh: null, lcoe_not_established: why } } } })
+    expect(rows.filter(h => h.id.startsWith('lcoe')).map(h => h.note)).toEqual([why, 'for the same reason as above'])
+    const shown = headlines({ lcoe_finance_consistent_eur_per_mwh: 87.8, sections: { project: { status: 'ok', payload: {
+      lcoe_not_established: null } } } })
+    expect(shown.find(h => h.id === 'lcoe')!.note).toBeNull()
+    const flags = ['lcoe_not_established:investment_adds_almost_no_energy']
+    const report = (p: object) => ({ sections: { project: { status: 'ok' as const, payload: { flags, ...p } } } })
+    expect(projectFlagWords(flags, statedFlags(report({ lcoe_not_established: why })))).toEqual([])
+    expect(projectFlagWords(flags, statedFlags(report({})))).toEqual(['The LCOE is not established.'])
+  })
+
+  it('an IRR that hangs on its early income stands last, with its note (IRR-NOTE-1)', () => {
+    const flags = ['project_pre_tax:irr_hangs_on_early_income:0.03:0.09:1']
+    const report = { project_irr_pre_tax: 0.24, project_irr_post_tax: 0.2, npv_at_wacc: 5, sections: { project: { status: 'ok' as const, payload: {
+      flags, irr_notes: { project_pre_tax: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' } } } } }
+    const rows = headlines(report)
+    expect(rows[0].id).toBe('project_irr_post_tax')
+    expect(rows.find(h => h.id === 'project_irr_post_tax')!.aside).toBeUndefined()
+    expect(rows.at(-1)).toMatchObject({ id: 'project_irr_pre_tax', value: 0.24, aside: 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.' })
+    expect(projectFlagWords(flags, statedFlags(report))).toEqual([])
+  })
+
+  it('the question under the LCOE names the added output only with a comparison site (E5-02)', () => {
+    const asks = (p: Record<string, unknown>) => headlines({ sections: { project: { status: 'ok', payload: p } } }).find(h => h.id === 'lcoe')!.asks
+    expect(asks({ lcoe_not_established: null, has_counterfactual: true })).toMatch(/^Break-even for the added output: .*adds over the comparison site/)
+    expect(asks({ lcoe_not_established: null, has_counterfactual: false })).toMatch(/^Break-even for all output/)
+    expect(asks({ has_counterfactual: true })).toMatch(/^Break-even for all output/)   // a report from before
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
@@ -354,6 +386,12 @@ describe('project finance flags in plain words', () => {
       'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
+  it('says what a contract at a market price needs, and what of it grows (E5-08)', () => {
+    expect(projectFlagWords(['contract_market_growth_missing:ppa_1', 'ppa_bounds_not_indexed:ppa_1'])).toEqual([
+      'Contract “ppa_1” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.',
+      "The floor and cap of contract “ppa_1” stay as typed in every year. Its market price grows with the export price, and its premium with the contract's own indexation.",
+    ])
+  })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
     expect(projectFlagWords([
       'degradation_dispatch_not_established:bess_new',
@@ -407,6 +445,30 @@ const siteToday = { sections: { project: { status: 'ok', payload: {
   flags: DC_FLAGS, counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today',
     notes: ['The site as it stands cannot meet the island requirements without the new builds, so it is compared without them.'] } } } } } as never
 
+it('says which write-off a later purchase takes when its own is closed (E5-07)', () => {
+  expect(projectFlagWords([
+    'depreciation_class_closed:campus:tr#1:2039:afa_20', 'depreciation_class_closed:bess:2039,2051:cca_43.1',
+    'depreciation_class_closed:bess:2025-03-01:afa_20',
+    'first_year_allowance_closed:bess:2031,2032,2033,2034,2035,2036,2037',
+  ])).toEqual([
+    expect.stringMatching(/^The tax write-off set for “.+” is not available for purchases in 2039: straight-line over 20 years is used instead\.$/),
+    'The tax write-off set for “bess” is not available for purchases in 2039 and 2051: Class 43.1 is used instead.',
+    'The tax write-off set for “bess” is not available for a purchase on 1 March 2025: straight-line over 20 years is used instead.',
+    'The first-year tax allowance is not available for “bess” in 2031, 2032, 2033, 2034, 2035 and 2 more: the ordinary half-year rule is used instead.',
+  ])
+})
+
+it('says that the German declining balance was taken as a default, and how to change it', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
+  expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
+    + 'declining balance, because its acquisition date falls in a period that allows it. '
+    + 'To use straight-line instead, set its depreciation class in the finance inputs.'])
+  const [many, ...rest] = said(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  expect(rest).toEqual([])
+  expect(many).toMatch(/^“a”, “b”, “c”, “d”, “e” and 2 more have no .+ set their depreciation classes in the finance inputs\.$/i)
+  expect(projectFlagWords(['degressive_afa_elected'])[0]).toMatch(/^An asset has no depreciation class of its own/)
+})
+
 describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('words every flag the data-centre case emits, with no raw code left', () => {
     const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))
@@ -417,7 +479,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'The bill effect of generator degradation is a first-order estimate.',
       'The bill effect of generator degradation covers only the bill items priced by volume.',
       'The island capability carries a mean critical load of 32.161 MW.',
-      'The LCOE is computed on the incremental cash against the comparison site.',
+      'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
       'Levelised storage cost is not established: bess new does not discharge in the solved dispatch.',
       'Grid import is a meter link with no cost of its own, so it is not counted as an investment.',
       'Trade tax (GewSt): the tax value not yet depreciated is deducted in the last year of the case.',
@@ -509,6 +571,28 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     ])
   })
 
+  it('says where the wear of a battery is not counted, and why (E5-23)', () => {
+    expect(projectFlagWords([
+      'battery_fade_losing_years:2034',
+      'battery_fade_losing_years:2034+2035+2036',
+      'battery_fade_losing_years:2030+2034',
+      'battery_fade_not_established:bess:supply_price:several_priced_generators',
+      'battery_fade_other_owner:bess',
+      'battery_fade_site_needs_it:bess:1460.2',
+      'battery_fade_straight_line:resale',
+      'battery_fade_straight_line:energy',
+    ])).toEqual([
+      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted in that year: a smaller battery would lose less.',
+      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'The wear of bess is not counted, because a price or a flow without it is not known, so later years are optimistic.',
+      "Bess belongs to another owner. Its wear is not counted in this owner's figures.",
+      "The site's connection cannot replace 1.46 GWh a year from bess. That part is not reduced as it loses capacity, so later years are optimistic.",
+      'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.',
+      'The tariff item “energy” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
+    ])
+  })
+
   it('tells the seller why its market sales are lower', () => {
     expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
       "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
@@ -520,6 +604,27 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
     expect(projectFlagKeys.stated).toEqual(['baseline_island_rows_relaxed', 'counterfactual_basis:site_today',
                                             'counterfactual_no_plant', 'counterfactual_existing_only'])
+  })
+})
+
+describe('a study asset drawn from a network element that has a cost too (E6-13)', () => {
+  const FLAG = 'extra_asset_same_as_network_asset:'
+  const EFFECT = ', which has a cost in the network too. If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
+  const texts = (...vs: string[]) => projectFlagLines(vs.map(v => FLAG + v)).map(l => l.text)
+
+  it('names both, also when a name holds a colon or a hash', () => {
+    expect(texts('campus:TR_132_33_63#1:GRID_IMPORT')).toEqual(
+      [`“TR 132 33 63 #1” from the grid study was drawn from “GRID_IMPORT”${EFFECT}`])
+    expect(texts('campus:TR#12:T: 1#2')).toEqual([`“TR #12” from the grid study was drawn from “T: 1#2”${EFFECT}`])
+  })
+
+  it('gives one line per network element, with at most five names', () => {
+    expect(texts('campus:TR#1:A', 'campus:CB#1:B', 'campus:TR#2:A')).toEqual([
+      `“TR #1” and “TR #2” from the grid study were drawn from “A”${EFFECT}`,
+      `“CB #1” from the grid study was drawn from “B”${EFFECT}`])
+    const units = (n: number) => texts(...Array.from({ length: n }, (_, i) => `campus:TR#${i + 1}:A`))
+    expect(units(5)).toEqual([`“TR #1”, “TR #2”, “TR #3”, “TR #4” and “TR #5” from the grid study were drawn from “A”${EFFECT}`])
+    expect(units(7)).toEqual([`“TR #1”, “TR #2”, “TR #3”, “TR #4”, “TR #5” and 2 more from the grid study were drawn from “A”${EFFECT}`])
   })
 })
 

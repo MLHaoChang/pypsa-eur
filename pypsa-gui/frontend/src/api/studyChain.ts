@@ -243,8 +243,8 @@ export const powerQualityKey = (project: string | null) => nk(project, 'study-ch
 export const studyAssumptionsKey = (project: string | null) => nk(project, 'study-chain', 'assumptions')
 
 /** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
- *  the app's error toast (review-ux al). */
-export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open'])
+ *  the app's error toast (review-ux al). `network_busy` is tried again, then said in the card (`BusyRead`). */
+export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open', 'network_busy'])
 
 export const powerQualityApi = {
   get: (project: string) =>

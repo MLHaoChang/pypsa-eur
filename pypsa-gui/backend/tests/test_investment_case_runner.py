@@ -263,13 +263,17 @@ def test_synchronous_refusals():
 # ── digests and staleness ────────────────────────────────────────────────────
 
 
+#: Stated at 0 % capex growth, no cost changes its money: no rule of E5-24 in the key.
+_FINANCE = {"a": 1, "escalation": {"capex": 0.0}}
+
+
 def test_assumptions_digest_moves_with_each_part():
-    base = dict(finance={"a": 1}, commercial={"poc_link": "x", "value_flows": {"p": 1}},
+    base = dict(finance=_FINANCE, commercial={"poc_link": "x", "value_flows": {"p": 1}},
                 dispatch="d0", packs={"us_federal": "h1"})
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config",
-                          "dispatch", "packs", "owner_assets", "extra_assets"}
+                          "dispatch", "packs", "owner_assets", "extra_assets", "case_rules"}
     assert parts["owner_assets"] is None and parts["extra_assets"] is None
     assert assumptions_digest(**base)[0] == h0                       # deterministic
     for key, val in (("finance", {"a": 2}), ("dispatch", "d1"), ("packs", {"us_federal": "h2"}),
@@ -306,22 +310,20 @@ def test_a_case_on_another_study_run_is_another_key():
     assert staleness(stored, (h_b, p_b))["changed"] == ["run_source"]
 
 
-@pytest.mark.parametrize("contract", [{"type": "ppa"}, {"type": "cfd"},
-                                      {"id": "old", "price": 50.0}, {"id": "old", "strike": 50.0}],
-                         ids=["ppa", "cfd", "untagged ppa", "untagged cfd"])
-def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_date(contract):
-    """E5-01: the LCOE's rule changed for a losing PPA or CfD. A report stored before it reads out
-    of date and names the rule; a project without such a contract keeps its key."""
-    base = dict(finance={"a": 1}, dispatch="d0", packs={})
-    h, parts = assumptions_digest(**base, commercial={"contracts": [{"type": "lease"}, contract]})
-    before = {k: v for k, v in parts.items() if k != "case_rules"}
+@pytest.mark.parametrize("stored_rules", [{}, {"case_rules": {"lcoe": 1}}], ids=["none", "E5-01"])
+@pytest.mark.parametrize("contracts", [[], [{"type": "lease"}], [{"type": "ppa"}], [{"id": "old", "strike": 50.0}]])
+def test_a_case_stored_under_an_older_lcoe_rule_is_out_of_date(contracts, stored_rules):
+    """E5-01 and E5-02 changed the LCOE's rule. A report stored before either reads out of date and
+    names the rules, with and without a contract."""
+    h, parts = assumptions_digest(finance={"a": 1}, dispatch="d0", packs={}, commercial={"contracts": contracts})
+    before = {k: v for k, v in parts.items() if k != "case_rules"} | stored_rules
     stored = refused_finance_report("x", assumptions_hash=json_digest(before)).model_dump(mode="json")
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
-    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "dr"}]},
-                       {"contracts": [{"id": "old", "availability_eur_per_mw_year": 1.0}]}):
-        assert "case_rules" not in assumptions_digest(**base, commercial=commercial)[1]
+    level = {"escalation": {"capex": 0}}     # E5-24's rule stays out
+    for none in (None, {}):         # no commercial config: neither rule reaches the case
+        assert "case_rules" not in assumptions_digest(finance=level, dispatch="d0", packs={}, commercial=none)[1]
 
 
 def test_staleness_is_never_silently_current():
@@ -420,7 +422,7 @@ def test_b6_the_counterfactual_block_and_one_cfads_definition():
 
 
 def test_b1_the_solver_config_is_part_of_the_staleness_key():
-    base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={},
+    base = dict(finance=_FINANCE, commercial=None, dispatch="d0", packs={},
                 solver={"discount_rate": 0.07, "finance": {"a": 1}, "commercial": None})
     h0, parts = assumptions_digest(**base)
     # IC G3: the two new parts (R-4, F-2) are in every key.
@@ -550,6 +552,8 @@ def test_the_tax_note_names_each_missing_input_in_words():
     assert tax_note(["input_missing:tax_losses", "tax_pack_missing"]) == (
         "tax losses are not set: choose how they are used in Finance inputs › Tax losses; "
         "no tax pack is set: choose one in Finance inputs › Tax pack")
+    assert tax_note(["tax_input_missing:depreciation_class:pv:no rule for 2019"]) == (
+        "the tax pack needs a depreciation class for “pv” (no rule for 2019): set it in Finance inputs")
     assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
         "the tax pack needs hebesatz pct: set it in Finance inputs")
     assert tax_note([]) == "not established"
@@ -583,14 +587,14 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
 
 
 @pytest.mark.parametrize("contract, rules", [
-    ({"type": "ppa", "kind": "pay_as_produced"}, {"lcoe"}),
-    ({"type": "ppa", "kind": "baseload"}, {"lcoe", "contract_market_part", "contract_on_new_plant"}),
-    ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"lcoe", "contract_market_part"}),
-    ({"type": "ppa", "settlement": "financial"}, {"lcoe", "contract_market_part"}),
-    ({"type": "cfd"}, {"lcoe", "contract_market_part"}),
-    ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"lcoe", "contract_share"}),
-    ({"type": "ppa", "changes_dispatch": True}, {"lcoe"}),
-    ({"type": "ppa", "share": 0.5}, {"lcoe"}),
+    ({"type": "ppa", "kind": "pay_as_produced"}, set()),
+    ({"type": "ppa", "kind": "baseload"}, {"contract_market_part", "contract_on_new_plant"}),
+    ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"contract_market_part"}),
+    ({"type": "ppa", "settlement": "financial"}, {"contract_market_part"}),
+    ({"type": "cfd"}, {"contract_market_part"}),
+    ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"contract_share"}),
+    ({"type": "ppa", "changes_dispatch": True}, set()),
+    ({"type": "ppa", "share": 0.5}, set()),
     ({"type": "lease"}, {"contract_on_new_plant"}),
     ({"type": "dr"}, set()),
     ({"id": "old", "annual_payment": 1.0}, {"contract_on_new_plant"}),       # an untagged lease
@@ -598,7 +602,7 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
 def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
     from services.finance.investment_case_runner import case_rules
 
-    assert case_rules({"contracts": [contract]}) == {r: 1 for r in rules}
+    assert case_rules({"contracts": [contract]}) == {"lcoe": 2} | {r: 1 for r in rules}
 
 
 @pytest.mark.parametrize("kind, terms, twice", [

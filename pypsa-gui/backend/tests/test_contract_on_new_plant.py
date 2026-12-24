@@ -125,6 +125,58 @@ def test_the_fee_of_a_contract_on_standing_plant_does_not_count_and_the_case_say
     assert KEPT in case.flags
 
 
+def _service(cid, **fee):
+    return {
+        "type": "eaas",
+        "id": cid,
+        "provider": "Leasing GmbH",
+        "customer": "site",
+        "asset_ids": ["bess"],
+        "tenor_years": 10,
+        **fee,
+    }
+
+
+@pytest.mark.live_solve
+def test_the_case_names_a_yearly_service_fee_and_no_fee_that_follows_the_energy(
+    reset_backend,
+):
+    case, _, _ = _run(
+        _service("yearly", fee_eur_per_year=FEE),
+        _service("by_energy", fee_eur_per_mwh=5.0),
+    )
+    paid = {
+        ln.contract_id
+        for t in case.counterfactual
+        for ln in t.lines
+        if ln.contract_id and ln.amount
+    }
+    assert paid == {"yearly", "by_energy"}
+    named = [f for f in case.flags if f.startswith("counterfactual_keeps_contract_fee")]
+    assert named == ["counterfactual_keeps_contract_fee:yearly"]
+
+
+def test_the_site_as_it_stands_is_solved_without_the_contract_too():
+    n, com = _site(pv_cost=500_000.0)
+    com["contracts"] = [_lease("pv"), _lease("bess", cid="stands")]
+    cfg = SimpleNamespace(commercial=com, island_constraints=False)
+    seen = []
+
+    def solve(conf, *_a, **_kw):
+        seen.append([c["id"] for c in conf.commercial["contracts"]])
+        return "warning", "infeasible"
+
+    plan = B.BaselinePlan(
+        removed=(("Generator", "pv", 0.0),),
+        kept=(("StorageUnit", "bess"),),
+        flags=(),
+        fixed=(),
+    )
+    with pytest.raises(B.BaselineRefused):
+        B.solve_baseline(n, cfg, plan, solve=solve)
+    assert seen == [["stands"]] and len(cfg.commercial["contracts"]) == 2
+
+
 def test_only_a_case_with_a_fixed_fee_reads_out_of_date():
     from services.finance.investment_case_runner import case_rules
 
