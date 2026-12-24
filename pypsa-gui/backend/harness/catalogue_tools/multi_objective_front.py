@@ -30,7 +30,7 @@ TOOLS = [
         "out_of_date (text when the network changed after the run: the figures "
         "are the old network's), headers {level, reliability, lole, cost, co2}, "
         "rows [{index, label '#1', ok, failure, level, co2_cap, cost, currency, capex, "
-        "opex, reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
+        "opex, battery_wear (the part of opex sizing charged for worn cells, no payment), reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
         "the front', 'dominated by #2', 'not judged'), chosen, built ['name: "
         "size unit']}] (a null figure was not read: say so, never zero), notices, applied, network_revision}. Omit `source` for the "
         "panel's own pick (the front study, else the Energy Hub one). Use "

@@ -219,11 +219,16 @@ function hasStorage(payload: Obj): boolean {
   return !!b && isObj(b.assets) && Object.keys(b.assets).length > 0
 }
 
+/** The sizing leaves out tax, and its prices do not rise: neither NPV is what it maximises. */
+export const SIZED_BEFORE_TAX = 'Sized before tax: the sizing finds the lowest yearly cost before tax. It does not aim for the highest NPV.'
+
 export const HEADLINES: HeadlineSpec[] = [
   { id: 'project_irr_pre_tax', label: figureName('project_irr_pre_tax'), kind: 'pct',
     top: 'project_irr_pre_tax', section: 'project', keys: ['project_pre_tax_irr'] },
   { id: 'project_irr_post_tax', label: figureName('project_irr'), kind: 'pct',
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
+  { id: 'project_npv_pre_tax', label: figureName('project_npv_pre_tax'), kind: 'money', optional: true,
+    section: 'project', keys: ['project_pre_tax_npv'], asks: SIZED_BEFORE_TAX },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
   { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
@@ -1259,8 +1264,8 @@ const GRID_STUDY: CampusLink = { label: 'Grid study ›', section: 'scenarios', 
 export const CAMPUS_REFUSALS: Record<string, CampusRefusal> = {
   // A flag, not a refusal: the case is built without the campus equipment.
   campus_study_stale: {
-    text: 'The grid study no longer matches the campus file, the network or the asset library, so '
-      + 'the case leaves out its equipment.',
+    text: 'The grid study no longer matches the campus file, the network, the asset library or the '
+      + 'grid code, so the case leaves out its equipment.',
     links: [{ ...GRID_STUDY, label: 'Run the grid study again in Grid study ›' }],
   },
   campus_assets_money_year_mismatch: {

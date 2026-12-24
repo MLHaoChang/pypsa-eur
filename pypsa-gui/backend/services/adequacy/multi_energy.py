@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pandas as pd
-
 ATTRIBUTION_DEDICATED = "dedicated_bus_by_carrier"
 ATTRIBUTION_PER_LOAD = "per_load_slack"
 HONESTY_DEDICATED = (
@@ -33,27 +31,38 @@ def _carrier_key(raw) -> str:
     return _canonical_load_carrier_key(raw)
 
 
-def bus_carrier_key(n, bus: str) -> str | None:
+def _electric(n) -> tuple[set[str], set[str]]:
+    """The electric Loads and buses (``carrier_kind``): the ones the certification counts."""
+    from services.carrier_kind import demand_buses, electric_loads
+
+    return set(electric_loads(n)), demand_buses(n)
+
+
+def bus_carrier_key(n, bus: str, electric=None) -> str | None:
     buses = getattr(n, "buses", None)
     if buses is None or bus not in buses.index:
         return None
-    if "carrier" not in getattr(buses, "columns", []):
+    if "carrier" not in getattr(buses, "columns", []) or str(bus) in (electric or _electric(n))[1]:
         return "electrical"
     return _carrier_key(buses.at[bus, "carrier"])
 
 
-def load_carrier_key(n, load_id: str) -> str | None:
+def load_carrier_key(n, load_id: str, electric=None) -> str | None:
+    """The group a Load's unmet energy is shown in. Its own carrier decides where it names another energy, also
+    on an electric bus: this section groups by purpose, while the targets count by the bus. ``electric`` is
+    ``_electric(n)``, for a caller that asks about many."""
+    from services.carrier_kind import ELECTRICITY, carrier_kind
+
     loads = getattr(n, "loads", None)
     if loads is None or loads.empty or load_id not in loads.index:
         return None
-    raw = None
-    if "carrier" in loads.columns:
-        raw = loads.at[load_id, "carrier"]
-    if raw is None or (isinstance(raw, float) and pd.isna(raw)) or str(raw).strip() == "":
-        bus = str(loads.at[load_id, "bus"]) if "bus" in loads.columns else None
-        if bus is not None:
-            return bus_carrier_key(n, bus)
-    return _carrier_key(raw)
+    electric = electric or _electric(n)
+    own = loads.at[load_id, "carrier"] if "carrier" in loads.columns else None
+    if str(load_id) in electric[0] and carrier_kind(own) in (ELECTRICITY, None):
+        return "electrical"
+    key = _carrier_key(own)
+    # Its bus is not electric, so an own carrier "AC" (or none) says nothing.
+    return bus_carrier_key(n, str(loads.at[load_id, "bus"]), electric) if key == "electrical" else key
 
 
 def carrier_columns(n, columns, carrier: str) -> list[str]:
@@ -61,12 +70,13 @@ def carrier_columns(n, columns, carrier: str) -> list[str]:
     want = str(carrier)
     out: list[str] = []
     loads = getattr(n, "loads", None)
+    electric = _electric(n)
     for col in columns:
         key = None
         if loads is not None and not loads.empty and col in loads.index:
-            key = load_carrier_key(n, str(col))
+            key = load_carrier_key(n, str(col), electric)
         else:
-            key = bus_carrier_key(n, str(col))
+            key = bus_carrier_key(n, str(col), electric)
         if key is None:
             continue
         if key == want:
@@ -79,23 +89,20 @@ def dedicated_carrier_violations(n) -> list[str]:
     Return human-readable violations when a bus is not carrier-dedicated.
 
     A bus is dedicated when every Load on it has the same canonical carrier
-    key as ``buses.carrier`` (blank bus carrier → electrical). Empty buses
+    key as the bus: electrical for an electric bus, else its carrier. Empty buses
     (no loads) are not violations.
     """
     loads = getattr(n, "loads", None)
-    buses = getattr(n, "buses", None)
     if loads is None or loads.empty or "bus" not in loads.columns:
         return []
     violations: list[str] = []
+    electric = _electric(n)
     for bus, group in loads.groupby(loads["bus"].astype(str)):
-        bus_key = bus_carrier_key(n, str(bus))
+        bus_key = bus_carrier_key(n, str(bus), electric)
         if bus_key is None:
             violations.append(f"bus {bus}: missing from network.buses")
             continue
-        load_keys: set[str] = set()
-        for name, row in group.iterrows():
-            raw = row.get("carrier") if "carrier" in group.columns else None
-            load_keys.add(_carrier_key(raw))
+        load_keys = {load_carrier_key(n, str(name), electric) for name in group.index}
         if len(load_keys) > 1:
             violations.append(
                 f"bus {bus}: mixed load carriers {sorted(load_keys)} "
@@ -110,21 +117,10 @@ def dedicated_carrier_violations(n) -> list[str]:
 
 def _has_non_electrical_loads(n) -> bool:
     loads = getattr(n, "loads", None)
-    buses = getattr(n, "buses", None)
-    if loads is not None and not loads.empty:
-        for _name, row in loads.iterrows():
-            raw = row.get("carrier") if "carrier" in loads.columns else None
-            if _carrier_key(raw) != "electrical":
-                return True
-    if buses is not None and not buses.empty and "carrier" in buses.columns:
-        if loads is None or loads.empty:
-            return False
-        for b in buses.index:
-            if bus_carrier_key(n, str(b)) not in (None, "electrical"):
-                on_bus = loads["bus"].astype(str) == str(b)
-                if bool(on_bus.any()):
-                    return True
-    return False
+    if loads is None or loads.empty:
+        return False
+    electric = _electric(n)
+    return any(load_carrier_key(n, str(load), electric) not in (None, "electrical") for load in loads.index)
 
 
 def ens_by_carrier_mwh(n, period_mwh) -> dict[str, float]:
@@ -138,11 +134,12 @@ def ens_by_carrier_mwh(n, period_mwh) -> dict[str, float]:
     bp = period_mwh
     loads = getattr(n, "loads", None)
     totals: dict[str, float] = {}
+    electric = _electric(n)
     for col in bp.columns:
         if loads is not None and not loads.empty and col in loads.index:
-            key = load_carrier_key(n, str(col))
+            key = load_carrier_key(n, str(col), electric)
         else:
-            key = bus_carrier_key(n, str(col))
+            key = bus_carrier_key(n, str(col), electric)
         if key is None:
             continue
         totals[key] = totals.get(key, 0.0) + float(bp[col].clip(lower=0.0).sum())
