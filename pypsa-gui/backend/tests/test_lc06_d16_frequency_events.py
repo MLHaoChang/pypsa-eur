@@ -442,7 +442,7 @@ def test_e4_each_block_steps_the_genset_alone_from_nominal(make_hub, droop):
     assert (_gen_df(20.0, 1e-6) / 1e-6) == pytest.approx(_gen_rocof0(20.0), rel=1e-4)    # the form's own 0⁺
 
 
-def test_e4_at_n_plus_1_drops_the_largest_genset_and_waits_for_the_slowest(make_hub):
+def test_e4_at_n_plus_1_drops_the_largest_genset_and_waits_for_the_rest(make_hub):
     """N+1 with a second, 80 MW genset starting at 20 s. For the power the
     largest is out: the 60 MW genset alone picks up the blocks with the same
     figures. For the time the quick one is out (ISLAND-FREQ-1): the bus waits
