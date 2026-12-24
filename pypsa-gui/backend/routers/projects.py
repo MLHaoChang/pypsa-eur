@@ -760,17 +760,14 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
     `LP_DISPATCH_SAVED` holds the LP's tables whatever its record says, so it
     is never disclosed (GK A 3). `ctx` defaults to the active context."""
     ctx = ctx or PyPSAService.get_active_context()
-    from services.ac_pf_service import without_staged_flow
-
     lp = data.get("lopf_results")
     with ctx.mutation_lock:
-        with ctx.solver_state_lock:
-            ctx.solver_state.update(without_staged_flow(ctx.network, ctx.solver_state))
-        if isinstance(lp, dict) and lp and data.get("ac_pf_results"):
+        saved_lp = isinstance(lp, dict) and lp and data.get("ac_pf_results")
+        if saved_lp:
             from services.ac_pf_service import keep_lp_tables
             keep_lp_tables(ctx.network, lp)
-            return
-        if _read_meta(project_dir).get(LP_DISPATCH_SAVED) is True:
+        staged = _drop_staged_flow(ctx, project_dir, bool(saved_lp))
+        if saved_lp or staged or _read_meta(project_dir).get(LP_DISPATCH_SAVED) is True:
             return
         # The saved condition names the last solve: `ac_pf` in it is a flow
         # (standalone or chained), anything else is an LP-only solve, whose
@@ -797,6 +794,22 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
             "the AC power flow, not the LP, and its LP dispatch was not kept. "
             "Re-run the solve to see the LP dispatch.",
         )
+
+
+def _drop_staged_flow(ctx, project_dir: pathlib.Path, saved_lp: bool) -> bool:
+    """Take a stored flow over investment periods out of a loaded project (`without_staged_flow`). ``network.nc``
+    holds that flow's own tables when no LP table was kept and the last solve was a flow: chained, on its own, or the
+    settings' power flow alone, whose condition is "ok"."""
+    from services.ac_pf_service import without_staged_flow
+
+    meta = _read_meta(project_dir)
+    condition = str(meta.get("condition") or "")
+    last_was_flow = "ac_pf" in condition or condition in ("ok", "")
+    tables_from_flow = not saved_lp and meta.get(LP_DISPATCH_SAVED) is not True and last_was_flow
+    with ctx.solver_state_lock:
+        changes = without_staged_flow(ctx.network, ctx.solver_state, tables_from_flow)
+        ctx.solver_state.update(changes)
+    return bool(changes)
 
 
 def _saved_condition(meta: dict, n) -> str:

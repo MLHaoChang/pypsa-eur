@@ -188,17 +188,27 @@ def keep_lp_tables(n, lopf_results: dict) -> None:
     _restore_result_state(n, snap)
 
 
-def without_staged_flow(n, state: dict) -> dict:
+def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
     """What to change in a loaded project's ``state`` whose stored AC power flow ran over investment periods (E3-11):
-    that flow counted every branch in every period, so it is no result, and the run says why. The optimisation's own
-    tables stay in the network. Empty when there is nothing to change."""
+    that flow counted every branch in every period, so it is no result, and the run says why. Its tables leave ``n``
+    too: with ``tables_from_flow``, ``n`` holds nothing else and reads as not solved; otherwise the optimisation's
+    own tables stay. Empty when there is nothing to change. The caller holds the network's lock."""
+    from services.dispatch_status import clear_dispatch
     from services.period_utils import has_stages
     from services.validation_service import AC_PF_NO_STAGES
 
-    if state.get("ac_pf_results") is None or not has_stages(n):
+    if not has_stages(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
         return {}
     flow = {key: None for key in state if str(key).startswith("ac_pf_")}
-    return {**flow, "lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+    flow |= {"lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+    if tables_from_flow:
+        clear_dispatch(n)
+        return flow | {"status": "idle", "condition": None, "objective": None, "solve_time": None}
+    for key in _PF_ONLY_RESULTS:
+        accessor_name, attr = key.split(".", 1)
+        table = getattr(getattr(n, accessor_name), attr)
+        setattr(getattr(n, accessor_name), attr, table.iloc[:, :0].copy())
+    return flow
 
 
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:

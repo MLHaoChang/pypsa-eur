@@ -5,6 +5,7 @@ built in 2040: the plan has 40 / 0 MW in 2030, the flow 20 / 20, so an early ove
 """
 
 import ast
+import io
 import queue
 import threading
 from pathlib import Path
@@ -109,7 +110,8 @@ STARTS_THE_FLOW = {
 }
 
 
-def test_no_other_function_starts_the_flow():
+def _callers(names: set, *folders: Path, skip: tuple = ()) -> set:
+    """``(file, function)`` of every call of one of ``names``."""
     found = set()
 
     def walk(node, rel, function):
@@ -123,21 +125,59 @@ def test_no_other_function_starts_the_flow():
                 name = getattr(child.func, "attr", None) or getattr(
                     child.func, "id", None
                 )
-                if (
-                    name in {"run_ac_pf_stage", "run_pf", "_run_pf", "pf"}
-                    and rel != "services/solver/pf_seed.py"
-                ):
+                if name in names:
                     found.add((rel, inner))
             walk(child, rel, inner)
 
-    for folder in ("routers", "services", "harness"):
-        for path in (BACKEND / folder).rglob("*.py"):
-            walk(
-                ast.parse(path.read_text(encoding="utf-8")),
-                path.relative_to(BACKEND).as_posix(),
-                "",
-            )
+    for folder in folders:
+        root = BACKEND if folder.is_relative_to(BACKEND) else folder.parent
+        for path in folder.rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel not in skip:
+                walk(ast.parse(path.read_text(encoding="utf-8")), rel, "")
+    return found
+
+
+APP = [BACKEND / folder for folder in ("routers", "services", "harness")]
+
+
+def test_no_other_function_starts_the_flow():
+    found = _callers(
+        {"run_ac_pf_stage", "run_pf", "_run_pf", "pf"},
+        *APP,
+        skip=("services/solver/pf_seed.py",),
+    )
     assert found == set(STARTS_THE_FLOW)
+
+
+#: Each function that hands a project's network to gridspine, whose own load flows, N-1 screens and exports for
+#: PSS/E and PowerFactory are not refused, and which period it takes. gridspine never starts PyPSA's flow on it.
+_CAMPUS = "one hour of one named period; the campus cables and transformers have no years yet (E3-14)"
+READS_FOR_GRIDSPINE = {
+    (
+        "gridspine/drivers/year_study.py",
+        "dispatch_from_network",
+    ): "the hours of every period in a row, "
+    "dispatch only: the lines are those of the 39-bus reference grid",
+    ("gridspine/drivers/campus_study.py", "draft_from_project"): _CAMPUS,
+    ("gridspine/drivers/campus_study.py", "prepare_campus"): _CAMPUS,
+    ("gridspine/drivers/campus_study.py", "_unchanged_project"): _CAMPUS,
+    ("services/campus_island_sync.py", "_network_and_layout"): _CAMPUS,
+    ("services/campus_electrical_service.py", "_write_island_tables"): _CAMPUS,
+    (
+        "services/campus_electrical_service.py",
+        "_read_site_kinds",
+    ): "names only, no flow",
+    ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
+}
+
+
+def test_every_way_of_a_project_into_gridspine_is_known():
+    gridspine = BACKEND.parents[1] / "gridspine"
+    assert _callers({"load_solved_network"}, *APP, gridspine) == set(
+        READS_FOR_GRIDSPINE
+    )
+    assert _callers({"pf", "lpf"}, gridspine) == set()
 
 
 def test_a_stored_run_of_the_flow_alone_reads_out_of_date():
@@ -151,43 +191,187 @@ def test_a_stored_run_of_the_flow_alone_reads_out_of_date():
     assert solve_rules.outdated(flat, SolverConfig(mode="pf")) == ()
 
 
-@pytest.mark.parametrize("lp_kept", [True, False])
-def test_a_stored_flow_is_not_a_result_after_a_load(
-    client, api_project, install_network, session_ctx, lp_kept
-):
-    """Saved before the refusal: the flow's tables, its slack bus and its convergence."""
-    name = api_project("staged")
+#: How a stored flow over investment periods sits in a project saved before the refusal.
+STORED = ("beside the plan", "over the plan", "on its own")
+
+
+def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx):
+    """Solve and save the staged project; with ``how`` the flow ran too, as it could before."""
+    from services import validation_service
+
     n = staged_lines()
-    assert _run(n, multi_investment_periods=True)[0] == ("ok", "optimal")
+    config = {"multi_investment_periods": how != "on its own"}
+    if how in STORED:
+        checked = validation_service._check_no_stages
+        monkeypatch.setattr(validation_service, "_check_no_stages", lambda n: [])
+        config |= (
+            {"mode": "pf"} if how == "on its own" else {"run_ac_pf_after_lopf": True}
+        )
     install_network(n, name=name)
-    flow = {"lines_t.p0": pd.DataFrame(20.0, index=n.snapshots, columns=["old", "new"])}
-    plan = {"lines_t.p0": n.lines_t.p0.copy()}
     ctx = session_ctx(client)
-    ctx.solver_state.update(
-        status="completed",
-        condition="lopf+ac_pf_ok",
-        ac_pf_results=flow,
-        ac_pf_convergence={"x": True},
-        ac_pf_convergence_list=[],
-        ac_pf_slack_bus_used="a",
-        lopf_results=plan if lp_kept else None,
-    )
+    log = queue.SimpleQueue()
+    if how != "never":
+        status = run_simulation(
+            SolverConfig(**config),
+            ctx.network,
+            ctx.mutation_lock,
+            threading.Event(),
+            log,
+            state_update=lambda **k: ctx.solver_state.update(k),
+        )
+        assert status[0] == "ok"
+        ctx.solver_state.update(
+            status="completed",
+            condition=status[1],
+            solver_config=SolverConfig(**config),
+        )
+    n = ctx.network
+    if how == "over the plan":  # as saved before the plan's tables were kept
+        for key, table in ctx.solver_state["ac_pf_results"].items():
+            tables, attr = key.split(".")
+            setattr(getattr(n, tables), attr, table.copy())
+        ctx.solver_state["lopf_results"] = None
     saved = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
     assert saved.status_code == 200, saved.text
+    if how in STORED:
+        assert n.lines_t.p0["new"].iloc[0] == pytest.approx(
+            0.0 if how == "beside the plan" else 20.0, abs=0.1
+        )
+        monkeypatch.setattr(validation_service, "_check_no_stages", checked)
     install_network(pypsa.Network())
     loaded = client.get(f"/api/projects/{name}")
     assert loaded.status_code == 200, loaded.text
 
-    status = client.get("/api/results/ac_pf/status").json()
-    assert status == {
-        "available": False,
-        "failed": AC_PF_NO_STAGES,
-        "failed_internally": False,
+
+def _workbook(client, name, ctx):
+    answer = client.get("/api/io/export/excel")
+    assert answer.status_code == 200, answer.text
+    sheets = pd.read_excel(io.BytesIO(answer.content), sheet_name=None)
+    return {
+        k: v.to_dict("list")
+        for k, v in sheets.items()
+        if k.startswith(("lines-p", "lines-q", "buses-", "generators-"))
     }
-    state = session_ctx(client).solver_state
-    assert state.get("condition") == "optimal"
-    assert (
-        state.get("ac_pf_slack_bus_used") is None and state.get("lopf_results") is None
+
+
+def _report(client, name, ctx):
+    from services.reports import network_chapters
+
+    sources = network_chapters.read_sources()
+    return (
+        None
+        if sources is None
+        else {
+            k: v for k, v in sources["reads"].items() if k in ("loadflow", "dispatch")
+        }
     )
-    shown = client.get("/api/results/lines", params={"source": "ac_pf"}).json()
-    assert shown["data"] == [[40.0, 0.0], [20.0, 20.0]]
+
+
+def _readiness(client, name, ctx):
+    from services import run_grid_pf
+
+    seen = run_grid_pf.read(ctx)
+    return repr(run_grid_pf.loading(ctx, seen))
+
+
+def _get(path):
+    def read(client, name, ctx):
+        answer = client.get(path)
+        body = answer.json() if answer.content else None
+        if isinstance(body, dict):  # they also name the solver settings, which differ
+            body = {
+                k: v for k, v in body.items() if k not in {"evidence_token", "binding"}
+            }
+        return answer.status_code, body
+
+    return read
+
+
+READERS = {
+    "report": _report,
+    "workbook": _workbook,
+    "grid readiness": _readiness,
+    "map, lines": _get("/api/results/lines"),
+    "map, lines of the flow": _get("/api/results/lines?source=ac_pf"),
+    "map, voltages": _get("/api/results/voltages?source=ac_pf"),
+    "load flow page": _get("/api/results/loadflow-view"),
+    "load flow page, the flow": _get("/api/results/loadflow-view?source=ac_pf"),
+    "losses": _get("/api/results/losses"),
+    "losses of the flow": _get("/api/results/losses?source=ac_pf"),
+    "a bus": _get("/api/results/asset/Bus/b?source=ac_pf"),
+}
+
+
+def _read_all(client, name, ctx):
+    return {reader: read(client, name, ctx) for reader, read in READERS.items()}
+
+
+@pytest.fixture
+def after_a_load(client, api_project, install_network, session_ctx, monkeypatch):
+    """What each reader gives after a load: ``how`` the flow is stored, None for a plan alone, "never" unsolved."""
+
+    def give(how):
+        name = api_project("staged")
+        _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx)
+        ctx = session_ctx(client)
+        return ctx.solver_state, ctx.network, _read_all(client, name, ctx)
+
+    return give
+
+
+@pytest.mark.parametrize("how", STORED)
+def test_a_stored_flow_leaves_no_reader_a_figure_after_a_load(how, after_a_load):
+    """Beside the plan, every reader gives what it gives for the plan alone; else what it gives before a solve."""
+    _, _, expected = after_a_load(None if how == "beside the plan" else "never")
+    has_plan = bool(expected["workbook"].get("lines-p0"))
+    assert has_plan == (how == "beside the plan")
+    state, n, shown = after_a_load(how)
+    if how == "beside the plan":
+        for reader in ("grid readiness", "load flow page, the flow"):
+            assert AC_PF_NO_STAGES in str(shown.pop(reader)), reader
+    for reader in shown:
+        assert shown[reader] == expected[reader], reader
+    assert state["ac_pf_error"] == AC_PF_NO_STAGES
+    assert state["ac_pf_results"] is None and state["ac_pf_slack_bus_used"] is None
+    assert n.buses_t.v_mag_pu.columns.empty
+    assert (state["status"], state["condition"]) == (
+        ("completed", "optimal") if how == "beside the plan" else ("idle", None)
+    )
+
+
+def _one_period(year):
+    n = staged_lines()
+    m = pypsa.Network()
+    m.set_snapshots(pd.date_range("2030-01-01", periods=1, freq="h"))
+    m.set_investment_periods([year])
+    for c in ("Carrier", "Bus", "Generator", "Load", "Line"):
+        table = n.c[c].static
+        m.add(
+            c,
+            table.index,
+            **{
+                k: table[k]
+                for k in table
+                if k not in {"sub_network", "obj"} and not k.endswith("_opt")
+            },
+        )
+    return m
+
+
+@pytest.mark.parametrize(
+    "way",
+    [{"mode": "pf"}, {"run_ac_pf_after_lopf": True}],
+    ids=["alone", "after the solve"],
+)
+def test_one_period_in_which_everything_stands_has_a_flow(way):
+    """Only a part outside that period would be counted wrongly."""
+    n = _one_period(2040)
+    assert _run(n, multi_investment_periods=True, **way)[0][0] == "ok"
+    assert n.lines_t.p0.iloc[0].round(1).to_dict() == {"old": 20.0, "new": 20.0}
+    early = _one_period(2030)
+    assert _run(early, multi_investment_periods=True, **way)[0] == (
+        "error",
+        "validation_failed",
+    )
+    early.lines.loc["new", "active"] = False
+    assert _run(early, multi_investment_periods=True, **way)[0][0] == "ok"
