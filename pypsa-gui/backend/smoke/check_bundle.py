@@ -69,6 +69,7 @@ FORBIDDEN_FILES = {
     # thing a build run from a live app-data directory would otherwise ship
     # by accident, same class of mistake as `local-settings.json` above.
     "llm-profiles.json",
+    "llm-profiles.json.unreadable",  # the old one, kept when it could not be read
 }
 
 # Anything starting `.env`, not an enumeration of the two that exist today.

@@ -185,6 +185,7 @@ import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
 from gridspine.ingest.load_pf import stated_demands
+from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
@@ -1262,9 +1263,10 @@ def _unchanged_project(run_dir: Path):
     since (its sha256 is in the manifest)."""
     manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
     network_path = Path(manifest["network_path"])
-    if not network_path.is_file() or _sha256_file(network_path) != manifest["network_sha256"]:
-        raise ContractError("the project changed since this campus run was prepared; prepare the run again")
-    return load_solved_network(network_path)
+    with netcdf_lock():  # one block: no save lands between the check and the read
+        if not network_path.is_file() or _sha256_file(network_path) != manifest["network_sha256"]:
+            raise ContractError("the project changed since this campus run was prepared; prepare the run again")
+        return load_solved_network(network_path)
 
 
 def harmonic_units(n, poc: str) -> pd.DataFrame:
