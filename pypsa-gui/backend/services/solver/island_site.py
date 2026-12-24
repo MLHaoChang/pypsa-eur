@@ -23,7 +23,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from services.solver import line_losses, open_branches
 from services.solver.open_branches import LINES
@@ -188,7 +187,7 @@ class _Ways:
     def into(self, way: Branch, bus: str) -> pd.Series:
         """At most this many MW arrive at ``bus``, per hour, before any line loss."""
         cls, name = way
-        size, (a, b) = self.size(way), self.ends[way]
+        size, (_a, b) = self.size(way), self.ends[way]
         if not size > 0:
             return pd.Series(0.0, index=self.sns)
         if cls != "Link":

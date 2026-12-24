@@ -355,3 +355,16 @@ def test_a_verdict_from_before_a_rule_that_reaches_the_site_no_longer_counts(
     stored = None if held is None else {"solve_rules": held, "line_losses": False}
     assert _counts_moved(stored, {"solve_rules": now, "line_losses": False}) is moved
     assert _counts_moved(stored, {"solve_rules": now, "line_losses": True})
+
+
+def test_the_check_loses_the_genset_at_its_own_bus():
+    """The hall is left with the 4 MW of its feeder and the battery: it lacks 6 MW for 4 h."""
+    n = _two_halls()
+    n.optimize(solver_name="highs")
+    island = _with("a", "b", "c", k=1)
+    for size, state in (
+        (11.9, island_survival.FAILS),
+        (12.1, island_survival.SURVIVES),
+    ):
+        n.storage_units["p_nom_opt"] = size
+        assert island_survival.survival(n, island)["state"] == state

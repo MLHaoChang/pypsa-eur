@@ -1348,7 +1348,9 @@ def mg_counts(n, project_dir) -> dict:
     from services.solver import island_site, solve_rules
 
     rules = solve_rules.touching(n, _mg_config(project_dir))
-    if island_site.reaches(n):  # the check has these rows also where the project's solve has not
+    if island_site.reaches(
+        n
+    ):  # the check has these rows also where the project's solve has not
         rules[island_site.RULE] = island_site.VERSION
     return {"solve_rules": rules, "line_losses": bool(_mg_options(project_dir))}
 
