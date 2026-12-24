@@ -27,6 +27,7 @@ from deps import optional_user
 from routers import chain_feedback, scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
+from services.adequacy.island_config import project_island
 from services.study_chain import feedback_run
 from services.upload_guard import read_capped
 
@@ -84,7 +85,9 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
                 continue
             try:
                 template = read_template(proj.directory)
-                rows = run_assumptions(ctx.network, cfg, template)
+                rows = run_assumptions(
+                    ctx.network, cfg, template, project_island(proj.directory)
+                )
                 links = frozenset(
                     flow_service._connection(ctx.network, cfg, template)[1]
                 )

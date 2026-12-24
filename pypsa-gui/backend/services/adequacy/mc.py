@@ -2041,6 +2041,8 @@ def _cov(mean: float, sem: float) -> float:
 def fleet_disclosures(inputs: MCInputs) -> dict:
     """What a result sampled on ``inputs`` says about its fleet; empty when
     there is nothing to say."""
+    from services.adequacy.one_unit import one_unit
+
     out: dict = {}
     if inputs.fleet_notes:
         out["fleet_notes"] = list(inputs.fleet_notes)
@@ -2048,7 +2050,7 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
     if inputs.loads_off:
         out["loads_off"] = list(inputs.loads_off)
-    return out
+    return out | one_unit(inputs.units)
 
 
 def _states_drawn(drawn: dict) -> dict:

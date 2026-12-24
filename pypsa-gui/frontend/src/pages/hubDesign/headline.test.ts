@@ -234,6 +234,17 @@ describe('headline (§5.5)', () => {
     expect(headline(both, report())).toMatch(/would settle it\. fa and fb can fail together\.$/)
   })
 
+  it('names a plant that counts as one unit because no unit size was entered', () => {
+    const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
+    expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3, one_unit }), report()))
+      .toBe(`Certified${one_unit}: about 0.4 h/yr of shortfall, under the 3 h/yr goal.`)
+    expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 5, target_lole_h: 3, one_unit }), report()))
+      .toContain(`Not certified${one_unit}: about 5.0 h/yr`)
+    const assumed_ranges = { text: 'Reached even in the bad case.', figure: '1 h a year in the bad case', notes: [] }
+    expect(headline(review({ verdict: 'pass', target_lole_h: 3, one_unit, assumed_ranges }), report()))
+      .toBe(`Reached even in the bad case. Shortfall: 1 h a year in the bad case, for a goal of 3 h a year${one_unit}.`)
+  })
+
   it('pass: one decimal, under the goal', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3 }), report()))
       .toBe('Certified: about 0.4 h/yr of shortfall, under the 3 h/yr goal.')

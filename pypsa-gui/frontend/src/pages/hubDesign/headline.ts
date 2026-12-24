@@ -127,10 +127,11 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   if (s.no_failure_data_holds === true && s.no_failure_data) return s.no_failure_data
   // Assumed failure data: the study's own sentence names the case that decides, and what it rests on.
   const assumed = s.assumed_ranges
-  if (assumed?.text) return `${assumed.text} Shortfall: ${assumed.figure}${target != null ? `, for a goal of ${g(target)} h a year` : ''}.`
+  const oneUnit = s.one_unit ?? ''
+  if (assumed?.text) return `${assumed.text} Shortfall: ${assumed.figure}${target != null ? `, for a goal of ${g(target)} h a year` : ''}${oneUnit}.`
 
   if (verdict === 'fail' && lole != null && target != null) {
-    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall${where} vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
+    return `${verdictWord('fail')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall${where} vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.
@@ -150,9 +151,9 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   }
   if (verdict === 'pass' && lole != null && target != null) {
     // A computed zero (below the one-decimal rounding) says so (UX audit M7).
-    return lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal.`
-      : where ? `${verdictWord('pass')}: the goal of ${g(target)} h/yr is met in every period. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
-      : `${verdictWord('pass')}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
+    return lole < 0.05 ? `${verdictWord('pass')}${oneUnit}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal.`
+      : where ? `${verdictWord('pass')}${oneUnit}: the goal of ${g(target)} h/yr is met in every period. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
+      : `${verdictWord('pass')}${oneUnit}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
   }
   if (lole != null && target == null) {
     return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'

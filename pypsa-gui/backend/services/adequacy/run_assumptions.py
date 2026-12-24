@@ -437,12 +437,67 @@ def fuel_supply_rows(n) -> list[dict]:
     return out
 
 
-def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
+def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
+    """One row per component for the plants that can fail and whose unit size is
+    not entered, so all of a plant's power is lost at once (E4-56). A size that
+    cannot be used gives no row: the run refuses it by name."""
+    from types import SimpleNamespace
+
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.link_supply import firm_backup_units
+    from services.adequacy.unit_sizes import unit_sizes
+    from services.carrier_kind import electric_buses
+
+    if isinstance(cfg, dict):
+        cfg = SimpleNamespace(firm_power_unit_mw=cfg.get("firm_power_unit_mw"))
+    mw = {
+        str(g): cap
+        for g, cap, _series, row in _membership_walk(
+            n, electric_buses(n), keep_zero_capacity=True
+        )
+        if row["source"] != "missing" and row["rate"] > 0.0
+    }
+    try:
+        sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)
+        links, _notes, _links = firm_backup_units(
+            n, keep_zero_capacity=True, cfg=cfg, island=island
+        )
+    except ValueError:
+        return []
+    found = {
+        "Generator": [g for g, s in sizes.items() if s.assumed],
+        "Link": [
+            u.name.removeprefix("link:") for u in links if u.size_assumed and u.q > 0.0
+        ],
+    }
+    return [
+        _row(
+            f"one_unit:{component}",
+            f"Unit size ({', '.join(names)})",
+            None,
+            "one unit" if len(names) == 1 else "one unit each",
+            "default",
+            "no unit size was entered, so a failure takes out the whole plant",
+            ASSET_SECTION,
+            component=component,
+            entity=", ".join(names),
+            field="p_nom_mod",
+        )
+        for component, names in found.items()
+        if names
+    ]
+
+
+def run_assumptions(
+    n, cfg: Any, template: dict | None, island: dict | None = None
+) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
-    goal rows alone; ``cfg`` is a SolverConfig or its dict."""
+    goal rows alone; ``cfg`` is a SolverConfig or its dict; ``island`` the
+    project's island settings, which can name a unit size."""
     rows = _goal_rows(cfg, template)
     if n is not None:
         rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += one_unit_rows(n, cfg, island)
     return rows
 
 

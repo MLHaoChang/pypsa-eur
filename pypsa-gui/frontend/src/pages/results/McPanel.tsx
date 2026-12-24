@@ -743,9 +743,9 @@ export function McPanel() {
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
                   {result.assumed_ranges?.text
-                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.` : result.no_failure_data?.holds
-                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.`
-                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}</>}
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.`
+                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}{m.one_unit?.text}</>}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}

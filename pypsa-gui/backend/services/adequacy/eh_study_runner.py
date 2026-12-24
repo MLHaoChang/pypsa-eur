@@ -325,6 +325,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     study solves, with the project's template. A failure leaves the key
     absent ("not recorded"), never an empty list ("none assumed")."""
     from services import network_lengths
+    from services.adequacy.island_config import project_island
     from services.adequacy.run_assumptions import (
         fuel_supply_rows, run_assumptions, study_assumptions)
     from services.flow_service import read_template
@@ -337,7 +338,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     def record_from(network) -> None:
         try:
             rows = fuel_supply_rows(network) + study_assumptions(
-                run_assumptions(network, cfg, template), goal_sources, requested)
+                run_assumptions(network, cfg, template, project_island(project_dir)), goal_sources, requested)
         except Exception:
             logger.exception("eh_study: the run's assumed inputs could not be read")
             return

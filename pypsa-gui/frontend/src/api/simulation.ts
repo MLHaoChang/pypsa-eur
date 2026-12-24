@@ -234,6 +234,7 @@ export interface LcohPeriodEntry {
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
   site_assumed?: SiteAssumed[]
+  one_unit?: OneUnit | null
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
   lole_ci: [number, number] | null
@@ -577,6 +578,7 @@ export interface CouplingLoopPayload {
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -712,6 +714,7 @@ export interface MarginLoopPayload {
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -951,6 +954,8 @@ export interface EhAssumedRanges {
   /** Which case the hours in the list of periods are for. */
   stages_note?: string
 }
+/** Plants counted as one unit because no unit size was entered; `text` stands right after the verdict. */
+export interface OneUnit { rows: { name: string; mw: number }[]; text: string }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData {
   names: string[]; text: string
@@ -1291,6 +1296,8 @@ export type EhReview =
         rare_outages_held?: EhRareOutagesHeld | null
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
+        one_unit?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
         /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
