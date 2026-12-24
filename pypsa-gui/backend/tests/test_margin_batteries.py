@@ -409,6 +409,12 @@ def _credit(n, P):
             (0.0, 0.0),
         ),
         ({"p_nom": 5.0, "build_year": 2025, "lifetime": 10.0}, {}, (0.0, 1.0)),
+        # Between the two the site is off the grid.
+        (
+            {"p_nom": 5.0, "build_year": 2020, "lifetime": 10.0},
+            {"2040": 60.0},
+            (1.0, 0.0),
+        ),
         # The old one comes later than the stage.
         ({"p_nom": 5.0, "build_year": 2040}, {"2030": 60.0}, (0.0, 0.0)),
         # Nothing may be built, or in no year of the plan.
@@ -448,7 +454,10 @@ def test_only_a_battery_in_service_is_named():
     n.storage_units.loc["bat", ["build_year", "lifetime"]] = [2030, 10.0]
     (use,) = reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
     assert use["use"] == OFF_GRID
-    assert "batteries" not in reserve_margin_facts(_hub(mw=0.0), _cfg())["stash"]
+    stash = reserve_margin_facts(_hub(mw=0.0), _cfg())["stash"]
+    assert "batteries" not in stash and not any(
+        "battery_reason" in a for a in stash["assets"]
+    )
 
 
 def test_a_battery_at_zero_for_another_reason_is_not_blamed_on_its_control():
@@ -516,3 +525,34 @@ def test_the_net_load_window_counts_the_battery_the_same_way():
 
 def test_a_margin_of_zero_asks_for_no_reserve():
     assert reserve_margin_facts(_hub(), _cfg(0.0)) is None
+
+
+def test_the_reason_is_folded_only_where_every_battery_counts():
+    for control, folded in ((None, 0), (STATED, 1)):
+        assert (
+            reserve_margin_facts(_hub(control=control), _cfg())["stash"]["batteries"][
+                "rule_notes"
+            ]
+            == folded
+        )
+
+
+def test_two_links_of_one_cable_go_by_one_name_as_in_the_simulation():
+    from services.adequacy.link_supply import sampled_fleet
+
+    links = (("poc", 60.0, 0.01), ("second", 60.0, 0.01), ("third", 60.0, 0.01))
+    n = _net(site_load=80.0, up=(("grid", 1000.0, 0.0),), links=links)
+    n.links["physical_connection"] = ["cable", "cable", ""]
+    _battery(n, control={**STATED, "relief_protects": '["third"]'})
+    (use,) = reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
+    assert use["reason"] == sampled_fleet(n).battery_uses[0].reason
+    assert "“poc”" in use["reason"] and "“second”" not in use["reason"]
+
+
+def test_a_battery_that_carries_the_load_for_minutes_is_not_listed():
+    n = _hub()
+    _battery(n, "ups", 5.0, eh_bess_role="load_side")
+    assert [
+        u["battery"]
+        for u in reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
+    ] == ["bat"]
