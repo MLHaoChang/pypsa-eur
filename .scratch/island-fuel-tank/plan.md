@@ -43,7 +43,7 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 
 - Fuel that is only assumed (this tank's size, a pipeline nobody confirmed) counts as nothing wherever the site can do without it, with every store and generator the plan sizes at its largest. The plan then builds what is missing, and the pass is a real one.
 - Where the site can't do without it, the answer stays open and names what it rests on; both, where either one would do.
-- Generators the plan sizes are sized for the load, whatever their fuel: an assumed tank or a confirmed pipeline counts as unlimited there (an unconfirmed pipeline too, though the site stays "not checked"), so only the size of the tank stays open.
+- Generators the plan sizes, with a tank of a known size: they alone carry the load. Fuel without a limit: see “Power where the fuel has no limit”.
 
 ## Tests
 
