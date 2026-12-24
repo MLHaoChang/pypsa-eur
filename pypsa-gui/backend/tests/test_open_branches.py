@@ -34,9 +34,7 @@ def _ring(hours: int = 4, transformer: bool = False, **ab) -> pypsa.Network:
     n.set_snapshots(range(hours))
     n.add("Bus", ["a", "b", "c"], v_nom=110.0)
     n.add("Load", "use", bus="b", p_set=LOAD, q_set=1.0)
-    n.add(
-        "Generator", "unit", bus="a", p_nom=200.0, marginal_cost=1.0, control="Slack"
-    )
+    n.add("Generator", "unit", bus="a", p_nom=200.0, marginal_cost=1.0, control="Slack")
     n.add("Generator", "dear", bus="b", p_nom=1e4, marginal_cost=1000.0)
     if transformer:
         # x is per unit of its own size: x / s_nom = 0.1 / 110^2 per MVA, as the lines.
@@ -136,7 +134,9 @@ def test_a_line_not_built_yet_stays_out_of_a_ring_that_another_shut_line_opens()
     n.lines.loc[["ac", "cb", "cb2"], "s_nom"] = 60.0
     got = _unit(n, multi_investment_periods=True)
     # 2030: a-c alone limits at 60 MW. 2040: a-b takes 50 MW and a-c-b its share by impedance.
-    assert got == [60.0] * 4 + [75.0] + [pytest.approx(50 * (1 + 1 / 1.5), abs=1e-3)] * 3
+    assert (
+        got == [60.0] * 4 + [75.0] + [pytest.approx(50 * (1 + 1 / 1.5), abs=1e-3)] * 3
+    )
 
 
 def test_a_line_switched_off_stays_out_of_the_rows(monkeypatch):
@@ -190,7 +190,12 @@ def _solve(n, config) -> tuple[str, str, dict]:
     log: queue.Queue = queue.Queue()
     state: dict = {}
     status, _condition = ss.run_simulation(
-        config, n, threading.RLock(), threading.Event(), log, lambda **kw: state.update(kw)
+        config,
+        n,
+        threading.RLock(),
+        threading.Event(),
+        log,
+        lambda **kw: state.update(kw),
     )
     return status, "\n".join(map(str, log.queue)), state
 

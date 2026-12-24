@@ -146,7 +146,10 @@ def unbuilt_in_a_ring(n) -> list[Branch]:
         for ring in rings(_ends(n, _there(n, period))):
             for cls, name in ring:
                 branch = n.c[cls].static.loc[name]
-                if branch.s_nom_extendable and branch.s_nom_opt < 1e-3 < branch.s_nom_max:
+                if (
+                    branch.s_nom_extendable
+                    and branch.s_nom_opt < 1e-3 < branch.s_nom_max
+                ):
                     out.append((cls, name))
     return sorted(set(out))
 
