@@ -129,3 +129,22 @@ def test_a_large_plant_sums_to_one():
 def test_shares_that_do_not_fit_the_plant_are_refused(by_size, says):
     with pytest.raises(ValueError, match=says):
         P.plant_law(4, by_size, 0.001, 0.02)
+
+
+def test_joint_failures_of_more_than_one_a_step_are_refused():
+    with pytest.raises(ValueError, match="more than one a step"):
+        P.plant_law(2, {1: 0.0, 2: 1.0}, 1.0, 0.5)
+
+
+@pytest.mark.parametrize(
+    "built, parts",
+    [
+        (1.0, (0.25,) * 4),
+        (0.5, (0.5, 0.5)),
+        (0.4, (0.625, 0.375)),
+        (0.25, ()),
+        (0.0, ()),
+    ],
+)
+def test_the_units_that_stand_when_part_of_a_plant_is_built(built, parts):
+    assert P.built_shares((0.25,) * 4, built) == pytest.approx(parts)

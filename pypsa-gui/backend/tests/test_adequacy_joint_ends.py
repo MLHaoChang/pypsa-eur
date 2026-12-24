@@ -270,3 +270,14 @@ def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
     assert fleet.units[0].joint == "low"
     hours["low"] = 5.0
     assert joint_ends.worse_end(stored, run)[0] is stored
+
+
+def test_without_a_plant_of_several_units_one_run_is_enough():
+    inputs = _inputs(30.0)
+    single = dataclasses.replace(inputs.units[0], shares=(), joint="")
+    ran = []
+    joint_ends.worse_end(
+        dataclasses.replace(inputs, units=(single,), storage=("a store",)),
+        lambda x: ran.append(x) or {"lole_hours": 1.0},
+    )
+    assert len(ran) == 1

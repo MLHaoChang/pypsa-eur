@@ -193,8 +193,25 @@ def test_many_plants_with_an_hourly_availability_stay_within_the_states_allowed(
     assert [u.name for u in split.netted] == ["p1", "p0"]
     note = copt.fidelity_note(split)
     assert "beyond the exact cap of 16,384 outage states (p1, p0)" in note
-    singles = [dataclasses.replace(u, shares=()) for u in fleet]
-    assert len(copt.split_fleet(singles).mixed) == 8
+    singles = [dataclasses.replace(u, shares=()) for u in (*fleet, fleet[0])]
+    split = copt.split_fleet(singles)
+    assert (len(split.mixed), len(split.netted)) == (8, 1)
+
+
+def test_the_units_that_stand_at_each_step():
+    from services.adequacy import plant_chain
+
+    built = np.array([0.0, 5.0, 10.0, 20.0, 40.0])
+    plant = _plant(capacity_series=built, builds_up=True)
+    assert [plant_chain.units_built(plant, h) for h in range(5)] == [0, 1, 1, 2, 4]
+    # Without whole units added over time, a changed capacity is a changed rating.
+    rated = dataclasses.replace(plant, builds_up=False)
+    assert plant_chain.units_built(rated, 1) == 4
+    assert plant_chain.units_built(_plant(builds_up=True), 0) == 4
+    parts = copt.block_fleet([plant, _plant(2, name="b", capacity_series=built)], 3, 4)
+    assert [len(u.shares) for u in parts] == [2, 2]
+    assert copt.block_fleet([plant], 0, 1) == []
+    assert copt.block_fleet([rated], 3, 4)[0].shares == (0.25,) * 4
 
 
 @pytest.mark.parametrize("mw, load", [(2.0, 1.5), (10.0, 7.5), (1.2, 0.9)])
