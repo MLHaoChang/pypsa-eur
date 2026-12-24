@@ -184,7 +184,7 @@ class Typed:
 
     f_hz: float | None = None
     pcc: Mapping[str, Mapping] = field(default_factory=dict)
-    pf: Mapping[str, Mapping] = field(default_factory=dict)
+    power_factors: Mapping[str, Mapping] = field(default_factory=dict)
 
     @classmethod
     def of(cls, folder) -> Typed:
@@ -225,8 +225,8 @@ class Typed:
             elif is_assumed(low["source"]):
                 low["value"] = high["value"] * share
         for u in campus["units"].values():
-            if u.get("kind") == "load" and u.get("pypsa_name") in self.pf:
-                u["pf"] = copy.deepcopy(dict(self.pf[u["pypsa_name"]]))
+            if u.get("kind") == "load" and u.get("pypsa_name") in self.power_factors:
+                u["pf"] = copy.deepcopy(dict(self.power_factors[u["pypsa_name"]]))
 
 
 class Unreadable(ValueError):

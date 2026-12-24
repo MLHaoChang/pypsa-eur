@@ -54,7 +54,7 @@ def _of_grid(typed: grid_checks.Typed) -> list[C.InputValue]:
     for key, (label, unit) in grid_checks.FROM_THE_OPERATOR.items():
         if key in typed.pcc:
             out.append(C.InputValue(f"campus:pcc:{key}", f"grid connection: {label}", typed.pcc[key]["value"], unit, source=source))  # fmt: skip
-    for name, pf in typed.pf.items():
+    for name, pf in typed.power_factors.items():
         out.append(C.InputValue(f"campus:pf:{name}", f"{name}: power factor", pf["value"], source=source))  # fmt: skip
     return out
 

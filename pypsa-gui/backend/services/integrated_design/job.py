@@ -46,6 +46,10 @@ LIMITS_CHANGED = (
     f"{AGAIN}"
 )
 GONE = "The project is no longer there. No result was stored."
+DAMAGED = (
+    "What the project's file metadata.json holds about the integrated design is damaged, so a run could not store its "
+    "result. Restore the project from a copy, then start the run."
+)
 
 
 class Refused(Exception):
@@ -209,6 +213,18 @@ def _keep(project_dir, done: Finished, taken: inputs.Taken, limits: Mapping) -> 
     store.store_result(project_dir, done.result, records)
 
 
+def attempts(project_dir) -> dict[str, dict] | None:
+    """The steps of the last run that gave no result. None when the file is damaged where a run writes."""
+    stored, problem = project_meta.read_key_checked(project_dir, study_chain.META_KEY)
+    _, raw, parse_problem = study_chain._parse_part(stored, R.DESIGN)
+    if problem or parse_problem:
+        return None
+    try:
+        return {s: R.validate_attempt(a) for s, a in raw.items()}
+    except R.StageRecordError:
+        return None
+
+
 def stopped_while_waiting(project_dir) -> None:
     """A run that was stopped before it began says so, instead of how the one before it ended."""
     if _there(project_dir):
@@ -218,8 +234,7 @@ def stopped_while_waiting(project_dir) -> None:
 
 def _forget(project_dir) -> None:
     """How the run before this one ended is told no longer."""
-    attempts = store.read(project_dir).attempts
-    if attempts:
+    if attempts(project_dir):
         _write_attempts(project_dir, lambda _now: {})
 
 
@@ -236,8 +251,8 @@ def _end(run: Run, project_dir, status: str, reason: str) -> str:
 def settle(project_dir, alive: Callable[[], bool]) -> bool:
     """Whether a run is under way. A step that is marked running without a job behind it (``alive``) is marked failed:
     the app was restarted. A job that waits in the queue has no step yet and is alive."""
-    attempts = store.read(project_dir).attempts
-    left = {s: a for s, a in attempts.items() if a["status"] == R.RUNNING}
+    now = attempts(project_dir) or {}
+    left = {s: a for s, a in now.items() if a["status"] == R.RUNNING}
     # Asked after the read: a run that ended in between has no running step left by the time it is not alive.
     if alive():
         return True
