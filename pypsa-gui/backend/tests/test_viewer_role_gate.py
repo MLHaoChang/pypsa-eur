@@ -267,6 +267,7 @@ ALLOWED = {
     ("POST", "/api/profiles/estimate"),
     ("POST", "/api/results/billing/preview"),
     ("POST", "/api/simulation/preflight"),
+    ("POST", "/api/projects/{name}/integrated-design/goal/check"),
     ("POST", "/api/projects/{name}/studies/preview"),
     ("POST", "/api/projects/{project_id}/activate"),
     ("DELETE", "/api/projects/{project_id}/lock"),

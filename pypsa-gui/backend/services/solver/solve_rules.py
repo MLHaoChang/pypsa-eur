@@ -74,6 +74,17 @@ def _constant_load_growth(n, cfg) -> bool:
     return bool(scaled_constant_loads(n, cfg))
 
 
+def _converter_period_weights(n, cfg) -> bool:
+    """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    return (
+        getattr(cfg, "solve_strategy", "full") == "myopic"
+        and bool(getattr(cfg, "multi_investment_periods", False))
+        and any(tagged is not None for tagged in pcs_statcom_tags(n))
+    )
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
 #: the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -92,6 +103,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "battery_wear": (1, _cells_wear),
     "real_starts": (1, _real_starts),
+    "converter_period_weights": (1, _converter_period_weights),
 }
 
 
