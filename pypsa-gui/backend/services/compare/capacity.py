@@ -26,6 +26,7 @@ from services.compare.support import (
     _to_pv_dict,
 )
 from services import period_utils
+from services.period_utils import in_the_run
 
 
 def _compute_capacity_summary(n, periods, is_multi, has_solve, *, cfg=None) -> CapacityComparison:
@@ -249,31 +250,31 @@ def _compute_capacity_summary(n, periods, is_multi, has_solve, *, cfg=None) -> C
     # per-period bounds; plain covers everything else (pre-existing fixed
     # capacity, lines/transformers without vintages, simple extendables).
     # Generators → generator capacity + generator-only "built" map.
-    _walk_vintages("Generator",   n.generators,    cap_by_carrier,         capex_by_carrier,
+    _walk_vintages("Generator",   in_the_run(n.generators),    cap_by_carrier,         capex_by_carrier,
                   target_new_cap=new_cap_by_carrier)
     # Storage units → storage MW + MWh, with storage-specific "built" maps.
-    _walk_vintages("StorageUnit", n.storage_units, storage_mw_by_carrier,  capex_by_carrier,
+    _walk_vintages("StorageUnit", in_the_run(n.storage_units), storage_mw_by_carrier,  capex_by_carrier,
                   also_mwh=storage_mwh_by_carrier,
                   target_new_cap=new_storage_mw_by_carrier,
                   target_new_mwh=new_storage_mwh_by_carrier)
     # Stores → energy-only (e_nom is MWh); built MWh into the storage new-mwh map.
-    _walk_vintages("Store",       n.stores,        storage_mwh_by_carrier, capex_by_carrier,
+    _walk_vintages("Store",       in_the_run(n.stores),        storage_mwh_by_carrier, capex_by_carrier,
                   target_new_cap=new_storage_mwh_by_carrier)
     # Links → dedicated link maps (heat-pumps, electrolyzers, datacenters,
     # P2X). Kept OUT of the generator capacity map so the generator table's
     # total/built columns cover only generators. The Compare View renders a
     # separate Links table from these.
-    _walk_vintages("Link",        n.links,         link_cap_by_carrier,    capex_by_carrier,
+    _walk_vintages("Link",        in_the_run(n.links),         link_cap_by_carrier,    capex_by_carrier,
                   target_new_cap=new_link_cap_by_carrier)
-    _walk_plain(n.generators,    "Generator",   "p_nom", cap_by_carrier,         capex_by_carrier,
+    _walk_plain(in_the_run(n.generators),    "Generator",   "p_nom", cap_by_carrier,         capex_by_carrier,
                 target_new_cap=new_cap_by_carrier)
-    _walk_plain(n.storage_units, "StorageUnit", "p_nom", storage_mw_by_carrier,  capex_by_carrier,
+    _walk_plain(in_the_run(n.storage_units), "StorageUnit", "p_nom", storage_mw_by_carrier,  capex_by_carrier,
                 also_mwh=storage_mwh_by_carrier,
                 target_new_cap=new_storage_mw_by_carrier,
                 target_new_mwh=new_storage_mwh_by_carrier)
-    _walk_plain(n.stores,        "Store",       "e_nom", storage_mwh_by_carrier, capex_by_carrier,
+    _walk_plain(in_the_run(n.stores),        "Store",       "e_nom", storage_mwh_by_carrier, capex_by_carrier,
                 target_new_cap=new_storage_mwh_by_carrier)
-    _walk_plain(n.links,         "Link",        "p_nom", link_cap_by_carrier,    capex_by_carrier,
+    _walk_plain(in_the_run(n.links),         "Link",        "p_nom", link_cap_by_carrier,    capex_by_carrier,
                 target_new_cap=new_link_cap_by_carrier)
 
     # ── Total annuitised CAPEX per carrier (existing + new) ──────────────────
@@ -325,7 +326,8 @@ def _compute_total_annuitised_capex(
     from services.economics import annuitised_capex_by_carrier
 
     return annuitised_capex_by_carrier(
-        n.generators, n.storage_units, n.stores, n.links, n.lines, n.transformers,
+        *(in_the_run(df) for df in (
+            n.generators, n.storage_units, n.stores, n.links, n.lines, n.transformers)),
         periods=periods, is_multi=is_multi, years_map=years_map,
         capital_cost_of=lambda row, comp_attr: _safe_capital_cost(row, pcc, comp_attr),
         active_years_of=_active_years_lookup(n),

@@ -72,6 +72,7 @@
     "project_pre_tax",
     "remaining_basis_written_off",
     "solve_ppa_irr_multiple_sign_changes",
+    "switched_off",
     "template_annualised",
     "template_annualised_monthly"
   ],
