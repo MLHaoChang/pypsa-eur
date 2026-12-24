@@ -16,7 +16,9 @@ from gridspine.static.campus_flow import solve_cases
 from gridspine.static.campus_hours import (
     DRAW,
     INVERTERS,
+    LOW,
     NO_SOLUTION,
+    CampusHours,
     solve_hours,
     worst_hours,
 )
@@ -202,6 +204,52 @@ def test_the_hour_with_the_most_mvar_from_the_converters_is_picked():
     assert INVERTERS in said[most]
 
 
+def _found(**told):
+    """Three hours by hand; the first is the worst in everything that ``told`` does not say."""
+    flat = np.array([1.0, 0.0, 0.0])
+    known = {
+        "at": pd.DataFrame({"period": 2030, "hour": [0, 1, 2]}),
+        "need_mw": flat,
+        "p_mw": np.array([10.0, 90.0, 50.0]),
+        "q0_mvar": np.array([40.0, 15.0, 5.0]),
+        "q_own_mvar": np.array([18.0, 15.0, 5.0]),
+        "q_inverters_mvar": np.array([22.0, 0.0, 0.0]),
+        "q_comp_mvar": np.zeros(3),
+        "losses_mw": flat,
+        "highest_pu": {"intact": [1 + flat / 10]},
+        "lowest_pu": {"intact": [1 - flat / 10]},
+        "loading": {"intact": [flat]},
+    }
+    return CampusHours(**{**known, **told})
+
+
+def _reasons(hours, code):
+    worst = worst_hours(hours, ReactiveRequirement(20.0, "c", "code"), code, 100.0, 1)
+    return worst.set_index("hour")["reasons"].to_dict()
+
+
+def test_the_hour_with_the_lowest_voltage_is_picked_in_each_case():
+    low = {
+        "intact": [np.array([0.99, 0.95, 0.99])],
+        "N-1:T1": [np.array([0.98, 0.98, 0.93])],
+    }
+    high = {case: [np.array([1.1, 1.0, 1.0])] for case in low}
+    flat = {case: [np.array([1.0, 0.0, 0.0])] for case in low}
+    got = _reasons(_found(lowest_pu=low, highest_pu=high, loading=flat), {})
+    assert got[1] == [LOW] and got[2] == [LOW] and LOW not in got[0]
+
+
+def test_the_hour_furthest_outside_the_band_after_correction_is_picked():
+    """
+    The band narrows with the MW: +-19 Mvar at 10 MW, +-11 at 90 MW. Hour 0
+    is furthest outside before the converters act (40 Mvar) and inside after (18). Hour
+    1 stays at 15 Mvar, 4 outside, while the flat limit of 20 holds.
+    """
+    band = {"q_capability_pq": {"points": [[0.0, -0.2, 0.2], [1.0, -0.1, 0.1]]}}
+    assert 1 not in _reasons(_found(), {})
+    assert _reasons(_found(), band)[1] == [DRAW]
+
+
 def test_an_hour_without_a_row_for_a_unit_is_refused():
     hours = pd.concat(_hours(2), ignore_index=True)
     gone = hours[(hours["unit_id"] != "PV1") | (hours["hour"] == 0)]
@@ -219,6 +267,7 @@ def _run(path, spec, hours, selected=None):
         path / PCC_CSV, index=False
     )
     (path / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    (path / cs.CAMPUS_MANIFEST).write_text("{}")
     cs.rank_campus(path)
     if selected is not None:
         cs._write_selection(path, selected)
