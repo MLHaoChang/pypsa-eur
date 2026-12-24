@@ -18,7 +18,14 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import (
+    always_on,
+    candidate_start,
+    committable_ramp,
+    ramp_limits,
+    stopped_solves,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -83,11 +90,14 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
 }
 
 

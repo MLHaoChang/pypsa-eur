@@ -169,6 +169,7 @@ def export_csv():
 
 def _write_excel(n, tmp: pathlib.Path) -> None:
     """Write the escaped workbook for `n` to `tmp` (CPU-bound; see `_export_excel_bytes`)."""
+    n = assumed_rating.with_the_number(n)  # a sheet that a person may edit
     try:
         # PyPSA appends when the path already exists. An empty mktemp file
         # is not a workbook; let its writer create the file instead.
