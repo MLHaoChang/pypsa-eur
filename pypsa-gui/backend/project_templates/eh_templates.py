@@ -2234,7 +2234,8 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
             "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
             "A battery counts only with the energy it has stored, and in 55 of these hours a battery is empty or "
-            "full.",
+            "full. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough. "
+            "Other hours without a diesel cost the same, so a change of costs can move these hours.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "

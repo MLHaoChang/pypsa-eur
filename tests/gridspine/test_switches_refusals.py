@@ -162,7 +162,10 @@ NETS = {
         {"machine_records"},
         ("export_campus_bundle",),
     ),
-    "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
+    "handoff/emt_pack.py:write_emt_pack": (
+        {"export_note", "network_tables", "network_texts"},
+        "itself",
+    ),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_incomplete": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
@@ -333,15 +336,16 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    # copy_net keeps the switches as they are; calc_sc is pandapower's own calculation with this package's voltage factor
+    # calc_sc is pandapower's own calculation with this package's voltage factor
+    # copy_net keeps the switches as they are
     known = {
         "dead_buses",
         "joined",
         "no_supply",
         "switch_flow",
         "apply_setpoints",
-        "copy_net",
         "calc_sc",
+        "copy_net",
     }
     out = {}
     for module, f in FUNCTIONS:

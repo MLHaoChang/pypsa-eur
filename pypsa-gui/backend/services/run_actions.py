@@ -2194,7 +2194,10 @@ def mg_frequency(project, task, revision) -> dict:
     if two_values:
         unclear = "; ".join(two_values)
         if not hours:
-            return {"state": "not_judged", "reason": unclear}
+            return {
+                "state": "not_judged",
+                "reason": ". ".join([*left.values(), unclear]),
+            }
         # A known failure comes first: it holds whichever value is meant.
         count = f"{len(hours)} hour{'s' if len(hours) > 1 else ''}"
         left["two_values"] = f"Fails in {count} on other limits. Not judged: {unclear}"

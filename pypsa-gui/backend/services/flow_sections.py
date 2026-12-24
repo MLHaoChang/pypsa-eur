@@ -69,6 +69,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 3 Connection & grid: buses, branches, topology.
     "buses_empty": "connection",
     "bus_v_nom_invalid": "connection",
+    "bus_carrier_missing": BY_COMPONENT,
+    "bus_carrier_unknown": BY_COMPONENT,
     "bus_ref_missing": BY_COMPONENT,
     "bus_ref_unknown": BY_COMPONENT,
     "pf_no_slack": "connection",
@@ -90,6 +92,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 5 Assets & sizing: units, their sizing, UC and outage data.
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
+    "assumed_range_unreadable": "assets",
     "availability_may_include_outages": "assets",
     "curtailment_cost_on_thermal": "assets",
     "curtailment_cost_negative_prices": "assets",
@@ -163,6 +166,10 @@ CODE_SECTION: Final[dict[str, str]] = {
     "min_cfe_share_needs_meter": "scenarios",
     "min_cfe_share_invalid": "scenarios",
     "reserve_margin_carrier_default_derating": "scenarios",
+    "reserve_margin_import_without_outage_data": "scenarios",
+    "reserve_margin_left_to_the_solve": "scenarios",
+    "reserve_margin_longer_solve": "scenarios",
+    "reserve_margin_ring": "scenarios",
     "reserve_margin_myopic_report_is_partial": "scenarios",
     "reserve_margin_unpriceable_assets": "scenarios",
     "reserve_margin_import_group_extendable": "scenarios",
@@ -174,6 +181,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "capex_budget_unclear": "scenarios",
     "capex_budget_asset_not_covered": "scenarios",
     "capex_budget_not_applied": "scenarios",
+    "capex_budget_unreadable": "scenarios",
     "rolling_horizon_exceeds_snapshots": "scenarios",
     "rolling_horizon_invalid": "scenarios",
     "rolling_overlap_exceeds_horizon": "scenarios",
@@ -204,6 +212,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "myopic_with_ac_pf": "scenarios",
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
+    "sclopf_shut_by_the_hour": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",
     "sclopf_scope_invalid": "scenarios",
@@ -211,6 +220,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "stage2_multi_period": "scenarios",
     "stage2_multi_slack": "scenarios",
     "stage2_no_explicit_slack": "scenarios",
+    "stage2_slack_bus_no_generator": "scenarios",
+    "stage2_slack_bus_gone": "scenarios",
     "stage2_zero_impedance": "scenarios",
 }
 
