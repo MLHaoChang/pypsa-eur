@@ -241,6 +241,35 @@ def test_a_link_keeps_its_own_store_beside_the_tank():
         assert out["fuel"]["status"] == "fail"
 
 
+def _oil_beside_a_drawn_store(mwh, supply=None):
+    """12 MW on the fuel bus with ``mwh`` in its Store, and 12 MW of diesels on the site's tank."""
+    n = _link_net({"e_nom": mwh}, mw=12.0, supply=supply)
+    n.add("Generator", "g_oil", bus="hub", carrier="diesel", p_nom=12.0, efficiency=0.4)
+    return n
+
+
+@pytest.mark.live_solve
+def test_an_assumed_tank_nobody_needs_leaves_the_pass_as_it_is():
+    out, facts = _facts(
+        _oil_beside_a_drawn_store(700.0), fuel_tank_mwh=60.0, tank_source="assumed"
+    )
+    assert out["fuel"]["status"] == "row", out["fuel"]
+    assert I.fuel_if_assumed(facts) is None
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("stored, status", [(48.0, "not checked"), (47.0, "fail")])
+def test_a_burner_that_empties_its_own_store_fails_beside_an_assumed_tank(
+    stored, status
+):
+    """2 MW for 24 h come from the fuel bus: 48 MWh, which the site's tank cannot give."""
+    n = _oil_beside_a_drawn_store(stored, supply=50.0)
+    n.add("Load", "burner", bus="fuel", p_set=2.0)
+    island = _island(n, fuel_tank_mwh=60.0, tank_source="assumed")
+    island["units"]["burner"] = {"kind": "load", "critical": True}
+    assert _solved(n, island)["fuel"]["status"] == status
+
+
 @pytest.mark.live_solve
 def test_a_tank_that_is_sized_leaves_the_entered_one_as_it_is():
     """The Link's Store is sized to what the entered tank does not hold: 600 - 200 MWh."""
@@ -304,6 +333,12 @@ def test_the_words_of_the_field():
         "Serves “G oil” only. “G gas” runs on gas, which counts as a supply line."
     )
     assert words(bio).startswith("Not used. Where the fuel of “G bio” comes from")
+    n = _link_net()
+    n.add("Generator", "g_gas", bus="hub", carrier="gas", p_nom=5.0)
+    assert FS.tank_words(n, ["g0", "g_gas"]) == (
+        "Not used. “G gas” runs on gas, which counts as a supply line. "
+        "“G0” burns what is stored on the fuel bus in the model."
+    )
 
 
 # ── the field, the templates and the checklist ─────────────────────────────
