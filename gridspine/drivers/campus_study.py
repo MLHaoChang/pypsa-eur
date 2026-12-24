@@ -2689,11 +2689,15 @@ IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
 PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
 #: A case that would pass on a campus with two links that may be one
-#: connection (``run_unstated``): neither a pass nor a fail.
+#: connection (``run_unstated``), and every case of a normally open
+#: connection: neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
 #: "incomplete" when a contingency was left out or not judged; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
+#: Why no case of a campus whose connection is normally open is judged (``pcc.tie_normally_open``).
+OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outage check does not run on the island "
+                     "load flow yet.")
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "
                "the campus spec gives no unit Q; load Q from each load's power factor")
@@ -2811,7 +2815,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     in every case: a case that would pass reads "not_judged" with the reason
     in its note (their count is the summary's ``not_judged``), a fail stays a
     fail with the reason added, and the summary's ``unstated_connections``
-    holds the ``reason`` and the first pair's ``links``."""
+    holds the ``reason`` and the first pair's ``links``.
+
+    A campus whose connection is normally open (``pcc.tie_normally_open``)
+    does not run on the load flow this screens: its cases are listed, each
+    "not_judged" and without a result, nothing is solved, and the summary's
+    ``not_judged_reason`` says why, also with no case to list. The verdict is
+    then "incomplete", or "not_evaluated" without a case."""
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static.contingency import BaseCaseNotConverged
     from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
@@ -2823,6 +2833,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     unstated = run_unstated(run_dir)
     why = unstated_reason(unstated) if unstated else ""
     campus = load_run_campus(run_dir)
+    open_tie = campus.tie_normally_open
     hourly, _ = campus_tables(run_dir)
     if isinstance(contingencies, Path):
         contingencies = read_contingency_list(contingencies, campus.net)
@@ -2838,6 +2849,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     emergency = False
     lf_pcc, model = pd.read_csv(_require(run_dir, LF_PCC_CSV)), campus_tables(run_dir)[1]
     for period, hours in _gc03_hours(run_dir, periods).items():
+        if isinstance(hours, str) and open_tie:
+            notes.append(f"The load flow with the connection closed found no solution in period {period}; "
+                         "the site does not run that way.")
+            continue
         if left := _unsolved_note(_imports(lf_pcc, model, period)):
             notes.append(f"period {period}: {left}")
         if isinstance(hours, str):
@@ -2860,6 +2875,11 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
             if cset_h is None or len(cset_h) == 0:
                 notes.append(f"period {period} hour {hour}: no contingency to screen")
                 unscreened.append(f"period {period} hour {hour}")
+                continue
+            if open_tie:
+                rows.append(cset_h[["contingency_id", "kind"]].assign(
+                    period=period, hour_kind=which, hour=hour, verdict=PLANNING_CASE_NOT_JUDGED,
+                    note=UNJUDGED_NOTE + OPEN_TIE_PLANNING))
                 continue
             try:
                 res, _report = screen_planning(net, cset_h, dispatch, loads, hour, registry, profile=grid_code)
@@ -2894,12 +2914,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "incomplete"
     else:
         verdict = "pass"
-    if not emergency:
-        notes.append(NO_EMERGENCY_NOTE)
-    notes.append(UNIT_Q_NOTE)
-    words = _chosen_hours_only(run_dir, table[["period", "hour"]])
-    if words:
-        notes.append(words)
+    if not open_tie:                          # what the figures rest on: an open connection has none
+        if not emergency:
+            notes.append(NO_EMERGENCY_NOTE)
+        notes.append(UNIT_Q_NOTE)
+        words = _chosen_hours_only(run_dir, table[["period", "hour"]])
+        if words:
+            notes.append(words)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
     out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "source": label,
@@ -2908,6 +2929,8 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         out["unmatched"] = unmatched
     if why:
         out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
+    if open_tie:
+        out.update({"not_judged": not_judged, "not_judged_reason": OPEN_TIE_PLANNING})
     return out
 
 
