@@ -626,7 +626,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     for i in range(1, ex["gensets"]["count"] + 1):
         g = f"genset_{i}"
         n.add("Generator", g, bus="site_mv", carrier=fuel_carrier, p_nom=ex["gensets"]["unit_mw"],
-              marginal_cost=fuel_mc)
+              marginal_cost=fuel_mc, efficiency=_T._pack_efficiency(fuel_tech))
         _T._outage(n, "generators", g, 0.03, 24.0)
     sun = _T._solar()
     pmax = {}
@@ -654,7 +654,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["site_mv", "eh_ibr_mva"] = ibr
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    _T._outage(n, "links", "grid_import", 0.002, 12.0)
+    _T._outage(n, "links", "grid_import", _T.GRID_CONNECTION_FOR, _T.GRID_CONNECTION_MTTR_H)
     for feeder in CRITICAL_FEEDERS:
         _T._outage(n, "links", feeder, 0.005, 72.0)
 
@@ -663,7 +663,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
             g = f"genset_new_{y}"
             net.add("Generator", g, bus="site_mv", carrier=fuel_carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=cand["genset"]["max_mw"],
-                    marginal_cost=fuel_mc, build_year=y)
+                    marginal_cost=fuel_mc, build_year=y, efficiency=_T._pack_efficiency(fuel_tech))
             _T._price(net, "generators", g, fuel_tech)
             _T._outage(net, "generators", g, 0.03, 24.0)
         if cand["bess"]["enabled"]:
@@ -951,6 +951,7 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                      "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
                      "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
                      "switchboard, set their share in Common-cause groups in Results."},
+            *_T.grid_connection_ledger(),
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal, 4.90 % real after 2 % inflation",
              "source": "assumed",
              "note": "costs are in constant money, so the solve annuitises investments and discounts "
@@ -969,6 +970,8 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "existing site", "value": ", ".join(existing_assets(p))
                                                + f": COD {years[0]}-01-01, overnight cost 0",
              "source": "assumed", "note": "in service at the first period and sunk"},
+            *([_T.genset_efficiency_row(_FUEL[p["existing"]["gensets"]["fuel"]][3])]
+              if p["existing"]["gensets"]["count"] or p["candidates"]["genset"]["enabled"] else []),
             {"item": "money year", "value": "pack prices (2025 EUR) are read as real base-year EUR",
                "source": "assumed",
                "note": "held flat to the base year, then escalated from it at the case's rates; "
@@ -992,10 +995,10 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "fault level at the PoC", "value": f"{p['fault_level_mva']:g} MVA",
              "source": "assumed", "note": "20 × the connection unless set"},
             {"item": "power factor and load damping",
-             "value": "PF 0.98, load damping D = 0 (the studies' built-in values)",
+             "value": "PF 0.95, load damping D = 0 (the studies' built-in values)",
              "source": "assumed",
              "note": "the electrical and frequency studies use their built-in values; "
-                     "PF 0.98 is optimistic for a motor-heavy site, D = 0 is conservative "
+                     "PF 0.95 is a corrected value, motors without compensation are lower, D = 0 is conservative "
                      "(per-site values are a later slice)"},
         ],
         "study_notes": notes,

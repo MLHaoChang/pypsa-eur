@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The campus grid model rates each load at its highest power in the solved plan, with load growth. Before, it took the load from before the growth, so the load current of the current distortion check and the load of the drafted base case were too small. Draft the campus again to get the new ratings. Plans without load growth keep theirs.

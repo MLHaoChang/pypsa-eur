@@ -62,16 +62,37 @@ export async function signIn(context, page, base, credentialsFile) {
 
 /** One journey context: the page, a step log and the expected-fail ledger. */
 export function newContext({ page, context, base, out, template, mode }) {
-  return { page, context, base, out, template, mode, steps: [], skips: [], added: {}, xfails: [], unexpected: [], problems: [] }
+  const open = new Map()  // API requests without an answer yet, for pageState
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) open.clear()  // the page before is gone
+    if (new URL(request.url()).pathname.startsWith('/api/')) open.set(request, Date.now())
+  })
+  for (const done of ['requestfinished', 'requestfailed']) page.on(done, request => open.delete(request))
+  return { page, context, base, out, template, mode, open, at: 'the start', steps: [], skips: [], added: {}, xfails: [], unexpected: [], problems: [] }
+}
+
+/** The error's first line plus Playwright's own account of the wait: the locator and what kept it from acting. */
+export function errorText(error) {
+  const [first, ...log] = String(error?.message || error).replace(/\u001b\[\d+m/g, '').split('\n').map(line => line.trim())
+  const why = log.filter(line => /waiting for (getBy|locator)|intercepts pointer events|not (visible|enabled|stable)|resolved to/.test(line))
+  return [first, ...new Set(why.map(line => line.replace(/^(\d+ × |- )+/, '').slice(0, 300)))].slice(0, 5).join(' | ')
+}
+
+/** What the page showed when a move between two steps failed: its address, its first words, the requests still open. */
+export async function pageState(ctx) {
+  const words = await ctx.page.locator('body').innerText({ timeout: 2000 }).catch(() => '(no text)')
+  const open = [...(ctx.open ?? [])].map(([request, since]) => `${new URL(request.url()).pathname} ${Date.now() - since} ms`)
+  return `page ${new URL(ctx.page.url()).pathname}, open requests: ${open.slice(0, 8).join(', ') || 'none'}, text: ${words.replace(/\s+/g, ' ').slice(0, 200)}`
 }
 
 export async function step(ctx, name, fn) {
   const started = Date.now()
+  ctx.at = name
   try {
     await fn()
     ctx.steps.push({ name, ok: true, ms: Date.now() - started })
   } catch (error) {
-    ctx.steps.push({ name, ok: false, ms: Date.now() - started, error: String(error.message || error).split('\n')[0] })
+    ctx.steps.push({ name, ok: false, ms: Date.now() - started, error: errorText(error) })
     await shot(ctx, `FAIL-${name}`)
     throw error
   }
@@ -81,6 +102,7 @@ export async function step(ctx, name, fn) {
 export function skip(ctx, what, why) { ctx.skips.push({ what, why }) }
 
 export async function gap(ctx, id, what, fn) {
+  ctx.at = `gap ${id}`
   let passed = false
   try { await fn(); passed = true } catch { /* expected: the gap is still open */ }
   if (passed) {
@@ -106,7 +128,7 @@ export async function ensurePanel(ctx) {
   const { page } = ctx
   const panel = page.getByTestId('hub-design-panel')
   if (await panel.isVisible().catch(() => false)) return panel
-  await page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: 'Guided', exact: true }).click()
+  await chooseMode(ctx, 'Guided')
   if (!await panel.isVisible().catch(() => false)) await page.getByTestId('sidebar-hub-design').click()
   await panel.waitFor()
   return panel
@@ -140,8 +162,12 @@ export async function createFromTemplate(ctx, cardName, { form } = {}) {
   return toast.match(/Created [“'](.+?)[”']/)[1]
 }
 
+/** Switches Guided/Expert and stops at once when the app did not follow. No second click: a user's click that is lost is a fault too. */
 export async function chooseMode(ctx, mode) {
-  await ctx.page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: mode, exact: true }).click()
+  const button = ctx.page.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: mode, exact: true })
+  await button.click()
+  const pressed = await button.and(ctx.page.locator('[aria-pressed="true"]')).waitFor({ timeout: 5000 }).then(() => true, () => false)
+  assert(pressed, `the click on "${mode}" did not switch the mode | ${await pageState(ctx)}`)
 }
 
 export async function report(ctx) {

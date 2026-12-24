@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 import local_mode
 import security
 from harness import mcp_server
+from services.request_text import invalid_text_message
 
 router = APIRouter()
 
@@ -57,8 +58,10 @@ async def mcp_post(request: Request) -> Response:
         raise HTTPException(status_code=413, detail="request too large")
     try:
         message: Any = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return JSONResponse(mcp_server._error(None, -32700, "parse error"), status_code=400)
+    if refusal := await run_in_threadpool(invalid_text_message, message):
+        return JSONResponse(mcp_server._error(None, -32600, refusal), status_code=400)
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or "method" not in message:
         return JSONResponse(mcp_server._error(None, -32600, "invalid request"), status_code=400)
     if "id" not in message:                                   # a notification

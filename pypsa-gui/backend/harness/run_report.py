@@ -42,6 +42,19 @@ def report_step(task: dict) -> dict | None:
     )
 
 
+def provider_for(profile):
+    """`(provider, None)` the report job would write with, or `(None, kind)`."""
+    from fastapi import HTTPException
+
+    from routers import report_jobs
+
+    try:
+        return report_jobs._provider_or_400(profile), None
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        return None, detail.get("error_kind")
+
+
 def _stop(path, step_id, reason, detail=None):
     """A start that did not start: the step failed, the stage failed with
     `reason`, the run needs the user."""
@@ -55,6 +68,22 @@ def _stop(path, step_id, reason, detail=None):
         run["stages"]["report"].update(status="failed", reason=reason)
         if run["status"] in ("running", "waiting_job"):
             run["status"], task["status"] = "needs_user", "needs_review"
+
+    runner._update(path, change)
+
+
+def _model_stop(path, step_id, exc):
+    """The run's model can't be used any more: the run stops as the runner's
+    own check stops it, and the step waits for the resumed run."""
+    from harness import runner
+
+    def change(task):
+        step = next(s for s in task["steps"] if s["id"] == step_id)
+        step["status"] = "pending"
+        step.pop("attempt_id", None)
+        if task["run"]["status"] in ("running", "waiting_job"):
+            runner._stop_in(task, "needs_user", exc.reason)
+            task["run"]["model_problem"] = exc.cause
 
     runner._update(path, change)
 
@@ -85,7 +114,7 @@ def start(
     (AA-05 Y1/Y2) is a caller's summary declaration; the runner passes none."""
     from fastapi import HTTPException
 
-    from harness import runner
+    from harness import run_model, runner
     from routers import report_jobs
     from services import chat_tools, run_profiles
 
@@ -118,7 +147,7 @@ def start(
             )
             return "project_changed"
         profile = run_profiles.resolve(task["run"]["profile"])
-        llm = report_jobs._resolve_profile()
+        llm = run_model.resolve(task)
         provider = report_jobs._provider_or_400(llm)
         evidence, figures = report_jobs._evidence_for(
             project,
@@ -154,6 +183,9 @@ def start(
 
         runner._update(path, unclaim)
         return "network_busy"
+    except run_model.ModelUnusableError as exc:
+        _model_stop(path, step["id"], exc)
+        return exc.reason
     except HTTPException as exc:
         detail = (
             exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}

@@ -194,7 +194,7 @@ TOOLS = [
         "(the Link-primary Class-B ranking, plus a `class_a` COPT screening "
         "of unit outages on the same plan), then any enabled redundancy / "
         "lever / DtC stages — and persists a ReferenceDesignReport whose TEA "
-        "carries LCOE and, where the network "
+        "carries the cost per MWh served and, where the network "
         "has electrolyser Links, LCOH. Omit `archetype`, the LOLE / ENS "
         "targets in `pack_overrides` and `mc.draws` to use the project's "
         "reliability goal (site type, allowed shortfall, energy strictness, "

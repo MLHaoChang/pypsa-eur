@@ -964,7 +964,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
     # CONSTRUCTION; until this key existed that sentence reached only the
     # chat model, and the Economics tab showed the zero bare.
     from services.results.economics_caveats import interior_optimum_notes
-    reading_notes = interior_optimum_notes(n, {
+    from services.solver.capex_budget import result_notes
+    reading_notes = result_notes(n) + interior_optimum_notes(n, {
         "Generator": [r["name"] for r in gen_rows],
         "StorageUnit": [r["name"] for r in su_rows],
         "Store": [r["name"] for r in store_rows],

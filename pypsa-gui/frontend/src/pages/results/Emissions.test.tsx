@@ -270,3 +270,20 @@ it('a server error shows that the emissions could not be read, not that nothing 
   expect(await screen.findByTestId('emissions-error')).toBeTruthy()
   expect(screen.queryByText(/has not run yet/)).toBeNull()
 })
+
+it('says beside the total which unit has no efficiency, and nothing when all have one (E5-34)', async () => {
+  vi.mocked(networkApi.getCarriers).mockResolvedValue([] as Carrier[])
+  const payload = {
+    total_tCO2: 100, by_carrier: [], by_generator: [], cap: { active: false }, caps: [],
+    is_multi_period: false, by_period: [],
+  }
+  const note = 'No efficiency entered for diesel_1. The CO2 is counted too low.'
+  vi.mocked(resultsApi.getEmissions).mockResolvedValue({ ...payload, efficiency_note: note } as never)
+  const { unmount } = renderPage()
+  expect((await screen.findByRole('note')).textContent).toBe(note)
+  unmount()
+  vi.mocked(resultsApi.getEmissions).mockResolvedValue({ ...payload, efficiency_note: null } as never)
+  renderPage()
+  await screen.findByText(/Total emissions/)
+  expect(screen.queryByRole('note')).toBeNull()
+})

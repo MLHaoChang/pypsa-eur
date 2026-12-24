@@ -711,6 +711,44 @@ ADAPTERS = MappingProxyType(
 )
 
 
+# ── Electrical design (A5.2 S6d) ────────────────────────────────────────────
+
+# Electrical design: the campus state and the equipment schedule
+# (routers/results_displayed.electrical_design_view), each with its hash and
+# state.
+ELECTRICAL_DESIGN_PARTS = ("state", "equipment_schedule")
+
+
+def _is_campus_state(result):
+    """A campus_get_study read (`ce.get_state`, the `/campus-electrical/{name}`
+    payload, plus `campus_sha256`, which the ref drops) that holds results; one
+    with none claims nothing."""
+    return (
+        isinstance(result, dict)
+        and {"campus_yaml", "results", "stale", "campus_sha256"} <= set(result)
+        and bool(result.get("results"))
+    )
+
+
+ADAPTERS = MappingProxyType(
+    {
+        **ADAPTERS,
+        # A campus_get_study read names the campus state only; no chat tool
+        # reads the equipment schedule's view of the tab.
+        "electrical_design": DisplayedAdapter(
+            current=_params_view("electrical_design", ()),
+            reread=_params_view("electrical_design", ()),
+            binding_keys=_parts_binding(ELECTRICAL_DESIGN_PARTS),
+            read_tool="campus_get_study",
+            ref_keys=tuple(f"{part}_sha256" for part in ELECTRICAL_DESIGN_PARTS),
+            read_ref=_payload_ref(
+                _is_campus_state, "state_sha256", drop=frozenset({"campus_sha256"})
+            ),
+        ),
+    }
+)
+
+
 def for_target(target) -> DisplayedAdapter | None:
     """The adapter for exactly a results-tab target, else None."""
     if (

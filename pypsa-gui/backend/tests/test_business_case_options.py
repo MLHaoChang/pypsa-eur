@@ -546,6 +546,7 @@ def test_without_a_network_outputs_say_so(client, monkeypatch):
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
+    ctx.adoptable = True  # for the session under test
     monkeypatch.setattr(ctx, "network", None)
     monkeypatch.setattr(R, "_solver_in_flight", lambda: False, raising=False)
     body = client.get(OPTIONS_URL).json()

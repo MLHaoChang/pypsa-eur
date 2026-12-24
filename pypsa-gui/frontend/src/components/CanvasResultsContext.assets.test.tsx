@@ -10,9 +10,13 @@ import { CanvasResultsProvider, useCanvasResults, type AssetOverlay, type Overla
 import { networkApi } from '../api/network'
 import { resultsApi } from '../api/simulation'
 import { useUIStore } from '../store/uiStore'
+import { useStudyFinishedInvalidation } from '../hooks/useStudyFinishedInvalidation'
+import { useJobTerminalInvalidation } from '../hooks/useJobTerminalInvalidation'
+import { useSolveQueue } from '../hooks/useSolveQueue'
 
 vi.mock('../api/network')
 vi.mock('../api/simulation')
+vi.mock('../hooks/useSolveQueue')
 
 const chunk = (columns: string[], row: number[]) =>
   ({ index: ['2026-01-01 00:00'], columns, data: [row], range: { from: 0, to: 0, total: 1 } })
@@ -88,5 +92,45 @@ describe('CanvasResultsProvider byAsset', () => {
     renderOverlay()
     await waitFor(() => expect(seen?.get('Generator:PV')).toBeTruthy())
     expect(seen!.get('Generator:PV')).toEqual({ cls: 'Generator', dispatchMW: null, socPct: null, capacity: 12 })
+  })
+})
+
+describe('the canvas after another solve (it stays mounted behind the full-screen pages)', () => {
+  const study = (bess: number) => ({ results: {}, study: { sizes: { StorageUnit: { BESS: bess } }, results: {} } })
+  const queue = (status: string) => vi.mocked(useSolveQueue).mockReturnValue({ data: { jobs: [{ id: 1, status, project_id: 'p' }] } } as never)
+  function Finishing({ status }: { status: string }) {
+    useStudyFinishedInvalidation(status)
+    useJobTerminalInvalidation()
+    return null
+  }
+  function setup() {
+    useUIStore.setState({ resultsOverlayEnabled: true, resultsSnapshotIdx: 0, resultSource: 'lopf', currentProject: 'p' })
+    queue('running')
+    vi.mocked(networkApi.listVintageResults).mockResolvedValue(study(20) as never)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    const tree = (status: string) =>
+      <QueryClientProvider client={qc}><Finishing status={status} /><CanvasResultsProvider><Probe /></CanvasResultsProvider></QueryClientProvider>
+    const view = render(tree('running'))
+    return (status: string) => view.rerender(tree(status))
+  }
+  const bess = () => { const a = seen?.get('StorageUnit:BESS'); return a && [a.dispatchMW, a.capacity] }
+
+  it('a second study replaces the flows and the sizes of the first', async () => {
+    const to = setup()
+    await waitFor(() => expect(bess()).toEqual([-2, 20]))
+    vi.mocked(networkApi.listVintageResults).mockResolvedValue(study(40) as never)
+    vi.mocked(resultsApi.getStorageDispatchResults).mockResolvedValue(chunk(['BESS'], [-9]) as never)
+    to('done')
+    await waitFor(() => expect(bess()).toEqual([-9, 40]))
+  })
+
+  it('a run of the project itself drops the sizes of the study', async () => {
+    const to = setup()
+    await waitFor(() => expect(bess()).toEqual([-2, 20]))
+    vi.mocked(networkApi.listVintageResults).mockResolvedValue({ results: {}, study: null } as never)
+    vi.mocked(resultsApi.getStorageDispatchResults).mockResolvedValue(chunk(['BESS'], [-3]) as never)
+    queue('completed')
+    to('running')
+    await waitFor(() => expect(bess()).toEqual([-3, 10]))
   })
 })

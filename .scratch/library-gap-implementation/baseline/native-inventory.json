@@ -11,11 +11,11 @@
     "tariff/nl-tennet-2026-hs.json"
   ],
   "cost_row_sources": {
-    "cited": 303,
+    "cited": 324,
     "illustrative": 115
   },
-  "cost_rows": 418,
-  "latest_generic_version": "2026-12-19",
+  "cost_rows": 439,
+  "latest_generic_version": "2026-12-22",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -213,6 +213,12 @@
       "technologies": 4,
       "values_rows": 9,
       "version": "2026-12-20+us_federal"
+    },
+    {
+      "region": null,
+      "technologies": 120,
+      "values_rows": 439,
+      "version": "2026-12-22"
     }
   ],
   "reference_snapshots": 24,
@@ -397,6 +403,13 @@
     "transformer.tr_110_20_40",
     "transformer.tr_110_20_50",
     "transformer.tr_110_20_63",
+    "transformer.tr_110_33_16",
+    "transformer.tr_110_33_20",
+    "transformer.tr_110_33_25",
+    "transformer.tr_110_33_31p5",
+    "transformer.tr_110_33_40",
+    "transformer.tr_110_33_50",
+    "transformer.tr_110_33_63",
     "transformer.tr_132_33_100",
     "transformer.tr_132_33_20",
     "transformer.tr_132_33_25",

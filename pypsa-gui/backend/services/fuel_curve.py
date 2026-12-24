@@ -408,6 +408,7 @@ def apply(n, names=None, *, stamp: bool = True) -> list[str]:
         changed = [
             col for col, val in costs.items() if not _same(gens.at[name, col], val)
         ]
+        before = {col: gens.at[name, col] for col in changed}
         for col in changed:
             gens.at[name, col] = costs[col]
         if changed:
@@ -415,7 +416,7 @@ def apply(n, names=None, *, stamp: bool = True) -> list[str]:
             if stamp:
                 from services.asset_schema import provenance
 
-                provenance.mark_customised(n, "Generator", name, changed)
+                provenance.mark_customised(n, "Generator", name, before)
     return written
 
 

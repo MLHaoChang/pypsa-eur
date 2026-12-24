@@ -214,8 +214,9 @@ export interface RegenerateSectionOptions {
 
 /** `mode: 'plain'` (TE2E-16-PLAIN-1): no usable LLM profile, so the backend stored the
  * evidence-only report built from the stored results and `status` is already `done`;
- * no job runs. A written report answers `running` and carries no `mode`. */
-export interface GenerateReportResponse { status: 'running' | 'done'; report_id: string; mode?: 'plain' }
+ * no job runs. A written report answers `running` and carries no `mode`.
+ * `model_problem`: that the chosen model profile can't be used and why, when that is the cause. */
+export interface GenerateReportResponse { status: 'running' | 'done'; report_id: string; mode?: 'plain'; model_problem?: string }
 export interface AbortGenerateResponse { status: ReportJobStatus; aborting: boolean }
 export interface RegenerateSectionResponse { status: 'running'; report_id: string; version: number }
 

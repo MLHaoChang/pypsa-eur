@@ -1,6 +1,6 @@
 # Guided 'Investment case ›' opens the Participants tab, not the Investment case
 
-Status: ready-for-agent
+Status: fixed in PR (e2e 2026-12-22 ipp-finance)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

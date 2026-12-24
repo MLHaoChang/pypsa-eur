@@ -336,7 +336,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         with PyPSAService.solving_context(ctx):
             status, condition = solve(conf, base, threading.Lock(), threading.Event(),
                                       queue.SimpleQueue(),
-                                      state_update=lambda **kw: sink.update(kw))
+                                      state_update=lambda **kw: sink.update(kw),
+                                      uc_check=False)
         return base, sink, status, condition
 
     base, sink, status, condition = attempt(copy.copy(cfg))

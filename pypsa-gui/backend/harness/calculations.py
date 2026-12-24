@@ -191,7 +191,7 @@ def solve_matches_inputs(ctx, after_pf=False):
     `ac_pf_ok`) reads not current to an LP-only reader: it fails closed.
     `after_pf` (study harness 15) also asks that a flow there ran on the
     current edit counter and succeeded (a PF result, never an LP one)."""
-    n, state = ctx.network, ctx.solver_state
+    state = ctx.solver_state
     flowed = state.get("ac_pf_results") is not None
     condition = state.get("condition")
     if after_pf and flowed and (
@@ -213,12 +213,8 @@ def solve_matches_inputs(ctx, after_pf=False):
         flowed == (state.get("lopf_results") is not None)
         and state.get("status") == "completed"
         and lp_kept
-        # Matched under every recipe (FP-OLD-1).
-        and n.meta.get("assistant_solve_input_fingerprint")
-        == workflow_tools.matching_input_fingerprint(ctx, n.meta.get("assistant_solve_input_fingerprint"))
-        and n.meta.get("assistant_solve_exact_input_fingerprint")
-        == workflow_tools.matching_input_fingerprint(
-            ctx, n.meta.get("assistant_solve_exact_input_fingerprint"), exact=True)
+        and bool(workflow_tools.solve_is_current(ctx))
+        and bool(workflow_tools.solve_is_current(ctx, exact=True))
     )
 
 

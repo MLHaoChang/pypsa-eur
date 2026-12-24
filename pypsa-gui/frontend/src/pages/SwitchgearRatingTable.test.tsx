@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import type { EquipmentScheduleRow } from '../api/campusElectrical'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
+import { SCHEDULE_NOT_RUN, scheduleShown } from '../test/displayedFromRoutes'
+import SCHEDULE_CASES from '../../../backend/tests/fixtures/aa06_equipment_schedule_cases.json'
 
 const api = vi.hoisted(() => ({ equipmentSchedule: vi.fn() }))
 vi.mock('../api/campusElectrical', async (importOriginal) => {
@@ -22,9 +24,9 @@ const sg = (over: Partial<EquipmentScheduleRow>): EquipmentScheduleRow => ({
   ...over,
 })
 
-function renderTable() {
+function renderTable(props: React.ComponentProps<typeof SwitchgearRatingTable> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><SwitchgearRatingTable /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><SwitchgearRatingTable {...props} /></QueryClientProvider>)
 }
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -81,5 +83,36 @@ describe('Short circuit › Switchgear rating chosen', () => {
     // Back shows the Electrical design tab again (the scroll to Short circuit is restored with it).
     real.returnToOrigin()
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
+  })
+})
+
+describe('Switchgear rating chosen, from the Electrical design bound view (A5.2 S6d)', () => {
+  it('renders the bound schedule and makes no request of its own', async () => {
+    useUIStore.setState({ currentProject: 'dc-a' })
+    renderTable({ shown: { data: { rows: [sg({})], assumptions: [], missing: [], stale: false }, state: 'shown' } })
+    expect(await screen.findByTestId('switchgear-IT_BUS')).toBeTruthy()
+    await new Promise(r => setTimeout(r, 0))
+    expect(api.equipmentSchedule).not.toHaveBeenCalled()
+  })
+
+  it('an unreadable schedule says so under the heading, never an empty table, and keeps the link', () => {
+    useUIStore.setState({ currentProject: 'dc-a' })
+    renderTable({ shown: { data: null, state: 'unreadable' } })
+    expect(screen.getByTestId('switchgear-unreadable').textContent)
+      .toContain('The equipment schedule could not be read. Try again in a moment.')
+    expect(screen.queryByTestId('switchgear-chosen-none')).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByTestId('switchgear-open-schedule').textContent).toBe('View the equipment schedule \u203a')
+    expect(api.equipmentSchedule).not.toHaveBeenCalled()
+  })
+
+  it('a schedule not run reads as no rating chosen yet, in its own words', () => {
+    useUIStore.setState({ currentProject: 'dc-a' })
+    renderTable({ shown: { data: SCHEDULE_NOT_RUN as never, state: 'not_run' } })
+    expect(screen.getByTestId('switchgear-chosen-none')).toBeTruthy()
+  })
+
+  it.each(SCHEDULE_CASES.cases)('the test helper\'s "not run" follows the shared case table: $name', c => {
+    expect(scheduleShown(c.schedule)).toBe(c.shown)
   })
 })

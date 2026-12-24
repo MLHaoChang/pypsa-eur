@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "electrical_design_run_changed": {
+      "surface": "inline",
+      "why": "GET /api/results/displayed/electrical_design refuses with 409 when the campus run it reads (the open project, the campus freshness and every campus file its campus state and equipment schedule read) changed between those two reads, so it never binds two runs' figures as one (assistant assurance 06, A5.2 S6d); the tab reads the view again, and the assistant reads again before naming a figure."
+    }
+  }
+}

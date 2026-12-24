@@ -4,6 +4,7 @@
 // through the partial `PUT /simulation/solver_config`. Guided's Goal and Site
 // cards, Expert's Solver settings and Grid connection, and every Results study
 // read the same query, so both modes show the same stored goal.
+import { integratedDesignKey } from '../api/integratedDesign'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getReliabilityGoal, type ReliabilityGoal } from '../api/flow'
 import { simulationApi } from '../api/simulation'
@@ -177,4 +178,6 @@ export function invalidateReliabilityGoal(qc: ReturnType<typeof useQueryClient>,
   void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
   // The template-default study basis reads the goal, CO2 and CFE (DC chain 40b).
   void qc.invalidateQueries({ queryKey: studyBasisKey(project) })
+  // The integrated design answers this goal: after a change its result is out of date.
+  void qc.invalidateQueries({ queryKey: integratedDesignKey(project) })
 }

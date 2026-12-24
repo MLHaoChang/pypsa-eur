@@ -77,7 +77,7 @@ def test_grid_with_surplus_above_the_cap_every_hour_reproduces_v1_exactly():
     """
     Q = 0, 1000 MW behind a 50 MW Link: the grid never binds, so the
     two-area path must replay the v1 draws BIT FOR BIT — same seed, same
-    positional substreams, same float32 accumulation order.
+    positional substreams, same accumulation order.
     """
     frozen = _freeze(_weak(grid_q=0.0, grid_p_nom=1000.0))
     assert frozen.scope["import_model"] == "zonal"

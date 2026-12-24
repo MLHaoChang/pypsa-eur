@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import short
 
 HOURLY_COLUMNS = ("unit_id", "period", "hour", "p_mw", "status")
 PCC_COLUMNS = ("period", "hour", "weight", "import_mw")
@@ -142,12 +143,12 @@ def check_vendor_models(block, kinds) -> dict:
     for kind, ref in block.items():
         where = f"vendor_models.{kind}"
         if kind not in kinds:
-            raise ContractError(f"{where}: unknown unit kind {kind!r}; allowed {sorted(kinds)}")
+            raise ContractError(f"{where}: unknown unit kind {short(kind)}; allowed {sorted(kinds)}")
         if not isinstance(ref, dict):
             raise ContractError(f"{where}: must be a mapping of {list(VENDOR_MODEL_FIELDS)}")
-        unknown = sorted(set(ref) - set(VENDOR_MODEL_FIELDS))
+        unknown = sorted(set(ref) - set(VENDOR_MODEL_FIELDS), key=str)
         if unknown:
-            raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {list(VENDOR_MODEL_FIELDS)}")
+            raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {list(VENDOR_MODEL_FIELDS)}")
         missing = [f for f in VENDOR_MODEL_FIELDS if f not in ref]
         if missing:
             raise ContractError(f"{where}: missing field(s) {missing}")
@@ -187,13 +188,13 @@ def check_torsional_modes(where, entries, f0, sources) -> list:
     for i, entry in enumerate(entries):
         at = f"{key}[{i}]"
         if not isinstance(entry, dict) or set(entry) != {"value", "source"}:
-            raise ContractError(f"{at} must be a mapping with exactly 'value' and 'source', got {entry!r}")
-        if entry["source"] not in sources:
-            raise ContractError(f"{at} has unknown source {entry['source']!r}; allowed {sorted(sources)}")
+            raise ContractError(f"{at} must be a mapping with exactly 'value' and 'source', got {short(entry)}")
+        if not isinstance(entry["source"], str) or entry["source"] not in sources:
+            raise ContractError(f"{at} has unknown source {short(entry['source'])}; allowed {sorted(sources)}")
         v = entry["value"]
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise ContractError(f"{at} value must be a number, got {v!r}")
+            raise ContractError(f"{at} value must be a number, got {short(v)}")
         if not 0 < v < f0:  # also false for NaN and +-inf
-            raise ContractError(f"{at} must be a finite frequency in (0, {f0:g}) Hz, got {v!r}")
+            raise ContractError(f"{at} must be a finite frequency in (0, {f0:g}) Hz, got {short(v)}")
         out.append((float(v), entry["source"]))
     return out

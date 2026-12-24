@@ -760,7 +760,9 @@ DC_SCORECARD = (
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
-DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal"}
+DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal",
+                # A new gate needs a new profile version: @1 stays byte-equal for the runs started on it (L8).
+                "fuel_on_site": "not gated: read on the scorecard; the ride-through rules warn on every run"}
 
 
 def _dc_scorecard_rules():

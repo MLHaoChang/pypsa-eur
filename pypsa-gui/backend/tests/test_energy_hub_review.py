@@ -9,6 +9,7 @@ an accepted action unchanged.
 """
 from __future__ import annotations
 
+import json
 import copy
 import pathlib
 import sys
@@ -645,6 +646,84 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
     assert act["args"]["mc"] == {"draws": 18}
     assert act["effect"] == "set simulation runs per check to 18 (was 1)"
     _validate_action(act)
+
+
+def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
+    def finding(need):
+        held = {"text": "So rare.", "names": ["grid_import"], "draws_needed": need}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(
+                below_floor=False, draws=500, n_samples=500,
+                rare_outages_held=held)}}), RECORD)
+        assert out["summary"]["rare_outages_held"] == held
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding(3585)
+    assert f["title"] == ("Certification not decided: the runs hold too few "
+                          "outages of “grid_import”")
+    assert f["recommendation"] == "Not a failure. So rare."
+    assert f["actions"] == []
+    act = finding(1500)["actions"][0]
+    assert act["args"]["mc"] == {"draws": 1500}
+    _validate_action(act)
+
+
+@pytest.mark.parametrize("held, names, need", [
+    ({"text": "So rare."}, "", None),
+    ({"text": "So rare.", "names": "abc", "draws_needed": "x"}, "", None),
+    ({"text": "So rare.", "names": [None, 3, "a", "\ud800"], "draws_needed": float("nan")}, " of “a”", None),
+    ({"text": "So rare.", "names": ["b" * 500], "draws_needed": float("inf")}, f" of “{'b' * 79}…”", None),
+    ({"text": "So rare.", "names": ["a"], "draws_needed": -4}, " of “a”", None),
+    ({"text": "So rare.", "names": ["a"], "draws_needed": 1500.0}, " of “a”", 1500),
+])
+def test_a_damaged_reason_of_a_stored_study_is_read_as_far_as_it_goes(held, names, need):
+    rows = [{"name": "a", "kind": "unit", "upper_h": float("nan"), "expected_draws": 0.5, "x": "\ud800"},
+            {"name": "\ud800"}, {"upper_h": 3.0}, None, 7]
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "payload": _floor_cert(
+            below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages=rows)}}), RECORD)
+    f = _by_id(out, "certification_inconclusive")
+    assert f["title"] == f"Certification not decided: the runs hold too few outages{names}"
+    assert len(f["actions"]) == (need is not None)
+    assert out["summary"]["rare_outages_held"]["draws_needed"] == need
+    assert f["evidence"]["rare_outages"] == [{
+        "name": "a", "kind": "unit", "expected_draws": 0.5, "draws_needed": None,
+        "upper_h_per_year": None, "upper_h": None}]
+    json.dumps(out, allow_nan=False, ensure_ascii=False).encode("utf-8")
+
+
+@pytest.mark.parametrize("held", [{}, {"names": ["a"], "draws_needed": 9}, {"text": 5}, {"text": "\ud800"},
+                                  {"text": " "}, "text", 3, None])
+def test_a_reason_without_its_sentence_leaves_the_verdict_not_decided(held):
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "payload": _floor_cert(
+            below_floor=False, draws=500, n_samples=500, rare_outages_held=held, rare_outages="x")}}), RECORD)
+    assert "rare_outages_held" not in out["summary"] and out["summary"]["verdict"] == "inconclusive"
+    assert "too few" not in _by_id(out, "certification_inconclusive")["title"]
+
+
+def test_below_the_floor_on_long_steps_names_a_full_step():
+    # E4-03: part of a 3 h step can count, so the floor is no longer the
+    # smallest shortfall; weighted 1 h steps keep the sentence.
+    def finding(hours, n=1):
+        clock = {"step_hours": hours, "stores_weight_hours": [3], "notes": []}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(
+                clock=clock, draws=n, n_samples=n)}}), RECORD)
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding([1.0, 3.0])
+    assert f["title"] == (
+        "Certification inconclusive: with 1 draw, one full time step without "
+        "supply already counts as 52.1 h/yr, more than the 3 h/yr goal")
+    assert f["recommendation"].startswith(
+        "Not a failure: with 1 draw, one full time step without supply is more "
+        "than the goal. With at least 18 draws it is not.")
+    two = finding([3.0], n=2)
+    assert "with 2 draws, one full time step" in two["title"]
+    assert "with 2 draws, one full time step" in two["recommendation"]
+    assert "the smallest shortfall it can show" in finding([1.0])["title"]
+
 
 
 def test_below_the_floor_keeps_doubling_when_that_is_more():

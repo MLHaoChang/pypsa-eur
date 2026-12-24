@@ -1,0 +1,1 @@
+* Feat(gridspine): Data and checks for switches between campus buses (bus couplers, ties, transfer switches) and their interlocks: which positions are allowed, how long a switch takes, and the chance that it does not operate. No campus file can carry a switch yet.

@@ -98,6 +98,45 @@ describe('DcBackupSection', () => {
     expect(text(screen.getByTestId('dc-backup-basis'))).toContain('2026-11-06 01:00 UTC')
   })
 
+  it('names the gensets each row was tested without, and what is assumed about them', async () => {
+    const user = userEvent.setup()
+    results.getEhTemplate.mockResolvedValue(meta('hybrid'))
+    const note = 'genset_new has no unit size, so it counts as one genset.'
+    campus.assessDcBackup.mockResolvedValue(assessment({ mode: 'hybrid', proofs: {
+      genset: { ...proof('pass'), genset_fleet_mw: 60, genset_in_service_mw: 30,
+        gensets_out: [{ name: 'genset_1', mw: 10, units: 1 }, { name: 'genset_new', mw: 20, units: 2 }], gensets_out_notes: [note] },
+      hybrid: { ...proof('pass'), genset_fleet_mw: 40, genset_in_service_mw: 40, gensets_out: [], gensets_out_notes: [note] } } }))
+    renderIt()
+    await user.click(await screen.findByTestId('dc-backup-assess'))
+    const words = text(await screen.findByTestId('dc-backup-gensets-out'))
+    expect(words).toContain('Gensets: tested without genset_1 (10 MW), genset_new (2 units, 20 MW), 30 MW of gensets left.')
+    expect(words.split(note)).toHaveLength(2) // once, though both rows say it
+    expect(words).toContain('Hybrid: tested with every genset, 40 MW of gensets left.')
+  })
+
+  it('names five gensets at most, and says it once when both rows left out the same', async () => {
+    const user = userEvent.setup()
+    results.getEhTemplate.mockResolvedValue(meta('hybrid'))
+    const out = Array.from({ length: 10 }, (_, i) => ({ name: `genset_${i + 1}`, mw: 10, units: 1 }))
+    const row = { ...proof('pass'), genset_fleet_mw: 200, genset_in_service_mw: 100, gensets_out: out, gensets_out_notes: [] }
+    campus.assessDcBackup.mockResolvedValue(assessment({ mode: 'hybrid', proofs: { genset: row, hybrid: { ...row, verdict: 'fail' } } }))
+    renderIt()
+    await user.click(await screen.findByTestId('dc-backup-assess'))
+    expect(text(await screen.findByTestId('dc-backup-gensets-out'))).toBe('Both tested without genset_1 (10 MW), genset_2 (10 MW), '
+      + 'genset_3 (10 MW), genset_4 (10 MW), genset_5 (10 MW) and 5 more, 100 MW of gensets left.')
+  })
+
+  it('says nothing about spare gensets on a row that has none or was not shown', async () => {
+    const user = userEvent.setup()
+    results.getEhTemplate.mockResolvedValue(meta('bess'))
+    campus.assessDcBackup.mockResolvedValue(assessment({ proofs: {
+      genset: { ...proof('not_shown', 'no size'), genset_fleet_mw: 40, genset_in_service_mw: 30, gensets_out: [{ name: 'genset_1', mw: 10, units: 1 }] },
+      bess: { ...proof('pass'), genset_fleet_mw: 0, genset_in_service_mw: 0, gensets_out: [], gensets_out_notes: [] } } }))
+    renderIt()
+    await user.click(await screen.findByTestId('dc-backup-assess'))
+    expect(text(await screen.findByTestId('dc-backup-gensets-out'))).toBe('')
+  })
+
   it('shows the hybrid shortfall window beside the critical one, and the kept gensets line', async () => {
     const user = userEvent.setup()
     results.getEhTemplate.mockResolvedValue(meta('hybrid'))

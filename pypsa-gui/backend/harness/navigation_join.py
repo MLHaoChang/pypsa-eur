@@ -41,8 +41,8 @@ def join(ctx, action, scope, evidence):
         reason = "source_not_lopf"
     elif not isinstance(recorded, str) or len(binding.get("input_sha256") or "") != 64:
         reason = "fingerprint_basis_unknown"
-    elif not (binding["input_sha256"] == recorded  # the solve's stamp, under any recipe (FP-OLD-1)
-              == workflow_tools.matching_input_fingerprint(ctx, recorded, exact=True)):
+    elif not (binding["input_sha256"] == recorded  # the solve's stamp
+              and workflow_tools.solve_is_current(ctx, exact=True)):
         reason = "inputs_changed"
     elif (binding.get("window_from"), binding.get("window_to")) != (a, b):
         reason = "window_differs"

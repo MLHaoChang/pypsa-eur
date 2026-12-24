@@ -275,14 +275,14 @@ def test_per_run_case_staleness_and_a_not_established_delta(solved):
     over the case rows are not_established, not a formula."""
     rep = _report()
     current = {"present": True, "stale": False, "changed": []}
-    stale = {"present": True, "stale": True, "changed": ["finance"], "reason": "inputs_changed"}
+    stale = {"present": True, "stale": True, "changed": ["finance", "case_rules"], "reason": "inputs_changed"}
     scen = S.Scenarios(runs=[_run(solved, "A", ic_report=rep, case_state=current),
                              _run(solved, "B", ic_report=rep, case_state=stale),
                              _run(solved, "C")])
     ws = _sheet(_blob(solved, scen, rep, current))[1]
     runs = {ws.cell(r, 1).value: ws.cell(r, 3).value for r in range(1, ws.max_row + 1)}
     assert runs["A"] == "current" and runs["C"] == "none: run the investment case"
-    assert runs["B"].startswith("out of date (changed: finance)")
+    assert runs["B"].startswith("out of date (changed: finance, how the app works out this case)")
     _h, cols = _header(ws)
     row = _kpi_row(ws, "NPV, project post-tax at the WACC (EUR), horizon")
     assert ws.cell(row, cols["A"]).value == pytest.approx(rep.npv_at_wacc)
@@ -291,6 +291,18 @@ def test_per_run_case_staleness_and_a_not_established_delta(solved):
     assert ws.cell(row, cols["Δ B − base"]).value == NOT_ESTABLISHED
     assert ws.cell(row, cols["Δ C − base"]).value == NOT_ESTABLISHED
     _assert_deltas_read_two_numbers(ws)
+
+
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_for_each_run(solved):
+    """IRR-NOTE-1: named by run; a run whose case is out of date shows neither the IRR nor its note."""
+    rep = _report()
+    rep.sections["project"].payload["irr_notes"] = {"project_post_tax": "why"}
+    current, stale = {"stale": False}, {"stale": True, "reason": "ASSUMPTIONS_CHANGED", "changed": ["finance"]}
+    scen = S.Scenarios(runs=[_run(solved, "A", ic_report=rep, case_state=current),
+                             _run(solved, "B", ic_report=rep, case_state=stale)])
+    texts = _texts(_sheet(_blob(solved, scen, _report(), current))[1])
+    label = next(la for key, la, _unit, _rd in CASE_ROWS if key == "irr_project_post_tax")
+    assert [t for t in texts if t.endswith(": why")] == [f"A, {label}: why"]
 
 
 def test_not_comparable_reasons_are_written_and_hidden_runs_counted(solved):

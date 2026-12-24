@@ -32,6 +32,8 @@ the plan settles nowhere but its round would otherwise settle (the inner status 
 THE COST-DROP FLAG: cuts only shrink the feasible set, so a plan's cost must not fall between rounds. A fall
 below ``1 - COST_DROP_TOL`` of the previous round's cost is flagged on the row (``cost_drop``) and as a warning,
 never a failure.
+A plan that did not settle can be costed on a reduced year and a settled one on the full year, so next to such a
+round no cost is compared: the row says so (``cost_note``) and has neither ``cost_change`` nor ``cost_drop``.
 
 A STOP is checked before each plan and before each check; it ends the run ``aborted`` with every finished round.
 ``on_round(row)`` sees each finished round, never the round in flight, so the caller persists finished rounds as
@@ -407,7 +409,13 @@ def run_feedback(
             ]
         row.update(checks=results, added=added, seconds=clock() - t)
         prev = rounds[-1] if rounds else None
-        if prev is not None:
+        unsettled = [r["round"] for r in (prev, row) if r and not r["plan"]["settled"]]
+        if prev is not None and unsettled:
+            row["cost_note"] = (
+                f"The cost is not compared with round {prev['round']}: the plan of round {unsettled[0]} did not "
+                "settle, so the two costs can cover different hours."
+            )
+        elif prev is not None:
             pc = prev["plan"]["cost_eur"]
             row["cost_change"] = (cost - pc) / max(abs(pc), 1e-9)
             if cost < pc - abs(pc) * COST_DROP_TOL:

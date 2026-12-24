@@ -255,6 +255,32 @@ beforeEach(() => {
   mockBothSides(1, 1)  // default: A/A identity payload
 })
 
+describe('a plan from before a corrected solve rule', () => {
+  const outdated = (...names: string[]) =>
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) =>
+      ({ ...summary(name, 1), solve_outdated: names.includes(name) }) as never)
+
+  it.each(['overview', 'capacity', 'economics'] as const)('names the project above the %s tab', async tab => {
+    seedPicker(tab)
+    outdated('B')
+    renderCompare()
+    const said = (await screen.findByTestId('compare-outdated-solves')).textContent
+    expect(said).toContain('The app now solves “B” more accurately. Open the project, run it again and save it')
+  })
+
+  it('names both, and says nothing when neither is', async () => {
+    seedPicker('capacity')
+    outdated('A', 'B')
+    const { unmount } = renderCompare()
+    expect((await screen.findByTestId('compare-outdated-solves')).textContent).toContain('“A” and “B”')
+    unmount()
+    outdated()
+    renderCompare()
+    await waitFor(() => expect(projectsApi.resultsSummary).toHaveBeenCalled())
+    expect(screen.queryByTestId('compare-outdated-solves')).toBeNull()
+  })
+})
+
 // ── Task 17: A/A identity ────────────────────────────────────────────────
 
 // A fixture-specific string that must appear on screen before we trust a
@@ -339,6 +365,17 @@ describe('Task 18 — zero vs absent baseline', () => {
     const cell = screen.getByText('not evaluated').closest('td')!
     const cells = Array.from(cell.parentElement!.querySelectorAll('td'))
     expect(cells.indexOf(cell)).toBe(assumedSide === 'A' ? 6 : 7)
+  })
+
+  it('emissions: names the project whose total is too low for want of an efficiency (E5-34)', async () => {
+    seedPicker('emissions')
+    vi.mocked(projectsApi.resultsSummary).mockImplementation(async (name: string) => {
+      const s = summary(name, 1)
+      if (name === 'B') Object.assign(s.emissions!, { efficiency_note: 'No efficiency entered for diesel_1.' })
+      return s as never
+    })
+    renderCompare()
+    expect((await screen.findByRole('note')).textContent).toBe('B: No efficiency entered for diesel_1.')
   })
 
   it('emissions: a null side correctly bails to a message, not a fabricated -100%', async () => {

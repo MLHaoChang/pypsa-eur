@@ -1,4 +1,5 @@
 // Expert audit 03 and 18: the Stress & FMEA summary's likely range and freshness.
+import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,5 +58,14 @@ describe('RamSummary', () => {
     renderSummary()
     await waitFor(() => expect(screen.getByTestId('ram-summary').textContent).toContain('Out of date'))
     expect(screen.queryByText('From the earlier solve')).toBeNull()
+    expect(screen.queryByTestId('ram-summary-corrected')).toBeNull()
+  })
+
+  it('names an app update that corrected the calculation', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { status: 'done', archetype: 'weak_flexible', report: STAGED, edited_since_study: false, corrected_since_study: true } as never)
+    renderSummary()
+    expect((await screen.findByTestId('ram-summary-corrected')).textContent).toBe(CORRECTED_REASON)
+    expect(screen.getByTestId('ram-summary').textContent).toContain('Out of date')
   })
 })

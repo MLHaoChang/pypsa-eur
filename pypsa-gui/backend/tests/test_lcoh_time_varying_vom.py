@@ -304,3 +304,23 @@ def test_an_unusable_efficiency_is_read_the_same_way_in_both_figures(eff):
     assert row["h2_produced_mwh"] == pytest.approx(want_mwh)
     assert entry.output_gwh.total * 1000.0 == pytest.approx(want_mwh)
     assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
+
+
+def test_the_output_follows_the_links_hourly_efficiency():
+    """E1-06: both LCOH figures count the hydrogen the solve made, at each hour's own efficiency."""
+    n = _network()
+    n.links_t.efficiency["electrolyser"] = [0.5, 0.8, float("nan"), 0.6]
+    p0 = n.links_t.p0["electrolyser"]
+    made = float((p0 * [0.5, 0.8, EFF, 0.6]).sum()) * GENERATORS_W
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    assert row["h2_produced_mwh"] == pytest.approx(made)
+    assert row["efficiency"] == pytest.approx(made / float(p0.sum() * GENERATORS_W))
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
+
+
+def test_an_idle_link_with_an_hourly_efficiency_shows_the_typed_one():
+    n = _network()
+    n.links_t.efficiency["electrolyser"] = [0.5, 0.8, 0.7, 0.6]
+    n.links_t.p0["electrolyser"] = 0.0
+    row = _lcoh_row(n)
+    assert row["h2_produced_mwh"] == 0.0 and row["efficiency"] == pytest.approx(EFF)

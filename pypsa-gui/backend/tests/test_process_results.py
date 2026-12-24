@@ -259,7 +259,9 @@ def test_the_investment_case_reads_none_of_the_figures_this_ticket_changes():
                *(root / "services" / "study").rglob("*.py"), root / "services" / "results" / "finance_case.py",
                root / "models" / "commercial.py"]
     forbidden = re.compile(r"compare\.economics|economics_by_carrier|CarrierEconomics|AssetLCOHEntry|per_asset_lcoh"
-                           r"|_compute_economics_summary|process_view|process_products")
+                           r"|_compute_economics_summary|process_view"
+                           # A Generator's role is an input, not a figure (E5-02: a bought product is no electricity).
+                           r"|process_products(?! import generator_role\n)")
     hits = [str(p.relative_to(root)) for p in sources if p.exists() and forbidden.search(p.read_text())]
     assert len(sources) > 3 and hits == []
 

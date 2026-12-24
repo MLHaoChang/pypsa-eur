@@ -95,6 +95,13 @@ describe('Compare: Guided study headline', () => {
     expect(screen.queryByText(/^\+€/)).toBeNull()
   })
 
+  it('says that a cost from an older rule is out of date, and names the project', async () => {
+    renderWith(study(), study({ cost_at_target_eur: null, cost_out_of_date: true }))
+    expect(await screen.findByText('out of date')).toBeTruthy()
+    expect(screen.getAllByTestId('compare-study-cost-old').map(p => p.textContent))
+      .toEqual(['“What if”: the cost comes from an older rule. Run the study again.'])
+  })
+
   it('names the one side that has results', async () => {
     renderWith(null, study())
     expect(await screen.findByText('Study: only What if has results')).toBeTruthy()

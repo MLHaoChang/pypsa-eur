@@ -251,6 +251,7 @@ def test_the_run_starts_on_the_new_project_and_the_host_ends_handed_over(host):
             "status": "running",
             "stage": "intake",
             "intake": {"rows": [{"param": "connection_mw", "value": 12.0}]},
+            "model": {"profile_id": "the-host-runs", "label": "Its model"},
         },
     }
     host["task"].write_text(json.dumps(host_task))
@@ -275,6 +276,7 @@ def test_the_run_starts_on_the_new_project_and_the_host_ends_handed_over(host):
         "task_id": "host-task",
     }
     assert task["run"]["intake"] == [{"param": "connection_mw", "value": 12.0}]
+    assert task["run"]["model"] == host_task["run"]["model"]
     assert (
         task.get("requirements") is None
     )  # GK B (20) Q1: the new project has no thread

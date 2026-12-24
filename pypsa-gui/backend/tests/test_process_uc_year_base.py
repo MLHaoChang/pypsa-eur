@@ -125,6 +125,18 @@ def test_a_window_starting_on_a_fractional_plan_hour_starts_the_unit_off():
     assert m.links.at["hb", "up_time_before"] == 2 and m.links.at["hb", "down_time_before"] == 0
 
 
+def test_the_first_window_starts_what_the_plan_built_from_standstill():
+    """E1-38: a unit the plan built was not running before the study, also once its size is fixed for the check;
+    a unit that stands keeps its state."""
+    n = _solved_plain()
+    n.links.at["hb", "up_time_before"] = 1
+    n.links.loc["hb", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = [0.0, True, 10.0]
+    m = PU.window_copy(n, None, 0)
+    assert m.links.at["hb", "p_nom"] == 10.0 and m.links.at["hb", "up_time_before"] == 0
+    n.links.loc["hb", ["p_nom", "p_nom_extendable"]] = [10.0, False]
+    assert PU.window_copy(n, None, 0).links.at["hb", "up_time_before"] == 1
+
+
 def test_a_window_starts_at_the_plans_levels_and_ends_no_lower():
     n = _solved_plain()
     first = PU.YEAR_WINDOW_DAYS[2] * 24

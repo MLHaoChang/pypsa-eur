@@ -158,6 +158,7 @@ _SKIP_REASONS = {
     "study_running": "a study is running on this project.",
     "project_not_open": "the project is not open.",
     "dc_series_edited": "the IT load or cooling series was edited by hand.",
+    "dc_range_shortened": "the project's time steps leave out part of the stored load.",
 }
 _SKIP_FALLBACK = "the data-centre settings did not accept the change."
 

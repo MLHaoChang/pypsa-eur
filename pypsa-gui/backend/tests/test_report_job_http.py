@@ -305,6 +305,33 @@ def test_no_usable_llm_profile_builds_a_plain_report_from_stored_results(
     assert client.get(f"/api/projects/{name}/reports/generate/status").status_code == 204
 
 
+@pytest.mark.parametrize("body, plain", [({}, True), ({"instruction": "be brief"}, False)])
+def test_an_unusable_model_choice_stops_only_a_report_that_needs_the_model(
+        client, api_project, session_state, monkeypatch, body, plain):
+    from services import llm_config
+    name = api_project("gen-unusable")
+    _store_eh_report(session_state(client))
+    import routers.report_jobs as jobs
+
+    def unusable(profile_id):
+        raise llm_config.ActiveProfileUnusableError("made-up reason")
+
+    monkeypatch.setattr(llm_config, "resolve_profile", unusable)
+    monkeypatch.setattr(jobs, "_provider_for_profile",
+                        lambda profile: pytest.fail("no other model may be used"))
+    r = client.post(f"/api/projects/{name}/reports/generate", json=body)
+    listed = client.get(f"/api/projects/{name}/reports").json()
+    if plain:
+        assert r.status_code == 200, r.text[:300]
+        assert r.json()["mode"] == "plain" and r.json()["model_problem"].endswith("can't be used: made-up reason")
+        assert [m["mode"] for m in listed] == ["evidence_only"]
+    else:
+        assert r.status_code == 409
+        assert r.json()["detail"]["error_kind"] == "active_profile_unusable"
+        assert "made-up reason" in r.json()["detail"]["message"]
+        assert listed == []
+
+
 def test_the_plain_report_is_what_post_reports_builds(
         client, api_project, session_state, monkeypatch):
     name = api_project("gen-nokey-same")

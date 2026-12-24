@@ -16,6 +16,7 @@ import pypsa
 import pytest
 
 from services import site_service
+from services.request_text import MESSAGE
 
 ANCHOR = {"lat": 48.14, "lng": 11.58, "source": "manual", "confirmed": True}
 SITE = {"id": "campus", "name": "Campus", "buses": [], "origin": {"lng": 11.58, "lat": 48.14},
@@ -210,6 +211,24 @@ def test_generate_preview_then_apply_writes_no_network(client, geo):
                         json={"expected_revision": 1})
     assert again.status_code == 200 and again.json() == receipt
     assert client.get("/api/projects/geo/sites/campus/scene").json()["revision"] == 2
+
+
+@pytest.mark.parametrize("where", ["value", "key"])
+def test_an_invalid_character_is_refused_and_nothing_is_written(client, geo, where):
+    _adopted(client, geo)
+    bad = json.loads('"\\ud800"')
+    box = {**BOX, "name": bad} if where == "value" else {**BOX, bad: 1}
+    before = {f: f.read_bytes() for f in geo.rglob("*") if f.is_file()}
+    base = "/api/projects/geo/sites/campus/scene"
+    for method, url in (("PUT", "/api/projects/geo/site-anchor"), ("POST", f"{base}/adopt"),
+                        ("POST", f"{base}/proposals"), ("POST", f"{base}/proposals/p/apply"),
+                        ("POST", f"{base}/exports")):
+        r = client.request(method, url, content=json.dumps({"inputs": {"greenfield": [box]}}))
+        assert r.status_code == 422, (url, r.text)
+        assert _kind(r) == "invalid_input"
+        assert r.json()["detail"]["message"] == (
+            f"inputs.greenfield.0{'.name' if where == 'value' else ''}: {MESSAGE}")
+    assert {f: f.read_bytes() for f in geo.rglob("*") if f.is_file()} == before
 
 
 def test_a_stale_proposal_is_refused_and_keeps_the_scene(client, geo):

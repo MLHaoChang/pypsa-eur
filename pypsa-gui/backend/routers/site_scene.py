@@ -35,6 +35,7 @@ from db.session import get_db
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import site_service
+from services.request_text import invalid_text_message
 from services.site_scene import anchor, native, proposals, store
 from services.site_scene.contract import SceneError
 
@@ -74,9 +75,12 @@ async def _json_body(request: Request, cap: int) -> Any:
     if not raw:
         return None
     try:
-        return json.loads(raw)
+        body = json.loads(raw)
     except (ValueError, RecursionError):    # deeply nested `[` under the size cap raises RecursionError
         raise SceneError("invalid_input", "The request is not valid JSON") from None
+    if refusal := await _call(invalid_text_message, body):
+        raise SceneError("invalid_input", refusal)
+    return body
 
 
 def _check_lock(project: AuthorizedProject, db: DBSession, user: User | None) -> None:

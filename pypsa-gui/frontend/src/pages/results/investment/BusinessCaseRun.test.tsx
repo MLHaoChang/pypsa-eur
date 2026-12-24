@@ -68,6 +68,12 @@ function mount(study: BusinessCaseStudy | null, props: Partial<BusinessCaseRunPr
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
+it('says when the write-off set for a line is not open to its purchase (E5-07)', () => {
+  mount({ ...DONE, report: { ...REPORT, flags: ['depreciation_class_closed:plant:2031:afa_8', 'zinsschranke_simplified'] } })
+  expect(screen.getAllByTestId('bc-write-off').map(e => e.textContent)).toEqual([
+    expect.stringMatching(/^The tax write-off set for “.+” is not available for purchases in 2031: straight-line over 8 years is used instead\.$/)])
+})
+
 describe('the P&L (GK B F1–F4)', () => {
   it('shows rows.revenue as the revenue total, never a sum of the mixed-sign streams', () => {
     mount(DONE)
@@ -175,6 +181,13 @@ describe('the served row reason (BC 17)', () => {
 })
 
 describe('the KPI row (UX 6)', () => {
+  it('says beside an IRR that it hangs on its early income (IRR-NOTE-1)', () => {
+    mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, project_irr: { value: 0.24, status: 'ok', reason: 'Why.', unit: null, basis: null } } } })
+    expect(screen.getByTestId('bc-kpi-project_irr').textContent).toContain('24.00 %')
+    expect(screen.getByTestId('bc-kpi-note-project_irr').textContent).toBe('Why.')
+    expect(screen.queryByTestId('bc-kpi-note-project_npv')).toBeNull()
+  })
+
   it('reads ok values, and n/a or not established with the reason in words, never 0', () => {
     mount(DONE)
     expect(screen.getByTestId('bc-kpi-project_npv').textContent ?? '').toContain('EUR')

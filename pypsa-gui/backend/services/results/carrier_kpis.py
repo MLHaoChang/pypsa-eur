@@ -43,6 +43,26 @@ def _is_renewable_carrier(name: str) -> bool:
     return any(k in carrier for k in _RENEWABLE_KW)
 
 
+def _generator_curtailment(n) -> dict:
+    """{("Generator", carrier): MWh over the horizon} of unused output, from the frame the Curtailment
+    tab reads: PyPSA's own statistic counts a staged plant before it is built and after it retires."""
+    from math import isfinite
+
+    from pypsa.statistics import groupers
+
+    from services.period_utils import snapshot_weights
+    from services.results.curtailment import unused_output_frame
+
+    frame = unused_output_frame(n)
+    if frame is None:
+        return {}
+    mwh = frame.mul(snapshot_weights(n, "generators", frame.index), axis=0).sum()
+    # The names `n.statistics` groups by, so a plant has one row; "-" is its name for no carrier.
+    carrier = groupers.carrier(n, "Generator").reindex(mwh.index).fillna("-").astype(str)
+    # An unlimited size gives no figure, as in `_kpi_series`: JSON has no infinity.
+    return {("Generator", str(c)): float(v) for c, v in mwh.groupby(carrier).sum().items() if isfinite(v)}
+
+
 def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
     """
     Per-carrier KPI rows: energy, capacity factor, market value, revenue.
@@ -66,18 +86,12 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
     def _years_for_period(p) -> float:
         return years_for_period(period_years_lookup, p)
 
-    # Intensive metrics (capacity_factor, market_value) shouldn't get scaled
-    # by period years — averaging a CF across periods needs a different
-    # treatment. For now, weighted-average them by the period's contribution
-    # weight when collapsing multi-period columns.
-    #
     # Capacity metrics are CAPACITY-STOCK, not energy-flow: PyPSA returns the
     # same MW figure once per investment period, so multiplying by period
     # years (extensive treatment) inflates them by N× across N periods. They
     # need their own collapse mode: take the MAX across periods (the final,
     # cumulative capacity that survives to the last period). Otherwise a
     # 588 MW battery solved across 3 periods reports as 1764 MW.
-    INTENSIVE = {"capacity_factor", "market_value"}
     CAPACITY_STOCK = {"optimal_capacity", "installed_capacity"}
 
     def _kpi_series(name: str):
@@ -97,11 +111,9 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
         try:
             # Multi-period: returned as DataFrame with columns =
             # (metric, period) MultiIndex OR a plain DataFrame with per-period
-            # columns. Flatten by summing across periods (with years scaling
-            # for extensive metrics) or averaging (for intensive ones).
+            # columns. Flatten by summing across periods, scaled by their years.
             if hasattr(s, "columns") and not isinstance(s, _pd.Series):
                 df_kpi = s
-                is_intensive = name in INTENSIVE
                 is_capacity_stock = name in CAPACITY_STOCK
                 for idx, row in df_kpi.iterrows():
                     if not isinstance(idx, tuple) or len(idx) < 2:
@@ -109,7 +121,6 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
                     comp_name = str(idx[0])
                     carrier_name = str(idx[1])
                     total = 0.0
-                    weight_sum = 0.0
                     max_val = float("-inf")
                     for col_key, val in row.items():
                         if not isinstance(val, (int, float)) or not _math.isfinite(val):
@@ -127,17 +138,11 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
                             # cumulative final value that survives to last).
                             if v > max_val:
                                 max_val = v
-                        elif is_intensive:
-                            # Weighted average by years
-                            total += v * years_w
-                            weight_sum += years_w
                         else:
                             # Extensive — multiply by years
                             total += v * years_w
                     if is_capacity_stock:
                         final_v = max_val if max_val > float("-inf") else 0.0
-                    elif is_intensive and weight_sum > 0:
-                        final_v = total / weight_sum
                     else:
                         final_v = total
                     if _math.isfinite(final_v):
@@ -153,13 +158,32 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
             return out
         return out
 
-    cf      = _kpi_series("capacity_factor")
-    curt    = _kpi_series("curtailment")
-    mv      = _kpi_series("market_value")
+    def _capacity_factors() -> dict:
+        """(comp, carrier) → energy over what its capacity could give in the horizon: a staged network's
+        periods count by their years, hours and standing capacity, an idle one included (E1-11)."""
+        try:
+            per_period = n.statistics.capacity_factor(groupby="carrier")
+            if not isinstance(per_period, _pd.DataFrame):
+                return _kpi_series("capacity_factor")
+            standing = n.statistics.optimal_capacity(groupby="carrier")
+            hours = n.snapshot_weightings["generators"].groupby(level=0).sum()
+            weight = _pd.Series({p: _years_for_period(p) * hours[p] for p in per_period.columns})
+            full = (standing.reindex(per_period.index).abs() * weight).fillna(0.0)
+            out = (per_period.fillna(0.0) * full).sum(axis=1) / full.sum(axis=1)
+        except Exception:
+            return {}
+        return {(str(c), str(k)): float(v) for (c, k), v in out.items() if _math.isfinite(v)}
+
+    cf      = _capacity_factors()
+    # A generator only from our own frame: a carrier it leaves out must not fall back to PyPSA's figure.
+    curt    = {**{k: v for k, v in _kpi_series("curtailment").items() if k[0] != "Generator"},
+               **_generator_curtailment(n)}
     rev     = _kpi_series("revenue")
     energy  = _kpi_series("supply")  # MWh dispatched (positive)
     cap_opt = _kpi_series("optimal_capacity")
     cap_ins = _kpi_series("installed_capacity")
+    # The row's own revenue over its own energy, on a staged network too (E1-11).
+    mv      = {k: v / energy[k] for k, v in rev.items() if energy.get(k)}
 
     # Union of (comp, carrier) keys we have data for, filtered to comps the
     # user cares about for per-carrier KPI comparison.
@@ -194,17 +218,19 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
             comp in CURTAILMENT_SOURCES
             and (comp != "Generator" or _is_renewable_carrier(carrier))
         ):
-            curt_mwh = curt.get((comp, carrier), 0.0)
+            curt_mwh = curt.get((comp, carrier))
             # Curtailment ratio: dispatched + curtailed = the max-available
             # envelope, so % = curtailed / envelope.
-            if energy_mwh + curt_mwh > 0:
+            if curt_mwh is None:
+                curt_pct = None
+            elif energy_mwh + curt_mwh > 0:
                 curt_pct = 100.0 * curt_mwh / (energy_mwh + curt_mwh)
             else:
                 curt_pct = 0.0
         else:
-            # StorageUnit / Store / thermal generators: no renewable spill KPI.
-            curt_mwh = 0.0
-            curt_pct = 0.0
+            # StorageUnit / Store / thermal generators: no renewable spill KPI, so no figure.
+            curt_mwh = None
+            curt_pct = None
         rows.append({
             "component": comp,
             "carrier": carrier,

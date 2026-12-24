@@ -65,6 +65,31 @@ def _with_fixed_om(n, stats):
         return stats
 
 
+def _with_standing_curtailment(n, stats):
+    """The table with the generators' "Curtailment" of a staged network counted only for plant that
+    stands: PyPSA's own column counts it before it is built and after it retires (E1-03)."""
+    import pandas as pd
+    from pypsa.statistics import groupers
+
+    from services.results.curtailment import unused_output_frame
+
+    if not isinstance(stats.columns, pd.MultiIndex) or "Curtailment" not in stats.columns.get_level_values(0):
+        return stats
+    frame = unused_output_frame(n)
+    if frame is None:
+        return stats
+    per_period = frame.mul(n.snapshot_weightings["generators"], axis=0).groupby(level=0).sum().T
+    carrier = groupers.carrier(n, "Generator").reindex(per_period.index).fillna("-").astype(str)
+    # No figure for a carrier with a plant of unlimited size.
+    per_period = per_period.groupby(carrier).sum().replace(float("inf"), float("nan"))
+    stats = stats.copy()
+    for component, name in stats.index:
+        if component == "Generator" and name in per_period.index:
+            for period in per_period.columns:
+                stats.loc[(component, name), ("Curtailment", period)] = per_period.at[name, period]
+    return stats
+
+
 def compute_statistics(n, cfg):
     """
     PyPSA `n.statistics()` under the periodized cost fill.
@@ -75,7 +100,7 @@ def compute_statistics(n, cfg):
     """
     try:
         with periodized_cost_view(n, cfg) as view:
-            stats = _with_fixed_om(view, view.statistics())
+            stats = _with_standing_curtailment(view, _with_fixed_om(view, view.statistics()))
             # `df_to_json` runs `reset_index` internally + applies `_clean`
             # to coerce NaN/Inf → None. The previous code called
             # `stats.reset_index()` BEFORE handing off, producing a DOUBLE

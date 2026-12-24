@@ -94,7 +94,7 @@ def test_the_step_changes_nothing_the_other_stages_read(hub, monkeypatch):
     _sidecar(hub)
     _island_campus(hub)
     with_step = _tree(_run(hub))
-    monkeypatch.setattr(ce, "_psse_bundles", lambda run_dir, project=None: None)
+    monkeypatch.setattr(ce, "_psse_bundles", lambda *_a: None)
     without = _tree(_run(hub))
     own = lambda n: n.startswith("psse/") or n == ce.PSSE_STATUS_FILE  # noqa: E731
     assert {k: v for k, v in with_step.items() if not own(k)} == without
@@ -253,14 +253,13 @@ def test_each_case_lists_its_model_assignment_as_written(island_run):
         )
         assert on_disk[0] == "unit_id,kind,records,status,note"
         assert len(b["assignment"]) == len(on_disk) - 1 > 0
-        assert set(b["assignment"][0]) == {
-            "unit_id",
-            "kind",
-            "records",
-            "status",
-            "note",
-        }
-        assert all(isinstance(v, str) for r in b["assignment"] for v in r.values())
+        columns = {"unit_id", "kind", "records", "status", "note"}
+        for r in b[
+            "assignment"
+        ]:  # a load also has its kind and who stated it, from the manifest
+            more = {"load_kind", "kind_source"} if r["kind"] == "load" else set()
+            assert set(r) == columns | more
+            assert all(isinstance(r[c], str) for c in columns)
 
 
 def _write_assignment(run, name, text):

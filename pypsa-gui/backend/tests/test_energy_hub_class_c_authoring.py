@@ -211,7 +211,8 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
                     "2026-12-07",                                            # DC chain 03 fuel cell
                     "2026-12-13",                                            # DC coherence 19b IT hardware
                     "2026-12-18",                                            # DC review 08 harmonic filter
-                    "2026-12-19"):                                           # LG-05 PR2 cable r_basis
+                    "2026-12-19",                                            # LG-05 PR2 cable r_basis
+                    "2026-12-22"):                                           # integrated design 27 110/33 kV
         pack = root / "services" / "library" / "defaults_pack" / "versions" / version
         pack.mkdir(parents=True)
         (pack / "manifest.json").write_text("{}")

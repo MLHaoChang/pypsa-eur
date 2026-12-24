@@ -7,6 +7,7 @@ smoothing check passes without a smoothing store."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import logging
 import threading
@@ -19,6 +20,7 @@ from services.solver_service import SolverConfig
 from services.study_chain import feedback as F
 from services.study_chain import feedback_template as FT
 from tests import test_sizing_loop_commercial as M
+from tests import test_sizing_loop_runner as L
 
 ENVELOPE = {
     "phases": [
@@ -111,6 +113,68 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
     assert _tree(tmp_path) == sidecars
 
 
+@pytest.mark.parametrize(
+    ("saved_mw", "library_mva", "meets", "firm_mw"),
+    [(58.0, 10.0, False, 10.0), (58.0, 30.0, False, 29.85), (0.0, 63.0, True, 62.685)],
+)
+def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
+    saved_mw, library_mva, meets, firm_mw
+):
+    """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
+
+    By hand, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out 3 % of the
+    time each, the grid link 0.2 %, the site transformer 0.2065 % (18.09 h a year, `test_template_outage_data`).
+    With 63 MW: 0.997935 * (1 - 0.002 * (1 - 0.97**4)) = 99.77 %. Without a link: 0.997935 * 0.97**4 = 88.35 %.
+    The engine gives that figure for a link too small to carry the load alone as well. It is strict on purpose:
+    gensets on one fuel line get no credit beside a partial grid connection (issue 55). The exact count is 99.25 %
+    at 10 MW and 99.77 % at 30 MW; both meet the 99 % target, and only the engine's strict rule fails them."""
+    n, t = _setup(target=0.99)
+    for col, v in (
+        ("p_nom_extendable", True),
+        ("p_nom", 0.0),
+        ("capital_cost", 20000.0),
+        ("p_nom_max", 63.0),
+        ("pq_s_n_mva", 63.0),
+        ("pq_p_cap_mw", 63.0),
+        ("p_nom_opt", saved_mw),
+    ):
+        n.links.at[M.LINK, col] = v
+    t.inp = dataclasses.replace(
+        t.inp, reduce=True, transformer_library_mva=(library_mva,)
+    )
+    state = {"round": 1, "cuts": {}, "firm": None, "derates": {}}
+    plan = t.plan(state)
+    assert plan["sizes"][f"links:{M.LINK}"] == library_mva
+    seen = t.ram(plan, state)
+    transformer = 1 - 0.002065448
+    hand = transformer * (1 - 0.002 * (1 - 0.97**4) if meets else 0.97**4)
+    # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
+    assert seen["value"] == pytest.approx(hand, abs=0.002)
+    assert seen["ok"] is meets
+    # The floor the next round has to keep: the largest single unit, a genset of 10 MW or the link at 99.5 %.
+    assert seen["firm"]["value"] == pytest.approx(firm_mw)
+    handed = {}
+    t.sizing = lambda n, cfg, inp, **kw: (
+        handed.update(rows=inp.ram_rows) or {"status": "failed"}
+    )
+    t.plan({**state, "round": 2, "firm": seen["firm"]})
+    assert [r["value"] for r in handed["rows"]] == [pytest.approx(firm_mw)]
+
+
+def test_a_solve_whose_sizes_cannot_be_read_ends_the_run_by_name(monkeypatch):
+    _, t = _setup()
+    real = slr.solve_once
+
+    def solve_once(*a, **kw):
+        res = real(*a, **kw)
+        res["network"].remove("Generator", "genset_new")
+        return res
+
+    monkeypatch.setattr(slr, "solve_once", solve_once)
+    out = _run(t)
+    assert out["status"] != "converged" and "genset_new" in out["verdict"]
+
+
 def test_a_target_the_topology_cannot_meet_stops_not_converged_naming_ram():
     _, t = _setup(target=0.9999)
     out = _run(t)
@@ -160,3 +224,36 @@ def test_a_stop_inside_the_inner_sizing_loop_aborts_the_run_with_the_finished_ro
     _, t = _setup(stop_event=stop, sizing=sizing)
     out = _run(t)
     assert out["status"] == "aborted" and [r["round"] for r in out["rounds"]] == [1]
+
+
+def test_a_larger_frozen_transformer_raises_the_plan_cost_and_flags_no_drop():
+    """E8-01: each round's cost holds the transformer its full-year solve froze. A derated on-site unit moves the
+    plan from 100 to 125 MVA; without the transformer in the cost the dearer round reads cheaper, and the run
+    warns of a lost cut."""
+    unit_cost = 100_000.0
+    n = L._weak_flat_d()
+    n.set_snapshots(n.snapshots[:24])
+    n.snapshot_weightings.loc[:, "objective"] = 8760 / 24
+    n.links.at["trafo", "capital_cost"] = unit_cost
+    # Fuel just below the 75 EUR/MWh import, so the derate itself adds little cost.
+    n.add("Generator", "onsite", bus="mv", p_nom=5.0, marginal_cost=74.9)
+    t = FT.Template(
+        n, L._config(), L._inputs(reduce=True), run_id="t", target_availability=0.9
+    )
+    frozen = []
+
+    def derate_once(_plan, state):
+        frozen.append(t.inner["final"]["frozen"]["trafo"])
+        check = {"ok": True, "evaluated": 1, "source": "test"}
+        if state["round"] == 1:
+            check.update(ok=False, derates={"onsite": 0.1})
+        return check
+
+    out = F.run_feedback(
+        t.plan, [("ram", derate_once)], derate_targets=t.derate_targets
+    )
+    assert out["status"] == "converged", out["verdict"]
+    assert frozen == [100.0, 125.0]
+    first, second = (r["plan"]["cost_eur"] for r in out["rounds"])
+    assert second - first > 0.9 * 25.0 * unit_cost
+    assert "cost_drop" not in out["rounds"][1] and out["warnings"] == []

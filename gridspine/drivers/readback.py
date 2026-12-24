@@ -5,11 +5,13 @@ engineer worked on: ingest an upload, report what has been read back, and
 hand out one comparison as data. The backend imports only `gridspine.drivers`;
 the comparison itself lives in `readback/results.py`.
 """
+import math
 from pathlib import Path
 
 from gridspine.drivers.status import _bundles
 from gridspine.readback.results import read_back, readback_figure, readback_summary
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import load_yaml
 
 
 def _bundle_for(run_dir, hour: int) -> Path:
@@ -54,25 +56,74 @@ JUDGMENT_COLUMNS = (
 RATED_MW_SOURCE = "connection capacity p_connection_mw (campus file)"
 
 
+#: Unit kinds whose power a site can deliver to the grid. A UPS only carries its own load.
+_DELIVERING_KINDS = ("bess", "pv", "wind", "fuel_cell", "genset")
+
+
+#: What gives a pack a rated power of its own (``ingest.campus``: the plant's unit and transformer).
+_NAME_THE_PLANT = ("Name the plant's unit and its transformer under pcc.plant in the campus file, run the study "
+                   "again, then run the EMT cases of the new pack.")
+NO_CAPACITY = ("No rated power for the plant, and the campus file states no connection capacity, so the results "
+               f"cannot be put in per unit. {_NAME_THE_PLANT}")
+#: A pack from before packs carried the named plant's ratings (GC-28).
+PACK_WITHOUT_RATINGS = ("No rated power for the plant. The campus file names the plant, but this pack was written "
+                        "without its ratings. Run the study again, then run the EMT cases of the new pack.")
+
+
+def _capacity_not_rated(campus: dict, capacity: float) -> str:
+    """
+    Why the connection capacity cannot be the rated power of the generating
+    site, or "". It can be only without loads, on a connection in normal use,
+    and up to the installed power: below that it is the agreed maximum.
+    """
+    units = (campus.get("units") or {}).values()
+    installed = math.fsum(u["p_mw"]["value"] for u in units if u["kind"] in _DELIVERING_KINDS)
+    causes = []
+    if any(u["kind"] == "load" for u in units):
+        causes.append("the site has loads")
+    if campus["pcc"].get("tie_normally_open"):
+        causes.append("the connection to the grid is normally open")
+    if capacity > installed and not math.isclose(capacity, installed):
+        causes.append("it is above the installed power of the generating units and "
+                      f"batteries ({installed:g} MW)")
+    if not causes:
+        return ""
+    named = " and ".join(filter(None, (", ".join(causes[:-1]), causes[-1])))
+    return (f"No rated power for the plant. The connection capacity ({capacity:g} MW) is not used as its "
+            f"rating, because {named}. {_NAME_THE_PLANT}")
+
+
 def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source=""):
     """
     The plant ratings for a pack judgment.
 
-    ``rated_mw`` from the campus run (``pcc.p_connection_mw``) unless given
-    with its source; ``rated_mva`` only when given with its source.
+    ``rated_mw`` is the one given with its source, else the run's connection
+    capacity (``campus.pcc.p_connection_mw``, named with the source the file
+    states), but only where that can be the rating of the generating site
+    (:func:`_capacity_not_rated`), and never when the file names the plant
+    (``pcc.plant``), whose rating it states. Where it cannot, there is no rated
+    power and ``mw_missing`` says why. ``rated_mva`` only when given with its source.
     """
-    import yaml
-
     from gridspine.drivers.campus_study import CAMPUS_YAML
     from gridspine.readback.pack import Ratings
 
+    missing = ""
     if rated_mw is None:
         path = Path(run_dir) / CAMPUS_YAML
         if path.is_file():
-            pcc = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("pcc") or {}
-            if pcc.get("p_connection_mw") is not None:
-                rated_mw, mw_source = pcc["p_connection_mw"], RATED_MW_SOURCE
-    return Ratings(rated_mw, mw_source, rated_mva, mva_source)
+            campus = (load_yaml(path.read_bytes()) or {}).get("campus") or {}
+            pcc = campus.get("pcc") or {}
+            capacity = pcc.get("p_connection_mw")
+            if pcc.get("plant"):
+                missing = PACK_WITHOUT_RATINGS
+            elif capacity is None:
+                missing = NO_CAPACITY
+            else:
+                missing = _capacity_not_rated(campus, capacity["value"])
+                if not missing:
+                    rated_mw = capacity["value"]
+                    mw_source = f"{RATED_MW_SOURCE}, source: {capacity['source']}"
+    return Ratings(rated_mw, mw_source, rated_mva, mva_source, missing)
 
 
 def run_data_hash(run_dir) -> str:
@@ -88,7 +139,7 @@ def run_data_hash(run_dir) -> str:
 
     path = Path(run_dir) / CAMPUS_YAML
     try:
-        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+        spec = load_yaml(path.read_bytes())
         if not isinstance(spec, dict):
             raise ContractError(f"{CAMPUS_YAML} is not a mapping")
         return model_hash(spec)

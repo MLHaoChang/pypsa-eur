@@ -278,21 +278,29 @@ def validate_png(data: bytes) -> None:
 
 
 def active_solve_fingerprint() -> str | None:
-    """The input fingerprint of the active context's solve, None when there is none."""
+    """The input fingerprint of the active context's solve, None when there is none. The solve rules that reached the
+    solve are part of it: the same inputs solved again under a corrected rule are another solve."""
     from services.network_read import NetworkBusy, ctx_read
+    from services.solver import solve_rules
 
     try:
         from services.pypsa_service import PyPSAService
 
         value = ctx_read(  # AA 39: through the context's write epoch
             PyPSAService.get_active_context(),
-            lambda n: n.meta.get("assistant_solve_input_fingerprint"),
+            lambda n: (
+                n.meta.get("assistant_solve_input_fingerprint"),
+                solve_rules.recorded(n),
+            ),
         )
     except NetworkBusy:
         raise  # busy is not "no solve": the caller answers 409
     except Exception:  # noqa: BLE001 -- no context or no solve: the chart just has no fingerprint
         return None
-    return value if isinstance(value, str) else None
+    fingerprint, rules = value
+    if not isinstance(fingerprint, str):
+        return None
+    return fingerprint + "".join(f"|{k}={v}" for k, v in sorted(rules.items()))
 
 
 def add(

@@ -44,7 +44,7 @@ const EXPORT_FORMATS = [
     ext: '.m',
     description: 'AC-only format for MATLAB/Octave (buses + lines + generators)',
     icon: FileText,
-    fn: () => ioApi.exportMatpower(),
+    fn: () => ioApi.exportMatpower().then(f => f.blob),
   },
 ]
 

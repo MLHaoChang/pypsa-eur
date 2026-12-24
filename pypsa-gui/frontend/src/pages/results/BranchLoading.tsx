@@ -12,7 +12,7 @@ const number = (value: number | null | undefined, unit = '') =>
   value == null ? 'Unavailable' : `${value.toFixed(2)}${unit}`
 
 /** Tables, chart points, exports and chat use one server calculation. */
-export default function BranchLoading({ from, to, enabled }: { from: number; to: number; enabled: boolean }) {
+export default function BranchLoading({ from, to, enabled, acPfFailed = false }: { from: number; to: number; enabled: boolean; acPfFailed?: boolean }) {
   const project = useUIStore(s => s.currentProject)
   const source = useUIStore(s => s.resultSource)
   const query = useQuery({
@@ -30,6 +30,8 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
   if (!enabled || query.isPending || query.isFetching) return <p role="status">Loading matching load-flow evidence…</p>
   if (query.isError) return <p role="status">Load-flow evidence unavailable. Try again after checking the project and solve.</p>
   if (data?.status !== 'ok') {
+    // The page already says above why the flow failed.
+    if (acPfFailed && data?.unavailable_kind === 'ac_pf_not_available') return null
     const states: Record<string, NonValueState> = { no_ac_branches: 'not_applicable',
       not_solved: 'not_run', solve_in_progress: 'running', solve_inputs_changed: 'stale', stale_results: 'stale' }
     return <div role="status"><ResultState state={states[data?.unavailable_kind ?? ''] ?? 'unavailable'} reason={data?.message ?? 'Load-flow evidence unavailable.'} /></div>
