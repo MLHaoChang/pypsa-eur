@@ -393,7 +393,8 @@ def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(re
 def test_2027_with_every_candidate_at_pack_price(reset_backend):
     """(iii) Every candidate on at the pack's price: what the plan builds and what it loses, pinned. At pack price
     a 4 h BESS hardly pays against 150-h events (GK A: a finding, not a price to tune). A plan of 2027 alone does
-    without the third mill and the flotation built in 2035."""
+    without the third mill and the flotation built in 2035. The solve used to move both into 2027 at no cost, which
+    gave 194.3 M€ and no BESS; without them it is 201.6 M€ and a small one (E1-47)."""
     n, _, _ = _plan("2027-all", years=(2027,))
     built = {
         "pv_mw": float(n.generators.at["pv_new_2027", "p_nom_opt"]),
