@@ -429,9 +429,10 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
         _digest,
         _without_technology,
         at_the_nominal_rate,
+        before_the_smoothing_mark,
     )
 
-    n = T.BUILDERS[tid]()
+    n = before_the_smoothing_mark(T.BUILDERS[tid]())
     # DC 21 M1: without the `eh_technology` label, master's digest.
     assert _digest(_without_technology(at_the_nominal_rate(n))) == master
     stamps = {

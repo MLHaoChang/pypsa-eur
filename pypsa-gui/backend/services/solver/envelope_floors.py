@@ -148,7 +148,9 @@ def smoothing_reach(n: pypsa.Network) -> tuple[float, float]:
         p = _upper(n.links, "p_nom", charger)
         window = float((n.get_switchable_as_dense("Store", "e_max_pu")[s]
                         - n.get_switchable_as_dense("Store", "e_min_pu")[s]).min())
-        hours = pd.to_numeric(n.stores["max_hours"], errors="coerce").get(s, math.nan)
+        hours = math.nan
+        if "max_hours" in n.stores.columns:
+            hours = pd.to_numeric(n.stores["max_hours"], errors="coerce").get(s, math.nan)
         held = _upper(n.stores, "e_nom", s)
         power += p
         energy += max(0.0, window) * (held if math.isnan(hours) else min(held, hours * p))

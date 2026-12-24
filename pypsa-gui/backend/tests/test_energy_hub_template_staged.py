@@ -25,6 +25,14 @@ TID = "eh_datacenter_staged"
 YEARS = [2027, 2030, 2035]
 
 
+def before_the_smoothing_mark(n):
+    """``n`` without the mark on its smoothing battery (E6-18), the only thing that PR changed in a template's
+    network, so a build gives the digest pinned before it."""
+    marked = n.storage_units.pop("smoothing_tier")
+    assert list(marked.index[marked > 0]) == ["bess_smoothing_new"]
+    return n
+
+
 def _without_technology(n):
     """A copy of ``n`` without the priced candidates' ``eh_technology`` label
     (DC 21 M1), so a build gives master's digest; test_dc21_template_technology
@@ -131,8 +139,7 @@ def test_the_single_year_template_is_unchanged():
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
     # E6-18: the smoothing battery's mark, without which the build is master's.
-    marked = n.storage_units.pop("smoothing_tier")
-    assert list(marked.index[marked > 0]) == ["bess_smoothing_new"]
+    before_the_smoothing_mark(n)
     # DC 21 M1: without the `eh_technology` label, master's digest.
     assert _digest(_without_technology(at_the_nominal_rate(n))) == "2004dc56808b820a"
 
