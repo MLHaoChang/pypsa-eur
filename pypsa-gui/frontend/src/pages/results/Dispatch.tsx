@@ -15,7 +15,7 @@ import { nk } from '../../utils/queryKeys'
 import type { Generator, Load, StorageUnit, Store, Link as LinkT } from '../../api/types'
 import {
   type TSPayload, type WeightCtx, type ResultsViewMode, type Season,
-  generatorGroup, aggregateTS, isRenewableCarrier, useWeightCtx,
+  generatorGroup, aggregateTS, isUnsolvedRow, isRenewableCarrier, useWeightCtx,
   weightedSum, weightedSumSplit, effectiveWeightAt, snapshotWeightAt, averageScaling, hasScaling,
   fmtEnergy, fmtCurrency, fmtPower, shortStamp, downloadCSV, downloadSVG, KPI, Seg,
   ChartFrame, ChartSourceLine, CHART_HEIGHT, chartFigure, carrierColour, seriesDash,
@@ -505,17 +505,25 @@ export default function Dispatch() {
     const load = aggregateTS(loadTS as TSPayload | null, loadNames, range)
     if (!load || load.length === 0) return null
     const vre = aggregateTS(gensTS as TSPayload | null, groupCols.renew, range)
-    const n = load.length
-    const loadArr = new Array<number>(n)
-    const resArr = new Array<number>(n)
-    for (let i = 0; i < n; i++) {
+    const loadArr: number[] = []
+    const resArr: number[] = []
+    for (let i = 0; i < load.length; i++) {
       const l = load[i].value
-      loadArr[i] = l
-      resArr[i] = l - (vre ? (vre[i]?.value ?? 0) : 0)
+      const residual = l - (vre ? (vre[i]?.value ?? 0) : 0)
+      if (!Number.isFinite(residual)) continue  // no solution for this snapshot
+      loadArr.push(l)
+      resArr.push(residual)
     }
+    if (loadArr.length === 0) return null
     const hasVre = !!vre && vre.some(v => Math.abs(v.value) > 1e-9)
     return { hasVre, rows: durationRows({ load: loadArr, residual: resArr }) }
   }, [loadTS, gensTS, loadNames, groupCols.renew, range])
+
+  // The snapshots in this window that the AC power flow did not solve.
+  const unsolved = useMemo(() => {
+    const ts = (gensTS ?? loadTS) as TSPayload | null
+    return ts ? ts.data.slice(range.from, range.to + 1).filter(isUnsolvedRow).length : 0
+  }, [gensTS, loadTS, range])
 
   // Weight context — assembled once and shared across every weightedSum call.
   // snapshotPeriods comes from any /results/* TS payload (they all carry the
@@ -781,7 +789,8 @@ export default function Dispatch() {
     // to scaling — but the numerator+denominator pair still need consistent
     // units, hence both weighted sums.
     const potential = renewable + (curtailEnergy ?? 0)
-    const curtailPct = curtailEnergy != null && potential > 0
+    // The curtailment is the optimisation's, over every snapshot; it has no share of an AC sum that leaves some out.
+    const curtailPct = curtailEnergy != null && potential > 0 && unsolved === 0
       ? (curtailEnergy / potential) * 100
       : null
     return {
@@ -796,7 +805,7 @@ export default function Dispatch() {
       storageCharge:    storageSplit.negative,
     }
   }, [gensTS, loadTS, storPowerTS, curtailTS, groupCols, loadNames, electricalStorageNames,
-      loadGroups, weightCtx, range.from, range.to])
+      loadGroups, weightCtx, unsolved, range.from, range.to])
 
   // ── Per-carrier seasonal balance (Bug 2) ────────────────────────────────
   // The user can pick ONE OR MORE bus carriers (Electricity / H₂ / Heat / …)
@@ -966,6 +975,9 @@ export default function Dispatch() {
           if (arr) arr[row] += contrib  // negative → below-axis
         }
       }
+      lt.data.forEach((r, row) => {
+        if (isUnsolvedRow(r)) for (const c of [linkContribIn, linkContribOut]) for (const arr of c.vals.values()) arr[row] = NaN
+      })
       for (let col = 0; col < lt.columns.length; col++) {
         const lname = lt.columns[col]
         const meta = linkMeta.get(lname)
@@ -1243,6 +1255,12 @@ export default function Dispatch() {
         loadTS as TSPayload | null, linkTS as TSPayload | null,
         lostLoad as TSPayload | null,
       ]} />
+
+      {unsolved > 0 && (
+        <p className="text-[11px] text-danger">
+          The AC power flow found no solution for {unsolved} of {range.to - range.from + 1} snapshots in this window. Sums and averages leave them out, and the charts show a gap.
+        </p>
+      )}
 
       {/* ── View switcher: Dispatch ↔ Full Load Hours ─────────── */}
       <section className="flex items-center gap-2 flex-wrap">
@@ -3099,7 +3117,7 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
       const unit = (unitOverride ?? style.unit).replace(/[()]/g, '').trim()
       downloadCSV(`results_${groupKey.toLowerCase()}_aggregated.csv`,
         ['snapshot', `${groupKey} ${unit}`],
-        agg.map(r => [r.snapshot, r.value.toFixed(3)]),
+        agg.map(r => [r.snapshot, Number.isFinite(r.value) ? r.value.toFixed(3) : '']),
       )
       toast.success(`Exported ${agg.length} rows`)
     } else {

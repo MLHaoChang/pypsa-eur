@@ -314,12 +314,14 @@ class RunsRead:
     revision: int
     # The solve rules the stored plan was not made under (`solve_rules.outdated`).
     outdated_rules: tuple[str, ...] = ()
+    # The loads' reactive demand the load flow took no longer holds (`load_reactive.outdated`).
+    loadflow_load_pf_outdated: bool = False
 
 
 def _records(ctx) -> dict:
     """The run records, read under the caller's locks: the solve's recorded fingerprints, the dispatch shape, the
     load flow's and the study's records, and the edit counter."""
-    from services import study_state
+    from services import load_reactive, study_state
     from services.dispatch_status import dispatch_status
 
     n = ctx.network
@@ -342,6 +344,7 @@ def _records(ctx) -> dict:
         "solved": (solved, exact) if isinstance(solved, str) else None,
         "loadflow_ran": state.get("ac_pf_results") is not None,
         "loadflow_revision": state.get("ac_pf_network_revision"),
+        "loadflow_load_pf_outdated": load_reactive.outdated(ctx, state) is not None,
         "study_done": done,
         "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
@@ -356,6 +359,17 @@ def _outdated_rules(ctx) -> tuple[str, ...]:
     from services.solver import solve_rules
 
     return solve_rules.outdated_in(ctx)
+
+
+def solve_rules_changed(ctx=None) -> bool:
+    """Whether the last run is from before a corrected solve rule that reaches this project."""
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get(_SOLVED):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
 
 
 def _is_active(ctx) -> bool:
@@ -500,6 +514,16 @@ def add_runs(b, r: RunsRead) -> None:
             run_id("loadflow"),
             # A counter that is missing or not an int (an older save) reads stale, the safe direction.
             pins.Pin("network revision", captured if valid else None, lambda: revision),
+        )
+    )
+    changed = r.loadflow_load_pf_outdated
+    b.node(Node("input", "input:load_pf"))
+    b.edge(
+        Edge(
+            "derived_from",
+            lf,
+            "input:load_pf",
+            pins.Pin("the power factor of the loads", False, lambda: changed),
         )
     )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read

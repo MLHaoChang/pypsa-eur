@@ -22,7 +22,7 @@ import yaml
 
 from gridspine.ingest.campus import build_campus, load_campus
 from gridspine.static.campus_flow import SizingCriteria
-from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, parallel_check, select_assets
+from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, drawn_as, parallel_check, select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
@@ -1321,6 +1321,9 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
         {"check": "campus_voltage", "status_as_is": "pass", "status_with_measures": "pass", "value": 0.9001,
          "limit": 0.9, "unit": "pu", "worst_period": 2030, "worst_hour": 117, "worst_case": "N-1:SITE_TRANSFO",
          "clause": "c", "source": "assumed", "detail": "re-checked", "limit_min": None, "limit_max": None}])
+    for frame, counts in ((as_is, (168, 3, 0)), (recheck, (12, 0, 1))):
+        for col, n in zip(("hours_judged", "hours_failing", "hours_unsolved"), counts):
+            frame[col] = n
     table = with_measures(as_is, recheck)
     out = table.set_index("check")
     v = out.loc["campus_voltage"]
@@ -1328,11 +1331,14 @@ def test_with_measures_pairs_each_re_checked_value_with_its_own_worst_hour_and_c
     assert (v["worst_period_with_measures"], v["worst_hour_with_measures"], v["worst_case_with_measures"],
             v["value_with_measures"], v["status_with_measures"], v["detail_with_measures"]) == (
         2030, 117, "N-1:SITE_TRANSFO", 0.9001, "pass", "re-checked")
+    assert (v["hours_judged"], v["hours_failing"], v["hours_unsolved"]) == (168, 3, 0)
+    assert (v["hours_judged_with_measures"], v["hours_failing_with_measures"], v["hours_unsolved_with_measures"]) == (12, 0, 1)
     assert list(table.columns) == [
         "check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
         "clause", "source", "detail", "value_with_measures", "detail_with_measures",       # in use first
-        "worst_case", "limit_min", "limit_max",
+        "worst_case", "limit_min", "limit_max", "hours_judged", "hours_failing", "hours_unsolved",
         "worst_period_with_measures", "worst_hour_with_measures", "worst_case_with_measures",
+        "hours_judged_with_measures", "hours_failing_with_measures", "hours_unsolved_with_measures",
         "limit_with_measures", "limit_min_with_measures", "limit_max_with_measures"]
     assert out.loc["switchgear", "limit_with_measures"] == 31.5             # the rating the verdict used
     no_limit = recheck.assign(limit=float("nan"))
@@ -1416,3 +1422,20 @@ def test_the_horizon_notes_speak_plain_words():
     """The ranking note reaches the panel: no plan step names in it."""
     from gridspine.static.campus_invest import RANKING_NOTE
     assert "plan C" not in RANKING_NOTE and RANKING_NOTE.startswith("Replacements are reported, not ranked")
+
+
+def test_a_need_names_the_project_elements_it_was_drawn_from():
+    """E6-13: transformers in parallel are one need, whichever way round they are drawn."""
+    campus = {
+        "transformers": {
+            "T2": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link b"},
+            "T1": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link a"},
+            "T3": {"hv_bus": "MV", "lv_bus": "LV"},
+        },
+        "cables": {"C1": {"from_bus": "MV", "to_bus": "MV2", "pypsa_name": "line 1"}},
+    }
+    assert drawn_as({"campus": campus}) == {
+        "transformer T1+T2": ["link a", "link b"],
+        "transformer T3": [],
+        "cable C1": ["line 1"],
+    }
