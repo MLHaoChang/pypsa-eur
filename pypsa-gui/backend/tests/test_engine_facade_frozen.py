@@ -26,7 +26,9 @@ and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `assemble_finance_sections`; and LG-03 PR1 of 2026-12-18: the
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
 `currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
-`monetary_refusal` and `SemanticsRefused`).
+`monetary_refusal` and `SemanticsRefused`; and REAL-RATE-1 of 2026-12-22: the `inflation`
+keyword of `materialise_poc_prices`; and E5-02 of 2026-12-22:
+`FinanceCase.product_equipment`, `unknown_output` and `new_capacity_share`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -61,7 +63,8 @@ SIGNATURES: dict[str, str] = {
     "services.results.billing.compute_billing_preview": "(n, cfg, tariff) -> 'dict | None'",
     "services.commercial.lp_bindings.materialise_poc_prices":
         "(n, commercial: 'dict | CommercialConfig | None', *, log=None, "
-        "solve_strategy: 'str' = 'full', multi_period: 'bool' = False) -> 'Applied'",
+        "solve_strategy: 'str' = 'full', multi_period: 'bool' = False, "
+        "inflation: 'float' = 0.0) -> 'Applied'",
     # IC engine ask 5 (2026-10-13): a written dispatch recorded as an engine solve.
     "services.commercial.lp_bindings.record_dispatch_as_solve":
         "(n, commercial: 'dict | CommercialConfig') -> 'pd.DataFrame'",
@@ -297,7 +300,8 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.FinanceCase": (
         "inputs", "owner", "base_year", "cod", "templates", "assets", "flags", "counterfactual",
         "lp_basis", "counterfactual_hash", "conservation_ok", "extra_assets", "campus",
-        "asset_cod", "product_shortfall", "degradation", "party_scope"),
+        "asset_cod", "product_shortfall", "degradation", "party_scope",
+        "product_equipment", "unknown_output", "new_capacity_share"),
 }
 
 # The literal choices the guided study compiles to (IC S0b plan S7: C2 compiles

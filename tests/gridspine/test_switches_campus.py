@@ -291,6 +291,7 @@ HOW = {
     "pypsa-gui/backend/services/equipment_schedule.py": GATE,
     "pypsa-gui/backend/services/results_workbook/views_grid.py": RESULT,
     "pypsa-gui/backend/services/run_gates.py": RESULT,
+    "pypsa-gui/backend/services/study_chain/feedback_template.py": GRID,
 }
 
 

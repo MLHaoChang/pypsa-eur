@@ -20,6 +20,7 @@ import queue
 import threading
 import types
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -1114,12 +1115,67 @@ def _mc_result(lole):
     }
 
 
+def _mc_inputs(*units):
+    from services.adequacy import mc
+
+    return mc.MCInputs(
+        units=units,
+        residual=np.ones(24),
+        weights=np.full(24, 365.0),
+        periods=((0, 0, 24),),
+        nyears=1.0,
+    )
+
+
+@pytest.mark.parametrize("grid_side", [False, True])
+def test_a_range_without_a_rare_outage_says_so_beside_the_front(monkeypatch, grid_side):
+    import types
+
+    from services.adequacy import eh_stages, mc, mc_zonal
+    from services.adequacy.copt import CoptUnit
+
+    rare = _mc_inputs(CoptUnit("feeder", 10.0, 1e-5, "FOR", mttr_hours=24.0))
+    area = types.SimpleNamespace(grid=rare, common_mode=())
+    zonal = types.SimpleNamespace(hub=_mc_inputs(), areas=[area])
+    frozen = types.SimpleNamespace(
+        mc_inputs=_mc_inputs() if grid_side else rare,
+        zonal_inputs=zonal if grid_side else None,
+        mc_error=None,
+    )
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    for engine, name in ((mc, "mc_adequacy"), (mc_zonal, "zonal_mc_adequacy")):
+        monkeypatch.setattr(engine, name, lambda *a, **k: _mc_result(0.5))
+    rec, err = fr._mc_point("WORK", _cfg(), None, None, 7, 3)
+    assert err is None and rec["rare_outages_left_out"] is True
+
+
+def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch):
+    real, calls = fr._mc_point, []
+
+    def second_only(*a, **k):
+        rec, err = real(*a, **k)
+        calls.append(1)
+        rec.pop("rare_outages_left_out", None)
+        if len(calls) == 2:
+            rec["rare_outages_left_out"] = True
+        return rec, err
+
+    monkeypatch.setattr(fr, "_mc_point", second_only)
+    res = _run(_hand(), lever="ens_cap", levels=[100.0], co2_caps_t=[None, 219_000.0])
+    assert (
+        res["range_note"]
+        == "Rare outages are not in the simulated ranges of #2, so their upper ends can be too low."
+    )
+
+
 def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     import types
 
     from services.adequacy import archetypes, eh_stages, mc, mc_zonal
 
     seen = {}
+    hub = _mc_inputs()
+    Z = types.SimpleNamespace(hub=hub, areas=())
 
     def hub_boundary_copy(work, pack):
         seen["pack"] = pack
@@ -1127,7 +1183,7 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
 
     def freeze(work, cfg, lock, overlay=None, boundary=None):
         seen["freeze"] = (overlay, boundary)
-        return types.SimpleNamespace(mc_inputs="MC", zonal_inputs="Z", mc_error=None)
+        return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=Z, mc_error=None)
 
     def zonal(inputs, **kw):
         seen["zonal"] = (inputs, kw)
@@ -1145,7 +1201,7 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     assert err is None
     assert seen["pack"] is pack and seen["freeze"] == ("OVERLAY", "BOUNDARY")
     assert seen["zonal"] == (
-        "Z",
+        Z,
         {"draws": 40, "max_draws": 40, "batch": 40, "seed": 3, "cov_target": 0.05},
     )
     assert out["cov_target"] == 0.05
@@ -1158,9 +1214,11 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
 
     from services.adequacy import eh_stages, mc
 
+    hub = _mc_inputs()
+
     def freeze(work, cfg, lock, **kw):
         assert kw == {}
-        return types.SimpleNamespace(mc_inputs="MC", zonal_inputs=None, mc_error=None)
+        return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
 
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", freeze)
     seen = {}
@@ -1173,7 +1231,7 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
     out, err = fr._mc_point("WORK", _cfg(), None, None, 40, 3)
     assert err is None and out["below_floor"] is False
     assert seen["single"] == (
-        "MC",
+        hub,
         {"draws": 40, "max_draws": 40, "batch": 40, "seed": 3, "cov_target": 0.05},
     )
     assert out["cov_target"] == 0.05
@@ -1611,7 +1669,7 @@ def test_report_metrics_set_to_none_leave_lp_ens_unknown(monkeypatch):
 
 def _frozen(**kw):
     return types.SimpleNamespace(
-        **{"mc_inputs": "MC", "zonal_inputs": None, "mc_error": None, **kw}
+        **{"mc_inputs": _mc_inputs(), "zonal_inputs": None, "mc_error": None, **kw}
     )
 
 

@@ -296,6 +296,20 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
+@pytest.mark.parametrize("text, stale", [
+    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / name
+    path.write_text(text.replace("%s", RUNNING_RULE))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
 @pytest.mark.parametrize("text, stale", [
     ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
 def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
@@ -794,10 +808,68 @@ def test_a_publish_that_dies_mid_rename_is_put_back(tmp_path):
     work = tmp_path / ce._RUN_PARTIAL
     work.mkdir()
     (work / "new.txt").write_text("next")
-    ce._publish_run(work, published)
+    ce._publish_run(work, published, {"margin": 0.4})
+    assert json.loads((tmp_path / ce.SETTINGS_FILE).read_text()) == {"margin": 0.4}
     assert (published / "new.txt").read_text() == "next"
     assert not (published / "kept.txt").exists()
     assert not work.exists() and not backup.exists()
+
+
+@pytest.mark.parametrize("end", ["stopped before the purchases", "purchase refused"])
+def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end):
+    """E8-40: the sizing was published before the purchases and its settings
+    after them, so a run that ended between the two showed the new sizing
+    beside the previous margin, and called it up to date."""
+    from gridspine.schema.contracts import ContractError
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "margin": 0.2})
+    seen, sized, size = [], [], ce.cs.size_campus
+
+    def spy(run_dir, criteria, **kw):
+        sized.append(criteria.margin)
+        return size(run_dir, criteria, **kw)
+
+    monkeypatch.setattr(ce.cs, "size_campus", spy)
+    kwargs = {}
+    if end == "purchase refused":
+        def refuse(*_a, **_k):
+            raise ContractError("the library has no 20/0.4 kV transformer")
+        monkeypatch.setattr(ce.cs, "invest_campus", refuse)
+    else:
+        kwargs = {
+            "progress": lambda name, *_: seen.append(name),
+            "should_stop": lambda: seen[-1:] == ["strength"],
+        }
+    with pytest.raises((ce.CampusRunAborted, HTTPException)):
+        ce.run(hub, {"k": 1, "margin": 0.6}, **kwargs)
+    state = ce.get_state(hub)
+    assert sized == [0.6]
+    assert state["settings"]["margin"] == 0.6 and state["stale"] is False
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_settings_that_cannot_be_saved_leave_the_study_as_it_was(tmp_path, monkeypatch, first):
+    published, work = tmp_path / "run", tmp_path / ce._RUN_PARTIAL
+    saved = tmp_path / ce.SETTINGS_FILE
+    if not first:
+        published.mkdir()
+        (published / "kept.txt").write_text("previous")
+        saved.write_text('{"margin": 0.2}')
+    work.mkdir()
+
+    def full(*_a, **_k):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr("services.atomic_io.atomic_write_text", full)
+    with pytest.raises(OSError, match="no space"):
+        ce._publish_run(work, published, {"margin": 0.6})
+    if first:
+        assert not published.exists() and not saved.exists()
+    else:
+        assert (published / "kept.txt").read_text() == "previous"
+        assert saved.read_text() == '{"margin": 0.2}'
+    assert not (tmp_path / ce._RUN_BACKUP).exists()
 
 
 def test_an_abort_before_sizing_keeps_the_previous_study(hub, monkeypatch):

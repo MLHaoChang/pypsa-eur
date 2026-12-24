@@ -1,0 +1,3 @@
+* Fix(pypsa-gui): On a staged network, the carrier table's market value is the row's revenue divided by its energy, and its capacity factor is the energy divided by what the standing capacity could give. Before, both were averaged over the years. A carrier without a curtailment figure (storage, thermal plant, a plant of unlimited size) shows "—" and an empty cell in the CSV, not 0. The statistics table counts no curtailment for a plant before it is built or after it retires.
+
+* Fix(pypsa-gui): The finance page says when an asset without a depreciation class is written off on the German declining balance, and how to change that. A missing depreciation class now names its asset and the reason.
