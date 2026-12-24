@@ -3,8 +3,8 @@
 
 # E6-25 On a staged plan the smoothing floor is met by batteries that come later
 
-Status: ready-for-agent (session_01G7qCujS1pzRwQcdFrePppF), after #3366 and the E6-18 button PR
-Rank: B (GK A2)
+Status: ready-for-agent (session_01G7qCujS1pzRwQcdFrePppF), after E6-22/E6-23, before the E6-18 button PR
+Rank: A (GK A2, 2026-12-24: a plan is shown as right that isn't)
 Found by: GK A2 while reviewing #3366, also on master, 2026-12-24
 
 With several investment periods the floor for load smoothing adds up all marked batteries, whenever they come. Reported example: two candidates, for 2027 and 2035, and a floor of 40 MW. The plan buys 0 MW for 2027 and 40 MW for 2035, in both battery layouts. 2027 runs without the smoothing it needs and nothing says so.
