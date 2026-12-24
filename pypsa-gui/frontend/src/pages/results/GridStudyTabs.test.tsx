@@ -81,7 +81,7 @@ describe('Grid code & connection', () => {
     mount(<GridCodeTab />)
     expect((await screen.findByTestId('grid-code-out-of-date')).textContent).toMatch(/^Out of date: .*critical hours only/)
     const [, asIs, withAssets] = screen.getByTestId('compliance-pcc_voltage').querySelectorAll('td')
-    expect([asIs.textContent, withAssets.textContent]).toEqual(['pass', 'out of date'])
+    expect([asIs.textContent, withAssets.textContent]).toEqual(['passWorst 1 pu', 'out of date'])
   })
 
   it('says not run yet, with one link to the Grid study, instead of an empty table', async () => {
