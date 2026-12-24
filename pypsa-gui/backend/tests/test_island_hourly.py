@@ -55,10 +55,10 @@ def _sidecar(*, uc=True, spinning=False, scenarios=("seamless", "ups_bridged", "
     return island
 
 
-def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0)):
+def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0), freq="h"):
     """Two hours of 2030, with the results a solve would leave, set by hand."""
     n = pypsa.Network()
-    sns = pd.date_range("2030-01-01", periods=2, freq="h")
+    sns = pd.date_range("2030-01-01", periods=2, freq=freq)
     n.set_snapshots(sns)
     for bus in ("grid", "site"):
         n.add("Bus", bus)
@@ -464,3 +464,76 @@ def test_a_plain_unit_id_still_renames_one_unit():
         a = lumped[lumped["unit_id"] == old].drop(columns="unit_id").reset_index(drop=True)
         b = renamed[renamed["unit_id"] == new].drop(columns="unit_id").reset_index(drop=True)
         pd.testing.assert_frame_equal(a, b)
+
+
+# ── the two sides of the ride-through row ──────────────────────────────────
+
+
+@pytest.mark.parametrize("sustained_h, cyclic, lacks", [(1.0, True, [2.0, 0.0]), (2.0, True, [2.0, 2.0]), (2.0, False, [2.0, 0.0])])
+def test_the_shortfall_is_what_the_critical_load_asks_beyond_the_gensets_left_over_the_ride_through_time(
+        sustained_h, cyclic, lacks):
+    """6 + 10 MW, the 10 out: 6 MW are left for 8 and 6 MW, so 2 and 0 are missing. Over two hours the second one looks
+    on to the first where the period wraps, and stops at its end where it does not."""
+    island = _sidecar()
+    island["requirements"]["values"]["sustained_h"] = sustained_h
+    _, hourly = island_hourly(_solved(cyclic=cyclic), island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([2.0, 0.0])
+
+
+@pytest.mark.parametrize("sustained_h, lacks", [(2.0, [4.0, 0.0]), (4.0, [4.0, 4.0])])
+def test_the_shortfall_over_two_hour_steps_counts_each_step_twice(sustained_h, lacks):
+    """2 MW missing for a step of two hours is 4 MWh; four hours are two steps."""
+    n, island = _solved(freq="2h"), _sidecar()
+    n.snapshot_weightings.loc[:, :] = 2.0
+    island["requirements"]["values"]["sustained_h"] = sustained_h
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+
+
+def test_the_window_wraps_only_where_every_store_of_the_row_does():
+    """A second store of the row that is not cyclic, though it cannot form a grid, stops the solve's window, so this one
+    stops as well."""
+    n, island = _solved(), _sidecar()
+    n.add("StorageUnit", "follower", bus="site", p_nom=1.0, max_hours=1.0, cyclic_state_of_charge=False)
+    n.storage_units.at["follower", "p_nom_opt"] = 1.0
+    for table in (n.storage_units_t.p, n.storage_units_t.state_of_charge):
+        table["follower"] = 0.0
+    island["units"]["follower"] = {**island["units"]["bess"], "control": "gfl"}
+    island["requirements"]["ride_through_storage"] = ["bess", "follower"]
+    island["requirements"]["values"]["sustained_h"] = 2.0
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx([2.0, 0.0])
+
+
+def test_a_genset_that_is_half_available_is_counted_with_half():
+    """3 + 5 MW less the 10 out, which the solve's row counts whole: 2 MW more than the 8 and 6 MW are missing."""
+    n = _solved()
+    n.generators.loc[["g1", "g2"], "p_max_pu"] = 0.5
+    _, hourly = island_hourly(n, _sidecar())
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([10.0, 8.0])
+
+
+def test_the_ride_through_energy_is_what_the_battery_can_deliver_from_the_hour_before():
+    """32 and 30 MWh before the two hours, times the 0.9 to the bus, above a floor of 10 % of 20 MW x 2 h."""
+    n, island = _solved(), _sidecar()
+    n.storage_units.at["bess", "efficiency_dispatch"] = 0.9
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == pytest.approx([28.8, 27.0])
+    n.storage_units["e_min_pu"] = [0.1, 0.0]
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == pytest.approx([25.2, 23.4])
+
+
+def test_a_battery_outside_the_ride_through_gives_nothing_to_it():
+    island = _sidecar()
+    island["requirements"]["ride_through_storage"] = []
+    _, hourly = island_hourly(_solved(), island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == [0.0, 0.0]
+
+
+def test_a_ride_through_time_that_is_no_whole_number_of_hours_leaves_both_empty():
+    island = _sidecar()
+    island["requirements"]["values"]["sustained_h"] = 1.5
+    _, hourly = island_hourly(_solved(), island)
+    assert hourly[["shortfall_mwh", "ride_through_mwh"]].isna().all().all()

@@ -835,7 +835,10 @@ print(json.dumps([_h(before(X.template_bytes())),
 def test_the_blank_template_the_default_export_and_the_schema_payload_are_masters():
     """Digests taken on master 95c83b2d with the same functions: the Generator's part columns reach no output
     until a row holds one (GK A (38) L1). In a fresh interpreter: the blank template's bytes also depend on which
-    template builders ran before in the process (pre-existing), so an in-process pin would read test order."""
+    template builders ran before in the process (pre-existing), so an in-process pin would read test order.
+
+    Taken again on 23 December 2026 for ASSUMED-RANGE-1: without the five columns of the assumed failure data
+    (``outage_range`` and its two cases) all three digests are master's."""
     import subprocess
     import sys
 
@@ -848,9 +851,11 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "67d87e20b4329692",
-        "76c223962a162727",
-        "bf0df15d948a20b4",
+        # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
+        # (the five relief columns of a storage unit and of a store)
+        "8b97851e325b293e",
+        "13aa36849b696b0b",
+        "75156e8292596c79",
     ]
 
 

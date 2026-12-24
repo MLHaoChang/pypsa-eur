@@ -815,7 +815,8 @@ def _mg_meta(T, planning=None) -> dict:
             "As shipped, this example currently fails its island frequency check in 36 of its 504 "
             "hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 "
             "(2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan "
-            "does not limit for these events; in 15 a battery runs empty or full.",
+            "does not limit for these events; in 15 a battery runs empty or full. Keeping "
+            "DIESEL_1 running at 0.9 MW makes 25 of them pass; in the others no single diesel is enough.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

@@ -190,6 +190,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units, synchronous_generation  # noqa: F401  (the GUI reads it here)
 from gridspine.ingest.load_pf import stated_demands
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built and the *_by_pypsa_name maps through here)
@@ -757,7 +758,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     if tables is None:
         raise ContractError("the run has no island tables (island_unit_hourly.csv, island_hourly.csv); "
                             "run the project's campus solve with its island sidecar first")
-    unit = tables[0]
+    unit, hourly_island = tables
     hourly, pcc = campus_tables(run_dir)
     critical = island_hours(run_dir)
     plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
@@ -770,7 +771,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     def check(hours, reruns, progress=None):
         return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                         should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns, progress=progress,
-                                        unclear=unclear)
+                                        unclear=unclear, island_hourly=hourly_island)
 
     counted = [0, 0]
 
@@ -1098,7 +1099,8 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
-def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(), load_kinds=None) -> list:
+def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(),
+                chain_fingerprint=None, chain_stage=None, playback=None, load_kinds=None) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
     critical hour (``island_hours``), or per ``hours`` given, under
     ``psse/``, each named ``p<period>_h<hour>``. Returns the bundles.
@@ -1114,6 +1116,9 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     No hours: no ``psse/`` is written and an earlier one is left as it is.
     ``filter_branches`` (the chosen harmonic filter set,
     ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW.
+    ``chain_fingerprint`` with ``chain_stage`` (the study-chain record the
+    run is tied to) and ``playback`` (``emt_playback.Playback``) go to every
+    bundle's packs (DC 50).
     ``load_kinds`` (``{load unit: kind}``) states the kind of a load whose
     campus does not (``campus_bundle.kinds_of_loads``)."""
     from gridspine.handoff.campus_bundle import export_campus_bundle
@@ -1143,7 +1148,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
-                                                load_kinds=load_kinds))
+                                                chain_fingerprint=chain_fingerprint, chain_stage=chain_stage,
+                                                playback=playback, load_kinds=load_kinds))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -1327,8 +1333,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             found = position_fault_levels(campus, installed)
             by_position.append(found.positions.assign(period=int(period)))
             switch_faults.append(found.switches.assign(period=int(period)))
-        sc_frames.append((found.buses if campus.switches else campus_fault_levels(campus, installed))
-                         .assign(period=int(period)))
+            # the sequence networks behind it know no switches: the column says "not calculated"
+            levels = found.buses.assign(ikss_min_end_ka=math.nan)
+        else:
+            levels = campus_fault_levels(campus, installed, end_of_fault=True)
+        sc_frames.append(levels.assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     with_switches = {}
     if campus.switches:
@@ -1668,25 +1677,9 @@ def _unchanged_project(run_dir: Path):
         return load_solved_network(network_path)
 
 
-def harmonic_units(n, poc: str) -> pd.DataFrame:
-    """The harmonic sources of a project network, all lumped at ``poc``: every
-    Link that is a process unit (``eh_process``) or names a
-    ``harmonic_source``. A unit with an input missing is kept (the screen says
-    "no input")."""
-    links = n.links
-    cols = ("rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter")
-
-    def col(name, default):
-        return links[name] if name in links.columns else pd.Series(default, index=links.index, dtype=object)
-
-    process = col("eh_process", False).map(lambda v: str(v).strip().lower() in ("true", "1", "1.0"))
-    source = col("harmonic_source", "").map(lambda v: "" if pd.isna(v) else str(v).strip())
-    chosen = links.index[process | (source != "")]
-    out = pd.DataFrame({"unit": list(chosen), "poc": poc}, columns=["unit", "poc"])
-    for c in cols:
-        values = col(c, None).reindex(chosen)
-        out[c if c != "spectrum_post_filter" else "post_filter"] = list(values)
-    return out
+def _ups_names(spec: dict) -> set:
+    """The project elements that the campus description drafts as UPSs."""
+    return {u.get("pypsa_name") for u in (spec["campus"].get("units") or {}).values() if u.get("kind") == "ups"}
 
 
 def _screen_inputs(run_dir, profile, profile_dirs):
@@ -1739,7 +1732,7 @@ def harmonics_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), l
     poc = str(pcc["bus"])
     sk = _pcc_sk_min(pcc)
     sk_source, typical = _sk_source(campus, n)
-    study = hm.harmonic_table(harmonic_units(n, poc), {poc: sk}, limits, law=law)
+    study = hm.harmonic_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: sk}, limits, law=law)
     pocs = _with_background(run_dir, study.pocs, limits, law)
 
     limit_assumed = not cited or any(c["source"] != "code" for c in cited)
@@ -1959,8 +1952,8 @@ def tdd_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), law: st
     (``harmonic_units``), S_sc is the PCC's minimum case with its source as in
     ``harmonics_campus``, and I_L is the rated campus load (``assumed``). The
     profile's ``current_tdd_standard`` names the limits; without it the row
-    is ``unknown``. A project's Links are process units, never generation, so
-    no unit is flagged ``generation`` here."""
+    is ``unknown``. A unit that feeds the AC side (``generation``) puts the
+    PCC on the table's strictest row."""
     from gridspine.static import current_tdd as td
 
     run_dir = Path(run_dir)
@@ -1970,8 +1963,9 @@ def tdd_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), law: st
     pcc = campus["campus"]["pcc"]
     poc = str(pcc["bus"])
     sk_source, typical = _sk_source(campus, n)
-    pocs = td.tdd_table(harmonic_units(n, poc), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
-                        {poc: float(pcc["vn_kv"])}, standard, law=law, basis=(td.STRICTER, td.I_L_NOTE))
+    pocs = td.tdd_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
+                        {poc: float(pcc["vn_kv"])}, standard, law=law, basis=(td.STRICTER, td.I_L_NOTE),
+                        generation_by_poc={poc: synchronous_generation(n)})
     # Every row is assumed: I_L is the rated campus load, and the table values are not verified. The screen
     # has PoC rows only, so the unit level is empty.
     out = _screen_frame(pocs, pocs.iloc[0:0], pd.Series(dtype=bool), sk_source, typical, profile, True,
@@ -2004,15 +1998,20 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     n = _unchanged_project(run_dir)
     campus = load_run_campus(run_dir)
     bus, cases, notes = hs.campus_cases(campus)
-    spectrum_orders, demo = set(), False
-    for _, u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).iterrows():
+    spectrum_orders, demo, unseen = set(), False, []
+    for u in harmonic_units(n, str(campus.net.bus.at[bus, "name"])).to_dict("records"):
         spectrum, source = hm.unit_spectrum(u["harmonic_source"], u["harmonic_spectrum"])
+        if spectrum is None:
+            unseen.append(hm.unit_label(u))
         spectrum_orders.update(h for h, pct in (spectrum or {}).items() if pct > 0)
         demo |= bool(spectrum) and source.startswith("demo")
     limit, cited = hs.clearance_from_profile(load_grid_code(profile, extra_dirs=profile_dirs))
     not_code = bool(cited) and cited[0]["source"] != "code"
     if not_code:
         notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
+    if unseen:
+        notes.append(f"no harmonic spectrum for {hm.name_list(unseen)}: a resonance is judged on the characteristic "
+                     "orders and the known spectra only")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
@@ -2112,10 +2111,11 @@ def _filter_site(run_dir, profile, profile_dirs):
         else:
             buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
     background = load_background(run_dir)
-    site = hf.Site(units=harmonic_units(n, poc), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
+    site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
-                   background_pct=dict(background["orders_pct"]) if background else {})
+                   background_pct=dict(background["orders_pct"]) if background else {},
+                   generation=synchronous_generation(n))
     return site, code, campus, spec
 
 
@@ -2169,6 +2169,7 @@ def _filter_basis(site, spec, q_band) -> dict:
     return _plain_json({
         "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
         "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
+        "generation": list(site.generation),
         "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},
         "campus_spec": campus_spec, "cases": {k: list(v) for k, v in site.cases.items()},
         "f_hz": float(site.net.f_hz), "limit_h": site.limit_h, "limit_assumed": site.limit_assumed,
@@ -2948,9 +2949,9 @@ GENSET_SK_NOTE = ("period {period}: genset(s) {names} run in every hour, so S_k'
 #: A genset built in the period but standing still in some hour adds nothing.
 GENSET_IDLE_NOTE = ("period {period}: genset(s) {names} do not run in every hour, so S_k'' leaves them out "
                     "(the minimum case is the weakest hour)")
-#: The SCR of a PoC below 1 kV: pandapower's minimum case applies c_min there.
-LV_C_NOTE = ("PoC below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
-             "so SCR and ESCR read 5 % low (conservative)")
+#: The SCR of a PoC at or below 1 kV: the minimum case applies c_min there (``voltage_factor``).
+LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.90 (IEC 60909-0:2016 Table 1, 10 % tolerance assumed), "
+             "so SCR and ESCR read 10 % low (conservative)")
 #: Full N-1 up to this many branches; above it, outage_fault_levels pre-screens.
 STRENGTH_OUTAGE_CAP = 200
 
@@ -2999,6 +3000,7 @@ def _gc03_strength(campus, hourly):
     groups, outage method, notes)``."""
     from gridspine.static.strength import q_c_by_poc, strength_table
     from gridspine.static.strength_outages import outage_fault_levels
+    from gridspine.static.voltage_factor import LV_KV
 
     if campus.tie_normally_open:
         raise ContractError("the tie to the grid is normally open: no grid infeed to judge strength against")
@@ -3042,7 +3044,7 @@ def _gc03_strength(campus, hourly):
                                   cap=STRENGTH_OUTAGE_CAP)
         study = strength_table(pocs, stages, ofl.intact, ofl.outages, ofl.method, q_c)
         rows = study.pocs.assign(period=period)
-        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) < 1.0)
+        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) <= LV_KV)
         rows.loc[lv, "note"] = rows.loc[lv, "note"].fillna("").map(lambda t: "; ".join(x for x in (t, LV_C_NOTE) if x))
         per_poc.append(rows)
         groups.append(study.groups.assign(period=period))
@@ -3209,7 +3211,7 @@ def _with_background(run_dir: Path, pocs: pd.DataFrame, limits, law: str) -> pd.
             notes.append("no background measured at order(s) " + ", ".join(map(str, unmeasured))
                          + ": an unmeasured order blocks a pass")
         if row["no_input_units"]:
-            notes.append("no input for " + ", ".join(map(str, row["no_input_units"]))
+            notes.append("no input for " + hm.name_list(row["no_input_units"])
                          + ": a missing unit blocks a pass")
         if (unmeasured or row["no_input_units"]) and j["verdict"] == "pass":
             j["verdict"] = "unknown"
@@ -3218,27 +3220,38 @@ def _with_background(run_dir: Path, pocs: pd.DataFrame, limits, law: str) -> pd.
     return pd.concat([pocs, pd.DataFrame(rows, columns=pocs.columns)], ignore_index=True) if rows else pocs
 
 
+def _components_of(kind: str) -> list:
+    """The network components a campus unit of ``kind`` can stand for."""
+    from gridspine.producers.campus import _COMPONENT, _SERIES
+
+    return [_COMPONENT[table] for table, _, kinds in _SERIES if kind in kinds]
+
+
 def _dgs_spectra(campus: Campus, units: pd.DataFrame) -> tuple[dict, set, list]:
     """``(harmonics, converters, unmatched)`` for ``write_dgs``: the spectrum
-    of every network element whose unit (by ``pypsa_name``) is a harmonic
+    of every network element whose unit (by component and ``pypsa_name``) is a harmonic
     source of the project, as the harmonic screen reads it; the elements that
     should carry one; and the harmonic sources no network element stands for."""
     from gridspine.static import harmonics as hm
 
-    by_link = {}
+    by_unit = {}
     for rec in units.to_dict("records"):
         _, spectrum, source, _ = hm.unit_inputs(rec)
-        by_link[str(rec["unit"])] = {"spectrum": spectrum or {}, "source": source}
+        by_unit[(rec["component"], str(rec["unit"]))] = {"spectrum": spectrum or {}, "source": source}
     pypsa = campus.units["pypsa_name"].astype(str) if "pypsa_name" in campus.units.columns else pd.Series(dtype=str)
     harmonics, matched = {}, set()
-    for uid, link in pypsa.items():
-        if link in by_link:
-            harmonics[str(uid)] = by_link[link]
-            matched.add(link)
+    for uid, name in pypsa.items():
+        hits = [(c, name) for c in _components_of(campus.units.at[uid, "kind"]) if (c, name) in by_unit]
+        if len(hits) > 1:  # as the campus's hourly results refuse it: which element it is cannot be told
+            raise ContractError(f"unit {uid}: {name!r} names a {' and a '.join(c for c, _ in hits)} in the project; "
+                                "give them different names")
+        for hit in hits:
+            harmonics[str(uid)] = by_unit[hit]
+            matched.add(hit)
     converters = {str(u) for u, k in campus.units["kind"].items() if k in CONVERTER_KINDS}
     converters |= {str(c) for c, k in campus.compensation["kind"].items() if k == "statcom"}
     converters |= set(harmonics)
-    return harmonics, converters, sorted(set(by_link) - matched)
+    return harmonics, converters, [hm.unit_label({"component": c, "unit": name}) for c, name in sorted(set(by_unit) - matched)]
 
 
 def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:

@@ -160,7 +160,8 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
 
 
 def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]],
+                                           "fault_rule": "a-rule-1"})
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
@@ -169,7 +170,7 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert rows["not_viable_hours"] == "p0 h5 no grid-forming unit"
     assert rows["blind_relay_hours"] == "p0 h3 islanding R1"
     assert rows["gate_failing_hours"] == "none"
-    assert "models" not in rows and "label" not in rows
+    assert "models" not in rows and "label" not in rows and "fault_rule" not in rows
     ledger = [r[1] for r in t["rows"] if r[0] == "ledger"]
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
 
@@ -510,7 +511,10 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
 @pytest.mark.parametrize("rule, words", [
     (F.EVENT_RULE, "The rate of change is the steepest one over the window anywhere in the event. Each event runs until it "
      "has settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
-     "takes only what it has stored at the start or the end of the hour, whichever is less."),
+     "takes only what it has stored at the start or the end of the hour, whichever is less. The start from a dead bus picks "
+     "up the critical load of its own hour, in the order of the pickup blocks and with the last one cut to what is left, so "
+     "the first blocks are the larger steps. All genset units left are synchronised first, one after the other. A load that "
+     "rises during a long outage is judged at its own hour."),
     (None, "This run used an earlier rule for how an event is judged. Run the campus study again.")])
 def test_the_summary_says_how_the_rate_of_change_is_read(saved, rule, words):
     _freq(_run_dir(saved), summary={"event_rule": rule} if rule else {})

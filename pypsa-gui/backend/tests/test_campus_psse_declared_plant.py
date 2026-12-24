@@ -105,15 +105,16 @@ REPCA1 = ["     2 'REPCA1' '1 '     1     2     1  '1 '     0     1     1"]
 #: G2 (load model by load kind) re-recorded each hour's README.md, manifest.json and model_assignment.csv and
 #: dropped dc_load_models.csv: this campus states no load kind.
 #: The running-genset rule (#3124) added six assumption lines to each hour's README.md.
-#: The island UPS and settling rules (#3199) added two.
-#: The island battery rules (#3212) added two, put the discharge loss in the UPS line and what E3 leaves out in its line.
 #: The source words of the campus file (E7-07) re-recorded converters, plant_units, transformers and thevenin_set in
 #: each hour's emt/ and both manifests: what the draft takes from the project or calculates no longer reads "assumed".
+#: The island UPS and settling rules (#3199) added two.
+#: The island battery rules (#3212) added two, put the discharge loss in the UPS line and what E3 leaves out in its line.
+#: The island dead-bus start (#3215) added two and reworded one.
 MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h5/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
     "UNNAMED_NETW_p2030_h1/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
     "UNNAMED_NETW_p2030_h0/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
-    "UNNAMED_NETW_p2030_h0/README.md": "bb7be5cf0e4007e8f716584e9783f62d12a2e76abef68f7e8562cab6a4b89eb3",
+    "UNNAMED_NETW_p2030_h0/README.md": "be9122eb4f945aa09f5f9278c2bc9e605313d0b3046ed57c9f7132724c6cda3e",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.raw": "9148dfd4bcf1562d419fba89141d329328f59047c69c946e7c79c6410d533d62",
     "UNNAMED_NETW_p2030_h0/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
@@ -144,7 +145,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h0/psse_v35/manifest.json": "39af3db7cb2be54df3b2c3173c1af951aaba2dea84a5e5d4e9baf4a53f633431",
-    "UNNAMED_NETW_p2030_h1/README.md": "5fbfb609afc1a6091bbb83ed2ca5226691d1b83c2f3efa3b4d3f2d68aa2c4603",
+    "UNNAMED_NETW_p2030_h1/README.md": "7a55a0d68cb4aa0ec54ddcbd3b62b53c186aaae66179c63876800c62c7460725",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.raw": "dc7d1160a72fd4f5760d097de0590e23c6d44fbfa944fb22aecfd1812c9adf0d",
     "UNNAMED_NETW_p2030_h1/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
@@ -175,7 +176,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h1/psse_v35/manifest.json": "7778d7f43c2d764c5b6f7a4f771c597b55b7e9523d947c44ac62c5580ed05f7f",
-    "UNNAMED_NETW_p2030_h5/README.md": "3c1506be6cbafbc5e04f1887ecd5aaa5338569c89b464f94d144e18294bbeac2",
+    "UNNAMED_NETW_p2030_h5/README.md": "207b2e94031f7f541e537359eae77273b46e33c28821ca6e208c62921c5ad5f2",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.raw": "a7d41253a2b346137d380a37b92bc1c5c5220ec3805513b77e9ee4b1a42686f4",
     "UNNAMED_NETW_p2030_h5/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",

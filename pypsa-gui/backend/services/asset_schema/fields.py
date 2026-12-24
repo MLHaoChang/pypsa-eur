@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from models.process_unit import HARMONIC_SOURCES, START_METHODS
+from services.adequacy import assumed_ranges as _ranges
 from services.asset_schema.schema import CLASS_ATTR, part_columns
 
 GROUPS = ("identity", "size", "investment", "fom", "variable", "performance", "replacement", "provenance")
@@ -139,7 +140,32 @@ def _investment_common() -> tuple[FieldSpec, ...]:
     )
 
 
-def _outages(with_cf_flag: bool) -> tuple[FieldSpec, ...]:
+def _assumed_range() -> tuple[FieldSpec, ...]:
+    """What stands in where no outage rate is typed (`services/adequacy/assumed_ranges.py`)."""
+    own = {_ranges.CLASS_COL: _ranges.OWN}
+
+    def case(cols, which: str, more: str) -> tuple[FieldSpec, ...]:
+        return (
+            FieldSpec(cols[0], "performance", f"{which} case: failures a year", f"How often it fails in a year "
+                      f"in the {which.lower()} case.{more}", "per year", "per year", reveal_when=own),
+            FieldSpec(cols[1], "performance", f"{which} case: hours to repair", "How long one failure lasts on "
+                      f"average in the {which.lower()} case.", "h", "h", reveal_when=own),
+        )
+
+    return (
+        FieldSpec(_ranges.CLASS_COL, "performance", "Without failure data, assume", "Used only while no forced-outage "
+                  "rate is set. The reliability studies then run with the good and with the bad case, and a goal "
+                  "counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's "
+                  "library value applies; without one, it is counted as never failing.", kind="enum",
+                  options=(*_ranges.CLASSES, _ranges.OWN),
+                  options_plain=(*(c.label for c in _ranges.CLASSES.values()), "My own good and bad case")),
+        *case(_ranges.GOOD_COLS, "Good", ""),
+        *case(_ranges.BAD_COLS, "Bad", " It has to be at least as bad as the good case. Empty: no bad case is known, "
+              "and the goal stays undecided."),
+    )
+
+
+def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
     rows = (
         _share("outage_rate_value", "performance", "Forced-outage rate", "Share of time the asset is out on a "
                "forced outage, e.g. 5 %. Empty uses the carrier's library default. Read by the adequacy and FMEA "
@@ -151,6 +177,8 @@ def _outages(with_cf_flag: bool) -> tuple[FieldSpec, ...]:
         FieldSpec("mttr_hours", "performance", "Mean time to repair", "How long one forced outage lasts on "
                   "average. With the rate it implies an event frequency (8760 × rate / MTTR per year).", "h", "h"),
     )
+    if assumed:
+        rows += _assumed_range()
     if with_cf_flag:
         rows += (
             FieldSpec("p_max_pu_includes_outages", "performance", "Availability includes outages", "Tick when the "
@@ -200,7 +228,8 @@ def _uc_rows() -> tuple[FieldSpec, ...]:
 
 
 def _harmonic_rows(what: str) -> tuple[FieldSpec, ...]:
-    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them."""
+    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them, and
+    on a StorageUnit (E6-03)."""
     return (
         FieldSpec("rated_mva", "performance", "Rated apparent power", f"Rated apparent power of the {what}, for "
                   "the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken "
@@ -347,6 +376,7 @@ STORAGE_UNIT: tuple[FieldSpec, ...] = (
               "first snapshot. Ignored when the state of charge is cyclic.", "MWh", "MWh", reveal_when=_SOC_FREE),
     FieldSpec("inflow", "performance", "Inflow", "Energy flowing into the store from outside, e.g. river inflow "
               "for hydro. Upload a profile on the Time Series page for hourly values.", "MW", "MW"),
+    *_harmonic_rows("storage unit"),
     *_outages(with_cf_flag=False),
 )
 
@@ -599,7 +629,7 @@ LINE: tuple[FieldSpec, ...] = (
               "whose per-km impedances replace the entered ones in the load flow. Empty: the entered values.",
               kind="text"),
     *_branch_rating_use("line"),
-    *_outages(with_cf_flag=False),
+    *_outages(with_cf_flag=False, assumed=False),
 )
 
 # ── Transformer (single part, on PyPSA's own columns) ────────────────────────
@@ -737,7 +767,8 @@ SHUNT_IMPEDANCE: tuple[FieldSpec, ...] = (
 _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut_down_cost", "stand_by_cost"}
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
-          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages"}
+          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
+          _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS}
 
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display
@@ -745,6 +776,7 @@ _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime
 _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_name", "color", "unit"},
                    "Generator": {"process_role", "harmonic_source", "harmonic_spectrum"},
                    "Load": {"harmonic_source", "harmonic_spectrum"},
+                   "StorageUnit": {"harmonic_source", "harmonic_spectrum"},
                    "Link": {"bus2", "bus3", "bus4", "criticality_tier", "harmonic_source", "harmonic_spectrum",
                             "start_method", "ride_through_curve", "physical_connection"}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
@@ -752,6 +784,7 @@ _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investm
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
                                  "sk_min_mva", "rx_max", "rx_min"},
                    "Load": {"rated_mva"},
+                   "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share", "motor_kw", "i_start_pu", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"}}

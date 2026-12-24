@@ -1279,6 +1279,15 @@ def test_a_limit_with_two_values_never_hides_the_hours_that_fail(hub, monkeypatc
     assert g["verdict"] == "not_evaluated" and "pickup blocks" in json.dumps(g)
 
 
+def test_an_hour_left_open_and_a_limit_with_two_values_are_both_said(hub, monkeypatch):
+    two = "the island settings and the campus file hold different values for the pickup blocks"
+    summary = _summary(hours_judged=23, not_judged=[f"not judged: {two}"])
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated"
+    assert "1 of 24 hours was not judged" in g["reason"] and two in g["reason"]
+
+
 def test_frequency_counts_hours_not_weighted_hours(hub, monkeypatch):
     """C5: the count is of (period, hour) pairs whatever the snapshot
     weightings, as its words say; the live network's 3 h weighting does

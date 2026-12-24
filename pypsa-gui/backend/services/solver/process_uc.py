@@ -54,10 +54,11 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp, inactive_parts
+from services.solver import committable_ramp, inactive_parts, open_branches
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
+open_branches.install()
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
