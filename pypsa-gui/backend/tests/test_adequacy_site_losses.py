@@ -519,3 +519,48 @@ def test_a_part_of_the_hub_needs_what_its_own_cables_lose():
     need = _Part(hub, 1 << with_cable).need
     # 0.3 ohm x (10 MW / 10 kV) squared = 0.3 MW of 10 that go in.
     assert np.allclose(need, 10 / 0.97, rtol=2e-3)
+
+
+def test_an_import_from_a_grid_that_is_short_itself_is_never_counted_too_high():
+    """GK A2 (14): both Links in, the grid has less than they can carry: at least the hours, and the MW, that a linear
+    program cannot avoid. The simulation splits the import by what each Link can carry."""
+    from scipy.optimize import linprog
+
+    from services.adequacy.lossy_run import LossyPart
+    from services.adequacy.mc import SHORTFALL_TOL, MCInputs
+    from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
+
+    rng = np.random.default_rng(3)
+    kinds = set()
+    for _ in range(80):
+        a, b, grid, hub_mw, load, town = rng.uniform(1.0, 12.0, 6).round(1)
+        into, back = rng.uniform(0.8, 1.0, 2).round(3)
+        flat = np.ones(2)
+        units = tuple(
+            CoptUnit(name=x, capacity_mw=mw, q=0.0, mttr_hours=24.0)
+            for x, mw in (("link:a", a), ("link:b", b), ("hub", hub_mw))
+        )
+        part = LossyPart("it", load * flat, ("link:a",), (), into * flat, back * flat)
+        periods = (("ALL", 0, 2),)
+        hub = MCInputs(
+            units=units, residual=(load + town) * flat, weights=flat, periods=periods, parts=(part,)
+        )  # fmt: skip
+        far = CoptUnit(name="far", capacity_mw=grid, q=0.0, mttr_hours=24.0)
+        area = GridArea(
+            grid=MCInputs(units=(far,), residual=0 * flat, weights=flat, periods=periods),
+            import_idx=(0, 1), firm_import_mw=0 * flat, delivery_ratio=flat,
+        )  # fmt: skip
+        [(lole, eue)] = simulate_zonal_blocks(
+            ZonalInputs(hub=hub, areas=(area,)), draws=1, seed=0
+        ).values()
+        # MW over a, over b, into the part, out of it, missing at the hub.
+        least = linprog(
+            [0, 0, 0, 0, 1],
+            A_ub=[[1, 1, 0, 0, 0], [-1, 0, -into, 1, 0], [0, -1, 1, -back, -1]],
+            b_ub=[grid, -load, hub_mw - town],
+            bounds=[(0, a), (0, b), (0, None), (0, None), (0, None)],
+        ).fun
+        assert eue[0] / 2 >= least - 1e-6
+        assert lole[0] >= 2 * (least > SHORTFALL_TOL)
+        kinds.add((bool(lole[0]), bool(least > SHORTFALL_TOL), bool(grid < a + b)))
+    assert {(True, True, True), (False, False, True)} <= kinds
