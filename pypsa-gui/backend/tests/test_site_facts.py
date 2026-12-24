@@ -19,6 +19,7 @@ import pytest
 from gridspine.ingest import campus
 from gridspine.producers.campus import draft_campus
 from services import site_facts as S
+from services.integrated_design import contracts as C
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "project_templates"))
@@ -754,4 +755,322 @@ def test_reading_the_facts_changes_nothing_in_the_network(networks):
     n = _network(networks, "eh_h2_hub")
     before = n.copy()
     S.read(_marker("eh_h2_hub"), n)
+    assert n.equals(before)
+
+
+# ── products and proposed goals ──────────────────────────────────────────────
+
+HYDROGEN = ("h2_offtake", "Hydrogen", "MWh")
+#: The load, its name and unit, and the contract of each period, by hand from the builders' delivery rates.
+PRODUCTS = {
+    "eh_h2_hub": (*HYDROGEN, {"all": 25 * 8760}),
+    "eh_h2_hub_staged": (
+        *HYDROGEN,
+        {"2027": 10 * 8760, "2030": 18 * 8760, "2035": 25 * 8760},
+    ),
+    "eh_ammonia_staged": (
+        "nh3_delivery",
+        "Ammonia",
+        "MWh",
+        {"2027": 94279.5, "2030": 188559, "2035": 282838.5},
+    ),
+    "eh_concentrator_staged": (
+        "shipments",
+        "Concentrate",
+        "t",
+        {"2027": 132226.32879},
+    ),
+}
+
+
+def _goals(tid):
+    if tid == "eh_ipp_hybrid":
+        return [("share_delivered", "export", ">=", 0.97, "share", None, "no_failures")]
+    if tid.startswith("eh_microgrid"):  # the hospital
+        return [("lole", "critical_load", "<=", 3.0, "h/yr", None, None)]
+    if tid not in PRODUCTS:
+        return []
+    load = PRODUCTS[tid][0]
+    return [("share_delivered", "product", ">=", 0.99, "share", load, "contract")]
+
+
+def _subjects(tid):
+    if tid == "eh_ipp_hybrid":
+        return {"site", "export"}
+    return {"site", "all_load", "critical_load"} | ({"product"} & {"product" if tid in PRODUCTS else ""})  # fmt: skip
+
+
+@pytest.mark.parametrize("tid", sorted(KINDS))
+def test_the_products_and_goals_of_each_template(networks, tid):
+    n, marker = _network(networks, tid), _marker(tid)
+    old = {**marker, "site": {"loads": marker["site"]["loads"]}}  # before this block
+    for m in (marker, old, {k: v for k, v in marker.items() if k != "site"}):
+        found = S.products(m, n)
+        assert len(found) == (tid in PRODUCTS)
+        for p in found:
+            load, label, unit, contract = PRODUCTS[tid]
+            assert (p.id, p.label, p.unit) == (load, label, unit)
+            assert (p.contract_unit, p.store_may_bridge) == (f"{unit}/yr", True)
+            assert not p.bought_in_counts and p.source.kind == "calculated"
+            by_period = p.contract_by_period or {"all": p.contract}
+            assert by_period == pytest.approx(contract)
+            assert p.contract == next(iter(by_period.values()))
+        targets = S.proposed_targets(m, n)
+        assert [
+            (t.index, t.subject, t.rule, t.limit, t.unit, t.product, t.share_of)
+            for t in targets
+        ] == _goals(tid)
+        assert {t.source.kind for t in targets} <= {"assumed"}
+        assert S.subjects(m, n) == _subjects(tid)
+        C.Goal(C.CAPEX, targets, found)  # they fit together
+
+
+@pytest.mark.parametrize("tid", sorted(KINDS))
+def test_the_shipped_site_block_is_what_the_builder_writes(tid):
+    """The other tests read the shipped file; a project with its own years gets the builder's block."""
+    assert T.template_meta(tid)["site"] == _marker(tid)["site"]
+
+
+@pytest.mark.parametrize("tid", sorted(KINDS))
+def test_the_site_of_each_template(networks, tid):
+    n = _network(networks, tid)
+    facts, site = S.read(_marker(tid), n), S.site(_marker(tid), n)
+    grids = {p.grid.state for p in facts.periods.values()}
+    if grids <= set(C.GRIDS) and len(grids) == 1:
+        assert {site.grid} == grids
+        assert [p.name for p in site.periods] == list(facts.periods)
+        assert site.critical_loads == tuple(f.name for f in facts.loads if f.critical)
+        weights = n.investment_period_weightings["years"]
+        assert [p.years for p in site.periods] == (list(weights) or [1.0])
+    else:
+        assert site is None
+
+
+def _hub(**load):
+    n = _site()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "offtake", **{"bus": "h2", "p_set": 2.0} | load)
+    return n
+
+
+ROW = {"load": "offtake", "label": "Hydrogen", "unit": "t", "store_may_bridge": True}
+SHARE = {
+    "index": "share_delivered",
+    "subject": "product",
+    "product": "offtake",
+    "limit": 0.99,
+    "share_of": "contract",
+    "why": "a default",
+}
+HOURS = {"index": "lole", "subject": "critical_load", "limit": 3.0, "why": "a default"}
+
+
+def _block(products=(ROW,), goals=(SHARE,)):
+    return {"site": {"products": list(products), "goals": list(goals)}}
+
+
+def test_a_product_is_the_yearly_amount_of_its_load():
+    n = _hub()
+    (p,) = S.products(_block(), n)
+    assert (p.contract, p.contract_by_period) == (pytest.approx(2 * 8760), None)
+    assert not S.products({"site": {}}, n) and not S.products(None, n)
+
+
+@pytest.mark.parametrize(
+    "load",
+    [
+        {"p_set": 0.0},
+        {"p_set": -2.0},
+        {"p_set": np.nan},
+        {"sign": 1.0},
+        {"active": False},
+        {"bus": "site"},
+    ],
+    ids=str,
+)
+def test_a_load_without_an_amount_or_on_electricity_is_no_product(load):
+    n = _hub(**load)
+    assert S.products(_block(), n) == ()
+    assert S.proposed_targets(_block(), n) == ()  # nor has it a goal
+
+
+def test_each_periods_hours_stand_for_their_own_share_of_the_year():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = [1.0, 2.0, 6.0] * 2
+    n.snapshot_weightings["generators"] = [2.0, 1.0, 1.0, 1.0, 1.0, 2.0]
+    (p,) = S.products(_block(), n)
+    # (2·1 + 2 + 6) / 4 and (1 + 2 + 2·6) / 4 t/h, over 8760 hours.
+    assert p.contract_by_period == {
+        "2030": pytest.approx(21900),
+        "2035": pytest.approx(32850),
+    }
+
+
+def test_a_product_that_starts_later_is_left_out():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    (p,) = S.products(_block(), n)
+    assert list(p.contract_by_period) == ["2030", "2035"]
+    n.loads_t.p_set["offtake"] = [
+        0.0 if y == 2030 else 2.0 for y in n.snapshots.get_level_values(0)
+    ]
+    assert S.products(_block(), n) == ()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        3,
+        {},
+        ROW | {"load": ["x"]},
+        ROW | {"load": "gone"},
+        ROW | {"unit": ""},
+        ROW | {"label": None},
+    ],
+    ids=str,
+)
+def test_a_product_row_that_cannot_be_read_is_left_out(row, caplog):
+    assert [p.id for p in S.products(_block([row, ROW, ROW]), _hub())] == ["offtake"]
+    assert "product rows" in caplog.text
+
+
+def test_the_first_row_of_a_load_wins():
+    twice = _block([ROW, ROW | {"label": "Other", "unit": "MWh"}])
+    assert [(p.label, p.unit) for p in S.products(twice, _hub())] == [("Hydrogen", "t")]
+
+
+def test_only_a_stated_store_bridges():
+    row = {k: v for k, v in ROW.items() if k != "store_may_bridge"}
+    for r in (row, row | {"store_may_bridge": "false"}):
+        (p,) = S.products(_block([r]), _hub())
+        assert p.store_may_bridge is False
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        3,
+        {},
+        HOURS | {"index": "new"},
+        HOURS | {"index": []},
+        HOURS | {"subject": "x"},
+        HOURS | {"limit": "3"},
+        HOURS | {"limit": float("nan")},
+        HOURS | {"why": ""},
+        HOURS | {"subject": "all_load"},
+        SHARE | {"share_of": None},
+        SHARE | {"product": ["offtake"]},
+        SHARE | {"product": {}},
+        SHARE | {"subject": ["product"]},
+    ],
+    ids=str,
+)
+def test_a_goal_row_that_cannot_be_read_is_left_out(row, caplog):
+    (t,) = S.proposed_targets(_block(goals=[row, SHARE, SHARE]), _hub())
+    assert t.product == "offtake"
+    assert "goal rows" in caplog.text
+
+
+def test_a_goal_needs_what_it_is_for():
+    n = _hub()
+    export = {
+        "index": "share_delivered",
+        "subject": "export",
+        "limit": 0.97,
+        "share_of": "no_failures",
+        "why": "a default",
+    }
+    goals = _block((), [HOURS, export, SHARE])
+    n.links["p_min_pu"] = 0.0
+    assert S.proposed_targets(goals, n) == ()
+    n.buses["eh_critical"] = n.buses.index == "site"
+    n.links["p_min_pu"] = -1.0
+    assert [t.subject for t in S.proposed_targets(goals, n)] == [
+        "critical_load",
+        "export",
+    ]
+    n.loads.loc["load", "active"] = False
+    assert [t.subject for t in S.proposed_targets(goals, n)] == ["export"]
+    # Unknown is not "can export".
+    n.buses["eh_poc"] = False
+    assert S.read(goals, n).periods["all"].grid.exports is None
+    assert S.proposed_targets(goals, n) == ()
+
+
+def test_an_export_that_the_solve_may_still_build_can_have_a_goal():
+    n = _hub()
+    n.links["p_min_pu"] = -1.0
+    n.links["p_nom_extendable"], n.links["p_nom"] = True, 0.0
+    assert S.read(None, n).periods["all"].grid.exports == S.UNDECIDED
+    assert "export" in S.subjects(None, n)
+
+
+def test_a_load_that_is_not_there_is_no_subject():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    assert S.subjects(None, n) >= {"all_load"} and "product" not in S.subjects(None, n)
+    n.loads.loc["load", "active"] = False
+    assert "all_load" not in S.subjects(None, n)
+
+
+@pytest.mark.parametrize("is_set", [True, False])
+def test_a_placeholder_is_no_contract(is_set):
+    n = _hub()
+    n.loads.index = n.loads.index.str.replace("offtake", "h2_offtake")
+    rows = [3, {"set": False, "kind": ["x"]}, {"set": False, "kind": "energized_mw"},
+            {"set": is_set, "kind": "h2_offtake_mw", "year": 2030, "value": 2.0}]  # fmt: skip
+    block = _block([ROW | {"load": "h2_offtake"}]) | {"growth_inputs": rows}
+    assert len(S.products(block, n)) == is_set
+    scaled = {"set": is_set, "kind": "load_scale", "value": {"h2_offtake": 1.5}}
+    assert len(S.products(block | {"growth_inputs": [scaled]}, n)) == is_set
+    assert len(S.products(block | {"growth_inputs": 3}, n)) == 1
+
+
+def test_a_product_keeps_the_unit_of_its_bus():
+    n = _hub()
+    n.buses.loc["h2", "unit"] = "MWh"
+    assert S.products(_block(), n) == ()
+    (p,) = S.products(_block([ROW | {"unit": "MWh"}]), n)
+    assert p.source.text.endswith("name and unit as the project states them")
+
+
+def test_what_a_project_states_wins_fact_by_fact(networks):
+    n, marker = _network(networks, "eh_h2_hub"), _marker("eh_h2_hub")
+    none = {**marker, "site": {**marker["site"], "goals": []}}
+    assert S.proposed_targets(none, n) == () and len(S.products(none, n)) == 1
+    only = {**marker, "site": {"goals": marker["site"]["goals"][:1]}}
+    assert len(S.proposed_targets(only, n)) == 1 and len(S.products(only, n)) == 1
+    assert {f.kind_source for f in S.load_facts(only, n) if f.kind} == {S.TEMPLATE}
+
+
+def test_a_site_without_one_word_for_its_grid_is_none():
+    assert S.site(None, _site(tag=False)) is None
+    assert S.site(None, _site(p_nom_extendable=True, p_nom=0)) is None
+    n = _site()
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    assert S.site(None, n) is None
+    changes = _site((2027, 2030), build_year=2030, lifetime=20)
+    assert _grids(changes) == ["absent", "connected"] and S.site(None, changes) is None
+    assert S.site(None, _site()) == C.Site(None, "connected")
+    staged = _site((2027, 2030))
+    assert len(S.site(None, staged).periods) == 2
+    for years in (0, -1, np.nan):
+        staged.investment_period_weightings["years"] = [years, 5]
+        assert S.site(None, staged) is None
+
+
+def test_a_network_with_scenarios_states_no_product():
+    n = _hub()
+    assert len(S.products(_block(), n)) == 1
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    assert S.products(_block(), n) == ()
+
+
+def test_the_products_and_goals_change_nothing_in_the_network(networks):
+    n, marker = _network(networks, "eh_ammonia_staged"), _marker("eh_ammonia_staged")
+    before = n.copy()
+    S.products(marker, n), S.proposed_targets(marker, n), S.site(marker, n)
     assert n.equals(before)
