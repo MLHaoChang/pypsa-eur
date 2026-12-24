@@ -843,12 +843,12 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   }
 
   return (
-    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema || badLoadPf(form.load_power_factor)}>
+    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema || badLoadPf(form.load_pf)}>
       {schema ? (
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
-          after={{ load_power_factor: <LoadPowerFactorHint load={load.name} text={form.load_power_factor} qSet={form.q_set} /> }}
+          after={{ load_pf: <LoadPowerFactorHint load={load.name} text={form.load_pf} qSet={form.q_set} /> }}
         />
       ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       <SectionHdr title="Time Series" />

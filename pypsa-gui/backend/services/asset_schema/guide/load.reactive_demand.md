@@ -1,6 +1,6 @@
 ## What it means
 
-This is the reactive-power demand, used by the AC power flow only. Leave it at zero if you are not running a load-flow study or the load is close to unity power factor.
+This is the reactive-power demand, used by the AC power flow, the converter sizing and the campus study. At zero, those use the power factor of the load instead, entered or assumed.
 
 ## Example
 

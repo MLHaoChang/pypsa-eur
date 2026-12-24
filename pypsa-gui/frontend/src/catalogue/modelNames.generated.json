@@ -175,6 +175,7 @@
     "carrier": "Carrier",
     "harmonic_source": "Harmonic source",
     "harmonic_spectrum": "Harmonic spectrum",
+    "load_pf": "Power factor of this load",
     "name": "Name",
     "p_set": "Demand",
     "q_set": "Reactive demand",

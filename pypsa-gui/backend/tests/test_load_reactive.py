@@ -13,7 +13,12 @@ import pypsa
 import pytest
 import yaml
 
-from services import ac_pf_service, campus_electrical_service as ces, load_reactive
+from services import (
+    dirty_state,
+    ac_pf_service,
+    campus_electrical_service as ces,
+    load_reactive,
+)
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 
@@ -334,7 +339,7 @@ def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not
 
 
 def test_a_typed_power_factor_moves_the_flow_and_the_campus_file_no_longer_does(ctx):
-    n = _net(load_power_factor=0.9)
+    n = _net(load_pf=0.9)
     _campus(ctx, 0.82, "user")
     out, said = _flow(n)
     assert _q(out) == pytest.approx([60 * _tan(0.9), 30 * _tan(0.9)])
@@ -346,33 +351,63 @@ def test_a_typed_power_factor_moves_the_flow_and_the_campus_file_no_longer_does(
 
 
 def test_the_field_is_told_what_counts_without_it(ctx):
-    n = _net(load_power_factor=0.9)
+    n = _net(load_pf=0.9)
     ctx.network = n
-    want = {"load": "mill", "source": "assumed", "pf": 0.95, "series": False, "file_zero": False}
+    want = {
+        "load": "mill",
+        "source": "assumed",
+        "pf": 0.95,
+        "series": False,
+        "file_zero": False,
+    }
     assert load_reactive.without_card(ctx) == [want]
     _campus(ctx, 0.82, "user")
-    assert load_reactive.without_card(ctx) == [{**want, "source": "campus file", "pf": 0.82}]
+    assert load_reactive.without_card(ctx) == [
+        {**want, "source": "campus file", "pf": 0.82}
+    ]
     n.loads["q_set_source"] = "file"
-    assert load_reactive.without_card(ctx) == [{**want, "source": "project", "pf": 1.0, "file_zero": True}]
+    assert load_reactive.without_card(ctx) == [
+        {**want, "source": "project", "pf": 1.0, "file_zero": True}
+    ]
     n.loads_t["q_set"]["mill"] = [3.0, 0.0]
     (row,) = load_reactive.without_card(ctx)
     assert (row["source"], row["series"], row["file_zero"]) == ("project", True, False)
 
 
-def test_the_field_is_saved_checked_and_cleared_through_the_api(client, install_network):
+def test_the_field_is_saved_checked_and_cleared_through_the_api(
+    client, install_network, bound_ctx
+):
     url = "/api/network/loads"
     n = pypsa.Network()
     n.add("Bus", "b", v_nom=110.0)
     install_network(n)
     assert client.post(url, json={"name": "mill", "bus": "b"}).status_code == 201
-    assert "load_power_factor" not in n.loads
-    assert client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": 0.9}).status_code == 200
-    assert n.loads.at["mill", "load_power_factor"] == 0.9
+    assert "load_pf" not in n.loads
+
+    def revision():
+        with bound_ctx(client):
+            return dirty_state.revision(PyPSAService.get_active_context())
+
+    before = revision()
+    assert (
+        client.put(
+            f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": 0.9}
+        ).status_code
+        == 200
+    )
+    # an AC power flow is held to this revision, a campus run to the saved network
+    assert revision() > before
+    assert n.loads.at["mill", "load_pf"] == 0.9
     for bad in (0, 1.01, -0.5):
-        r = client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": bad})
+        r = client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": bad})
         assert r.status_code in (400, 422) and "above 0 and up to 1" in r.text
-    assert n.loads.at["mill", "load_power_factor"] == 0.9
+    assert n.loads.at["mill", "load_pf"] == 0.9
     r = client.get(f"{url}/reactive-basis")
     assert [x["load"] for x in r.json()["rows"]] == ["mill"]
-    assert client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": None}).status_code == 200
-    assert math.isnan(n.loads.at["mill", "load_power_factor"])
+    assert (
+        client.put(
+            f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": None}
+        ).status_code
+        == 200
+    )
+    assert math.isnan(n.loads.at["mill", "load_pf"])

@@ -80,7 +80,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
                 <tr key={r.load}>
                   <td className="pr-4">
                     <button type="button" className="text-link underline underline-offset-2"
-                      onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: r.source === 'project' ? 'q_set' : 'load_power_factor' })}>
+                      onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: r.source === 'project' ? 'q_set' : 'load_pf' })}>
                       {r.load}
                     </button>
                   </td>

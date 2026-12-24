@@ -408,7 +408,7 @@ LOAD: tuple[FieldSpec, ...] = (
               "this static value hour by hour.", "MW", "MW", depth="essentials"),
     FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand. Used by the AC power flow, to size "
               "converters, and by the campus study, which takes its value in the load's peak hour.", "MVAr", "MVAr"),
-    FieldSpec("load_power_factor", "size", "Power factor of this load", "Used instead of the assumed value. The load "
+    FieldSpec("load_pf", "size", "Power factor of this load", "Used instead of the assumed value. The load "
               "then draws reactive power: 10 MW at 0.9 draws 4.8 Mvar. For a load that supplies reactive power, enter a "
               "negative reactive demand instead."),
     FieldSpec("sign", "performance", "Sign", "Power sign convention: −1 for a consumer (the default), +1 to make the "
@@ -749,7 +749,7 @@ _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investm
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
                                  "sk_min_mva", "rx_max", "rx_min"},
-                   "Load": {"load_power_factor", "rated_mva"},
+                   "Load": {"load_pf", "rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share", "motor_kw", "i_start_pu", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"}}

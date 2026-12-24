@@ -33,7 +33,7 @@ it('lists each load with its source, and opens the load', () => {
   expect(cells).toEqual(['Hall0.98Assumed (IT load)', 'Offices0.95Assumed (other load)', 'Pump0.9Entered in the campus file',
     'Mill0.98 leadingFrom the project (entered or imported)', 'Idle–From the project (entered or imported)'])
   fireEvent.click(screen.getByRole('button', { name: 'Hall' }))
-  expect(openComponentField).toHaveBeenCalledWith(expect.objectContaining({ component: 'Load', entity: 'Hall', field: 'load_power_factor' }))
+  expect(openComponentField).toHaveBeenCalledWith(expect.objectContaining({ component: 'Load', entity: 'Hall', field: 'load_pf' }))
 })
 
 it('shows both numbers where the project and the campus file disagree, and nothing where they read the same', () => {

@@ -32,7 +32,7 @@ IT_LOAD_PF = 0.98
 Q_SET_SOURCE = "q_set_source"
 #: Column of ``n.loads`` with the power factor typed on the load (lagging, above 0 and up to 1; empty: none). Not the
 #: billing ``commercial.power_factor``.
-CARD_PF = "load_power_factor"
+CARD_PF = "load_pf"
 #: Hours at or below this share of a load's peak MW say nothing about its power factor.
 PART_LOAD_FROM = 0.1
 #: A demand up to this share of the load's peak MW is rounding, not a demand.

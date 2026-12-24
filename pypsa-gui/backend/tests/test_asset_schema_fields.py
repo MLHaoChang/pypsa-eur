@@ -40,7 +40,7 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                                  # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
                                  "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
-                   "Load": {"load_power_factor", "rated_mva", "harmonic_source", "harmonic_spectrum"},
+                   "Load": {"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"},
                    "GlobalConstraint": {"carrier"},
                    # Grid-to-process ticket 02: the process-unit columns (models/energy_hub.py EH_CUSTOM_COLUMNS).
                    "Link": {"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",

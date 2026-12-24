@@ -3189,7 +3189,7 @@
       "technical_name": "q_set"
      },
      {
-      "key": "load_power_factor",
+      "key": "load_pf",
       "group": "size",
       "label": "Power factor of this load",
       "help": "Used instead of the assumed value. The load then draws reactive power: 10 MW at 0.9 draws 4.8 Mvar. For a load that supplies reactive power, enter a negative reactive demand instead.",
@@ -3204,7 +3204,7 @@
       "reveal_when": null,
       "part": null,
       "blank": "clear",
-      "technical_name": "load_power_factor"
+      "technical_name": "load_pf"
      }
     ]
    },

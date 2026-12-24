@@ -133,9 +133,7 @@ def without_card(ctx) -> list[dict]:
     except Exception:  # noqa: BLE001 - the flow itself says that the file could not be read
         logger.warning("campus file not read for the load field", exc_info=True)
         campus = None
-    q, table = gl.load_mvar(
-        n, _kinds(folder, n), campus, _imported(folder), card=False
-    )
+    q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder), card=False)
     rows = json.loads(table[["load", "source", "pf"]].to_json(orient="records"))
     for r in rows:
         r["series"] = r["load"] in n.loads_t["q_set"]

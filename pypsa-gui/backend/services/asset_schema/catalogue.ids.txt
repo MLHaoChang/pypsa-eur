@@ -191,6 +191,7 @@ load.demand
 load.harmonic_source
 load.harmonic_spectrum
 load.name
+load.power_factor_of_this_load
 load.rated_apparent_power
 load.reactive_demand
 load.sign

@@ -494,7 +494,7 @@ def get_loads_reactive_basis():
     """What counts for each load while its power factor is empty (`load_reactive.without_card`)."""
     from services import load_reactive
 
-    with PyPSAService.network_lock:
+    with PyPSAService.get_lock():
         return {"rows": load_reactive.without_card(PyPSAService.get_active_context())}
 
 
