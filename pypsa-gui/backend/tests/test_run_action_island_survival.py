@@ -1303,7 +1303,7 @@ def test_an_hour_left_open_and_a_limit_with_two_values_are_both_said(hub, monkey
     task = _campus_step(hub, monkeypatch, summary)
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["verdict"] == "not_evaluated"
-    assert "could not judge 1 island hour" in g["reason"] and two in g["reason"]
+    assert "1 could not be judged to the end" in g["reason"] and two in g["reason"]
 
 
 def test_frequency_counts_hours_not_weighted_hours(hub, monkeypatch):
