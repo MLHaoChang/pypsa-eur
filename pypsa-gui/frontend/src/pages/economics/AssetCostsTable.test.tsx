@@ -41,6 +41,20 @@ describe('AssetCostsTable out-of-date costs', () => {
     expect(note).not.toContain('pv_b')
   })
 
+  it('says why an upfront cost cannot be worked out, keeps the yearly cost and does not call the asset free', async () => {
+    useUIStore.setState({ currentProject: 'p' } as never)
+    const why = 'Discount rate 1 % with inflation 2 % gives no usable real rate (it is below 0)'
+    costs.mockResolvedValue({ discount_rate: 0.07, assets: [
+      { ...row('cheap_loan', {}), parts: [], upfront_error: why }, row('pv_b', {})] })
+    render(<QueryClientProvider client={new QueryClient()}><AssetCostsTable /></QueryClientProvider>)
+    const text = (await screen.findByTestId('asset-cost-Generator-cheap_loan')).textContent
+    expect(text).toContain(`cannot be worked out: ${why}`)
+    expect(text).toContain('50 €/kW/yr')
+    expect(text).not.toContain('not priced')
+    expect(screen.queryByText(/not priced: the model builds them for free/)).toBeNull()
+    expect(screen.getByTestId('asset-cost-Generator-pv_b').textContent).toContain('800 €/kW')
+  })
+
   it('shows no note line when nothing is out of date', async () => {
     useUIStore.setState({ currentProject: 'p' } as never)
     costs.mockResolvedValue({ discount_rate: 0.07, assets: [row('pv_b', { overnight_cost: prov() })] })

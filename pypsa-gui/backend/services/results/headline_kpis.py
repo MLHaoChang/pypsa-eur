@@ -91,6 +91,10 @@ SWITCHED_OFF_LCOE = (
 )
 BUSY = ("unavailable", "The project is busy. Try again in a moment.")
 INPUTS_CHANGED = ("stale", "The inputs changed since this solve.")
+RULES_CHANGED = (
+    "stale",
+    "The app now solves this project more accurately. Run it again.",
+)
 LOAD_FLOW_REPLACED = ("unavailable", "A load flow replaced the results of this solve.")
 NOT_COMPARED = (
     "unavailable",
@@ -133,6 +137,10 @@ REASONS = {
 }
 NOT_MODELLED_LOST_LOAD = (
     "The run had no value of lost load, so unserved energy was not measured."
+)
+SETTINGS_NOT_KEPT = (
+    "The settings of this network's last solve are not known. "
+    "Run the solve again to see this result."
 )
 NO_COST = "This solve has no cost breakdown."
 #: The breakdown exists but this figure failed to compute (ui-modern 06: the
@@ -181,6 +189,8 @@ SOLVE_FINGERPRINTS = (
 
 def _unverified(ctx):
     """Why `calculations.solve_matches_inputs` said no, in its own order."""
+    from services.solver import solve_rules
+
     state = ctx.solver_state
     if state.get("ac_pf_results") is not None or state.get("lopf_results") is not None:
         return LOAD_FLOW_REPLACED
@@ -189,6 +199,8 @@ def _unverified(ctx):
     # Nothing recorded, nothing compared: not the same as a comparison that failed.
     if not all(ctx.network.meta.get(key) for key in SOLVE_FINGERPRINTS):
         return NOT_COMPARED
+    if solve_rules.outdated_in(ctx):
+        return RULES_CHANGED
     return INPUTS_CHANGED
 
 
@@ -346,6 +358,11 @@ def _checked(ctx, card_id):
             code = next((s.get("reason") for s in slots if s["metric"] == metric), None)
             if _no_tile(card_id, code):
                 return None
+            if card_id == "lcoe" and raw.get("lcoe_not_established"):
+                why = raw["lcoe_not_established"]
+                return _card(
+                    card_id, state="unavailable", reason=f"{why[0].upper()}{why[1:]}."
+                )
             if card_id == "time_to_power":
                 state, why = _ttp_words(code)
                 return _card(card_id, state=state, reason=why)
@@ -428,7 +445,9 @@ def _period_totals(cost, investment_periods):
     return {"basis": TREND_BASIS, "points": points}
 
 
-def _unserved(lost_load):
+def _unserved(lost_load, settings_kept=True):
+    if lost_load is None and not settings_kept:
+        return _card("unserved_energy", state="unavailable", reason=SETTINGS_NOT_KEPT)
     if not lost_load or lost_load.get("total_mwh") is None:
         return _card(
             "unserved_energy", state="not_modelled", reason=NOT_MODELLED_LOST_LOAD
@@ -515,6 +534,7 @@ def headline_kpis(
     lost_load: dict | None,
     co2: dict | None = None,
     lcoh: dict | None = ...,
+    settings_kept: bool = True,
 ) -> dict:
     """``{"kind", "cards"}`` for the solved open project.
 
@@ -522,7 +542,8 @@ def headline_kpis(
     `lost_load_payload`'s, either None when its route would answer 204.
     `co2` is `co2_cap.annual`'s, None when no CO2 limit was set. `lcoh` is
     `compute_lcoh`'s payload, None when it could not be read; left out, the
-    hydrogen cards are not asked for.
+    hydrogen cards are not asked for. `settings_kept` False: no record says
+    which settings the solve had (`routers.simulation.settings_not_kept`).
     """
     kind = project_kind(template)
     multi = len(ctx.network.investment_periods) > 0
@@ -541,7 +562,7 @@ def headline_kpis(
         "new_build_capital": lambda: _cost(
             "new_build_capital", cost, "capex_expansion", not multi
         ),
-        "unserved_energy": lambda: _unserved(lost_load),
+        "unserved_energy": lambda: _unserved(lost_load, settings_kept),
         "co2_annual": lambda: _co2(co2),
         "hydrogen_cost": lambda: _hydrogen("hydrogen_cost", lcoh, None),
         "hydrogen_output": lambda: _hydrogen("hydrogen_output", lcoh, _h2_hours(ctx)),

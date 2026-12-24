@@ -696,15 +696,27 @@ def _payload_or_no_data(kind: str, result: Any, message: str) -> Any:
     carrying a `status_code`.
     """
     if getattr(result, "status_code", None) == 204:
-        return _no_data(kind, message)
+        return _no_data(kind, _settings_unknown_message(kind) or message)
     return result
+
+
+def _settings_unknown_message(kind: str) -> str | None:
+    """Why a kind that needs the solve's settings is empty although there is dispatch: nothing recorded
+    them (an imported file). The sentence the results pages show; None for any other cause."""
+    if kind not in ("lost_load", "adequacy", "reserve_margin"):
+        return None
+    from routers.results import served_settings_unknown
+    from services.results.headline_kpis import SETTINGS_NOT_KEPT
+
+    return SETTINGS_NOT_KEPT if served_settings_unknown() else None
 
 
 # What a 204 means on /api/results. Both halves are load-bearing: several
 # kinds answer 204 when a solve produced none of their result. (Since UX
 # overhaul S2b `lost_load`, `adequacy` and `reserve_margin` answer 200 with
 # `voll_applied` / `configured: false` on a solve without that standard and
-# 204 only when nothing is solved; the message stays true for the rest.)
+# 204 only when nothing is solved, or when the solve's settings are not known:
+# `_settings_unknown_message`. The message stays true for the rest.)
 _RESULTS_NO_DATA_MESSAGE = (
     "no result of this kind: the network has not been solved, its dispatch is "
     "stale relative to the current topology, or this solve produced none of "
@@ -3078,6 +3090,8 @@ def _ic_headlines(report: dict) -> dict:
 
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
+    from services.finance.investment_case_runner import changed_words
+
     st = status or {}
     rep_state = st.get("report") or {}
     out: dict[str, Any] = {
@@ -3094,7 +3108,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         return out
     stale = rep_state.get("stale")
     out["report"] = {"present": True, "stale": _NE if stale is None else stale,
-                     "changed": list(rep_state.get("changed") or [])[:8],
+                     "changed": [changed_words(c) for c in list(rep_state.get("changed") or [])[:8]],
                      "reason": _cut(rep_state.get("reason"), 120)}
     p = _section(report, "project").get("payload") or {}
     out.update(case_id=_cut(report.get("case_id")), owner=_cut(p.get("owner")),
@@ -3105,6 +3119,8 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    if p.get("lcoe_not_established"):
+        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -6228,11 +6244,10 @@ def export_excel() -> dict:
     )
 
 
-def export_matpower() -> dict:
-    from routers.io import _export_matpower_text
-    return _save_agent_export(
-        _export_matpower_text().encode("utf-8"), "network.m", "text/plain",
-    )
+def export_matpower(snapshot: str | None = None, period: int | None = None) -> dict:
+    from routers.io import _export_matpower
+    text, _, hour = _export_matpower(snapshot, period)
+    return {**_save_agent_export(text.encode("utf-8"), "network.m", "text/plain"), "exported_snapshot": hour}
 
 
 # ── Audit / Undo (4) ────────────────────────────────────────────────────────
@@ -8627,8 +8642,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT

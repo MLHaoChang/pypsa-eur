@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.added_energy import not_established_words
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
@@ -342,11 +343,13 @@ def _project_payload(result, case) -> dict[str, Any]:
         "payback_years": _num(m.get("payback_years")),
         "lcoe_nominal_per_mwh": _num(m.get("lcoe_nominal_per_mwh")),
         "lcoe_real_per_mwh": _num(m.get("lcoe_real_per_mwh")),
+        # Why there is no LCOE, in words (E5-02); None with one, and in older reports.
+        "lcoe_not_established": not_established_words(result.flags),
         # Storage LCOS (owner decision 6): the totals and the per-asset block.
         "lcos_nominal_per_mwh": _num(m.get("lcos_nominal_per_mwh")),
         "lcos_real_per_mwh": _num(m.get("lcos_real_per_mwh")),
         "lcos": _lcos_block(result),
-        # The LCOE's per-year generation and value and the inflation its real
+        # The LCOE's per-year (added) electricity and value and the inflation its real
         # figure uses (checked-results S8b); readers use `.get` (reports stored
         # before this lack the key: their LCOE cannot be rebuilt until re-run).
         "lcoe_inputs": _lcoe_inputs_block(result, case),
@@ -397,9 +400,9 @@ def _project_payload(result, case) -> dict[str, Any]:
     }
 
 
-TERMINAL_RATE_BASIS = ("each part's remaining life is valued on the annuity the LP charged for it: "
-                       "annuitised at the asset's own discount rate (else the LP's) and discounted "
-                       "at the LP's discount rate — the LP basis, not the WACC")
+TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
+                       "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
+                       "no inflation taken off: the LP's rates, not the WACC")
 TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
                        "for the initial purchase (no contingency), a replacement's escalated "
                        "(nominal) cost, annuitised at the asset's own discount rate, else the "
@@ -915,6 +918,10 @@ def tax_note(reasons) -> str:
     for code in reasons or ():
         if code in _TAX_WORDS:
             words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:depreciation_class:"):
+            asset, _, why = code.split(":", 2)[2].partition(":")
+            words.append(f"the tax pack needs a depreciation class for “{asset}”{f' ({why})' if why else ''}: "
+                         "set it in Finance inputs")
         elif code.startswith("tax_input_missing:"):
             name = code.split(":", 1)[1].replace("_", " ")
             words.append(f"the tax pack needs {name}: set it in Finance inputs")

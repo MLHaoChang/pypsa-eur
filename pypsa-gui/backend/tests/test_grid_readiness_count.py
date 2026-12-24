@@ -57,7 +57,7 @@ def test_not_run_is_not_evaluated_never_zero():
     }
     assert c["text"]["guided"] == (
         "3 things to look at · 3 not yet known · 1 pass with the battery or UPS"
-        " · grid checks fill in after the run"
+        " · grid study not run yet"
     )
 
 
@@ -101,7 +101,9 @@ def test_ready_counts_only_judged_rows_and_says_why_the_rest_are_left_out():
         "without_limit": 1,
         "not_checked": 2,
     }
-    assert c["text"]["guided"].endswith("grid checks after the run: 2 of 3 pass")
+    assert c["text"]["guided"].endswith(
+        "grid checks after the run: 2 of 3 pass, 2 not judged"
+    )
 
 
 def test_blank_nan_or_unknown_status_is_never_judged():
@@ -142,7 +144,56 @@ def test_text_is_built_once_for_every_reader():
         "3 red flags · 3 unknown · 7 assumed · 1 pass with the battery or UPS"
         " · grid checks after the run: 1 of 2 pass"
     )
-    assert c["text"]["headline"] == "5 of 11 grid-readiness checks pass · 3 red flags"
+    assert c["text"]["headline"] == (
+        "5 of 11 grid-readiness checks pass · 3 red flags"
+        " · grid checks after the run: 1 of 2 pass"
+    )
+
+
+@pytest.mark.parametrize(
+    "rows, over, says",
+    [
+        (None, {}, "grid study not run yet"),
+        ([_row("fail")], {}, "grid checks after the run: 0 of 1 pass"),
+        (
+            [_row("fail")],
+            {"stale": True},
+            "grid checks after the run (out of date): 0 of 1 pass",
+        ),
+        ([_row("unknown")], {}, "grid checks after the run: none could be judged"),
+        (
+            [_row("pass")] * 2 + [_row("unknown")] * 8,
+            {},
+            "grid checks after the run: 2 of 2 pass, 8 not judged",
+        ),
+        (
+            [_row("pass")] * 2 + [_row("unknown")] * 8,
+            {"stale": True},
+            "grid checks after the run (out of date): 2 of 2 pass, 8 not judged",
+        ),
+        (
+            [_row("pass"), _row("unknown", NO_LIMIT_DETAIL)],
+            {},
+            "grid checks after the run: 1 of 1 pass",
+        ),
+        (
+            [_row("unknown")],
+            {"stale": True},
+            "grid checks after the run (out of date): none could be judged",
+        ),
+        (
+            None,
+            {"unreadable": True},
+            "grid checks could not be read: run the study again",
+        ),
+    ],
+)
+def test_every_sentence_says_how_the_checks_after_the_run_stand(rows, over, says):
+    """E6-12: the Results Summary read "5 of 7 pass" while checks after the run failed."""
+    text = readiness_count(SUMMARY | {"red_flags": 0}, rows, **over)["text"]
+    assert {k: v.endswith(f" · {says}") for k, v in text.items()} == dict.fromkeys(
+        ("guided", "expert", "headline"), True
+    )
 
 
 # ── the after-run source: the invested table wins, a bad file is named ───────
