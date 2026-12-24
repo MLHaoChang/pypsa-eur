@@ -12,6 +12,7 @@ import threading
 import uuid
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 
 from services import study_chain
@@ -184,6 +185,38 @@ def test_a_converged_run_writes_planning_and_completes(env):
         "planning"
     ]
     assert rec["artefacts"][0]["id"] == "feedback#run-1/r1"
+
+
+@pytest.mark.parametrize("price", [100.0, 0.0])
+def test_the_planning_record_keeps_the_solve_rules_of_its_run(env, monkeypatch, price):
+    """E8-42: with a CO2 price the record read out of date as soon as it was written."""
+    from services.solver import solve_rules
+    from services.solver_service import SolverConfig
+
+    n = pypsa.Network()
+    ctx = SimpleNamespace(
+        network=n, fp=FP, solver_state={"solver_config": SolverConfig(co2_price=price)}
+    )
+    env.run(load=lambda sd, name: ctx)
+
+    def because():
+        probe = study_chain.NetworkProbe(
+            FP,
+            None,
+            frozenset(),
+            {**solve_rules.touching_in(ctx), **solve_rules.cost_touching_in(ctx)},
+            solve_rules.touching_with_a_margin(ctx),
+        )
+        state = study_chain.chain_state(env.dir, probe)
+        return next(s for s in state["stages"] if s["stage"] == "planning")[
+            "stale_because"
+        ]
+
+    assert "solve_rules" not in because()
+    rec = study_chain.stored_records(env.dir)["planning"]["inputs"]
+    assert rec.get("solve_rules", {}) == ({"co2_in_total": 1} if price else {})
+    monkeypatch.setitem(solve_rules.RULES, "later_rule", (1, lambda _n, _cfg: True))
+    assert "solve_rules" in because()
 
 
 def test_the_whole_driver_runs_in_the_private_context(env):
