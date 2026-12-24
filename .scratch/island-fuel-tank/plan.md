@@ -1,0 +1,40 @@
+# FUEL-TANK-1 plan: tank size as an input
+
+Base: #3290 (E4-19), which holds #3078 and #3261. For GK A2 to agree. No code yet.
+Second version: #3290 already has the delivery time, the pipeline statement and the rule for usable fuel, so this PR only adds the tank of a genset that is a Generator.
+
+## What is there already (#3290)
+
+- `fuel_delivery_h`: "Time until a fuel delivery (h)", with a source, no default. The fuel check shows it and never counts it; the outage simulation (E4-43) will count it.
+- `fuel_pipeline_holds`: the user's statement that the pipeline holds during a grid outage.
+- `island_fuel.py`: usable fuel against the critical load and the site's losses over the hardest outage of the length asked for.
+- All of that only works for gensets that are Links on a fuel bus. For Generators it answers "the gensets have no fuel bus".
+
+## What this adds
+
+- One input, `requirements.fuel_tank_mwh`: MWh of usable fuel on site, with a source. Shown beside "Fuel autonomy (h)" on the Backup card and in Grid study. Diesel may be typed in m³, with the conversion shown. No price field.
+- One reader for where a Generator's fuel comes from, used here, by E4-43 and by E4-42 (gas supply line):
+  1. a tank size is entered: from the tank;
+  2. else a gas carrier: from the pipeline (`bop.fuel_kind`, the rule the block diagram already uses);
+  3. else: not known.
+  So there is no new "tank or pipeline" field, and the data centre templates switch from pipeline to tank by getting a tank size.
+- `_fuel` treats the Generators as one more fuel bus with that tank, under #3290's rule. The spare gensets (N+k) count as there.
+- From the pipeline: #3290's own answer, "not checked" until the user states that it holds. Not known: "Not checked", with a link to the field.
+- Gensets with different fuels and one tank size: "Not checked", with the reason.
+- Efficiency: the genset's own. A Generator's 1.0 is PyPSA's "nothing entered" (the microgrid's diesels have it), so it counts as missing; then the load spec's default heat rate, marked assumed.
+
+## Default sizes in the templates, marked "assumed"
+
+- Data centres: none; they burn gas, so they read "supplied by a pipeline" (working assumption, with the owner).
+- With a grid connection and diesel: what #3290's rule asks for the site's own 24 h (owner). No template is like that today.
+- Off grid (both microgrids): the energy the gensets must supply in the 72 hours of the template's year with the highest need, / efficiency. Source: BBK, Band 13, p. 17.
+- Written into the template as a number. It does not follow later edits, so a site that grows can run dry.
+- As long as the size is marked assumed, the result says: "The tank size is this template's assumption, chosen to last through the site's highest 72 hours of need. That it never runs empty follows from that choice and says nothing about your own tank. Enter your tank's size to check it."
+
+## Tests
+
+- 10 MW critical load, no losses, 24 h, efficiency 0.4: need 600 MWh. 600 passes, 60 fails with 2.4 h (#3290's table, with a Generator), none reads "not checked".
+- The same site drawn as Generator with a tank size and as Link with a Store gives the same answer.
+- Efficiency 1.0 is not taken as real. Pipeline never passes without the statement. Mixed fuels not checked.
+- Dispatch, cost and emissions of the templates unchanged.
+- The sentence on the assumed size goes when the user enters one.
