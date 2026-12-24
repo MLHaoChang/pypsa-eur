@@ -787,3 +787,18 @@ def test_a_copy_then_edit_reads_stale(ran):
     gs.update_config(row, {"screen": False})
     st = gs.get_stage_status(row)
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["config"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "blocks"),
+    [("solve", "queued", True), ("gridspine", "running", True),
+     ("integrated_design", "queued", False), ("integrated_design", "running", False)],
+)
+def test_only_a_job_that_holds_the_project_blocks_the_settings(monkeypatch, kind, status, blocks):
+    from types import SimpleNamespace
+
+    from services import solve_queue
+
+    jobs = [{"id": "j", "project_id": "A", "status": status, "kind": kind}]
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+    assert (gs._active_job_for(SimpleNamespace(name="A")) is not None) is blocks

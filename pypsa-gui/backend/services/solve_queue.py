@@ -363,6 +363,14 @@ def has_own_lane(kind: str | None) -> bool:
     return kind == KIND_INTEGRATED_DESIGN
 
 
+def _tell_stopped_while_waiting(job: SolveJob) -> None:
+    """A design that is stopped before it runs never reaches its runner, so its page is told here. Outside `_lock`."""
+    if job.kind == KIND_INTEGRATED_DESIGN:
+        from services.integrated_design import run as design
+
+        design.stopped_while_waiting(job)
+
+
 class SolveQueue:
     """FIFO dispatcher: enqueue saved projects, solve them one at a time."""
 
@@ -658,6 +666,7 @@ class SolveQueue:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
+            waited = job.status == "queued"
             if job.status == "running":
                 ev = job.stop_event
             elif job.status == "queued":
@@ -703,6 +712,8 @@ class SolveQueue:
                 ev.set()
             except Exception:
                 pass
+        if waited:
+            _tell_stopped_while_waiting(job)
         return pub
 
     def cancel_if_queued(self, job_id: uuid.UUID) -> bool:
@@ -748,6 +759,7 @@ class SolveQueue:
                 "(row missing, terminal-regression guard, or a DB error) — "
                 "status may read stale until the next mirror", job.id,
             )
+        _tell_stopped_while_waiting(job)
         return True
 
     def pause(self) -> None:

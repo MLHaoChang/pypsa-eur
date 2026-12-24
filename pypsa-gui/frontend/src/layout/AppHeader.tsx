@@ -163,6 +163,12 @@ export function undoErrorMessage(e: unknown): string | null {
   return status === 409 ? null : 'Nothing to undo'
 }
 
+/** What an undo did, and what else went with it (the settings about units that are gone, by name). */
+export function announceUndo(data: { remaining: number; notes?: string[] }) {
+  toast.success(`Undone · ${data.remaining} step${data.remaining !== 1 ? 's' : ''} left`)
+  if (data.notes?.length) toast(data.notes.join(' '), { duration: 12_000 })
+}
+
 export default function AppHeader() {
   const { status, setStatus, clearLog, appendLog } = useSimulationStore()
   const uiMode = useUIStore(s => s.uiMode)
@@ -397,7 +403,7 @@ export default function AppHeader() {
     onSuccess: (data) => {
       const proj = useUIStore.getState().currentProject
       invalidateAfterUndo(queryClient, ALL_NETWORK_KEYS, proj)
-      toast.success(`Undone · ${data.remaining} step${data.remaining !== 1 ? 's' : ''} left`)
+      announceUndo(data)
     },
     // The interceptor already toasts a structured refusal's own sentence
     // (a 409 while an adequacy study runs names the study — whole-branch

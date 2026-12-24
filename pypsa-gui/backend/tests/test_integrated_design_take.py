@@ -46,10 +46,12 @@ def opened(client, monkeypatch):
     """A project from a template, open and saved, with a design in it that adds ``counts``. ``engines``: what one of
     them has today, and what it has at least."""
 
-    def made(tid, counts, **engines):
+    def made(tid, counts, unpriced=None, **engines):
         r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
         assert r.status_code == 200, r.text
         ctx = project(tid)
+        if unpriced:
+            ctx.network.generators.loc[unpriced, ["overnight_cost", "capital_cost"]] = 0.0  # fmt: skip
         for engine, (now, least) in engines.items():
             ctx.network.generators.loc[engine, ["p_nom", "p_nom_min"]] = [now, least]
         found = offers.offer(
@@ -596,7 +598,8 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
     cfg = ctx.solver_state["solver_config"]
     fin = {**cfg.finance, "cod_by_asset": {"site_transformer": "2015-01-01"}}
     ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
-    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    told = listed(client, name)
+    assert use(client, name, told["seen"]).status_code == 200
     ctx = project(name)
     assert ctx.network.meta["asset_params"]["Link"] == {
         "site_transformer": about,
@@ -606,7 +609,10 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
     (unit,) = [c for c in found.candidates if c.id == "site_transformer (2)"]
     assert row.overnight_cost * row.p_nom == pytest.approx(unit.capex_eur, abs=0.01)
     dates = ctx.solver_state["solver_config"].finance["cod_by_asset"]
-    assert dates == {"site_transformer": "2015-01-01"}
+    assert dates == {
+        "site_transformer": "2015-01-01"
+    }  # no other unit says when, so the list does
+    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
     got = take.swapped({"asset_ids": ["t"], "x_by_asset": {"t": 1}}, {"t": ("t2",)}, frozenset(), "s", frozenset({"t"}))  # fmt: skip
     assert got == {"asset_ids": ["t"], "x_by_asset": {"t": 1, "t2": 1}}
 
@@ -693,13 +699,16 @@ def invested(ctx) -> dict:
     import routers.results as R
     from models.finance import FinanceInputs
     from services.integrated_design import normal_operation
-    from services.results.finance_case import build_finance_case
+    from services.results import baseline
+    from services.results.finance_case import baseline_plan, build_finance_case
 
     cfg = ctx.solver_state["solver_config"]
     ran = normal_operation.dispatch(ctx.network.copy(), cfg, ctx.storage_dir)
     assert ran.state == C.SERVED, ran.reason
     fin = FinanceInputs.model_validate(cfg.finance)
-    case = build_finance_case(ran.solved, cfg, fin, result_df=R._result_df)
+    baseline.clear_cache()
+    today = baseline.solve_baseline(ran.solved, cfg, baseline_plan(ran.solved, cfg))
+    case = build_finance_case(ran.solved, cfg, fin, result_df=R._result_df, baseline=today)  # fmt: skip
     return {
         x.name: (x.overnight_cost, case.asset_cod.get(x.name, case.cod).year)
         for x in case.assets
@@ -720,6 +729,77 @@ def test_the_investment_case_buys_what_the_list_says(client, opened):
     assert {k: y for k, (_, y) in got.items()} == {k: y for k, (_, y) in want.items()}
     for k, (euro, _) in want.items():
         assert got[k][0] == pytest.approx(euro, abs=0.01)
+
+
+@pytest.mark.parametrize("counts", [TEMPLATES["eh_datacenter"], {"site_transformer (2)": 1}])  # fmt: skip
+def test_the_investment_case_runs_with_a_second_transformer(client, opened, counts):
+    """It starts when the other new units do, or, if it is the only one, when those on offer would have."""
+    name, ctx, _ = opened("eh_datacenter", counts)
+    day = ctx.solver_state["solver_config"].finance["cod_by_asset"]["genset_new"]
+    told = listed(client, name)
+    assert not any("start date" in x for x in told["notes"])
+    assert use(client, name, told["seen"]).status_code == 200
+    cfg = project(name).solver_state["solver_config"]
+    assert cfg.finance["cod_by_asset"]["site_transformer (2)"] == day
+    assert cfg.finance_assumed["cod_by_asset"]["value"]["site_transformer (2)"] == day
+    assert invested(project(name))["site_transformer (2)"] == (pytest.approx(2_721_600, abs=0.01), int(day[:4]))  # fmt: skip
+
+
+def test_new_units_that_start_on_different_days_leave_it_to_the_user(client, opened):
+    name, ctx, _ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    cfg = ctx.solver_state["solver_config"]
+    fin = {**cfg.finance, "cod_by_asset": {**cfg.finance["cod_by_asset"], "bess_new": "2031-01-01"}}  # fmt: skip
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
+    told = listed(client, name)
+    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
+
+
+def test_a_unit_without_a_price_is_never_free(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2, "bess_new": 1}, unpriced="genset_new")  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    told = listed(client, name)
+    assert told["headline"] == (
+        "The design adds 3 units for € 4.9 m. “genset_new” has no price yet, so € 4.9 m is not the whole sum."
+    )
+    assert told["budget"] == ""
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 1e9})  # fmt: skip
+    assert listed(client, name)["budget"] == (
+        "“genset_new” has no price yet, so it is not known whether the design keeps to the project's budget."
+    )
+    assert take._headline(2, 0.0, ["a"], "EUR") == "The design adds 2 units. “a” has no price yet."  # fmt: skip
+
+
+@pytest.mark.parametrize("budget, over", [(1.45e7, True), (1.8e7, False)])
+def test_the_budget_counts_what_the_project_builds_in_any_case(client, opened, budget, over):  # fmt: skip
+    name, ctx, _ = opened("eh_datacenter_staged", {"genset_new_2030": 2}, genset_new_2030=(0.0, 10.0))  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": budget})  # fmt: skip
+    assert listed(client, name)["budget"] == (
+        "The design costs more than the project's budget: € 17 m in 2030 (budget € 15 m). That includes € 5.8 m for what the project builds in any case."
+        if over
+        else ""
+    )
+
+
+def test_the_budget_of_a_project_with_one_period_counts_it_too(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, genset_new=(0.0, 10.0))
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert "That includes € 5.8 m" in listed(client, name)["budget"]
+
+
+def test_a_unit_that_stands_there_is_not_in_the_budget_again(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, genset_new=(10.0, 10.0))
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert listed(client, name)["budget"] == ""
+
+
+def test_the_budget_names_what_the_project_builds_without_a_price(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, unpriced="genset_new", genset_new=(0.0, 10.0))  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert listed(client, name)["budget"].startswith("“genset_new” has no price yet")
 
 
 @pytest.mark.parametrize("today, grows", [(10.0, 10.0), (0.0, 10.0)])
@@ -822,6 +902,139 @@ def test_a_contract_that_would_hold_nothing_is_refused_in_words():
     with pytest.raises(take.Refused, match="lease / asset_ids") as exc:
         take.swapped({"lease": Lease(asset_ids=["b"])}, NEW, GONE, "the settings")
     assert "pydantic" not in str(exc.value)
+
+
+def contract(id_, *names):
+    return {"type": "cfd", "id": id_, "strike": 60.0, "tenor_years": 10, "asset_ids": [*names]}  # fmt: skip
+
+
+def save_contracts(client, name, *contracts):
+    stored = project(name).solver_state["solver_config"].commercial
+    return client.put("/api/simulation/solver_config", json={"commercial": {**stored, "contracts": [*contracts]}})  # fmt: skip
+
+
+@pytest.mark.parametrize("first", [["wind_new"], []])
+def test_a_contract_on_new_units_alone_goes_with_them(client, opened, first):
+    """With and without a contract that the design changed itself."""
+    name, ctx, _ = opened("eh_h2_hub", {"wind_new": 2})
+    own = [contract("k1", *first)] if first else []
+    if own:
+        assert save_contracts(client, name, *own).status_code == 200
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    now = (project(name).solver_state["solver_config"].commercial or {}).get("contracts") or []  # fmt: skip
+    r = save_contracts(client, name, *now, contract("k2", "wind_new (unit 1)"))
+    assert r.status_code == 200, r.text
+    r = client.post("/api/network/undo")
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == [
+        "“k2” was about units of the design alone and left the settings with them."
+    ]
+    left = project(name).solver_state["solver_config"].commercial["contracts"]
+    assert [(x["id"], x["asset_ids"]) for x in left] == [(x["id"], x["asset_ids"]) for x in own]  # fmt: skip
+    assert save_contracts(client, name, *left).status_code == 200
+
+
+def test_a_battery_list_of_new_units_alone_goes_with_them(client, opened):
+    from services.adequacy.island_config import SIDECAR_NAME, validate
+
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1})
+    path = pathlib.Path(ctx.storage_dir) / SIDECAR_NAME
+    island = json.loads(path.read_text())
+    island["requirements"].pop("ride_through_storage", None)
+    path.write_text(json.dumps(island))
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    now = json.loads(path.read_text())
+    now["requirements"]["ride_through_storage"] = ["bess_new (unit 1)"]
+    path.write_text(json.dumps(now))
+    r = client.post("/api/network/undo")
+    assert r.status_code == 200, r.text
+    assert ["every battery counts again" in x for x in r.json()["notes"]] == [True]
+    back = json.loads(path.read_text())
+    assert back == island
+    validate(back)
+
+
+def test_a_setting_that_named_no_unit_before_forgets_the_new_ones_too(opened):
+    _, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    cfg = ctx.solver_state["solver_config"]
+    fin = {**cfg.finance, "cod_by_asset": {**cfg.finance["cod_by_asset"], "g1": "2030-01-01"}}  # fmt: skip
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
+    path = pathlib.Path(ctx.storage_dir)
+    files = {x.name: x.read_bytes() for x in path.iterdir() if x.is_file()}
+    undoing = take.Undoing(ctx, {"new": ["g1"], "gone": [], "config": {}, "island": None})  # fmt: skip
+    undoing.finish(ctx)
+    assert ctx.solver_state["solver_config"] == cfg
+    assert all((path / k).read_bytes() == v for k, v in files.items())
+
+
+@pytest.mark.parametrize("key, field", [("cod_by_asset", "currency"), ("requirements", "requirements")])  # fmt: skip
+def test_an_undo_with_settings_that_would_not_hold_changes_nothing(client, opened, monkeypatch, key, field):  # fmt: skip
+    name, *_ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    taken, real = everything(project(name)), take.put_back
+
+    def broken(now, *a, **k):
+        out = real(now, *a, **k)
+        return {**out, field: 1} if isinstance(out, dict) and key in out else out  # fmt: skip
+
+    monkeypatch.setattr(take, "put_back", broken)
+    r = client.post("/api/network/undo")
+    assert (r.status_code, "Nothing was undone" in r.text) == (409, True), r.text
+    assert same(taken, everything(project(name))) == []
+    monkeypatch.setattr(take, "put_back", real)
+    assert client.post("/api/network/undo").status_code == 200
+
+
+def test_settings_that_did_not_hold_before_do_not_stop_an_undo():
+    config = types.SimpleNamespace(discount_rate="x")
+    take._check_settings({"discount_rate": "y"}, config)
+    with pytest.raises(take.Refused, match="discount rate"):
+        take._check_settings({"discount_rate": "y"}, types.SimpleNamespace(discount_rate=0.05))  # fmt: skip
+    take._check_island({"units": 1}, {"units": 2})
+
+
+def test_the_settings_without_the_grid_are_checked_before_an_undo(opened):
+    _, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    good = take._island_settings(ctx.storage_dir)
+    with pytest.raises(take.Refused, match="Nothing was undone"):
+        take._check_island({**good, "requirements": 1}, good)
+
+
+def test_an_entry_on_loads_stays_without_a_unit():
+    lost = []
+    now = [
+        {"id": "a", "asset_ids": ["b1"], "load_ids": ["l"]},
+        {"id": "b", "asset_ids": ["b1"]},
+        {"id": "c", "asset_ids": ["b1"]},
+        {"id": "d", "asset_ids": []},
+    ]
+    back = take.put_back(now, [{"id": "c", "asset_ids": ["x"]}], frozenset({"b1"}), frozenset(), lost)  # fmt: skip
+    assert back == [
+        {"id": "a", "asset_ids": [], "load_ids": ["l"]},
+        {"id": "c", "asset_ids": ["x"]},
+        {"id": "d", "asset_ids": []},
+    ]
+    assert lost == ["b"]
+
+
+@pytest.mark.parametrize("which", ["the common causes of failures", "the settings for running without the grid", "the reliability worksheet"])  # fmt: skip
+@pytest.mark.parametrize("content", [None, "{"])
+def test_a_file_that_cannot_be_read_is_told(client, opened, which, content):
+    """A folder in its place, and a damaged one."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen = listed(client, name)["seen"]
+    names = {v: k for k, v in take._document_names().items()} | {take._ISLAND: SIDECAR_NAME}  # fmt: skip
+    path = pathlib.Path(ctx.storage_dir) / names[which]
+    path.unlink(missing_ok=True)
+    path.mkdir() if content is None else path.write_text(content)
+    before = everything(ctx) if content else None
+    told = listed(client, name)
+    assert told == {"ready": False, "reason": f"{which[0].upper()}{which[1:]} cannot be read. Nothing was changed."}  # fmt: skip
+    assert "cannot be read. Nothing was changed." in refused(use(client, name, seen))
+    if before:
+        assert same(before, everything(project(name))) == []
 
 
 def test_undo_keeps_what_was_changed_since():
