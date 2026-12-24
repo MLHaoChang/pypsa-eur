@@ -9,6 +9,7 @@ import json
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 
 from gridspine.static.separation import Separation
 from services import campus_electrical_service as ce
@@ -453,3 +454,27 @@ def test_a_damaged_record_shows_nothing(gfl_hub, monkeypatch, text):
     _verdict(monkeypatch, "fails")
     (ce.campus_dir(gfl_hub) / csl.KEPT_FILE).write_text(text)
     assert cst.proposal(gfl_hub)["applied"] is None
+
+
+def test_an_island_check_that_cannot_be_read_is_a_named_refusal(gfl_hub, monkeypatch):
+    def broken(run, outages):
+        raise KeyError("island_hours")
+
+    _cut(gfl_hub)
+    monkeypatch.setattr(csl, "judge_loss", broken)
+    with pytest.raises(HTTPException) as exc:
+        cst.proposal(gfl_hub)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
+
+
+def test_settings_whose_apply_would_be_refused_are_not_judged(gfl_hub, monkeypatch):
+    """The island data and the campus file disagree on a unit: which control the check saw is not known."""
+
+    def disagree(*a):
+        raise HTTPException(status_code=422, detail="they disagree")
+
+    _cut(gfl_hub)
+    _verdict(monkeypatch, "passes")
+    monkeypatch.setattr(cst, "_pending", disagree)
+    assert cst.proposal(gfl_hub)["loss"]["cause"] == "settings"
