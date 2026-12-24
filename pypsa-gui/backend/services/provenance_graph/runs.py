@@ -25,6 +25,7 @@ An unreadable current fingerprint is stale (fail closed, ADR-0001). Reads only: 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import threading
 import weakref
@@ -310,13 +311,18 @@ class RunsRead:
     )
     study_done: bool
     study_edited: bool | None  # `study_state.edited_since`; None: no captured revision
+    study_corrected: bool  # `study_state.corrected_since`
     revision: int
+    # The solve rules the stored plan was not made under (`solve_rules.outdated`).
+    outdated_rules: tuple[str, ...] = ()
+    # The loads' reactive demand the load flow took no longer holds (`load_reactive.outdated`).
+    loadflow_load_pf_outdated: bool = False
 
 
 def _records(ctx) -> dict:
     """The run records, read under the caller's locks: the solve's recorded fingerprints, the dispatch shape, the
     load flow's and the study's records, and the edit counter."""
-    from services import study_state
+    from services import load_reactive, study_state
     from services.dispatch_status import dispatch_status
 
     n = ctx.network
@@ -341,12 +347,32 @@ def _records(ctx) -> dict:
         "solved": (solved, exact) if isinstance(solved, str) else None,
         "loadflow_ran": state.get("ac_pf_results") is not None,
         "loadflow_revision": state.get("ac_pf_network_revision"),
+        "loadflow_load_pf_outdated": load_reactive.outdated(ctx, state) is not None,
         "study_done": done,
         "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
         else None,
+        "study_corrected": done and study_state.corrected_since(record, ctx=ctx),
         "revision": revision,
+        "outdated_rules": _outdated_rules(ctx) if isinstance(solved, str) else (),
     }
+
+
+def _outdated_rules(ctx) -> tuple[str, ...]:
+    from services.solver import solve_rules
+
+    return solve_rules.outdated_in(ctx)
+
+
+def solve_rules_changed(ctx=None) -> bool:
+    """Whether the last run is from before a corrected solve rule that reaches this project."""
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get(_SOLVED):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
 
 
 def _is_active(ctx) -> bool:
@@ -385,7 +411,7 @@ def read(ctx=None, *, cached: bool = False) -> RunsRead:
         except Exception:  # noqa: BLE001
             ctx = None
     if ctx is None or getattr(ctx, "network", None) is None:
-        return RunsRead("none", None, None, False, None, False, None, 0)
+        return RunsRead("none", None, None, False, None, False, None, False, 0)
     for _attempt in range(2):
         network = ctx.network
         stamp = _stamp(ctx) if cached else None
@@ -468,6 +494,17 @@ def add_runs(b, r: RunsRead) -> None:
         )
     )
 
+    rules = r.outdated_rules
+    b.node(Node("input", "input:solve_rules", rules))
+    b.edge(
+        Edge(
+            "derived_from",
+            opt,
+            "input:solve_rules",
+            pins.Pin("the app's solve rules", (), lambda: rules),
+        )
+    )
+
     b.node(Node("run", run_id("loadflow"), r.loadflow_revision))
     b.node(Node("derived", lf))
     captured = r.loadflow_revision
@@ -482,14 +519,27 @@ def add_runs(b, r: RunsRead) -> None:
             pins.Pin("network revision", captured if valid else None, lambda: revision),
         )
     )
+    changed = r.loadflow_load_pf_outdated
+    b.node(Node("input", "input:load_pf"))
+    b.edge(
+        Edge(
+            "derived_from",
+            lf,
+            "input:load_pf",
+            pins.Pin("the power factor of the loads", False, lambda: changed),
+        )
+    )
     b.edge(Edge("derived_from", lf, opt))  # the dispatch the load flow read
 
-    add_study(b, r.study_done, r.study_edited)
+    add_study(b, r.study_done, r.study_edited, corrected=r.study_corrected)
 
 
-def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> None:
+def add_study(
+    b, done: bool, edited: bool | None, unrecorded: Any = None, corrected: bool = False
+) -> None:
     """`results:study` -computed_in-> `run:study`, pinned on `study_state.edited_since` (`edited`). None compared
-    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None)."""
+    nothing: the edge records `unrecorded` (an `Unrecorded` reason, or None). `corrected`
+    (`study_state.corrected_since`) breaks it by its own name, whatever `edited` says."""
     st = results_id("study")
     b.node(Node("run", run_id("study"), done))
     b.node(Node("derived", st))
@@ -498,7 +548,13 @@ def add_study(b, done: bool, edited: bool | None, unrecorded: Any = None) -> Non
             "computed_in",
             st,
             run_id("study"),
-            unrecorded
+            pins.Pin(
+                "reliability calculation corrected since the study ran",
+                False,
+                lambda: True,
+            )
+            if corrected
+            else unrecorded
             if edited is None
             else pins.Pin("edited since the study ran", False, lambda: edited),
         )
@@ -585,6 +641,8 @@ def kept_run_stale(ctx=None) -> bool:
 
 # Why a saved dispatch is out of date, as the user reads it (`saved_solve` builds the refusal around it).
 CHANGED = "the project's inputs changed after the solve"
+# No input changed, only a solve rule (`solve_rules`), so the text must not blame an edit.
+RULES_CHANGED = "the app now solves this project more accurately"
 PARTIAL = "the last solve did not finish after it began to write its dispatch"
 SHAPE = "assets were added or removed after the solve"
 FAILED = "the last solve did not finish, so the results are an earlier solve's"
@@ -666,7 +724,7 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     if r.current is None:
         return out(UNREADABLE)
     if results_verdicts(r)["optimisation"].state != "fresh":
-        return out(CHANGED)
+        return out(RULES_CHANGED if _rules_alone(r) else CHANGED)
     return SavedRun("current", None, sha, r.solved)
 
 
@@ -683,6 +741,18 @@ def kept_run_withheld(n) -> bool:
 
 def read_runs(ctx=None) -> RunsRead:
     return read(cached=True) if ctx is None else read(ctx, cached=True)
+
+
+def only_rules_changed(ctx=None) -> bool:
+    """Whether the optimisation is out of date for one reason alone: the app's solve rules changed, not an input."""
+    return _rules_alone(read_runs(ctx))
+
+
+def _rules_alone(r: RunsRead) -> bool:
+    if not r.outdated_rules:
+        return False
+    rest = dataclasses.replace(r, outdated_rules=())
+    return results_verdicts(rest)["optimisation"].state == "fresh"
 
 
 def results_verdicts(r: RunsRead) -> dict[str, Verdict]:

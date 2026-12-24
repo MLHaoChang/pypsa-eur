@@ -1,0 +1,79 @@
+{
+ "tid": "eh_datacenter_staged",
+ "issues": [],
+ "solve_s": 8.616774082183838,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 420346013.0616794
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.0,
+  "annuity_rate_basis": null,
+  "solver_options": {}
+ },
+ "objective": 420346013.0616794,
+ "sizes": {
+  "generators:genset_new_2027": 3.3333333333333335,
+  "generators:genset_new_2030": 0.18524406343903133,
+  "generators:genset_new_2035": 16.759288698386186,
+  "storage_units:bess_smoothing_new": -0.0,
+  "storage_units:bess_new_2027": -0.0,
+  "storage_units:bess_new_2030": 0.5689776690488273,
+  "storage_units:bess_new_2035": 0.2844888345244172
+ },
+ "build_year": {
+  "generators:genset_new_2027": 2027.0,
+  "generators:genset_new_2030": 2030.0,
+  "generators:genset_new_2035": 2035.0,
+  "storage_units:bess_smoothing_new": 2027.0,
+  "storage_units:bess_new_2027": 2027.0,
+  "storage_units:bess_new_2030": 2030.0,
+  "storage_units:bess_new_2035": 2035.0
+ },
+ "overnight": {
+  "generators:genset_new_2027": 581394.9,
+  "generators:genset_new_2030": 581394.9,
+  "generators:genset_new_2035": 581394.9,
+  "storage_units:bess_smoothing_new": 403788.9,
+  "storage_units:bess_new_2027": 973371.9,
+  "storage_units:bess_new_2030": 973371.9,
+  "storage_units:bess_new_2035": 973371.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "unserved_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "shortfall_h_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': {'ref_year': 2027, 'real_rate': 0.07000000000000006, 'factors': {'2027': 3.0, '2030': 4.081489384454259, '2035': 5.820091045650382}}, 'strategy': 'full'}, 'lost_load_t':                             it_load  cooling  offices\nperiod timestep                                      \n2027   2030-07-01 00:00:00     -0.0     -0.0     -0.0\n       2030-07-01 01:00:00     -0.0     -0.0     -0.0\n       2030-07-01 02:00:00     -0.0     -0.0     -0.0\n       2030-07-01 03:00:00     -0.0     -0.0     -0.0\n       2030-07-01 04:00:00     -0.0     -0.0     -0.0\n...                             ...      ...      ...\n2035   2030-07-07 19:00:00     -0.0     -0.0     -0.0\n       2030-07-07 20:00:00     -0.0     -0.0     -0.0\n       2030-07-07 21:00:00     -0.0     -0.0     -0.0\n       2030-07-07 22:00:00     -0.0     -0.0     -0.0\n       2030-07-07 23:00:00     -0.0     -0.0     -0.0\n\n[504 rows x 3 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':         it_load  cooling  offices\nperiod                           \n2027        0.0      0.0      0.0\n2030        0.0      0.0      0.0\n2035        0.0      0.0      0.0, 'lost_load_bus_period_mwh':         dc_mv  it_bus\nperiod               \n2027      0.0     0.0\n2030      0.0     0.0\n2035      0.0     0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {2027: 0.0, 2030: 0.0, 2035: 0.0}}, 'voll_eur_per_mwh': 5000.0}",
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": -0.05186342424052954,
+  "project_irr_post_tax": -0.040818983379411235,
+  "npv_at_wacc": -6538421.822203814,
+  "lcoe_finance_consistent_eur_per_mwh": 74.08301444438695
+ },
+ "npv": {
+  "project_pre_tax_npv": -7485576.738347638,
+  "project_post_tax_npv": -6538421.822203814,
+  "equity_post_tax_npv": -6538421.822203814,
+  "lifecycle_npv": -281898152.77078855
+ },
+ "gate_legs": {
+  "discount_rate": "ok",
+  "asset_rates": "ok",
+  "inflation": "differs"
+ }
+}

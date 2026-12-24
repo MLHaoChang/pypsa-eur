@@ -47,6 +47,11 @@ from services import project_acl
 from services import project_registry
 from services import saved_solve
 from services.provenance_graph.runs import SavedRun
+from services.solver import inactive_parts, open_branches
+
+# A study solves in this process through `gridspine.producers.pypsa_nodal`.
+inactive_parts.install()
+open_branches.install()
 
 # `gridspine` is the repository's own package, installed EDITABLE into every
 # pixi environment from the root `pyproject.toml` (increment-4 decision D5,
@@ -604,13 +609,22 @@ def checked_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig
     call this; the card's read-back only needs the plan, and must not load the network again."""
     current, updated = planned_dispatch_source(db, project, source, user)
     name = str(source["from_project"]) if isinstance(source, dict) and source.get("from_project") else ""
-    found = check_dispatch_source(updated, name)
-    if found is not None and found[0].state == "none":
-        raise HTTPException(
-            status_code=422,
-            detail=f"Project '{name}' is not solved — solve it and save, then pick it as the source",
-        )
+    _require_solved_source(updated, name)
     return current, updated
+
+
+def _require_solved_source(config: StudyConfig, name: str) -> None:
+    """`check_dispatch_source`, plus a 422 for a source with no dispatch, with the reason when it saved only a flow
+    that is not kept (`saved_flow_only`)."""
+    found = check_dispatch_source(config, name)
+    if found is None or found[0].state != "none":
+        return
+    from routers.projects import saved_flow_only
+
+    detail = f"Project '{name}' is not solved — solve it and save, then pick it as the source"
+    if why := saved_flow_only(found[1].parent):
+        detail = f"Project '{name}' is not solved. {why}"
+    raise HTTPException(status_code=422, detail=detail)
 
 
 def _project_for_network(db, project, path):

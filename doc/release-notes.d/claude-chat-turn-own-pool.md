@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Each running chat turn has a place of its own. One server runs up to 100 turns at once and up to 20 per user; both limits can be changed (`PYPSA_GUI_CHAT_MAX_TURNS`, `PYPSA_GUI_CHAT_MAX_TURNS_PER_USER`). When no place is free, the assistant says so and offers "Try again".

@@ -760,7 +760,9 @@ DC_SCORECARD = (
     ("dynamic:", "warn", "Dynamic requirements need an RMS/EMT study; they never pass here.",
      "an RMS/EMT study outside the app (none)"),
 )
-DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal"}
+DC_NOT_GATED = {"lole": "not gated: the reliability rule judges LOLE against the project's goal",
+                # A new gate needs a new profile version: @1 stays byte-equal for the runs started on it (L8).
+                "fuel_on_site": "not gated: read on the scorecard; the ride-through rules warn on every run"}
 
 
 def _dc_scorecard_rules():
@@ -857,7 +859,6 @@ EH_DATACENTER_STAGED = _eh_datacenter(staged=True)
 # its stage record is current (`done`, which already means no upstream input
 # moved since it ran) and every stage it reads is settled. Dynamics may be
 # skipped with a reason, read as "not run yet" (owner decision DC-CHAIN-D8).
-DC_CHAIN_TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
 DC_CHAIN_SKIPPABLE = run_gates.CHAIN_SKIPPABLE
 
 
@@ -867,9 +868,6 @@ def _dc_chain_gates() -> dict[str, list[dict]]:
     gates: dict[str, list[dict]] = {}
     for stage in R.STAGES:
         rules = []
-        if stage == R.STAGES[0]:
-            rules.append(_rule("dc.chain.template", "project.template", "in", list(DC_CHAIN_TEMPLATES),
-                               basis="The study chain serves the data-centre templates only."))
         upstream = R.UPSTREAM[stage]
         if upstream:
             rules.append(_rule(f"dc.chain.{stage}.upstream", f"chain.{stage}.upstream_open", "empty",

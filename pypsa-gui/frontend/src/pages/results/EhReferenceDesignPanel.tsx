@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AssumedDataLines } from './AssumedDataLines'
+import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
+import { BatteryNote } from './BatteryNote'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
@@ -22,6 +25,7 @@ import {
   type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
+  type EhRareOutagesHeld,
   type EhRedundancyTable,
   type EhReferenceDesignReport,
   type EhScrVerdict,
@@ -29,6 +33,8 @@ import {
   type EhStudyPayload,
   type EhStudyRequestBody,
 } from '../../api/simulation'
+import { StageGoalList } from '../../components/StageGoalList'
+import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -37,6 +43,8 @@ import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
 import { useChatStore } from '../../store/chatStore'
+import { figureBasis, figureName } from '../../utils/figureWords'
+import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
@@ -50,6 +58,8 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -302,10 +312,13 @@ export const CERTIFICATION_NEXT = {
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  // E4-06: the bus has several feeders already; the note says what each needs.
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -313,17 +326,19 @@ function feederNext(fb: unknown): string {
 /** template-e2e 21: the goal is under the smallest shortfall the run can
  *  show, so only the stated draw count (or a goal above zero) settles it; a
  *  tighter plan does not. */
-export function belowFloorNext(minDraws: unknown): string {
+export function belowFloorNext(minDraws: unknown, partSteps = false): string {
   if (typeof minDraws === 'number' && minDraws > MAX_GOAL_DRAWS && Number.isFinite(minDraws))
     return `Next: allow more shortfall in the reliability goal. Even ${MAX_GOAL_DRAWS} simulation runs (the most allowed) could not show that this goal is met.`
   return typeof minDraws === 'number' && Number.isFinite(minDraws)
-    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.`
+    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, ${partSteps ? 'one full time step without supply is already' : 'the smallest shortfall it can show is'} above your goal, so a tighter plan cannot settle it.`
     : 'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.'
 }
 
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
+  /** The period of a staged plan the figures are for (E4-11); null with one period. */
+  period: string | null
   ci: [number, number] | null
   verdict: string | null
   target: number | null
@@ -334,29 +349,37 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   if (!payload) return null
   // A report stored by a build without `lole_h_per_year` carried the LOLE as
   // `mc_lole_h` on a one-year basis (merge 2026-09-28).
-  const perYear = typeof payload.lole_h_per_year === 'number'
+  const periods = readStages(payload.stages, payload.worst_stage)
+  if (!periods) return null
+  const worst = periods.worst
+  const perYear = worst ? worst.lole_h_per_year : typeof payload.lole_h_per_year === 'number'
     ? payload.lole_h_per_year
     : typeof payload.mc_lole_h === 'number' ? payload.mc_lole_h : null
   if (perYear == null) return null
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
-  const ci = raw && years > 0
+  const ci = worst ? worst.lole_ci_h_per_year : raw && years > 0
     && typeof raw[0] === 'number' && typeof raw[1] === 'number'
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
+  const { said: assumed, holds } = readAssumedData(payload)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
+  const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
+    : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
-        : payload.below_floor === true ? belowFloorNext(payload.min_draws)
+        : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
+          ? (payload.rare_outages_held as EhRareOutagesHeld).text
+        : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
-          ? CERTIFICATION_NEXT.noTarget : null
+          ? CERTIFICATION_NEXT.noTarget : null)
   return {
     perYear,
+    period: worst?.period ?? null,
     ci,
     verdict,
     target: typeof payload.target_lole_h === 'number' ? payload.target_lole_h : null,
@@ -404,6 +427,10 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
   }
   switch (model) {
     case 'zonal':
+      if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
+        return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
+          + `the grid gives no more than its generators have left after the grid's own loads, and has no outage data${capText}`
+      }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
         : `Link outages + grid-side surplus sampled (two-area MC)${capText}`
@@ -437,9 +464,13 @@ export function gridAreasSummary(scope: EhFleetScope | null | undefined): string
   if (areas.length === 0) return null
   const sampled = areas.filter(a => a.sampled)
   const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
-  const stores = sampled.flatMap(a => (a.storage_dispatched ? a.storage : []))
+  const limited = areas.filter(a => a.limited)
+  for (const a of limited) {
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left after the grid's own loads (no outage data, so none fails)`)
+  }
+  const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
-  for (const a of areas.filter(x => !x.sampled)) {
+  for (const a of areas.filter(x => !x.sampled && !x.limited)) {
     parts.push(`${a.links.join(', ')}: unbounded (v1)${a.reason ? ` — ${a.reason}` : ''}`)
   }
   return parts.join('; ')
@@ -734,6 +765,48 @@ const NOT_PERMITTED = 'the pack does not permit this plan'
  *  "Meets, but above the connection's current 40 MW rating: the pack does
  *  not permit this plan." The engine's `autonomy_note` names the limit. */
 export function leverNote(o: EhLeverOption): string {
+  if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
+  const verdict = leverVerdict(o)
+  if (o.kind === 'import_cap' && o.value <= 0) {
+    return [verdict, noImportWords(o.solved_sizes_mw)].filter(Boolean).join(' · ')
+  }
+  const sizes = solvedSizeWords(o.solved_sizes_mw)
+  // After a sentence the sizes are one too.
+  if (sizes && verdict.endsWith('.')) {
+    return `${verdict} ${sizes.replace(/^solved size /, 'solved size: ').replace(/^s/, 'S')}.`
+  }
+  return [verdict, noEffectWords(o.cap_without_effect_mw), sizes].filter(Boolean).join(' · ')
+}
+
+const mwWords = (mw: number) => `${Number(mw.toPrecision(4))} MW`
+
+/** "solved size 30 MW", or of several connections "solved sizes: “A” 30 MW, “B” 20 MW". */
+function solvedSizeWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `solved size ${mwWords(each[0][1])}`
+  return `solved sizes: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** What a cap of 0 MW leaves: the connection carries nothing, but the size it has still counts in the cost. */
+function noImportWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+  const each = Object.entries(sizes ?? {})
+  if (!each.length) return ''
+  if (each.length === 1) return `no import, but the connection keeps its size of ${mwWords(each[0][1])} and its cost`
+  return `no import, but the connections keep their sizes and their costs: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+}
+
+/** Why a cap above the largest size of every connection the solve sizes changes nothing. */
+function noEffectWords(largest: EhLeverOption['cap_without_effect_mw']): string {
+  const each = Object.entries(largest ?? {})
+  if (!each.length) return ''
+  const may = each.length === 1
+    ? `the connection may be ${mwWords(each[0][1])}`
+    : each.map(([name, mw], i) => `“${name}” ${i ? '' : 'may be '}${mwWords(mw)}`).join(' and ')
+  return `this cap has no effect: ${may} at most`
+}
+
+function leverVerdict(o: EhLeverOption): string {
   const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
   if (o.ineffective) {
     const reason = o.ineffective_reason ?? 'ineffective'
@@ -752,13 +825,17 @@ export function leverNote(o: EhLeverOption): string {
 }
 
 /** The levers CSV's note: the table's Note on an ineffective row or one
- *  the pack does not permit, else empty (meets_target has its own column). */
+ *  the pack does not permit or that was not solved; else what the table's Note
+ *  adds to the verdict, if anything (meets_target has its own column). */
 export function leverCsvNote(o: EhLeverOption): string {
-  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+  return leverNote(o.refusal || o.ineffective || o.exceeds_pack_cap ? o : { ...o, meets_target: null })
 }
 
-/** CSV rows for lever options. */
+const LEVERS_STALE = 'From the last study run, before the latest solve.'
+
+/** CSV rows for lever options; each row of a kept table says it is from before the latest solve. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
+  const stale = table.stale ? LEVERS_STALE : ''
   return (table.options ?? []).map(o => [
     o.kind,
     o.value,
@@ -767,7 +844,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    leverCsvNote(o),
+    [leverCsvNote(o), stale].filter(Boolean).join(' '),
   ])
 }
 
@@ -832,6 +909,16 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
 /** Header for the flat report summary CSV (P18). */
 export const REPORT_SUMMARY_CSV_HEADER = ['group', 'key', 'value']
 
+/** The verdict, after the worst period it comes from on a staged plan (E4-11). */
+function verdictCells(r: EhReferenceDesignReport): [string, unknown][] {
+  const p = r.sections?.certification?.payload
+  const read = readStages(p?.stages, p?.worst_stage)
+  if (!read) return [['periods', STAGES_UNREADABLE], ['certified', '']]
+  const worst: [string, unknown][] = read.worst
+    ? [['worst_period', read.worst.period], ['worst_period_lole_h', read.worst.lole_h_per_year]] : []
+  return [...worst, ['certified', r.certified]]
+}
+
 /** Flat CSV of the report headline, completeness and notes (P18). */
 export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
   const head: [string, unknown][] = [
@@ -840,8 +927,9 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['ens_cap_permyriad', r.ens_cap_permyriad],
     ['achieved_ens_permyriad', r.achieved_ens_permyriad],
     ['achieved_shed_hours', r.achieved_shed_hours],
-    ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
+    ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
+    ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1317,6 +1405,7 @@ export function EhReferenceDesignPanel() {
   )
   const noVerdict = hasNoVerdict(template?.id)
   const cert = report && !noVerdict ? certificationHeadline(report) : null
+  const onAssumed = readAssumedData(report?.sections?.certification?.payload as Record<string, unknown> | undefined)
   const frPoints = report ? frontierPoints(report) : []
   const frPayload = report?.sections?.frontier?.payload as
     | EhFrontierPayload | null | undefined
@@ -1336,6 +1425,7 @@ export function EhReferenceDesignPanel() {
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
   const meLoads = report ? multiEnergyLoadEntries(report) : []
   const certification = report ? certificationPayload(report) : null
+  const certificationReadable = readStages(certification?.stages, certification?.worst_stage) !== null
   const fmeaTop = report ? fmeaTopModes(report) : []
   const fmeaClassABlock = report ? fmeaClassA(report) : null
   const fmeaClassAReason = fmeaClassABlock?.status === 'not_established'
@@ -1673,13 +1763,25 @@ export function EhReferenceDesignPanel() {
                     {report.excludes_shed_cost !== false && (
                       <span className="text-muted"> excl. shed</span>
                     )}
+                    {/* Beside a cost in millions, a wear that would read €0.00m says nothing. */}
+                    {report.battery_wear_eur && (report.cost_at_target_eur < 1e6 || report.battery_wear_eur >= 5e3) ? (
+                      <span className="text-muted" data-testid="eh-report-wear">
+                        , incl. {report.cost_at_target_eur >= 1e6
+                          ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment
+                      </span>
+                    ) : null}
+                  </span>
+                )}
+                {report.cost_note && (
+                  <span data-testid="eh-report-cost-flag" className="text-muted">
+                    Cost@target out of date: run the study again
                   </span>
                 )}
                 {cert && (
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
                     <span className="text-text font-mono">
-                      {cert.perYear.toFixed(2)} h/yr
+                      {cert.perYear.toFixed(2)} h/yr{cert.period ? ` (${cert.period})` : ''}
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
@@ -1711,11 +1813,18 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe">
-                    <span className="text-muted">LCOE </span>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh') + (report.battery_wear_eur ? ' Battery wear is part of it and is not a payment.' : '')}>
+                    <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
-                      {eur(report.tea.lcoe_eur_per_mwh)}/MWh
+                      €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
+                    {report.battery_wear_eur ? <span className="text-muted"> incl. wear</span> : null}
+                  </span>
+                )}
+                {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
+                  <span data-testid="eh-report-lcoe-flag" className="text-muted">
+                    {figureName('study_cost_per_mwh')}{' '}
+                    {report.tea.lcoe_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
                 {lcoh && lcoh.value != null && (
@@ -1734,14 +1843,26 @@ export function EhReferenceDesignPanel() {
                     title={lcoh.note ?? undefined}
                   >
                     <span className="text-muted">LCOH </span>
-                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)' : 'not established'}
+                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)'
+                      : report.tea?.unit_costs_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
               </div>
 
+              {/* Why a cost above is missing, and what the cost of hydrogen includes beside the plants that run. */}
+              {[report.cost_note, report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note,
+                lcoh?.status === 'not_established' && lcoh.note,
+                lcoh?.value != null && !!report.tea?.idle_electrolysers?.length
+                  && idleElectrolysersNote(report.tea.idle_electrolysers),
+              ].map(note => note && (
+                <p key={note} className="text-[10px] text-muted" data-testid="eh-report-cost-reason">{note}</p>
+              ))}
+
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear stage={certification?.worst_stage} />
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}
@@ -1770,10 +1891,13 @@ export function EhReferenceDesignPanel() {
                     `eh-reference-design-${storedReport.archetype}.csv`,
                     REPORT_SUMMARY_CSV_HEADER, reportSummaryCsvRows(storedReport))}
                 />
-                {exportMeta?.stale && (
+                {exportMeta && (exportMeta.stale || studyCorrected(exportMeta)) && (
                   <span data-testid="eh-report-stale"
-                    className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.edited_since_study
+                    className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
+                    {studyCorrected(exportMeta)
+                      ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
+                      : exportMeta.out_of_date_note ? `Out of date. ${exportMeta.out_of_date_note}`
+                      : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>
@@ -1825,18 +1949,24 @@ export function EhReferenceDesignPanel() {
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     MC LOLE certification
                   </h4>
-                  {certification && certification.mc_lole_h != null && (
+                  {certification && !certificationReadable && (
+                    <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
+                  )}
+                  {certification && certificationReadable && certification.mc_lole_h != null && (
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                       <span data-testid="eh-certification-lole">
                         <span className="text-muted">LOLE </span>
                         <span className="text-text font-mono">
-                          {Number(certification.mc_lole_h).toFixed(2)} h
+                          {(cert?.perYear ?? Number(certification.mc_lole_h)).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {cert?.period ? ` (${cert.period})` : ''}
+                          {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>
+                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} note={stagesNote(certification)} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>
@@ -1863,6 +1993,11 @@ export function EhReferenceDesignPanel() {
                       {certification.critical_feeder_note && (
                         <span data-testid="eh-certification-feeders" className="text-muted">
                           {plainIds(certification.critical_feeder_note)}
+                        </span>
+                      )}
+                      {certification.repair_note && (
+                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                          {certification.repair_note}
                         </span>
                       )}
                       {importModelLabel(certification) && (
@@ -1904,6 +2039,7 @@ export function EhReferenceDesignPanel() {
                       {certification.warning}
                     </p>
                   )}
+                  <StepClockNote clock={certification?.clock} testId="eh-certification-step-clock" />
                 </div>
               )}
 
@@ -2307,6 +2443,11 @@ export function EhReferenceDesignPanel() {
                     leverCsvRows(levTable),
                   )}
                 />
+                {levTable.stale && (
+                  <span className="text-[10px] text-muted" data-testid="eh-levers-stale">
+                    {LEVERS_STALE}
+                  </span>
+                )}
               </div>
               {(levTable.skipped_kinds?.length ?? 0) > 0 && (
                 <p className="text-[10px] text-warn" data-testid="eh-levers-skipped">
@@ -2339,7 +2480,7 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
+                        <td className={`py-0.5 font-sans ${o.refusal || o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
                           data-testid={`eh-lever-note-${i}`}>
                           {leverNote(o)}
                         </td>

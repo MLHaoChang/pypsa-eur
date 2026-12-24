@@ -58,6 +58,13 @@ class Ctx:
     params: dict         # the asset's static row, NaN-scrubbed
     # The solver config of the solve behind `n` (`run_config`); by default the live solve's.
     solver_config: Any = LIVE_SOLVE
+    # The snapshots the AC power flow solved (a bool pd.Series on `sns`), None for the optimisation's figures. The
+    # others have weight 0 here and in `cost_weights`, so no sum, mean or factor counts them (E2-12).
+    solved: Any = None
+
+    @property
+    def nothing_solved(self) -> bool:
+        return self.solved is not None and not self.solved.any()
 
 
 def run_config(cfg: Any = LIVE_SOLVE) -> Any:
@@ -100,10 +107,26 @@ def build_ctx(n, component_class: str, name: str, *, source: str, sns,
         w = snapshot_weights(n, "generators", sns)
     except Exception:
         w = pd.Series(1.0, index=sns)
+    solved = _solved(n, sns) if source == "ac_pf" else None
+    if solved is not None:
+        w = w.where(solved, 0.0)
     multi = is_multi_period(n)
     return Ctx(n=n, component_class=component_class, name=name, source=source,
                sns=sns, weights=w, is_multi=multi, params=params,
-               solver_config=solver_config)
+               solver_config=solver_config, solved=solved)
+
+
+def _solved(n, sns):
+    """The hours of ``sns`` that the live AC power flow solved; None when none ran (the AC source then reads the LP)."""
+    import pandas as pd
+
+    from routers.simulation import _state_snapshot
+    from services.results import solved_hours
+
+    state = _state_snapshot()
+    if state.get("ac_pf_results") is None:
+        return None
+    return pd.Series(solved_hours.flags(state, n.snapshots), index=n.snapshots).reindex(sns, fill_value=False)
 
 
 # ── Preconditions ───────────────────────────────────────────────────────────
@@ -359,7 +382,7 @@ def _static(ctx: Ctx, col: str) -> float | None:
 
 def _wsum(ctx: Ctx, s) -> float | None:
     """Weighted sum over the context's snapshot slice."""
-    if s is None:
+    if s is None or ctx.nothing_solved:
         return None
     return float((s.fillna(0.0) * ctx.weights).sum())
 
@@ -373,7 +396,7 @@ def _whours(ctx: Ctx, mask) -> float | None:
     representative-period network (snapshot_weightings.generators = 52.14
     turns 84 snapshots into 4380 h, and the bare count would show "84 h").
     """
-    if mask is None:
+    if mask is None or ctx.nothing_solved:
         return None
     return float((mask.astype(float) * ctx.weights).sum())
 
@@ -543,7 +566,15 @@ def horizon_years(ctx: Ctx) -> float:
     The share is taken on the cost basis (`objective`), matching `_cost_wsum` —
     the same weights the revenue it is subtracted from was summed with.
     """
-    from services.period_utils import active_period_years, period_years_map, snapshot_weights
+    from services.period_utils import (
+        active_period_years,
+        in_the_run,
+        period_years_map,
+        snapshot_weights,
+    )
+
+    if ctx.name not in in_the_run(ctx.n.c[ctx.component_class].static).index:
+        return 0.0  # switched off: not in the run, so no fixed cost
 
     years_map = period_years_map(ctx.n)
     total = float(sum(years_map.values())) if years_map else 1.0
@@ -725,7 +756,11 @@ def gen_p_max_pu(ctx: Ctx):
 
 def gen_available(ctx: Ctx):
     pu, opt = gen_p_max_pu(ctx), gen_p_nom_opt(ctx)
-    return None if pu is None or opt is None else pu * opt
+    if pu is None or opt is None:
+        return None
+    from services.results.curtailment import standing_capacity
+
+    return pu * standing_capacity(ctx.n, [ctx.name], ctx.sns)[ctx.name]
 
 
 def gen_curtailment(ctx: Ctx):
@@ -825,13 +860,14 @@ def cost_weights(ctx: Ctx):
     # the years map again here would inflate every cost total by a factor of
     # `years` on a multi-period network.
     try:
-        return snapshot_weights(ctx.n, "objective", ctx.sns)
+        w = snapshot_weights(ctx.n, "objective", ctx.sns)
     except Exception:
-        return pd.Series(1.0, index=ctx.sns)
+        w = pd.Series(1.0, index=ctx.sns)
+    return w if ctx.solved is None else w.where(ctx.solved, 0.0)
 
 
 def _cost_wsum(ctx: Ctx, s) -> float | None:
-    if s is None:
+    if s is None or ctx.nothing_solved:
         return None
     return float((s.fillna(0.0) * cost_weights(ctx)).sum())
 
@@ -972,8 +1008,20 @@ def vom_of(ctx: Ctx, flow):
     return None if mc is None else _cost_wsum(ctx, flow.abs() * mc)
 
 
+def running_cost_of(ctx: Ctx, flow):
+    """`vom_of` plus what a committed Generator or Link pays beside its output: stand-by, starts and stops
+    (`process_uc.commitment_cost_t`)."""
+    from services.solver.process_uc import commitment_cost_t
+
+    vom = vom_of(ctx, flow)
+    committed = None if flow is None else commitment_cost_t(ctx.n, ctx.component_class, ctx.name)
+    if committed is None:
+        return vom
+    return (vom or 0.0) + _cost_wsum(ctx, committed.reindex(ctx.sns))
+
+
 def gen_vom(ctx: Ctx):
-    return vom_of(ctx, gen_p(ctx))
+    return running_cost_of(ctx, gen_p(ctx))
 
 
 def gen_fixed_cost(ctx: Ctx):
@@ -1097,7 +1145,8 @@ def _sum_series(ctx: Ctx, component_class: str, attr: str, names: list[str]):
     cols = [c for c in names if c in getattr(df, "columns", [])]
     if not cols:
         return _zeros(ctx)
-    return df[cols].sum(axis=1).reindex(ctx.sns).fillna(0.0)
+    total = df[cols].sum(axis=1).reindex(ctx.sns).fillna(0.0)
+    return total if ctx.solved is None else total.where(ctx.solved)
 
 
 def _sum_dense(ctx: Ctx, component_class: str, col: str, names: list[str]):
@@ -1520,7 +1569,7 @@ def link_output_revenue(ctx: Ctx):
 
 
 def link_vom(ctx: Ctx):
-    return vom_of(ctx, series_for(ctx, "p0"))
+    return running_cost_of(ctx, series_for(ctx, "p0"))
 
 
 def link_net_profit(ctx: Ctx):
@@ -1706,11 +1755,26 @@ def su_vom(ctx: Ctx):
     return vom_of(ctx, series_for(ctx, "p"))
 
 
+def su_wear(ctx: Ctx):
+    """The cells' wear the sizing charged by use, over the selected window (`solver.battery_wear.by_asset`)."""
+    from services.period_utils import snapshot_weights
+    from services.solver.battery_wear import by_asset
+
+    window, whole = cost_weights(ctx), snapshot_weights(ctx.n, "objective", None)
+    total = 0.0
+    for period, eur in by_asset(ctx.n).get(ctx.name, {}).items():
+        w, h = window, whole
+        if period is not None:
+            w, h = (x[x.index.get_level_values(0) == period] for x in (window, whole))
+        total += eur * float(w.sum()) / float(h.sum()) if float(h.sum()) > 0 else 0.0
+    return total
+
+
 def su_net_profit(ctx: Ctx):
     rev = su_revenue(ctx)
     if rev is None:
         return None
-    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
                   + (capex_over_horizon(ctx) or 0.0))
 
 
@@ -1719,7 +1783,7 @@ def su_lcos(ctx: Ctx):
     out = su_energy_discharged(ctx)
     if not out:
         return None
-    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
             + (su_charging_cost(ctx) or 0.0)) / out
 
 

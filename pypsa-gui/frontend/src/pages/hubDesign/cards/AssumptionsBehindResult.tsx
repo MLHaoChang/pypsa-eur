@@ -23,6 +23,7 @@ import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { failedReadState } from '../../../components/ResultState'
+import { BusyRead, busyRetry, isNetworkBusy } from '../../../components/BusyRead'
 
 export const SYNTHETIC_TEXT = 'Synthetic illustrative data unless you set your own: these results are not site-specific.'
 
@@ -41,12 +42,14 @@ interface Row {
   edit: { label: string, run: () => void } | null
 }
 
-/** Ledger rows marked assumed first (as the report orders them), then what the study run assumed. */
+/** What the study leaves out first, so the fold never hides it; then the ledger rows marked assumed (as the report
+ *  orders them) and what the study run assumed. */
 export function assumptionRows(
   ledger: { item: string, label?: string, value: string | number, unit?: string, source: string, note?: string }[] | undefined,
   run: EhStudyAssumption[] | undefined,
 ): Row[] {
   const out: Row[] = []
+  const notCounted: Row[] = []
   for (const r of ledger ?? []) {
     if (r.source !== 'assumed') continue
     out.push({ key: `ledger/${r.item}`, label: r.label || paramLabel(r.item),
@@ -55,9 +58,10 @@ export function assumptionRows(
   for (const r of run ?? []) {
     // Same unit rule as "Why this number": a single named entity is the unit whose field opens.
     const edit = editFor(r, r.entity && !r.entity.includes(', ') ? r.entity : null)
-    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
+    const to = r.source === 'not_modelled' ? notCounted : out
+    to.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
   }
-  return out
+  return [...notCounted, ...out]
 }
 
 /** True while the data stands on a synthetic load shape: the library's `LoadProfileInfo.synthetic` for the
@@ -157,9 +161,9 @@ export function useAssumptionRows() {
   const q = useQuery({
     queryKey: nk(project, 'study-chain', 'assumptions'),
     queryFn: () => studyChainApi.getAssumptions(project as string),
-    enabled: !!project,
+    enabled: !!project, ...busyRetry(1),
   })
-  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, error: q.error, refetch: q.refetch }
+  return { q, rows: q.data ?? [], isPending: q.isPending, isError: q.isError && !isNetworkBusy(q.error), error: q.error, refetch: q.refetch }
 }
 
 /** The IT load's "Data-centre set-up" block, scrolled to once its panel has mounted. */
@@ -314,7 +318,12 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
 
 /** Guided: the assumptions that move the result first, each with its edit link. */
 export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
-  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
+  const read = useAssumptionRows()
+  return <BusyRead card="What we assumed" q={read.q}><WhatWeAssumedBody testId={testId} read={read} /></BusyRead>
+}
+
+function WhatWeAssumedBody({ testId, read }: { testId: string, read: ReturnType<typeof useAssumptionRows> }) {
+  const { rows, isPending, isError, error: readError, refetch } = read
   const [open, setOpen] = useState(false)
   if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} error={readError} refetch={refetch} />
   const shown = open ? rows : rows.slice(0, FOLDED)
@@ -349,7 +358,12 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
 
 /** Expert: the same words as Guided, in a table filterable by stage, provenance and impact. */
 export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: string }) {
-  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
+  const read = useAssumptionRows()
+  return <BusyRead card="What we assumed" q={read.q}><AssumptionsTableBody testId={testId} read={read} /></BusyRead>
+}
+
+function AssumptionsTableBody({ testId, read }: { testId: string, read: ReturnType<typeof useAssumptionRows> }) {
+  const { rows, isPending, isError, error: readError, refetch } = read
   const [stage, setStage] = useState('')
   const [moves, setMoves] = useState('')
   const [prov, setProv] = useState('')

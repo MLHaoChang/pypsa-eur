@@ -1,0 +1,1 @@
+MICROGRID_TEMPLATES = frozenset({"eh_microgrid", "eh_microgrid_staged"})

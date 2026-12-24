@@ -215,6 +215,13 @@ def test_adequacy_solved_without_a_target_writes_not_modelled(active):
 
 
 
+def test_the_margins_warning_stands_beside_it_on_the_sheet(active):
+    """Issue 09: a figure that a ring of lines can make too high isn't passed on without saying so."""
+    report = PyPSAService.get_solver_state()["adequacy_report"]
+    report["reserve_margin"]["warning"] = "The margin can be too high."
+    assert "The margin can be too high." in _text(_wb(_build(active, ["adequacy"]))[TITLES["adequacy"]])
+
+
 def test_a_single_period_system_cost_is_per_year(active):
     report = PyPSAService.get_solver_state()["adequacy_report"]
     report["cost"]["period_basis"] = "single_period"
@@ -481,3 +488,16 @@ def test_the_adequacy_sheet_says_stored_windows_are_not_modelled(
         assert "maintenance" not in text
     else:
         assert note in text
+
+
+def test_the_failure_mode_sheet_reads_the_unit_sizes_of_the_island_settings(active, monkeypatch, tmp_path):
+    """As the app's own table does; without the project's folder the plant would count as one unit there."""
+    from services.adequacy import copt_endpoint
+
+    monkeypatch.setattr(PyPSAService.get_active_context(), "storage_dir", str(tmp_path))
+    seen = []
+    real = copt_endpoint.build_fmea_modes_payload
+    monkeypatch.setattr(copt_endpoint, "build_fmea_modes_payload",
+                        lambda *a, **kw: seen.append(kw.get("project_dir")) or real(*a, **kw))
+    _build(active, ["fmea"])
+    assert seen == [str(tmp_path)]

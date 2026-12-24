@@ -450,6 +450,33 @@ def test_an_emitting_unit_with_no_fuel_path_is_named_as_not_scaled():
     )
 
 
+def test_fuel_price_reads_the_hourly_efficiency_the_solve_reads():
+    """E1-06: a unit burns fuel by its hourly efficiency, whatever its single value says."""
+    n = _net()
+    for name, single in (("hourly", 1.0), ("hourly_import", 0.5)):
+        n.add(
+            "Generator",
+            name,
+            bus="el",
+            carrier="fossil_x",
+            p_nom=5,
+            marginal_cost=150.0,
+            efficiency=single,
+        )
+    n.generators_t.efficiency["hourly"] = 0.5
+    n.generators_t.efficiency["hourly_import"] = 1.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 300.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+    # A gap reads the single value, and an hour at 0 burns nothing.
+    n.generators_t.efficiency["hourly"] = float("nan")
+    n.generators.loc["hourly", "efficiency"] = 0.5
+    n.generators_t.efficiency.loc[n.snapshots[0], "hourly_import"] = 0.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 600.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+
+
 def test_fuel_price_scales_a_time_varying_marginal_cost():
     n = _net()
     n.generators_t.marginal_cost["genset"] = 100.0
@@ -777,6 +804,14 @@ MASTER_FINGERPRINTS = {
 }
 
 
+def _without_inflation(d):
+    """The template's settings as shipped before REAL-RATE-1 (no inflation in the sizing): master's digests stand."""
+    import json
+
+    path = d / "solver_config.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "inflation_rate": 0.0}))
+
+
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
 def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     """Without a bundle the fingerprint is master's; the bundle's metadata keys
@@ -787,6 +822,7 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     from project_templates import eh_templates as T
     from services import workflow_tools
     from services.project_context import ProjectContext
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     build = {
         "eh_datacenter": T.build_eh_datacenter,
@@ -794,7 +830,8 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     }[tid]
     d = tmp_path / tid
     T.write_sidecars(d, tid)
-    n = build()
+    _without_inflation(d)
+    n = at_the_nominal_rate(build())
     ctx = ProjectContext(network=n, storage_dir=str(d))
     assert (
         workflow_tools._network_input_fingerprint(ctx, exact=True)
@@ -819,10 +856,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
-# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
+# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
+# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
-    "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
+    "eh_datacenter": "750fc3ee081658eb8030fb05532fb038",
+    "eh_datacenter_staged": "aede56f41e81e188788e9160be3ee5fe",
 }
 
 
@@ -834,13 +872,15 @@ def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
     from project_templates import eh_templates as T
     from routers import results as R
     from routers.projects import _solver_config_from_dict
+    from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
     def digest(d):
         T.write_sidecars(d, tid)
-        cfg = _solver_config_from_dict(T.solver_config(tid))
+        shipped = {**T.solver_config(tid), "inflation_rate": 0.0}
+        cfg = _solver_config_from_dict(shipped)
         h, _ = R._ic_assumptions(
             cfg,
-            T.BUILDERS[tid](),
+            at_the_nominal_rate(T.BUILDERS[tid]()),
             lock=contextlib.nullcontext(),
             extra_assets=None,
             result_df=R._result_df,
