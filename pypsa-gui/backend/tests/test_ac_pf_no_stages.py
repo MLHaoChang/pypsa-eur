@@ -169,6 +169,14 @@ READS_FOR_GRIDSPINE = {
         "services/campus_electrical_service.py",
         "_read_site_kinds",
     ): "names only, no flow",
+    (
+        "services/campus_electrical_service.py",
+        "_read_site_names",
+    ): "names and sizes only, no flow",
+    (
+        "services/campus_electrical_service.py",
+        "_read_site_demands",
+    ): "the demands as entered, no flow",
     ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
 }
 

@@ -18,6 +18,9 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver.cfe_constraint import converters_reach
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
@@ -52,9 +55,23 @@ def _power_flow_with_stages(n, cfg) -> bool:
     return mode == "pf" and has_stages(n)
 
 
+def _co2_hourly_efficiency(n, cfg) -> bool:
+    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
+    from services.co2_override import priced_by_hourly_efficiency
+
+    return bool(priced_by_hourly_efficiency(n, cfg))
+
+
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
-#: with it (E1-23).
+#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
+#: year brings that check with it (E1-23).
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -62,6 +79,13 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
     "power_flow_with_stages": (1, _power_flow_with_stages),
+    whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    # The hourly carbon-free target counts what converters draw, not what they make.
+    "clean_energy_converter": (1, converters_reach),
+    "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "constant_load_growth": (1, _constant_load_growth),
 }
 
 
