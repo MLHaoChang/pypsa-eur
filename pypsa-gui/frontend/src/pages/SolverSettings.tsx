@@ -1599,6 +1599,7 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 }
 
 export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (p: Partial<SolverConfig>) => void }) {
+  const relaxedStarts = draft.process_uc === 'relaxed' || draft.process_uc === 'linearised'
   return (
     <section>
       <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
@@ -1637,13 +1638,13 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
       <label className="mt-2 flex items-center gap-2 text-[11px] text-text">
         <input
           type="checkbox"
-          checked={draft.process_uc !== 'linearised'}
-          onChange={e => patch({ process_uc: e.target.checked ? 'auto' : 'linearised' })}
+          checked={!relaxedStarts}
+          onChange={e => patch({ process_uc: e.target.checked ? 'auto' : 'relaxed' })}
           className="accent-accent"
         />
         Plan process units with real starts and stops
       </label>
-      {draft.process_uc === 'linearised' && (
+      {relaxedStarts && (
         <p className="text-[10px] text-warn mt-1" data-testid="process-units-relaxed">
           Off: faster, but a plan can run a process unit below its minimum load, which no real plant can.
         </p>

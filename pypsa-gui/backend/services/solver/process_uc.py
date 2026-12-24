@@ -63,7 +63,7 @@ from services.solver.candidate_start import not_running
 inactive_parts.install()
 
 #: The ``process_uc`` value of a solve that must use the method without real starts, whatever ``auto`` would do:
-#: the comparison site of a relaxed plan, for example. Set by the app, not offered as a setting.
+#: the switch in Solver settings, and the comparison site of a relaxed plan.
 RELAXED = "relaxed"
 #: The app's own as well: real starts, and no plan at all where none is found. For a solve that is compared with a
 #: plan with real starts.

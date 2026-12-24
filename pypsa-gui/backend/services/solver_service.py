@@ -500,8 +500,9 @@ class SolverConfig:
     # only "auto" may fall back to the relaxed method when no such plan is found.
     # "linearised" passes PyPSA's network-wide linearized_unit_commitment.
     # See services/solver/process_uc.py and real_starts.py.
-    # "relaxed" and "real_only" are the app's own: for a solve that must match
-    # the method of the plan it is compared with (`real_starts.with_the_plans_method`).
+    # "relaxed" plans without real starts, by the method that suits the horizon:
+    # the switch in Solver settings, and a solve compared with a relaxed plan.
+    # "real_only" and "ranked" are the app's own (`real_starts.with_the_plans_method`).
     process_uc: Literal["auto", "linearised", "binary", "relaxed", "real_only", "ranked"] = "auto"
     # Capacity › sizing off (F1, `services/solver/fixed_sizes.py`): "off" sizes
     # as usual; "capacity_run" / "nameplate" dispatch on that source's sizes.

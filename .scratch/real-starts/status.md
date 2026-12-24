@@ -64,8 +64,8 @@ An old, separate finding: the report's frontier table marks the knee by its plac
 ## 24 December, evening (head after 24a2ce28)
 - Wide backend run: every failure fixed and passed since; master (631971ac) merged, not yet rerun as a whole on the merge.
 - Baseline check after a relaxed plan: done, flag `site_starts_check:ok|flagged|unverified`, words, tests.
-- New: a switch "Plan process units with real starts and stops" in Solver settings (`process_uc` auto/linearised). The refusal text already pointed there, but the page had no such setting. UX and GK A to see it.
-- Browser journeys: ammonia with real starts does not fit 300 s, so both process-unit examples run their journey with `process_uc=linearised` (`relaxed: true`). Ammonia passes, 119 s. Say so in the PR.
+- New: a switch "Plan process units with real starts and stops" in Solver settings (`process_uc` auto/relaxed). The refusal text already pointed there, but the page had no such setting. UX and GK A to see it.
+- Browser journeys: ammonia with real starts does not fit 300 s, so both process-unit examples run their journey with `process_uc=relaxed` (`relaxed: true`; "linearised" is far slower on the concentrator, whose old method was "plain"). Ammonia passes, 119 s. Say so in the PR.
 - `template_numbers.py against` (before = master 4f40cbb7 + 2c4bef92, after = 6d94af86): seven examples unchanged except a new empty field `report.process_plan`; ammonia moves (plan 124,500,486 -> 126,543,793 EUR, gap 0.0084 %, ammonia 400.3 -> 411.4 EUR/t, IRR before tax 16.5 -> 16.2 %, redundancy choice now undecided).
 - Running: NPV, IRR, both solver costs, yearly cash of all nine (8 % WACC); concentrator at full length with the 1 h limit.
 - Every stage switched on for ammonia: 24 solves of 70 to 80 s each on a busy machine.

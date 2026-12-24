@@ -322,3 +322,19 @@ def test_only_plans_with_process_units_read_out_of_date():
         assert "real_starts" not in R.touching(n, other)
     n.links["eh_process"] = False
     assert "real_starts" not in R.touching(n, SolverConfig())
+
+
+def test_the_switch_in_solver_settings_keeps_the_method_of_the_horizon(client):
+    """Off is "relaxed": no commitment at all on a long window, where "linearised" would be far slower."""
+    from services.solver_service import SolverConfig
+    from project_templates import eh_templates as T
+
+    url = "/api/simulation/solver_config"
+    for value in ("relaxed", "auto"):
+        put = client.put(url, json={"process_uc": value})
+        assert put.status_code == 200, put.text
+        assert client.get(url).json()["process_uc"] == value
+    assert client.put(url, json={"process_uc": "real_only"}).status_code == 422  # the app's own
+    n = T.BUILDERS["eh_concentrator_staged"]()
+    assert PU.planning_uc_mode(n, SolverConfig()) == "binary"
+    assert PU.planning_uc_mode(n, SolverConfig(process_uc="relaxed")) == "plain"

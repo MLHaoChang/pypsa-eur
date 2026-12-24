@@ -350,9 +350,9 @@ async function journey(t) {
     if (t.relaxed) {
       await L.step(ctx, 'process units without real starts and stops, for the time budget', async () => {
         const url = '/api/simulation/solver_config'
-        const response = await L.api(ctx, 'PUT', url, { ...await (await L.api(ctx, 'GET', url)).json(), process_uc: 'linearised' })
+        const response = await L.api(ctx, 'PUT', url, { ...await (await L.api(ctx, 'GET', url)).json(), process_uc: 'relaxed' })
         assert.ok(response.ok(), `solver settings: ${response.status()}`)
-        assert.equal((await response.json()).process_uc, 'linearised')
+        assert.equal((await response.json()).process_uc, 'relaxed')
       })
     }
     await L.step(ctx, 'Guided: the flow rail lists sections 1 to 10', async () => {

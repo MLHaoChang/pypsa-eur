@@ -12,7 +12,7 @@ Before: master 4f40cbb7 with #3213 at 2c4bef92 (the ammonia example's existing t
 | eh_microgrid_staged | 38,304,608, same | 90,257,556, same | 34,475,169, same | 21.4 %, same |
 | eh_ipp_hybrid | -14,071,779, same | none | 37,105,569, same | 11.2 %, same |
 | eh_ammonia_staged | 124,500,486 → 126,552,248 | 198,491,108 → 201,941,846 | 46,734,410 → 47,132,332 | 20.6 → 19.9 % |
-| eh_concentrator_staged | being measured | none | no investment case | |
+| eh_concentrator_staged | 185,374,833 → 186,079,294 | 274,516,395 → 274,806,853 | 55,992,371 → 55,705,031 | 23.4 → 23.3 % |
 
 "Same" is exact, for the sizes and every cash line too.
 
@@ -26,3 +26,7 @@ Before: master 4f40cbb7 with #3213 at 2c4bef92 (the ammonia example's existing t
 
 First payment 2.07 → 4.34 million: the hydrogen store grows from 34 to 72 MWh. Payback 11.0 → 11.4 years. Sizes: electrolyser 2030 18.7 → 17.9 MW, 2035 10.7 → 12.8 MW; solar 2035 13.2 → 15.4 MW; ammonia tank 205 → 151 MWh.
 Possible error of the NPV from the two gaps: about 27,000 EUR.
+
+## Concentrator
+
+The plan stopped at its limit of one hour (before: 49 s); the site as it stands took 204 s (before: 8 s). An earlier run to 0.1 % reached 186,043,873 EUR in 545 s: here the finer gap costs an hour and gives no better plan. The reached gap is being measured again. Payback 8.71 → 8.73 years. Saved cash 5.43 → 5.37 million EUR in 2027, 8.78 → 8.77 in 2030, 12.63 in 2035 both times. New in the plan: 28.6 t of ore stockpile in 2030; solar and battery the same to 0.2 MW.
