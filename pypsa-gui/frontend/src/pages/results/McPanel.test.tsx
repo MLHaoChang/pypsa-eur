@@ -537,6 +537,9 @@ describe('mcGoalText', () => {
     settle_draws: null, settle_reason: null }
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
+    // E4-43: what the fuel leaves open is said instead.
+    expect(mcGoalText({ ...g, verdict: 'not_confident', held: 'Enter the size of your tank to decide it.' }))
+      .toBe('Not decided. Enter the size of your tank to decide it.')
     // E4-43: what the pass rests on, in the server's words.
     expect(mcGoalText({ ...g, verdict: 'pass', holds: 'if the fuel lasts through every outage' }))
       .toBe('Target met: at or under the 3 h/yr goal, if the fuel lasts through every outage')

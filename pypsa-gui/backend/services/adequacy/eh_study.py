@@ -728,7 +728,7 @@ def _stage_mc_certify(st: _Study) -> None:
     # simulation with that outage in every draw then sharpens it (GK A2 (14)).
     goal_h = None if target is None else float(target) * horizon_years
 
-    def _again(hub, areas, draws):
+    def _again(hub, areas, draws, whole=False):
         # A replay of the draws above; one cut short by the stop flag is
         # thrown away (`with_rare_outages`).
         if zonal is None:
@@ -738,6 +738,9 @@ def _stage_mc_certify(st: _Study) -> None:
             again = zonal_mod.zonal_mc_adequacy(
                 dataclasses.replace(zonal, hub=hub, areas=areas),
                 draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
+        if whole:
+            again = cf.compose(again, list(frozen.critical_pockets or []),
+                               weights=inputs.weights, periods=inputs.periods)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
@@ -802,6 +805,26 @@ def _stage_mc_certify(st: _Study) -> None:
             rare_held["text"] = note
     else:
         verdict, note, feeder_bound = _bounded(verdict, note, hi)
+    # E4-43: what the fuel leaves open, on as many of the same draws.
+    fuel_held = ""
+    if verdict in ("pass", "fail"):
+        def _still_missed(tank):
+            other = _again(dataclasses.replace(sampled_hub, tank=tank),
+                           () if zonal is None else zonal.areas,
+                           int(res["n_samples"]), whole=True)
+            return certification_verdict(
+                lole_ci=other["lole_ci"], target_h=target_h,
+                resolution_floor_h=other.get("resolution_floor_h"),
+                n_samples=other.get("n_samples"))[0] == "fail"
+
+        try:
+            fuel_held = fuel_tank.undecided(inputs, verdict == "pass", _still_missed)
+        except mc_mod.BatchStopped:
+            pass  # read below
+        if st.stop_event.is_set():
+            return _stopped()
+        if fuel_held:
+            verdict, note = "inconclusive", fuel_held
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
@@ -856,6 +879,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"fuel_held": {"text": fuel_held}} if fuel_held else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.
         **({"critical_parts": dict(scope["critical_parts"])}

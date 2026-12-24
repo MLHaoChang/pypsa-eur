@@ -127,6 +127,7 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   const fb = s.feeder_bound
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
+  if (verdict === 'inconclusive' && s.fuel_held) return `${verdictWord('inconclusive')}: ${s.fuel_held.text}`
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.

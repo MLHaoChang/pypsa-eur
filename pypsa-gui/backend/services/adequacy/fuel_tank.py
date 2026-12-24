@@ -29,7 +29,7 @@ A run without a tank, or with one that never runs empty, is the same bit for bit
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -119,6 +119,47 @@ def stored_if(payload) -> str:
     """``only_if`` as a stored result holds it (``fuel_if``); one from before the
     tank was read from the project lists the units with endless fuel alone."""
     return payload.get("fuel_if") or (IF_LASTS if payload.get("fuel_assumed") else "")
+
+
+def undecided(inputs, met: bool, still_missed) -> str:
+    """Why a goal that is met, or missed, is not decided all the same because of
+    the fuel; "" where it is decided. The one place for that rule.
+
+    Met with the fuel of a tank taken as endless, because its size or the time to
+    a delivery is not entered: not decided. Missed: ``still_missed(tank)`` says
+    whether it is on the same draws with another tank (None: endless fuel). A
+    goal that is missed either way is missed."""
+    if met:
+        return (
+            f"The goal is met only {IF_LASTS}. {inputs.fuel_why}"
+            if inputs.fuel_why
+            else ""
+        )
+    tank = inputs.tank
+    if tank is None:
+        return ""
+    said = []
+    if tank.charges and inputs.storage and not still_missed(replace(tank, charges=False)):
+        said.append(
+            "The goal is missed when the gensets also charge the batteries, but not when "
+            "they only serve the load."
+        )
+    if (tank.size_assumed or tank.delivery_assumed) and not still_missed(None):
+        size = f"a tank of {tank.fuel_mwh:,.0f} MWh{' (assumed)' * tank.size_assumed}"
+        wait = f"a delivery in {tank.delivery_h:g} h{' (assumed)' * tank.delivery_assumed}"
+        enter = " and ".join(
+            x
+            for x, on in (
+                ("the size of your tank", tank.size_assumed),
+                ("how long a delivery takes", tank.delivery_assumed),
+            )
+            if on
+        )
+        said.append(
+            f"The goal is missed with {size} and {wait}, but not if the fuel always "
+            f"lasts. Enter {enter} to decide it."
+        )
+    return " ".join(said)
 
 
 def followed(inputs) -> dict | None:

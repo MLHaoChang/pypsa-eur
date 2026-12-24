@@ -49,6 +49,12 @@ def _stored_text(v, most: int) -> str:
     return v if len(v) <= most else v[: most - 1] + "…"
 
 
+def _fuel_held(cert: dict) -> str:
+    """Why the fuel leaves the verdict open (``fuel_tank.undecided``), or ""."""
+    held = cert.get("fuel_held")
+    return _stored_text(held.get("text"), 2000) if isinstance(held, dict) else ""
+
+
 def _rare_held(cert: dict) -> dict | None:
     """The certification's ``rare_outages_held`` as far as it can be read; None without its sentence. A study can
     come from an imported project."""
@@ -185,6 +191,7 @@ def review_report(report: dict, record: dict | None = None,
     cert = (sections.get("certification") or {}).get("payload") or {}
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
+    fuel_held = _fuel_held(cert)
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -300,6 +307,10 @@ def review_report(report: dict, record: dict | None = None,
                 "simulating the bus as its own area (the two-area treatment, "
                 "issue 09) settles it; more simulation draws do not."
                 + "".join(f" {x}." for x in fb.get("unbounded") or []))
+    elif verdict == "inconclusive" and fuel_held:
+        add("certification_inconclusive", "medium",
+            "Certification not decided: it depends on the fuel",
+            {**ev, "fuel": cert.get("fuel")}, "Not a failure. " + fuel_held, [])
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
@@ -637,6 +648,7 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"fuel_held": {"text": fuel_held}} if fuel_held else {}),
         # E4-43: what a pass rests on, in words.
         **({"fuel_if": rests} if (rests := stored_if(cert)) else {}),
         "mc_lole_h_per_year": lole,

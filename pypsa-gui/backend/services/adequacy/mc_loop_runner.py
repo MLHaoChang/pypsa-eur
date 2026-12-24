@@ -8,6 +8,7 @@ module never imports ``routers.*``.
 from __future__ import annotations
 
 import contextvars as _contextvars
+import dataclasses
 import logging
 import threading as _threading
 
@@ -17,7 +18,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import only_if, with_endless
+from services.adequacy.fuel_tank import only_if, undecided, with_endless
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -358,6 +359,18 @@ def start_mc(
             # on the upper end.
             from services.adequacy.rare_outages import against_goal
 
+            def _missed_with(tank):
+                """Whether the goal is missed with ``tank``, on as many of the
+                same draws; one the user stops leaves it as it is."""
+                n_samples = int(metrics["n_samples"])
+                try:
+                    other = mc_adequacy(
+                        dataclasses.replace(inputs, tank=tank), draws=n_samples,
+                        max_draws=n_samples, seed=seed, stop_event=stop_event)
+                except BatchStopped:
+                    return True
+                return float(other["lole_hours"]) > float(target_horizon)
+
             metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
                                    stop_event=stop_event, skip_miss=False)
             write_if_current(
@@ -378,7 +391,8 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon, inputs),
+                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon, inputs,
+                                    still_missed=_missed_with),
                         common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
@@ -575,7 +589,8 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon, inputs) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon, inputs, *,
+                still_missed=None) -> dict | None:
     """``lole_verdict`` of this run against the project's goal, with the goal
     in h/yr and where it came from (``default`` = the site type's assumed
     goal); None when no goal applies. Stored with the result, so a later
@@ -589,6 +604,12 @@ def _goal_block(metrics: dict, target: dict, target_horizon, inputs) -> dict | N
                         target_horizon, metrics.get("event_h"),
                         metrics["n_samples"], MAX_DRAWS,
                         metrics.get("rare_outages"))
+    held = ""
+    if goal["verdict"] in ("pass", "miss"):
+        # E4-43: what the fuel leaves open; never a pass and never a miss.
+        held = undecided(inputs, goal["verdict"] == "pass", still_missed)
+    if held:
+        goal = {**goal, "verdict": "not_confident", "confident": False, "held": held}
     return {"target_lole_h": float(target["value"]),
             "target_source": target["source"], **goal,
             # E4-43: what a pass rests on, in words.

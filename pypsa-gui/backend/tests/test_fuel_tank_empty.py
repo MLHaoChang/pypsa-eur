@@ -911,8 +911,9 @@ def test_gas_and_oil_are_fuel_and_the_table_names_it():
     assert fuel_rows(n, ()) == []
 
 
-def _certified():
-    """A certified study of a site with gas units: its report's certification."""
+def _certified(change=lambda x: x, target=8000.0):
+    """A certified study of a site with gas units: its report's certification.
+    ``change``: of the hub's inputs."""
     from models.energy_hub import default_strong_grid_pack
     from services.adequacy import eh_study as S  # noqa: N812
     from services.solver_service import SolverConfig
@@ -920,8 +921,13 @@ def _certified():
     from tests.test_energy_hub_zonal_areas import _freeze
 
     frozen = _freeze(certifiable_weak_network())
+    frozen.mc_inputs = change(frozen.mc_inputs)
+    if frozen.zonal_inputs is not None:
+        frozen.zonal_inputs = dataclasses.replace(
+            frozen.zonal_inputs, hub=change(frozen.zonal_inputs.hub)
+        )
     pack = default_strong_grid_pack()
-    pack.availability.target_lole_h = 8000.0
+    pack.availability.target_lole_h = target
     st = S._Study(pack=pack, fixed_plan=({}, frozen), records=[], sections={})
     st.mc_draws, st.mc_seed, st.mc_cov_target, st.ens_met = 200, 0, 0.05, None
     st.stop_event, st.cfg = threading.Event(), SolverConfig(voll=150.0)
@@ -1026,3 +1032,92 @@ def test_rare_outages_are_not_judged_all_at_once_with_a_tank():
         seen.clear()
         R._with_lines(mc.mc_adequacy(x, draws=20, max_draws=20), x, run)
         assert seen[0] == first
+
+
+# ── what the fuel leaves open ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "assumed, charges_only, endless, words",
+    [
+        ({}, True, True, []),
+        ({}, False, True, ["also charge the batteries"]),
+        ({"size_assumed": True}, True, False, ["600 MWh (assumed)", "Enter the size"]),
+        ({"delivery_assumed": True}, True, False, ["72 h (assumed)", "how long"]),
+        ({"size_assumed": True}, True, True, []),
+        ({"size_assumed": True}, False, False, ["batteries", "600 MWh (assumed)"]),
+    ],
+)
+def test_a_missed_goal_is_decided_only_if_it_is_missed_either_way(
+    assumed, charges_only, endless, words
+):
+    from services.adequacy.fuel_tank import undecided
+
+    inputs = _site(H=24, tank=_tank(**assumed), storage=(BATTERY,))
+    asked = []
+
+    def still_missed(tank):
+        asked.append(tank)
+        return endless if tank is None else charges_only
+
+    said = undecided(inputs, False, still_missed)
+    assert bool(said) == bool(words) and all(w in said for w in words)
+    # An entered tank is not doubted, and without a battery nothing is charged.
+    assert (None in asked) == bool(assumed)
+    asked.clear()
+    undecided(dataclasses.replace(inputs, storage=()), False, still_missed)
+    assert all(t is None for t in asked)
+    assert undecided(dataclasses.replace(inputs, tank=None), False, still_missed) == ""
+
+
+def test_a_met_goal_on_a_tank_nobody_entered_is_not_decided():
+    from services.adequacy.fuel_tank import undecided
+
+    inputs = _site(H=24, fuel_units=(GENSET,))
+    assert undecided(inputs, True, None) == ""  # gas from a pipeline: a condition
+    why = dataclasses.replace(inputs, fuel_why="No tank size is entered.")
+    assert "No tank size is entered." in undecided(why, True, None)
+    assert undecided(why, False, None) == ""
+    assert undecided(dataclasses.replace(inputs, tank=_tank()), True, None) == ""
+
+
+def test_the_study_and_the_simulation_leave_open_what_the_fuel_leaves_open():
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.mc_loop_runner import _goal_block
+
+    _, plain = _certified()
+    burn = tuple((x, 0.4) for x in plain.fuel_units)
+
+    def with_tank(**kw):
+        return lambda x: dataclasses.replace(x, tank=Tank("t", 1.0, burn, 72.0, **kw))
+
+    endless = _certified()[0]["mc_lole_h"]
+    entered = _certified(with_tank())[0]["mc_lole_h"]
+    assert entered > 2 * endless > 0
+    between = (endless + entered) / 2
+
+    cert, _ = _certified(with_tank(), between)
+    assert cert["verdict"] == "fail" and "fuel_held" not in cert
+    assert cert["fuel"]["tank_mwh"] == 1.0
+    cert, _ = _certified(with_tank(size_assumed=True), between)
+    assert cert["verdict"] == "inconclusive" and not cert["confident"]
+    assert "Enter the size of your tank" in cert["fuel_held"]["text"]
+    review = review_report({"sections": {"certification": {"status": "ok", "payload": cert}}})
+    [found] = [f for f in review["findings"] if f["id"] == "certification_inconclusive"]
+    assert cert["fuel_held"]["text"] in str(found)
+    assert review["summary"]["fuel_held"] == cert["fuel_held"]
+    # Missed also with endless fuel: missed, and nothing weakens it.
+    cert, _ = _certified(with_tank(size_assumed=True), endless / 4)
+    assert cert["verdict"] == "fail" and "fuel_held" not in cert
+    # No size entered: a pass is not decided.
+    cert, _ = _certified(lambda x: dataclasses.replace(x, fuel_why="No tank size is entered."))
+    assert cert["verdict"] == "inconclusive"
+    assert "No tank size is entered." in cert["fuel_held"]["text"]
+
+    metrics = {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500}
+    goal = {"value": 3.0, "source": "stored"}
+    assumed = with_tank(size_assumed=True)(plain)
+    for missed, verdict in ((True, "miss"), (False, "not_confident")):
+        got = _goal_block(metrics, goal, 3.0, assumed, still_missed=lambda _t: missed)
+        assert got["verdict"] == verdict
+        assert ("held" in got) == (not missed)
