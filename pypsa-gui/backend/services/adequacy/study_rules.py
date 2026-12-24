@@ -63,7 +63,26 @@ def own_repair_time_alone(_record: dict, network) -> bool:
     return False
 
 
+def rate_without_repair_time(_record: dict, network) -> bool:
+    """Whether a unit or Link has an outage rate above 0 and no usable repair time (E4-12):
+    a study took its outages as one hour long, or an import Link as never failing."""
+    from services.adequacy.occurrence import missing_repair_time, resolve_outage_params
+
+    for component in ("generators", "links"):
+        df = getattr(network, component, None)
+        if df is None or df.empty:
+            continue
+        try:
+            found = resolve_outage_params(network, component)
+        except Exception:  # noqa: BLE001 - a frame no study can read has no study
+            continue
+        if any(map(missing_repair_time, found["rate"], found["mttr_hours"])):
+            return True
+    return False
+
+
 STAGED = "staged_links_and_stores"
+NO_REPAIR_TIME = "outage_rate_without_a_repair_time"
 REPAIR_TIME = "own_repair_time_beside_the_library_rate"
 
 RULES: tuple[Rule, ...] = (
@@ -80,6 +99,13 @@ RULES: tuple[Rule, ...] = (
         "An app update now uses the repair time of an asset that has no outage rate of its own. "
         "This study ran before it, with the library's repair time, so its hours of unserved load "
         "can be too low or too high. Run the study again.",
+    ),
+    Rule(
+        NO_REPAIR_TIME,
+        rate_without_repair_time,
+        "An app update now asks for a repair time beside every outage rate. This study ran before it "
+        "and took outages without a repair time as one hour long, or an import as never failing, so "
+        "it can show too few hours of unserved load. Enter the repair times and run the study again.",
     ),
 )
 

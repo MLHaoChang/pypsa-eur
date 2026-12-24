@@ -510,8 +510,10 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     from services.adequacy.occurrence import (
         OutageRateError,
         basis_refusal,
+        missing_repair_time,
         rate_is_usable,
         refuse_bases,
+        refuse_missing_repair_time,
         resolve_outage_params,
     )
 
@@ -524,6 +526,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     link_grid: dict = {}
     bad: list[str] = []
     bad_basis: list[str] = []
+    no_repair: list[str] = []
     bad_cm: list[str] = []
     common_mode: list[dict] = []
     from services.adequacy.activity import ActivityContext, period_blocks
@@ -563,6 +566,12 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             continue
         if (cap_max <= 0.0 and keep_zero_capacity and sample_links
                 and src != "missing" and rate_is_usable(occ["rate"])
+                and missing_repair_time(occ["rate"], mttr0)
+                and str(lk) not in boundary_excluded):
+            no_repair.append(str(lk))
+            continue
+        if (cap_max <= 0.0 and keep_zero_capacity and sample_links
+                and src != "missing" and rate_is_usable(occ["rate"])
                 and math.isfinite(mttr0) and mttr0 > 0
                 and str(lk) not in boundary_excluded):
             import_units.append(CoptUnit(
@@ -598,6 +607,10 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 continue
             if not rate_is_usable(occ["rate"]):
                 bad.append(f"{lk} (rate {float(occ['rate']):g})")
+                continue
+            if missing_repair_time(occ["rate"], mttr):
+                # E4-12: never a firm block, which would never fail.
+                no_repair.append(str(lk))
                 continue
             if math.isfinite(mttr) and mttr > 0:
                 constant = bool(np.all(delivered == delivered[0]))
@@ -651,6 +664,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before certifying the hub.")
+    refuse_missing_repair_time(no_repair, "import Link(s)")
     scope = FleetScope(mode="hub_side", note="", import_links=list(links),
                        excluded_buses=excluded, excluded_units=sorted(units),
                        import_firm_mw=firm, import_cap_mw=cap_total,
@@ -693,11 +707,10 @@ def _common_mode_entry(ldf, lk: str, *, islanded: bool) -> dict | None:
     """
     The Link's opt-in common-mode data (plan 2026-09-28, WP4) → payload
     entry, or None when the Link carries no ``common_mode_rate``. Never
-    defaulted: a rate without a finite positive MTTR is reported and NOT
-    modelled; a rate outside ``[0, 1)`` is flagged ``_bad`` for the caller
-    to refuse, like any rate.
+    defaulted: a rate above 0 without a finite positive MTTR (E4-12) and a rate
+    outside ``[0, 1)`` are flagged ``_bad`` for the caller to refuse, like any rate.
     """
-    from services.adequacy.occurrence import rate_is_usable
+    from services.adequacy.occurrence import missing_repair_time, rate_is_usable
 
     rate = _link_value(ldf, lk, "common_mode_rate")
     if rate is None:
@@ -711,6 +724,9 @@ def _common_mode_entry(ldf, lk: str, *, islanded: bool) -> dict | None:
         return entry
     if islanded:
         entry["reason"] = "Link islanded — no live import for the event to take down"
+    elif missing_repair_time(rate, mttr):
+        entry["_bad"] = ("common_mode_rate without a common_mode_mttr_hours above 0 h: the "
+                         "event would be left out and the result too good")
     elif mttr is None or mttr <= 0.0:
         entry["reason"] = ("common_mode_rate given without a finite positive "
                            "common_mode_mttr_hours — not modelled (an MTTR is "

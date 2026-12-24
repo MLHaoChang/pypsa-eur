@@ -245,18 +245,20 @@ def _validate(b) -> None:
 # ── Closed form ───────────────────────────────────────────────────────────
 
 
-def _rates(c: Component) -> tuple[float, float]:
-    """(failure rate λ, repair rate μ) per hour, from (q, MTTR) exactly as the
-    MC's chain reads them (MTTR floored at one hour, MTTF = MTTR(1−q)/q)."""
+def _rates(c: Component, *, hourly: bool = False) -> tuple[float, float]:
+    """(failure rate λ, repair rate μ) per hour, from (q, MTTR): MTTF = MTTR(1−q)/q.
+    A pair that the MC's chain refuses is refused here too. A repair time under one
+    hour counts as entered; only a simulation in hours (``hourly``) floors it (E4-12)."""
     t = mc.transition_probs(c.q, c.mttr_hours, name=c.name)
-    lam = 0.0 if math.isinf(t.mttf_hours) else 1.0 / t.mttf_hours
-    return lam, 1.0 / t.mttr_hours
+    mttr = t.mttr_hours if hourly else float(c.mttr_hours)
+    lam = 0.0 if math.isinf(t.mttf_hours) else t.mttr_hours / t.mttf_hours / mttr
+    return lam, 1.0 / mttr
 
 
-def standby_rates(b: Standby) -> np.ndarray:
+def standby_rates(b: Standby, *, hourly: bool = False) -> np.ndarray:
     """The standby block's CTMC rate matrix (states ``SB_*``)."""
-    l1, m1 = _rates(b.primary)
-    l2, m2 = _rates(b.spare)
+    l1, m1 = _rates(b.primary, hourly=hourly)
+    l2, m2 = _rates(b.spare, hourly=hourly)
     p = float(b.switch_failure_prob)
     r = np.zeros((4, 4))
     r[SB_BOTH_OK, SB_SPARE_RUNNING] = l1 * (1.0 - p)
@@ -414,7 +416,7 @@ def component_paths(
     streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
     sb_up = {
         s.name: np.isin(
-            mc.sample_ctmc_states(standby_rates(s), hours, draws, streams[j]),
+            mc.sample_ctmc_states(standby_rates(s, hourly=True), hours, draws, streams[j]),
             SB_UP_STATES,
         )
         for j, s in enumerate(sbs)

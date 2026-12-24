@@ -80,10 +80,10 @@ def test_sampled_link_plus_common_mode_without_a_grid_is_labelled_with_both():
 @pytest.mark.live_solve
 def test_fmea_top_ranks_the_link_when_the_hub_has_no_sampled_unit():
     """
-    Firm Link that still has a Class-B contingency (rate, no MTTR), hub
-    units without outage data, sampled grid: the MC certifies through the
-    grid area, the COPT has nothing to screen, and the Link must still be
-    ranked by its Class-B row.
+    A Link that still has a Class-B contingency (rate, no MTTR), hub units
+    without outage data, sampled grid: the simulation refuses the Link, the
+    COPT has nothing to screen, and the Link must still be ranked by its
+    Class-B row.
     """
     from services.pypsa_service import PyPSAService
 
@@ -104,13 +104,12 @@ def test_fmea_top_ranks_the_link_when_the_hub_has_no_sampled_unit():
         budget_solves=30)
     sec = report.sections["fmea_top"]
     assert report.completeness["fmea_top"] == "ok", sec.note
-    # Merge 2026-09-28: the Class-B ranking is ``rows``. Under the P11
-    # boundary (decision 6) a Link whose data cannot build a chain (no MTTR)
-    # is not counted, so no grid area is built either and the class-A block
-    # has nothing to screen — it says so instead of ranking anything.
+    # Merge 2026-09-28: the Class-B ranking is ``rows``. The simulation refuses
+    # a Link with a rate and no repair time (E4-12), so the class-A block has
+    # nothing to screen — it says so instead of ranking anything.
     top = sec.payload["rows"]
     assert [m["failure_class"] for m in top] == ["B"]
     assert top[0]["name"] == "import_poc"
     class_a = sec.payload["class_a"]
     assert class_a["status"] == "not_established" and class_a["rows"] == []
-    assert "occurrence" in (class_a["reason"] or "")
+    assert "without a repair time above 0 h: “import_poc”" in class_a["reason"]

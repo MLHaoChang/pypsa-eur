@@ -1,0 +1,180 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-12: an outage rate without a repair time refuses the simulation by name. It ran with outages of one hour, which a
+battery bridges. A repair time under one hour counts as entered in the reliability diagram."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.adequacy import mc, rbd
+from services.adequacy.occurrence import (
+    MissingRepairTimeError,
+    OutageRateError,
+    missing_repair_time,
+    refuse_missing_repair_time,
+)
+
+NAN, INF = float("nan"), float("inf")
+
+
+def _site(carrier="own plant", **typed):
+    """The finding's site: 3 x 10 MW at 5 %, 20 MW of load, a 12 MW / 48 MWh battery."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
+    n.add("Bus", "site", v_nom=20.0)
+    n.add("Load", "load", bus="site", p_set=20.0)
+    names = ["a", "b", "c"]
+    n.add("Generator", names, bus="site", carrier=carrier, p_nom=10.0)
+    n.add("StorageUnit", "battery", bus="site", p_nom=12.0, max_hours=4.0)
+    for column, value in {"outage_rate_value": 0.05, **typed}.items():
+        n.generators[column] = value
+    return n
+
+
+@pytest.mark.parametrize(
+    "rate, hours, missing",
+    [
+        (0.05, NAN, True),
+        (0.05, None, True),
+        (0.05, 0.0, True),
+        (0.05, -3.0, True),
+        (0.05, INF, True),
+        (0.05, "soon", True),
+        (0.05, 0.5, False),
+        (0.0, NAN, False),  # never out: no outage to repair
+        (NAN, NAN, False),  # refused for its rate
+    ],
+)
+def test_when_a_repair_time_is_missing(rate, hours, missing):
+    assert missing_repair_time(rate, hours) is missing
+
+
+def test_the_refusal_names_the_units_and_says_what_to_do():
+    refuse_missing_repair_time([], "unit(s)")
+    with pytest.raises(MissingRepairTimeError) as exc:
+        refuse_missing_repair_time((f"u{i}" for i in range(7)), "unit(s)")
+    assert issubclass(MissingRepairTimeError, OutageRateError)
+    said = str(exc.value)
+    assert said.startswith(
+        "7 unit(s) with an outage rate, but without a repair time above 0 h: “u0”, "
+    )
+    assert "“u4” and 2 more. " in said
+    assert "the result would be too good. Enter a repair time in hours." in said
+
+
+@pytest.mark.parametrize("typed", [{}, {"mttr_hours": 0.0}, {"mttr_hours": INF}])
+def test_the_simulation_refuses_units_without_a_repair_time_by_name(typed):
+    with pytest.raises(MissingRepairTimeError, match="3 unit.s.*“a”, “b” and “c”"):
+        mc.snapshot_inputs(_site(**typed))
+
+
+@pytest.mark.parametrize(
+    "carrier, typed, hours",
+    [
+        ("gas", {}, 50.0),  # the library's, blank on the unit
+        ("own plant", {"mttr_hours": 7.0}, 7.0),
+    ],
+)
+def test_a_unit_with_a_repair_time_runs(carrier, typed, hours):
+    units = mc.snapshot_inputs(_site(carrier, **typed)).units
+    assert [u.mttr_hours for u in units] == [hours] * 3
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        {"outage_rate_value": 0.0},
+        {"p_max_pu": 0.9, "p_max_pu_includes_outages": True},
+    ],
+    ids=["rate 0", "outages in the availability"],
+)
+def test_a_unit_that_is_never_drawn_out_needs_no_repair_time(typed):
+    inputs = mc.snapshot_inputs(_site(**typed))
+    assert [u.q for u in inputs.units] == [0.0] * 3
+
+
+def test_the_screening_needs_no_repair_time():
+    from services.adequacy.copt import fleet_and_residual
+
+    units, _, _ = fleet_and_residual(_site())
+    assert [u.q for u in units] == [0.05] * 3
+
+
+def test_the_study_route_answers_422_with_the_names(client, install_network):
+    install_network(_site())
+    r = client.post("/api/results/mc", json={"draws": 100, "seed": 1})
+    assert r.status_code == 422, r.text
+    assert "without a repair time above 0 h: “a”, “b” and “c”" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("side", ["hub", "grid"])
+def test_a_hub_study_is_not_established_and_names_the_unit(side):
+    from tests.test_energy_hub_common_mode import _freeze, _weak
+
+    n = _weak()
+    name = "base" if side == "hub" else "grid_supply"
+    n.generators.at[name, "carrier"] = "own plant"
+    n.generators.at[name, "outage_rate_value"] = 0.05
+    n.generators.at[name, "mttr_hours"] = NAN
+    frozen = _freeze(n)
+    assert frozen.mc_inputs is None
+    assert f"without a repair time above 0 h: “{name}”" in frozen.mc_error
+
+
+def test_the_chain_refuses_what_reaches_it_and_keeps_its_floor():
+    with pytest.raises(MissingRepairTimeError, match="“x”"):
+        mc.transition_probs(0.05, NAN, name="x")
+    # The simulation is as before: half an hour is one step.
+    assert mc.transition_probs(0.001, 0.5) == mc.transition_probs(0.001, 1.0)
+    assert mc.transition_probs(0.0, NAN).p_fail == 0.0
+
+
+def test_the_diagram_counts_a_short_repair_time_as_entered():
+    """0.5 h at 0.1 %: 0.5 x 0.999 / 0.001 = 499.5 h between failures, not 999 h."""
+    unit = rbd.Component("x", 0.001, 0.5, 10.0)
+    lam, mu = rbd._rates(unit)
+    assert (1 / lam, 1 / mu) == (pytest.approx(499.5), pytest.approx(0.5))
+    assert lam / (lam + mu) == pytest.approx(0.001)  # the availability stays
+    assert 1 / rbd._rates(unit, hourly=True)[0] == pytest.approx(999.0)
+    assert rbd._rates(rbd.Component("y", 0.0, 0.5, 10.0))[0] == 0.0
+    long = rbd.Component("z", 0.05, 50.0, 10.0)
+    assert np.allclose(rbd._rates(long), rbd._rates(long, hourly=True), rtol=1e-15)
+    assert math.isclose(1 / rbd._rates(long)[0], 950.0)
+
+
+def test_a_unit_on_an_assumed_range_runs_and_a_typed_rate_beside_it_needs_its_hours(
+    monkeypatch,
+):
+    """The range brings its own repair time; a typed rate does not take it."""
+    from services.adequacy import assumed_ranges as A
+
+    good, bad = A.End(1.0, 10.0), A.End(4.0, 100.0)
+    monkeypatch.setattr(
+        A,
+        "CLASSES",
+        {"mill": A.MachineClass("Mill", A.Range(good, bad), "p. 1", "p. 2")},
+    )
+    units = mc.snapshot_inputs(_site(outage_rate_value=NAN, outage_range="mill")).units
+    assert [u.mttr_hours for u in units] == [100.0] * 3
+    with pytest.raises(MissingRepairTimeError, match="“a”, “b” and “c”"):
+        mc.snapshot_inputs(_site(outage_range="mill"))
+
+
+@pytest.mark.parametrize("hours, ready", [(NAN, 3), (0.0, 0), (-1.0, 0), (5.0, 3)])
+def test_the_readiness_check_counts_only_units_the_study_takes(hours, ready):
+    from services.adequacy.eh_readiness import outage_scan
+
+    n = _site("gas", mttr_hours=hours)
+    n.storage_units["outage_rate_value"] = 0.01
+    n.storage_units["mttr_hours"] = 0.0  # no study reads it
+    by_class, missing, _ = outage_scan(n, [])
+    assert by_class["Generator"] == ready
+    assert by_class["StorageUnit"] == 1
+    assert [m["name"] for m in missing] == ([] if ready else ["a", "b", "c"])

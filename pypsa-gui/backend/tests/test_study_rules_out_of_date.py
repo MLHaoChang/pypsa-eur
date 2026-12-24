@@ -403,3 +403,55 @@ def test_a_storage_s_repair_time_marks_nothing_and_a_link_s_does(component):
     _typed(n, component, mttr_hours=500.0)
     assert study_rules.own_repair_time_alone({}, n) is (component == "links")
     assert study_rules.own_repair_time_alone({}, None) is False
+
+
+@pytest.mark.parametrize("hours", [None, 0.0])
+def test_an_older_study_with_a_rate_and_no_repair_time_reads_out_of_date(
+    project, hours
+):  # noqa: F811
+    """E4-12: it ran with outages of one hour."""
+    n, live, d = project
+    _typed(n, carrier="own plant", outage_rate_value=0.05, mttr_hours=hours)
+    old = _done(d, live, before_the_rule=True)
+    note = study_state.out_of_date_note(old, ctx=live)
+    assert note.startswith(
+        "An app update now asks for a repair time beside every outage rate."
+    )
+    assert note.endswith("Enter the repair times and run the study again.")
+    before_this = {
+        **old,
+        study_rules.KEY: [study_rules.STAGED, study_rules.REPAIR_TIME],
+    }
+    assert study_state.out_of_date_note(before_this, ctx=live) == note
+
+
+@pytest.mark.parametrize(
+    "values, marked",
+    [
+        ({"carrier": "own plant", "outage_rate_value": 0.05}, True),
+        ({"outage_rate_value": 0.05, "mttr_hours": 0.0}, True),
+        ({"outage_rate_value": 0.05}, False),  # the library's repair time
+        ({"outage_rate_value": 0.05, "mttr_hours": 5.0}, False),
+        ({"outage_rate_value": 0.0}, False),
+        ({}, False),  # the library's rate and its repair time
+        ({"carrier": "no such carrier"}, False),  # no rate at all
+    ],
+)
+@pytest.mark.parametrize(
+    "component", ["generators", "links", "storage_units", "stores"]
+)
+def test_only_a_unit_or_link_without_its_repair_time_marks(component, values, marked):
+    """A storage's rate is a loss of capacity: the studies read no repair time for it."""
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "g", bus="a")
+    n.add("StorageUnit", "s", bus="a")
+    n.add("Store", "e", bus="a")
+    n.add("Link", "k", bus0="a", bus1="b")
+    _typed(n, component, **values)
+    assert study_rules.rate_without_repair_time({}, n) is (
+        marked and component in ("generators", "links")
+    )
+    assert study_rules.rate_without_repair_time({}, None) is False

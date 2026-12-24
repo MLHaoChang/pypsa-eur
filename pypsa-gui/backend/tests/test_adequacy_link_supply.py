@@ -470,11 +470,14 @@ def test_an_import_link_without_capacity_is_kept_only_for_stable_membership():
         "import Link grid_import: no capacity in any hour; not counted"
         in dropped.fleet_notes
     )
-    for data in (None, (0.01, float("inf")), (0.01, 0.0)):
-        m = _net(import_mw=0.0, import_data=data)
-        assert "link:grid_import" not in _names(
+    m = _net(import_mw=0.0, import_data=None)
+    assert "link:grid_import" not in _names(sampled_fleet(m, keep_zero_capacity=True))
+    # E4-12: a rate without a repair time is refused before a loop builds the Link.
+    for hours in (float("inf"), 0.0):
+        m = _net(import_mw=0.0, import_data=(0.01, hours))
+        with pytest.raises(OutageRateError, match="without a repair time.*“grid_import”"):
             sampled_fleet(m, keep_zero_capacity=True)
-        ), data
+        assert "link:grid_import" not in _names(sampled_fleet(m))
 
 
 def test_a_firm_link_without_capacity_is_kept_only_for_stable_membership():
@@ -997,11 +1000,8 @@ def test_the_firm_block_comparison_says_why_its_import_never_fails():
         "grid import taken as never failing: Link sampling disabled "
         "(firm-block comparison) for grid_import",
     )
-    [note] = sampled_fleet(_net(import_data=(0.01, float("inf")))).fleet_notes
-    assert note == (
-        "grid import taken as never failing: no finite MTTR in its outage "
-        "data for grid_import"
-    )
+    with pytest.raises(OutageRateError, match="without a repair time.*“grid_import”"):
+        sampled_fleet(_net(import_data=(0.01, float("inf"))))
 
 
 def test_two_input_ports_on_one_bus_share_that_buses_fuel():

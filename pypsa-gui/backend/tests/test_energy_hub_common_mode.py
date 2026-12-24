@@ -113,8 +113,16 @@ def test_a_zero_rate_draws_nothing_and_changes_nothing():
     _same(_blocks(frozen.zonal_inputs), _oracle(frozen.zonal_inputs))
 
 
-def test_a_rate_without_mttr_is_reported_not_guessed():
-    frozen = _freeze(_weak(rate=0.05))
+@pytest.mark.parametrize("mttr", [None, 0.0, -5.0])
+def test_a_rate_without_mttr_refuses_the_snapshot(mttr):
+    """E4-12: left out with a note, the event would make the result too good."""
+    frozen = _freeze(_weak(rate=0.05, mttr=mttr))
+    assert frozen.mc_inputs is None
+    assert "import_poc (common_mode_rate without a common_mode_mttr_hours above 0 h" in frozen.mc_error
+
+
+def test_a_zero_rate_needs_no_mttr():
+    frozen = _freeze(_weak(rate=0.0))
     [entry] = frozen.scope["import_common_mode"]
     assert entry["applied"] is False and "MTTR" in entry["reason"]
     _same(_blocks(frozen.zonal_inputs), _oracle(frozen.zonal_inputs))

@@ -415,6 +415,33 @@ BASIS_REFUSAL_HINT = (
     "per-carrier default applies.")
 
 
+class MissingRepairTimeError(OutageRateError):
+    """An asset has an outage rate above 0 and no usable repair time (E4-12). A subclass of
+    ``OutageRateError``, so every route's 422 and every study's refusal carries it."""
+
+
+def missing_repair_time(rate, mttr_hours) -> bool:
+    """Whether a simulation needs a repair time here and has none: the outage rate is above 0,
+    and the hours are blank, no number, 0 or less, or infinite. For a record on an assumed range
+    pass the resolved hours: the range brings its own."""
+    return _as_float(rate) > 0.0 and not is_repair_time(mttr_hours)
+
+
+def refuse_missing_repair_time(names, what: str) -> None:
+    """Raise ``MissingRepairTimeError`` over ``names`` when there is any; ``what`` names the
+    kind, e.g. ``"unit(s)"``."""
+    from services.adequacy.rare_outages import quoted
+
+    names = list(names)
+    if names:
+        raise MissingRepairTimeError(
+            f"{len(names)} {what} with an outage rate, but without a repair time above 0 h: {quoted(names)}. "
+            "The simulation needs how long one outage lasts. Without it, outages would last one hour, "
+            "which a battery bridges, and the result would be too good. Enter a repair time in hours. "
+            "If you clear the outage rate instead, the library's values apply where it has the "
+            "carrier; otherwise the asset never fails.")
+
+
 def refused_basis_text(name, basis) -> str:
     """LG-13c (GK A (63) G6): the one named reason every reader shows for an
     asset that ``basis_refusal`` refuses — the sweep, the EH report note, the

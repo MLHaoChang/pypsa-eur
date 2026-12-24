@@ -225,7 +225,7 @@ def outage_scan(net, import_links) -> tuple[
     unit, since every engine refuses it whatever the unit is."""
     import math
 
-    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    from services.adequacy.occurrence import basis_refusal, missing_repair_time, resolve_outage_params
     from services.profile_shapes import _gen_category
 
     def finite(v) -> bool:
@@ -259,7 +259,10 @@ def outage_scan(net, import_links) -> tuple[
             if not basis_ok(cls, params, name):
                 continue
             ok = (finite(params.at[name, "rate"])
-                  and finite(params.at[name, "mttr_hours"]))
+                  and finite(params.at[name, "mttr_hours"])
+                  # The study refuses 0 h or less (E4-12); it reads no storage's repair time.
+                  and (cls == "StorageUnit" or not missing_repair_time(
+                      params.at[name, "rate"], params.at[name, "mttr_hours"])))
             count += int(ok)
             if ok:
                 continue

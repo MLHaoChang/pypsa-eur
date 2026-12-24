@@ -565,6 +565,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     """
     from services.adequacy.copt import fleet_and_residual
     from services.adequacy.metrics import electrical_columns, horizon_years
+    from services.adequacy.occurrence import missing_repair_time, refuse_missing_repair_time
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
@@ -572,6 +573,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place)
+    # Here and not in the walk: the analytic screening needs no repair time.
+    refuse_missing_repair_time(
+        (u.name for u in units if missing_repair_time(u.q, u.mttr_hours)), "unit(s)")
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -791,7 +795,9 @@ def transition_probs(q, mttr_hours, *, name: str = "",
     simulated a different unavailability than the one the user entered, in the
     optimistic direction, with nothing said. Instead:
 
-    * MTTR is FLOORED at one timestep (1 h) with a logged warning naming the
+    * A missing MTTR (blank, 0 or less, infinite) beside a q above 0 is REFUSED
+      (E4-12): one hour is no repair time anyone entered.
+    * A shorter MTTR is FLOORED at one timestep (1 h) with a logged warning naming the
       unit. The floor preserves stationarity exactly: q depends only on the
       RATIO MTTF/MTTR, and flooring MTTR rescales MTTF with it.
     * A pair whose implied MTTF is under one hour is REJECTED — that is an
@@ -825,6 +831,10 @@ def transition_probs(q, mttr_hours, *, name: str = "",
     assert q < 1.0, (f"unit {name!r}: unavailability {q} ≥ 1 must be rejected "
                      "by the occurrence validator before sampling")
 
+    from services.adequacy.occurrence import missing_repair_time, refuse_missing_repair_time
+
+    if missing_repair_time(q, mttr_hours):
+        refuse_missing_repair_time([name], "unit(s)")
     step = float(step_h)
     mttr = float(mttr_hours)
     given = mttr if math.isfinite(mttr) and mttr > 0.0 else 1.0
