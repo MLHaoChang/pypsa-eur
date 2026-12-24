@@ -951,7 +951,7 @@ function splitAssumed(said: string): [string, string] {
   return at < 0 ? [said, ''] : [said.slice(0, at + 2), said.slice(at + 3)]
 }
 
-function StatusTag({ s, detail, onAssumed }: { s: CheckStatus; detail?: string | null; onAssumed?: string | null }) {
+function StatusTag({ s, detail, onAssumed }: { s: CheckStatus; detail?: string | null; onAssumed?: string | boolean | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
   const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : statusText(s, onAssumed)
   return <Tag tone={STATUS_TONE[s]}>{text}</Tag>
@@ -976,6 +976,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
   const rows: ComplianceRow[] = r.compliance_invested ?? r.compliance
+  // A switchgear check that fails did so at the assumed highest fault level, where there is one (E6-24).
+  const failsOnAssumed = (check: ComplianceRow['check'], s: CheckStatus) =>
+    s === 'fail' && !!req.assumed_fault_rule && (check === 'switchgear' || (check as string) === 'switch_fault_level')
   // As is, the sizing judged every hour; the investment's own table solves the chosen ones.
   const everyHour = new Map(r.compliance.map(c => [c.check, c]))
   // What the grid code asks that no steady-state check here can show, each named once.
@@ -1037,7 +1040,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail}
-                      onAssumed={now.on_assumed} />
+                      onAssumed={now.on_assumed || failsOnAssumed(c.check, now.status_as_is)} />
                       <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} />
                       {/* the Worst and Limit columns are the re-solved ones: the as-is value stands with its own verdict */}
                       {invested && now.value != null && (
@@ -1045,7 +1048,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                           + (now.limit != null && now.limit !== limit ? `, limit ${num(now.limit, 3)}` : '')} />
                       )}</td>
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail}
-                      onAssumed={c.on_assumed_with_measures} />
+                      onAssumed={c.on_assumed_with_measures || failsOnAssumed(c.check, c.status_with_measures)} />
                       {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>

@@ -15,3 +15,7 @@ tests/test_campus_background_harmonics.py  PASS  36p 0f  831s
 tests/test_campus_electrical_ic_source.py  PASS  20p 0f  275s
 tests/test_campus_electrical_router.py  PASS  34p 0f  21s
 tests/test_campus_electrical_milp_job.py  PASS  32p 0f  429s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  91s
+tests/test_campus_file_refusals.py  PASS  29p 0f  13s
+tests/test_campus_grid_code_live_probe.py  PASS  0p 0f  7s
+tests/test_campus_grid_code_service.py  PASS  169p 0f  56s

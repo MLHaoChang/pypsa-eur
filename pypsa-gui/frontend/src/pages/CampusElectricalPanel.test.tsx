@@ -1194,9 +1194,13 @@ describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
     const st = sized()
     st.results!.requirement = { ...st.results!.requirement, assumed_fault_rule: 'assumed-fault-level-1' }
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: false, on_assumed: null }]
+    st.results!.compliance = [{ check: 'switchgear', status_as_is: 'fail', status_with_measures: 'fail', value: 43.4,
+      limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
+      detail: 'over rating' }]
     api.state.mockResolvedValue(st)
     renderPanel()
     const row = await screen.findByTestId('fault-IT_BUS-2030')
     expect(row.querySelector('td:last-child')!.textContent).toBe('over rating at the assumed level')
+    expect(screen.getByTestId('compliance-switchgear').textContent!.match(/fail, on 1 assumed value/g)).toHaveLength(2)
   })
 })
