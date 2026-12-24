@@ -135,6 +135,76 @@ def test_drafting_again_does_not_overwrite_edits_unless_asked(hub):
     assert ce.draft(hub, overwrite=True)["campus_yaml"]
 
 
+def _with_blocks(hub, **blocks):
+    """The hub's campus file with ``blocks`` added by hand; returns the file and its text."""
+    spec = yaml.safe_load(ce.draft(hub, overwrite=True)["campus_yaml"])
+    spec["campus"].update(blocks)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    return path, path.read_text()
+
+
+SWITCHES = {"BC-20": {"kind": "bus_coupler", "from_bus": "A", "to_bus": "B", "normal_position": "open"}}
+INTERLOCKS = {"IL": {"members": ["T1", "T2"], "max_closed": 1}}
+
+
+@pytest.mark.parametrize("blocks, named", [
+    ({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks"),
+    ({"switches": SWITCHES, "interlocks": INTERLOCKS}, "switches and interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_switches_or_interlocks(hub, blocks, named, draft):
+    path, text = _with_blocks(hub, **blocks)
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("text", ["campus: {switches: null, interlocks: {}}", "campus: [", "- a", "", "campus: null"])
+def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, text):
+    path, _ = _with_blocks(hub)
+    path.write_text(text)
+    assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
+
+
+@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n"],
+                         ids=["yaml error", "beside the campus", "not text"])
+def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
+    path, _ = _with_blocks(hub)
+    path.write_bytes(raw)
+    with pytest.raises(HTTPException) as exc:
+        ce.draft(hub, overwrite=True)
+    assert exc.value.status_code == 422 and "The campus file has switches" in exc.value.detail
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("blocks, named", [({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named, draft):
+    path, text = _with_blocks(hub)
+    path.write_text(text := text + yaml.safe_dump(blocks))
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+    path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
+    if beside:
+        path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
+    for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
+        with pytest.raises(HTTPException) as exc:
+            action()
+        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+    assert path.read_text() == text
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
+    assert ce.get_state(hub)["campus_yaml"] == text
+
+
 def test_a_saved_campus_is_validated_and_a_bad_one_is_refused_with_the_field(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     spec["campus"]["pcc"]["sk_min_mva"]["value"] = 1e9
@@ -429,15 +499,17 @@ def test_the_pcc_switchgear_is_costed_to_the_campus_unless_the_operator_owns_it(
     ce.draft(hub)
     mine = ce.run(hub, {"k": 1, "pf": 0.95})
     from gridspine.static.campus_invest import ParallelRules
+    hours = {"hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     rules = ParallelRules().scope()                   # plan C13: the rules for adding units, written with the run
     def scope(res):                                   # plan C14 adds the horizon, the hub's one period: one year
         assert res["results"]["scope"]["horizon"]["period_years"] == {"2030": 1}
         return {k: v for k, v in res["results"]["scope"].items() if k != "horizon"}
-    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope(mine) == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
     assert mine["settings"]["pcc_switchgear_by_operator"] is False
     assert [r["status"] for r in pcc_switchgear_rows(mine["results"])] == ["chosen"]
     theirs = ce.run(hub, {"k": 1, "pf": 0.95, "pcc_switchgear_by_operator": True})
-    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus"}
+    assert scope(theirs) == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus",
+                             **hours}
     assert theirs["settings"]["pcc_switchgear_by_operator"] is True
     assert not [r for r in pcc_switchgear_rows(theirs["results"]) if r["status"] == "chosen"]
     assert theirs["results"]["cost"][0]["capex_eur"] < mine["results"]["cost"][0]["capex_eur"]
@@ -475,15 +547,22 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
     assert seen == ["campus", "grid_operator"]
 
 
-def test_the_hours_that_moved_a_tap_are_counted_once_each():
+def test_the_hours_that_moved_a_tap_are_counted_once_each(tmp_path, monkeypatch):
     """Counted by hand: hour 7 moved two units in two cases, hour 19 one,
-    hour 3 none; a run that did not invest has no count."""
+    hour 3 none; a run that did not invest has no count. The rows handed out
+    are the furthest moves, in the table's own order."""
     row = lambda h, case, unit, moved: {"period": 2030, "hour": h, "case": case, "transformer": unit,
                                         "group": "TR1+TR2", "tap_pos": moved, "ratio_pct": 100.0, "moved_by": moved}
     taps = [row(7, "intact", "TR1", -2), row(7, "intact", "TR2", -2), row(7, "N-1:TR1", "TR2", -4),
             row(19, "intact", "TR1", 1), row(3, "intact", "TR1", 0)]
-    assert ce._tap_hours_moved(taps) == 2
-    assert ce._tap_hours_moved([]) == 0 and ce._tap_hours_moved(None) is None
+    table = tmp_path / "taps.csv"
+    assert ce._taps(table) == {"taps": None, "tap_positions": None, "tap_hours_moved": None}
+    pd.DataFrame(taps).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": taps, "tap_positions": 5, "tap_hours_moved": 2}
+    monkeypatch.setattr(ce, "TAP_ROWS", 2)
+    assert ce._taps(table) == {"taps": [taps[0], taps[2]], "tap_positions": 5, "tap_hours_moved": 2}
+    pd.DataFrame(taps[:0], columns=list(taps[0])).to_csv(table, index=False)
+    assert ce._taps(table) == {"taps": [], "tap_positions": 0, "tap_hours_moved": 0}
 
 
 def test_the_taps_are_read_back_with_the_results_and_the_hours_that_moved_one_are_counted(hub):
@@ -674,7 +753,8 @@ def test_the_investment_summary_for_the_copilot_carries_the_caveats_with_the_num
     assert out["library_is_default"] is True and out["stale"] is False
     from gridspine.static.campus_invest import ParallelRules
     assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
-        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus"}
+        "pcc_switchgear": "campus", "parallel": ParallelRules().scope(), "pcc_tap_control": "campus",
+        "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}
     # plan C14: the hub is one period, so the horizon is one year, said with the run
     h = out["scope"]["horizon"]
     assert h["period_years"] == {"2030": 1} and h["source"] == {"2030": "single period: one year"}
@@ -736,11 +816,14 @@ def test_a_publish_that_dies_mid_rename_is_put_back(tmp_path):
 def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end):
     """E8-40: the sizing was published before the purchases and its settings
     after them, so a run that ended between the two showed the new sizing
-    beside the previous margin, and called it up to date."""
+    beside the previous margin, and called it up to date. Since E9-01 both
+    are published at the end: a stop leaves the earlier run, a refusal the new sizing."""
     from gridspine.schema.contracts import ContractError
 
     ce.draft(hub)
     ce.run(hub, {"k": 1, "margin": 0.2})
+    run_dir = ce.campus_dir(hub) / "run"
+    before = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     seen, sized, size = [], [], ce.cs.size_campus
 
     def spy(run_dir, criteria, **kw):
@@ -761,8 +844,11 @@ def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end)
     with pytest.raises((ce.CampusRunAborted, HTTPException)):
         ce.run(hub, {"k": 1, "margin": 0.6}, **kwargs)
     state = ce.get_state(hub)
+    after = {p.relative_to(run_dir).as_posix(): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
     assert sized == [0.6]
-    assert state["settings"]["margin"] == 0.6 and state["stale"] is False
+    assert (after == before) is (end == "stopped before the purchases")
+    shown = 0.6 if end == "purchase refused" else 0.2
+    assert state["settings"]["margin"] == shown and state["stale"] is False
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -1080,7 +1166,7 @@ def fake_investment(project, rows, library_text=None, scope="campus"):
     run_dir = ce.campus_dir(project) / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=INVEST_COLUMNS).to_csv(run_dir / ce.cs.INVESTMENT_CSV, index=False)
-    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope}))
+    (run_dir / ce.cs.INVEST_SCOPE_JSON).write_text(json.dumps({"pcc_switchgear": scope, "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12}))
     (run_dir / ce.USED_LIBRARY_FILE).write_text(library_text or default_library_text())
     return run_dir
 
@@ -1687,3 +1773,38 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
     ce.save_campus(row, yaml.safe_dump(spec))
     out = ce.draft(row, overwrite=True)
     assert any("assumed" in s for s in out["skipped"])
+
+
+def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_path):
+    first = "worst at MV. No load-flow solution in 1 case: period 2030 hour 0 N-1:TR1."
+    hour = "worst N-1:TR2. No load-flow solution in 1 case: period 2030 hour 0 intact."
+
+    def got(case, solved, as_is, invested=None):
+        pd.DataFrame({"case": ["intact", case], "converged": [True, solved]}).to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        for name, column, detail in ((ce.cs.COMPLIANCE_CSV, "detail", as_is),
+                                     (ce.cs.COMPLIANCE_INVESTED_CSV, "detail_with_measures", invested)):
+            (tmp_path / name).unlink(missing_ok=True)
+            if detail is not None:
+                pd.DataFrame({"check": ["campus_voltage", "switchgear"], column: [detail, None]}).to_csv(
+                    tmp_path / name, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got("N-1:TR1", True, "worst at MV") is None
+    assert got("N-1:TR1", False, first) == {"out": True, "older": False}
+    assert got("N-1:TR1", False, hour) == {"out": True, "older": False}
+    assert got("intact", False, hour) is None                                     # said, and nothing was out
+    assert got("N-1:TR1", False, "worst at MV") == {"out": False, "older": True}  # whatever its status was
+    # the page shows the table after the measures
+    assert got("N-1:TR1", False, first, "worst at MV") is None
+    assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
+    (tmp_path / ce.cs.LF_PCC_CSV).unlink()
+    assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():
+    from services.run_actions import _before_measures
+
+    assert _before_measures("worst at MV. No load-flow solution in 1 case: period 2030 hour 0 intact.") == (
+        "worst at MV. No load-flow solution before the measures in 1 case: period 2030 hour 0 intact.")
+    for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
+        assert _before_measures(other) == other

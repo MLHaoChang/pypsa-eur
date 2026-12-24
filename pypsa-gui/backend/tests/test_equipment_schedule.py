@@ -282,6 +282,26 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     }
 
 
+def test_the_compensation_says_which_hours_have_no_solution(tmp_path):
+    run = _run(tmp_path)
+    table = pd.read_csv(run / cs.SIZING_COMP_CSV)
+    lost = "the load flow found no solution in 1 of 4 hours"
+    table.assign(no_solution=lost).to_csv(run / cs.SIZING_COMP_CSV, index=False)
+    cap, ind = es._reactive(run)
+    assert cap["governing"].endswith(
+        f"hour 7; {lost}, so the size is not checked there"
+    )
+    assert ind["governing"] == f"none needed in the hours with a solution; {lost}"
+
+    lost = "the load flow found no solution in 4 of 4 hours"
+    table.assign(
+        no_solution=lost, required_mvar=float("nan"), recommended_mvar=float("nan")
+    ).to_csv(run / cs.SIZING_COMP_CSV, index=False)
+    for row in es._reactive(run):
+        assert row["rating"] is None and row["quantity"] is None
+        assert row["governing"] == f"PCC reactive band: not evaluated; {lost}"
+
+
 def test_switchgear_capex_is_bays_times_the_library_price(tmp_path):
     from gridspine.templates.campus_assets import load_asset_library, value
 
@@ -1008,3 +1028,13 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     out = es.build(_run(tmp_path))
     units = [a["unit"] for a in out["assumptions"] if isinstance(a.get("unit"), str)]
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
+
+
+def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
+    run = _run(tmp_path)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    tie = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "open"}
+    spec["campus"]["switches"] = {"TIE": tie}
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    with pytest.raises(cs.ContractError, match="switches are not supported yet"):
+        es.build(run)

@@ -56,12 +56,17 @@ export interface ComplianceRow {
 export interface TransformerSizing {
   group: string
   units: number
+  /** The smallest unit's. */
   unit_rating_mva: number
+  /** "63 + 5" when the group's units differ in size; absent or empty when they are equal. */
+  unit_ratings_mva?: string | null
   max_s_intact_mva: number
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
   adequate: boolean
+  /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
+  utilisation?: number
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -76,6 +81,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** Why the size stands for some hours only; absent when every hour has a result. */
+  not_judged?: string | null
 }
 
 export interface FaultLevel {
@@ -300,6 +307,10 @@ export interface InvestScope {
   parallel?: ParallelScope
   pcc_tap_control?: PccTapControl
   horizon?: HorizonScope
+  /** How many hours the purchases were checked at: every hour of the project (E9-01). */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
 }
 
 /** One transformer's tap in one hour and case of the re-check (plan C15,
@@ -383,6 +394,9 @@ export interface CampusResults {
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
@@ -399,6 +413,8 @@ export interface CampusResults {
   ibr_q_curve_not_computed?: boolean
   /** Null throughout when the run did not invest. */
   investment: InvestmentRow[] | null
+  /** The purchases are from before every hour was checked (E9-01). */
+  investment_out_of_date?: boolean
   cost: CostRow[] | null
   compliance_invested: InvestedComplianceRow[] | null
   history: HistoryRow[] | null
@@ -406,20 +422,22 @@ export interface CampusResults {
   scope: InvestScope | null
   /** Null when the run did not invest. */
   cost_basis?: CostBasis | null
-  /** The on-load taps of the re-check and how many critical hours moved one
+  /** The on-load taps of the re-check and how many hours moved one
    *  (plan C15); null when the run did not invest, absent in older runs. */
   taps?: TapRow[] | null
+  /** How many tap positions the run has; `taps` holds the ones that moved furthest. */
+  tap_positions?: number | null
   tap_hours_moved?: number | null
 }
 
 // ── the joint optimisation (MILP) as a background job (plan C12) ────────────
 // `POST /{name}/milp` starts it (202 with the record), `GET /{name}/milp` is the
 // record (null when no job has run since the backend started), `POST
-// /{name}/milp/cancel` asks it to stop, keeping the best point found so far.
+// /{name}/milp/cancel` asks it to stop, keeping the least-cost choice.
 
 export type MilpJobState = 'running' | 'done' | 'cancelled' | 'failed'
 /** Why the loop ended (`summary.stop`). */
-export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled'
+export type MilpStop = 'converged' | 'stalled' | 'delta_floor' | 'max_iter' | 'cancelled' | 'limit' | 'not_held' | 'fallback'
 
 /** The job's record (`campus_electrical_service.start_milp_job`). `iteration`,
  *  `max_iter` and `best_cost` are null until the loop's warm start is solved;
@@ -450,6 +468,9 @@ export interface MilpHistoryRow {
   rho?: number | null
   choice: string
   note?: string | null
+  /** The round (E9-01) and how many hours it chose for; absent in an older run. */
+  round?: number | null
+  hours?: number | null
 }
 
 /** Per need, the least-cost choice against the joint one (`campus_milp_comparison.csv`). */
@@ -470,6 +491,18 @@ export interface MilpSummary {
   milp_cost: number
   c8_feasible: boolean
   iterations: number
+  /** Every hour of the project, all of them checked; absent in a run from before E9-01. */
+  hours_total?: number
+  /** Fewer than `hours_total` where an hour has no load flow solution. */
+  hours_judged?: number
+  /** The hours the joint choice was made for. */
+  hours_in_set?: number
+  rounds?: number
+  seconds?: number
+  limit_rounds?: number
+  limit_seconds?: number
+  /** Which method the purchase shown comes from. */
+  plant_from?: 'joint' | 'least_cost'
 }
 
 /** What the last finished job chose (`run_milp/`). `fallback` is the reason the
@@ -1654,7 +1687,7 @@ export const campusApi = {
   milpStatus: (project: string) =>
     client.get<MilpJobRecord | null>(`${base(project)}/milp`, quiet).then(r => r.data ?? null),
 
-  /** Ask the running job to stop; it keeps the best point found so far. */
+  /** Ask the running job to stop; it keeps the least-cost choice. */
   cancelMilp: (project: string) =>
     client.post<{ state: MilpJobState; cancelling: boolean }>(`${base(project)}/milp/cancel`, undefined, quiet)
       .then(r => r.data),
@@ -1997,6 +2030,12 @@ export function isNoAnswer(err: unknown): boolean {
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
 }
+
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while a bound view was read among them, is said as it is (A5.2 S6c, S6d). */
+export const isWrongProjectKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
 
 /** The island sidecar changed since it was read: a 409 whose
  *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale

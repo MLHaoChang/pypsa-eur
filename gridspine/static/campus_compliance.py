@@ -36,7 +36,11 @@ check (``CHECKS``):
     near zero exchange says nothing about its reactive behaviour. When no
     hour falls on a side with a limit, nothing is judged: ``unknown``.
 
-Both read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
+``switch_loading``
+    Only for a campus with switches (``supply``): always ``unknown``, because
+    the current of a switch is not calculated yet.
+
+The two PCC checks above read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
 per-unit values scale by) and the intact rows of ``pcc``. Without the
 profile's limit, without ``p_ref_mw`` or without ``pcc``, the row is
 ``unknown`` (detail ``NO_LIMIT`` for a missing limit): never pass, never
@@ -67,6 +71,12 @@ Every row carries:
   above the band by no more than it) says so in its detail. ``source`` is the limit's own tag, so a limit
   read from an uploaded grid code and not yet confirmed says ``extracted``.
 
+With switches a case can have units on buses without supply. The campus
+voltage then fails, no other row passes, and each row names this reason first:
+no load flow was tried, so nothing says that it did not converge. A bus or a
+transformer without supply in every hour is not evaluated and keeps its row
+from passing. In a case that was solved, a voltage that is no number fails.
+
 pandas only, plus the profile's band lookup.
 """
 import math
@@ -75,6 +85,8 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS
+from gridspine.static.switches import hours_without_result, never_supplied
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -92,6 +104,9 @@ Q_TOL = 0.011
 #: Hours whose PCC ``|P|`` is below this share of ``p_ref`` have no power
 #: factor check: near zero exchange the ratio is undefined or meaningless.
 PF_MIN_P_SHARE = 0.1
+SWITCHES_NOT_LOADED = "Not judged: the app does not calculate the current through a closed switch yet."
+#: The detail of a row whose studied hours have no load flow result at all.
+NO_RESULT = "Not judged: no studied hour has a load flow result."
 #: The detail of a row whose limit the profile does not set.
 NO_LIMIT = "The grid code sets no limit for this."
 
@@ -100,7 +115,9 @@ NO_LIMIT = "The grid code sets no limit for this."
 #: ``pcc`` exchange of the hour (intact, and its reactive correction), or None
 #: (no load flow). ``cable_loading`` is ``campus_invest``'s row.
 READS = {"pcc_reactive": "pcc", "pcc_voltage": "any", "campus_voltage": "any", "transformer_loading": "any",
-         "switchgear": None, "pcc_q_band": "pcc", "pcc_power_factor": "pcc", "cable_loading": "any"}
+         "switchgear": None, "switch_loading": "any", "pcc_q_band": "pcc", "pcc_power_factor": "pcc", "cable_loading": "any"}
+#: What a row says of a case it could not read, before it names it.
+UNSOLVED = "No load-flow solution"
 #: How many unsolved cases a detail names before it only counts the rest.
 NAMED_CASES = 5
 
@@ -121,16 +138,20 @@ class Unsolved(NamedTuple):
         return (self.cases, self.cases) if reads == "any" else (self.as_is, self.after)
 
 
-def unsolved_cases(reactive, pcc) -> Unsolved:
+def unsolved_cases(reactive, pcc, cut=()) -> Unsolved:
     """What has no solution in the study's own tables. An hour whose first
-    solve gave Q but whose correction failed has a known exchange as is."""
+    solve gave Q but whose correction failed has a known exchange as is.
+    ``cut`` are the ``(period, hour, case)`` with units without supply
+    (:class:`Supply`): not unsolved, their own reason stands in the rows."""
     cases = ()
     if pcc is not None and "converged" in pcc:
         bad = pcc[~pcc["converged"].astype(bool)]
-        cases = tuple((int(r.period), int(r.hour), str(r.case)) for r in bad.itertuples(index=False))
+        cases = tuple(k for k in ((int(r.period), int(r.hour), str(r.case)) for r in bad.itertuples(index=False))
+                      if k not in cut)
     intact = {c for c in cases if c[2] == "intact"}
     bad = [((int(r.period), int(r.hour), "intact"), _finite(r.q0_mvar))
            for r in reactive[~reactive["converged"].astype(bool)].itertuples(index=False)]
+    bad = [(k, known) for k, known in bad if k not in cut]
     return Unsolved(cases, tuple(sorted(intact | {k for k, known in bad if not known})),
                     tuple(sorted(intact | {k for k, _ in bad})))
 
@@ -161,17 +182,21 @@ def withdraw_unsolved(row, unsolved: Unsolved) -> dict:
             row[col] = "unknown"
     missing = as_is or after
     if missing:
-        what = "No load-flow solution" if as_is else "No solution with the reactive correction"
+        what = UNSOLVED if as_is else "No solution with the reactive correction"
         said = f"{row['detail'].rstrip('.')}. " if row["detail"] else ""
         row["detail"] = f"{said}{what} in {_named(missing)}."
     return row
 
 
-def require_solved(pcc) -> None:
-    """Refuse a study none of whose selected hours has a solution."""
+def require_solved(pcc, cut=()) -> None:
+    """Refuse a study none of whose selected hours has a solution. With an
+    hour that has units without supply (in ``cut``, as in
+    ``unsolved_cases``) the study stands: its rows say what to change."""
     intact = pcc[pcc["case"].astype(str) == "intact"]
     if len(intact) and not intact["converged"].astype(bool).any():
         hours = [(int(r.period), int(r.hour)) for r in intact.itertuples(index=False)]
+        if any((*k, "intact") in cut for k in hours):
+            return
         raise ContractError(
             f"no selected hour has a load-flow solution, so nothing can be sized or checked: "
             f"{', '.join(f'period {p} hour {h}' for p, h in hours)}. Check the loads against the transformers and the grid connection")
@@ -205,7 +230,9 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
     for r in rows.itertuples(index=False):
         band = fixed_band or band_for(profile, bus_kv[r.bus])
         over, under = r.vm_pu - band["v_max"], band["v_min"] - r.vm_pu
-        if over >= under:
+        if math.isnan(r.vm_pu):                     # no voltage where there should be one: worse than any
+            key, limit = math.inf, band["v_min"]
+        elif over >= under:
             key, limit = over, band["v_max"]
         else:
             key, limit = under, band["v_min"]
@@ -215,6 +242,19 @@ def _voltage(rows: pd.DataFrame, profile, bus_kv, fixed_band=None):
         return None
     key, value, limit, where, band, bus, case = worst
     return ("fail" if key > 1e-9 else "pass"), value, limit, where, band, bus, case
+
+
+def _to_resize(sizing):
+    """The groups of ``size_transformers`` that need another size. One that
+    only could not be judged (``not_judged``, or a case without a load flow
+    solution) is not adequate either, and keeps its size."""
+    judged = pd.Series(True, index=sizing.index)
+    if SIZING_REASON in sizing:
+        judged &= sizing[SIZING_REASON] == ""
+    if "unconverged_hours" in sizing:
+        judged &= sizing["unconverged_hours"] == 0
+    short = ~sizing["adequate"].astype(bool)
+    return sizing[short & (judged | (sizing["utilisation"] > 1.0))] if not judged.all() else sizing[short]
 
 
 def _sized_without(group, n_minus_1, unsolved) -> str:
@@ -233,9 +273,10 @@ def _transformer_row(trafo, sizing, held=frozenset(), unsolved=Unsolved()):
     j = trafo["loading_pct"].idxmax()
     peak = float(trafo.at[j, "loading_pct"])
     as_is = "fail" if peak > 100.0 + 1e-9 else "pass"
-    recs = [f"{r.group}: {r.units} x {r.recommended_unit_mva:g} MVA recommended (now {r.unit_rating_mva:g} MVA)"
+    recs = [f"{r.group}: {r.units} x {r.recommended_unit_mva:g} MVA recommended "
+            f"(now {getattr(r, UNIT_RATINGS, '') or f'{r.unit_rating_mva:g}'} MVA)"
             + _sized_without(r.group, r.n_minus_1, unsolved)
-            for r in sizing.itertuples(index=False) if not bool(r.adequate)]
+            for r in _to_resize(sizing).itertuples(index=False)]
     tie = trafo[trafo["trafo"].astype(str).isin(held)]
     tie_over = bool(len(tie)) and float(tie["loading_pct"].astype(float).max()) > 100.0 + 1e-9
     after = "pass" if all(pd.notna(r.recommended_unit_mva) for r in sizing.itertuples(index=False)) \
@@ -254,6 +295,64 @@ def _transformer_row(trafo, sizing, held=frozenset(), unsolved=Unsolved()):
 
 def _unknown(check, unit, clause, source, detail):
     return _row(check, "unknown", "unknown", math.nan, math.nan, unit, None, clause, source, detail)
+
+
+class Supply(NamedTuple):
+    """What a study of a campus with switches adds to its tables. ``cases`` is
+    one ``(period, hour, case, HourFlow)`` per case of the load flow,
+    ``at_pcc`` the buses that are at the connection point
+    (``static/switches.at_connection_point``): not judged inside the campus."""
+    cases: list
+    at_pcc: frozenset = frozenset()
+
+    def cut(self):
+        """The cases that have units with power on buses without supply."""
+        return [c for c in self.cases if c[3].no_supply]
+
+    def never(self, names, here):
+        """Those of ``names`` that ``here(flow)`` holds in every case that converged."""
+        return sorted(n for n in names if all(n in here(f) for *_, f in self.cases if f.converged))
+
+
+def _not_supplied(rows, supply, trafo):
+    """
+    The rows with what the switches leave without supply (changes ``rows``).
+
+    A case with units without supply has no voltage, no loading and no
+    exchange: the campus voltage fails, whatever is built, and no other row
+    passes. A bus or transformer without supply in every hour was never
+    tested, so its row does not pass either. The reason stands first.
+    """
+    buses = supply.never({b for *_, f in supply.cases for b in f.not_supplied}, lambda f: f.not_supplied)
+    if buses:
+        for r in rows:
+            if r["check"] == "campus_voltage":
+                _hold_back(r, never_supplied("bus", buses))
+    if len(trafo):
+        tested = set(trafo.loc[trafo["loading_pct"].notna(), "trafo"])
+        idle = sorted(set(trafo["trafo"]) - tested)
+        if idle:
+            for r in rows:
+                if r["check"] == "transformer_loading":
+                    _hold_back(r, never_supplied("transformer", idle))
+    cut = supply.cut()
+    if cut:
+        period, hour, case, flow = cut[0]
+        why = hours_without_result(len({c[:2] for c in cut}), len({c[:2] for c in supply.cases}),
+                                   (period, hour, case), flow.no_supply)
+        for r in rows:
+            if r["check"] == "campus_voltage":
+                r.update(status_as_is="fail", status_with_measures="fail", value=math.nan, limit=math.nan,
+                         limit_min=None, limit_max=None, worst_period=period, worst_hour=hour, worst_case=case)
+            _hold_back(r, why)
+
+
+def _hold_back(row, why):
+    """``row`` no longer passes, and says ``why`` first."""
+    for status in ("status_as_is", "status_with_measures"):
+        if row[status] == "pass":
+            row[status] = "unknown"
+    row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
 
 
 class _Hour(NamedTuple):
@@ -401,9 +500,11 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     lim = float(requirement["q_limit_mvar"])
     ok = reactive[reactive["converged"].astype(bool)]
     as_known = reactive[_known(reactive)]
+    if as_known.empty and not unsolved.after:
+        return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"], NO_RESULT)
     if as_known.empty:
         return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"],
-                        f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}.")
+                        f"No reactive exchange is known. {UNSOLVED} in {_named(unsolved.after)}.")
     i = as_known["q0_mvar"].abs().idxmax()
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
@@ -424,20 +525,34 @@ def _reactive_row(reactive, comp, requirement, unsolved):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None) -> pd.DataFrame:
-    if pcc is not None and "converged" in pcc:
-        require_solved(pcc)
-    unsolved = unsolved_cases(reactive, pcc)
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None, trial=False) -> pd.DataFrame:
+    """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
+    for a campus with switches, and only then is there a ``switch_loading`` row.
+    A sizing table of such a campus without ``supply`` is refused: nothing would
+    say which hours have no result. ``trial``: a step of a search, which goes
+    on with rows that are not judged when no hour has a solution; else such a
+    study is refused (``require_solved``)."""
+    if supply is None and SIZING_REASON in sizing:
+        raise ContractError("campus_compliance: this campus has switches, so it needs supply")
+    cut = tuple(c[:3] for c in supply.cut()) if supply else ()
+    if pcc is not None and "converged" in pcc and not trial:
+        require_solved(pcc, cut)
+    unsolved = unsolved_cases(reactive, pcc, cut)
     rows = []
     comp = compensation.set_index("direction")
-    measures = bool((compensation["recommended_mvar"] > 0).any() or (~sizing["adequate"].astype(bool)).any())
+    measures = bool((compensation["recommended_mvar"] > 0).any() or len(_to_resize(sizing)))
 
     rows.append(_reactive_row(reactive, comp, requirement, unsolved))
 
     # voltages
+    if not len(bus):
+        bus = pd.DataFrame(columns=["period", "hour", "case", "bus", "vm_pu"])
     for check, sel, design in (("pcc_voltage", bus["bus"] == pcc_bus, False),
-                               ("campus_voltage", bus["bus"] != pcc_bus, True)):
+                               ("campus_voltage", ~bus["bus"].isin({pcc_bus} | (supply.at_pcc if supply else frozenset())), True)):
         own = profile.get("campus_voltage") if design else None
+        if not len(bus):                            # no case has a result, which is not "no such bus"
+            rows.append(_unknown(check, "pu", "", "assumed", NO_RESULT))
+            continue
         v = _voltage(bus[sel], profile, bus_kv, own)
         if v is None:
             rows.append(_row(check, "pass", "pass", math.nan, math.nan, "pu", None, "", "assumed",
@@ -463,8 +578,12 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         for r in rows:
             if r["check"] == "pcc_voltage" and not r["clause"].endswith(OPEN_TIE_CLAUSE):
                 r["clause"] += OPEN_TIE_CLAUSE
-    if len(trafo):
-        rows.append(_transformer_row(trafo, sizing, held, unsolved))
+    loaded = trafo[trafo["loading_pct"].notna()] if len(trafo) else trafo
+    if len(loaded):
+        rows.append(_transformer_row(loaded, sizing, held, unsolved))
+    elif len(sizing) or held:
+        rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
+                             "Not judged: no transformer has a calculated loading." if len(trafo) else NO_RESULT))
     else:
         kvs = [bus_kv[pcc_bus]] + sorted({v for b, v in bus_kv.items() if b != pcc_bus}, reverse=True)
         note = NO_TRANSFORMER.format(kv="/".join(f"{v:g}" for v in kvs) if len(kvs) > 1 else f"{kvs[0]:g}")
@@ -502,6 +621,10 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
     rows = [withdraw_unsolved(r, unsolved) for r in rows]
+    if supply is not None:
+        _not_supplied(rows, supply, trafo)
+        rows.append(_unknown("switch_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
+                             SWITCHES_NOT_LOADED))
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
 

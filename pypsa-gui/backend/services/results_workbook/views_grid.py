@@ -56,6 +56,11 @@ LABEL_COLUMNS = frozenset({"Period", "period", "hour", "snapshot", "year", "case
 
 # ── helpers ──────────────────────────────────────────────────────────────
 
+#: Said wherever the purchases of an older study are shown.
+PURCHASES_OUT_OF_DATE = ("the purchases, and the checks with them, are out of date: they were checked at the "
+                         "critical hours only. Run the campus study again.")
+
+
 def _scalar(v: Any) -> Any:
     if isinstance(v, (list, tuple)):
         return "; ".join(map(str, v))
@@ -271,6 +276,8 @@ def _grid_code(run, project) -> ViewData | None:
                         "hours, not a compliance certificate.", NO_PERIODS])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -317,6 +324,8 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
+    if res.get("investment_out_of_date"):
+        d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
     cost = res.get("cost") or []
     if cost:
         periods = {str(p) for p in _periods(n)}

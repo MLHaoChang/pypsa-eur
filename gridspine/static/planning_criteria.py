@@ -1000,15 +1000,18 @@ def screen_planning(net, contingencies, dispatch, loads, hour, registry, *, cont
                 continue
             s2 = final
         s2_pct, s2_branch = _worst(s2.loading, ids)
-        ok2 = s2_pct <= LOADING_MAX_PCT and excursion(s2.vm, bands) <= V_TOL
+        away = excursion(s2.vm, bands)
+        ok2 = s2_pct <= LOADING_MAX_PCT and away <= V_TOL
         rows.append(_row(
             r, hour, converged=True, **stage1,
             stage2_loading_pct=s2_pct, stage2_branch=s2_branch,
-            stage2_min_vm_pu=min(s2.vm.values()), stage2_max_vm_pu=max(s2.vm.values()),
+            stage2_min_vm_pu=min(s2.vm.values()), stage2_max_vm_pu=max(s2.vm.values()), stage2_excursion_pu=away,
             stage2_verdict="pass" if ok2 else "fail",
             remedial=_moved(moves, mw), note="; ".join(n for n in notes if n), **angle, **lost,
         ))
     results = validate_planning_results(pd.DataFrame(rows, columns=list(PLANNING_RESULT_COLUMNS)))
+    # how far the worst bus is outside its band after remedial action (0 within it), beside the contract's columns
+    results["stage2_excursion_pu"] = [r.get("stage2_excursion_pu", np.nan) for r in rows]
     base_used = _bands(base, live(base), profile, by_kv)[1].values()
     report = {
         "counts": {k: int(n) for k, n in cset["kind"].value_counts().sort_index().items()},

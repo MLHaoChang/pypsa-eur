@@ -187,6 +187,35 @@ def test_a_milp_made_stale_by_the_campus_gives_way_to_a_stale_least_cost_run(hub
     assert [a["name"] for a in out["assets"]] == least_cost_names(hub)
 
 
+def _without_the_mark(path, *keys):
+    record = json.loads(path.read_text())
+    inner = record
+    for key in keys:
+        inner = inner[key]
+    del inner["hours_rule"]
+    path.write_text(json.dumps(record))
+
+
+def test_a_milp_checked_at_the_selected_hours_only_gives_way(hub, monkeypatch):
+    """E9-01: an older result, without the mark of a check at every hour, is out of date."""
+    run_milp(hub, monkeypatch)
+    _without_the_mark(milp_dir(hub) / ce.MILP_SUMMARY_FILE, "summary")
+    assert ce.get_milp(hub)["stale"] is True
+    assert ce.owner_assets_response(hub)["study_method"] == "least_cost"
+
+
+def test_purchases_checked_at_the_selected_hours_only_are_stale(hub):
+    """E9-01: the investment case refuses them, as it refuses any stale study."""
+    ce.run(hub, SETTINGS)
+    assert ce.owner_assets_response(hub)["stale"] is False
+    assert ce.get_investment(hub)["investment_out_of_date"] is False
+    _without_the_mark(run_dir(hub) / ce.cs.INVEST_SCOPE_JSON)
+    assert ce.owner_assets_response(hub)["stale"] is True
+    assert ce.get_investment(hub)["investment_out_of_date"] is True
+    (run_dir(hub) / ce.cs.INVEST_SCOPE_JSON).write_text("{")
+    assert ce.invested_every_hour(run_dir(hub)) is False
+
+
 def test_a_milp_made_stale_by_the_library_gives_way(hub, monkeypatch):
     run_milp(hub, monkeypatch)
     ce.save_library(hub, library_with(scaled_capex(2)))

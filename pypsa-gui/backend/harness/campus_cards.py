@@ -218,7 +218,7 @@ def _milp_preview(args: dict) -> list[dict]:
              "settings": settings},
             _note(name, 0, f"Settings: {_milp_settings_text(settings)}."),
             _note(name, 1, "Runs for minutes in the background from the last campus run; cancelling keeps the "
-                           "best choice found so far.")]
+                           "least-cost choice.")]
 
 
 def _milp_back(args: dict, rows: list[dict]) -> list:

@@ -59,6 +59,7 @@ def _planning(
     unscreened=(),
     excluded=(),
     table_fails=None,
+    hours=(168, 168),
 ):
     run = _run_dir(d)
     meta = {
@@ -68,6 +69,9 @@ def _planning(
         "excluded": list(excluded),
         "not_converged": list(not_converged),
         "unscreened": list(unscreened),
+        "hours_rule": "every-hour-1",
+        "hours_total": hours[0],
+        "hours_judged": hours[1],
         "source": "campus N-1 (branches and units)",
         "profile": "demo",
         "notes": [],
@@ -77,17 +81,24 @@ def _planning(
     rows = [
         {
             "period": 2030,
-            "hour_kind": "max_import",
             "contingency_id": f"c{i}",
             "kind": "branch",
             "hour": 3,
             "verdict": "fail" if i < fails else "pass",
+            "hours_due": hours[0],
+            "hours_judged": hours[1],
+            "hours_failed": 41 - i if i < fails else 0,
+            "failing_hours": "3-43" if i < fails else "",
+            "worst_loading_hour": 158,
+            "worst_loading_pct": 107.46 if i < fails else 86.3,
         }
         for i in range(cases)
     ]
     pd.DataFrame(
         rows,
-        columns=["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"],
+        columns=None
+        if rows
+        else ["period", "contingency_id", "kind", "hour", "verdict"],
     ).to_csv(run / "campus_planning.csv", index=False)
 
 
@@ -127,9 +138,85 @@ def test_a_consistent_pass_passes(tmp_path):
         ": thermal, voltage and angle limits after each contingency"
     )
     assert row["note"] == (
-        "Contingencies from campus N-1 (branches and units). 4 cases screened at each period's "
-        "maximum-import and maximum-export hour. 0 fail."
+        "Contingencies from campus N-1 (branches and units). 4 outages "
+        "screened at every hour of the project (168). 0 fail."
     )
+
+
+def test_a_pass_whose_rows_judged_fewer_hours_than_due_is_refused(tmp_path):
+    """The summary says every hour was judged, one row says 160 of 168."""
+    _planning(tmp_path)
+    path = next(tmp_path.rglob("campus_planning.csv"))
+    rows = pd.read_csv(path)
+    rows.loc[0, "hours_judged"] = 160
+    rows.to_csv(path, index=False)
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown"
+    assert "disagrees with its own counts" in row["note"]
+
+
+def test_the_same_outage_in_two_periods_says_that_each_period_counts(tmp_path):
+    _planning(tmp_path, cases=2)
+    table = tmp_path / "campus_electrical/run/campus_planning.csv"
+    frame = pd.read_csv(table)
+    frame.loc[1, "period"] = 2040
+    frame.to_csv(table, index=False)
+    assert (
+        "2 outages (each period counted) screened"
+        in _card(tmp_path)[G.PLANNING_ID]["note"]
+    )
+
+
+@pytest.mark.parametrize("lacks", ["mark", "summary", "table"])
+def test_a_screen_of_two_hours_per_period_is_out_of_date_never_a_verdict(
+    tmp_path, lacks
+):
+    _planning(tmp_path)
+    run = tmp_path / "campus_electrical" / "run"
+    if lacks != "table":
+        meta = json.loads((run / ce.PLANNING_META).read_text())
+        for key in (
+            ["hours_rule"] if lacks == "mark" else ["hours_total", "hours_judged"]
+        ):
+            del meta[key]
+        (run / ce.PLANNING_META).write_text(json.dumps(meta))
+    else:
+        table = pd.read_csv(run / "campus_planning.csv")
+        table.drop(columns=["hours_due", "failing_hours"]).to_csv(
+            run / "campus_planning.csv", index=False
+        )
+    if lacks == "mark":  # what the page and the chat read
+        assert ce._planning_results(run)["out_of_date"] is True
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown" and row["project_value"] is None
+    assert row["note"].startswith("Out of date: this run screened each outage at two")
+
+
+def test_hours_that_were_not_judged_never_pass(tmp_path):
+    _planning(tmp_path, verdict="incomplete", hours=(168, 167))
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert row["verdict"] == "unknown"
+    assert "screened at 167 of 168 hours, so the screen cannot pass." in row["note"]
+    _planning(tmp_path, verdict="pass", hours=(168, 167))
+    assert _card(tmp_path)[G.PLANNING_ID]["verdict"] == "unknown"
+
+
+def test_a_pass_with_a_row_that_was_not_judged_is_unknown(tmp_path):
+    _planning(tmp_path)
+    path = tmp_path / "campus_electrical" / "run" / "campus_planning.csv"
+    table = pd.read_csv(path)
+    table.loc[0, "verdict"] = "not_judged"
+    table.to_csv(path, index=False)
+    assert _card(tmp_path)[G.PLANNING_ID]["verdict"] == "unknown"
+
+
+def test_the_failing_outages_are_named_with_their_hours(tmp_path):
+    _planning(tmp_path, verdict="fail", failures=4)
+    assert (
+        "4 fail. “c0” in 2030 fails at 41 of 168 hours, 107.5 % loading at worst (hour 158). "
+        "“c1” in 2030 fails at 40 of 168 hours, 107.5 % loading at worst (hour 158). "
+        "“c2” in 2030 fails at 39 of 168 hours, 107.5 % loading at worst (hour 158). 1 more fails."
+    ) in _card(tmp_path)[G.PLANNING_ID]["note"]
 
 
 def test_a_failing_case_fails(tmp_path):
@@ -139,23 +226,19 @@ def test_a_failing_case_fails(tmp_path):
 
 
 def test_a_non_converged_case_is_a_violation(tmp_path):
-    _planning(
-        tmp_path, verdict="fail", not_converged=["period 2030 hour 3 (max_import)"]
-    )
+    _planning(tmp_path, verdict="fail", not_converged=["period 2030 hour 3"])
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "fail" and row["project_value"] == 1
     assert (
-        "1 load flow did not solve, and each counts as a violation (period 2030 hour 3 (max_import))."
-        in row["note"]
+        "The load flow has no solution before any outage, which fails every outage of the hour "
+        "(period 2030 hour 3)." in row["note"]
     )
 
 
 def test_a_pass_with_a_non_converged_case_disagrees_with_itself_and_is_unknown(
     tmp_path,
 ):
-    _planning(
-        tmp_path, verdict="pass", not_converged=["period 2030 hour 3 (max_import)"]
-    )
+    _planning(tmp_path, verdict="pass", not_converged=["period 2030 hour 3"])
     row = _card(tmp_path)[G.PLANNING_ID]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (
@@ -197,7 +280,7 @@ def test_nothing_screened_never_passes(tmp_path):
     assert row["verdict"] == "unknown"
     assert row["note"] == (
         "Contingencies from campus N-1 (branches and units). No contingency was screened, so the "
-        "screen cannot pass. 1 hour had no contingency to screen."
+        "screen cannot pass. No contingency to screen (period 2030 hour 3)."
     )
 
 

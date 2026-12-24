@@ -27,10 +27,8 @@ from gridspine.drivers.campus_study import (
     STRENGTH_GROUPS_CSV,
     _gc03_case_verdict,
     _gc03_hour_net,
-    _gc03_hours,
     _gc03_source,
     _gc03_strength,
-    _vs_period,
     campus_tables,
     draft_from_project,
     load_run_campus,
@@ -42,10 +40,12 @@ from gridspine.drivers.campus_study import (
 )
 from gridspine.ingest.campus import build_campus
 from gridspine.ingest.contingency_list import read_contingency_list
-from gridspine.schema.campus import P_TOL_MW
+from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.static import strength_outages
 from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.every_hour import alike_hours
+from gridspine.static.planning_hours import INTACT_UNSOLVED, hour_ranges
 from tests.gridspine.test_campus_hourly import solved_hub
 
 # --------------------------------------------------------------------------
@@ -302,31 +302,6 @@ def test_a_switched_off_converter_injects_nothing_in_the_net_and_the_tables():
     assert float(dispatch.set_index("unit_id").at["WT", "p_mw"]) == 1.0
 
 
-def _pcc(tmp_path, p_mw):
-    pd.DataFrame(
-        {
-            "period": 2030,
-            "hour": range(len(p_mw)),
-            "case": "intact",
-            "converged": True,
-            "p_mw": p_mw,
-        }
-    ).to_csv(tmp_path / LF_PCC_CSV, index=False)
-    return _gc03_hours(tmp_path, [2030])[2030]
-
-
-def test_a_period_that_never_exports_has_no_max_export_hour(tmp_path):
-    assert _pcc(tmp_path, [5.0, 2.0, 8.0]) == [("max_import", 2), ("min_import", 1)]
-
-
-def test_a_period_that_exports_names_its_max_export_hour(tmp_path):
-    assert _pcc(tmp_path, [5.0, -3.0, 8.0]) == [("max_import", 2), ("max_export", 1)]
-
-
-def test_a_period_at_exactly_zero_exchange_does_not_export(tmp_path):
-    assert _pcc(tmp_path, [5.0, 0.0]) == [("max_import", 0), ("min_import", 1)]
-
-
 # --------------------------------------------------------------------------
 # the campus run on the shared hub fixture
 # --------------------------------------------------------------------------
@@ -357,34 +332,43 @@ def test_the_run_writes_both_csvs_and_islanding_is_never_skipped(sized):
 
     planning = planning_campus(sized)
     table = pd.read_csv(sized / PLANNING_CSV)
-    # the hub imports in every hour, so its second hour is the least import, not an export
-    assert set(table["hour_kind"]) == {"max_import", "min_import"}
+    # one row per period and outage, each over every hour of the solved project
+    hours = len(solved_hub().snapshots)
+    assert not table.duplicated(["period", "contingency_id"]).any()
+    assert (table[["hours_due", "hours_judged"]] == hours).all(axis=None)
     trafo = table[table["contingency_id"] == "GRID-MV-1"]
     assert len(trafo) and (trafo["verdict"] == "fail").all() and trafo["islanded"].all()
+    assert (trafo["failing_hours"] == f"0-{hours - 1}").all()
     assert planning["verdict"] == "fail" and planning["failures"] == len(trafo)
     assert planning["notes"].count(NO_EMERGENCY_NOTE) == 1
     # H5: and once in every row note
     assert (table["note"].fillna("").str.count(NO_EMERGENCY_NOTE) == 1).all()
 
 
-def test_the_import_hour_is_the_voltage_stability_pick(sized):
-    lf = {"pcc": pd.read_csv(sized / LF_PCC_CSV)}
-    hours = _gc03_hours(sized, [2030, 2040])
-    for period, picks in hours.items():
-        assert (
-            dict(picks)["max_import"]
-            == _vs_period(
-                {
-                    **lf,
-                    "bus": pd.DataFrame(
-                        columns=["period", "case", "bus", "hour", "vm_pu"]
-                    ),
-                },
-                "GRID",
-                period,
-                1e9,
-            )[-1]
-        )
+def test_an_hour_without_a_solution_fails_every_outage_and_names_the_cause(sized):
+    """One hour of 2030 draws far more than the grid can carry."""
+    hourly, pcc = campus_tables(sized)
+    load = load_run_campus(sized).units.query("kind == 'load'").index[0]
+    at = (hourly["period"] == 2030) & (hourly["hour"] == 1)
+    more = 50000.0
+    hourly.loc[at & (hourly["unit_id"] == load), "p_mw"] -= more
+    pcc.loc[(pcc["period"] == 2030) & (pcc["hour"] == 1), "import_mw"] += more
+    hourly.to_csv(sized / HOURLY_CSV, index=False)
+    pcc.to_csv(sized / PCC_CSV, index=False)
+    out = planning_campus(sized)  # sized before: the screen finds the hour itself
+    assert out["verdict"] == "fail"
+    assert out["not_converged"] == ["period 2030 hour 1"]
+    assert "period 2030 hour 1: no load flow solution before any outage" in out["notes"]
+    table = pd.read_csv(sized / PLANNING_CSV).set_index(["period", "contingency_id"])
+    first = table.loc[2030].drop(index="GRID-MV-1")
+    assert (first["verdict"] == "fail").all() and (first["failing_hours"] == "1").all()
+    assert (first["worst_unsolved_hour"] == 1).all()
+    assert (first["worst_unsolved_cause"] == INTACT_UNSOLVED).all()
+    # the hour without figures hides none of the others
+    assert (first["worst_loading_pct"] > 0).all() and (
+        first["worst_loading_hour"] != 1
+    ).all()
+    assert (table.loc[2040].drop(index="GRID-MV-1")["verdict"] == "pass").all()
 
 
 def test_an_empty_set_is_not_evaluated_never_pass(sized):
@@ -392,9 +376,9 @@ def test_an_empty_set_is_not_evaluated_never_pass(sized):
     out = planning_campus(str(sized), contingencies=empty)  # a str run dir is taken too
     assert out["verdict"] == "not_evaluated"
     # every screened hour is named as having nothing to screen, never passed over
-    assert out["unscreened"] and len(out["unscreened"]) == sum(
-        "no contingency to screen" in n for n in out["notes"]
-    )
+    last = len(solved_hub().snapshots) - 1
+    assert out["unscreened"] == [f"period {p} hours 0-{last}" for p in (2030, 2040)]
+    assert sum("no contingency to screen" in n for n in out["notes"]) == 2
 
 
 def test_each_hour_is_screened_on_its_own_period_s_slice(sized, monkeypatch):
@@ -407,9 +391,9 @@ def test_each_hour_is_screened_on_its_own_period_s_slice(sized, monkeypatch):
 
     monkeypatch.setattr(campus_study, "_gc03_hour_net", spy)
     planning_campus(sized)
-    picks = [
-        (p, h) for p, hs in _gc03_hours(sized, [2030, 2040]).items() for _, h in hs
-    ]
+    every = [(p, h) for p in (2030, 2040) for h in range(len(solved_hub().snapshots))]
+    # hours with the same units and powers are run once
+    picks = list(dict.fromkeys(alike_hours(every, [hourly]).values()))
     assert [h for h, _ in seen] == [h for _, h in picks]
     for (period, hour), (_, rows) in zip(picks, seen):
         want = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
@@ -499,11 +483,15 @@ def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
     summary = planning_campus(sized)
     assert list(summary) == [
         "verdict",
+        "hours_rule",
         "cases",
         "failures",
         "excluded",
         "not_converged",
         "unscreened",
+        "hours_missing",
+        "hours_total",
+        "hours_judged",
         "source",
         "profile",
         "notes",
@@ -576,7 +564,9 @@ def test_a_base_case_that_does_not_converge_fails(sized, monkeypatch):
 
     monkeypatch.setattr(planning_criteria, "screen_planning", boom)
     out = planning_campus(sized)
-    assert out["verdict"] == "fail" and out["cases"] == 0 and out["not_converged"]
+    table = pd.read_csv(sized / PLANNING_CSV)
+    assert out["verdict"] == "fail" and out["not_converged"]
+    assert out["failures"] == out["cases"] == len(table) > 0
 
 
 def test_a_period_with_no_converged_hour_fails(sized):
@@ -590,7 +580,9 @@ def test_a_period_with_no_converged_hour_fails(sized):
         ),
     )
     # nothing screened at all, but the failed intact flow is a violation
-    assert out["verdict"] == "fail" and out["not_converged"] == ["period 2040"]
+    assert out["verdict"] == "fail" and out["not_converged"] == [
+        f"period 2040 hours {hour_ranges(pcc.loc[pcc['period'] == 2040, 'hour'])}"
+    ]
 
 
 def test_a_poc_at_exactly_1_kv_carries_no_c_min():
@@ -669,11 +661,10 @@ def test_the_emergency_note_follows_each_hour_s_ratings(sized, monkeypatch):
     assert len(calls) > 1
     assert NO_EMERGENCY_NOTE not in out["notes"]  # some hour had a rating
     table = pd.read_csv(sized / PLANNING_CSV)
-    first = (table["period"] == table["period"].min()) & (
-        table["hour_kind"] == "max_import"
-    )
+    # each row's note is that of the hour it shows
+    rated = (table["period"] == 2030) & (table["hour"] == 0)
     counts = table["note"].fillna("").str.count(NO_EMERGENCY_NOTE)
-    assert (counts[first] == 0).all() and (counts[~first] == 1).all()
+    assert (counts[~rated] == 1).all() and (counts[rated] == 0).all()
 
 
 def test_an_hour_with_no_contingency_makes_an_otherwise_passing_screen_incomplete(
@@ -702,11 +693,11 @@ def test_the_planning_csv_leads_with_its_key_columns(sized):
     cols = pd.read_csv(sized / PLANNING_CSV).columns
     assert list(cols[:6]) == [
         "period",
-        "hour_kind",
         "contingency_id",
         "kind",
-        "hour",
         "verdict",
+        "hours_due",
+        "hours_judged",
     ]
 
 

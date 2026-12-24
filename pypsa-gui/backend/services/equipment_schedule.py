@@ -440,6 +440,9 @@ def _reactive(run: Path) -> list:
             if _num(r.worst_period) is not None
             else ""
         )
+        lost = _text(
+            getattr(r, "no_solution", None)
+        )  # "the load flow found no solution in 1 of 4 hours"
         rows.append(
             _row(
                 kind="reactive",
@@ -449,11 +452,13 @@ def _reactive(run: Path) -> list:
                 unit="Mvar",
                 quantity=None if q is None else 1 if q > 0 else 0,
                 governing=(
-                    f"PCC reactive band: {NOT_EVALUATED}"
+                    f"PCC reactive band: {NOT_EVALUATED}{f'; {lost}' if lost else ''}"
                     if q is None
                     else f"PCC reactive band: {_fmt(r.required_mvar, '.1f', ' Mvar')} + {_fmt(r.margin, '.0%')} margin"
-                    f"{when}"
+                    f"{when}{f'; {lost}, so the size is not checked there' if lost else ''}"
                     if q > 0
+                    else f"none needed in the hours with a solution; {lost}"
+                    if lost
                     else "none needed: the PCC stays in its band"
                 ),
                 source="computed",
@@ -794,7 +799,9 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    cs.refuse_switches(spec, __name__)
+    spec = spec["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)

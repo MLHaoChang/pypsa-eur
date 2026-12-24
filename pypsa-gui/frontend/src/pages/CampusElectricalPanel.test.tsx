@@ -99,6 +99,12 @@ vi.mock('../api/flow', async (importOriginal) => ({
   getReliabilityGoal: (...a: unknown[]) => goalApi.getReliabilityGoal(...a),
 }))
 
+const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
+  need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
+  opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
+  action: 'buy', purchase: 1, build_year: 2030,
+})
+
 function renderPanel(Panel: typeof CampusElectricalPanel = CampusElectricalPanel) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}><Panel /></QueryClientProvider>)
@@ -460,11 +466,6 @@ describe('CampusElectricalPanel', () => {
     const s = sized()
     const site = { ...s.results!.transformers[0], group: 'SITE_TRANSFO', unit_rating_mva: 100, adequate: true,
                    n_minus_1: true, recommended_unit_mva: 50 }
-    const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
-      need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
-      opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
-      action: 'buy', purchase: 1, build_year: 2030,
-    })
     api.state.mockResolvedValue({ ...s, results: { ...s.results!,
       transformers: [s.results!.transformers[0], site],
       investment: [buy('transformer SITE_TRANSFO', 'TR_33_11_25', 3), buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)],
@@ -517,6 +518,62 @@ describe('CampusElectricalPanel', () => {
     renderPanel()
     const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
     expect(v.textContent).toBe('undersized')
+  })
+
+  it('does not call a size undersized when only the load flow did not converge', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, adequate: false, utilisation: 0.8, unconverged_hours: 2 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toBe('not confirmed')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe('undersized')
+    cleanup()
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t], cost: [], history: [], unresolved: [],
+      investment: [buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)] } })
+    renderPanel()
+    const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
+    expect(bought).toContain('drafted rating not confirmed')
+  })
+
+  it('says when the compensation is sized without some of the hours', async () => {
+    const s = sized()
+    const why = 'The load flow found no solution in 1 of 4 hours, so the size is for the other hours only. First one: period 2030, hour 1.'
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!,
+      compensation: s.results!.compensation.map(c => ({ ...c, not_judged: why })) } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('comp-not-judged')).textContent).toBe(why)
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    expect(screen.queryByTestId('comp-not-judged')).toBeNull()
+  })
+
+  it('names the units of a group that differ in size', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, unit_rating_mva: 5 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
+      { ...t, group: 'UNEQUAL', unit_ratings_mva: '63 + 5' }, { ...t, group: 'EQUAL', unit_ratings_mva: null }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-UNEQUAL')).textContent).toContain('63 + 5 MVA')
+    expect(screen.getByTestId('trafo-EQUAL').textContent).toContain('2 × 5 MVA')
+  })
+
+  it('says once what no solution can mean, and that an older run passed beside one', async () => {
+    const s = sized()
+    const shown = async (unsolved: { out: boolean, older: boolean } | null) => {
+      cleanup()
+      api.state.mockResolvedValue({ ...s, results: { ...s.results!, unsolved } })
+      renderPanel()
+      await screen.findByTestId('compliance-pcc_reactive')
+      return [screen.queryByTestId('compliance-no-solution'), screen.queryByTestId('compliance-older-run')].map(e => e?.textContent ?? null)
+    }
+    expect(await shown(null)).toEqual([null, null])
+    expect(await shown({ out: false, older: false })).toEqual([null, null])
+    expect(await shown({ out: true, older: true })).toEqual([
+      'No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.',
+      'This run is from before the app checked for hours without a solution. Run the campus study again.'])
   })
 
   it('shows the transformer and compensation recommendations', async () => {
@@ -771,14 +828,14 @@ describe('CampusElectricalPanel', () => {
       expect(line.textContent).not.toContain('Iteration 0')
     })
 
-    it('says a finished result is stale once the least-cost run it came from has changed', async () => {
+    it('says a finished result is out of date once the least-cost run it came from has changed', async () => {
       const s = leastCost()
       for (const [state, stop] of [['done', 'converged'], ['cancelled', 'cancelled']] as const) {
         api.state.mockResolvedValue({ ...s, milp: { status: null, results: null, stale: true } })
         api.milpStatus.mockResolvedValue(record({ state, stop, finished_at: 2 }))
         const view = renderPanel()
         const line = await screen.findByTestId('milp-progress')
-        await waitFor(() => expect(line.textContent).toMatch(/stale/))
+        await waitFor(() => expect(line.textContent).toMatch(/out of date/))
         expect(line.textContent).not.toMatch(/shown under/)
         view.unmount()
       }

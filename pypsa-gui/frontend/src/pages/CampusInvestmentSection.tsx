@@ -17,9 +17,9 @@
 // horizon, flagging an assumed span, with the run's notes.
 //
 // The on-load taps (plan C15) are stated under the table: how they act (per
-// critical hour and per case, an N-1 case after the tap changers act with the
-// reactive dispatch held), how many critical hours moved one, who moves the PCC
-// transformer's, and every position used in a collapsed table.
+// hour and per case, an N-1 case after the tap changers act with the
+// reactive dispatch held), how many hours moved one, who moves the PCC
+// transformer's, and the positions used in a collapsed table.
 //
 // The joint optimisation (plan C12) is a block of its own beside it, when a job
 // has finished: what it buys and its cost against the least-cost choice, need by
@@ -32,7 +32,7 @@
 import { assetLabel } from './results/investment/financeModel'
 import {
   type CampusMilp, type CampusState, type CostBasis, type CostRow, type HistoryRow, type HorizonScope, type HubCost,
-  type InvestmentRow, type InvestStatus, type MilpHistoryRow, type MilpStop, type ParallelScope, type PccTapControl,
+  type InvestmentRow, type InvestStatus, type MilpHistoryRow, type MilpStop, type MilpSummary, type ParallelScope, type PccTapControl,
   type TapRow,
 } from '../api/campusElectrical'
 import type { ReactNode } from 'react'
@@ -75,24 +75,25 @@ const TAP_SCOPE_TEXT: Record<PccTapControl, string> = {
   grid_operator: "PCC transformer taps: held by the grid operator at the campus file's position",
 }
 
-/** How the on-load taps acted in the re-check (plan C15), and every position
+/** How the on-load taps acted in the re-check (plan C15), and the positions
  *  used, collapsed. Absent for a run from before taps were modelled. */
-function TapsBlock({ taps, moved, hours, control }: {
-  taps: TapRow[]; moved: number | null | undefined; hours: number; control: PccTapControl | undefined
+function TapsBlock({ taps, positions, moved, hours, control }: {
+  taps: TapRow[]; positions: number; moved: number | null | undefined; hours: number; control: PccTapControl | undefined
 }) {
   return (
     <div className="mt-3">
       <p data-testid="invest-taps-summary" className="text-[12px]">
         {taps.length === 0
           ? "No transformer has on-load tap data: every tap stays at the campus file's position."
-          : `On-load taps: set per critical hour and per case (an N-1 case after the tap changers act, the reactive `
-            + `dispatch held), parallel units together, nearest neutral; ${moved ?? 0} of the ${hours} critical `
+          : `On-load taps: set per hour and per case (an N-1 case after the tap changers act, the reactive `
+            + `dispatch held), parallel units together, nearest neutral; ${moved ?? 0} of the ${hours} `
             + `hours moved a tap. Off-circuit taps stay at the campus file's position.`}
       </p>
       {control && <p data-testid="invest-tap-scope" className="text-[12px]">{TAP_SCOPE_TEXT[control]}</p>}
       {taps.length > 0 && (
         <details data-testid="invest-taps" className="mt-1 text-[12px]">
-          <summary className="cursor-pointer text-muted">Tap positions ({taps.length})</summary>
+          <summary className="cursor-pointer text-muted">{positions > taps.length ? `Tap positions (the ${taps.length} that moved furthest, of ${positions})`
+              : `Tap positions (${positions})`}</summary>
           <TableScroll>
             <table className="w-full text-[12px] mt-1">
               <thead>
@@ -213,7 +214,7 @@ function IcSourceLine({ state }: { state: CampusState }) {
   const milp = state.milp?.results ? state.milp : null
   let why = ''
   if (method === 'least_cost' && milp) {
-    if (milp.stale) why = ' The joint optimisation is stale; run it again to use it.'
+    if (milp.stale) why = ' The joint optimisation is out of date; run it again to use it.'
     else if (milp.results!.fallback != null) why = ' The joint optimisation kept the least-cost choice.'
   }
   return (
@@ -258,6 +259,18 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         title="Investment"
         hint="what the study buys, at least cost, re-checked by AC load flow"
       >
+        {r.investment_out_of_date && (
+          <p data-testid="invest-out-of-date" role="status"
+             className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+            Out of date: these purchases were checked at the critical hours only, so they can fail at another hour. Run
+            the study again before using them.
+          </p>
+        )}
+        {!r.investment_out_of_date && r.scope?.hours_total != null && (
+          <p data-testid="invest-hours" className="text-[12px] mb-2">
+            Checked at {hoursChecked(r.scope.hours_total, r.scope.hours_judged)}
+          </p>
+        )}
         <p className="text-[11.5px] text-muted mb-2">
           Prices come from the asset library; the shipped library's costs are reference values from cited public
           sources (source: literature) or assumed where none was found, not quotes.
@@ -284,7 +297,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
           </div>
         )}
         {r.taps != null && (
-          <TapsBlock taps={r.taps} moved={r.tap_hours_moved} hours={r.selection.length}
+          <TapsBlock taps={r.taps} positions={r.tap_positions ?? r.taps.length} moved={r.tap_hours_moved}
+                     hours={r.scope?.hours_total ?? r.selection.length}
                      control={r.scope?.pcc_tap_control} />
         )}
         <HistoryList rows={history} />
@@ -327,6 +341,9 @@ const STOP_TEXT: Record<MilpStop, string> = {
   delta_floor: 'stopped: the trust region shrank to its floor',
   max_iter: 'stopped at the iteration cap',
   cancelled: 'cancelled',
+  limit: 'stopped at the search limit',
+  not_held: 'stopped: no purchase held at every hour',
+  fallback: 'not started',
 }
 
 /** `1 iteration`, `3 iterations`. */
@@ -346,7 +363,7 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   return (
     <div data-testid="campus-milp">
       <PageSection title="Joint optimisation" hint="every asset chosen together (MILP), beside the least-cost choice">
-        {milp.stale && (
+        {milp.stale && s.hours_total != null && (
           <p data-testid="milp-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
             The least-cost run this was based on has changed since. Run the joint optimisation again before using
             these numbers.
@@ -361,9 +378,10 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           <p data-testid="milp-cancelled" className="text-[12px] text-warn mb-1">
             Cancelled before it finished: {m.fallback == null
               ? 'the best choice found so far is shown, AC-checked.'
-              : 'it had found nothing cheaper, so the least-cost choice is kept.'}
+              : 'the least-cost choice is kept.'}
           </p>
         )}
+        <MilpHours s={s} />
         {m.fallback != null && (
           <p data-testid="milp-fallback" className="text-[12px] mb-1">
             <Tag tone="neutral">least-cost choice kept</Tag> {m.fallback}
@@ -404,6 +422,35 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
   )
 }
 
+/** "every hour of the project (168)." or how many of them, and why not the rest. */
+function hoursChecked(total: number, judged: number = total): string {
+  const left = total - judged
+  if (left <= 0) return `every hour of the project (${total}).`
+  return `${judged} of the project's ${total} hours. ${left === 1
+    ? '1 hour has no load flow solution, so it does not count as passed.'
+    : `${left} hours have no load flow solution, so they do not count as passed.`}`
+}
+
+/** For how many hours the joint choice was made, and that its purchase was checked at every hour. */
+function MilpHours({ s }: { s: MilpSummary }) {
+  if (s.hours_total == null || s.hours_in_set == null) {
+    return (
+      <p data-testid="milp-hours" className="text-[12px] text-warn mb-1">
+        Out of date: this result was checked at the critical hours only. Run the joint optimisation again.
+      </p>
+    )
+  }
+  const joint = s.plant_from === 'joint'
+  return (
+    <p data-testid="milp-hours" className="text-[12px] mb-1">
+      The purchase shown is from the {joint ? 'joint optimisation' : 'least-cost choice'}. It was checked
+      at {hoursChecked(s.hours_total, s.hours_judged)}
+      {s.rounds !== 0 && ` The joint optimisation chose for ${s.hours_in_set} of these hours, in ${s.rounds} of at most ${
+        s.limit_rounds} rounds${joint ? `, so its cost is optimal for those ${s.hours_in_set} hours only` : ''}.`}
+    </p>
+  )
+}
+
 function MilpHistoryList({ rows }: { rows: MilpHistoryRow[] }) {
   const steps = iterationsText(rows.filter(h => h.iteration > 0).length)
   const count = rows.some(h => h.iteration === 0) ? `warm start + ${steps}` : steps
@@ -412,7 +459,8 @@ function MilpHistoryList({ rows }: { rows: MilpHistoryRow[] }) {
       <summary className="cursor-pointer text-muted">Iteration history ({count})</summary>
       <ul className="mt-1 space-y-0.5">
         {rows.map(h => (
-          <li key={h.iteration} className="tabular-nums">
+          <li key={`${h.round ?? 1}-${h.iteration}`} className="tabular-nums">
+            {h.round != null && h.iteration === 0 ? `Round ${h.round}, ${h.hours} hours. ` : ''}
             {h.iteration === 0 ? 'Warm start:' : `${h.iteration}.`} {formatEur(h.cost)}/a, {h.feasible ? 'AC-feasible' : 'not AC-feasible'},{' '}
             {h.accepted ? 'accepted' : 'not accepted'} — {h.choice}
             {h.note ? <span className="text-muted"> ({h.note})</span> : null}

@@ -114,7 +114,7 @@ class FakeEngine:
              "c8_annualised_eur_per_a": c8, "milp_annualised_eur_per_a": best}]).to_csv(index=False))
         fallback = None if best < c8 else "no AC-feasible point is cheaper than C8's"
         out.update(fallback=fallback, summary={
-            "method": "milp", "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
+            "method": "milp", "hours_rule": "every-hour-1", "hours_total": 12, "hours_judged": 12, "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
             "c8_cost": c8, "milp_cost": best, "c8_feasible": True, "iterations": len(rows) - 1})
         return out
 
@@ -384,7 +384,8 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     assert m["status"]["state"] == "done" and m["stale"] is False
     res = m["results"]
     assert set(res) == {"investment", "cost", "compliance_invested", "history", "comparison", "summary",
-                        "fallback", "stop", "taps"}
+                        "fallback", "stop", "taps", "tap_positions", "tap_hours_moved"}
+    assert (res["tap_positions"], res["tap_hours_moved"]) == (0, 0)
     assert res["taps"] == []             # plan C15: the tap table, empty: the drafted hub has no tap data
     assert res["investment"] and res["cost"] and res["compliance_invested"]
     assert [r["iteration"] for r in res["history"]] == [0, 1, 2]
