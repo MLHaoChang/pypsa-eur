@@ -159,8 +159,9 @@ def _flow_by_opening(network, phase, **pf_kwargs):
 
 @contextmanager
 def _stand_ins(network) -> Iterator[dict[str, pd.Index]]:
-    """A generator of 0 MW for the block in every part that has none: PyPSA's flow needs one to take up the
-    difference. Yields ``{its name: the buses of its part}``."""
+    """What PyPSA's flow needs in every part, for the block. A generator of 0 MW where a part has none, to take up
+    the difference; these are yielded as ``{its name: the buses of its part}``. And a branch to an empty bus where
+    a part has lines only or transformers only while the network has both: PyPSA looks up both in each part."""
     network.determine_network_topology()
     generators, part = network.generators, network.buses.sub_network
     supplied = set(part.reindex(generators.bus[generators.active.astype(bool)]))
@@ -169,11 +170,29 @@ def _stand_ins(network) -> Iterator[dict[str, pd.Index]]:
         for name in network.sub_networks.index
         if name not in supplied
     }
-    for name, buses in added.items():
-        network.add("Generator", name, bus=buses[0], control="Slack")
+    there = {
+        cls: set(part.reindex(df.bus0[df.active.astype(bool)]))
+        for cls in open_branches.LINES
+        if not (df := network.c[cls].static).empty
+    }
+    ends = {
+        f"stand-in {cls} {name}": (cls, part.index[part == name][0])
+        for cls, parts in there.items()
+        for name in sorted(set().union(*there.values()) - parts)
+    }
     try:
+        for name, buses in added.items():
+            network.add("Generator", name, bus=buses[0], control="Slack")
+        for name, (cls, bus) in ends.items():
+            at = network.buses.loc[bus, ["v_nom", "carrier"]]
+            network.add("Bus", name, **at)
+            network.add(cls, name, bus0=bus, bus1=name, x=0.1, r=0.0, s_nom=1.0)
         yield added
     finally:
+        for cls in open_branches.LINES:
+            if names := [name for name, (of, _bus) in ends.items() if of == cls]:
+                network.remove(cls, names)
+                network.remove("Bus", names)
         if added:
             network.remove("Generator", list(added))
 

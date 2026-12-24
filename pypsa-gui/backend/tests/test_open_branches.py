@@ -489,3 +489,42 @@ def test_every_module_that_solves_installs_it(module):
         [sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_a_period_without_lines_has_no_rings():
+    n = _ring(s_nom=0.0)
+    n.lines["build_year"], n.lines["lifetime"] = 2040, 100
+    n.set_investment_periods([2030, 2040])
+    n.add("Generator", ["at a", "at b", "at c"], bus=["a", "b", "c"], p_nom=1e3)
+    n.generators["marginal_cost"] = n.generators.marginal_cost.clip(lower=1.0)
+    out = n.optimize(solver_name="highs", multi_investment_periods=True)
+    assert out == ("ok", "optimal")
+
+
+@pytest.mark.parametrize("cut", ["Line", "Transformer"])
+def test_the_parts_of_a_flow_may_have_one_class_each(cut):
+    """b-c is shut in one hour and leaves lines on one side, transformers on the other."""
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["a", "b", "c", "d"], v_nom=110.0)
+    n.add("Generator", ["g", "h"], bus=["a", "c"], p_nom=100.0, p_set=20.0)
+    n.add("Load", ["at b", "at d"], bus=["b", "d"], p_set=20.0)
+    n.add("Line", "ab", bus0="a", bus1="b", s_nom=50.0, x=10.0, r=1.0)
+    n.add("Transformer", "cd", bus0="c", bus1="d", s_nom=50.0, x=0.1, r=0.01)
+    size = {"x": 10.0, "r": 1.0} if cut == "Line" else {"x": 0.1, "r": 0.01}
+    n.add(cut, "bc", bus0="b", bus1="c", s_nom=50.0, **size)
+    n.c[cut].dynamic["s_max_pu"]["bc"] = [0.0, 1.0]
+    result, _ = _flow(n)
+    assert result["converged"].to_numpy().all()
+    assert list(n.buses.index) == list(n.buses_t.v_mag_pu.columns) == list("abcd")
+    assert set(n.lines.index) | set(n.transformers.index) == {"ab", "bc", "cd"}
+    assert n.c[cut].dynamic["p0"].at[0, "bc"] == 0.0
+    # Each side feeds its own load, and the losses are the current's.
+    assert 20.0 < n.lines_t.p0.at[0, "ab"] < 20.1
+    assert 20.0 < n.transformers_t.p0.at[0, "cd"] < 20.1
+
+
+def test_a_switched_off_line_of_size_0_is_not_out_of_the_flow():
+    n = _ring(s_nom=0.0, active=False)
+    assert open_branches.by_opening(n, n.snapshots)[0][1] == []
+    assert not _touched(n, run_ac_pf_after_lopf=True)

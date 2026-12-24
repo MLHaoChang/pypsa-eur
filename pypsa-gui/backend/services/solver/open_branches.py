@@ -217,6 +217,8 @@ def define_voltage_law(n, sns: pd.Index) -> None:
         }
         # As PyPSA: a transformer without a size has no finite impedance, and closes no ring.
         ends = {b: e for b, e in ends.items() if np.isfinite(z[b])}
+        if not ends:
+            continue
         dead = np.column_stack([nothing[c][name].to_numpy()[at] for c, name in ends])
         sets, which = np.unique(dead, axis=0, return_inverse=True)
         which = np.ravel(which)
@@ -292,10 +294,17 @@ def opening_text(n, sns: pd.Index) -> str | None:
 
 
 def by_opening(n, sns: pd.Index) -> list[tuple[pd.Index, list[Branch]]]:
-    """``sns`` in groups with the same shut branches, the group with the fewest last."""
+    """``sns`` in groups with the same shut branches, the group with the fewest last. A switched-off branch is in
+    no flow anyway, so it isn't listed."""
     if n.has_scenarios or not _any_shut(n):
         return [(sns, [])]
-    nothing = pd.concat(carries_nothing(n, sns), axis=1)
+    nothing = pd.concat(
+        {
+            cls: shut & n.c[cls].static["active"].astype(bool)
+            for cls, shut in carries_nothing(n, sns).items()
+        },
+        axis=1,
+    )
     sets, which = np.unique(nothing.to_numpy(dtype=bool), axis=0, return_inverse=True)
     which = np.ravel(which)
     order = sorted(range(len(sets)), key=lambda k: -sets[k].sum())
