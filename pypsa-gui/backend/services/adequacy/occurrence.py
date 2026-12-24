@@ -39,6 +39,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from services.adequacy.assumed_ranges import CLASS_COL, AssumedRangeError, range_of
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
+
 VALID_BASES = ("FOR", "EFORd")
 
 # Phase 12h. The flag column, its reader and its normaliser.
@@ -222,6 +225,10 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
       given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
       rate-basis property);
+    * unset, but the asset asks for an assumed range (``assumed_ranges``) →
+      ``source="assumed_range"`` with the bad end (the good one where no bad
+      end is known) and the ``Range`` itself in ``range``; a range that cannot
+      be read has a NaN rate, which every engine refuses by name;
     * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
     * otherwise → ``source="missing"`` with NaN values — excluded from
       occurrence-based analysis, never guessed.
@@ -229,13 +236,15 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
     df = getattr(n, component)
     out = pd.DataFrame(
         {"rate": float("nan"), "basis": "", "mttr_hours": float("nan"),
-         "source": "missing", "outages_in_availability": False},
+         "source": "missing", "outages_in_availability": False,
+         "range": None},
         index=df.index,
     )
     has_carrier = "carrier" in df.columns
     # Phase 12h: the flag is Generator-only and needs the availability to be
     # sub-1 for there to be anything to fold — see `_availability_is_sub_one`.
     has_flag = FLAG_COL in df.columns
+    has_range = CLASS_COL in df.columns
     for name in df.index:
         row = df.loc[name]
         carrier = str(row["carrier"]).strip().lower() if has_carrier else ""
@@ -251,6 +260,17 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
                 else (default.mttr_hours if default else float("nan")),
                 "asset",
             ]
+        elif has_range and _is_set(row.get(CLASS_COL)):
+            try:
+                ends = range_of(row)
+            except AssumedRangeError:
+                ends = None
+            end = ends and (ends.bad or ends.good)
+            out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
+                end.out if end else float("nan"), "FOR",
+                end.hours_to_repair if end else float("nan"), RANGE_SOURCE,
+            ]
+            out.at[name, "range"] = ends
         elif default is not None:
             out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
                 default.rate, default.basis, default.mttr_hours,

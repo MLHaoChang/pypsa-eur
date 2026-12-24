@@ -69,14 +69,15 @@ def _lacks_a_generator(network, part, delivered: pd.Series) -> bool:
     )
 
 
-def solve(network, pf) -> tuple[object, list[dict]]:
+def solve(network, pf) -> tuple[object, list[dict], pd.Series]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
-    balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot."""
+    balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot; and per bus the
+    one that balanced its part (a line that is open in every snapshot leaves a balancing bus on each side)."""
     parts = _parts(network)
     delivered = _delivered(network)
     unbalanced = [_lacks_a_generator(network, part, delivered) for part in parts]
     if not any(unbalanced):
-        return pf(network), []
+        return pf(network), [], _slack_of(network)
 
     copy = copy_solved(network)
     names: dict[str, str] = {}
@@ -94,7 +95,6 @@ def solve(network, pf) -> tuple[object, list[dict]]:
             )
     result = pf(copy)
     _copy_outputs(copy, network)
-    _copy_slack_buses(copy, network, parts)
     fed = [
         {
             "bus": bus,
@@ -104,15 +104,12 @@ def solve(network, pf) -> tuple[object, list[dict]]:
         for i, part in enumerate(parts)
         if (bus := names.get(f"{_NAME}{i}")) is not None
     ]
-    return result, fed
+    return result, fed, _slack_of(copy)[network.buses.index]
 
 
-def _copy_slack_buses(source, target, parts) -> None:
-    """The bus that balanced each part. The names of the parts may differ between the two, their buses don't."""
-    for part in parts:
-        bus = part.buses_i()[0]
-        used = source.sub_networks.at[source.buses.at[bus, "sub_network"], "slack_bus"]
-        target.sub_networks.at[target.buses.at[bus, "sub_network"], "slack_bus"] = used
+def _slack_of(n) -> pd.Series:
+    """Per bus, the one that balanced its part in the flow."""
+    return n.buses["sub_network"].map(n.sub_networks["slack_bus"])
 
 
 def _copy_outputs(source, target) -> None:

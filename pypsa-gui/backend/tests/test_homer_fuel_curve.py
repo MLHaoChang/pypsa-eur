@@ -1372,12 +1372,15 @@ def test_a_generator_with_every_input_column_is_staged_and_read_by_the_lp_guard(
     """02g: every column of INPUT_COLUMNS on one generator. `apply` stamps the derived costs and `lp_refusals`
     reads the row (its marginal cost profile is refused), so neither gate closes when every input is present."""
     n = _network(curve=True)
+    n.generators.at["genset", fuel_curve.OM_MWH] = 2.0
     n.generators.at["genset", fuel_curve.OM_HOUR] = 3.0
     n.generators.at["genset", fuel_curve.LIFE_HOURS] = 20_000.0
     n.generators.loc["genset", ["marginal_cost", "stand_by_cost"]] = 0.0
     assert set(fuel_curve.INPUT_COLUMNS) <= set(n.generators.columns)
     assert fuel_curve.apply(n, stamp=False) == ["genset"]
-    assert n.generators.at["genset", "marginal_cost"] == pytest.approx(SLOPE * PRICE)
+    assert n.generators.at["genset", "marginal_cost"] == pytest.approx(
+        SLOPE * PRICE + 2.0
+    )
     assert n.generators.at["genset", "stand_by_cost"] == pytest.approx(
         NO_LOAD * 1.0 * PRICE + 3.0
     )
@@ -1903,14 +1906,17 @@ def test_no_om_per_mwh_leaves_a_generator_without_a_curve_alone(om):
     assert fuel_curve.derived_costs(row) == {}
 
 
-def test_the_om_per_mwh_makes_an_older_solve_out_of_date():
-    from types import SimpleNamespace
-
+def test_the_om_per_mwh_makes_an_older_solve_out_of_date(
+    session_ctx, client, install_network
+):
     from services.workflow_tools import _network_input_fingerprint
 
     n = _network(curve=True)
-    n.generators[fuel_curve.OM_MWH] = 5.0
-    ctx = SimpleNamespace(network=n)
-    before = _network_input_fingerprint(ctx, exact=True)
-    n.generators[fuel_curve.OM_MWH] = 6.0
-    assert _network_input_fingerprint(ctx, exact=True) != before
+    install_network(n)
+    ctx = session_ctx(client)
+    seen = set()
+    for om in (None, 5.0, 6.0):
+        if om is not None:
+            n.generators[fuel_curve.OM_MWH] = om
+        seen.add(_network_input_fingerprint(ctx, exact=True))
+    assert len(seen) == 3

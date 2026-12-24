@@ -1,5 +1,8 @@
 # ruff: noqa: UP031, F811, E402
-"""One template through the app's own routes: create, solve, investment case. Env: TID, OUT, KEEP (sizes to hold)."""
+"""
+One template through the app's own routes: create, solve, investment case. Env: TID, OUT, KEEP (sizes to hold),
+CYCLE_LIFE (cycles to end of life in the wear curve).
+"""
 
 import json
 import math
@@ -40,6 +43,13 @@ def ctx():
 
 def test_measure(client):
     from routers.simulation import _state
+
+    if os.environ.get(
+        "CYCLE_LIFE"
+    ):  # another wear curve, in the sizing and the finance step alike
+        from services.finance.degradation import GENERIC_LFP
+
+        object.__setattr__(GENERIC_LFP, "cycle_life", float(os.environ["CYCLE_LIFE"]))
 
     r = client.post(f"/api/projects/from_template/{TID}", params={"name": "t"})
     assert r.status_code in (200, 201), r.text
@@ -106,6 +116,15 @@ def test_measure(client):
             )
             u = float(up[a])
             out["overnight"][f"{f}:{a}"] = None if math.isnan(u) else u
+    try:
+        from services.solver.battery_wear import charged
+    except ImportError:  # before issue 05
+        out["wear"] = None
+    else:
+        out["wear"] = charged(n)
+    from services.results.finance_case import short_lived_cells
+
+    out["short_lived"] = short_lived_cells(n, cfg)
     ll = _state.get("last_lost_load")
     out["constant"] = float(getattr(n, "objective_constant", 0) or 0)
     fr = ll.get("lost_load_t") if isinstance(ll, dict) else None
