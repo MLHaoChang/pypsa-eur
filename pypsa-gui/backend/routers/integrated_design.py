@@ -22,6 +22,7 @@ A refusal has an ``error_kind``: ``integrated_design_busy``, ``_unsaved`` or ``_
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import traceback
@@ -48,6 +49,7 @@ from services.integrated_design import (
     contracts,
     goal,
     goal_page,
+    input_values,
     inputs,
     run,
     store,
@@ -70,7 +72,9 @@ def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -
             logger.warning("integrated design: the project's metadata is too large")
             return words.CANNOT_BE_READ
         ctx = study_chain._resident(proj.name, proj.registry_key)
-        now = inputs.now(proj.directory, ctx)
+        now = dataclasses.replace(
+            inputs.now(proj.directory, ctx), inputs=input_values.now(ctx)
+        )
         out = words.view(store.read(proj.directory, now), most_inputs)
         # What cannot be written as JSON would fail after this function, where nothing catches it.
         json.dumps(out, allow_nan=False, ensure_ascii=False).encode()

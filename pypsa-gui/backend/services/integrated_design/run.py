@@ -22,11 +22,11 @@ from typing import Any
 from services import flow_service, site_facts, study_chain
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
-from services.integrated_design import inputs, job, store
+from services.integrated_design import engine, inputs, job, store
 from services.study_chain import record as R
 
 #: What computes a design. None: not built yet, and ``start`` says so.
-ENGINE: job.Engine | None = None
+ENGINE: job.Engine | None = engine.design
 
 QUEUED, RUNNING, STOPPED, FAILED, IDLE = (
     "queued",
@@ -109,7 +109,9 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
         try:
             ctx = _open_saved(project_dir, row.name)
             config = ctx.solver_state["solver_config"]
-            job.refuse(goal_of(ctx.network, config, project_dir))
+            goal = goal_of(ctx.network, config, project_dir)
+            job.refuse(goal)
+            engine.refuse(ctx.network, goal)
         except job.Refused as exc:
             raise StartError(REFUSED, str(exc)) from exc
         _as_saved(ctx, row.name, project_key)

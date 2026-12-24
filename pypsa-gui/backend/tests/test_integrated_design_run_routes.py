@@ -30,7 +30,7 @@ class StandIn:
     def __init__(self):
         self.there, self.go, self.goals = threading.Event(), threading.Event(), []
 
-    def __call__(self, taken, goal, at):
+    def __call__(self, taken, folder, goal, at):
         self.goals.append(goal)
         at.begin("baseline")
         at.begin("upgrade")

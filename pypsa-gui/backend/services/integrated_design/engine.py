@@ -26,6 +26,7 @@ from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
 from services.integrated_design import (
+    input_values,
     inputs,
     job,
     known_effects,
@@ -311,7 +312,7 @@ def not_judged(t: C.Target) -> str | None:
 
 def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> job.Finished:  # fmt: skip
     """``job.Engine``."""
-    _refuse(taken, goal)
+    refuse(taken.network, goal)
     began = time.monotonic()
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
@@ -355,12 +356,14 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         time=_time_basis(site, judge),
         money_year=_money_year(taken.solver_config),
         limits=site.limits,
+        inputs=input_values.of(taken.network),
     )
     return job.Finished(result, {C.COMPLIANCE: compliance.reason})
 
 
-def _refuse(taken: inputs.Taken, goal: C.Goal) -> None:
-    if len(taken.network.investment_periods):
+def refuse(n, goal: C.Goal) -> None:
+    """Refuses by name what this engine cannot do, before a run starts."""
+    if len(n.investment_periods):
         raise job.Refused(
             "The design cannot be worked out for a site in stages yet. Use a project with one period."
         )
