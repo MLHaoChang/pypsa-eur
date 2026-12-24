@@ -30,9 +30,9 @@ A PR goes into the next batch as soon as its reviews are in on its last version;
 4. Batch 36 = claude/batch-1222-80 @567fd9ae (#3280 #3308 #3319)
 4. Batch 37 = claude/batch-1222-81 @ec65ac00 (#3126 #3305)
 4. Batch 38 = claude/batch-1222-82 @4bebd592 (#3361 #3248 #3346)
-4. Batch 39 = claude/batch-1222-83 @a7f5a624 (#3345 #3333 #3362 #3358), complete
-4. Batch 40 = claude/batch-1222-84 @f3c49e1f, room for more (#3363 #3360 #3375; next #3376 #3373, then small ones)
-4. Batch 41 = claude/batch-1222-85 @dfbf9d19 (#3177 #3294 #3310), complete
+4. Batch 39 = claude/batch-1222-83 @7d760b80 (#3345 #3333 #3362 #3358), one fix being read
+4. Batch 40 = claude/batch-1222-84 @85e23af2, room for more (#3363 #3360 #3375 #3309; next #3376 #3373 #3218 #3247 #3372)
+4. Batch 41 = claude/batch-1222-85 @e8ccf8cf (#3177 #3294 #3310), complete
 4. Batch 42: the island changes #3215 with #3197 #3199 #3212 #3204 #3142, then #3219 #3261
 4. Then: #3158 #3239 #3115 #3243 #3276 · finance #3099 #3131 #3133 #3159
 4. Island chain #3215 (#3197 #3199 #3212 #3204 #3142), then #3219
