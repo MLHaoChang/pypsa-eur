@@ -4,7 +4,7 @@ ammonia-synthesis Links made (template-e2e issue 28a).
 
 It mirrors `services.results.lcoh.compute_lcoh` term for term, on the same
 helpers and weighting bases: the Link's fixed cost (annuitised investment +
-FOM, per modelled horizon, times the horizon's years), its variable O&M, its
+FOM, per modelled horizon, times the years it is in service), its variable O&M, its
 electricity at the corrected bus0 price, and every other input it draws (the
 Haber-Bosch loop's H2 on bus2) at that bus's corrected price. Divided by the
 NH3 it made, in tonnes. No by-product credit and no tank cost, as LCOH has
@@ -19,10 +19,9 @@ output's unit) answers `not_established` naming that part, never a lower figure.
 from __future__ import annotations
 
 from services.period_utils import (
+    active_period_years,
     is_multi_period,
-    period_years_map,
     snapshot_weights,
-    years_for_period,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -145,6 +144,7 @@ def compute_lcoa(n, cfg, *, result_df, price_limit=...):
 def _lcoa(n, cfg, names, result_df) -> dict:
     import numpy as _np
     import pandas as _pd
+    from services.compare.economics import link_efficiency_t, link_output_t
     from services.solver.periodized_costs import periodized_cost_view
     from services.solver_service import fom_per_horizon
 
@@ -163,16 +163,11 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         raise _NotValued("a snapshot weighting is missing")
     # Horizon-total years for the annuitised fixed cost, as LCOH: the OPEX and
     # input sums already span every period's years through `weights`.
-    years = 1.0
+    # Each Link pays for the years it is in service, by its build year and lifetime (E1-27).
+    active_years = None
     if is_multi_period(n):
         try:
-            ymap = period_years_map(n)
-            years = float(
-                sum(
-                    years_for_period(ymap, p)
-                    for p in sorted({int(p) for p in sns.get_level_values(0)})
-                )
-            )
+            active_years = active_period_years(n, "Link").sum(axis=1)
         except Exception as exc:
             raise _NotValued("the investment periods' years are missing") from exc
 
@@ -239,7 +234,14 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         eff = _part(links.at[name, "efficiency"], "efficiency", name)
         consume = disp.clip(lower=0)
         mwh_per_t, basis = _mwh_per_t(n, links.at[name, "bus1"])
-        nh3_t = float((consume * energy_weights).sum()) * eff / mwh_per_t
+        nh3_t = (
+            float(
+                link_output_t(
+                    disp, link_efficiency_t(n, name, eff, sns), energy_weights
+                ).sum()
+            )
+            / mwh_per_t
+        )
         # A built Link that made no NH3 still carries its fixed cost into the fleet (GK B2 (7) L1).
         # The typed costs as entered: the per-horizon helpers fill a gap with 0.
         _part(links.at[name, "capital_cost"], "capital cost", name)
@@ -248,6 +250,7 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         cc = _part(cap_costs.get(name), "capital cost", name)
         fom = _part(fom_costs.get(name), "fixed O&M", name)
         mc = _part(links.at[name, "marginal_cost"], "marginal cost", name)
+        years = 1.0 if active_years is None else float(active_years.loc[name])
         fixed = (cc + fom) * p_nom * years
         vom = float((disp.abs() * mc * weights).sum())
         electricity = float(

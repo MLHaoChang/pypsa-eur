@@ -21,6 +21,7 @@ from services.compare.support import (
     _to_pv,
     _to_pv_dict,
 )
+from services.results.curtailment import standing_capacity
 
 
 def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> CurtailmentComparison:
@@ -44,7 +45,6 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
     """
     import math as _math
 
-    import pandas as pd
     from models.schemas import CurtailmentComparison
 
     if not has_solve:
@@ -75,57 +75,7 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
     if p_t is None or p_t.empty or p_max_pu_t is None or p_max_pu_t.empty:
         return CurtailmentComparison()
 
-    # ── Vintage-aware effective capacity per (snapshot, generator) ───────
-    # For multi-period networks with vintage_results in n.meta, override the
-    # parent's flat p_nom_opt with a time-varying effective capacity that
-    # respects build_year. For non-vintage assets (no entry in meta) we fall
-    # back to parent's static p_nom_opt — same as /results/curtailment.
-    vintage_root = (n.meta or {}).get("vintage_results", {}) if hasattr(n, "meta") else {}
-    gen_vr = vintage_root.get("Generator", {}) if isinstance(vintage_root, dict) else {}
-
-    period_lvl = None
-    if is_multi:
-        try:
-            period_lvl = sns.get_level_values(0).astype(int)
-        except Exception:
-            period_lvl = None
-
-    def _effective_capacity_series(g_name: str) -> pd.Series:
-        """
-        Per-snapshot effective capacity for generator ``g_name``. Walks
-        vintage_results entries and accumulates ``initial + Σ vintages
-        with build_year ≤ snapshot's period``. Falls back to a flat series
-        at parent's p_nom_opt when no vintage data exists (single-period
-        networks or non-vintage-expanded assets).
-        """
-        try:
-            parent_opt = float(gens.at[g_name, "p_nom_opt"]) if "p_nom_opt" in gens.columns else float(gens.at[g_name, "p_nom"])
-        except (TypeError, ValueError, KeyError):
-            parent_opt = 0.0
-        if not _math.isfinite(parent_opt):
-            parent_opt = 0.0
-        meta_entry = gen_vr.get(g_name) if isinstance(gen_vr, dict) else None
-        if not meta_entry or period_lvl is None:
-            return pd.Series(parent_opt, index=sns, dtype=float)
-        try:
-            initial = float(meta_entry.get("initial_capacity", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            initial = 0.0
-        eff = pd.Series(initial, index=sns, dtype=float)
-        for entry in (meta_entry.get("periods") or []):
-            if not isinstance(entry, dict):
-                continue
-            try:
-                by = int(entry.get("build_year"))
-                pn = float(entry.get("p_nom_opt", 0.0) or 0.0)
-            except (TypeError, ValueError):
-                continue
-            if pn <= 1e-9:
-                continue
-            mask = period_lvl >= by
-            eff.values[mask] += pn
-        return eff
-
+    standing = standing_capacity(n, [g for g in p_t.columns if g in gens.index], sns)
     for g in p_t.columns:
         if g not in gens.index:
             continue
@@ -135,7 +85,7 @@ def _compute_curtailment_summary(n, periods, is_multi, has_solve) -> Curtailment
         # economic dispatch headroom, not curtailment.
         if g not in p_max_pu_t.columns:
             continue
-        eff_cap = _effective_capacity_series(g)
+        eff_cap = standing[g]
         eff_max = float(eff_cap.max())
         if not _math.isfinite(eff_max):
             failed += 1          # a computed capacity that is NaN/inf is a failure

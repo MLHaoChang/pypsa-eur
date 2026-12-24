@@ -1123,6 +1123,9 @@ class FindingsHashes(_Model):
     # stale everywhere (`engine_inputs_changed_since_run`).
     compiled_hash: str | None = None
     option_compiled_hashes: dict[str, str] = Field(default_factory=dict)
+    # The versions of the solve rules that can reach a study
+    # (`services/study/run_hashes.py::STUDY_RULES`) when the run was solved.
+    solve_rules: dict[str, int] = Field(default_factory=dict)
 
 
 class BatteryAttribution(_FigureBlock):
