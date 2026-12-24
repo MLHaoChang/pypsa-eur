@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # E3-13 The N-1 limits of a staged solve use the wrong grid or are left out
 
-Status: ready-for-agent (session_01G7qCunhfVJssgNSWeBDojd), after E3-11's first part
+Status: built, wider tests running (2026-12-24); look-ahead over stages had the same fault and is refused too
 Rank: A (a grid reads as N-1 secure that isn't); no template hit (no lines or transformers)
 Found by: its builder, by running, 2026-12-24
 
