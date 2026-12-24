@@ -75,7 +75,9 @@ def install() -> None:
     determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
     for name in _ROWS:
-        setattr(optimize, name, _of_active_parts(getattr(optimize, name)))
+        rows = getattr(optimize, name)
+        if not hasattr(rows, "pypsa_original"):
+            setattr(optimize, name, _of_active_parts(rows))
 
 
 #: What PyPSA writes for each kind of part without leaving out the inactive ones.

@@ -25,6 +25,7 @@ KINDS = {
     "on/off modules to buy, with ramps": {
         **ON_OFF,
         **MODULES,
+        "capital_cost": 1.0,
         "ramp_limit_up": 0.3,
         "ramp_limit_start_up": 0.6,
     },
