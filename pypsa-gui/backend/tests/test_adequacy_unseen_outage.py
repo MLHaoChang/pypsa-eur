@@ -149,9 +149,65 @@ def test_a_battery_that_runs_empty_on_the_way(batteries):
     ]
     x = _inputs([stay, gone], bats, load=day, **YEAR)
     assert _simulated(x, {"b"}) == 1095
-    # Of two, one can be empty while the other still carries the 6 MW.
-    assert _one(x) == (1095 if batteries == 1 else 1825)
+    # Each of two can run empty on its own: 2 x 365, and 730 for one and for both.
+    assert _one(x) == (1095 if batteries == 1 else 2190)
     assert _one(replace(x, storage=())) == 730
+
+
+@pytest.mark.parametrize(
+    "battery, supply, most",
+    [
+        # Short, carried for two hours, and short again once the battery is empty.
+        ((5.0, 7.0), [0.0, 9.0, 9.0, 9.0, 9.0], 2),
+        # Carried in the middle, where less is missing. Were it to run empty in both of
+        # the two times that more than 4 MW are missing, it would be four.
+        ((3.0, 12.0), [0.0, 5.0, 9.0, 9.0, 5.0, 0.0], 4),
+    ],
+)
+def test_a_battery_that_splits_one_outage(battery, supply, most):
+    """The load is what the supply leaves missing, once a year."""
+    load = np.zeros(8760)
+    load[100 : 100 + len(supply)] = 10.0 - np.array(supply)
+    bat = StorageSpec("bat", *battery, 1.0, 1.0)
+    x = _inputs([_unit("a", 20.0), _unit("little", 0.1)], [bat], load=load, **YEAR)
+    assert _simulated(replace(x, storage=()), {"a"}) == 1
+    assert _simulated(x, {"a"}) == 2
+    assert _one(x) == most
+
+
+def _blocks(r, high):
+    """A series of 48 hours in 2 to 12 blocks of whole MW."""
+    cuts = np.sort(r.choice(np.arange(1, 48), r.integers(1, 12), replace=False))
+    sizes = np.diff([0, *cuts, 48])
+    return np.repeat(r.integers(0, high + 1, sizes.size), sizes).astype(float)
+
+
+@pytest.mark.parametrize("batteries", [0, 1, 2])
+def test_no_outage_of_a_built_site_gives_more(batteries):
+    """Blocks of load and of sources that are there for a part of the time, one unit
+    out from the start to the end."""
+    r = np.random.default_rng(batteries)
+    nearest = 0.0
+    for _ in range(60):
+        units = [_unit(f"u{k}", float(r.integers(2, 12))) for k in range(2)]
+        units += [
+            _unit(f"v{k}", float(r.integers(2, 12)), profile=_blocks(r, 2) / 2)
+            for k in range(2)
+        ]
+        bats = [
+            StorageSpec(
+                f"b{k}", float(r.integers(1, 6)), float(r.integers(1, 25)), 1, 1
+            )
+            for k in range(batteries)
+        ]
+        x = _inputs(units, bats, load=2 + _blocks(r, 12), hours=48, weight=182.5)
+        most = _one(x)
+        for u in units:
+            seen = _simulated(x, {u.name})
+            assert seen <= most + 1e-6
+            nearest = max(nearest, seen / most)
+    # And not far too high.
+    assert nearest >= (0.999, 0.6, 0.3)[batteries]
 
 
 def test_maintenance_changes_the_level():
@@ -230,7 +286,7 @@ def test_a_pocket_and_the_hub_are_short_at_other_times_of_one_outage():
     x = site(20.0)
     assert _simulated(x, ()) == 0
     assert _simulated(site(0.0), ()) == 730
-    assert 730 <= _one(x) <= 1096
+    assert 730 <= _one(x) <= 1097
 
 
 def test_the_critical_load_has_a_number_of_its_own():

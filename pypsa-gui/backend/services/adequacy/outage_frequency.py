@@ -29,11 +29,13 @@ Grid areas count the same way (``mc_zonal``). A bus behind feeders without suppl
 of its own is not simulated; its interruptions are worked out
 (``feeder_interruptions``) and added.
 
-Not here yet: the range of the count and outages too rare for the draws.
+Outages too rare for the draws are in the upper end of the range (``unseen_outage``).
 ``NOT_IN_IT`` says what the figure of ``interruptions`` leaves out.
 """
 
 from __future__ import annotations
+
+import math
 
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -52,10 +54,7 @@ SHORT_NOT_JUDGED = (
     "Interruptions shorter than a time step are not judged: the simulation sees "
     "outages of whole steps only."
 )
-NOT_IN_IT = (
-    "Not worked out yet: outages too rare for the simulated years, and faults of "
-    "switchgear, protection and cooling."
-)
+NOT_IN_IT = "Not worked out yet: faults of switchgear, protection and cooling."
 FEEDERS_NOT_GIVEN = (
     "Outages of the feeders of a bus that is not simulated on its own are not in the "
     "count."
@@ -273,8 +272,8 @@ def interruptions(
     ones; None for all in one, which takes more memory.
 
     ``range``: 95 % (``outage_range``), with ``few_draws`` where the estimate does
-    not stand alone; ``most_by_one_outage`` is what an unseen outage then counts for
-    (``unseen_outage``). ``upper_end_lacks``: what the upper end does not hold yet.
+    not stand alone; ``most_by_one_outage``, a year: what an outage no draw holds
+    counts for in the upper end (``unseen_outage``), and ``unseen`` says so. ``upper_end_lacks``: what the upper end does not hold yet.
 
     ``critical``: ``{"does_not_apply": reason}`` without one, else the
     ``counts`` a goal is held against. ``cut_last``: the project states that the
@@ -293,6 +292,7 @@ def interruptions(
     from services.adequacy.outage_range import (
         FEW_DRAWS,
         MIN_DRAWS_WITH_ONE,
+        UNSEEN,
         weighted_range,
     )
     from services.adequacy.run_up import repeated
@@ -354,7 +354,8 @@ def interruptions(
                 "hours_per_year": _union(mine, short, total) / years,
                 "range": [low / years, (high + more) / years],
                 "draws_with_one": with_one,
-                "most_by_one_outage": most[label][s],
+                "most_by_one_outage": most[label][s] / years,
+                "unseen": UNSEEN.format(n=math.ceil(most[label][s] / years - 1e-9)),
             }
             if with_one < MIN_DRAWS_WITH_ONE:
                 rows[s]["few_draws"] = FEW_DRAWS

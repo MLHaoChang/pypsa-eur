@@ -21,13 +21,16 @@ from services.adequacy.outage_frequency import (
     REACHED,
 )
 
-#: Draws with an interruption below which the count is no estimate on its own and an
-#: unseen one counts for the most one outage can give (``unseen_outage``).
+#: Draws with an interruption below which the count is no estimate on its own.
 MIN_DRAWS_WITH_ONE = 10
 
 FEW_DRAWS = (
     "Fewer than 10 simulated years have an interruption, so only the upper end of the "
     "range stands."
+)
+UNSEEN = (
+    "An outage too rare for the simulated years could interrupt up to {n} times a year; "
+    "this is in the upper end."
 )
 RANGE_HOLDS_GOAL = "The range holds the goal. More simulated years narrow it."
 
@@ -38,18 +41,19 @@ def weighted_range(yearly, one: float) -> tuple[float, float]:
     from scipy.stats import chi2
 
     x = np.asarray(yearly, dtype=float)
-    mean, most = float(x.mean()), float(x.max())
+    mean = float(x.mean())
     if np.count_nonzero(x) < MIN_DRAWS_WITH_ONE:
         # The sum of squares itself, as for events of a known rate: a handful of
         # draws can be alike by chance and then seem to have no spread.
         var = float((x**2).mean()) / x.size
-        most = max(most, one)
     else:
         var = float(x.var()) / x.size
     low = mean
     if var > 0.0:
         low = var / (2.0 * mean) * float(chi2.ppf(0.025, 2.0 * mean**2 / var))
-    unseen = most / x.size
+    # What no draw holds, one outage or several together, may weigh more than what
+    # was seen.
+    unseen = max(float(x.max()), one) / x.size
     top, spread = mean + unseen, var + unseen**2
     high = spread / (2.0 * top) * float(chi2.ppf(0.975, 2.0 * top**2 / spread))
     return low, high

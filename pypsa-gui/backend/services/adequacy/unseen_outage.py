@@ -11,8 +11,8 @@ the most one outage gives: 1 for a flat load, 365 for one peak a day.
 
 A battery raises the level by its power, so that only the peaks are short, until it
 runs empty and the rest is short as well: once in each time the load is above the level
-without it. So the crossings of the level with and without it add up; of several, any
-can be the first to run empty. Behind a Link or a feeder a battery may give less than
+without it. So the crossings of the level with and without it add up, for each battery;
+of several, any can be the first to run empty. Behind a Link or a feeder a battery may give less than
 its power, so there every level up to it counts.
 
 What else changes by the hour is no constant level, so every way it can stand is looked
@@ -77,7 +77,7 @@ def _most(x, w, starts, batteries=(), limited=False) -> float:
     if limited or len(mw) > MAX_BATTERIES:
         top = np.append(levels[1:], np.inf) + sum(mw)
         last = np.searchsorted(levels, top, side="right") - 1
-        return float((times + len(mw) * _highest(times, last)).max())
+        return float((len(mw) * (times + _highest(times, last))).max())
     # Per number of batteries that still give, what any such set of them gives.
     sets = [
         sorted({sum(c) for c in combinations(mw, k)}) for k in range(1, len(mw) + 1)
@@ -88,12 +88,11 @@ def _most(x, w, starts, batteries=(), limited=False) -> float:
     def times_at(level):
         return times[np.searchsorted(levels, level, side="right") - 1]
 
-    return float(
-        sum(
-            (np.max([times_at(at + y) for y in s], axis=0) for s in sets),
-            times_at(at),
-        ).max()
-    )
+    # Each one that runs empty can begin an interruption in each time above the level.
+    total = max(len(mw), 1) * times_at(at)
+    for s in sets:
+        total = total + np.max([times_at(at + y) for y in s], axis=0)
+    return float(total.max())
 
 
 def _changing(units) -> dict[int, np.ndarray]:

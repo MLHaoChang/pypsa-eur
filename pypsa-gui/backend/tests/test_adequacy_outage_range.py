@@ -61,7 +61,7 @@ def test_often_in_every_year_the_range_is_that_of_the_mean():
     """Five a year in each of 2,000 full years: the spread between the years counts,
     not that each has some."""
     x = np.random.default_rng(1).poisson(5.0, 2000)
-    low, high = rng.weighted_range(x, 365.0)
+    low, high = rng.weighted_range(x, 1.0)
     half = 1.96 * x.std() / 2000**0.5
     assert (low, high) == pytest.approx((x.mean() - half, x.mean() + half), rel=2e-3)
 
@@ -74,15 +74,16 @@ def test_none_drawn_is_not_none():
     assert rng.weighted_range(np.zeros(4000), 365.0)[1] == pytest.approx(high / 2)
 
 
-def test_under_ten_draws_an_unseen_one_counts_for_the_most_one_outage_gives():
+def test_an_unseen_one_counts_for_the_most_one_outage_gives_in_any_number_of_draws():
     def high(k):
         x = np.zeros(2000)
         x[:k] = WEEK_W
         return rng.weighted_range(x, 365.0)[1]
 
-    # 365 for the unseen one, against 52 drawn.
-    assert high(9) > high(10) + 0.1
-    assert high(10) < 20 * WEEK_W / 2000
+    # 365 for the unseen one, against 52 drawn: at least -ln(0.025) of them.
+    assert all(high(k) > 3.68 * 365 / 2000 for k in (0, 1, 9, 10, 30))
+    # No jump where ten draws have one.
+    assert 0.0 < high(10) - high(9) < 0.05
 
 
 def test_draws_that_are_alike_by_chance_are_not_certain():
@@ -105,6 +106,11 @@ def test_few_draws_are_no_estimate_on_their_own():
     week = _inputs([_rare(20.0, 1 / 650, 48.0)])
     row = of.interruptions(week, draws=300, seed=1)["by_period"]["ALL"][of.ALL_LOAD]
     assert row["few_draws"] == rng.FEW_DRAWS and row["draws_with_one"] < 10
+    assert row["most_by_one_outage"] == pytest.approx(WEEK_W)
+    assert row["unseen"] == (
+        "An outage too rare for the simulated years could interrupt up to 53 times a "
+        "year; this is in the upper end."
+    )
     assert row["range"][0] <= 1 / 650 < row["range"][1]
 
 
@@ -245,7 +251,7 @@ def test_the_worst_period_decides():
 def test_a_simulated_site_against_a_goal():
     load = np.where(np.arange(168) % 24 < 12, 10.0, 6.0)
     site = _inputs([_unit("base", 4.0), _outage((24, 72))], load=load)
-    got = of.interruptions(site, draws=30, critical=_critical(load - 5.0, 5.0))
+    got = of.interruptions(site, draws=2000, critical=_critical(load - 5.0, 5.0))
     periods = got["by_period"]
     assert rng.plan_against_goal(periods, 40.0)["state"] == of.MISSED
     # The nights beyond the other load are two interruptions, the shortfall is one.
