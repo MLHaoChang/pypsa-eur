@@ -137,6 +137,8 @@ class PlanDraws:
         self._run, self._progress, self._stop = run, progress, stop_event
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
+        #: per period, its heaviest step
+        self._steps = [max(float(np.max(inputs.weights[s:e])), 0.0) for _lab, s, e in inputs.periods]
         self._horizon_h = float(np.sum(inputs.weights))
         lengths = [float(np.sum(inputs.weights[s:e])) for _lab, s, e in inputs.periods]
         cut_off = [0.0] * len(lengths) if cut_off is None else cut_off
@@ -237,7 +239,7 @@ class PlanDraws:
         else:
             most = [float(np.sum(self.inputs.weights[s:e])) for _lab, s, e in self.inputs.periods]
             own = [np.asarray(x) * left for x, left in zip(hours, self._left, strict=True)]
-            self._seen = self._drawn.seen(own, most, self._weights[0])
+            self._seen = self._drawn.seen(own, most, self._steps)
             mean, sem = self._seen[0], math.sqrt(self._seen[1])
             self._at = (n, mean, sem, self._seen[2])
         if self.target is None:
@@ -273,7 +275,7 @@ class PlanDraws:
         for k, (x, (lab, start, end)) in enumerate(zip(hours, self.inputs.periods)):
             line = sum(r.hours[k] for r in self.lines) + self._start[k]
             if groups is not None:
-                one = groups.of_period(k).seen([x], [float(weights[start:end].sum())], self._weights[0])
+                one = groups.of_period(k).seen([x], [float(weights[start:end].sum())], self._steps[k])
                 end_h = rare_groups.ends(one, (self.tail, self.tail))[1]
                 by_period[lab] = {"lole_ci": [0.0, end_h + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
                 continue

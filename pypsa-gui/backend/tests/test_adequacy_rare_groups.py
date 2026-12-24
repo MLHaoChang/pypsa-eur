@@ -290,3 +290,41 @@ def test_draws_without_groups_have_the_range_for_weighted_sums():
 def test_a_unit_that_is_left_out_has_no_group_when_asked():
     inputs = _site([_unit("a", 1.0, 2.0, 48.0), _unit("b", 1.0, 2.0, 48.0)])
     assert [x.name for x in rg.rare_chains(inputs, exclude=frozenset({0}))] == ["b"]
+
+
+def _peak_site(stores=()):
+    """A unit out often that only matters in five peak hours a year, beside a rare feeder
+    that never does: 5 % of five hours are 0.25 h a year without a battery."""
+    load = np.full(8760, 1.0)
+    load[4_000:4_005] = 2.0
+    units = [CoptUnit("base", 1.0, 0.0, mttr_hours=1.0), CoptUnit("often", 1.0, 0.05, mttr_hours=40.0),
+             _unit("spare feeder", 1e-9, 2.0, 24.0)]
+    return dataclasses.replace(_site(units, storage=stores), residual=load)
+
+
+@pytest.mark.parametrize("stores", [(), (mc.StorageSpec("battery", 1.0, 2.0, 1.0, 1.0),)], ids=["none", "battery"])
+def test_one_usual_outage_at_a_rare_hour_is_on_the_upper_end(stores):
+    """With the battery the first two hours are carried."""
+    from services.adequacy import enough_draws as E  # noqa: N812
+
+    site = _peak_site(stores)
+    exact = 0.25 if not stores else 0.15
+    assert _run(site, 20_000)["lole_hours"] == pytest.approx(exact, rel=0.15)
+    for seed in range(12):
+        res = E.draw_plan(lambda hub, _a, **k: mc.mc_adequacy(hub, **k), site, 0.9 * exact, first=500,
+                          seed=seed, seeded=E.study_seed, limit=1_000)
+        assert res["rare_groups"]
+        assert res["goal"]["verdict"] != "pass"
+        high = res["lole_ci"][1]
+        assert high is None or high >= exact
+
+
+def test_an_hour_of_a_week_that_stands_for_a_year_counts_with_its_weight():
+    weights = np.where(np.arange(200) < 100, 1.0, 50.0)
+    inputs = _site([_unit("rare", 1.0, 2.0, 48.0)], load=0.0, H=200, weights=weights,
+                   periods=(("a", 0, 100), ("b", 100, 200)))
+    res = _run(inputs, 1_000)
+    n0 = 1_000 - res["rare_groups"][0]["draws"]
+    p = res["rare_groups"][0]["chance"][1]
+    usual, rare = (1.0 - p) * 50.0 / n0, sum(res["rare_groups"][0]["chance"][k] * (100.0, 5_000.0)[k] for k in (0, 1)) / (1_000 - n0)
+    assert res["event_h"] == pytest.approx(max(usual, rare))

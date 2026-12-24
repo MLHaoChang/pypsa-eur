@@ -530,9 +530,10 @@ def test_no_simulated_outage_gives_more(where, battery):
 
 
 def test_a_flat_load_that_is_never_short_reaches_a_low_figure():
-    """None in 2,000 years of 1 in 10,000: 3.69 / 2,000 a year at most."""
+    """None in 2,000 years: 3.69 / 1,600 a year at most. The other 400 hold the unit's
+    outage, which weighs next to nothing (``rare_groups``)."""
     x = _inputs([_unit("a", 20.0, 1e-9, 1.0)], **YEAR)
     got = of.interruptions(x, draws=2000, seed=1)["by_period"]["ALL"][of.ALL_LOAD]
     assert got["most_by_one_outage"] == 1
     assert got["range"][0] < 1e-5  # its true figure is 8,760 x 1e-9 a year
-    assert got["range"][1] == pytest.approx(3.689 / 2000, rel=0.01)
+    assert got["range"][1] == pytest.approx(3.689 / 1600, rel=0.01)

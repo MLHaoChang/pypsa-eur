@@ -2427,7 +2427,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         spans = [slice(a, b) for _lab, a, b in inputs.periods]
         most_h = [float(inputs.weights[x].sum()) for x in spans]
         most_mwh = [float((inputs.weights[x] * load[x]).sum()) for x in spans]
-        one_h = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
+        one_h = [float(max(inputs.weights[x].max(initial=0.0), 0.0)) for x in spans]
         if counter is not None:
             counter.groups = groups.of_count(inputs, stores=bool(
                 inputs.storage or any(a.grid is not None and a.grid.storage
@@ -2551,7 +2551,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         p_eue = np.concatenate(parts[lab][1])
         if drawn_all is not None:
             only = drawn_all.of_period(k)
-            hours = figure([p_lole], most_h[k:k + 1], one_h, only)
+            hours = figure([p_lole], most_h[k:k + 1], one_h[k:k + 1], only)
             mwh = figure([p_eue], most_mwh[k:k + 1], 0.0, only)
             by_period[lab] = {"lole_hours": hours[0], "eue_mwh": mwh[0],
                               "lole_ci": hours[1], "eue_ci": mwh[1]}

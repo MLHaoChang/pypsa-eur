@@ -299,7 +299,7 @@ def combine(weights, sums: Sums, most, one=0.0, *, usual_by_line=False) -> tuple
     ``weights``: ``Groups.weights``, or ones for draws without groups. ``most``: per
     period what a draw can hold at most, which counts as the heaviest where fewer than
     ``MIN_DRAWS_WITH_ONE`` draws of a group are above 0; ``one``: what one outage gives
-    at least, for the others. ``usual_by_line``: also for group 0, whose unseen part the
+    at least, for the others, also per period. ``usual_by_line``: also for group 0, whose unseen part the
     caller has on the upper end already."""
     from services.adequacy.outage_range import MIN_DRAWS_WITH_ONE
 

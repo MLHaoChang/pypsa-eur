@@ -554,6 +554,10 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
         inputs, areas = _never_out(inputs, areas)
     counts = few["per_period"]
     share = [min(max((FADED - c) / (FADED - MIN_DRAWN), 0.0), 1.0) for c in counts]
+    if "years" in few:
+        # Nothing else holds what these draws did not show (``rare_groups.combine``), so
+        # it counts in full up to ``FADED``.
+        share = [float(c < FADED) for c in counts]
     if not any(share):
         return None
     roughly: set = set()
