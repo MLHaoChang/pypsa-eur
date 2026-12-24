@@ -127,6 +127,48 @@ def test_with_a_free_or_a_fixed_size_the_plan_is_the_one_without_the_unit(
     ) == pytest.approx(without)
 
 
+@pytest.mark.parametrize("kind", ["Generator", "Link", "StorageUnit", "Store", "Line"])
+@pytest.mark.parametrize("on_off", [False, True])
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_unit_sized_in_modules_neither_stops_a_run_nor_changes_its_plan(
+    kind, on_off, beside
+):
+    if on_off and kind not in ("Generator", "Link"):
+        pytest.skip("only generators and links are switched on and off by the plan")
+    size = {"Store": "e_nom", "Line": "s_nom"}.get(kind, "p_nom")
+    ports = {"bus0": "far", "bus1": "b"} if kind in ("Link", "Line") else {"bus": "b"}
+    unit = {**ports, f"{size}_extendable": True, f"{size}_mod": 4.0, f"{size}_max": 40}
+    if kind == "Line":
+        unit["x"] = 0.1
+    if on_off:
+        unit["committable"] = True
+
+    def net(off):
+        n = _sized()
+        n.add("Bus", "far")
+        n.add("Generator", "cheap", bus="far", p_nom=100.0, marginal_cost=1.0)
+        if beside:
+            n.add(kind, "on", capital_cost=2.0, **unit)
+        if off:
+            n.add(kind, "off", active=False, capital_cost=0.1, **unit)
+        return n
+
+    without = _objective(net(False))
+    assert without is not None
+    assert _objective(net(True)) == pytest.approx(without, rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+def test_a_relaxed_plan_is_not_refused_for_a_switched_off_unit_in_modules(kind):
+    n = _sized()
+    n.add("Bus", "far")
+    ports = {"bus0": "far", "bus1": "b"} if kind == "Link" else {"bus": "b"}
+    n.add(kind, "x", committable=True, p_nom_mod=4.0, p_nom_extendable=True, **ports)
+    assert process_uc.modular_committable(n) == [f"{kind}:x"]
+    n.c[kind].static.loc["x", "active"] = False
+    assert process_uc.modular_committable(n) == []
+
+
 def _staged(idle) -> pypsa.Network:
     n = pypsa.Network(snapshots=range(3))
     n.set_investment_periods([2030, 2040])
@@ -338,7 +380,7 @@ def test_a_switched_off_unit_makes_no_stored_plan_out_of_date():
 
 
 def test_pypsa_alone_still_needs_this(monkeypatch):
-    """Fails once PyPSA leaves such units out itself: then take the two wrappers out."""
+    """Fails once PyPSA leaves such units out itself: then take the three wrappers out."""
     from inspect import unwrap
 
     from pypsa.components.components import Components
@@ -353,6 +395,15 @@ def test_pypsa_alone_still_needs_this(monkeypatch):
         _sized(None, {"committable": True}).optimize(
             solver_name="highs", log_to_console=False
         )
+    monkeypatch.setattr(
+        Components, "modulars", property(unwrap(Components.modulars.fget))
+    )
+    n = _sized()
+    n.add(
+        "Generator", "off", bus="b", p_nom_extendable=True, p_nom_mod=4.0, active=False
+    )
+    with pytest.raises(KeyError):
+        n.optimize(solver_name="highs", log_to_console=False)
     with pytest.raises(ValueError):
         _fixed(0.2, {"p_min_pu": 0.0}).optimize(
             solver_name="highs", log_to_console=False

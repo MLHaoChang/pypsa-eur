@@ -163,6 +163,57 @@ def test_the_largest_battery_and_the_grid_import_are_listed():
     ]
 
 
+def _with_an_import(units=3):
+    n = _fleet(units=units)
+    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=1.0, max_hours=1)
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "far", bus="grid", carrier="gas", p_nom=5.0, marginal_cost=500.0)
+    n.add("Link", "poc", bus0="grid", bus1="site", p_nom=5.0)
+    n.links.loc["poc", "eh_role"] = "grid_import"
+    return n
+
+
+OFF = {
+    "Generator": {"bus": "site", "carrier": "gas", "committable": True, "p_nom": 200.0},
+    "StorageUnit": {"bus": "site", "carrier": "battery", "p_nom": 200.0},
+    "Link": {"bus0": "grid", "bus1": "site", "p_nom": 200.0},
+}
+
+
+@pytest.mark.parametrize("kind", OFF)
+@pytest.mark.parametrize("named", [False, True])
+def test_a_switched_off_part_is_no_loss_to_cover(kind, named):
+    """Unnamed, the largest one in service is covered; named, the run says that it covers no such loss."""
+    without, n = _with_an_import(), _with_an_import()
+    n.add(kind, "off", active=False, **OFF[kind])
+    if kind == "Link":
+        n.links.loc["off", "eh_role"] = "grid_import"
+    assert scuc.auto_contingencies(n) == scuc.auto_contingencies(without)
+    cfg = {**ON, "scuc_contingencies": ["off", "g1"]} if named else ON
+    same = {**ON, "scuc_contingencies": ["g1"]} if named else ON
+    assert [i[:3] for i in scuc.issues(n, cfg)] == (
+        [("warning", "scuc_contingency_switched_off", "off")] if named else []
+    )
+    _solve(n, cfg)
+    _solve(without, same)
+    assert n.objective == pytest.approx(without.objective)
+    records = [x.meta[scuc.META_KEY]["contingencies"] for x in (n, without)]
+    assert records[0] == records[1]
+
+
+def test_the_run_log_names_a_switched_off_loss():
+    n, q = _fleet(), queue.SimpleQueue()
+    n.generators.loc["g1", "active"] = False
+    cfg = {**ON, "scuc_contingencies": ["g1"]}
+    scuc._wrap_with_scuc(n, None, cfg, q)
+    lines = [str(q.get()) for _ in range(q.qsize())]
+    assert [
+        s
+        for s in lines
+        if "“g1” is switched off, so the run doesn't cover its loss" in s
+    ]
+
+
 def test_an_edited_list_replaces_the_automatic_one():
     n = _fleet()
     n.add(

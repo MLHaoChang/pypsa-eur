@@ -19,6 +19,8 @@ issues 01 and 02):
   ``KeyError`` for one that is not in the model; ``statistics.opex`` reads the
   start-ups of each and then gives no operating cost at all for the class
   (E3-12). ``install`` leaves the units never in service out of ``committables``.
+- The limits of units sized in whole modules stop the same way. ``install``
+  leaves those never in service out of ``modulars``.
 - ``optimize`` writes the ramp limits for every unit too, and raises
   ``ValueError``. ``install`` gives that step the units in service only.
 
@@ -51,7 +53,7 @@ SOURCELESS_TOL = 1e-3
 def install() -> None:
     """Wrap ``pypsa.Network.determine_network_topology``, the stores' energy
     balance, on/off limits and ramp limits of ``optimize`` and the components'
-    ``committables``, once per process.
+    ``committables`` and ``modulars``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -85,12 +87,13 @@ def install() -> None:
     pypsa_optimize.define_ramp_limit_constraints = _in_service_only(
         pypsa_optimize.define_ramp_limit_constraints
     )
-    Components.committables = _committables_in_service(Components.committables)
+    Components.committables = _units_in_service(Components.committables)
+    Components.modulars = _units_in_service(Components.modulars)
 
 
-def _committables_in_service(original: property) -> property:
+def _units_in_service(original: property) -> property:
     @functools.wraps(original.fget)
-    def committables(c) -> pd.Index:
+    def in_service(c) -> pd.Index:
         units = original.fget(c)
         # The ramp rows read a component of a few columns, without ``active`` (`committable_ramp`).
         return (
@@ -99,7 +102,7 @@ def _committables_in_service(original: property) -> property:
             else units
         )
 
-    return property(committables)
+    return property(in_service)
 
 
 class _WithoutIdle:

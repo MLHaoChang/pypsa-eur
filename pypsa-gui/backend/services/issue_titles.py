@@ -217,6 +217,7 @@ ISSUE_TITLES: dict[str, str] = {
     "operational_rolling_multi_period": "A rolling run on fixed sizes cannot span investment periods",
     "operational_rolling_sclopf": "A rolling run on fixed sizes cannot run N-1",
     # Cover the loss of a unit (DC study chain 22)
+    "scuc_contingency_switched_off": "Losses to cover names something that is switched off",
     "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
     "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",

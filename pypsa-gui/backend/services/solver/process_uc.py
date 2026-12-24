@@ -257,12 +257,12 @@ class LinearisedModularRefusal(ValueError):
 
 
 def modular_committable(n) -> list[str]:
-    """``"<Component>:<name>"`` for each committable unit with a module size (``p_nom_mod`` > 0)."""
+    """``"<Component>:<name>"`` for each committable unit in service with a module size (``p_nom_mod`` > 0)."""
     out = []
     for comp, df in (("Generator", n.generators), ("Link", n.links)):
         if df.empty or "committable" not in df.columns or "p_nom_mod" not in df.columns:
             continue
-        mask = df["committable"].astype(bool) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
+        mask = _committed(n, comp) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
         out += [f"{comp}:{name}" for name in df.index[mask]]
     return out
 
