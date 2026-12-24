@@ -388,9 +388,7 @@ echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
 # (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
 # (SECURITY) do the same. A NOT OK newer than that reviewer's last OK blocks, for
-# all four. An OK carries to the head only when every commit after it is a clean
-# merge of $base_branch, or when its tree merged with the current $base_branch
-# equals the head tree; any other commit needs a fresh OK.
+# all four. Which later commits an OK carries over is decided by carries.py.
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
@@ -423,22 +421,13 @@ gh_pages() { # gh_pages <path> <jq that prints one line per item>
   done
 }
 
-verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
-  local x=$1 c p1 p2 extra mt ok=1
-  git merge-base --is-ancestor "$x" "$head" || return 1
-  carry_why="clean $base_branch merge"
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents. Any other commit needs a
-    # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
-    fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+# Batches the merge lead prepared; without a fresh list no batch merge carries.
+batches=
+if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remote/claude/batch-*"; then
+  batches="refs/remotes/$remote/claude/batch-*"
+fi
+verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
+  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -471,8 +460,8 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else
-      files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
-      echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
+      echo "$who OK @$full: stale: review only:"
+      sed 's/^/    /' <<<"$carry_why"
     fi
   done
   for who in GK UX "SECOND PASS" SECURITY; do

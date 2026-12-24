@@ -540,7 +540,7 @@ def test_a_stale_ok_with_many_changed_files_is_reported_not_a_crash(repos):
     )
     res = run(clone, comments=[f"GK OK @{old}: checked"])
     assert res.returncode != 141, res.stdout + res.stderr
-    assert f"GK OK @{old}: stale: changed since: " in res.stdout, (
+    assert f"GK OK @{old}: stale: review only:" in res.stdout, (
         res.stdout + res.stderr
     )
 
@@ -713,7 +713,7 @@ def test_coord_scripts_tests_and_docs_need_no_review(repos, path):
 
 
 def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
-    """Owner decision OK-FRESH-1: only a clean master merge carries an OK."""
+    """Owner decision OK-FRESH-1: a commit that changes docs needs a fresh OK."""
     remote, clone = repos
     old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
     publish_pr(remote, {"docs/x.md": "d\n"}, "docs")
@@ -798,6 +798,126 @@ def test_an_ok_on_a_commit_outside_the_head_s_history_is_stale(repos):
     merge_into_pr(remote, "master")
     commit(remote, {"m2.py": "m\n"}, "m2")
     assert "stale" in ok_line(clone, gone)
+
+
+def batch_of(remote, name, files):
+    """A batch branch off master, as the merge lead prepares one."""
+    git(remote, "checkout", "-q", "-b", name, "master")
+    commit(remote, files, name)
+    git(remote, "checkout", "-q", "master")
+
+
+NOTES = {".scratch/x/notes.md": "n\n", ".scratch/x/shot.small.png": "png\n"}
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_an_ok_carries_over_a_batch_merge_and_notes(repos, template_script, template):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+    merge_into_pr(remote, "claude/batch-a")
+    publish_pr(remote, NOTES, "notes")
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "mv", ".scratch/x/notes.md", ".scratch/x/more.md")
+    git(remote, "rm", "-q", ".scratch/x/shot.small.png")
+    publish_pr(remote, {}, "move and delete notes")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    line = ok_line(clone, old, **(kw if template else {}))
+    assert (
+        "carries (clean merge of batch claude/batch-a, notes under .scratch/)" in line
+    )
+
+
+def refused(clone, old, **kw):
+    """The lines premerge prints under a stale OK."""
+    res = run(clone, comments=[f"GK OK @{old}: checked"], **kw)
+    assert f"GK OK @{old}: stale: review only:" in res.stdout, res.stdout + res.stderr
+    under = res.stdout.split(f"GK OK @{old}: stale: review only:\n")[1]
+    return under.split("GK required")[0]
+
+
+def test_hand_work_in_a_merge_names_the_files(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+    sha = merge_into_pr(remote, "claude/batch-a", {"other.py": "by hand\n"})
+    assert f"{sha[:7]}" in refused(clone, old)
+    assert "hand-merged: other.py" in refused(clone, old)
+
+
+def test_a_merge_of_a_branch_that_is_no_batch_is_named(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/other", {"other.py": "o\n"})
+    sha = merge_into_pr(remote, "claude/other")
+    out = refused(clone, old)
+    assert sha[:7] in out and "neither master nor a batch" in out
+
+
+def test_the_pr_s_own_batch_branch_carries_no_side_merge(repos):
+    """A PR opened from a claude/batch-* branch must not vouch for itself."""
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/side", {"other.py": "o\n"})
+    head = merge_into_pr(remote, "claude/side")
+    git(remote, "branch", "claude/batch-mine", head)
+    assert "neither master nor a batch" in refused(clone, old)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {".scratch/x/run.py": "print()\n"},
+        {".scratch/x/notes.md": "n\n", "a.py": "a2\n"},
+        {"docs/x.md": "d\n"},
+        {"doc/release-notes.d/x.md": "d\n"},
+    ],
+    ids=["scratch-script", "code-among-notes", "docs", "release-note"],
+)
+def test_any_other_commit_is_named(repos, files):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    sha = publish_pr(remote, files, "the breaking one")
+    assert f"{sha[:7]} the breaking one" in refused(clone, old)
+
+
+@pytest.mark.parametrize("source, target", [
+    (".scratch/x/notes.md", "notes.md"),
+    ("notes.md", ".scratch/x/notes.md"),
+], ids=["out", "in"])
+def test_a_rename_across_scratch_counts_both_sides(repos, source, target):
+    remote, clone = repos
+    old = publish_pr(remote, {source: "n\n", "gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "pr")
+    (remote / target).parent.mkdir(parents=True, exist_ok=True)
+    git(remote, "mv", source, target)
+    sha = publish_pr(remote, {}, "rename")
+    assert sha[:7] in refused(clone, old)
+
+
+@pytest.mark.parametrize("how", ["notes", "batch"])
+def test_a_gate_file_pr_carries_no_more_than_master_merges(repos, how):
+    remote, clone = repos
+    old = publish_pr(remote, {"scripts/coord/x.sh": "x\n"})
+    if how == "notes":
+        publish_pr(remote, NOTES, "notes")
+    else:
+        batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
+        merge_into_pr(remote, "claude/batch-a")
+    assert "gate-file PR" in refused(clone, old)
+
+
+def test_a_newer_not_ok_blocks_even_when_the_ok_carries(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    head = publish_pr(remote, NOTES, "notes")
+    res = run(
+        clone,
+        comments=[f"GK OK @{old}: checked", f"GK NOT OK @{head}: fix"],
+        PREMERGE_WAIVE="",
+    )
+    assert res.returncode == 1
+    assert "GK NOT OK" in res.stdout.split("RESULT: blocked")[1]
 
 
 def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):

@@ -5,13 +5,22 @@
 """What a PR still needs: the cases the coordinator got wrong by hand on 2026-12-22."""
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 
 import pytest
-from gates import ci_state, names, needs, review_states  # noqa: E402
+from gates import (  # noqa: E402
+    carried,
+    ci_state,
+    fetch_targets,
+    names,
+    needs,
+    review_states,
+)
 from verdicts import verdicts  # noqa: E402
 
 HEAD = "a" * 40
@@ -138,3 +147,58 @@ def test_a_gate_file_needs_the_gatekeeper_and_security(path):
 def test_a_skill_text_is_no_gate_file():
     states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
     assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def commit(repo, name, text):
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", name)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize(
+    "second, files, word",
+    [
+        (".scratch/a.md", ["gridspine/x.py"], "carried ok"),
+        ("b.py", ["gridspine/x.py"], "old ok"),
+        (".scratch/a.md", ["scripts/coord/x.sh"], "old ok"),
+    ],
+    ids=["notes", "code", "gate-file"],
+)
+def test_an_old_ok_that_carries_is_fetched_and_named(
+    tmp_path, monkeypatch, second, files, word
+):
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    remote.mkdir()
+    git(remote, "init", "-q", "-b", "master")
+    git(remote, "config", "user.email", "t@example.com")
+    git(remote, "config", "user.name", "t")
+    commit(remote, "a.py", "a\n")
+    git(tmp_path, "clone", "-q", str(remote), str(clone))
+    git(remote, "checkout", "-q", "-b", "pr")
+    old = commit(remote, "gridspine/x.py", "x\n")
+    head = commit(remote, second, "n\n")
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    monkeypatch.chdir(clone)
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", old[:12])]
+    states = review_states(markers, head)
+    assert carried(states, markers, files, 7, head, "master")["GK"] == word
+
+
+def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no repository here
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", OLD)]
+    states = review_states(markers, HEAD)
+    assert carried(states, markers, ENGINE, 7, HEAD, "master")["GK"] == "old ok"
+    fetch_targets.cache_clear()
