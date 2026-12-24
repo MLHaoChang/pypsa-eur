@@ -164,14 +164,18 @@ def test_the_three_phase_minimum_is_i5s_where_no_converter_meets_a_machine(spec)
 
 
 def test_beside_a_genset_a_converter_feeds_the_fault_through_its_distribution_factor():
-    """I5's own minimum sends every converter ampere into the fault; IEC's
-    distribution factor sends some into the genset when the converter is not
-    between them. At the feeder's end that is the 0.5 % difference."""
+    """IEC's distribution factor sends some of the converter's current into the
+    genset when the converter is not between them. At the feeder's end that is
+    0.5 % less than the genset's own current plus all of the converter's, and
+    I5's minimum is the same solve (E2-13)."""
     camp = build_campus(feeder([], genset_at_a=True))
     i5 = row(ISC.island_fault_levels(camp), "C")
     ours = row(SEQ.unbalanced_fault_levels(camp), "C")
-    assert ours["ik3_min_ka"] < i5["ikss_min_ka"]
-    assert ours["ik3_min_ka"] == pytest.approx(i5["ikss_min_ka"], rel=0.01)
+    assert ours["ik3_min_ka"] == pytest.approx(i5["ikss_min_ka"], rel=1e-12)
+    genset = row(ISC.island_fault_levels(camp, online={"G"}), "C")["ikss_min_ka"]
+    every_ampere = genset + 1.0 * 22.0 / (SQ3 * 20.0)
+    assert ours["ik3_min_ka"] < every_ampere
+    assert ours["ik3_min_ka"] == pytest.approx(every_ampere, rel=0.01)
 
 
 def test_grid_connected_the_three_phase_fault_is_pandapowers_with_off_nominal_transformers():

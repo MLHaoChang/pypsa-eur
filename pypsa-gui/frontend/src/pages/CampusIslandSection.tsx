@@ -36,6 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
+import { RELAY_SIDE_WORDS } from './campusFileForm'
 import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
@@ -70,17 +71,17 @@ const COLUMN_WORDS: Record<string, string> = {
   loading_pct: 'Loading (%)', bus: 'Bus', vm_pu: 'Voltage (pu)', in_band: 'In band', branch: 'Branch',
   ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)',
   ikss_min_n1_ka: 'Min fault current, one out (kA)', largest_out: 'Largest unit out', method_min: 'Min-current method',
-  relay: 'Relay', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
-  initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
+  relay: 'Relay', side: 'Side of the transformer', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current, on its side (kA)',
+  initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current, at the fault bus (kA)',
   pickup_ka: 'Pickup (kA)', s: 'Margin', grid_ikss_max_ka: 'Grid max fault current (kA)',
-  grid_to_island: 'Grid-to-island ratio', relay_n1_ka: 'Relay current, one out (kA)', i_max_pu: 'Current limit (pu)',
+  grid_to_island: 'Grid-to-island ratio, at the fault bus', relay_n1_ka: 'Relay current, one out (kA)', i_max_pu: 'Current limit (pu)',
   ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
   method: 'Method', trips: 'What trips', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
   lost_on_islanding: 'Lost on islanding', island_assumed: 'Island assumed', finding: 'Finding',
-  i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current (kA)', fault_e_ka: 'Fault earth current (kA)',
-  grid_e_ka: 'Grid earth current (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
+  i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current, on its side (kA)', fault_e_ka: 'Fault earth current (kA)',
+  grid_e_ka: 'Relay earth current with the grid, on its side (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
   ups_drops: 'UPS drops', dp_mw: 'Power step (MW)', rocof0_hz_per_s: 'Initial rate of change (Hz/s)',
   rocof_window_hz_per_s: 'Rate of change over window (Hz/s)', nadir_hz: 'Lowest frequency (Hz)',
   t_nadir_s: 'Time to lowest (s)', df_qss_hz: 'Settled shift (Hz)', t_return_s: 'Time to return (s)',
@@ -176,6 +177,9 @@ function ReportTable({ table }: { table: IslandTable }) {
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.hours_note && (
+        <p className="text-[11px] text-warn mb-1" data-testid="island-hours-note">{table.hours_note}</p>
+      )}
       {table.cable_r_basis && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
           {table.cable_r_basis}
@@ -203,6 +207,7 @@ function ReportTable({ table }: { table: IslandTable }) {
                   const text = ((table.id === 'requirements' && j === 0) || (table.id === 'differences' && col === 'field' && !String(v).includes(' '))) && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
+                    : col === 'side' && typeof v === 'string' && v in RELAY_SIDE_WORDS ? RELAY_SIDE_WORDS[v]
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)

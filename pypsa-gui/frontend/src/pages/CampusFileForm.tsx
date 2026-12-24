@@ -3,7 +3,7 @@
 // tree back; the caller turns it into YAML text and saves it.
 import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
+import { campusLabel, isTagged, itemLabel, parseEdit, RELAY_SIDE_WORDS, relayNeedsSide, relaySideHint, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { CAMPUS_SOURCE_WORDS, ONLY_THE_APP, WRITTEN_BY_DRAFT } from './islandWords'
 import type { SiteLoadDemand, SiteMissing, SiteValues } from '../api/campusElectrical'
 import { samePf, defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
@@ -29,6 +29,27 @@ function NumField({ label, value, className, onValue }: { label: string; value: 
 }
 
 type Edit = FormEdits
+
+/** The whole campus description, for a field that depends on another part of the file. */
+const CampusContext = createContext<unknown>(undefined)
+
+/** Where a relay on a transformer measures. The grid study gives it no verdict until this is stated. */
+function RelaySide({ path, value, hint, onSet, onRemove }: Edit & { path: Path; value: unknown; hint: string }) {
+  const label = 'Side of the transformer where the relay measures'
+  const known = value == null || String(value) in RELAY_SIDE_WORDS
+  return (
+    <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+      {label}
+      <select aria-label={label} className={`${INPUT} w-[160px]`} value={value == null ? '' : String(value)}
+              onChange={e => (e.target.value ? onSet(path, e.target.value) : onRemove(path))}>
+        <option value="">Not stated</option>
+        {!known && <option value={String(value)}>Unrecognised side</option>}
+        {Object.entries(RELAY_SIDE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+      </select>
+      <span>{hint}</span>
+    </div>
+  )
+}
 
 function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: unknown }) {
   const common = { 'aria-label': label, className: `${INPUT} w-[160px]` }
@@ -219,7 +240,12 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   const site = useContext(SiteValuesNow)
   const missing = useContext(SiteMissingNow)
   const label = given ?? campusLabel(name)
+  const campus = useContext(CampusContext)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
+  // Set by the draft from the links' Physical connection, so shown here and not edited.
+  if (name === 'pypsa_names' && Array.isArray(value)) {
+    return <p className="w-full text-[11.5px] text-muted">{label}: <span className="text-text">{value.join(', ')}</span></p>
+  }
   if (Array.isArray(value)) {
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
@@ -236,6 +262,7 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
     )
   }
   if (isObj(value)) {
+    const withSide = relayNeedsSide(campus, path, value)
     const load = isLoadUnit(path, value)
     // a share of an element is the layout's: the project gives the whole, so there is nothing to compare
     const item = path[0] === 'campus' && value.pypsa_share === undefined && typeof value.pypsa_name === 'string'
@@ -246,9 +273,11 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
-          {Object.entries(value).filter(([k]) => !(load && k === 'load_kind')).map(([k, v]) => (
+          {Object.entries(value).filter(([k]) => !(load && k === 'load_kind') && !(withSide && k === 'side')).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
+          {withSide && <RelaySide path={[...path, 'side']} value={value.side} hint={relaySideHint(campus, value.branch, value.side)}
+                                  onSet={onSet} onRemove={onRemove} />}
           {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
         </div>
       </fieldset>
@@ -271,12 +300,12 @@ export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoa
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
+    <CampusContext.Provider value={campus}><SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}><SiteValuesNow.Provider value={siteValues}><SiteMissingNow.Provider value={siteMissing}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
         {Object.entries(campus).map(([k, v]) => (
           <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
         ))}
       </div>
-    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider>
+    </SiteMissingNow.Provider></SiteValuesNow.Provider></SiteLoadDemands.Provider></SiteLoadKinds.Provider></CampusContext.Provider>
   )
 }

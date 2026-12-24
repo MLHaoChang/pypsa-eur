@@ -134,6 +134,20 @@ PARAM_UNITS = {
     "va_degree": "deg",
     "step": "-",
     "max_step": "-",
+    # DC 50: the load playback (emt_playback)
+    "time_s": "s",
+    "load_mw": "MW",
+    "poc_mw": "MW",
+    "bess_mw": "MW",
+    "resolution_s": "s",
+    "samples": "-",
+    "max_step_load_mw": "MW",
+    "max_step_poc_mw": "MW",
+    "max_step_bess_mw": "MW",
+    "focus_start_s": "s",
+    "focus_end_s": "s",
+    "window_mean_load_mw": "MW",
+    "dispatch_load_mw": "MW",
 }
 
 #: The provenance of a value the campus holds without a tag.
@@ -504,6 +518,8 @@ def workbook(campus) -> tuple:
     sheets["filters"] = (s, ["kind", "bus"])
 
     s = _Sheet("protection_relays", held)
+    # only with a relay on a transformer, so a pack without one stays byte-identical
+    sided = (campus.relays["kind"] == "trafo").any()
     for _, r in campus.relays.sort_values("relay").iterrows():
         need = {"curve": _CURVE_WHY} if r["timing"] == "time_delayed" else {}
         fixed = {
@@ -512,8 +528,13 @@ def workbook(campus) -> tuple:
             "fault_bus": r["fault_bus"],
             "timing": r["timing"],
         }
+        if sided:
+            fixed["side"] = r["side"] or ("not stated" if r["kind"] == "trafo" else "")
         s.add(str(r["relay"]), fixed, need)
-    sheets["protection_relays"] = (s, ["branch", "kind", "fault_bus", "timing"])
+    sheets["protection_relays"] = (
+        s,
+        ["branch", "kind", "fault_bus", "timing", *(["side"] if sided else [])],
+    )
 
     s = _Sheet("insulation", held)
     for _, b in net.bus.sort_values("name").iterrows():

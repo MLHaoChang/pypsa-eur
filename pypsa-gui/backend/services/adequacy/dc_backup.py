@@ -417,6 +417,26 @@ def critical_loads(island: dict | None) -> list[str]:
     ]
 
 
+def critical_in_service(n, island: dict | None) -> tuple[np.ndarray, list[str]]:
+    """The hourly critical load a backup is sized for, and the note that names
+    the critical loads that are switched off. Refused when every one is off."""
+    from services.adequacy.demand import (
+        NoLoadInService,
+        loads_off,
+        loads_off_note,
+        refuse_no_load,
+    )
+    from services.adequacy.site_peak import named_load
+
+    crit = [c for c in critical_loads(island) if c in n.loads.index]
+    try:
+        refuse_no_load(n, crit, "critical load")
+    except NoLoadInService as exc:
+        raise DcBackupError(f"backup: {exc}", "backup.mode") from exc
+    off = [x for x in loads_off(n) if x in crit]
+    return named_load(n, crit), [loads_off_note(off)] if off else []
+
+
 def genset_units(n, island: dict | None) -> list[str]:
     """The sidecar's genset units that are Generators of ``n``."""
     from services.adequacy.site_peak import genset_names
@@ -1297,7 +1317,7 @@ def _proof(
     result names the fleet, the units out and the MW in service. A critical unmet that
     cannot be read is ``not_shown``, never served."""
     from models.energy_hub import DtcConfig
-    from services.adequacy.dtc import run_dtc_stress
+    from services.adequacy.dtc import grid_still_feeds, islanding_cases, run_dtc_stress
     from services.adequacy.site_peak import (
         genset_mw,
         genset_unit_mw,
@@ -1378,6 +1398,14 @@ def _proof(
             else "the network has no grid import link to cut for the outage"
         )
         return {**base, "verdict": "not_shown", "reason": missing}
+    buses = {str(nn.loads.at[c, "bus"]) for c in crit}
+    way = grid_still_feeds(nn, links, buses, (s, k))
+    if way:
+        reason = (
+            f"the grid still reaches the site through {way}, so this is no loss of the grid: "
+            "draw every grid connection as a link marked as grid import"
+        )
+        return {**base, "verdict": "not_shown", "reason": reason}
     linked = link_gensets(nn, island, period)
     if linked:
         return {
@@ -1414,8 +1442,18 @@ def _proof(
         outage_start=s,
         outage_snapshots=k,
     )
+    # The backup carries the site alone: the grid is gone, whatever number of connections it came by.
+    cases = [
+        c for c in islanding_cases(nn, links, buses, (s, k)) if c.kind == "grid_loss"
+    ]
     table = run_dtc_stress(
-        nn, cfg, lock=lock, stop_event=stop_event, log_queue=log_queue, dtc=dtc
+        nn,
+        cfg,
+        lock=lock,
+        stop_event=stop_event,
+        log_queue=log_queue,
+        dtc=dtc,
+        cases=cases,
     )
     rows = table["contingencies"]
     solved = [r for r in rows if r.get("status") in ("ok", "optimal")]
@@ -1473,11 +1511,7 @@ def assess(
     import threading
 
     from models.flex_archetypes import GensetSpec
-    from services.adequacy.site_peak import (
-        firm_genset_mw,
-        genset_unit_mw,
-        named_load,
-    )
+    from services.adequacy.site_peak import firm_genset_mw, genset_unit_mw
 
     if any(str(s).startswith(STRING_PREFIX) for s in n.storage_units.index):
         raise DcBackupError(
@@ -1486,7 +1520,7 @@ def assess(
             "backup.mode",
         )
     backup = spec.backup
-    critical = named_load(n, critical_loads(island))
+    critical, off_note = critical_in_service(n, island)
     g, g_rule = firm_genset_mw(n, island, spec.redundancy)
     sizing = size_bess(
         critical,
@@ -1496,6 +1530,7 @@ def assess(
         years=years,
     )
     sizing["firm_genset_rule"] = g_rule
+    sizing["notes"] += off_note
     # GK A 4: the genset and bess legs carry the whole critical load; the
     # hybrid strings carry only (P_c − g)⁺, so their window is the largest
     # shortfall energy. Both are reported.
@@ -1617,6 +1652,8 @@ def assess(
             "outage_window_soc_is_perfect_foresight: the strings' charge entering "
             "the window is the re-dispatch's choice (they hold it outside)",
             "ride_through_seconds_in_energy_only",
+            "A second supply on its own bus, without a path from the grid side of the import links, stays in "
+            "service in this test. If it is a grid too, draw it as a link marked as grid import.",
         ],
     }
 
@@ -1720,16 +1757,19 @@ def project_bess_sizing(
     the project stores none). The one call ``reserve_products`` and the BESS
     table's stage 4 (``bess_stage4_inputs``) both make; ``DcBackupError`` as
     ``size_bess`` refuses."""
-    from services.adequacy.site_peak import firm_genset_mw, named_load
+    from services.adequacy.site_peak import firm_genset_mw
 
     plan = planning or tpl.NATIVE_PLANNING[tid]
-    return size_bess(
-        named_load(n, critical_loads(island)),
+    critical, off_note = critical_in_service(n, island)
+    sizing = size_bess(
+        critical,
         firm_genset_mw=firm_genset_mw(n, island, spec.redundancy)[0],
         backup=spec.backup,
         redundancy=spec.redundancy,
         years=plan.analysis_years,
     )
+    sizing["notes"] += off_note
+    return sizing
 
 
 def save_backup(project_dir, tpl, backup: dict) -> dict:

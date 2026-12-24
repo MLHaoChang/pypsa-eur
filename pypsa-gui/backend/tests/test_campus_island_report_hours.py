@@ -160,7 +160,8 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
 
 
 def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]],
+                                           "fault_rule": "a-rule-1"})
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
@@ -169,9 +170,27 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert rows["not_viable_hours"] == "p0 h5 no grid-forming unit"
     assert rows["blind_relay_hours"] == "p0 h3 islanding R1"
     assert rows["gate_failing_hours"] == "none"
-    assert "models" not in rows and "label" not in rows
+    assert "models" not in rows and "label" not in rows and "fault_rule" not in rows
     ledger = [r[1] for r in t["rows"] if r[0] == "ledger"]
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
+
+
+def test_a_run_of_chosen_hours_says_so_at_what_fails_and_not_as_a_row(saved):
+    words = "Judged at the chosen hours only, 5 of 168."
+    run = _run_dir(saved)
+    _static(run, summary={"hours_note": words})
+    _freq(run, summary={"hours_note": words})
+    tables = _tables(island_report(saved))
+    assert tables["static_summary"]["hours_note"] == words
+    assert tables["freq_summary"]["hours_note"] == f"{words} E1 was judged at every hour of the seamless scenario."
+    assert {t for t in tables if "hours_note" in tables[t]} == {"static_summary", "freq_summary"}
+    for t in ("static_summary", "freq_summary"):
+        assert "hours_note" not in [r[0] for r in tables[t]["rows"]]
+    _freq(run, summary={"hours_note": words, "every_hour_e1": False})
+    _static(run, summary={"hours_note": None})
+    tables = _tables(island_report(saved))
+    assert tables["freq_summary"]["hours_note"] == words
+    assert "hours_note" not in tables["static_summary"]
 
 
 def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
@@ -427,6 +446,23 @@ def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_
 def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
     """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
     assert _losses_basis(saved, cells) == line
+
+
+@pytest.mark.parametrize("fname, columns, table", [
+    (cs.ISLAND_STATIC_CSV["relays"], IH.RELAY_COLUMNS, "static_relays"),
+    (cs.ISLAND_STATIC_CSV["earth_relays"], IH.EARTH_RELAY_COLUMNS, "static_earth_relays"),
+])
+def test_a_relay_table_written_before_the_side_still_shows_with_it_empty(saved, fname, columns, table):
+    run = _run_dir(saved)
+    _static(run)
+    old = [c for c in columns if c != "side"]
+    _write(run, fname, old, [_row(old, period=0, hour=3, relay="R1", verdict="sees the fault")])
+    report = island_report(saved)
+    shown = _tables(report)[table]
+    assert shown["columns"] == list(columns)
+    assert shown["rows"][0][list(columns).index("side")] is None
+    said = f"{fname} was written by an earlier version: re-run for the verdict of a relay on a transformer"
+    assert said in report["missing"] and not any("trip floor" in m for m in report["missing"])
 
 
 # ── only the gensets that run (OFFGRID-DIESEL-1, UNIT-TRIP-1) ───────────────

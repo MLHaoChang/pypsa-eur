@@ -54,8 +54,8 @@ FLOW_BUS_COLUMNS = (*_KEY, "bus", "vm_pu", "in_band")
 FLOW_BRANCH_COLUMNS = (*_KEY, "kind", "branch", "loading_pct")
 SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_min_ka", "ikss_min_n1_ka", "largest_out", "method_min",
               "assumed")
-RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "timing", "relay_ka", "initial_ka", "fault_total_ka",
-                 "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",
+RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "side", "fault_bus", "timing", "relay_ka", "initial_ka",
+                 "fault_total_ka", "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",
                  "largest_out", "relay_n1_ka", "assumed")
 #: The relay current at each GFM current limit of ``i_max_sensitivity_pu``
 #: (plan Q8), long.
@@ -64,13 +64,13 @@ UNBALANCED_COLUMNS = (*_CASE_KEY, "bus", "ik1_max_ka", "ik2_max_ka", "ik3_max_ka
                       "ik3_min_ka", "earth_path", "earth_assumed", "ic_e_ka", "note", "method", "assumed")
 EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_islanding", "island_assumed",
                  "finding")
-EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
-                       "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
+EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "side", "fault_bus", "i_pickup_e_ka", "relay_e_ka",
+                       "fault_e_ka", "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
-                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
-                "running_rule")
-#: Two more, only in a run where a relay requirement has two values (``island_static_campus``' ``differences``).
-TWO_VALUES_KEYS = ("not_judged", "not_judged_relay_hours")
+                "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_judged_relay_hours",
+                "not_determinable_hours", "fault_rule", "running_rule", "hours_note")
+#: One more, only in a run where a relay requirement has two values (``island_static_campus``' ``differences``).
+TWO_VALUES_KEYS = ("not_judged",)
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -296,12 +296,6 @@ def _two_values(rows, unclear, current, pickup, sees) -> list:
     return out
 
 
-def not_judged_relay_hours(study: IslandStatic) -> list:
-    """The relays not judged, by hour and case."""
-    return sorted([list(x) for df in (study.relays, study.earth_relays)
-                   for x in _pairs(df, (*_CASE_KEY, "relay"), lambda d: d["verdict"] == NOT_JUDGED)])
-
-
 def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=None) -> IslandStatic:
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
     hourly table and, when given, I3a's per-unit table (validated).
@@ -350,10 +344,18 @@ def summary(study: IslandStatic, hours) -> dict:
                                                              lambda d: d["verdict"] == SEQ.BLIND_E)],
         "earth_lost_hours": [list(x) for x in _pairs(study.earth, (*_CASE_KEY, "bus"),
                                                       lambda d: d["lost_on_islanding"].astype(bool))],
+        #: a relay on a transformer whose side is not stated (``SC.NO_SIDE``), or whose requirement has two values (``_two_values``)
+        "not_judged_relay_hours": sorted([list(y) for y in {tuple(x) for df in (study.relays, study.earth_relays)
+                                          for x in _pairs(df, (*_CASE_KEY, "relay"),
+                                                          lambda d: d["verdict"] == SC.NOT_JUDGED)}]),
         "not_determinable_hours": sorted(
             [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
                                      lambda d: d["verdict"] == NOT_DETERMINABLE)]
+            + [list(x) for x in _pairs(study.relays, (*_CASE_KEY, "relay"),
+                                       lambda d: d["verdict"] == SC.NOT_CALCULATED)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
+        "fault_rule": SC.FAULT_RULE,
         "running_rule": RUNNING_RULE,
+        "hours_note": None,  # the driver knows how many hours the run has
     }

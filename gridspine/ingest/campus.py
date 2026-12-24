@@ -156,7 +156,9 @@ Refused at load, each with a message naming the field:
 * a malformed ``tap`` block, or a position outside its range;
 * a malformed ``vector_group``, earthing on a delta winding, or solid or
   resistance earthing on a star whose neutral is not brought out;
-* a relay with neither pickup;
+* a relay with neither pickup, or with a ``side`` that is not ``hv`` or
+  ``lv`` or on a cable (a relay on a transformer without one is taken, but
+  not judged);
 * a series capacitor between unknown buses, the same bus or buses of
   different nominal voltages; with both or neither of ``xc_ohm`` and ``k``;
   with ``k`` outside (0, 1), or ``k`` without a ``line`` that is a cable in
@@ -200,6 +202,8 @@ control in its island block). None has a default. They are kept on
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
+A cable or transformer that is one connection of several project links (an
+import and an export link) carries ``pypsa_names``, their list, instead.
 A unit may also carry ``pypsa_share`` (untagged, 0 < s <= 1): the unit is
 that fraction of its project element, as a campus drafted with deployment
 units (DC 14) splits one lumped load or storage over many units. When any
@@ -227,7 +231,7 @@ from typing import NamedTuple
 import pandapower as pp
 import pandas as pd
 
-from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
+from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models, clipped
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import (
     EARTHINGS,
@@ -289,8 +293,11 @@ _TOP = frozenset({"name", "f_hz", "pcc", "buses", "transformers", "cables", "uni
 #: must see, its pickups (tagged: the phase ``i_pickup_ka`` and the
 #: earth-fault ``i_pickup_e_ka``, at least one) and its timing. An instantaneous relay is
 #: judged on the breaking current at ``t_min_s`` (IEC 60909 mu), a
-#: time-delayed one on the steady-state current (lambda).
+#: time-delayed one on the steady-state current (lambda). On a transformer
+#: ``side`` says where it measures: the currents on its two sides differ by
+#: the ratio, and a delta winding passes no earth current (E2-24).
 _RELAY_TIMINGS = ("instantaneous", "time_delayed")
+_RELAY_SIDES = ("hv", "lv")
 _RELAY_T_MIN = (0.02, 0.05, 0.10, 0.25)
 _PCC_FIELDS = ("vm_pu", "sk_max_mva", "sk_min_mva", "rx_max", "rx_min")
 #: Optional at the PCC: the contracted connection capacity, the P_ref of the
@@ -448,7 +455,8 @@ class Campus:
 _COMP_COLUMNS = ["name", "kind", "bus", "q_mvar", "steps", "library_id", "pypsa_name"]
 
 
-_RELAY_COLUMNS = ["relay", "branch", "kind", "fault_bus", "i_pickup_ka", "i_pickup_e_ka", "timing", "t_min_s"]
+_RELAY_COLUMNS = ["relay", "branch", "kind", "fault_bus", "i_pickup_ka", "i_pickup_e_ka", "timing", "t_min_s",
+                  "side"]
 _ET_COLUMNS = ["bus", "x0_ohm", "r_n_ohm"]
 
 
@@ -534,7 +542,7 @@ def _relays(c, buses, trafos, cables, rows):
         if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not r["name"]:
             raise ContractError(f"{where}: needs a mapping with a string 'name'")
         where = f"relays.{r['name']}"
-        _fields(where, r, ("i_pickup_ka", "i_pickup_e_ka", "t_min_s"), ("name", "branch", "fault_bus", "timing"))
+        _fields(where, r, ("i_pickup_ka", "i_pickup_e_ka", "t_min_s"), ("name", "branch", "fault_bus", "timing", "side"))
         branch = text_name(where, "branch", r.get("branch"))
         kind = "line" if branch in cables else "trafo" if branch in trafos else None
         if kind is None:
@@ -544,6 +552,11 @@ def _relays(c, buses, trafos, cables, rows):
         timing = r.get("timing")
         if timing not in _RELAY_TIMINGS:
             raise ContractError(f"{where}.timing is {short(timing)}; allowed {list(_RELAY_TIMINGS)}")
+        side = r.get("side")
+        if side is not None and kind == "line":
+            raise ContractError(f"{where}.side is for a relay on a transformer; {branch} is a cable")
+        if side is not None and side not in _RELAY_SIDES:
+            raise ContractError(f"{where}.side is {short(side)}; allowed {list(_RELAY_SIDES)}")
         if "i_pickup_ka" not in r and "i_pickup_e_ka" not in r:
             raise ContractError(f"{where}: needs a pickup, i_pickup_ka (phase) or i_pickup_e_ka (earth fault)")
         pickup = _tagged(where, "i_pickup_ka", r, rows) if "i_pickup_ka" in r else math.nan
@@ -556,7 +569,8 @@ def _relays(c, buses, trafos, cables, rows):
             if t_min not in _RELAY_T_MIN:
                 raise ContractError(f"{where}.t_min_s must be one of {list(_RELAY_T_MIN)} s, got {t_min:g}")
         out.append({"relay": str(r["name"]), "branch": branch, "kind": kind, "fault_bus": str(r["fault_bus"]),
-                    "i_pickup_ka": pickup, "i_pickup_e_ka": pickup_e, "timing": timing, "t_min_s": t_min})
+                    "i_pickup_ka": pickup, "i_pickup_e_ka": pickup_e, "timing": timing, "t_min_s": t_min,
+                    "side": side})
     if len({x["relay"] for x in out}) != len(out):
         raise ContractError("campus.relays: duplicate relay names")
     return pd.DataFrame(out, columns=_RELAY_COLUMNS) if out else _empty_relays()
@@ -622,7 +636,23 @@ def _fields(where, spec, required, structural=()):
     unknown = sorted(set(spec) - set(required) - set(structural), key=str)
     if unknown:
         raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(set(required) | set(structural))}")
-    text_name(where, "pypsa_name", spec.get("pypsa_name"))
+    # a number is refused, too: it never equals a link's name
+    if not isinstance(spec.get("pypsa_name"), (str, type(None))):
+        raise ContractError(f"{clipped(where)}.pypsa_name must be text, the element's name in the project, got a "
+                            f"{type(spec['pypsa_name']).__name__}")
+
+
+def _stands_for(where, spec):
+    """``pypsa_names``, when a cable or transformer has it: the two or more
+    project links that are this one connection, in place of ``pypsa_name``."""
+    if "pypsa_names" not in spec:
+        return
+    names = spec["pypsa_names"]
+    if (not isinstance(names, list) or len(names) < 2 or not all(isinstance(x, str) and x.strip() for x in names)
+            or len(set(names)) != len(names)):
+        raise ContractError(f"{clipped(where)}.pypsa_names must list the names of two or more different project links")
+    if "pypsa_name" in spec:
+        raise ContractError(f"{clipped(where)}: give pypsa_name or pypsa_names, not both")
 
 
 def _share(where, us):
@@ -736,7 +766,7 @@ def campus_f_hz(c) -> int:
 
 def build_campus(spec, reader=None) -> Campus:
     """Validate a campus description (the mapping, see the module docstring)
-    and build its pandapower net. ``reader`` is the ``__name__`` of a caller
+    and build its pandapower net. ``reader`` is the name of a caller
     that knows switches; for any other a campus with switches is refused."""
     refuse_switches(spec, reader)
     if not isinstance(spec, dict) or not isinstance(spec.get("campus"), dict):
@@ -837,8 +867,9 @@ def build_campus(spec, reader=None) -> Campus:
     for tname, ts in trafos.items():
         where = f"transformers.{tname}"
         _fields(where, ts, _TRAFO_FIELDS,
-                ("hv_bus", "lv_bus", "pypsa_name", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED,
+                ("hv_bus", "lv_bus", "pypsa_name", "pypsa_names", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED,
                  *(f for pair in _TRAFO_EARTHING.values() for f in pair)))
+        _stands_for(where, ts)
         _flags(where, ts)
         _commissioned(where, ts, rows)
         hv, lv = (text_name(where, f, ts.get(f)) for f in ("hv_bus", "lv_bus"))
@@ -886,8 +917,9 @@ def build_campus(spec, reader=None) -> Campus:
 
     for cname, cs in cables.items():
         where = f"cables.{cname}"
-        _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "parallel", *_CABLE_ZERO, *_ASSET_FLAGS,
-                                           _COMMISSIONED, "r_basis", R_OPERATING))
+        _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "pypsa_names", "parallel", *_CABLE_ZERO,
+                                           *_ASSET_FLAGS, _COMMISSIONED, "r_basis", R_OPERATING))
+        _stands_for(where, cs)
         _flags(where, cs)
         _commissioned(where, cs, rows)
         parallel = _whole(where, "parallel", cs["parallel"]) if "parallel" in cs else 1

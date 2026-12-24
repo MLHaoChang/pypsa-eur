@@ -134,6 +134,15 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva'], { value: 2500, source: 'user' })
 })
 
+it('a cable that stands for several links names them on one line that is not edited, never by its file key', () => {
+  const tree = { campus: { cables: { GRID: { from_bus: 'GRID', pypsa_names: ['grid_import', 'grid_export'] } } } }
+  const { container } = render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('grid_import, grid_export').closest('p')!.textContent).toBe('Links of this connection: grid_import, grid_export')
+  expect(container.querySelectorAll('input')).toHaveLength(1)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/pypsa_names/)
+})
+
 // Package G, G2: what each load is.
 const units = (load_kind?: unknown) => ({ campus: { units: {
   HALL: { kind: 'load', bus: 'MV', pypsa_name: 'hall', ...(load_kind === undefined ? {} : { load_kind }) },
@@ -334,4 +343,60 @@ it('an edit keeps the comment on its line and removes the keys the new value lac
   expect(String(doc)).toMatch(/sk_max_mva: \{ ?value: 1600, source: user ?\} # operator letter, March/)
   setInDocument(doc, ['campus', 'pcc'], { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' })
   expect(doc.toJS()).toEqual({ campus: { pcc: { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' } } })
+})
+
+const RELAYS = {
+  campus: {
+    cables: { F1: { from_bus: 'A', to_bus: 'B' } },
+    transformers: { T1: { hv_bus: 'B', lv_bus: 'LV' } },
+    relays: [
+      { name: 'R1', branch: 'T1', fault_bus: 'LV', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' } },
+      { name: 'R2', branch: 'F1', fault_bus: 'B', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' } },
+      { name: 'R3', branch: 'T1', fault_bus: 'LV', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' }, side: 'lv' },
+    ],
+  },
+}
+const SIDE = 'Side of the transformer where the relay measures'
+
+it('asks a relay on a transformer for its side, and only that one', () => {
+  render(<CampusFileForm tree={RELAYS} onSet={() => {}} onRemove={() => {}} />)
+  const sides = screen.getAllByLabelText(SIDE) as HTMLSelectElement[]
+  expect(sides.map(s => s.value)).toEqual(['', 'lv'])
+  expect([...sides[0].options].map(o => o.text)).toEqual(['Not stated', 'High voltage', 'Low voltage'])
+  expect(screen.getAllByText('Not stated: the relay is not judged.').length).toBe(1)
+  expect(screen.getAllByText('The pickup is the current on this side.').length).toBe(1)
+  expect(screen.getAllByLabelText('Pickup, phase current (kA)').length).toBe(3)
+})
+
+it('writes the side as the file spells it, and takes it out again', () => {
+  const onSet = vi.fn()
+  const onRemove = vi.fn()
+  render(<CampusFileForm tree={RELAYS} onSet={onSet} onRemove={onRemove} />)
+  const sides = screen.getAllByLabelText(SIDE)
+  fireEvent.change(sides[0], { target: { value: 'hv' } })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'relays', 0, 'side'], 'hv')
+  fireEvent.change(sides[1], { target: { value: '' } })
+  expect(onRemove).toHaveBeenLastCalledWith(['campus', 'relays', 2, 'side'])
+})
+
+it('a side the file spells wrongly stays visible, so it can be corrected', () => {
+  const relay = { ...RELAYS.campus.relays[2], side: 'top' }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  const side = screen.getByLabelText(SIDE) as HTMLSelectElement
+  expect(side.options[side.selectedIndex].text).toBe('Unrecognised side')
+  screen.getByText('Choose high voltage or low voltage: the file cannot be saved with this side.')
+})
+
+it.each(['hv', 'top'])('a side %s on a relay on a cable says how to remove it', chosen => {
+  const relay = { ...RELAYS.campus.relays[1], side: chosen }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  screen.getByText('This relay is on a cable, which has no sides. Choose “Not stated” to remove it.')
+  expect(screen.queryByText('The pickup is the current on this side.')).toBeNull()
+})
+
+it('an empty side in the file reads as not stated', () => {
+  const relay = { ...RELAYS.campus.relays[2], side: null }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  expect((screen.getByLabelText(SIDE) as HTMLSelectElement).value).toBe('')
+  screen.getByText('Not stated: the relay is not judged.')
 })
