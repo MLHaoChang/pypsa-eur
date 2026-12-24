@@ -2273,7 +2273,7 @@ def _build_year_issues(n, cfg) -> list[Issue]:
                     "takes no part in the plan. If it still runs, enter a longer lifetime.")
         else:
             code = "asset_between_periods"
-            text = (f"Built in {year}. {because}, in service in none of the investment periods: it takes no part in "
+            text = (f"Built in {year}. {because}. No investment period lies in between, so it takes no part in "
                     "the plan. Enter its real lifetime, or change its build year.") if assumed else (
                     f"In service from {year} until {until:.0f}, in none of the investment periods, so it takes no part "
                     "in the plan. Change its build year or lifetime, or add an investment period.")

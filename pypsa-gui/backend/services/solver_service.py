@@ -1606,6 +1606,7 @@ def run_simulation(
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         if status in ("ok", "optimal"):
+                            captured[_assumptions.RESULTS_WRITTEN] = True
                             _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
@@ -1625,6 +1626,7 @@ def run_simulation(
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
                     if status in ("ok", "optimal"):
+                        captured[_assumptions.RESULTS_WRITTEN] = True
                         _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design

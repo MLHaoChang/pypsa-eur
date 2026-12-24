@@ -96,6 +96,8 @@ def solve_discount(n) -> dict | str | None:
         return UNKNOWN
 
 
+#: `captured` key: the solve wrote its results over the earlier ones.
+RESULTS_WRITTEN = "results_written"
 #: `captured` key of the basis a solve is priced on, until `commit_solve_basis` stamps it.
 SOLVE_BASIS_CAPTURED = "solve_basis"
 
@@ -767,7 +769,17 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     #    too, and the revert below would otherwise leave NaN behind).
     if cfg.multi_investment_periods and isinstance(n.snapshots, pd.MultiIndex):
         # Read before the fill, and kept for the readers of the results, which see the entered lifetimes (E1-49).
-        n.meta[_period_utils.ASSUMED_LIFE_KEY] = _period_utils.assumed_life(n, cfg)
+        # A run that leaves the earlier results leaves their years too.
+        key = _period_utils.ASSUMED_LIFE_KEY
+        earlier = {k: v for k, v in n.meta.items() if k == key}
+
+        def put_back():
+            if not captured.get(RESULTS_WRITTEN):
+                n.meta.pop(key, None)
+                n.meta.update(earlier)
+
+        undo_actions.append(("call", put_back))
+        n.meta[key] = _period_utils.assumed_life(n, cfg)
         for note in _period_utils.assumed_life_notes(n):
             phase(note)
     revert_periodized = fill_periodized_cost_defaults(n, cfg)

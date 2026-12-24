@@ -355,6 +355,12 @@ def assumed_life_notes(n, ended: list[dict] | None = None) -> list[str]:
         gone = f", before the first investment period ({first}), so it is never in the plan" if a["until"] <= first else ""
         return f"“{a['name']}” in {a['until']:.0f} (in service from {a['from']}){gone}"
 
+    if len(ended) == 1:
+        a = ended[0]
+        when = (f"the first investment period ({first}), so it is never in the plan" if a["until"] <= first
+                else "the plan does")
+        return [f"No lifetime is entered for “{a['name']}”, so {a['years']:g} years are assumed (the project's default "
+                f"lifetime), and it ends in {a['until']:.0f}, before {when}. Enter the real lifetime if that is wrong."]
     more = f" and {len(ended) - 5} more" if len(ended) > 5 else ""
     return [f"No lifetime is entered for these assets, so {ended[0]['years']:g} years are assumed (the project's default "
             f"lifetime), and they end before the plan does: {'; '.join(one(a) for a in ended[:5])}{more}. Enter the real "
