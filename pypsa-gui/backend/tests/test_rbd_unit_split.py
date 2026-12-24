@@ -249,6 +249,41 @@ def test_the_pin_names_every_known_size_and_a_size_that_cannot_be_used():
     assert "above 0" in pin(n, _units(g2=-1.0))
 
 
+@pytest.mark.parametrize(
+    "bus, carrier, profile, shares",
+    [
+        ("upstream", "wind", None, False),
+        ("same", "wind", None, True),  # one link or transformer behind the bus
+        ("upstream", "gas", None, True),  # one gas line
+        ("same", "gas", 0.4, False),  # variable output has no part in the diagram
+    ],
+)
+def test_a_result_from_before_the_group_rule_goes_out_of_date(
+    bus, carrier, profile, shares
+):
+    """Two generators behind one shared path gave no supply when one stopped; now the others still give theirs."""
+    from services.adequacy.unit_sizes import SHARED_PATH_RULE, pin
+
+    n = _one_plant()
+    own = n.generators.at["g2", "bus"]
+    n.generators.loc["g2", "carrier"] = "gas"
+    n.add("Bus", "elsewhere", carrier="AC")
+    n.add(
+        "Generator",
+        "g3",
+        bus=own if bus == "same" else "elsewhere",
+        carrier=carrier,
+        p_nom=10.0,
+        **({} if profile is None else {"p_max_pu": [profile] * len(n.snapshots)}),
+    )
+    others = [g for g in n.generators.index if g not in ("g2", "g3")]
+    n.remove("Generator", others)
+    assert pin(n, _units()) == (SHARED_PATH_RULE if shares else "")
+    assert pin(n, _units(g2=10.0)) == "g2=10" + (
+        f";{SHARED_PATH_RULE}" if shares else ""
+    )
+
+
 # ── A group behind one path hands on what runs ──────────────────────────────
 
 

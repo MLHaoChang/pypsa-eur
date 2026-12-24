@@ -135,9 +135,27 @@ def named_sizes(
     return _known(n, component, name, overrides, island)
 
 
+#: In ``pin``: the diagram gives several units behind one shared path the MW of those that run (E6-23). A result from
+#: before that took one unit's stop as the loss of all, so it has no such mark and reads as out of date.
+SHARED_PATH_RULE = "shared path: the units that run"
+
+
+def _may_share_a_path(n) -> bool:
+    """Whether two generators may sit behind one step-up transformer, link or fuel path in the reliability diagram:
+    on one bus, or on one kind of fuel. The diagram has the last word; without shared equipment this is once too often."""
+    from services.adequacy.bop import fuel_kind
+    from services.adequacy.slack import slack_generator_mask
+
+    gens = n.generators[~slack_generator_mask(n.generators)]
+    gens = gens[~gens.index.isin(n.generators_t.p_max_pu.columns)]
+    fuel = gens["carrier"].map(fuel_kind).dropna()
+    return bool(gens["bus"].duplicated().any() or fuel.duplicated().any())
+
+
 def pin(n, of: UnitSources) -> str:
-    """What a stored reliability result was counted with: the known unit sizes of the generators, "" without one.
-    A size that cannot be used has its own text, so the result reads as out of date and the next run says why."""
+    """What a stored reliability result was counted with: the known unit sizes of the generators, and the rule for
+    units behind one shared path where the site may have one; "" without either. A size that cannot be used has its
+    own text, so the result reads as out of date and the next run says why."""
     try:
         sizes = {
             str(g): size[0][1]
@@ -146,7 +164,8 @@ def pin(n, of: UnitSources) -> str:
         }
     except UnitSizeError as exc:
         return str(exc)
-    return ";".join(f"{g}={mw:g}" for g, mw in sorted(sizes.items()))
+    said = [f"{g}={mw:g}" for g, mw in sorted(sizes.items())]
+    return ";".join([*said, SHARED_PATH_RULE] if _may_share_a_path(n) else said)
 
 
 def split(name: str, mw: float, unit: float) -> tuple[float, ...]:
