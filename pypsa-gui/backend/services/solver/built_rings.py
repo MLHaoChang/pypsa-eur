@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from services.solver import open_branches
+from services.solver import open_branches, whole_numbers
 from services.solver.open_branches import LINES, Branch
 
 open_branches.install()
@@ -39,6 +39,10 @@ WORTH = 1e-4
 WIDE = 1e-2
 #: The most a flow may miss what the built impedances give, as a share of the branch's size.
 FLOW_TOL = 1e-3
+
+
+#: How often the search corrects sizes with which no plan serves the loads before it tries larger ones.
+STEPS_TO_WORK = 6
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,22 @@ class Report:
     @property
     def gap(self) -> float:
         return (self.cost - self.bound) / max(abs(self.cost), 1e-9)
+
+    def facts(self) -> dict:
+        """As JSON. ``more_as_entered``: how much dearer the plan is that is sized with the impedances as they are
+        entered, once it is built; None where its flows can't serve the loads."""
+        real = self.plain_costs
+        return {
+            "sized": [[cls, str(name)] for cls, name in self.candidates],
+            "solves": self.solves,
+            "seconds": round(self.seconds, 1),
+            "gap": max(self.gap, 0.0),
+            "more_as_entered": float(real / self.cost - 1.0)
+            if np.isfinite(real) and self.cost > 0
+            else None,
+            "not_tried": self.not_tried,
+            "keeps_impedance": [str(name) for _cls, name in self.keeps_ohms],
+        }
 
 
 #: The fixed-size run holds a size between it and 1e-6 MW more (``adequacy.sweep.freeze_capacities``).
@@ -186,10 +206,10 @@ def as_built(n, sizes: dict[Branch, float] | None = None) -> Iterator[None]:
         yield
 
 
-def fix(n, sizes: dict[Branch, float]) -> None:
-    """For a copy whose ``s_nom`` becomes ``sizes``: the impedances of its lines. PyPSA works out a transformer's
-    from its ``s_nom``. Call it before ``s_nom`` changes."""
-    _give(
+def fix(n, sizes: dict[Branch, float]) -> Callable[[], None]:
+    """For branches whose ``s_nom`` becomes ``sizes``: the impedances of the lines, and how to take them back.
+    PyPSA works out a transformer's from its ``s_nom``. Call it before ``s_nom`` changes."""
+    return give(
         n,
         {
             (cls, name): size
@@ -200,7 +220,9 @@ def fix(n, sizes: dict[Branch, float]) -> None:
 
 
 @contextmanager
-def _as(n, law: Law | None, limits: dict[Branch, tuple[float, float]], sizes) -> Iterator[None]:
+def _as(
+    n, law: Law | None, limits: dict[Branch, tuple[float, float]], sizes
+) -> Iterator[None]:
     """``n`` with the law, other size limits and the impedances of ``sizes`` for the block."""
     columns = ["s_nom_min", "s_nom_max"]
     kept = {cls: n.c[cls].static[columns].copy() for cls in LINES}
@@ -231,7 +253,10 @@ class Search:
         say: Callable[[str], None] = lambda _text: None,
         seconds: float = np.inf,
         clock: Callable[[], float] = time.monotonic,
+        rounding: float = 0.0,
     ):
+        # A plan of whole numbers is only exact up to the solver's gap: what is cheaper by less is no gain.
+        self.same, self.worth = max(SAME, rounding), max(WORTH, rounding)
         self.n, self.sns, self.solve, self.say = n, sns, solve, say
         self.names = candidates(n, sns)
         self.clock, self.start, self.seconds = clock, clock(), seconds
@@ -239,7 +264,9 @@ class Search:
             self.names, keeps_ohms=[b for b in self.names if keeps_its_ohms(n, b)]
         )
         rows = {b: n.c[b[0]].static.loc[b[1]] for b in self.names}
-        self.limits = {b: (float(r.s_nom_min), float(r.s_nom_max)) for b, r in rows.items()}
+        self.limits = {
+            b: (float(r.s_nom_min), float(r.s_nom_max)) for b, r in rows.items()
+        }
         self.unit = {b: float(r.get("s_nom_mod", 0.0) or 0.0) for b, r in rows.items()}
         self.best: Plan | None = None
         self.last: tuple[str, str] = ("", "")
@@ -250,31 +277,40 @@ class Search:
     def late(self) -> bool:
         return self.clock() - self.start > self.seconds
 
-    def _run(self, law: Law, limits) -> Plan | None:
+    def _run(self, law: Law | None, limits, sizes=None) -> Plan | None:
         n = self.n
         n._margin_nets = {}
-        with _as(n, law, limits, law.sizes):
+        with _as(
+            n, law, limits, (law.sizes if law else {}) if sizes is None else sizes
+        ):
             self.last = self.solve()
         self.report.solves += 1
         if self.last[0] not in ("ok", "optimal") or self.last[1] != "optimal":
             return None
         sizes = {b: float(n.c[b[0]].static.at[b[1], "s_nom_opt"]) for b in self.names}
         flows = {
-            (cls, name): n.c[cls].dynamic["p0"].loc[self.sns, name].to_numpy(dtype=float)
+            (cls, name): n.c[cls]
+            .dynamic["p0"]
+            .loc[self.sns, name]
+            .to_numpy(dtype=float)
             for cls, name in self.names
         }
         margin = {}
         for name, (nets, columns) in n._margin_nets.items():
-            x = n.model.variables[name].solution.to_numpy()[: len(columns)]
+            x = n.model.variables[name].solution.to_numpy()[:columns]
             for (group, branch), terms in nets.items():
-                margin[name, group, branch] = sum(sign * x[c] for c, sign in terms.items())
+                margin[name, group, branch] = sum(
+                    sign * x[c] for c, sign in terms.items()
+                )
         return Plan(float(n.objective), sizes, flows, margin)
 
     def _off(self, on) -> dict[Branch, tuple[float, float]]:
         return {b: (0.0, 0.0) for b in self.names if b not in on}
 
     def bound(self, on) -> Plan | None:
-        return self._run(Law(bound=True), self._off(on))
+        # A larger line loses less, so its losses count as at its largest size.
+        most = {b: high for b in on if np.isfinite(high := self.limits[b][1])}
+        return self._run(Law(bound=True), self._off(on), most)
 
     def built(self, sizes: dict[Branch, float]) -> Plan | None:
         """The plan with these sizes and their impedances."""
@@ -290,7 +326,10 @@ class Search:
             low, high = self.limits[b]
             reach = max(box, self.unit[b])
             limits[b] = (max(low, size - reach), min(high, size + reach))
-        return self._run(Law(plan.sizes, plan.flows, margin=plan.margin), {**self._off(plan.sizes), **limits})
+        return self._run(
+            Law(plan.sizes, plan.flows, margin=plan.margin),
+            {**self._off(plan.sizes), **limits},
+        )
 
     # ── one set of candidates ────────────────────────────────────
 
@@ -303,29 +342,40 @@ class Search:
             size = max(round(size / unit), 1) * unit
         return size
 
+    def _workable(self, sizes: dict[Branch, float]) -> Plan | None:
+        """A plan with these candidates whose flows can serve the loads, where ``sizes`` can't: the tangent at the
+        last sizes and flows shows where to go, and where that ends too, larger sizes are the next start."""
+        for times in (1.0, 3.0, 10.0):
+            start = {b: self._fit(b, s * times) for b, s in sizes.items()}
+            here = Plan(np.inf, start, self.relaxed.flows, self.relaxed.margin)
+            for _ in range(STEPS_TO_WORK):
+                if self.late or (ahead := self.step(here, np.inf)) is None:
+                    break
+                ahead.sizes = {b: self._fit(b, ahead.sizes[b]) for b in sizes}
+                if (plan := self.built(ahead.sizes)) is not None:
+                    return plan
+                here = ahead
+        return None
+
     def settle(self, sizes: dict[Branch, float]) -> Plan | None:
         """The cheapest plan near these sizes with these candidates built."""
         sizes = {b: self._fit(b, s) for b, s in sizes.items()}
-        here = self.built(sizes)
+        here = self.built(sizes) or self._workable(sizes)
         if here is None:
-            # The start can't serve the load: the tangent at it, with the flows of the bound, shows where to go.
-            flows = {b: self.relaxed.flows[b] for b in sizes}
-            ahead = self.step(Plan(np.inf, sizes, flows, self.relaxed.margin), self.scale)
-            if ahead is None:
-                return None
-            here = self.built({b: self._fit(b, ahead.sizes[b]) for b in sizes})
-            if here is None:
-                return None
+            return None
+        sizes = here.sizes
         box = self.scale / 2
         while box > 2e-4 * self.scale and sizes and not self.late:
             ahead = self.step(here, box)
             if ahead is None:
                 box /= 3
                 continue
-            if ahead.cost >= here.cost - WORTH * abs(here.cost) / 10:
+            if ahead.cost >= here.cost - self.worth * abs(here.cost) / 10:
                 break
             there = self.built({b: self._fit(b, ahead.sizes[b]) for b in here.sizes})
-            if there is not None and there.cost < here.cost - SAME * abs(here.cost):
+            if there is not None and there.cost < here.cost - self.same * abs(
+                here.cost
+            ):
                 here, box = there, box * 1.5
             else:
                 box /= 3
@@ -340,14 +390,20 @@ class Search:
         self.seen.add(on)
         if self.best is not None and len(on) < len(self.names):
             low = self.bound(on)
-            if low is None or low.cost >= self.best.cost - WORTH * abs(self.best.cost):
+            if low is None or low.cost >= self.best.cost - self.worth * abs(
+                self.best.cost
+            ):
                 return False
-        return self._keep(self.settle({b: start.get(b) or self.scale / 5 for b in sorted(on)}))
+        return self._keep(
+            self.settle({b: start.get(b) or self.scale / 5 for b in sorted(on)})
+        )
 
     def _keep(self, plan: Plan | None) -> bool:
         if plan is None:
             return False
-        if self.best is not None and plan.cost >= self.best.cost - SAME * abs(self.best.cost):
+        if self.best is not None and plan.cost >= self.best.cost - self.same * abs(
+            self.best.cost
+        ):
             return False
         self.best = plan
         self.say(
@@ -373,17 +429,23 @@ class Search:
             return None
         report.bound = self.relaxed.cost
         sizes = self.relaxed.sizes
-        peak = max((float(np.abs(f).max(initial=0.0)) for f in self.relaxed.flows.values()), default=0.0)
+        peak = max(
+            (float(np.abs(f).max(initial=0.0)) for f in self.relaxed.flows.values()),
+            default=0.0,
+        )
         self.scale = max([*sizes.values(), peak, 1e-3])
         self.floor = 1e-3 * self.scale
         self.seen: set[frozenset[Branch]] = set()
         must = {b for b in self.names if self.limits[b][0] > 0}
-        self._try(frozenset(b for b, s in sizes.items() if s > 1e-2 * self.scale) | must, sizes)
-        self._try(frozenset(self.names), sizes)
         self._plain()
+        self._try(
+            frozenset(b for b, s in sizes.items() if s > 1e-2 * self.scale) | must,
+            sizes,
+        )
+        self._try(frozenset(self.names), sizes)
         starts = [2.0, 0.5]
         while not self.late:
-            if self.best is not None and self._gap() <= WORTH:
+            if self.best is not None and self._gap() <= self.worth:
                 break
             if self._one_flip():
                 continue
@@ -399,11 +461,15 @@ class Search:
             )
         final = self._final(self.best)
         report.cost, report.seconds = final.cost, self.clock() - self.start
+        if self.margin is not None:
+            self.n._reserve_margin_targets = self.margin
         return report
 
     def _plain(self) -> None:
         """Today's kind of plan, sized with the impedances as they are entered: what it says and really costs."""
-        plain = self._run(Law(), {})
+        plain = self._run(None, {})
+        # What the margin reads after the solve: the user's own limits and impedances, not those of a step.
+        self.margin = getattr(self.n, "_reserve_margin_targets", None)
         if plain is None:
             return
         self.report.plain_says = plain.cost
@@ -421,17 +487,25 @@ class Search:
         n, sizes = self.n, best.sizes
         here = self.built(sizes)
         box = 1e-2 * self.scale
-        for _ in range(3 if here is not None and sizes and not any(self.unit.values()) else 0):
+        for _ in range(
+            3 if here is not None and sizes and not any(self.unit.values()) else 0
+        ):
             ahead = self.step(here, box)
             if ahead is not None:
                 now = {b: size for b, size in ahead.sizes.items() if b in sizes}
-                if abs(ahead.cost - here.cost) <= WORTH * abs(here.cost) and not misses(n, self.sns, now):
+                if abs(ahead.cost - here.cost) <= self.worth * abs(
+                    here.cost
+                ) and not misses(n, self.sns, now):
                     return ahead
             box /= 10
         final = self.built(sizes)
         if final is None or (wrong := misses(n, self.sns, sizes)):
-            what = "the last solve failed" if final is None else open_branches.named(wrong)
-            raise NoPlan(f"The plan's flows don't fit the impedances of its built lines ({what}).")
+            what = (
+                "the last solve failed" if final is None else open_branches.named(wrong)
+            )
+            raise NoPlan(
+                f"The plan's flows don't fit the impedances of its built lines ({what})."
+            )
         return final
 
     def _gap(self) -> float:
@@ -447,6 +521,108 @@ class Search:
             if self._try(on, start):
                 return True
         return False
+
+
+#: Where the last solve keeps its ``Report`` for the results: per period, or under "ALL".
+META_KEY = "built_rings"
+#: The search stops here and keeps the best plan it has.
+LONGEST_S = 20 * 3600.0
+
+
+def forget(n) -> None:
+    n._built_rings = {}
+    n.meta.pop(META_KEY, None)
+
+
+def rounding(n, cfg, options: dict) -> float:
+    """The solver's gap where decisions are whole numbers, else 0."""
+    whole = whole_numbers.touches(n, cfg) or any(
+        (n.c[cls].static.s_nom_extendable & (n.c[cls].static.s_nom_mod > 0)).any()
+        for cls in LINES
+    )
+    if not whole:
+        return 0.0
+    return float(options.get("mip_rel_gap", options.get("MIPGap", 1e-4)))
+
+
+def size(
+    n,
+    sns: pd.Index,
+    solve: Callable[[], tuple[str, str]],
+    say: Callable[[str], None],
+    rounding: float = 0.0,
+    label: str = "ALL",
+) -> tuple[str, str]:
+    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes."""
+    search = Search(n, sns, solve, say, LONGEST_S, rounding=rounding)
+    if not search.names:
+        return solve()
+    say(
+        f"{open_branches.named(search.names)} {'is' if len(search.names) == 1 else 'are'} sized in a ring. The "
+        "impedance depends on the size, so the plan is solved several times."
+    )
+    report = search.run()
+    if report is None:
+        return search.last
+    n._built_rings = {**getattr(n, "_built_rings", {}), label: report.facts()}
+    n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
+    say(
+        f"Impedance of built lines: plan of {report.cost:.6g} after {report.solves} solves, at most "
+        f"{max(report.gap, 0.0):.1%} above the cheapest possible."
+    )
+    return search.last
+
+
+REFUSED = {
+    "sclopf": (
+        "N-1 security can't run while the solve chooses the size of {names} in a ring: after an outage power splits "
+        "by the impedance, and that depends on the size. Run once without N-1 security, then run on fixed sizes "
+        "with it."
+    ),
+    "rolling": (
+        "The rolling-horizon strategy can't choose the size of {names} in a ring: each window would choose its own, "
+        "and power splits by the impedance, which depends on the size. Use the full solve, or fixed sizes."
+    ),
+}
+
+
+def refusal(n, cfg) -> str | None:
+    """Why these settings can't size the lines of rings, or None."""
+    if getattr(cfg, "fixed_sizes", "off") != "off":
+        return None
+    way = (
+        "sclopf"
+        if getattr(cfg, "sclopf", False)
+        else "rolling"
+        if getattr(cfg, "solve_strategy", "full") == "rolling"
+        and not getattr(cfg, "multi_investment_periods", False)
+        else None
+    )
+    names = candidates(n, n.snapshots) if way else []
+    return REFUSED[way].format(names=open_branches.named(names)) if names else None
+
+
+def changes_a_plan(n, cfg) -> bool:
+    """Whether a plan from before E1-42 can differ from today's (``solve_rules``)."""
+    if n.has_scenarios:
+        return False
+    if getattr(cfg, "run_ac_pf_after_lopf", False) and any(
+        n.c[cls].static.s_nom_extendable.astype(bool).any() for cls in LINES
+    ):
+        return True
+    if candidates(n, n.snapshots):
+        return True
+    held = held_sizes(n)
+    return any(
+        b in held
+        for period, _at in open_branches._periods(
+            n.snapshots, isinstance(n.snapshots, pd.MultiIndex)
+        )
+        for ring in open_branches.rings(
+            open_branches._ends(n, open_branches._there(n, period))
+        )
+        for b in ring
+    )
 
 
 def misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
@@ -483,9 +659,14 @@ def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
         z = np.array([r[3] for r in rows])
         size = np.array([r[4] for r in rows])
         flow = np.column_stack(
-            [n.c[c].dynamic["p0"].loc[sns, name].to_numpy(dtype=float)[at] for (c, name), *_ in rows]
+            [
+                n.c[c].dynamic["p0"].loc[sns, name].to_numpy(dtype=float)[at]
+                for (c, name), *_ in rows
+            ]
         )
-        dead = np.column_stack([nothing[c][name].to_numpy()[at] for (c, name), *_ in rows])
+        dead = np.column_stack(
+            [nothing[c][name].to_numpy()[at] for (c, name), *_ in rows]
+        )
         sets, which = np.unique(dead, axis=0, return_inverse=True)
         for i, shut in enumerate(sets):
             on, hours = ~shut, np.ravel(which) == i

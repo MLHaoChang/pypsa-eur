@@ -5,14 +5,19 @@
 from __future__ import annotations
 
 import itertools
+import json
+import queue
+import threading
 
 import numpy as np
 import pandas as pd
 import pypsa
 import pytest
 
-from services.solver import built_rings
+from services import solver_service as ss
+from services.solver import built_rings, solve_rules
 from services.solver.built_rings import Search
+from services.validation_service import validate_for_run
 
 
 def _solver(n, **kw):
@@ -158,3 +163,125 @@ def test_whole_units():
     )
     assert (n.lines.s_nom_opt[["C0", "C1"]] % 25 == 0).all()
     assert report.cost <= cheapest * (1 + 1e-3)
+
+
+def _run(n, **cfg):
+    """``(status, condition, log)`` of the app's own run."""
+    log: queue.Queue = queue.Queue()
+    status, condition = ss.run_simulation(
+        ss.SolverConfig(voll=0.0, **cfg),
+        n,
+        threading.RLock(),
+        threading.Event(),
+        log,
+        lambda **_kw: None,
+    )
+    return status, condition, "\n".join(map(str, log.queue))
+
+
+def test_the_run_sizes_the_line_with_its_own_impedance(install_network):
+    n = install_network(_ring())
+    status, _condition, log = _run(n)
+    assert status == "ok", log[-3000:]
+    cheapest = min(_by_hand(_ring(), {"ab": s}) for s in np.arange(0.0, 301.0, 10.0))
+    size = n.lines.at["ab", "s_nom_opt"]
+    assert _by_hand(_ring(), {"ab": size}) <= cheapest * (1 + 1e-4)
+    assert "line “ab” is sized in a ring" in log
+    assert n.lines.loc["ab", ["s_nom", "s_nom_min", "s_nom_max", "x"]].tolist() == [
+        50,
+        0,
+        300,
+        10,
+    ]
+    facts = n.meta[built_rings.META_KEY]["ALL"]
+    assert facts["more_as_entered"] > 0 and 0 <= facts["gap"] < 1
+    json.dumps(facts, allow_nan=False)
+    assert solve_rules.outdated(n, ss.SolverConfig()) == ()
+
+
+def test_a_run_on_the_solved_sizes_gives_the_same_plan(install_network):
+    n = install_network(_ring())
+    assert _run(n)[0] == "ok"
+    flows, size = n.lines_t.p0.copy(), n.lines.at["ab", "s_nom_opt"]
+    status, _condition, log = _run(n, fixed_sizes="capacity_run")
+    assert status == "ok", log[-3000:]
+    assert "sized in a ring" not in log
+    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(size, abs=1e-5)
+    pd.testing.assert_frame_equal(n.lines_t.p0, flows, atol=1e-2, rtol=0)
+    assert n.lines.at["ab", "x"] == 10.0
+
+
+def test_a_line_held_at_size_0_opens_its_ring(install_network):
+    n = install_network(_ring(capital_cost=1e6))
+    assert _run(n)[0] == "ok" and n.lines.at["ab", "s_nom_opt"] == 0
+    assert n.lines_t.p0["ac"].tolist() == pytest.approx([60.0, 60.0])
+    assert _run(n, fixed_sizes="capacity_run")[0] == "ok"
+    assert n.lines_t.p0["ac"].tolist() == pytest.approx([60.0, 60.0])
+
+
+@pytest.mark.parametrize(
+    "cfg, code",
+    [
+        ({"sclopf": True, "sclopf_include_all_lines": True}, "sclopf_sizes_in_a_ring"),
+        (
+            {"solve_strategy": "rolling", "rolling_horizon": 2, "rolling_overlap": 0},
+            "rolling_sizes_in_a_ring",
+        ),
+    ],
+)
+def test_n_1_and_windows_cant_choose_a_size_in_a_ring(install_network, cfg, code):
+    n = install_network(_ring())
+    issues = {i.code: i for i in validate_for_run(n, ss.SolverConfig(**cfg))}
+    assert issues[code].severity == "error" and "line “ab”" in issues[code].message
+    status, _condition, log = _run(n, **cfg)
+    assert status not in ("ok", "optimal") and "line “ab”" in log
+    # On fixed sizes both can run, with the impedances of those sizes.
+    fixed = ss.SolverConfig(fixed_sizes="nameplate", **cfg)
+    assert code not in {i.code for i in validate_for_run(n, fixed)}
+
+
+def test_the_load_flow_after_the_solve_has_the_impedances_of_the_plan(install_network):
+    """Without losses to speak of, the load flow gives the flows of the plan."""
+    n = _ring()
+    n.lines["r"] = 1e-4
+    n.generators["control"] = ["Slack", "PQ"]
+    n = install_network(n)
+    status, _condition, log = _run(n, run_ac_pf_after_lopf=True)
+    assert status == "ok", log[-3000:]
+    solved = Search(m := _ring(), m.snapshots, _solver(m)).run() and m.lines_t.p0
+    for name in ("ab", "ac"):
+        assert n.lines_t.p0[name].tolist() == pytest.approx(
+            solved[name].tolist(), abs=1.0
+        )
+    assert n.lines.at["ab", "x"] == 10.0
+
+
+def test_each_period_sees_the_lines_as_they_are_built(install_network):
+    """The line is built for 2030. In 2040 the load is higher, and power splits by the impedance it got."""
+    n = _ring()
+    n.set_investment_periods([2030, 2040])
+    n.loads_t.p_set["use"] = [150.0, 90.0, 170.0, 90.0]
+    n.lines["lifetime"] = n.generators["lifetime"] = 100.0
+    n.lines["build_year"] = n.generators["build_year"] = 2030
+    n = install_network(n)
+    status, _condition, log = _run(
+        n, solve_strategy="myopic", multi_investment_periods=True
+    )
+    assert status == "ok", log[-3000:]
+    size = n.lines.at["ab", "s_nom_opt"]
+    assert size > 1 and size != pytest.approx(50, abs=1)
+    p = n.lines_t.p0
+    assert (p["ab"] * 10 * 50 / size).tolist() == pytest.approx(
+        (p["ac"] * 20).tolist(), abs=1e-2
+    )
+    assert n.lines.loc["ab", ["s_nom", "x"]].tolist() == [50, 10]
+    assert set(n.meta[built_rings.META_KEY]) == {"2030"}
+
+
+def test_the_check_of_the_flows_finds_a_wrong_one():
+    n = _ring()
+    Search(n, n.snapshots, _solver(n)).run()
+    sizes = {("Line", "ab"): n.lines.at["ab", "s_nom_opt"]}
+    assert built_rings.misses(n, n.snapshots, sizes) == []
+    n.lines_t.p0["ab"] += 1.0
+    assert built_rings.misses(n, n.snapshots, sizes) != []

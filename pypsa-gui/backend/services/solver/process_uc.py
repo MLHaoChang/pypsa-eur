@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import committable_ramp, inactive_parts, open_branches
+from services.solver import built_rings, committable_ramp, inactive_parts, open_branches
 from services.solver.candidate_start import not_running
 
 inactive_parts.install()
@@ -448,6 +448,7 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
 
 def _fix_capacities(m) -> None:
     """Every extendable capacity fixed at the plan's optimum."""
+    built_rings.fix(m, built_rings.solved_sizes(m))
     for attr, nom in (("generators", "p_nom"), ("links", "p_nom"), ("storage_units", "p_nom"),
                       ("stores", "e_nom"), ("lines", "s_nom"), ("transformers", "s_nom")):
         df = getattr(m, attr)

@@ -19,7 +19,7 @@ import pytest
 
 from services import solver_service as ss
 from services.ac_pf_service import run_ac_pf_stage
-from services.solver import diagnostics, open_branches, pf_seed, solve_rules
+from services.solver import open_branches, pf_seed, solve_rules
 from services.solver.operational import run_windows
 from services.validation_service import _check_sclopf
 
@@ -268,19 +268,6 @@ def test_random_networks_match_a_solve_per_hour_and_the_angles(seed):
         angles = np.linalg.lstsq(rows, drop, rcond=None)[0]
         assert rows @ angles == pytest.approx(drop, abs=1e-6)
     assert n.objective == pytest.approx(each, rel=1e-7)
-
-
-def test_a_candidate_that_was_not_built_is_named_in_the_log():
-    n = _ring(s_nom_extendable=True, s_nom=0.0, s_nom_max=50.0, capital_cost=1e9)
-    said: list[str] = []
-    assert _unit(n) == [0.0] * 4
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    assert len(said) == 1 and "“ab”" in said[0]
-    n.lines.at["ab", "s_nom_opt"] = 10.0
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    n.remove("Line", "ab")
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    assert len(said) == 1
 
 
 def test_a_long_list_of_names_is_cut_after_five():

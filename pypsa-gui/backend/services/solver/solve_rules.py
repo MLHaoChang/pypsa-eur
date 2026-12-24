@@ -70,6 +70,13 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
     return bool(in_a_ring(n, n.snapshots))
 
 
+def _sized_line_gets_its_impedance(n, cfg) -> bool:
+    """E1-42: a line that the solve sized kept the impedance of the size it had before."""
+    from services.solver.built_rings import changes_a_plan
+
+    return changes_a_plan(n, cfg)
+
+
 def _margin_counts_reach(n, cfg) -> bool:
     """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
     from services.solver.adequacy import reach_changes_the_margin
@@ -108,6 +115,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),

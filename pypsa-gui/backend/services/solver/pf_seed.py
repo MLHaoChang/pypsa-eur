@@ -21,7 +21,7 @@ import pandas as pd
 import pypsa
 from pypsa.components.store import ComponentsStore
 
-from services.solver import inactive_parts, open_branches
+from services.solver import built_rings, inactive_parts, open_branches
 
 inactive_parts.install()
 open_branches.install()
@@ -107,7 +107,8 @@ def run_pf(
     too (``_flow_by_opening``). A flow of its own reads no limits: an imported branch without a rating has size 0.
     """
     if after_solve:
-        return _flow_by_opening(network, phase, **pf_kwargs)
+        with built_rings.as_built(network):
+            return _flow_by_opening(network, phase, **pf_kwargs)
     snapshots = pf_kwargs.get("snapshots")
     with inactive_parts.without_inactive(network, snapshots) as sourceless:
         if not sourceless:

@@ -1474,7 +1474,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
          "rated_zero":      {branches of the two that are rated 0},
         "deciding":        {period: ``margin_flow.deciding_hour`` at the largest sizes},
         "imports_without_data": [grid imports taken as always available],
-        "warning":         what the figure can't show (a ring), or None,
         "longer_solve":    how much longer the solve takes, from a minute on, or None,
         "too_slow":        [periods whose figure took longer than ``seconds``],
          "imports":         [grid_import Links],
@@ -1941,7 +1940,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         try:
             built = at_most = flow.firm({}, until) if flow is not None else None
             if flow is not None and flow.open:
-                at_most = flow.firm(largest, until)
+                # At most: a branch that the solve sizes can hold nothing back, since it needn't be built.
+                at_most = margin_flow.unringed(flow).firm(largest, until)
         except TimeoutError:
             late, flow, max_achievable = True, None, math.inf
         if flow is not None and flow.open and not flow.simple:
@@ -1991,10 +1991,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # One horizon-wide variable set ⇒ one horizon-wide standard at the
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
-    stash["warning"] = margin_flow.ring_text(
-        sorted({name for P in periods for name in margin_flow.dead_in_a_ring(
-            n, P, np.concatenate([h for _t, h in groups_of[P]]))}),
-        sorted(name for (_c, name), line in lines.items() if line.x is None))
     stash["imports_without_data"] = sorted(set(link_nodata) & imports_taken)
 
     cut_off = {
@@ -2018,7 +2014,6 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "terms": terms,
         "deciding": {P: per["deciding"] for P, per in stash["periods"].items() if per["deciding"]},
         "imports_without_data": stash["imports_without_data"],
-        "warning": stash["warning"],
         "longer_solve": margin_flow.longer_solve_text(
             [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows),
             rings=any(g.ringed for per in stash["periods"].values() if per["flow"] is not None

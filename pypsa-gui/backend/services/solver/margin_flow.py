@@ -89,8 +89,8 @@ def ordinary_ways(n, imports) -> list[Way]:
 
 @dataclass(frozen=True)
 class Line:
-    """A line or transformer in a ring. ``x``: the impedance PyPSA's solve takes for it, that of today's size, or
-    None where it has none. ``x_per``: the impedance it has at a size of ``per`` MW, for the size it gets."""
+    """A line or transformer in a ring. ``x``: the impedance of its size as it is entered, or None where it has
+    none. ``x_per``: the impedance it has at a size of ``per`` MW, for the size it gets."""
 
     bus0: str
     bus1: str
@@ -157,42 +157,6 @@ def impedances(n, ways: list[Way]) -> dict[tuple[str, str], Line]:
             float(per[comp][name]),
         )
     return out
-
-
-def dead_in_a_ring(n, period, hours: np.ndarray) -> list[str]:
-    """The lines and transformers of rings that can carry nothing in one of ``hours``, though they are there: shut,
-    or without a size. For the margin that is an open switch. PyPSA's solve keeps such a line in its ring, and then
-    less power goes around it (E1-41)."""
-    from services.adequacy.supply_reach import _number, _per_hour
-    from services.solver.adequacy import active_mask
-
-    every, dead = [], set()
-    for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
-        there = active_mask(n, comp, period)
-        for name in df.index[
-            there.reindex(df.index, fill_value=False).to_numpy(dtype=bool)
-        ]:
-            r = df.loc[name]
-            size = _number(
-                r, "s_nom"
-            )  # one that can't be read counts as none, as in ``branch_ways``
-            if size <= 0 and (r.s_nom_extendable or comp == "transformers"):
-                continue
-            mw = _per_hour(n, comp, name, "s_max_pu", 1.0) * (
-                1.0 if r.s_nom_extendable else size
-            )
-            if (mw[hours] <= 0).any():
-                dead.add((comp, str(name)))
-            one = np.ones(len(mw))
-            every.append(
-                Way((comp, str(name)), str(r.bus0), str(r.bus1), one, one, False)
-            )
-    return (
-        sorted(name for _c, name in dead & set(ring_branches(every, hours, np.inf)))
-        if dead
-        else []
-    )
 
 
 def import_ways(n, caps: dict[str, tuple[float, float, float]]) -> list[Way]:
@@ -269,23 +233,8 @@ class PeriodFlow:
             mw is None for g in self.groups for mw in g.sizes.values()
         )
 
-    def resized(self, sizes: dict) -> list[str]:
-        """The lines and transformers of rings whose size changed, and so their impedance. A plain line with 0 MW today
-        keeps the one it has: there is no size to scale it from."""
-        return sorted(
-            {
-                b[1]
-                for g in self.groups
-                for b, _b0, _b1, x in g.ringed
-                if g.sizes.get(b, 1.0) is None
-                and (mw := sizes.get(b) or 0.0) > 0
-                and self.lines[b].per > 0
-                and (x is None or abs(mw - self.lines[b].per) > 1e-3)
-            }
-        )
-
     def built(self, sizes: dict) -> PeriodFlow:
-        """With the impedances that lines and transformers of these sizes have. The solve keeps today's."""
+        """With the impedances that lines and transformers of these sizes have, as in the solve (``built_rings``)."""
 
         def scaled(g: Group) -> Group:
             lines = []
@@ -607,29 +556,6 @@ def in_the_hours(some: int, of: int) -> str:
     return f"{some} of the {of} peak hours"
 
 
-def ring_text(dead: list[str], loose: list[str]) -> str | None:
-    """Where the margin and the solve's dispatch differ in a ring, wherever the figure goes. ``dead``:
-    ``dead_in_a_ring``. ``loose``: the lines and transformers that have no impedance before they have a size."""
-    out = []
-    if dead:
-        one, names = len(dead) == 1, quoted(dead)
-        out.append(
-            f"{names} can carry nothing in at least one peak hour. The margin treats {'it' if one else 'them'} as "
-            f"{'an open switch' if one else 'open switches'} then. The dispatch still counts "
-            f"{'it in its ring, where it holds' if one else 'them in their rings, where they hold'} back the other "
-            "connections, so it can deliver less than the margin shows. If "
-            f"{names} {'is' if one else 'are'} never used, delete {'it' if one else 'them'}, and both agree."
-        )
-    if loose:
-        one = len(loose) == 1
-        out.append(
-            f"{quoted(loose)} {'has' if one else 'have'} no size today, so the solve can't count how power splits in "
-            f"{'its ring' if one else 'their rings'}, and less may arrive than the margin needs. Enter a size to start "
-            "from. The results count the margin again with the size that is built."
-        )
-    return " ".join(out) or None
-
-
 class _Joined:
     """Buses between which nothing can bind, as one."""
 
@@ -693,9 +619,8 @@ def only_imports_bind(
 SIZED = {"lines": "Line", "transformers": "Transformer"}
 
 
-def under(law, flow: PeriodFlow) -> list[Group]:
-    """The hours of ``flow`` with the ring rows of ``law`` (``built_rings.Law``): a branch that it doesn't build, or
-    without a size yet, closes no ring. The others already have the impedances of their sizes."""
+def unringed(flow: PeriodFlow, but=frozenset()) -> PeriodFlow:
+    """``flow`` with every branch that has no size yet out of its ring, except those in ``but``."""
 
     def closed(g: Group) -> Group:
         return replace(
@@ -704,11 +629,11 @@ def under(law, flow: PeriodFlow) -> list[Group]:
                 one
                 for one in g.ringed
                 if g.sizes.get(one[0], 1.0) is not None
-                or (SIZED[one[0][0]], one[0][1]) in law.sizes
+                or (SIZED[one[0][0]], one[0][1]) in but
             ),
         )
 
-    return [closed(g) for g in flow.groups]
+    return replace(flow, groups=tuple(map(closed, flow.groups)))
 
 
 def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> int:
@@ -721,7 +646,7 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
     from services.solver.deliverable import program
 
     law = getattr(n, "_ring_law", None)
-    p = program(list(flow.groups if law is None else under(law, flow)))
+    p = program(list((flow if law is None else unringed(flow, law.sizes)).groups))
     size = {}
     for key in {s for _t, s, _mw in p.limits if s is not None}:
         var, at = (

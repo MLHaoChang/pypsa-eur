@@ -149,7 +149,6 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         "shut": [],  # never open, so no hour is to blame
         "at_limit": [],
         "split_by": [],
-        "resized": [],
         "uncounted": [],
         "next": None,
     }
@@ -775,13 +774,14 @@ def test_the_hours_that_are_short_count_the_margin_too():
     assert row["deciding"]["hours_short"] == 4
 
 
-def test_a_ring_of_links_gets_no_warning():
+def test_a_ring_of_links_is_not_split_by_impedance():
     """Links can be steered, so power does choose its way there."""
     n = _behind()
     n.add("Bus", "mid", carrier="AC")
     for a, b in (("far", "mid"), ("mid", "site")):
         n.add("Link", f"{a}_{b}", bus0=a, bus1=b, p_nom=10.0, carrier="AC", eh_role="")
-    assert reserve_margin_facts(n, _cfg())["warning"] is None
+    flow = reserve_margin_facts(n, _cfg())["stash"]["periods"]["ALL"]["flow"]
+    assert not any(g.ringed for g in flow.groups)
 
 
 def test_a_schedule_on_a_link_to_be_sized_is_in_mw_of_todays_size():

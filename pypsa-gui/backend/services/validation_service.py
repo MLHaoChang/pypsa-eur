@@ -711,6 +711,10 @@ def _check_sclopf(n, cfg) -> list[Issue]:
         return out
     from services.solver.open_branches import hourly_opening_text, shut_by_the_hour
 
+    from services.solver import built_rings
+
+    if refused := built_rings.refusal(n, cfg):
+        out.append(_err("sclopf_sizes_in_a_ring", "", "", refused))
     if by_the_hour := shut_by_the_hour(n, n.snapshots):
         out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
     if len(outages) > 200:
@@ -989,6 +993,10 @@ def _check_rolling_horizon(n, cfg) -> list[Issue]:
             "rolling-horizon strategy yet: the dispatch fix needs a per-window "
             "slack story. Switch off What the Run computes › Load flow, or use "
             "the full solve."))
+    from services.solver import built_rings
+
+    if not getattr(cfg, "sclopf", False) and (refused := built_rings.refusal(n, cfg)):
+        out.append(_err("rolling_sizes_in_a_ring", "", "", refused))
     total = len(n.snapshots) if hasattr(n, "snapshots") else 0
     if H > total and total > 0:
         out.append(_warn("rolling_horizon_exceeds_snapshots", "", "",
@@ -2554,9 +2562,6 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
 
     if facts.get("longer_solve"):
         issues.append(_warn("reserve_margin_longer_solve", "", "", facts["longer_solve"]))
-
-    if facts.get("warning"):
-        issues.append(_warn("reserve_margin_ring", "", "", facts["warning"]))
 
     no_rate = list(facts.get("imports_without_data") or [])
     if no_rate:

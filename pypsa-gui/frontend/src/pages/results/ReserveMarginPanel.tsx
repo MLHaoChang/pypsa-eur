@@ -201,13 +201,6 @@ export function decidingHourText(
       : n === 1 ? 'the peak hour' : `all ${n} peak hours`
     out.push(`There is too little in ${hours}.`)
   }
-  const resized = d.resized ?? []
-  if (resized.length > 0) {
-    const one = resized.length === 1
-    out.push(`${quoted(resized)} ${one ? 'was' : 'were'} built at another size than ${one ? 'it has' : 'they have'} `
-      + 'today. That changes how power splits, and the solve did not count this, so the margin is missed although '
-      + 'the solve met it. A higher margin or more supply near the load can close the gap; run again to see.')
-  }
   // Where the load of that hour is the peak, what arrives is the firm capacity already.
   if (d.arrives_mw != null && row.peak_mw != null && d.load_mw > 0 && Math.abs(d.load_mw - row.peak_mw) > 0.05) {
     out.push(`In that hour ${mw(d.arrives_mw)} can arrive, for a load of ${mw(d.load_mw)}: `
@@ -553,13 +546,6 @@ export function ReserveMarginPanel() {
             <p className="text-[10px] text-muted" data-testid="reserve-margin-scope">
               {scopeSentence(payload.horizon_wide)}
             </p>
-
-            {payload.warning && (
-              <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-warning">
-                <AlertTriangle size={12} className="mt-[1px] shrink-0" />
-                <span>{payload.warning}</span>
-              </p>
-            )}
 
             {payload.judged_by_average && (
               <p className="inline-flex items-start gap-1 text-[11px] text-warn" data-testid="rm-judged-by-average">

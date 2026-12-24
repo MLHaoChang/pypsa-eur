@@ -140,22 +140,6 @@ def in_a_ring(n, sns: pd.Index, multi: bool | None = None) -> dict[Branch, np.nd
     return out
 
 
-def unbuilt_in_a_ring(n) -> list[Branch]:
-    """After a solve: the sizeable branches of rings that were not built (``s_nom_opt`` 0). The solve counted
-    their impedance all the same, so the ring carried nothing (E1-42)."""
-    out = []
-    for period, _at in _periods(n.snapshots, isinstance(n.snapshots, pd.MultiIndex)):
-        for ring in rings(_ends(n, _there(n, period))):
-            for cls, name in ring:
-                branch = n.c[cls].static.loc[name]
-                if (
-                    branch.s_nom_extendable
-                    and branch.s_nom_opt < 1e-3 < branch.s_nom_max
-                ):
-                    out.append((cls, name))
-    return sorted(set(out))
-
-
 @contextmanager
 def without(n, branches) -> Iterator[None]:
     """``n`` without ``branches`` for the block. Their rows come back unchanged, in no sub-network. So do the

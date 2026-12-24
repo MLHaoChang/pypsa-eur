@@ -254,7 +254,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     from services.adequacy.window import snapshot_label
     from services.solver.margin_flow import deciding_hour
     delivered: dict[str, float] = {}
-    in_solve: dict[str, float] = {}
     deciding: dict[str, dict] = {}
     for P, per in (stash.get("periods") or {}).items():
         flow, peak = per.get("flow"), per.get("peak_mw")
@@ -267,16 +266,11 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 sizes[comp, str(name)] = _fin(mw, 0.0)
         built = flow.built(sizes).firm(sizes)
         delivered[str(P)] = built["firm_mw"]
-        # The solve splits power by the impedances of the old sizes, so a margin it met can be missed as built.
-        resized = flow.resized(sizes)
-        in_solve[str(P)] = flow.firm(sizes)["firm_mw"] if resized else built["firm_mw"]
         for row, _cap in rows_by_period.get(str(P), []):
             row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
         if not peak:
             continue
         found = deciding_hour(flow, built, per["required_mw"] / peak)
-        needed = per["required_mw"] * (1.0 - BINDING_TOLERANCE)
-        found["resized"] = resized if built["firm_mw"] < needed <= in_solve[str(P)] else []
         found["uncounted"] = (per.get("deciding") or {}).get("uncounted") or []
         for one in filter(None, (found, found["next"])):
             one["hour"] = snapshot_label(n.snapshots[one.pop("at")])
@@ -443,7 +437,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         required = float(per.get("required_mw", 0.0) or 0.0)
         firm = float(per.get("firm_fixed_mw", 0.0) or 0.0) + firm_built.get(str(P), 0.0)
         firm = delivered.get(str(P), firm)
-        solved = in_solve.get(str(P), firm)
         met = required > 0 and firm >= required * (1.0 - BINDING_TOLERANCE)
         by_period.append({
             "period": str(P),
@@ -455,9 +448,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             # Binding = the standard SHAPED the plan: firm capacity sitting on
             # the constraint's bound. A margin the fixed fleet already meets is
             # met and NOT binding, and saying otherwise would credit the margin
-            # for capacity that was always there. Asked of the figure the solve
-            # had: as built, a new size in a ring can move it either way.
-            "binding": bool(required > 0 and abs(solved - required) <= required * BINDING_TOLERANCE),
+            # for capacity that was always there.
+            "binding": bool(required > 0 and abs(firm - required) <= required * BINDING_TOLERANCE),
             "n_peak_hours": int(per.get("n_peak_hours", 0) or 0),
             "peak_snapshots": [snapshot_label(x) for x in (per.get("peak_snapshots") or [])],
             "max_achievable_mw": float(per.get("max_achievable_mw", 0.0) or 0.0),
@@ -475,7 +467,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "by_period": by_period,
         "assets": assets,
         "imports_without_data": list(stash.get("imports_without_data") or []),
-        "warning": stash.get("warning"),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
     }
 

@@ -600,8 +600,7 @@ def test_stash_shape():
     n, _ = _apply(_network(), reserve_margin=MARGIN)
     st = _stash(n)
     assert set(st) == {
-        "margin", "horizon_wide", "periods", "assets", "imports_without_data",
-        "warning"}
+        "margin", "horizon_wide", "periods", "assets", "imports_without_data"}
     assert st["margin"] == pytest.approx(MARGIN)
     assert isinstance(st["horizon_wide"], bool)
     assert set(st["periods"]) == {"ALL"}
