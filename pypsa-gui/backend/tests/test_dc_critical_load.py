@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -672,7 +673,7 @@ def test_the_monte_carlo_goal_names_the_next_step(tmp_path):
     assert critical_load_gate.with_next(None) is None
     assert critical_load_gate.with_next(note) == f"{note} {critical_load_gate.NEXT}"
     src = pathlib.Path(mc_loop_runner.__file__).read_text(encoding="utf-8")
-    assert "with_next(critical_load_gate.short_note(project_dir))" in src
+    assert "withheld_goal(goal, assumed, load_note)" in src
 
 
 def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(project):
@@ -819,6 +820,94 @@ def test_every_reader_of_a_stored_study_withholds_its_pass(client, project):
     assert study["certified"] is design["certified"] is compared["certified"] is True
     assert review["verdict"] == "pass" and compared["critical_load_note"] is None
     assert "inconclusive" not in json.dumps(why)
+
+
+def _stage(period, verdict, hours):
+    return {
+        "period": period,
+        "years": 1.0,
+        "lole_h_per_year": hours,
+        "lole_ci_h_per_year": [hours / 2, hours * 2],
+        "verdict": verdict,
+    }
+
+
+def test_no_period_of_a_staged_plan_shows_a_pass():
+    """E4-11 judges the goal in every period, and each says its own word."""
+    from services.adequacy.critical_load_gate import FIELD, withheld
+    from services.adequacy.lole_verdict import read_stages
+
+    first, last = _stage("2030", "pass", 0.2), _stage("2040", "pass", 0.6)
+    cert = {"verdict": "pass", "stages": [first, last], "worst_stage": last}
+    held = withheld(cert, "short")
+    stages, worst = read_stages(held)
+    assert [s["verdict"] for s in stages] == ["inconclusive", "inconclusive"]
+    assert worst["period"] == "2040" and worst["verdict"] == "inconclusive"
+    assert held["worst_stage"]["verdict"] == held["verdict"] == "inconclusive"
+    assert held[FIELD] == "short"
+    assert first["verdict"] == cert["verdict"] == "pass"  # the stored one is left
+
+    missed = _stage("2040", "fail", 9.0)
+    held = withheld(
+        {"verdict": "fail", "stages": [first, missed], "worst_stage": missed}, "short"
+    )
+    assert [s["verdict"] for s in held["stages"]] == ["inconclusive", "fail"]
+    assert held["verdict"] == held["worst_stage"]["verdict"] == "fail"
+    assert FIELD not in held  # a miss stays a miss, for its own reason
+
+
+@pytest.mark.parametrize("odd", [3, "x", [1], [None], {"a": 1}])
+def test_a_damaged_period_or_range_never_raises(odd):
+    from services.adequacy.critical_load_gate import withheld
+
+    cert = {"verdict": "pass", "stages": odd, "worst_stage": odd, "assumed_ranges": odd}
+    held = withheld(cert, "short")
+    assert held["verdict"] == "inconclusive"
+    assert held["stages"] == odd and held["assumed_ranges"] is None
+
+
+def _said(verdict):
+    """Both cases of one unit on assumed failure data reach the goal."""
+    from services.adequacy import range_certificate as RC
+
+    good, bad = (
+        {"lole_h_per_year": h, "lole_ci_h_per_year": [h / 2, 2 * h]} for h in (0.1, 0.6)
+    )
+    found = SimpleNamespace(cause=None, deciding=[], proven=True)
+    return RC._said(found, {}, good, bad, verdict=verdict, shared=False)
+
+
+def test_assumed_failure_data_does_not_call_a_withheld_goal_reached():
+    from services.adequacy.critical_load_gate import NEXT, withheld, withheld_goal
+
+    said = _said("pass")
+    assert said["text"].startswith("Reached")
+    held = withheld({"verdict": "pass", "assumed_ranges": said}, "short")
+    assert "Reached" not in json.dumps(held)
+    assert held["assumed_ranges"]["bad_case"] == said["bad_case"]
+    goal = {"verdict": "pass", "confident": True, "settle_draws": None}
+    goal, said = withheld_goal(goal, said, "short")
+    assert goal["verdict"] == "not_confident" and goal["confident"] is False
+    assert goal["settle_reason"] == goal["withheld"] == f"short {NEXT}"
+    assert "Reached" not in json.dumps(said)
+
+
+def test_the_check_keeps_a_miss_and_any_other_reason():
+    from services.adequacy.critical_load_gate import withheld_goal
+
+    miss = {"verdict": "miss", "settle_draws": None}
+    battery = {
+        "verdict": "not_confident",
+        "settle_draws": None,
+        "undecided_by_battery": True,
+        "settle_reason": "the goal is met by only one of the two results",
+    }
+    for goal in (miss, battery, None):
+        assert withheld_goal(goal, None, "short") == (goal, None)
+    draws = {"verdict": "not_confident", "settle_draws": 900, "settle_reason": None}
+    assert withheld_goal(draws, None, None) == (draws, None)
+    held = withheld_goal(draws, None, "short")[0]  # no draw count settles it
+    assert held["settle_draws"] is None and held["settle_reason"].startswith("short")
 
 
 @pytest.mark.parametrize("sections", [None, [], {"certification": "x"}])

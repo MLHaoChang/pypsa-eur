@@ -464,6 +464,7 @@ def _one_engine(sid: str, led, run: dict, findings: dict, case: dict, compiled) 
 
     from routers.projects import _solver_config_from_dict
     from services.study import compile as C
+    from services.solver.battery_wear import charged
     from services.study import engine_adapter as A
     from tests.golden.oracle import annuity_pv_factor
 
@@ -513,10 +514,12 @@ def _one_engine(sid: str, led, run: dict, findings: dict, case: dict, compiled) 
     cost = {o["option_id"]: o.get("system_cost") for o in findings["options"]}
     af = annuity_pv_factor(case["discount_rate"], case["horizon_years"])
     npv = case["kpis"]["npv"]
-    want = (cost["none"] - cost[oid]) * af
-    EVIDENCE["identity_4_6"] = {"option": oid, "npv": npv, "lp_saving_x_af": want,
+    # The cells' wear (`solver.battery_wear`) steers the size and is no payment: out of the saving paid.
+    wear = sum(w["objective_eur"] for w in charged(n))
+    want = (cost["none"] - (cost[oid] - wear)) * af
+    EVIDENCE["identity_4_6"] = {"option": oid, "npv": npv, "lp_saving_x_af": want, "wear_eur": wear,
                                 "rel": abs(npv - want) / abs(npv)}
-    _step(f"the §4.6 identity holds on {oid}: NPV = LP objective saving x AF(r, H)",
+    _step(f"the §4.6 identity holds on {oid}: NPV = LP objective saving (without cell wear) x AF(r, H)",
           abs(npv - want) <= 1e-6 * abs(npv), str(EVIDENCE["identity_4_6"]))
 
 

@@ -1,0 +1,1 @@
+* Test(pypsa-gui): The daily browser test of the data centre template follows the app again: it starts the grid study from its own panel, waits for the asset editor to open by itself, and reads the saved capacity in the column "Capacity (MW)".

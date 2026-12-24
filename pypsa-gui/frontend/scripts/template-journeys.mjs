@@ -80,8 +80,11 @@ const RAW_NAME = /\b[a-z]+(_[a-z0-9]+)+\b/g
 const out = opt('out', process.env.TEMPLATE_JOURNEYS_ARTIFACTS || await L.tmpdir('template-journeys-'))
 await fs.mkdir(out, { recursive: true })
 const storage = await L.tmpdir('template-journeys-storage-')  // kept out of the uploaded artifacts: it holds the fixture credentials
-const { child, base, credentials_file: credentials } = await L.startBackend(storage)
-const browser = await L.openBrowser()
+// The server's log goes with the pictures; the rest of its storage holds the fixture credentials.
+const keepLog = () => fs.copyFile(path.join(storage, 'backend.log'), path.join(out, 'server.log')).catch(error => console.error(`server log not kept: ${error.message}`))
+const keepLogAndFail = async error => { await keepLog(); throw error }
+const { child, base, credentials_file: credentials } = await L.startBackend(storage).catch(keepLogAndFail)
+const browser = await L.openBrowser().catch(keepLogAndFail)
 const results = []
 
 const panelText = async ctx => (await ctx.page.getByTestId('hub-design-panel').innerText()).replace(/\n+/g, ' | ')
@@ -231,9 +234,12 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
-    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true }).last()  // the header's Run is first
+    // Only inside the panel's own section: the header has a "Run study" too, and until the panel has loaded it is the
+    // only one on the page.
+    const settings = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Study settings', exact: true }) })
+    const runStudyButton = settings.getByRole('button', { name: 'Run study', exact: true })
     // A fresh template has no campus file: the study is offered once the file is drafted from Grid connection.
-    const draft = page.getByTestId('campus-draft-link')
+    const draft = settings.getByTestId('campus-draft-link')
     await draft.or(runStudyButton).first().waitFor()
     if (await draft.isVisible()) {
       await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
@@ -244,7 +250,7 @@ async function extraJourneys(ctx, t, projectName) {
     }
     await runStudyButton.click({ timeout: 60000 })
     // The button reads Queueing… / Running… while the background job runs, then Run study again.
-    await page.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
+    await settings.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
     await runStudyButton.waitFor({ timeout: 900000 })
     assert.equal(await page.getByTestId('campus-run-status').filter({ hasText: /fail|error|could not/i }).count(), 0,
       'the grid study run failed')
@@ -272,7 +278,9 @@ async function extraJourneys(ctx, t, projectName) {
       const field = page.locator('[data-field="p_nom"] input').first()
       const edit = page.getByRole('button', { name: 'Edit Generator' })
       await edit.or(field).first().waitFor()
-      if (!(await field.isVisible())) await edit.click()
+      // The palette's choice opens the editor by itself, a moment after the card: click Edit only if it does not, since
+      // the button goes away as the editor opens.
+      if (!(await field.waitFor({ timeout: 3000 }).then(() => true, () => false))) await edit.click()
       await field.waitFor()
       return field
     }
@@ -297,16 +305,18 @@ async function extraJourneys(ctx, t, projectName) {
     await page.getByText(/^Generators/).locator('visible=true').first().click()
     const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
     await row.waitFor()
-    // Read the capacity (p_nom) cell by its column and compare the number exactly.
+    // Read the capacity (p_nom) cell by its column and compare the number exactly. The table shows the raw column names
+    // until the field labels have loaded, so wait for the label.
+    await page.getByRole('columnheader', { name: 'Capacity (MW)', exact: true }).waitFor()
     const cells = await row.evaluate(tr => {
       const table = tr.closest('table')
       const heads = [...(table?.querySelectorAll('thead th') ?? [])].map(h => h.textContent.trim())
       return { heads, cells: [...tr.children].map(c => c.textContent.trim()) }
     })
-    const col = cells.heads.findIndex(h => h === 'p_nom')
-    assert.ok(col >= 0, `the Generators table has no p_nom column: ${cells.heads.join(' | ')}`)
+    const col = cells.heads.findIndex(h => h === 'Capacity (MW)')
+    assert.ok(col >= 0, `the Generators table has no Capacity (MW) column: ${cells.heads.join(' | ')}`)
     const shown = Number(cells.cells[col].replace(/[^0-9.\-]/g, ''))
-    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: p_nom cell is "${cells.cells[col]}"`)
+    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: the Capacity cell is "${cells.cells[col]}"`)
   })
 
   // 4. Imports (last: opening the new project leaves the journey's project): the input workbook exported above comes back as a new project.
@@ -541,7 +551,8 @@ async function journey(t) {
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
       // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/, `verdict is neither a goal result nor the no-goal notice: ${verdict.slice(0, 80)}`)
+      // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type|^Not decided\. The goal is reached if “.+ never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
@@ -740,6 +751,7 @@ try {
 } finally {
   await browser.close()
   await L.stopBackend(child)
+  await keepLog()
 }
 const bad = results.filter(c => c.failed || c.unexpected.length)
 console.log(`${results.length - bad.length}/${results.length} template journeys passed; artifacts in ${out}`)

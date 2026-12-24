@@ -71,8 +71,9 @@ import pandas as pd
 
 from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
-                                          format_record, machine_records)
+                                          format_record, machine_records, source_reactances)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
+from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest, reactive_readme
 from gridspine.handoff.raw_writer import raw_elements, shunts_manifest, shunts_readme, write_raw
 from gridspine.ingest.campus import IT_LOAD, LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
@@ -80,7 +81,7 @@ from gridspine.schema.sources import ASSUMED, CALCULATED
 from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static import governor
-from gridspine.static.campus_flow import apply_hour
+from gridspine.static.campus_flow import apply_hour, apply_setpoints
 from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
                                              is_placeholder)
 
@@ -524,11 +525,13 @@ def steam_partner(campus, unit_id):
     return pairs.get(unit_id) or next((st for st, gt in pairs.items() if gt == unit_id), None)
 
 
-def _hour_campus(campus, rows) -> tuple:
-    """``(hour campus, RAW campus)`` for one hour's ``rows``, on a copy of the
-    network: the RAW campus has its combined-cycle units split."""
+def _hour_campus(campus, rows, setpoints=None) -> tuple:
+    """``(hour campus, RAW campus)`` for one hour's ``rows`` and its reactive
+    dispatch, on a copy of the network: the RAW campus has its combined-cycle
+    units split."""
     hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
     apply_hour(hour_campus, rows)
+    apply_setpoints(hour_campus.net, setpoints or {})
     return hour_campus, _split_combined_cycle(hour_campus)
 
 
@@ -548,7 +551,8 @@ def _dispatch_campuses(campus, dispatch_rows) -> dict:
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
                          variant=None, ratings=None, filter_branches=(), system_cases=None, dispatch_rows=None,
-                         chain_fingerprint=None, load_kinds=None) -> CampusBundle:
+                         chain_fingerprint=None, chain_stage=None, playback=None,
+                         load_kinds=None, reactive=HourReactive()) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -560,18 +564,23 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
-    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
-    ``chain_fingerprint`` go to the PSS/E pack. ``load_kinds`` is
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), goes to
+    the PSS/E pack, and ``playback`` (``emt_playback.Playback``, DC 50) to
+    the EMT pack. ``chain_fingerprint`` with ``chain_stage`` (the study-chain
+    record cited, one never without the other) goes to both. ``load_kinds`` is
     ``kinds_of_loads``'s: only an IT load gets load-model parameters, and the
     manifest's ``load_models`` states every load's kind and its source. A manifest without
-    that key is from before load kinds, when every load got them."""
+    that key is from before load kinds, when every load got them.
+    ``reactive`` (an ``HourReactive``) is the hour's stored reactive dispatch;
+    every file of the bundle then holds the corrected hour. The points of
+    ``dispatch_rows`` have no stored one: their RAWs stay before correction."""
     refuse_built(campus)
     system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     kinds = kinds_of_loads(campus, load_kinds)  # refuses before the first file
-    hour_campus, raw_campus = _hour_campus(campus, rows)  # the EMT pack keeps the unit whole
+    hour_campus, raw_campus = _hour_campus(campus, rows, reactive.setpoints)  # the EMT pack keeps the unit whole
     net = raw_campus.net
     f_hz = float(net.f_hz)
 
@@ -579,11 +588,12 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     for label, point in (dispatch_points or {}).items():
         _refuse_hour_records(label, point, lines)
     from gridspine.handoff.psse_pack import SUBDIR, check_system_request, write_psse_pack  # noqa: PLC0415 (GC-04)
-    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint}
+    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint,
+              "chain_stage": chain_stage}
     check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file
     out.mkdir(parents=True, exist_ok=True)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
-              fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
+              xdpp=source_reactances(lines), fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
     with open(out / f"{case}.dyr", "w", newline="\n") as f:
         f.write("".join(f"{ln}\n" for ln in lines))
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
@@ -593,8 +603,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if len(dc_load):  # only a campus with an IT load gets the sidecar
         dc_load.to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
+    held = reactive_manifest(hour, reactive)
     psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
-                           model_set=model_set, variant=variant, ratings=ratings, **system)
+                           model_set=model_set, variant=variant, ratings=ratings, reactive=held, **system)
+    held = reactive_manifest(hour, reactive, filter_branches)  # the pack above writes its RAW without the filter
     assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted, kinds)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
@@ -603,7 +615,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
-            [*own_ledger, *ledger], assignment, shunts_manifest(net), psse.get("incomplete"))
+            [*own_ledger, *ledger], assignment, {**held, **shunts_manifest(net)}, psse.get("incomplete"))
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
                 "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv",
                           *([DC_LOAD_CSV] if len(dc_load) else []), ASSIGNMENT, "README.md", "manifest.json"],
@@ -621,13 +633,15 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                 **({"assumed_fel": DC_LOAD_PARAMS["Fel"]} if k.kind == IT_LOAD else {}),
                 **({"contradicts": dict(zip(("campus_file", "site_facts"), k.contradicts))} if k.contradicts else {})}
             for u, k in kinds.items()}
-    manifest.update(shunts_manifest(net))
+    manifest.update(held | shunts_manifest(net))
     manifest["psse_pack"] = psse
     raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}; {PSSE_SPLIT}")
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
         manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
-    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
+    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings, chain_fingerprint=chain_fingerprint,
+                                           chain_stage=chain_stage, playback=playback,
+                                           corrected=reactive.setpoints is not None)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 
@@ -693,7 +707,7 @@ def _refusal(model) -> str:
     raise ContractError(f"{model} is now pinned; write its record instead of listing it")
 
 
-def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, shunts,
+def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, hour_state,
             incomplete=None):
     if grid_id is None:
         raise ContractError("the campus net has no grid machine to trip; the islanding event cannot be named")
@@ -707,7 +721,7 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
              "## Records", ""]
     lines += [f"- {model}: {n}" for model, n in records.items()]
     lines += [f"- grid-forming converters in gfm_models.csv: {gfm['unit_id'].nunique()}", "",
-              *shunts_readme(shunts),
+              *reactive_readme(hour_state), *shunts_readme(hour_state),
               "## Pending verification", "", f"- {PENDING}", "",
               "## Drafted values", "",
               "Every value below was drafted, not given by a datasheet for this unit; replace them with the "

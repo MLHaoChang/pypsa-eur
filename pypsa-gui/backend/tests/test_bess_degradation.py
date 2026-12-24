@@ -184,7 +184,9 @@ def _case(
         contingency_share=0.0,
         analysis_years=12,
         escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0},
-        degradation_by_asset={"bess": 0.0},
+        degradation_by_asset={
+            "bess": [0.0]
+        },  # no capacity lost: these tests are about the life
         tax_losses="offset_other_income",
         financing_fee_tax="not_deducted",
         wacc_nominal=0.07,
@@ -269,8 +271,8 @@ def test_the_cycling_life_sets_the_replacement_and_its_cost_reaches_the_total():
         x["by_year"][0]
     )
     assert out["disclosed_as_ignored"] == [
-        "capacity fade is not fed back into the dispatch: later years' battery "
-        "energy and arbitrage are optimistic"
+        "capacity fade scales everything the battery changes in the site's cash, on "
+        "the same schedule: its dispatch is not chosen again for the capacity left"
     ]
 
 
@@ -324,6 +326,8 @@ def test_a_case_without_cycling_is_unchanged_and_hashes_as_on_master():
     from services.results.finance_case import finance_case_hash
 
     case = _case(None)
+    stated = case.inputs.model_copy(update={"degradation_by_asset": {"bess": 0.0}})
+    case = dataclasses.replace(case, inputs=stated)
     out, flags = dg.apply(case, P)
     assert out is case and flags == []
     # Literals from master f9b4341a (before DC chain 45) for the same case.
@@ -786,3 +790,35 @@ def test_the_built_case_carries_the_cycling_and_its_flags(solved, monkeypatch): 
         F, "apply_degradation", lambda c, *_: (c, ["degradation_probe:bess"])
     )
     assert "degradation_probe:bess" in _build(n, cfg).flags
+
+
+@pytest.mark.parametrize(
+    "component, carrier, wears",
+    [
+        ("Store", "battery", True),
+        ("Store", "Li-ion", True),
+        ("Store", "H2", False),
+        ("Store", "", False),
+        ("StorageUnit", "", True),
+        ("StorageUnit", None, True),
+        ("StorageUnit", float("nan"), True),
+        ("StorageUnit", "PHS", False),
+        ("StorageUnit", "H2", False),
+        ("StorageUnit", "Lithium", True),
+    ],
+)
+def test_only_cells_wear_out(component, carrier, wears):
+    from services.solver.bess_roles import cells_wear
+
+    assert cells_wear(component, carrier) is wears
+
+
+def test_a_tank_has_no_cycling_life_and_no_flag():
+    import types
+
+    from services.results.finance_case import _cycling, can_degrade
+
+    n = types.SimpleNamespace(stores=pd.DataFrame({"carrier": ["H2"]}, index=["tank"]))
+    flags: list[str] = []
+    assert not can_degrade(n, "Store", "tank")
+    assert _cycling(n, "Store", "tank", None, 1.0, flags) == (None, ()) and flags == []

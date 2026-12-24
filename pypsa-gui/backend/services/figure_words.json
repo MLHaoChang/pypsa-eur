@@ -68,12 +68,12 @@
     "lcoe_real": {
       "name": "LCOE (real)",
       "unit": "{currency}/MWh",
-      "basis": "investment case · real basis, {money}"
+      "basis": "investment case · per MWh generated, after tax · real basis, {money}"
     },
     "lcoe_nominal": {
       "name": "LCOE (finance-consistent, nominal)",
       "unit": "{currency}/MWh",
-      "basis": "investment case · nominal basis"
+      "basis": "investment case · per MWh generated, after tax · nominal basis"
     },
     "carrier_lcoe": {
       "name": "Carrier LCOE (before financing and tax)",
@@ -89,7 +89,7 @@
       "name": "System cost per MWh delivered (before financing and tax)",
       "unit": "{currency}/MWh",
       "tag": "LCOE / LCOS",
-      "basis": "Annualised capital and fixed O&M, plus fuel, variable O&M and storage charging energy at the bus price, over all energy the portfolio delivered. No financing or tax."
+      "basis": "Annualised capital and fixed O&M, plus fuel, variable O&M, storage charging energy at the bus price and the battery wear counted by sizing, over all energy the portfolio delivered. No financing or tax."
     },
     "cfe_score": {
       "name": "Carbon-free energy (CFE) score",

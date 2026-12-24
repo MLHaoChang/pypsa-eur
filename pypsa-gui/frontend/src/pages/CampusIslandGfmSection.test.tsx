@@ -52,6 +52,23 @@ describe('CampusIslandGfmSection', () => {
   })
   afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+  it.each([
+    ['unchanged', 'The current settings pass with margin at the 96 of 168 hours that could be checked.'],
+    ['recommended', 'Settings within the bounds make every case pass with margin at the 96 of 168 hours that could be checked.'],
+  ] as const)('a pass (%s) that leaves hours out says so and is not green', async (status, words) => {
+    api.gfmSettings.mockResolvedValue(ready(rec({ status, hours_limit: 'at the 96 of 168 hours that could be checked' })))
+    renderSection()
+    const line = await screen.findByTestId('gfm-status')
+    expect(line.textContent).toContain(words)
+    const limited = line.querySelector('span')!.className
+    cleanup()
+    api.gfmSettings.mockResolvedValue(ready(rec({ status, hours_limit: '' })))
+    renderSection()
+    const full = await screen.findByTestId('gfm-status')
+    expect(full.textContent).not.toContain('could be checked')
+    expect(limited).not.toBe(full.querySelector('span')!.className)
+  })
+
   it('not run says why and offers Recommend', async () => {
     api.gfmSettings.mockResolvedValue({ state: 'not_run', recommendation: null,
                                         reason: 'Run the campus study with island requirements first, then Recommend GFM settings' })

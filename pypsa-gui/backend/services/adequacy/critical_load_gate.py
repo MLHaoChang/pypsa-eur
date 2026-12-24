@@ -55,12 +55,65 @@ def with_next(note: str | None) -> str | None:
     return f"{note} {NEXT}" if note else None
 
 
+def _stages(judged: dict, undecided: str) -> dict:
+    """What changes in a staged plan's periods (E4-11): none of them passes."""
+
+    def held(stage):
+        if isinstance(stage, dict) and stage.get("verdict") == "pass":
+            return {**stage, "verdict": undecided}
+        return stage
+
+    out = {}
+    rows, worst = judged.get("stages"), judged.get("worst_stage")
+    if isinstance(rows, list) and any(held(s) is not s for s in rows):
+        out["stages"] = [held(s) for s in rows]
+    if held(worst) is not worst:
+        out["worst_stage"] = held(worst)
+    return out
+
+
+def _ranges(said):
+    """What assumed failure data says of a pass that is withheld: both cases,
+    and no verdict. A stored block that cannot be read says nothing."""
+    from services.adequacy.range_certificate import undecided
+
+    try:
+        return undecided(said)
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+        return None
+
+
 def withheld(cert: dict | None, note: str | None) -> dict | None:
-    """A certification payload with its pass withheld for ``note`` (a copy);
-    any other verdict, or no note, comes back as it was."""
-    if not note or not isinstance(cert, dict) or cert.get("verdict") != "pass":
+    """A certification payload with its pass withheld for ``note`` (a copy), in
+    each period of a staged plan too; a miss, or no note, comes back as it was."""
+    if not note or not isinstance(cert, dict):
         return cert
-    return {**cert, "verdict": "inconclusive", "confident": False, FIELD: note}
+    changed = _stages(cert, "inconclusive")
+    if cert.get("verdict") == "pass":
+        changed |= {"verdict": "inconclusive", "confident": False, FIELD: note}
+        if cert.get("assumed_ranges"):
+            changed["assumed_ranges"] = _ranges(cert["assumed_ranges"])
+    return {**cert, **changed} if changed else cert
+
+
+def withheld_goal(goal: dict | None, said: dict | None, note: str | None):
+    """``(goal, said)`` of the reliability check by the same rule: a pass, or a
+    verdict more draws would settle, is not confident for ``note``. ``said``:
+    what its assumed failure data says."""
+    if not note or not goal:
+        return goal, said
+    goal = {**goal, **_stages(goal, "not_confident")}
+    reached = goal["verdict"] == "pass"
+    if reached or goal.get("settle_draws") is not None:
+        why = with_next(note)
+        goal |= {
+            "verdict": "not_confident",
+            "confident": False,
+            "settle_draws": None,
+            "settle_reason": why,
+            "withheld": why,
+        }
+    return goal, _ranges(said) if reached and said else said
 
 
 def withheld_report(body: dict, note: str | None) -> dict:
