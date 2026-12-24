@@ -48,7 +48,7 @@ Object.assign(resultsApi, {
 })
 function Form() {
   const [fs, set] = useState<Record<string, string>>(kase === 'none' ? { name: 'bess', relief_control: 'none' } : kase === 'automatic' ? { name: 'bess', relief_control: 'automatic' }
-    : kase === 'filled' ? { name: 'bess', relief_control: 'automatic', relief_protects: '["grid_import","old_tie"]', relief_response_s: '1', relief_failure_on_demand: '0.01', relief_source: 'site test' } : { name: 'bess' })
+    : kase === 'filled' ? { name: 'bess', relief_control: 'automatic', relief_protects: '["grid_import","old_tie"]', relief_response_s: '1', relief_failure_on_demand: '1', relief_source: 'site test' } : { name: 'bess' })
   return <div className="grid grid-cols-2 gap-x-2 gap-y-1.5"><AssetFieldsEdit schema={(schemas as any).StorageUnit} fs={fs} set={set as never} current={fs} carriers={[]} buses={[]} /></div>
 }
 const front = record()
