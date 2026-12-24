@@ -23,7 +23,7 @@ import { useChapterTiles } from '../ChaptersSection'
 import { TABS } from '../../Results'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
-import { OUT_OF_DATE_REASON, useOutOfDateReasons } from '../../../components/ResultsOutOfDate'
+import { useOutOfDateReasons } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { failedReadState } from '../../../components/ResultState'
@@ -70,7 +70,7 @@ const tabLabel = (tab: string): string | null => TABS.find(t => t.id === tab)?.l
 function openTile(open: ChapterOpen, setStep: ReturnType<typeof useHubDesignStore.getState>['setStep']) {
   if ('step' in open) { setStep(open.step, { user: true }); return }
   if (open.panel === 'results') {
-    showResultsTab(open.tab, { from: 'Results' })
+    showResultsTab(open.tab, { section: open.section, from: 'Results' })
     if (open.report) useUIStore.getState().requestEhReport()
   }
 }
@@ -116,7 +116,6 @@ export const LCOE_NOT_APPLICABLE = 'Not applicable for this project type.'
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
 /** The step in plain words, no second link (the NPV figure already opens the Investment case; UX 23, 3). */
 export const LCOE_NO_SOLVE = `To get it, solve the project in ${READINESS}, then run its investment case.`
-export const LCOE_OUT_OF_DATE = OUT_OF_DATE_REASON
 /** The strip's own words when the read fails. */
 export const LCOE_UNREAD = 'The headline figures could not be read.'
 

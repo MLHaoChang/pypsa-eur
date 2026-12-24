@@ -337,7 +337,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.
@@ -569,6 +569,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 

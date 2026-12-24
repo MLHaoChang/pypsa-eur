@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,31 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _co2_hourly_efficiency(n, cfg) -> bool:
+    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
+    from services.co2_override import priced_by_hourly_efficiency
+
+    return bool(priced_by_hourly_efficiency(n, cfg))
+
+
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
+def _converter_period_weights(n, cfg) -> bool:
+    """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    return (
+        getattr(cfg, "solve_strategy", "full") == "myopic"
+        and bool(getattr(cfg, "multi_investment_periods", False))
+        and any(tagged is not None for tagged in pcs_statcom_tags(n))
+    )
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
@@ -57,6 +83,11 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    # The hourly carbon-free target counts what converters draw, not what they make.
+    "clean_energy_converter": (1, converters_reach),
+    "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "constant_load_growth": (1, _constant_load_growth),
+    "converter_period_weights": (1, _converter_period_weights),
 }
 
 

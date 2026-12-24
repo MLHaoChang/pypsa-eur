@@ -690,6 +690,19 @@ def test_a_wide_table_keeps_every_word_whole():
     assert sum(c.width for c in table.rows[1].cells) <= 5486400 + 7000       # within the page text width
 
 
+def test_figures_never_take_the_width_of_a_word_in_a_narrow_table():
+    """Five columns are not set small; the word beside four figures still gets its width."""
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES
+
+    word, figure = "Photovoltaikanlage", "1,234 MW"
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top", columns=["Unit", "A", "B", "C", "D"],
+        rows=[[word, *[figure] * 4]], right_columns=[1, 2, 3, 4])
+    w = _widths(render_document_docx(doc, figure_bytes={}), 1)
+    assert w[0] >= int(Inches(_CHAR_INCHES * (len(word) + 1) + _PAD_INCHES)) - 1000
+
+
 def _fitted(columns: list[str], cells: list[str], figure_columns: tuple[int, ...]):
     from services.reports.docx_writer import _fit_columns
 

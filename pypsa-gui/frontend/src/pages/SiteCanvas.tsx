@@ -79,6 +79,7 @@ import { siteVisuals, type Visual } from '../site3d/resultStyle'
 import SiteLegend from '../components/SiteLegend'
 import SiteResultsReadout from '../components/SiteResultsReadout'
 import SceneResultsPanel from '../site3d/SceneResultsPanel'
+import LoadPfShort from './results/LoadPfShort'
 import { effectiveSizing } from '../site3d/sizing'
 import { toScene, fitCamera, chooseSite, unionBounds, halfSizeFor, type Bounds } from '../site3d/scene'
 import { useSitesStore } from '../site3d/sitesStore'
@@ -1339,6 +1340,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         <div className="w-[min(22rem,100%)]">
           <SceneResultsPanel project={currentProject} siteId={site.id} current={solved} freshSince={freshSince}
             scene={sceneQuery.data?.state === 'enabled' ? sceneQuery.data : null} />
+          <LoadPfShort className="px-3 py-1" />
         </div>
       </div>
 

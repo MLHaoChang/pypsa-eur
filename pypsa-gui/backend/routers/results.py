@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from db.models import User
 from deps import optional_user, require_user
 
+from services import load_reactive
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.adequacy.coupling_loop_runner import (  # noqa: F401
@@ -929,6 +930,7 @@ def get_ac_pf_status():
         if why is None:
             return {"available": False}
         return {"available": False, "failed": why, "failed_internally": why == INTERNAL_ERROR}
+    ctx = PyPSAService.get_active_context()
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -936,6 +938,14 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it.
+        "load_mvar": s.get("ac_pf_load_mvar"),
+        # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
+        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_assumed": load_reactive.assumed_line(s),
+        "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
+        "load_pf_defaults": load_reactive.defaults(),
+        "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # Null for a flow run before these notes existed, and for stored notes that can't be read.
         "notes": stored_flow.notes(s.get("ac_pf_notes")),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
@@ -1929,6 +1939,18 @@ def post_frontier(body: FrontierRequest | None = None):
     )
 
 
+def _sites_marked(out: dict) -> list[str]:
+    """The grid Links whose site the study assumed and that a bus marked as
+    critical since then settles (E4-14)."""
+    from services.adequacy.eh_stages import sites_marked_since
+
+    if out["edited_since_study"] is not True:
+        return []
+    metrics = (out.get("result") or {}).get("metrics") or {}
+    rows = out.get("site_assumed") or metrics.get("site_assumed")
+    return sites_marked_since(rows, PyPSAService.get_network())
+
+
 @results_router.get("/mc")
 def get_mc():
     """
@@ -1946,6 +1968,7 @@ def get_mc():
     # only handle on a live run. Same filter the loops' GETs use.
     out = run_evidence.wire_record(st)
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
+    out["sites_marked"] = _sites_marked(out)
     return out
 
 
@@ -2080,6 +2103,7 @@ def get_coupling_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 
@@ -2173,6 +2197,7 @@ def get_margin_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 
@@ -3288,6 +3313,7 @@ def _ics_base() -> tuple:
     equipment in the case, or a saved project that is not the case's base.
     The Results panel's chain and the chat's single step (live-voice 24)
     both start through it."""
+    from services.finance.irr_note import note_of
     from services import dirty_state
     from services.finance.investment_case_runner import staleness
     from services import ic_sensitivity as ics
@@ -3303,7 +3329,7 @@ def _ics_base() -> tuple:
         _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
                     "run the investment case first: the sensitivities step from its NPV"})
     current, why = _ic_current_assumptions()
-    if current is None or staleness(stored, current, reason=why).get("stale"):
+    if current is None or _ic_report_after_stale_run(staleness(stored, current, reason=why)).get("stale"):
         _ics_refuse({"error_kind": "ic_sensitivity_case_stale", "message":
                     "the investment case is out of date: run it again first"})
     ctx = PyPSAService.get_active_context()
@@ -3346,6 +3372,8 @@ def _ics_base() -> tuple:
         "irr": stored.get("project_irr_post_tax"),
         "currency": _ics_project_payload(stored).get("currency"),
     }
+    if note := note_of(_ics_project_payload(stored), "project_post_tax"):
+        base["irr_note"] = note
     return ctx, base
 
 
@@ -3355,10 +3383,11 @@ def get_investment_case_sensitivities():
     The investment case's sensitivities: the stored run (base NPV and IRR,
     the drivers and step sizes, each step's state and values), with
     `out_of_date` true when the investment case changed since the run started
-    (its report's assumptions hash differs, or the report is stale). 204 when
+    (its report's assumptions hash or owner differs, or the report is stale). 204 when
     no run is recorded.
     """
     from services.finance.investment_case_runner import staleness
+    from services.finance.irr_note import note_of
 
     from services import ic_sensitivity as ics
 
@@ -3367,13 +3396,20 @@ def get_investment_case_sensitivities():
     if not rec:
         return Response(status_code=204)
     stored = _ics_stored_report()
-    if not stored or stored.get("assumptions_hash") != (rec.get("base") or {}).get("report_hash"):
+    run_base = rec.get("base") or {}
+    if (not stored or stored.get("assumptions_hash") != run_base.get("report_hash")
+            # The hash names no owner. A run that recorded none is not out of date for that alone.
+            or run_base.get("owner") not in (None, _ics_owner(stored))):
         out_of_date = True
     else:
         current, why = _ic_current_assumptions()
-        out_of_date = bool(staleness(stored, current, reason=why).get("stale"))
+        out_of_date = bool(_ic_report_after_stale_run(
+            staleness(stored, current, reason=why)).get("stale"))
     base = {k: v for k, v in (rec.get("base") or {}).items()
-            if k in ("npv", "irr", "currency", "owner")}
+            if k in ("npv", "irr", "irr_note", "currency", "owner")}
+    # A run from before the notes: its base is the stored case's own IRR.
+    if not out_of_date and (note := note_of(_ics_project_payload(stored), "project_post_tax")):
+        base["irr_note"] = note
     return {**{k: v for k, v in rec.items() if k != "base"}, "base": base,
             "out_of_date": out_of_date}
 
@@ -3718,16 +3754,16 @@ def _bc_ic_current() -> str | None:
     return "investment_case_out_of_date"
 
 
-def _bc_ic_check() -> tuple[str, str | None]:
+def _bc_ic_check(stored: dict | None = None) -> tuple[str, str | None]:
     """(IC assumptions hash, IC case hash) of a current stored investment-case report, or
     409 `investment_case_missing`: no report, a refused one, a stale one or one whose key
-    cannot be read now (C3, through the IC's own staleness reader)."""
+    cannot be read now (C3, through the IC's own staleness reader). `stored` is the report
+    the caller already read (`{}` when there is none), so it reads the report once."""
     from services.business_case.runner import ic_report_key
     from services.finance.investment_case_runner import staleness
 
-    stored = _state.get("investment_case_report")
-    if stored is not None and hasattr(stored, "model_dump"):
-        stored = stored.model_dump(mode="json")
+    if stored is None:
+        stored = _ics_stored_report()
     a_hash, c_hash = ic_report_key(stored)
     if a_hash is None or c_hash is None:
         raise HTTPException(409, {"code": "investment_case_missing", "reason": "no_report",
@@ -3816,7 +3852,7 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     """The stored business-case report's staleness now: on its own inputs digest and on
     the current investment case, which must still have a current report. `ic_key` is an
     already-read `_ic_current_assumptions()` result, so one response reads it once."""
-    from services.business_case.runner import staleness
+    from services.business_case.runner import ic_report_key, staleness
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
@@ -3826,8 +3862,20 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
         return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
-                     ic_current=(current[0] if current else None, why))
+    out = staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
+                    ic_current=(current[0] if current else None, why))
+    # The investment case's own verdict, by the rule its route reads: an edit that keeps the solved
+    # run leaves the case's key as it was, so the key alone does not say the case is out of date.
+    from services.finance.investment_case_runner import staleness as ic_staleness
+
+    ic_report = _ics_stored_report()
+    ic = _ic_report_after_stale_run(ic_staleness(ic_report, current, reason=why))
+    # The key names no owner: the case may since have been run for another one.
+    other_case = stored.get("ic_case_hash") != ic_report_key(ic_report)[1]
+    if current and (ic["stale"] or other_case) and "investment_case" not in out["changed"]:
+        out = {**out, "stale": True, "changed": [*out["changed"], "investment_case"],
+               "reason": "inputs_changed"}
+    return out
 
 
 @results_router.post("/business_case/abort")
@@ -3855,12 +3903,15 @@ def post_business_case(user: User | None = Depends(optional_user)):
                                   "message": "set the business-case lines first "
                                              "(PUT /api/results/business_case/inputs)"})
     bc_cfg = config_or_422(raw)
-    ic_hash, ic_case_hash = _bc_ic_check()
+    ic_report = _ics_stored_report() or {}
+    ic_hash, ic_case_hash = _bc_ic_check(ic_report)
     n = PyPSAService.get_network()
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     return start_business_case(
         bc_cfg, raw=raw, ic_hash=ic_hash, ic_case_hash=ic_case_hash,
-        rebuild_ic_case=_ic_build_case(n, cfg, owner=None, lost_load=_state.get("last_lost_load"),
+        # The owner of the report just checked: None is ambiguous on a multi-owner project.
+        rebuild_ic_case=_ic_build_case(n, cfg, owner=_ics_owner(ic_report),
+                                       lost_load=_state.get("last_lost_load"),
                                        campus=campus, growth_flags=_ic_growth_flags()),
         case_hash=_ic_case_hash,
         read_solve=_bc_read_solve(ic_hash),
@@ -4286,7 +4337,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         from services.finance.investment_case_runner import staleness
 
         ic_key = current, why = _ic_current_assumptions()
-        case_state = staleness(report.model_dump(mode="json"), current, reason=why)
+        case_state = _ic_report_after_stale_run(
+            staleness(report.model_dump(mode="json"), current, reason=why))
     # Business case 08a (C7): the stored report and its staleness on the same IC key
     # read; the export never runs it.
     from services.business_case.runner import REPORT_KEY as _BC_KEY
