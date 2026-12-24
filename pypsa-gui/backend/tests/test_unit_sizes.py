@@ -137,3 +137,21 @@ def test_the_island_settings_speak_of_generators_and_links_only():
     assert unit_sizes(n, "StorageUnit", ["g"], {"g": 40.0}, cfg(), island(10.0))[
         "g"
     ].sizes_mw == (40.0,)
+
+
+def test_the_island_settings_are_read_as_the_app_loads_them(tmp_path):
+    """The app validates the settings of a project on reading them, which gives them another form."""
+    import json
+
+    from project_templates.eh_templates import ISLAND_CONFIG
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(ISLAND_CONFIG["eh_datacenter"]))
+    loaded = load_island_config(tmp_path / SIDECAR_NAME)
+    mw = {"genset_new": 36.67}
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "genset_new", bus="b", p_nom=36.67)
+    got = unit_sizes(n, "Generator", list(mw), mw, None, loaded)["genset_new"]
+    assert len(got.sizes_mw) == 4
+    assert got.source == "10 MW from the island settings, assumed"
