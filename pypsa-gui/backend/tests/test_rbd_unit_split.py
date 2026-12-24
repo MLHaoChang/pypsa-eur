@@ -5,6 +5,7 @@
 
 from types import SimpleNamespace
 
+import math
 import pytest
 
 from project_templates import eh_templates as T
@@ -825,3 +826,49 @@ def test_what_the_links_worst_hour_takes_away_is_listed_in_mw():
     assert lost == {"import 2": pytest.approx(9.0)}
     n.links.loc["import 2", "p_max_pu"] = 0.0
     assert "import 2" not in _names(_model(n))
+
+
+def _in_parts(units, need_mw):
+    """Units of 1 MW behind a way in that can bring any part of their sum."""
+    way = rbd.KofN(
+        "way in", units, threshold_mw=need_mw, partial=True, capacity_mw=len(units)
+    )
+    return rbd.KofN("site", (way,), threshold_mw=need_mw)
+
+
+@pytest.mark.parametrize(("units", "left_out"), [(12, False), (13, True)])
+def test_cut_sets_say_when_a_wide_block_was_not_walked_to_the_end(units, left_out):
+    """Any three failures of 12 units are a cut set and no larger one is smallest;
+    above 12 units only the first three sizes are walked, so more may be left out."""
+    from services.adequacy import fmeca
+
+    root = _in_parts(
+        tuple(rbd.Component(f"u{i}", 0.1, 10.0, 1.0) for i in range(units)),
+        units - 2.0,
+    )
+    sets, more = fmeca.cut_sets(root, 3)
+    assert {len(s) for s in sets} == {3}
+    assert len(sets) == math.comb(units, 3)
+    assert more is left_out
+    assert fmeca.cut_sets(root, units)[1] is False  # every size was asked for
+
+
+def test_a_changeover_that_cannot_fail_is_in_no_cut_set():
+    from services.adequacy import fmeca
+
+    def sets(switch):
+        pair = rbd.Standby(
+            "pair",
+            rbd.Component("p", 0.1, 10.0, 1.0),
+            rbd.Component("s", 0.1, 10.0, 1.0),
+            switch_failure_prob=switch,
+            capacity_mw=1.0,
+        )
+        other = rbd.Component("u", 0.1, 10.0, 1.0)
+        return set(fmeca.cut_sets(_in_parts((pair, other), 2.0), 3)[0])
+
+    down = {frozenset({"u"}), frozenset({"p", "s"})}
+    assert sets(0.0) == down
+    assert sets(0.1) == down | {
+        frozenset({"p", fmeca.changeover_name(rbd.Standby("pair", None, None))})
+    }
