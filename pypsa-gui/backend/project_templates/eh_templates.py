@@ -324,6 +324,23 @@ DC_GRID_CO2_T_PER_MWH = {2027: 0.35, 2030: 0.30, 2035: 0.22}
 _GRID_CO2_ATTR = "eh_co2_t_per_mwh"
 
 
+def _pack_efficiency(technology: str) -> float:
+    """Electric efficiency of a fuel unit priced as ``technology``. The carrier's ``co2_emissions`` is per MWh of
+    fuel, so a unit without one counts its CO2 as if it were 100 % efficient (E5-34)."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{technology}.investment.efficiency").value)
+
+
+def genset_efficiency_row(technology: str) -> dict:
+    """The ledger row for gensets, standing and new, at the pack's efficiency."""
+    return {"item": "genset efficiency", "value": f"{_pack_efficiency(technology):.0%} of the fuel's energy",
+            "source": "assumed",
+            "note": f"defaults pack {TEMPLATE_PACK_VERSION}, {technology}: a new unit's figure, used for the units that "
+                    "already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh "
+                    "of electricity"}
+
+
 def _genset_efficiency(load_spec) -> float:
     """Electric efficiency of a gas genset = 1 / heat rate (MWh fuel per MWh el).
     The heat rate is the load spec's first genset entry, else the defaults pack's
@@ -1846,13 +1863,14 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     for i in range(1, 4):
         g = f"diesel_{i}"
         n.add("Generator", g, bus="island", carrier="diesel", p_nom=3.0,
-              marginal_cost=260.0)
+              marginal_cost=260.0, efficiency=_pack_efficiency("diesel-genset"))
         _outage(n, "generators", g, 0.05, 48.0)
     n.add("StorageUnit", "island_battery", bus="island", carrier="battery",
           p_nom=6.0, max_hours=4.0, efficiency_store=0.94,
           efficiency_dispatch=0.94, cyclic_state_of_charge=True)
     n.add("Generator", "diesel_new", bus="island", carrier="diesel", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=12.0, marginal_cost=260.0)
+          p_nom_extendable=True, p_nom_max=12.0, marginal_cost=260.0,
+          efficiency=_pack_efficiency("diesel-genset"))
     _price(n, "generators", "diesel_new", "diesel-genset")
     _outage(n, "generators", "diesel_new", 0.05, 48.0)
     n.add("StorageUnit", "bess_new", bus="island", carrier="battery",
@@ -2212,6 +2230,11 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
+            "As shipped, this example currently fails its island frequency check in 3 of 10 island "
+            "hours: the largest load step at hours 68, 141 and 165, and the loss of the island "
+            "battery at hour 68. The island rows are off, so the plan is not sized for these events, "
+            "and no diesel runs in these hours. Keeping DIESEL_1 running at 0.9 MW makes hours 141 and 165 pass; at hour 68 no "
+            "single diesel is enough.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -2299,6 +2322,7 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
              "source": "assumed",
              "note": "the island rows are off, so the comparison is not relaxed for them and the "
                      "case does not price an island capability"},
+            genset_efficiency_row("diesel-genset"),
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
              "note": f"the template's marginal cost, in {first} money, escalating "

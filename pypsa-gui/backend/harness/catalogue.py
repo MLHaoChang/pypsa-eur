@@ -2047,14 +2047,28 @@ TOOLS: list[dict[str, Any]] = [
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
     ),
-    _empty(
+    _t(
         "export_matpower",
-        "Export the active network in MATPOWER case format and return the new "
-        "file's metadata {file_id, filename, size}. "
+        "Export the active network in MATPOWER case format, at one snapshot, and return the new "
+        "file's metadata {file_id, filename, size, exported_snapshot}. Without `snapshot` it is the one "
+        "with the highest total demand; say which one the file holds, and if `assumed_output` is not 0, "
+        "that so many generators without a fixed output are set to half of what they can deliver, which is "
+        "not a result; if `loads_without_figure` is not 0, that so many loads have a gap in that hour, "
+        "where the missing MW or Mvar count as 0; if `extendable`, that sizes are the entered ones, not those a solve chose. "
         "Writes the file into the project's uploads (shown in the chat file "
         "strip, counted toward the uploads quota, refused while another user "
         "holds the project lock); the network and the project are unchanged. "
         "Requires a loaded project. Safety: read.",
+        {
+            "snapshot": {
+                "type": "string",
+                "description": "Another snapshot, by its ISO time as in the network.",
+            },
+            "period": {
+                "type": "integer",
+                "description": "Its investment period, where the network has several.",
+            },
+        },
     ),
 
     # ── Audit / Undo (4) ───────────────────────────────────────────────────

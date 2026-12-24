@@ -306,6 +306,12 @@ builds the same report as before; the key is left out of the dump while None, so
 optional keyword `state=None` (whether the case is out of date, and what changed): the workbook then says so. Omitting
 it keeps the sheets as they were.
 
+**Additions (2026-12-22, E5-02, `.scratch/claude-lcoe-contract-settlement/issues/02-divide-by-the-added-energy.md`):**
+`FinanceCase` gains three trailing keyword-only fields (after `party_scope`): `product_equipment: tuple[str, ...] = ()`
+(the owner's equipment that makes another product), `unknown_output: dict[str, str] = {}` (why a unit's electricity is not
+known) and `new_capacity_share: dict[str, float] = {}` (the share of a unit the comparison site lacks). Empty reads as
+before and is left out of the case hash.
+
 ## 7. Coordination protocol
 
 - Each session reads this file from `origin/claude/determined-tesla-np09ww` (later from master) and

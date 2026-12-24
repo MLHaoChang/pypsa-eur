@@ -153,6 +153,8 @@ def test_an_old_island_solve_under_older_rules_is_out_of_date(tmp_path, monkeypa
         "inputs_changed_since_solve": True,
         "results_current": False,
     }
+    # The page then names the rules, as an exported file does: that an input changed is not known.
+    assert runs.only_rules_changed(ctx) is True
     assert runs.kept_run_stale(ctx) is True
     assert EDIT_KEPT_KEY in ctx.network.meta
 

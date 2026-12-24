@@ -193,7 +193,9 @@ def _without_grid(project) -> str | None:
     from services.adequacy.archetypes import select_import_links
 
     try:
-        n = pypsa.Network(str(ce._network(project)))
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
@@ -460,10 +462,8 @@ def _rerun(run, units, pcc):
     # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
-            with (
-                ce._netcdf_lock()
-            ):  # the run's network is read to check it is unchanged
-                one, lines = gcd.strength_rerun_campus(run, units, buses)
+            # No lock here: the driver takes it for its one read, not for the solves.
+            one, lines = gcd.strength_rerun_campus(run, units, buses)
         except gcd.RerunUnavailable as exc:
             one, lines = None, [LINE_NO_RERUN.format(why=exc)]
         except ce.ContractError:
@@ -560,7 +560,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out

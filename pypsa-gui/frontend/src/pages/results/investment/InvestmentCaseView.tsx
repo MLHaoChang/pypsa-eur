@@ -524,11 +524,16 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
         <p role="alert" className="text-warn" data-testid="ic-stale">
           {uncheckableReason(staleness.reason)
             ? <>Unconfirmed: {uncheckableReason(staleness.reason)}.</>
+            : staleness.changed.length === 1 && staleness.changed[0] === 'solve_rules'
+              // The case alone would read the same old plan again.
+              ? 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
                 : 'the finance inputs, the value flows, the commercial terms, the solver settings, the dispatch, '
                   + "the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
-              {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
+              {' '}since this report was computed. {staleness.changed.includes('solve_rules')
+                ? 'Run the solve again, then the investment case.'
+                : 'Run the investment case again for current figures.'}</>}</p>
       )}
       {report.isError && !running && (
         <p className="text-warn" data-testid="ic-report-error">The report could not be loaded.</p>

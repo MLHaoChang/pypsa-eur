@@ -447,6 +447,7 @@ def get_results_summary(
         is_multi_period=is_multi,
         periods=periods,
         has_solve=has_solve,
+        solve_outdated=has_solve and _solve_outdated(src, temp_n),
         capacity=capacity,
         dispatch=dispatch,
         loading=loading,
@@ -619,6 +620,17 @@ def _project_solver_config(directory: pathlib.Path):
         raise HTTPException(422, f"The project's saved solver settings cannot be used: {exc}")
 
 
+def _solve_outdated(directory: pathlib.Path, n) -> bool:
+    """Whether the saved project's solve is from before a solve rule that reaches it (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    try:
+        cfg = _project_solver_config(directory)
+    except HTTPException:
+        cfg = None  # unreadable settings: the rules read their defaults
+    return bool(solve_rules.outdated(n, cfg))
+
+
 def _price_limit(directory: pathlib.Path, n):
     """The MIP price gate for a saved project (assistant-assurance 17): the limit
     its solve recorded (`last_solve_settings`), else `n` under the project's own
@@ -767,6 +779,38 @@ def _fingerprint_request(request: dict, used_values: dict) -> dict:
     return {"intents": request["intents"], "critical_mw": request["critical_mw"], "used": used_values}
 
 
+def project_sizing_inputs(row, project, network, config, req: dict, grid_code: str | None = None):
+    """(inputs, resolved, sources, stage-4 digest): the request's `SizingInputs` fields resolved on the
+    project, as the preference comparison runs them (DC 32 PR2 shares it): the project's link, ramp, envelope and PoC values, its smoothing
+    floors, torsional bands and stage-4 inputs, then checked (`_check_inputs`). Raises the resolver's refusals."""
+    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
+    from services.adequacy.sizing_loop_runner import SizingInputs, _check_inputs, project_inputs
+
+    resolved, sources = _intent_inputs(row, project, network, config, req, grid_code=grid_code)
+    sizing = intent_inputs.apply_pq(network, resolved)
+    # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
+    # intent's run take the same inputs.
+    inputs = project_inputs(sizing, project.directory)
+    sources["xr"] = inputs["xr_source"]
+    # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
+    inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
+    # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
+    # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
+    # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
+    inputs["simulated_floors"], torsional = project_smoothing(
+        project.directory, network, inputs.get("ramp_mw_per_min"),
+        timezone=config_commercial(config).get("timezone") or None)
+    if torsional is not None:
+        inputs["torsional"] = torsional
+    # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
+    # target); read by the table only, never by a solve or the fingerprint below.
+    # The digest first: a project edit between the two reads then shows as out of date, never as current.
+    stage4_sha256 = sources_sha256(project.directory)
+    inputs = stage4_inputs(network, project.directory, inputs)
+    _check_inputs(network, SizingInputs(**inputs))
+    return inputs, resolved, sources, stage4_sha256
+
+
 @router.post("/{name}/intent-comparison", status_code=202)
 def post_intent_comparison(
     body: IntentComparisonRequest,
@@ -774,9 +818,8 @@ def post_intent_comparison(
     db: DBSession = Depends(get_db),
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
-    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
-    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, TransformerSizesRefusal, _check_inputs,
-                                                      project_inputs, refusals, run_sizing)
+    from services.adequacy.sizing_loop_runner import (SizingLoopRefusal, TransformerSizesRefusal, refusals,
+                                                      run_sizing)
     from services.compare import intent_jobs
     from services.compare.intent_table import compare_intents
     from services.design_intent import grid_code_warnings
@@ -798,28 +841,8 @@ def post_intent_comparison(
             # does not read yet; rows sent with the request would skip that check.
             raise HTTPException(422, "RAM rows: the comparison does not take them from the request; they come "
                                      "from the study's RAM record only")
-        resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
-        sizing = intent_inputs.apply_pq(network, resolved)
-        # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
-        # intent's run take the same inputs.
-        inputs = project_inputs(sizing, project.directory)
-        sources["xr"] = inputs["xr_source"]
-        # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
-        inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
-        # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
-        # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
-        # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
-        inputs["simulated_floors"], torsional = project_smoothing(
-            project.directory, network, inputs.get("ramp_mw_per_min"),
-            timezone=config_commercial(config).get("timezone") or None)
-        if torsional is not None:
-            inputs["torsional"] = torsional
-        # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
-        # target); read by the table only, never by a solve or the fingerprint below.
-        # The digest first: a project edit between the two reads then shows as out of date, never as current.
-        stage4_sha256 = sources_sha256(project.directory)
-        inputs = stage4_inputs(network, project.directory, inputs)
-        _check_inputs(network, SizingInputs(**inputs))
+        inputs, resolved, sources, stage4_sha256 = project_sizing_inputs(
+            row, project, network, config, body.inputs, grid_code=body.grid_code)
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.
             raise HTTPException(422, " ".join(refusals(config)))
