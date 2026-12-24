@@ -434,7 +434,7 @@ def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, o
     assert R.outdated(rec, net(1095.0)) is old
     assert R.outdated(rec, net(1095.0, store=False)) is False
     assert R.outdated(rec, net(1.0)) is False
-    assert R.outdated(rec, None)  # revision 11 wants to see the network too
+    assert R.outdated(rec, None)  # revision 12 wants to see the network too
 
 
 def test_a_store_alone_is_storage_too():
@@ -446,7 +446,7 @@ def test_a_store_alone_is_storage_too():
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (11, False)])
 def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
-    # Revision 11 (E4-38): the network behind a shut Link no longer feeds the load.
+    # Revision 12 (E4-38): the network behind a shut Link no longer feeds the load.
     n = _net()
     rec = _record(**{R.ENGINE_KEY: made_with})
     assert made_with is None or R.outdated(rec, n) is False
