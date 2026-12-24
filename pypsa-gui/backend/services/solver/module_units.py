@@ -136,14 +136,16 @@ def label(comp: str, what: str) -> str:
 
 
 def remove(m, comp: str) -> None:
-    """Take out what `add` wrote."""
+    """Take out what `add` wrote.
+
+    Not with linopy's ``remove_variables`` (0.8.0): it also drops each cost term and each row that shares a label with
+    the variable, and cells without a variable all have the label -1. For a plant that retires, the costs of the
+    whole model went with it. No row or cost of the rest reads a module's variables."""
     ours = label(comp, "")
-    for kind, drop in (
-        (m.constraints, m.remove_constraints),
-        (m.variables, m.remove_variables),
-    ):
-        for name in [k for k in kind if k.startswith(ours)]:
-            drop(name)
+    for name in [k for k in m.constraints if k.startswith(ours)]:
+        m.remove_constraints(name)
+    for name in [k for k in m.variables if k.startswith(ours)]:
+        m.variables.remove(name)
 
 
 def add(
@@ -187,6 +189,9 @@ def add(
     first = DataArray([1.0] + [0.0] * (len(sns) - 1), coords=[sns])
     p_before, on_before = (v.sel(**at) for v in before)
     ran = (DataArray(module.to_numpy(), coords=[module]) <= on_before) & there
+    # A plant that is built later has no module that ran before, whatever its inputs say: PyPSA books no stop for it.
+    from_start = here.isel(snapshot=0, drop=True)
+    ran = ran & from_start
     held = m.add_variables(
         lower=0,
         upper=(size * ran).transpose("name", "module"),
@@ -194,7 +199,7 @@ def add(
         mask=there,
         name=name_of("p_before"),
     )
-    rows("output-before", held.sum("module") == p_before, None)
+    rows("output-before", held.sum("module") == p_before, from_start)
     was_on = on.shift(snapshot=1) + ran.astype(float) * first
     was_out = out.shift(snapshot=1) + held * first
     kept, ended = on - begun, begun - on + was_on
