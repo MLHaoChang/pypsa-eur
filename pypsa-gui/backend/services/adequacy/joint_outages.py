@@ -321,15 +321,6 @@ class _Period:
         ]
         self.n = n
 
-    def every_chain(self):
-        yield from self.chains
-        yield from self.hub.fixed.values()
-        for a in self.areas:
-            if a and a.grid is not None:
-                yield from a.grid.fixed.values()
-        for side, feeders, _ in self.own:
-            yield from (*side.fixed.values(), *feeders)
-
     def cells(self) -> float:
         """About how many hours are looked at, over all combinations."""
         grids = 1.0
@@ -483,8 +474,7 @@ class _WithTank:
             since = lag - math.ceil(self.delivery_h / self.step.min()) - 1
             if since < 0:
                 return without  # no fuel is sure to have come yet
-            if any(c.left < 0.0 for c in self.without.every_chain()):
-                since = 0
+            # ``_Chain.out`` never rises with the lag: its first step is the worst.
             missing = self.without.short(since)[1]
         chance = np.minimum(self._dry(missing), without[0])
         more = np.stack([chance, np.minimum(chance * self.load, without[1])])

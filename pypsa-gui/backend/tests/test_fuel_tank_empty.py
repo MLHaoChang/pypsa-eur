@@ -372,11 +372,15 @@ def test_a_genset_that_runs_every_day_does_not_unsettle_the_battery():
         H=168,
         load=load,
         units=(_unit(GRID, 10.0, q=0.01), _unit(GENSET, 3.0)),
-        tank=_tank(250.0, delivery=100.0),
-        storage=(mc.StorageSpec("s", 4.0, 12.0, 0.9, 0.9),),
+        tank=_tank(80.0, delivery=100.0),
+        storage=(mc.StorageSpec("s", 4.0, 60.0, 0.9, 0.9),),
         weights=52.0,
     )
-    assert mc.run_up_plan(week).refills
+    plan = mc.run_up_plan(week)
+    assert plan.refills
+    # The run-up starts the battery where it is on a day with fuel at hand.
+    endless = mc.run_up_plan(dataclasses.replace(week, tank=None))
+    assert plan.start["ALL"][0] == pytest.approx(endless.start["ALL"][0])
 
 
 def test_the_longer_hours_keep_the_tank():
@@ -671,6 +675,13 @@ def test_what_a_run_may_gather_from_an_hour_on_knows_the_tank(q, mttr, fuel):
     bound = [period.short(lag)[0][lag] for lag in range(12)]
     assert np.all(np.array(bound) >= short - 1e-9)
     assert short[-1] > 0
+
+
+@pytest.mark.parametrize("q", [0.05, 0.3, 0.45])
+@pytest.mark.parametrize("mttr", [1.0, 1.3, 2.0, 50.0])
+def test_the_highest_chance_to_be_out_never_rises_with_time(q, mttr):
+    chain = J._chain(_unit(GRID, 10.0, q=q, mttr=mttr), None)
+    assert np.all(np.diff([chain.out(k) for k in range(30)]) <= 1e-12)
 
 
 def test_the_hours_of_a_week_know_the_week_before():
