@@ -44,7 +44,7 @@ The two microgrid templates have a link to the mainland of 20 MW that is open by
 
   Mutants: length ignored; the cable never fails.
 - The same with the mainland out 87.6 h/yr as well (1 %), independent: at 5 km 438 x (1 - 0.99629 x 0.99) = 5.99 h/yr. Mutant: mainland never fails.
-- A cable of 3 MW leaves 2 MW short: hours stay 438, only the energy falls to two fifths. Mutant: any cable counts as full supply.
+- A cable of 3 MW that never fails leaves 2 MW short: hours stay 438, only the energy falls to two fifths (2,190 to 876 MWh a year). Mutant: any cable counts as full supply.
 - Off: all nine templates byte-identical.
 - On, length empty: not offered, the page says so.
 
