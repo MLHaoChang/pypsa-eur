@@ -60,6 +60,17 @@ def _constant_load_growth(n, cfg) -> bool:
     return bool(scaled_constant_loads(n, cfg))
 
 
+def _converter_period_weights(n, cfg) -> bool:
+    """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    return (
+        getattr(cfg, "solve_strategy", "full") == "myopic"
+        and bool(getattr(cfg, "multi_investment_periods", False))
+        and any(tagged is not None for tagged in pcs_statcom_tags(n))
+    )
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
@@ -76,6 +87,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "converter_period_weights": (1, _converter_period_weights),
 }
 
 
