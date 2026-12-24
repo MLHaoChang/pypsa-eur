@@ -44,6 +44,8 @@ Hours short a year:
 
 In the data centre four gensets of 10 MW cannot carry 46 MW, so it is short in every grid outage, with fuel or without. The energy not served does move: 143 MWh a year with endless fuel, about 230 with D = 72 h, about 240 without delivery.
 
+**The data centre templates burn gas.** Their rows above assume a tank. On a pipeline they have none, and nothing changes for them.
+
 ## Default delivery time
 
 With the owner. Recommended: 72 h for a site with a grid connection; an off-grid site must enter it and reads "not checked" until then. The engine takes no default.
