@@ -3,8 +3,6 @@
 // is reached, compares a figure with a limit or knows the type of the site. The tab is not listed among the
 // result tabs until a design can be run.
 import { Fragment, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { integratedDesignApi, integratedDesignKey } from '../../api/integratedDesign'
 import type {
   AddedColumn, AssumedInputs, DesignAnswer, DesignLine, GoalRow, IntegratedDesign, MarkId, PlaceId, Rows,
 } from '../../api/integratedDesign'
@@ -12,10 +10,10 @@ import type { FlowSectionId } from '../../api/flow'
 import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { PageBody } from '../../components/PageKit'
 import ResultState, { StatePill, failedReadState } from '../../components/ResultState'
-import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
+import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
-import { IntegratedRunSteps, RunEnded, useDesignRun } from '../hubDesign/IntegratedRun'
+import { IntegratedRunSteps, RUN_READ_FAILED, RunEnded } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
@@ -26,20 +24,6 @@ export const DESIGN_READ_FAILED = 'The integrated design could not be read. Try 
 export const DESIGN_ABOUT = 'It works out how reliable the site is without upgrades, finds the cheapest upgrades that reach the goal, and checks the grid with them.'
 
 export const DESIGN_EARLIER = 'The figures below are from the earlier run.'
-
-const FOLLOWS_EDITS = ['integrated_design']
-
-export function useIntegratedDesign() {
-  const project = useUIStore(s => s.currentProject)
-  // Every edit moves the project's counter, also one that does not refresh the results (undo, chat, properties).
-  useNetworkRevisionInvalidation(true, FOLLOWS_EDITS)
-  return useQuery({
-    queryKey: integratedDesignKey(project), queryFn: () => integratedDesignApi.get(project as string),
-    enabled: project != null, retry: false,
-    // An edit made while the page was closed: read again each time it opens.
-    staleTime: 0,
-  })
-}
 
 const link = 'text-[11px] text-link underline underline-offset-2 whitespace-nowrap'
 const head = 'text-[12px] font-semibold text-text'
@@ -285,9 +269,10 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
 export default function IntegratedDesignTab() {
   const { data, isLoading, isError, error } = useIntegratedDesign()
   const project = useUIStore(s => s.currentProject)
-  const { data: run, on } = useDesignRun(project)
+  const { data: run, on, isError: runUnknown, refetch: readRun } = useDesignRun(project)
   return (
     <PageBody>
+      {runUnknown && <p role="alert" className="text-[12px] text-warn">{RUN_READ_FAILED} <button type="button" className={link} onClick={() => void readRun()}>Read it again</button></p>}
       {run && on && project && <IntegratedRunSteps project={project} run={run} />}
       {run && !on && <RunEnded run={run} />}
       {on && data?.answer && !isError && <p className="text-[12px] text-text">{DESIGN_EARLIER}</p>}

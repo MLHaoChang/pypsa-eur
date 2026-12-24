@@ -59,13 +59,13 @@ const SHOTS = [
   ['light', 'guided', 'too_much', 560, 'Cost'], ['light', 'guided', 'card', 480, ''],
   ['light', 'guided', 'stricter', 560, 'Reliability'], ['light', 'guided', 'no_product', 560, 'Reliability'],
   ['light', 'guided', 'run_first', 640, ''], ['light', 'guided', 'run_waits', 640, ''], ['dark', 'guided', 'run_upgrades', 640, ''],
-  ['light', 'expert', 'run_failed', 640, ''], ['light', 'guided', 'run_unsaved', 640, ''], ['light', 'guided', 'run_upgrades', 340, ''],
+  ['light', 'expert', 'run_failed', 640, ''], ['light', 'guided', 'run_unsaved', 640, ''], ['light', 'guided', 'run_upgrades', 340, ''], ['light', 'expert', 'run_stop', 640, ''],
 ]
 const STEPS = ['baseline', 'upgrade', 'compliance']
 /** A run in its step number `n`. */
 const run = (state, n = -1, more = {}) => ({ state, sets_done: null, sets: null, reason: null, steps: STEPS.map((id, i) => ({ id, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })), ...more })
 const RUNS = {
-  run_first: run('idle'), run_waits: run('queued'), run_upgrades: run('running', 1, { sets_done: 23, sets: 70 }), run_unsaved: run('idle'),
+  run_first: run('idle'), run_waits: run('queued'), run_upgrades: run('running', 1, { sets_done: 23, sets: 70 }), run_unsaved: run('idle'), run_stop: run('running', 2),
   run_failed: run('failed', -1, { reason: 'The run ended early, for example because the app was restarted. A new run starts from the beginning.' }),
 }
 const UNSAVED = { detail: { error_kind: 'integrated_design_unsaved', message: 'The project has changes that are not saved. Save it first.' } }
@@ -97,6 +97,7 @@ try {
     await p.goto(`${url}?theme=${theme}&mode=${mode}&w=${w}${st === 'card' ? '&card=1' : running ? '&run=1' : ''}`)
     if (running) await p.getByText(examples.confirmed.sentence, { exact: false }).waitFor()
     else await p.getByTestId(st === 'card' ? 'chat-edit-card' : 'integrated-goal').waitFor()
+    if (st === 'run_stop') await p.getByRole('button', { name: 'Stop the run' }).click()
     if (st === 'run_unsaved') { await p.getByRole('button', { name: 'Run integrated design' }).click(); await p.getByRole('alert').waitFor() }
     if (part) await p.getByRole('button', { name: new RegExp(`${part}$`) }).first().click()
     await p.waitForTimeout(400)

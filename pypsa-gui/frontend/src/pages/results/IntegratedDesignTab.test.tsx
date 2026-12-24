@@ -217,6 +217,12 @@ describe('IntegratedDesignView', () => {
 })
 
 describe('IntegratedDesignTab', () => {
+  it('says when it is not known whether a run goes on', async () => {
+    get.mockImplementation(async (url: string) => { if (url.endsWith('/run')) throw new Error('offline'); return { data: all.reached } })
+    withClient(<IntegratedDesignTab />)
+    expect((await screen.findByRole('alert')).textContent).toContain('It is not known whether a design is running.')
+  })
+
   it.each(['reached', 'none'])('shows the steps of a run that goes on, above the earlier result: %s', async name => {
     const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
     get.mockImplementation(async (url: string) => ({

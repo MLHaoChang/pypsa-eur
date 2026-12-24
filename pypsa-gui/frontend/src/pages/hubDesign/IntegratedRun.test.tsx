@@ -10,7 +10,8 @@ vi.mock('../../api/client', async original => ({ ...await original<object>(), de
 const saved = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../../utils/projectActions', () => ({ saveProjectQuietly: saved }))
 
-import { ASK_EVERY_MS, IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_WAITS } from './IntegratedRun'
+import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
+import { IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
 
 const URL = '/projects/My%20site/integrated-design'
 const IDLE: DesignRun = { state: 'idle', steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null }
@@ -65,6 +66,7 @@ describe('IntegratedRun', () => {
     fireEvent.click(start())
     await screen.findByText(RUN_WAITS)
     expect(saved).toHaveBeenCalledWith('My site')
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(RUN_WAITS))
     expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run`])
     expect(saved.mock.invocationCallOrder[0]).toBeLessThan(http.post.mock.invocationCallOrder[0])
     expect(steps().map(x => x.textContent)).toEqual([
@@ -110,6 +112,16 @@ describe('IntegratedRun', () => {
     http.post.mockImplementationOnce(async () => { run = at(0); throw refused(409, 'A design is already running for this project.') })
     fireEvent.click(start())
     await screen.findByText('Step 1 of 3: baseline')
+    // It fails: that reason is shown, not the old refusal.
+    run = { ...IDLE, state: 'failed', reason: 'The project has no saved network.' }
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(run.reason), { timeout: 4000 })
+  })
+
+  it('a run between two steps is not one that waits', async () => {
+    run = { ...IDLE, state: 'running' }
+    show()
+    await screen.findByText(RUN_UNDER_WAY)
+    expect(screen.queryByText(RUN_WAITS)).toBeNull()
   })
 
   it('follows the run, counts the sets, and reads the result again when it ends', async () => {
@@ -150,6 +162,7 @@ describe('IntegratedRun', () => {
     expect(http.post).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
     fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    expect(document.activeElement?.textContent).toBe('Step 2 of 3: upgrades')
     await ready()
     expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`])
     expect(screen.getByTestId('integrated-run-ended').textContent).toBe('The run was stopped.')

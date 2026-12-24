@@ -4,9 +4,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square } from 'lucide-react'
-import { designGoalKey, designRunKey, integratedDesignApi, integratedDesignKey, type DesignRun, type RunStepId } from '../../api/integratedDesign'
+import { designGoalKey, designRunKey, integratedDesignApi, type DesignRun, type RunStepId } from '../../api/integratedDesign'
 import { formatApiDetail } from '../../api/client'
 import { Btn } from '../../components/PageKit'
+import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { useUIStore } from '../../store/uiStore'
 import { saveProjectQuietly } from '../../utils/projectActions'
 
@@ -14,11 +15,10 @@ export const RUN_READ_FAILED = 'It is not known whether a design is running.'
 export const RUN_START_FAILED = 'The run was not started. Try again.'
 export const RUN_NOT_SAVED = 'The app tried to save it just now, and that failed.'
 export const RUN_STOP_FAILED = 'The run was not stopped. Try again.'
-export const RUN_WAITS = 'Waiting: only one design runs at a time.'
+export const RUN_WAITS = 'Waiting for its turn'
+/** Before the first step has begun, and while the last one is put away. */
+export const RUN_UNDER_WAY = 'The run is under way'
 export const RUN_NOT_VALIDATED = 'A run cannot end as “Validated” yet: it has no load flow of the outages.'
-/** How often the page asks while a run goes on. */
-export const ASK_EVERY_MS = 2000
-
 const STEPS: Record<RunStepId, { name: string; text: string }> = {
   baseline: { name: 'Baseline', text: 'How reliable the site is without upgrades' },
   upgrade: { name: 'Upgrades', text: 'The cheapest units that reach the goal' },
@@ -32,26 +32,6 @@ const WORDS = {
 const link = 'text-[11px] text-link underline underline-offset-2'
 const note = 'text-[11.5px] leading-snug text-muted'
 
-const goesOn = (run?: DesignRun) => run?.state === 'queued' || run?.state === 'running'
-
-/** Where the run of the project is, asked again and again while it goes on. When it ends, the result is read again. */
-export function useDesignRun(project: string | null) {
-  const qc = useQueryClient()
-  const read = useQuery({
-    queryKey: designRunKey(project), queryFn: () => integratedDesignApi.run(project as string),
-    enabled: project != null, staleTime: 0, retry: false,
-    // A read that fails while a run goes on is tried again at the same pace.
-    refetchInterval: q => (goesOn(q.state.data) ? ASK_EVERY_MS : false),
-  })
-  const on = goesOn(read.data)
-  const was = useRef(false)
-  useEffect(() => {
-    if (was.current && !on) void qc.invalidateQueries({ queryKey: integratedDesignKey(project), exact: true })
-    was.current = on
-  }, [on, project, qc])
-  return { ...read, on }
-}
-
 const kind = (error: unknown) =>
   (error as { response?: { data?: { detail?: { error_kind?: string } } } } | null)?.response?.data?.detail?.error_kind
 
@@ -60,6 +40,10 @@ const said = (error: unknown, own: string) => {
   const r = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
   return r?.status === 409 || r?.status === 422 ? formatApiDetail(r.data?.detail, own) : own
 }
+
+const HEADING = 'integrated-run-now'
+/** A button that goes away hands the focus on, so that the keyboard stays on the page. */
+const focusHeading = () => document.getElementById(HEADING)?.focus()
 
 /** The run that goes on: its steps, and the stop. */
 export function IntegratedRunSteps({ project, run }: { project: string; run: DesignRun }) {
@@ -79,17 +63,19 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
   return (
     <section aria-label="Run of the integrated design" data-testid="integrated-run-steps" className="flex flex-col gap-2 rounded-card border border-border bg-panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 role="status" className="text-[14px] font-semibold text-text">
-          {now < 0 ? RUN_WAITS : `Step ${now + 1} of ${run.steps.length}: ${STEPS[run.steps[now].id].name.toLowerCase()}`}
-        </h3>
+        <div role="status">
+          <h3 id={HEADING} tabIndex={-1} className="text-[14px] font-semibold text-text focus:outline-none">
+            {run.state === 'queued' ? RUN_WAITS : now < 0 ? RUN_UNDER_WAY : `Step ${now + 1} of ${run.steps.length}: ${STEPS[run.steps[now].id].name.toLowerCase()}`}
+          </h3>
+        </div>
         {!readOnly && !asked && (
           <Btn autoFocus={asked === false} disabled={stopping} onClick={() => setAsked(true)}><Square size={11} aria-hidden /> {stopping ? 'Stopping…' : 'Stop the run'}</Btn>
         )}
       </div>
       {asked && (
         <p className="flex flex-wrap items-center gap-2 text-[12px] text-text">
-          Nothing of this run is kept, and a new one starts from the beginning.
-          <Btn autoFocus onClick={() => { setAsked(false); stop.mutate() }}>Stop it</Btn>
+          A stopped run keeps nothing, and a new one starts from the beginning.
+          <Btn autoFocus onClick={() => { setAsked(null); focusHeading(); stop.mutate() }}>Stop it</Btn>
           <Btn onClick={() => setAsked(false)}>Go on</Btn>
         </p>
       )}
@@ -117,7 +103,7 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
 /** Why the last run gave no result, as long as no other one goes on. */
 export function RunEnded({ run }: { run: DesignRun }) {
   if (run.state !== 'stopped' && run.state !== 'failed') return null
-  return <p data-testid="integrated-run-ended" className={`text-[12px] ${run.state === 'failed' ? 'text-danger' : 'text-warn'}`}>{run.reason}</p>
+  return <p role={run.state === 'failed' ? 'alert' : 'status'} data-testid="integrated-run-ended" className={`text-[12px] ${run.state === 'failed' ? 'text-danger' : 'text-warn'}`}>{run.reason}</p>
 }
 
 /** `changeGoal` and `seeResult` open those pages. */
@@ -131,8 +117,9 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
   const readOnly = useUIStore(s => s.readOnly)
   const { data: run, isError, on, refetch } = useDesignRun(project)
   const goal = useQuery({ queryKey: designGoalKey(project), queryFn: () => integratedDesignApi.goal(project), retry: false })
-  const result = useQuery({ queryKey: integratedDesignKey(project), queryFn: () => integratedDesignApi.get(project), retry: false })
+  const result = useIntegratedDesign()
   const unsaved = useRef(false)
+  const started = useRef(false)
   const start = useMutation({
     // As the header's Run: the project is saved first. A save that fails is no reason to stop here: the backend
     // compares the open project with the saved one, and says so when they differ.
@@ -140,10 +127,23 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
       unsaved.current = !await saveProjectQuietly(project)
       return integratedDesignApi.startRun(project)
     },
-    onSuccess: now => qc.setQueryData(designRunKey(project), now),
+    onSuccess: async now => {
+      // A read that was on its way before the start would say that nothing runs.
+      await qc.cancelQueries({ queryKey: designRunKey(project) })
+      qc.setQueryData(designRunKey(project), now)
+      started.current = true
+    },
     // “Already running” is news about the run too.
     onError: () => void refetch(),
   })
+  const { reset } = start
+  useEffect(() => {
+    if (!on) return
+    // Why an earlier start was refused is no news any more.
+    reset()
+    if (started.current) focusHeading()
+    started.current = false
+  }, [on, reset])
   return (
     <section aria-labelledby="integrated-run" className="flex flex-col gap-3 rounded-card border border-border bg-panel p-4">
       <header className="flex flex-col gap-1">
