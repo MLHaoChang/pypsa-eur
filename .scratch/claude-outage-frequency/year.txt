@@ -1,0 +1,13 @@
+0.5/yr 48 h bat 4 h, 4000 years: count 0.482 +- 0.021 (formula 0.458) | study h 23.713 +- 1.467 | count run h 23.718 +- 1.468 | difference 0.005 +- 0.004
+0.5/yr 48 h bat 24 h, 4000 years: count 0.318 +- 0.018 (formula 0.301) | study h 15.719 +- 1.189 | count run h 15.742 +- 1.190 | difference 0.022 +- 0.022
+0.5/yr 48 h bat 120 h, 4000 years: count 0.046 +- 0.007 (formula 0.040) | study h 2.076 +- 0.421 | count run h 2.087 +- 0.421 | difference 0.010 +- 0.016
+2.0/yr 600 h bat 24 h, 4000 years: count 1.708 +- 0.036 (formula 1.690) | study h 1017.888 +- 28.980 | count run h 1020.606 +- 29.026 | difference 2.718 +- 0.235
+
+[exited with code 0]
+0.5/yr 48 h bat 4 h, 4000 years: count 0.458 +- 0.021 (formula 0.458) | study h 22.463 +- 1.427 | count run h 22.470 +- 1.428 | difference 0.007 +- 0.005
+0.5/yr 48 h bat 4 h, 4000 years: count 0.445 +- 0.021 (formula 0.458) | study h 20.737 +- 1.313 | count run h 20.748 +- 1.314 | difference 0.011 +- 0.007
+0.5/yr 48 h bat 4 h, 4000 years: count 0.455 +- 0.021 (formula 0.458) | study h 21.290 +- 1.386 | count run h 21.306 +- 1.387 | difference 0.017 +- 0.008
+0.5/yr 48 h bat 4 h, 4000 years: count 0.460 +- 0.021 (formula 0.458) | study h 22.008 +- 1.430 | count run h 22.020 +- 1.431 | difference 0.013 +- 0.007
+0.5/yr 48 h bat 4 h, 4000 years: count 0.441 +- 0.021 (formula 0.458) | study h 22.025 +- 1.422 | count run h 22.041 +- 1.423 | difference 0.017 +- 0.008
+
+[exited with code 0]

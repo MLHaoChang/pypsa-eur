@@ -1,0 +1,8 @@
+0.0154/yr 1178.5 h bat 0 h | formula 0.0154 | seed 1 0.0164 +- 0.0029 | h/yr 18.0113 +- 1.2015 | 400000 draws 4s
+0.0154/yr 1178.5 h bat 4 h | formula 0.0153 | seed 1 0.0160 +- 0.0028 | h/yr 17.9464 +- 1.1994 | 400000 draws 201s
+0.5000/yr 48 h bat 0 h | formula 0.4986 | seed 1 0.5220 +- 0.0323 | h/yr 24.3653 +- 1.8021 | 100000 draws 1s
+0.5000/yr 48 h bat 4 h | formula 0.4584 | seed 1 0.4828 +- 0.0311 | h/yr 22.3495 +- 1.7254 | 100000 draws 6s
+6.0000/yr 24 h bat 0 h | formula 5.9030 | seed 1 5.8713 +- 0.2375 | h/yr 136.3119 +- 7.1538 | 20000 draws 0s
+6.0000/yr 24 h bat 4 h | formula 4.9789 | seed 1 4.9562 +- 0.2199 | h/yr 114.4536 +- 6.5529 | 20000 draws 1s
+0.5000/yr 48 h bat 24 h | formula 0.3008 | seed 1 0.3212 +- 0.0253 | h/yr 14.4352 +- 1.3862 | 100000 draws 6s
+0.5000/yr 48 h bat 120 h | formula 0.0399 | seed 1 0.0386 +- 0.0062 | h/yr 2.0664 +- 0.3930 | 200000 draws 23s

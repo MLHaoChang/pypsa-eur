@@ -1,0 +1,21 @@
+eh_datacenter 6.7 4.7 s | h/yr 37.06013985635116 | same: True | [30.803636373406373, 43.38239589929595] 1.0000000000000002
+    zonal 2000
+    zonal 2000
+eh_datacenter_staged 111.8 109.9 s | h/yr 27.5270833333333 | same: True | [309.35611745437956, 1203.7837196965515] 18.000000000000004
+    zonal 2000
+    zonal 2000
+    zonal 2000
+    zonal 2000
+eh_microgrid 3.9 5.2 s | h/yr 1.9479173999995318 | same: True | [1.9479173999995323, 1.9479173999995323] 1.0000000000000002
+    hub 2000  {'ALL': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 1.0}}
+eh_microgrid_staged 9.3 5.8 s | h/yr 1.947917399999532 | same: True | [35.062513199991585, 35.062513199991585] 18.000000000000004
+    hub 2000  {'2027': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 3.0}, '2030': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 5.0}, '2035': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 10.0}}
+eh_h2_hub 5.0 6.6 s | h/yr 1.407857142857143 | same: True | [0.31096450337446546, 2.504749782339821] 1.0000000000000002
+    hub 2000  {'ALL': {'events': 0.39107, 'hours': 1.40786, 'with_one': 11, 'years': 1.0}}
+eh_h2_hub_staged 11.0 11.3 s | h/yr 0.2245039682539682 | same: True | [0.536587690128417, 7.54555516701444] 18.000000000000004
+    hub 2000  {'2027': {'events': 0.15643, 'hours': 0.39107, 'with_one': 2, 'years': 3.0}, '2030': {'events': 0.13036, 'hours': 0.52143, 'with_one': 1, 'years': 5.0}, '2035': {'events': 1.56429, 'hours': 3.12857, 'with_one': 6, 'years': 10.0}}
+eh_ammonia_staged 149.0 136.1 s | h/yr 0.3432738095238095 | same: True | [3.1676459253884874, 9.190211217468656] 18.000000000000004
+    hub 2000  {'2027': {'events': 0.23464, 'hours': 0.31286, 'with_one': 3, 'years': 3.0}, '2030': {'events': 1.17321, 'hours': 1.43393, 'with_one': 8, 'years': 5.0}, '2035': {'events': 3.12857, 'hours': 4.43214, 'with_one': 11, 'years': 10.0}}
+eh_concentrator_staged 193.9 138.0 s | h/yr 0.0 | same: True | [0.0, 0.0] 17.999999999999993
+    hub 2000  {'2027': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 3.0}, '2030': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 5.0}, '2035': {'events': 0.0, 'hours': 0.0, 'with_one': 0, 'years': 10.0}}
+eh_ipp_hybrid 7.0 9.2 s | h/yr None | same: True | None None
