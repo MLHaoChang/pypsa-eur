@@ -67,6 +67,14 @@ _NO_RUNNING_COST = C.LeftOut(
     "compare with",
     C.EITHER,
 )
+_OTHERS_FIRST = C.LeftOut(
+    "others_first",
+    "The figure of the critical load takes every other load as switched off before it, and as not needed by it, such as "
+    "its cooling. The upper end of its range counts every hour in which any load of the site is short",
+    C.WORSE,
+)
+#: MW. A generator that gives no more than this stands still.
+_STILL_MW = 1e-3
 _UPS = "It bridges seconds to minutes and serves no hours"
 
 
@@ -92,6 +100,7 @@ class _Site:
     left_out: tuple[C.LeftOut, ...]
     idle: tuple[str, ...]
     counted: tuple[str, ...]
+    critical_mwh: float  # a year, 0 where no goal is about the critical load
 
     @property
     def demand_mwh(self) -> float:
@@ -145,6 +154,20 @@ class Judge:
         s = self.site
         return normal_operation.dispatch(self._built(units), s.config, s.folder)
 
+    def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
+        """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
+        them to start. Without a dispatch nobody knows, so then it is every one."""
+        most = built.get_switchable_as_dense("Generator", "p_max_pu").max()
+        drawn = [
+            u.name
+            for u in self.site.fleet.inputs.units
+            if u.q > 0 and most.get(u.name, 0.0) > 0
+        ]
+        if normal.solved is None:
+            return drawn
+        runs = normal.solved.generators_t.p.reindex(columns=drawn, fill_value=0.0)
+        return [x for x in drawn if (runs[x] <= _STILL_MW).any()]
+
     def _of_set(self, units: C.UnitSet) -> dict:
         """Everything of a set that no draw changes."""
         if units in self._fixed:
@@ -182,6 +205,9 @@ class Judge:
         if groups := _alike(built, s):
             text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
             held_back.append(C.LeftOut("alike", text, C.WORSE))
+        if starts := self._must_start(built, normal):
+            text = f"{', '.join(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
+            held_back.append(C.LeftOut("starts", text, C.WORSE))
         assumed = [
             *s.assumed,
             *(
@@ -231,7 +257,7 @@ class Judge:
         )
         scopes = {("lole", None): "h/yr", ("eens", None): "MWh/yr"}
         rows = [
-            self._figure(index, unit, share, drawn, fixed)
+            self._figure(index, C.ALL_LOAD, unit, share, drawn, fixed)
             for (index, share), unit in scopes.items()
         ]
         rows += [
@@ -256,7 +282,7 @@ class Judge:
     def _target(self, t: C.Target, drawn, fixed: Mapping) -> C.Index:
         why = not_judged(t)
         if why is None:
-            return self._figure(t.index, t.unit, t.share_of, drawn, fixed)
+            return self._figure(t.index, t.subject, t.unit, t.share_of, drawn, fixed)
         return C.Index(
             t.index,
             t.subject,
@@ -269,23 +295,30 @@ class Judge:
             reason=why,
         )
 
-    def _figure(self, index, unit, share, drawn, fixed: Mapping) -> C.Index:
+    def _figure(self, index, subject, unit, share, drawn, fixed: Mapping) -> C.Index:
+        """The figure of the critical load is that of a site that switches off every other load first. Nobody has said
+        that this one does, nor that the critical load can do without the others, so its upper end is that of the
+        whole site."""
         s = self.site
         figure = getattr(drawn, _FIGURES[index])
-        part = 1 / s.demand_mwh if share == C.OF_DEMAND else 1.0
+        whole, demand = figure, s.demand_mwh
+        if subject == C.CRITICAL_LOAD:
+            figure, demand = drawn.critical[index != "lole"], s.critical_mwh
+        part = 1 / demand if share == C.OF_DEMAND else 1.0
         sized = tuple(
             dataclasses.replace(x, adds=x.adds * part)
             for x in fixed["sized"].get("lole" if index == "lole" else "eens", ())
         )
         off_grid = s.facts.grid == C.GRID_ABSENT
-        own = figure.helped if off_grid else figure.held
+        own, worst = (x.helped if off_grid else x.held for x in (figure, whole))
+        matters = figure.matters or whole.matters
         good = own.low if off_grid else figure.low
         most = {"h/yr": C.HOURS_A_YEAR, C.SHARE: 1.0}.get(unit, math.inf)
         value = min(own.value * part, most)
-        high = own.high * part + math.fsum(x.adds for x in sized)
+        high = worst.high * part + math.fsum(x.adds for x in sized)
         batteries = fixed["row"]["batteries"]
         beside = ()
-        if figure.matters and not off_grid:
+        if matters and not off_grid:
             beside = (
                 C.Beside(
                     C.BATTERY_HELP,
@@ -295,7 +328,7 @@ class Judge:
             )
         return C.Index(
             index,
-            C.ALL_LOAD,
+            subject,
             unit,
             _CALCULATED,
             value=value,
@@ -306,23 +339,19 @@ class Judge:
             counted=s.counted,
             # Where a battery counts, what its simulation leaves out keeps the answer open.
             held_back=(*fixed["held_back"], _FULL_STORES, _SMALLER_BATTERY)
-            if off_grid and figure.matters
+            if off_grid and matters
             else fixed["held_back"],
             assumed=fixed["assumed"],
-            reference=C.Amount(s.demand_mwh, "MWh/yr")
-            if share == C.OF_DEMAND
-            else None,
+            reference=C.Amount(demand, "MWh/yr") if share == C.OF_DEMAND else None,
             beside=beside,
-            battery_matters=(figure.matters and not off_grid) if batteries else None,
+            battery_matters=(matters and not off_grid) if batteries else None,
             sized=sized,
         )
 
 
 def not_judged(t: C.Target) -> str | None:
     """Why this version gives no figure for a target, None when it does."""
-    if t.subject == C.CRITICAL_LOAD:
-        return "The critical load needs a simulation of its own, which this version does not have yet"
-    if t.subject != C.ALL_LOAD:
+    if t.subject not in (C.ALL_LOAD, C.CRITICAL_LOAD):
         return "This version simulates the electrical load only, not what the site delivers"
     if t.index not in _FIGURES:
         return "This version counts hours and energy, not the number of interruptions"
@@ -438,6 +467,15 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(
             "The site has no electrical load, so no interruption can be counted."
         )
+    others, critical_mwh = None, 0.0
+    if any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
+        critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
+        if not critical_mwh:
+            raise job.Refused(
+                "The goal is about the critical load, and no load that takes power stands at a bus marked as critical."
+            )
+        rest = [x for x in loads if x not in facts.critical_loads]
+        others = offers._demand(n, cfg)[rest].to_numpy(float).sum(axis=1)
     try:
         fleet = reliability.fleet_of(
             offered.network,
@@ -446,6 +484,8 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             demand_mwh=math.fsum(loads.values()),
             batteries_fail=facts.grid == C.GRID_ABSENT,
             stopped=run.stopped,
+            others=others,
+            critical_mwh=critical_mwh,
         )
     except reliability.NotSupported as exc:
         raise job.Refused(str(exc)) from exc
@@ -478,7 +518,11 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         no_data=no_data,
         held_back=tuple(held_back),
         assumed=_assumed(fleet, offered),
-        left_out=_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
+        left_out=(
+            *_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
+            *([_OTHERS_FIRST] if others is not None and others.any() else []),
+        ),
+        critical_mwh=critical_mwh,
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
         counted=tuple(counted),
     )
@@ -610,13 +654,9 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     out = [
         C.LeftOut(C.OUTAGE_LOAD_FLOW, "No load flow of the outage states was made", C.WORSE),
         C.LeftOut(C.COVERAGE, "Which share of the outage states the site can serve by its network is not worked out", C.EITHER),
-        C.LeftOut("cooling", "A failure of the cooling is not counted: the network does not show which load stops without it", C.WORSE),
         C.LeftOut("grid_behind", "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own", C.EITHER),
         *offered.left_out,
     ]  # fmt: skip
-    if any(not u.name.startswith("link:") for u in fleet.inputs.units):
-        text = "Every generator starts when it is needed. One that fails to start is not counted yet"
-        out.append(C.LeftOut("starts", text, C.WORSE))
     if fleet.inputs.storage:
         out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]

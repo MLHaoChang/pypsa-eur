@@ -36,8 +36,9 @@ def share(limit):
     return C.Target("eens_share", C.ALL_LOAD, "<=", limit, C.SHARE, ASSUMED, share_of=C.OF_DEMAND)  # fmt: skip
 
 
-def site(q=0.1, spare_cost=200.0, most=20.0, **own):
-    """A day that stands for the year. ``own``: other values of the engine on offer."""
+def site(q=0.1, spare_cost=1.0, most=20.0, **own):
+    """A day that stands for the year. ``own``: other values of the engine on offer, which is cheaper to run than the
+    grid and so never has to start."""
     n = pypsa.Network()
     n.set_snapshots(range(24))
     n.snapshot_weightings.loc[:] = 365.0
@@ -163,7 +164,8 @@ def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
 def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     r = plain[0].result
     there = {x.id for x in r.left_out}
-    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "starts", "grid_behind"} <= there
+    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "grid_behind"} <= there
+    assert "cooling" not in there  # it is a line of the upper end
     assert "full_stores" not in there
     assert r.time.scaled_to_year and r.time.hours == 24
     assert r.money_year == 2030
@@ -222,6 +224,17 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     assert i.assumed == ("failure data of old",)
     (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
     assert "of old are assumed" in kept.text and kept.effect == C.EITHER
+
+
+@pytest.mark.parametrize("cost,idle", [(200.0, True), (1.0, False)])
+def test_a_generator_that_stands_still_can_fail_to_start(tmp_path, cost, idle):
+    """One that runs in every hour is not started, so only the other keeps the goal open for it."""
+    rows = design(tmp_path, site(spare_cost=cost), hours(200.0)).result.upgrade.simulated  # fmt: skip
+    kept = {x.units: [h.text for h in figure(x).held_back if h.id == "starts"] for x in rows}  # fmt: skip
+    assert kept[C.UnitSet()] == []
+    assert ["spare" in x for x in kept[SPARE]] == [True] * idle
+    row = next(x for x in rows if x.units == SPARE)
+    assert row.goal_state == (C.NOT_DECIDED if idle else C.REACHED)
 
 
 def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
@@ -344,7 +357,6 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
 @pytest.mark.parametrize(
     "target,why",
     [
-        (hours(3.0, C.CRITICAL_LOAD), "critical load needs a simulation of its own"),
         (C.Target("share_delivered", C.EXPORT, ">=", 0.97, C.SHARE, ASSUMED, share_of=C.OF_NO_FAILURES), "electrical load only"),
     ],
 )  # fmt: skip
@@ -353,11 +365,53 @@ def test_a_goal_that_nothing_judges_is_refused(target, why):
         engine.refuse(site(), C.Goal(C.CAPEX, (target,)))
 
 
-def test_a_target_that_is_not_judged_beside_one_that_is(tmp_path):
-    r = design(tmp_path, site(), hours(150.0), hours(3.0, C.CRITICAL_LOAD)).result
-    (left,) = [i for i in r.upgrade.row.indices if i.subject == C.CRITICAL_LOAD]
-    assert left.state == C.NOT_JUDGED and "simulation of its own" in left.reason
-    assert r.upgrade.outcome != C.PROVEN
+def with_critical(mw, **more):
+    """``site`` with ``mw`` of its 10 MW at a critical bus of its own, on a cable that never fails."""
+    n = site(**more)
+    n.add("Bus", "vital", carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "vital"
+    n.loads.loc["plant", "p_set"] = 10.0 - mw
+    n.add("Load", "control", bus="vital", p_set=mw)
+    data = dict(outage_rate_value=0.0, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Link", "cable", bus0="main", bus1="vital", p_nom=20.0, eh_role="feeder", **data)  # fmt: skip
+    return n
+
+
+def critical(row, index="lole"):
+    return next(i for i in row.indices if (i.index, i.subject) == (index, C.CRITICAL_LOAD))  # fmt: skip
+
+
+def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site(
+    tmp_path,
+):
+    """A generator of 5 MW carries the 4 critical ones, not the site: with one the critical load is short in 0.1 x 0.05
+    of the time and the site in 0.1 of it."""
+    n = with_critical(4.0)
+    n.generators.loc["spare", "p_nom_mod"] = 5.0
+    r = design(tmp_path, n, hours(100.0, C.CRITICAL_LOAD)).result
+    row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    own, whole = critical(row), figure(row)
+    assert own.value == pytest.approx(YEAR * 0.1 * 0.05, rel=0.15)
+    assert whole.value == pytest.approx(YEAR * 0.1, rel=0.05)
+    assert own.low < 0.005 * YEAR and own.high == whole.high
+    # Nobody has said that the rest is switched off first, so the goal is open.
+    assert own.value < 100 < own.high and row.goal_state == C.NOT_DECIDED
+    assert "others_first" in {x.id for x in r.left_out}
+    none = next(x for x in r.upgrade.simulated if x.units == C.UnitSet())
+    assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
+
+
+def test_the_share_of_the_critical_load_is_of_its_own_demand(tmp_path):
+    target = dataclasses.replace(share(0.05), subject=C.CRITICAL_LOAD)
+    r = design(tmp_path, with_critical(4.0), target).result
+    own = critical(r.baseline.result, "eens_share")
+    assert own.reference.value == pytest.approx(4.0 * YEAR)
+    assert own.value == pytest.approx(0.1, rel=0.05)
+
+
+def test_a_goal_on_a_critical_load_that_nobody_marked_is_refused(tmp_path):
+    with pytest.raises(job.Refused, match="marked as critical"):
+        design(tmp_path, site(), hours(3.0, C.CRITICAL_LOAD))
 
 
 def test_a_site_in_stages_is_refused():

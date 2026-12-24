@@ -238,6 +238,24 @@ def test_the_true_hours_are_seldom_outside_the_range():
     assert above <= 15 and below <= 15
 
 
+def test_the_critical_load_against_the_exact_hours():
+    """5 MW critical and 5 MW that are not, two machines of 5 MW: the site is short with one out, the critical load
+    with both."""
+    units = [unit(x, 0.1, mw=5.0) for x in ("a", "b")]
+    f = fleet(units, others=np.full(HOURS, 5.0), critical_mwh=5.0 * 8760)
+    got = f.look(NONE, 1)
+    hours, energy = got.critical
+    for held, exact in (
+        (got.hours.held, 0.19 * 8760),
+        (hours.held, 0.01 * 8760),
+        (energy.held, 0.01 * 8760 * 5),
+    ):
+        assert held.low <= exact <= held.high
+    assert fleet(units).look(NONE, 1).critical is None
+    # The figures of the whole site are those of a run that asks for nothing else.
+    assert fleet(units).look(NONE, 1).hours == got.hours
+
+
 # --- from a network -------------------------------------------------------------------------------------------------
 
 

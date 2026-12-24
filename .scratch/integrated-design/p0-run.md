@@ -42,7 +42,10 @@ The design has a lane of its own in the queue (DESIGN-QUEUE-1): one design at a 
 - A stopped or failed run leaves the last result as it was. There is no resume: a new run starts from the beginning.
 - The read writes nothing and does not open the project, so it can be asked every second or two.
 
+## The critical load
+
+It has figures of its own when the goal is about it. Value and lower end: every other load is switched off first, on the same outages. Upper end: that of the whole site, as nobody has said that the site switches the others off, or that the critical load can do without them (its cooling, for example). So a goal is reached only when the whole site keeps it, and missed only when the critical load alone does not.
+
 ## What is still missing
 
-- What computes the design (`run.ENGINE`). Until then every start is refused with "This version of the app cannot run a design yet."
-- `Now.inputs`, so a stored result can read as current.
+- Rare outages with draws of their own (issue 34), the assumed ranges (ASSUMED-RANGE-1), the campus run for the grid checks, and the least-cost sizes of a site that does not serve its load as it is (BASELINE-1).

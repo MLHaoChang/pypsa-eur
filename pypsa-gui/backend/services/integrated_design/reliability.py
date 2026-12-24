@@ -120,6 +120,8 @@ class Yearly:
     hours: Figure
     energy: Figure
     draws: C.Draws
+    #: The same two figures of the critical load, when every other load is switched off before it.
+    critical: tuple[Figure, Figure] | None = None
 
 
 class Fleet:
@@ -136,8 +138,13 @@ class Fleet:
         a_look: int = S.DRAWS_A_LOOK,
         confirming: int = S.CONFIRMING_DRAWS,
         behind: Mapping[str, str] | None = None,
+        others: np.ndarray | None = None,
+        critical_mwh: float = 0.0,
     ):
-        """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at."""
+        """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at.
+        ``others``: MW of the loads that are not critical, per hour, where the critical load (``critical_mwh`` a year)
+        needs figures of its own."""
+        self.others, self.critical_mwh = others, critical_mwh
         self.behind = dict(behind or {})
         self.inputs, self.members = inputs, dict(members)
         self.seed, self.stopped = seed, stopped
@@ -167,53 +174,73 @@ class Fleet:
             for cid, names in self.members.items()
             for name in names[units.counts.get(cid, 0) :]
         )
-        held = self._summed(out | self._stores, parts, draws)
-        helped = self._summed(out, parts, draws)
-        figures = [
-            Figure(self._a_year(a, most, chance), self._a_year(b, most, chance), a != b)
-            for a, b, most in zip(held, helped, self.most, strict=True)
-        ]
+
+        def figures(critical: bool, all_mwh: float) -> tuple[Figure, Figure]:
+            held = self._summed(out | self._stores, parts, draws, critical)
+            helped = self._summed(out, parts, draws, critical)
+            return tuple(
+                Figure(
+                    self._a_year(a, most, chance), self._a_year(b, most, chance), a != b
+                )
+                for a, b, most in zip(
+                    held, helped, (self.most[0], all_mwh), strict=True
+                )
+            )
+
         return Yearly(
-            *figures,
+            *figures(False, self.most[1]),
             C.Draws(draws * len(parts), parts[0][0], 1 - 2 * chance * looks, looks),
+            None
+            if self.others is None
+            else figures(True, self.critical_mwh * self.years),
         )
 
     def _a_year(self, sums: Sums, most: float, chance: float) -> Range:
         got = range_of(sums, most, chance)
         return Range(*(x / self.years for x in dataclasses.astuple(got)))
 
-    def _summed(self, out: frozenset[str], parts, draws: int) -> tuple[Sums, Sums]:
-        found = [self._part(out, part, draws) for part in parts]
+    def _summed(
+        self, out: frozenset[str], parts, draws: int, critical: bool
+    ) -> tuple[Sums, Sums]:
+        found = [self._part(out, part, draws, critical) for part in parts]
         hours, energy = found[0]
         for h, e in found[1:]:
             hours, energy = hours + h, energy + e
         return hours, energy
 
-    def _part(self, out: frozenset[str], part, draws: int) -> tuple[Sums, Sums]:
+    def _part(
+        self, out: frozenset[str], part, draws: int, critical: bool = False
+    ) -> tuple[Sums, Sums]:
         """The draws of one look, or of the confirmation, kept: two sets that differ by a battery only have the same
         figures without batteries."""
-        key = out, part
+        key = out, part, critical
         if key not in self._found:
             hours = energy = Sums(0, 0.0, 0.0, 0.0, 0)
             for k in range(math.ceil(draws / self._batch)):
                 if self.stopped():
                     raise S.Stopped
                 size = min(self._batch, draws - k * self._batch)
-                h, e = self._draw(out, (*part, k), size)
+                h, e = self._draw(out, (*part, k), size, critical)
                 hours, energy = hours + sums_of(h), energy + sums_of(e)
             self._found[key] = hours, energy
         return self._found[key]
 
     def _draw(
-        self, out: frozenset[str], stream: tuple[int, int, int], size: int
+        self,
+        out: frozenset[str],
+        stream: tuple[int, int, int],
+        size: int,
+        critical: bool,
     ) -> tuple:
+        """Hours and MWh short of each draw. ``critical``: with the critical load alone, on the same outages."""
         inputs, (seed, *key) = self.inputs, stream
         parks = [inputs.vre_profiles[x] for x in out if x in inputs.vre_profiles]
         return mc.simulate(
             dataclasses.replace(
                 inputs,
                 # What a park gives is taken off the load beforehand, so one that is not there gives it back.
-                residual=np.sum([inputs.residual, *parks], axis=0),
+                residual=np.sum([inputs.residual, *parks], axis=0)
+                - (self.others if critical else 0.0),
                 pockets=tuple(self._without(p, out) for p in inputs.pockets),
             ),
             draws=size,
