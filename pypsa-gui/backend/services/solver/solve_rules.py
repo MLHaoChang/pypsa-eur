@@ -17,7 +17,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from services.solver import committable_ramp, whole_numbers
+from services.solver import candidate_start, committable_ramp, whole_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "limits_per_period": (1, _limits_per_period),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
 }
 
 
@@ -109,10 +110,8 @@ def touching_in(ctx) -> dict[str, int]:
 def touching_with_a_margin(ctx) -> dict[str, int]:
     """`touching_in` as if the project also asked for a reserve margin: a scenario's planning stage adds one
     from its firm floor (`coupling.with_ram_floor`), which the project's own settings do not show."""
-    from services.solver_service import SolverConfig
-
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = copy.copy(state.get("solver_config") or SolverConfig())
+    cfg = copy.copy(state.get("solver_config") or {})
     # Any margin does: a rule asks whether there is one.
     if isinstance(cfg, dict):
         cfg["reserve_margin"] = cfg.get("reserve_margin") or 0.1

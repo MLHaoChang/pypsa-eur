@@ -151,6 +151,7 @@ def survival(n, island, *, solve=None) -> dict:
     ``(status, condition)``; HiGHS by default."""
     from services.adequacy.energization import apply_energization
     from services.solver import island as rows
+    from services.solver.candidate_start import not_running
 
     req = island["requirements"]
     out = {
@@ -173,6 +174,8 @@ def survival(n, island, *, solve=None) -> dict:
         c = copy_network(n)
         if isinstance(n.snapshots, pd.MultiIndex):
             c.snapshots.name = "snapshot"  # PyPSA's copy() drops the MultiIndex name
+        # E1-38: what the plan built started from standstill, also with its size fixed here.
+        not_running(c)
         out["fixed"] = fix_design(c)
         # A fixed-size run: the linearised unit commitment still commits (#448 §3.1),
         # but only the gensets the own solve committed (it never commits one it sizes).
