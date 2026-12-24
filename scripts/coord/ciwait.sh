@@ -15,7 +15,7 @@
 #
 #   scripts/coord/ciwait.sh --board <board.json> [<max-minutes, at most 118>]
 #
-# It prints one READY/FAIL/MACOS line per PR head and keeps watching the rest, so a
+# It prints one READY/UNTESTED/FAIL/MACOS line per PR head and keeps watching the rest, so a
 # single process covers every coordinator-driven PR and is the one thing to restart
 # after a container restart. The board is re-read each round (a PR added later is
 # picked up, one dropped is forgotten); a PR that gets a new head after a push is
@@ -27,6 +27,8 @@
 #                                  or neutral (a cancelled "Integration (macos)"
 #                                  is ignored)
 #   READY <pr> <sha>               at least one run, and none pending
+#   UNTESTED <pr> <sha>            as READY, but the Test workflow skipped itself
+#                                  (label "lands-in-batch"): the batch must test it
 #   MACOS <pr> <sha>               only "Integration (macos)" is pending, its job
 #                                  has no runner assigned (runner_id 0, as premerge
 #                                  tests it; a queued job has none) and it is over
@@ -68,7 +70,7 @@ for r in json.load(open(sys.argv[1]))["rows"]:
     if r.get("board") == "prs": print(r["pr"])' "$board" 2>/dev/null || true
 }
 
-# check <pr>: sets $hit to the hit line (FAIL/READY/MACOS ...) or "", and $sha
+# check <pr>: sets $hit to the hit line (FAIL/UNTESTED/READY/MACOS ...) or "", and $sha
 check() {
   local pr=$1 runs fail pending since mid
   hit=""
@@ -77,7 +79,10 @@ check() {
   runs=$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
     --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, (.started_at // ""), .id] | @tsv') || return 0
   [[ -n $runs ]] || return 0  # no runs yet: not ready
-  fail=$(awk -F'\t' '$1 == "completed" && $2 != "success" && $2 != "skipped" && $2 != "neutral" \
+  label=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" --label-skip <<<"$runs")
+  fail=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
+      for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 }
+    $1 == "completed" && $2 != "success" && $2 != "skipped" && $2 != "neutral" && !($5 in gone) \
     && !($2 == "cancelled" && $3 == "Integration (macos)") { print $3, $2; exit }' <<<"$runs")
   if [[ -n $fail ]]; then hit="FAIL $pr $fail"; return 0; fi
   pending=$(awk -F'\t' '$1 != "completed" { print $3 }' <<<"$runs")
@@ -85,6 +90,8 @@ check() {
   # checks exist, "none pending" is not ready (ci_required.py).
   missing=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" <<<"$runs" | tr '\n' ' ')
   [[ -z $pending && -n $missing ]] && return 0
+  # Skipped by the label `lands-in-batch`: nothing to call ready.
+  if [[ -z $pending ]] && grep -qx untested <<<"$label"; then hit="UNTESTED $pr $sha"; return 0; fi
   if [[ -z $pending ]]; then hit="READY $pr $sha"; return 0; fi
   if [[ $pending == "Integration (macos)" ]]; then
     IFS=$'\t' read -r since mid < <(awk -F'\t' '$3 == "Integration (macos)" { print $4 "\t" $5; exit }' <<<"$runs")
