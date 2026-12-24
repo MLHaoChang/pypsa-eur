@@ -19,7 +19,7 @@ import pytest
 
 from routers.results import _result_df
 from services import ac_pf_service
-from services.ac_pf_service import run_ac_pf_stage
+from services.ac_pf_service import _pick_ac_pf_slack_bus, run_ac_pf_stage
 from services.results import solved_hours
 from services.results.losses import compute_losses_summary
 from services.solver import pf_parts, pf_seed
@@ -347,7 +347,8 @@ def test_the_slack_bus_shown_is_the_one_that_balanced_the_flow(off):
     if off:
         n.add("Generator", "backup", bus="far", p_nom=50, active=False)
     n.optimize(solver_name="highs")
-    config = SolverConfig(ac_pf_slack_bus="far")
+    config = SolverConfig()  # a bus without a unit in service can't be chosen
+    assert _pick_ac_pf_slack_bus(n, config) == "far"
     out = run_ac_pf_stage(n, config, queue.Queue())
     assert out["ac_pf_slack_bus_used"] == "site"
     (part,) = out["ac_pf_notes"]["without_generator"]
