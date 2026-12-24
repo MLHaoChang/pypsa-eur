@@ -455,3 +455,39 @@ def test_only_a_unit_or_link_without_its_repair_time_marks(component, values, ma
         marked and component in ("generators", "links")
     )
     assert study_rules.rate_without_repair_time({}, None) is False
+
+
+def test_an_older_study_with_a_repair_under_a_step_reads_out_of_date(project):  # noqa: F811
+    n, live, d = project
+    _typed(n, outage_rate_value=0.05, mttr_hours=0.487)
+    old = _done(d, live, before_the_rule=True)
+    note = study_state.out_of_date_note(old, ctx=live)
+    assert note.startswith(
+        "An app update now counts how often an asset with short outages fails"
+    )
+    assert note.endswith("Run the study again.")
+
+
+@pytest.mark.parametrize(
+    "hours, freq, rate, marked",
+    [
+        (0.487, "h", 0.05, True),
+        (1.0, "h", 0.05, False),
+        (1.0, "2h", 0.05, True),
+        (2.0, "2h", 0.05, False),
+        (0.487, "h", 0.0, False),
+        (None, "h", 0.05, False),  # its own rule, or the library's hours
+    ],
+)
+def test_only_a_repair_shorter_than_the_step_marks(hours, freq, rate, marked):
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq=freq))
+    n.snapshot_weightings.loc[:, :] = 2.0 if freq == "2h" else 1.0
+    n.add("Bus", "a")
+    n.add("Generator", "g", bus="a")
+    _typed(n, outage_rate_value=rate, mttr_hours=hours)
+    assert study_rules.repair_shorter_than_a_step({}, n) is marked
+    assert study_rules.repair_shorter_than_a_step({}, None) is False

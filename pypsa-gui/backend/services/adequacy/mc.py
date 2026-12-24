@@ -778,8 +778,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
 class Transition:
     p_fail: float           # per-step hazard of an up→down transition
     p_repair: float         # per-step hazard of a down→up transition
-    mttr_hours: float       # AS USED (i.e. after the one-timestep floor)
+    mttr_hours: float       # AS USED: one step where the repair is shorter
     mttf_hours: float
+    q: float                # the chain's own share of time out
 
 
 def transition_probs(q, mttr_hours, *, name: str = "",
@@ -797,9 +798,10 @@ def transition_probs(q, mttr_hours, *, name: str = "",
 
     * A missing MTTR (blank, 0 or less, infinite) beside a q above 0 is REFUSED
       (E4-12): one hour is no repair time anyone entered.
-    * A shorter MTTR is FLOORED at one timestep (1 h) with a logged warning naming the
-      unit. The floor preserves stationarity exactly: q depends only on the
-      RATIO MTTF/MTTR, and flooring MTTR rescales MTTF with it.
+    * An MTTR shorter than the step keeps how OFTEN the unit fails (E4-12):
+      ``p_fail = step·q/((1−q)·MTTR)``, ``p_repair = 1``. Each outage lasts one
+      step, so ``Transition.q``, the chain's own share out, is above the q
+      entered: too much time out, never too little. ``clock_field`` names it.
     * A pair whose implied MTTF is under one hour is REJECTED — that is an
       inconsistent pair (the occurrence validator flags the same class via
       events/yr), and it surfaces as a 422 at the route rather than as a
@@ -813,12 +815,10 @@ def transition_probs(q, mttr_hours, *, name: str = "",
     initialisation) — a recorded non-goal, not an oversight.
 
     ``step_h`` (E4-03): the step's length in hours. At one hour the numbers
-    above. At any other, the hazards are per STEP, exact in q:
-    ``p_repair = min(1, step/MTTR, (1−q)/q)`` and
-    ``p_fail = p_repair·q/(1−q)``: a repair shorter than the step lasts one
-    step, and the last bound keeps ``p_fail ≤ 1``. The MTTR read is the one
-    given (not floored at an hour), and what is refused is what an hourly
-    step refuses.
+    above. At any other, and an MTTR of a step or more, the hazards are per
+    STEP, exact in q: ``p_repair = min(1, step/MTTR, (1−q)/q)`` and
+    ``p_fail = p_repair·q/(1−q)``; the last bound keeps ``p_fail ≤ 1``. What is
+    refused is what an hourly step refuses.
     """
     q = float(q)
     if not math.isfinite(q) or q < 0.0:
@@ -837,38 +837,29 @@ def transition_probs(q, mttr_hours, *, name: str = "",
         refuse_missing_repair_time([name])
     step = float(step_h)
     mttr = float(mttr_hours)
-    given = mttr if math.isfinite(mttr) and mttr > 0.0 else 1.0
-    if not math.isfinite(mttr) or mttr < 1.0:
-        if step == 1.0:
-            logger.warning(
-                "adequacy MC: MTTR %r h for unit %r is below one timestep — "
-                "floored to 1 h (stationary unavailability preserved)",
-                mttr_hours, name)
-        mttr = 1.0
-
     if q <= 0.0:
         # Deterministically up. No chain, no RNG (see sample_capacity).
-        if step != 1.0:
-            p_repair = min(1.0, step / given)
-            return Transition(p_fail=0.0, p_repair=p_repair,
-                              mttr_hours=step / p_repair,
-                              mttf_hours=float("inf"))
-        return Transition(p_fail=0.0, p_repair=1.0 / mttr,
-                          mttr_hours=mttr, mttf_hours=float("inf"))
+        used = max(step, mttr if math.isfinite(mttr) else step)
+        return Transition(p_fail=0.0, p_repair=step / used, mttr_hours=used,
+                          mttf_hours=float("inf"), q=0.0)
 
     mttf = mttr * (1.0 - q) / q
     if mttf < 1.0:
         raise ValueError(
             f"unit {name!r}: implied MTTF {mttf:.4g} h < 1 h — inconsistent "
             f"(unavailability {q:g}, MTTR {mttr:g} h) pair")
+    if mttr < step:
+        p_fail = min(1.0, step / mttf)
+        return Transition(p_fail=p_fail, p_repair=1.0, mttr_hours=step,
+                          mttf_hours=step / p_fail, q=p_fail / (1.0 + p_fail))
     if step != 1.0:
-        p_repair = min(1.0, step / given, (1.0 - q) / q)
+        p_repair = min(1.0, step / mttr, (1.0 - q) / q)
         p_fail = p_repair * q / (1.0 - q)
-        return Transition(p_fail=p_fail, p_repair=p_repair,
-                          mttr_hours=step / p_repair, mttf_hours=step / p_fail)
+        return Transition(p_fail=p_fail, p_repair=p_repair, mttr_hours=step / p_repair,
+                          mttf_hours=step / p_fail, q=q)
     # Both are now guaranteed ≤ 1 by construction, so nothing is clamped.
     return Transition(p_fail=1.0 / mttf, p_repair=1.0 / mttr,
-                      mttr_hours=mttr, mttf_hours=mttf)
+                      mttr_hours=mttr, mttf_hours=mttf, q=q)
 
 
 # ── §2.3 sampling: the CRN stream contract ────────────────────────────────
@@ -887,7 +878,7 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
     q = float(u.q)
     if step_h is None:
         t = transition_probs(q, u.mttr_hours, name=u.name)
-        p_fail, p_repair = t.p_fail, t.p_repair
+        p_fail, p_repair, out_at_start = t.p_fail, t.p_repair, t.q
         by_step = None
     else:
         by_step = {float(d): transition_probs(q, u.mttr_hours, name=u.name,
@@ -895,9 +886,11 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
                    for d in np.unique(step_h)}
     u01 = stream.random((H, draws))
     for _label, start, end in blocks:
-        # Stationary start: up with probability 1−q. No burn-in, and hour 0
-        # of every block is a usable hour (spec §2.3, T6).
-        state = u01[start] >= q
+        # Stationary start: up with probability 1−q (the chain's own q). No
+        # burn-in, and hour 0 of every block is a usable hour (spec §2.3, T6).
+        if by_step is not None:
+            out_at_start = by_step[float(step_h[start])].q
+        state = u01[start] >= out_at_start
         out[start] = state
         for h in range(start + 1, end):
             col = u01[h]
@@ -927,14 +920,16 @@ def first_outage_chances(q, mttr_hours, steps: int, *, name: str = "",
     step, from the chain ``_unit_chain`` runs. The last entry is the chance
     that a draw holds an outage at all."""
     if step_h is None:
-        fail = np.full(steps - 1, transition_probs(q, mttr_hours, name=name).p_fail)
+        first = transition_probs(q, mttr_hours, name=name)
+        fail = np.full(steps - 1, first.p_fail)
     else:
         lengths, which = np.unique(np.asarray(step_h)[:steps - 1],
                                    return_inverse=True)
         fail = np.array([transition_probs(q, mttr_hours, name=name,
                                           step_h=float(d)).p_fail
                          for d in lengths])[which]
-    up = (1.0 - float(q)) * np.cumprod(np.concatenate(([1.0], 1.0 - fail)))
+        first = transition_probs(q, mttr_hours, name=name, step_h=float(step_h[0]))
+    up = (1.0 - first.q) * np.cumprod(np.concatenate(([1.0], 1.0 - fail)))
     return 1.0 - up
 
 
@@ -1975,36 +1970,34 @@ def _states_drawn(drawn: dict) -> dict:
 
 
 def clock_field(inputs: MCInputs, extra=()) -> dict:
-    """``{"clock": …}`` for a result on ``inputs``, or ``{}`` without a
-    disclosure (``step_clock``); names what repairs faster than a step: the
+    """``{"clock": …}`` for a result on ``inputs``, or ``{}`` with nothing to
+    disclose (``step_clock``); names what repairs faster than a step: the
     units, common-cause events and pocket feeders, and ``extra`` (the zonal
     engine's grid units and events, anything with a name, q and MTTR)."""
-    if inputs.clock is None:
-        return {}
-    clock, step_h = inputs.clock, inputs.step_h
+    clock = inputs.clock or {"step_hours": [1.0], "stores_weight_hours": [1.0], "notes": []}
     notes = list(clock["notes"])
-    if step_h is not None:
-        longest = float(np.max(step_h))
-        chains = [(u.name, u.q, u.mttr_hours)
-                  for u in (*inputs.units, *inputs.common_cause, *extra)]
-        chains += [f for p in inputs.pockets for f in p.feeders]
-        short = list(dict.fromkeys(
-            str(name) for name, q, mttr in chains
-            if float(q) > 0.0 and float(mttr) < longest))
-        if short:
-            shown = [f"“{name}”" for name in short[:5]]
-            if len(short) > 5:
-                shown.append(f"{len(short) - 5} more")
-            names = " and ".join(
-                x for x in (", ".join(shown[:-1]), shown[-1]) if x)
-            one = len(short) == 1
-            notes.append(
-                f"{'The repair' if one else 'Repairs'} of {names} "
-                f"{'is' if one else 'are'} shorter than the {longest:g} h step. "
-                f"Each of {'its' if one else 'their'} outages lasts at least one "
-                f"step here, and {'its' if one else 'their'} total outage time "
-                "is unchanged.")
-    return {"clock": {**clock, "notes": notes}}
+    longest = 1.0 if inputs.step_h is None else float(np.max(inputs.step_h))
+    chains = [(u.name, u.q, u.mttr_hours)
+              for u in (*inputs.units, *inputs.common_cause, *extra)]
+    chains += [f for p in inputs.pockets for f in p.feeders]
+    short = list(dict.fromkeys(
+        str(name) for name, q, mttr in chains
+        if float(q) > 0.0 and float(mttr) < longest))
+    if short:
+        shown = [f"“{name}”" for name in short[:5]]
+        if len(short) > 5:
+            shown.append(f"{len(short) - 5} more")
+        names = " and ".join(
+            x for x in (", ".join(shown[:-1]), shown[-1]) if x)
+        one = len(short) == 1
+        its = "its" if one else "their"
+        notes.append(
+            f"{'The repair' if one else 'Repairs'} of {names} "
+            f"{'is' if one else 'are'} shorter than the {longest:g} h step. "
+            f"{'It fails' if one else 'They fail'} as often as entered, and each of "
+            f"{its} outages lasts at least one step here. So {its} total outage "
+            "time comes out too long, not too short.")
+    return {"clock": {**clock, "notes": notes}} if inputs.clock or short else {}
 
 
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,

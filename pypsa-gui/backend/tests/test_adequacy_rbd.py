@@ -127,13 +127,12 @@ def test_standby_asymmetric_matches_null_space_of_generator():
     assert rbd.availability(cold) > rbd.availability(hot)
 
 
-@pytest.mark.parametrize("hourly, mttr", [(False, 0.5), (True, 1.0)])
-def test_only_the_simulation_floors_a_standby_s_repair_time_at_one_hour(hourly, mttr):
-    # q = 0.1, MTTR 0.5 h as entered: μ = 2, MTTF = 0.5·0.9/0.1 = 4.5 h (E4-12). Floored: μ = 1, MTTF = 9 h.
+def test_standby_rates_take_a_repair_time_under_one_hour_as_entered():
+    # q = 0.1, MTTR 0.5 h: μ = 2, MTTF = 0.5·0.9/0.1 = 4.5 h (E4-12; it was floored to 1 h and 9 h).
     b = Standby("sb", _c("a", 0.1, 0.5), _c("b", 0.0, 4.0), 0.0)
-    r = rbd.standby_rates(b, hourly=hourly)
-    assert r[rbd.SB_SPARE_RUNNING, rbd.SB_BOTH_OK] == pytest.approx(1 / mttr)
-    assert r[rbd.SB_BOTH_OK, rbd.SB_SPARE_RUNNING] == pytest.approx(1 / (9 * mttr))
+    r = rbd.standby_rates(b)
+    assert r[rbd.SB_SPARE_RUNNING, rbd.SB_BOTH_OK] == pytest.approx(2.0)
+    assert r[rbd.SB_BOTH_OK, rbd.SB_SPARE_RUNNING] == pytest.approx(1 / 4.5)
     assert r[rbd.SB_SPARE_DOWN, rbd.SB_BOTH_OK] == pytest.approx(0.25)
     assert r[rbd.SB_SPARE_RUNNING, rbd.SB_BOTH_DOWN] == 0.0
 

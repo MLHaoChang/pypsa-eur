@@ -78,6 +78,17 @@ def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> f
     return float(first_outage_chances(q, mttr_hours, steps, step_h=step_h)[-1])
 
 
+def _share_out(chain, step_h=None) -> float:
+    """The largest share of time the drawn chain is out; above its q where a repair is shorter than a step."""
+    from services.adequacy.mc import transition_probs
+
+    lengths = [1.0] if step_h is None else np.unique(step_h)
+    return max(
+        transition_probs(chain.q, chain.mttr_hours, step_h=float(d)).q
+        for d in lengths
+    )
+
+
 def _stores(inputs, areas) -> list:
     return [
         *inputs.storage,
@@ -177,12 +188,12 @@ def rare_outages(inputs, n_samples: int, *, areas=()) -> list[RareOutage]:
         chance, hours, mwh = [], [], []
         for _label, start, end in inputs.periods:
             if members and not any(_serves(u, start, end) for u in members):
-                p = 0.0
+                p, step_h = 0.0, None
             else:
                 step_h = None if inputs.step_h is None else inputs.step_h[start:end]
                 p = touch_probability(q, chain.mttr_hours, end - start, step_h)
             rare = 0.0 < n * p < MIN_DRAWN
-            per_hour = (p if store else q) if rare else 0.0
+            per_hour = (p if store else _share_out(chain, step_h)) if rare else 0.0
             w = weights[start:end]
             chance.append(p if rare else 0.0)
             hours.append(per_hour * float(w.sum()))
@@ -391,6 +402,14 @@ def against_goal(
     )
 
 
+def _start_shares(feeders, step_h=None) -> list[float]:
+    """The share of time out that each feeder's drawn chain starts from (``Transition.q``)."""
+    from services.adequacy.mc import transition_probs
+
+    length = 1.0 if step_h is None else float(step_h[0])
+    return [transition_probs(q, m, name=x, step_h=length).q for x, q, m in feeders]
+
+
 def _joint_chance(feeders, load, step_h=None) -> float:
     """The exact chance that every one of ``feeders`` (``(name, q, mttr)``) is out in one step with ``load``.
 
@@ -402,12 +421,12 @@ def _joint_chance(feeders, load, step_h=None) -> float:
         if not np.any(np.asarray(load) > 0.0) or min(q for _x, q, _m in feeders) <= 0.0:
             return 0.0
         # Never rounded down to 0, which would read as "is never cut off".
-        return max(math.prod(float(q) for _x, q, _m in feeders), sys.float_info.min)
+        return max(math.prod(_start_shares(feeders, step_h)), sys.float_info.min)
 
     # One axis per feeder, 0 up and 1 down; what reaches the corner "all down" leaves the array.
     state = np.ones(())
-    for _name, q, _mttr in feeders:
-        state = np.multiply.outer(state, [1.0 - float(q), float(q)])
+    for q in _start_shares(feeders, step_h):
+        state = np.multiply.outer(state, [1.0 - q, q])
     corner = (1,) * len(feeders)
     chains: dict = {}
     out = 0.0
@@ -465,7 +484,7 @@ def _state_chances(feeders, shorts, outs, step_h=None) -> np.ndarray:
         return full
 
     names = [x for x, _q, _m in feeders]
-    start = [np.array([1.0 - float(q), float(q)]) for _x, q, _m in feeders]
+    start = [np.array([1.0 - q, q]) for q in _start_shares(feeders, step_h)]
     if len(feeders) > MAX_STATE_FEEDERS:
         return np.array(
             [

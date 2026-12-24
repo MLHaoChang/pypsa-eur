@@ -21,6 +21,7 @@ from services.adequacy import mc as M
 from services.adequacy import mc_zonal as Z
 from services.adequacy.copt import CoptUnit
 from services.adequacy.elcc import baseline_key
+from services.adequacy.occurrence import MissingRepairTimeError
 from services.adequacy.link_supply import sampled_fleet
 
 STEPS = [("15min", 0.25), ("h", 1.0), ("3h", 3.0)]
@@ -449,17 +450,30 @@ def test_a_simulation_draws_its_outages_on_the_step():
     assert eue == pytest.approx(lole * 10.0)
 
 
-@pytest.mark.parametrize("step, warned", [(1.0, True), (3.0, False)])
-def test_only_an_hourly_axis_raises_a_short_repair_to_an_hour(step, warned, caplog):
-    # On other steps the result's own note names the repair.
-    M.transition_probs(0.2, 0.5, name="u", step_h=step)
-    assert ("floored to 1 h" in caplog.text) is warned
+@pytest.mark.parametrize("step", [1.0, 2.0, 3.0])
+def test_a_repair_shorter_than_the_step_fails_as_often_as_entered(step):
+    """E4-12, q = 0.01 and 0.487 h: one failure per 48.2 h up. Each outage lasts one step."""
+    up_hours = 0.487 * 0.99 / 0.01
+    length, share = _outage_hours(step, mttr=0.487, q=0.01, hours=400_000)
+    assert length == pytest.approx(step, rel=0.03)
+    assert share == pytest.approx(step / (step + up_hours), rel=0.03)
+    assert share > 0.01
 
 
-def test_a_repair_shorter_than_the_step_keeps_the_rate():
-    length, share = _outage_hours(3.0, mttr=1.0)
-    assert length == pytest.approx(3.0, rel=0.03)  # one step
-    assert share == pytest.approx(0.2, rel=0.03)
+@pytest.mark.parametrize("step", [1.0, 2.0])
+def test_a_block_starts_from_the_chain_s_own_share_out(step):
+    unit = CoptUnit("u", 10.0, 0.2, mttr_hours=0.5)  # one failure per 2 h up
+    up = M.sample_unit_states(
+        (unit,), 2, 60_000, 3, step_h=None if step == 1.0 else np.full(2, step)
+    )[0]
+    out = step / (step + 2.0)
+    assert (~up).mean(axis=0) == pytest.approx([out, out], rel=0.03)
+    chances = M.first_outage_chances(
+        0.2, 0.5, 2, step_h=None if step == 1.0 else np.full(2, step)
+    )
+    fail = step / 2.0
+    assert chances == pytest.approx([out, 1 - (1 - out) * (1 - fail)])
+    assert (~up).any(axis=1).mean() == pytest.approx(chances[1], rel=0.03)
 
 
 @pytest.mark.parametrize(
@@ -467,7 +481,9 @@ def test_a_repair_shorter_than_the_step_keeps_the_rate():
     [
         (0.2, 12.0, 3.0, 0.25, 0.0625),  # step/MTTR
         (0.2, 0.5, 0.25, 0.5, 0.125),  # an MTTR under 1 h is not floored
-        (0.2, 1.0, 3.0, 1.0, 0.25),  # never above 1
+        (0.2, 1.0, 3.0, 1.0, 0.75),  # shorter than the step: 3 h / 4 h up
+        (0.2, 0.5, 3.0, 1.0, 1.0),  # never above 1
+        (0.2, 3.0, 3.0, 1.0, 0.25),  # a whole step keeps q
         (0.8, 6.0, 3.0, 0.25, 1.0),  # (1-q)/q keeps the failure at most 1
         (0.0, 12.0, 3.0, 0.25, 0.0),
     ],
@@ -480,10 +496,11 @@ def test_the_hazards_per_step(q, mttr, step, repair, fail):
 
 
 @pytest.mark.parametrize("mttr", [np.nan, np.inf, 0.0, -5.0])
-def test_a_repair_time_that_is_none_counts_as_an_hour_on_every_step(mttr):
+def test_a_repair_time_that_is_none_is_refused_on_every_step(mttr):
     for step in (0.25, 1.0, 3.0):
-        got = M.transition_probs(0.2, mttr, name="u", step_h=step)
-        assert got == M.transition_probs(0.2, 1.0, name="u", step_h=step)
+        with pytest.raises(MissingRepairTimeError, match="“u”"):
+            M.transition_probs(0.2, mttr, name="u", step_h=step)
+        assert M.transition_probs(0.0, mttr, step_h=step).p_fail == 0.0
 
 
 def test_the_mttf_refusal_does_not_depend_on_the_step():
@@ -619,6 +636,15 @@ def test_the_result_names_the_step_only_when_it_is_not_one_hour():
     assert "quick" in clock["notes"][1] and "tiny" not in clock["notes"][1]
 
 
+def test_an_hourly_result_names_a_repair_under_an_hour():
+    n = _night("h", 1.0)
+    n.generators.loc["tiny", ["outage_rate_value", "mttr_hours"]] = 0.05, 0.5
+    clock = M.mc_adequacy(sampled_fleet(n), draws=2, max_draws=2)["clock"]
+    assert clock["step_hours"] == clock["stores_weight_hours"] == [1.0]
+    [note] = clock["notes"]
+    assert "shorter than the 1 h step" in note
+
+
 def test_the_step_note_names_every_fast_repair():
     # Events, feeders and the grid side repair on their own chains too.
     z = _zonal(3.0)
@@ -640,14 +666,16 @@ def test_the_step_note_names_every_fast_repair():
     assert first == "first"
     assert second == (
         "Repairs of “grid-gen”, “common-mode event of imp” and “feeder” are "
-        "shorter than the 3 h step. Each of their outages lasts at least one step "
-        "here, and their total outage time is unchanged."
+        "shorter than the 3 h step. They fail as often as entered, and each of their "
+        "outages lasts at least one step here. So their total outage time comes out "
+        "too long, not too short."
     )
     event = types.SimpleNamespace(name="ev", q=0.1, mttr_hours=1.0, members=(0,))
     single = dataclasses.replace(z.hub, clock=clock, common_cause=(event,))
     assert M.clock_field(single)["clock"]["notes"][1] == (
-        "The repair of “ev” is shorter than the 3 h step. Each of its outages "
-        "lasts at least one step here, and its total outage time is unchanged."
+        "The repair of “ev” is shorter than the 3 h step. It fails as often as "
+        "entered, and each of its outages lasts at least one step here. So its total "
+        "outage time comes out too long, not too short."
     )
     many = [
         types.SimpleNamespace(name=f"u{i}", q=0.1, mttr_hours=1.0) for i in range(7)

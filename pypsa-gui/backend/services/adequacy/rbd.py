@@ -52,6 +52,7 @@ import pandas as pd
 
 from services.adequacy import mc
 from services.adequacy.metrics import HOURS_PER_YEAR
+from services.adequacy.occurrence import is_repair_time
 
 # Capacity sums are compared to the threshold with this slack so that float
 # dust (10 × 3.8 MW vs 38 MW) cannot fail a block that is exactly sufficient.
@@ -245,21 +246,21 @@ def _validate(b) -> None:
 # ── Closed form ───────────────────────────────────────────────────────────
 
 
-def _rates(c, *, hourly: bool = False) -> tuple[float, float]:
+def _rates(c) -> tuple[float, float]:
     """(failure rate λ, repair rate μ) per hour, of a component or unit, from (q, MTTR): MTTF = MTTR(1−q)/q.
     A pair that the MC's chain refuses is refused here too. A repair time under one
-    hour counts as entered; only a simulation in hours (``hourly``) floors it (E4-12)."""
-    t = mc.transition_probs(c.q, c.mttr_hours, name=c.name)
-    # q fixes MTTR/MTTF, so undoing the floor scales both.
-    entered = 1.0 if hourly else min(1.0, float(c.mttr_hours))
-    lam = 0.0 if math.isinf(t.mttf_hours) else 1.0 / (t.mttf_hours * entered)
-    return lam, 1.0 / (t.mttr_hours * entered)
+    hour counts as entered (E4-12)."""
+    mc.transition_probs(c.q, c.mttr_hours, name=c.name)
+    q, mttr = float(c.q), float(c.mttr_hours)
+    if q <= 0.0:  # never out: its repair time may be blank
+        return 0.0, 1.0 / mttr if is_repair_time(mttr) else 1.0
+    return 1.0 / (mttr * (1.0 - q) / q), 1.0 / mttr
 
 
-def standby_rates(b: Standby, *, hourly: bool = False) -> np.ndarray:
+def standby_rates(b: Standby) -> np.ndarray:
     """The standby block's CTMC rate matrix (states ``SB_*``)."""
-    l1, m1 = _rates(b.primary, hourly=hourly)
-    l2, m2 = _rates(b.spare, hourly=hourly)
+    l1, m1 = _rates(b.primary)
+    l2, m2 = _rates(b.spare)
     p = float(b.switch_failure_prob)
     r = np.zeros((4, 4))
     r[SB_BOTH_OK, SB_SPARE_RUNNING] = l1 * (1.0 - p)
@@ -417,7 +418,7 @@ def component_paths(
     streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
     sb_up = {
         s.name: np.isin(
-            mc.sample_ctmc_states(standby_rates(s, hourly=True), hours, draws, streams[j]),
+            mc.sample_ctmc_states(standby_rates(s), hours, draws, streams[j]),
             SB_UP_STATES,
         )
         for j, s in enumerate(sbs)

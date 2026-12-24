@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from unittest import mock
 
 from services.adequacy import rbd
@@ -26,7 +27,11 @@ _SOURCE_THEN = "assumed 336 h (two weeks): no on-site spare transformer"
 def one_hour_floor():
     """Within it, the diagram takes a repair time under one hour as one hour, as it did before E4-12."""
     rates = rbd._rates
-    return mock.patch.object(rbd, "_rates", lambda c, **_: rates(c, hourly=True))
+
+    def floored(c):
+        return rates(replace(c, mttr_hours=max(1.0, c.mttr_hours)))
+
+    return mock.patch.object(rbd, "_rates", floored)
 
 
 def digest(body: dict) -> str:

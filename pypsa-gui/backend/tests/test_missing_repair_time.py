@@ -144,11 +144,9 @@ def test_a_hub_study_is_not_established_and_names_the_unit(side):
     )
 
 
-def test_the_chain_refuses_what_reaches_it_and_keeps_its_floor():
+def test_the_chain_refuses_what_reaches_it():
     with pytest.raises(MissingRepairTimeError, match="“x”"):
         mc.transition_probs(0.05, NAN, name="x")
-    # The simulation is as before: half an hour is one step.
-    assert mc.transition_probs(0.001, 0.5) == mc.transition_probs(0.001, 1.0)
     assert mc.transition_probs(0.0, NAN).p_fail == 0.0
 
 
@@ -158,10 +156,9 @@ def test_the_diagram_counts_a_short_repair_time_as_entered():
     lam, mu = rbd._rates(unit)
     assert (1 / lam, 1 / mu) == (pytest.approx(499.5), pytest.approx(0.5))
     assert lam / (lam + mu) == pytest.approx(0.001)  # the availability stays
-    assert 1 / rbd._rates(unit, hourly=True)[0] == pytest.approx(999.0)
-    assert rbd._rates(rbd.Component("y", 0.0, 0.5, 10.0))[0] == 0.0
+    assert rbd._rates(rbd.Component("y", 0.0, 0.5, 10.0)) == (0.0, 2.0)
+    assert rbd._rates(rbd.Component("y", 0.0, NAN, 10.0)) == (0.0, 1.0)
     long = rbd.Component("z", 0.05, 50.0, 10.0)
-    assert rbd._rates(long) == rbd._rates(long, hourly=True)
     assert math.isclose(1 / rbd._rates(long)[0], 950.0)
 
 
@@ -222,9 +219,9 @@ def test_a_supply_with_short_interruptions_shows_the_failures_it_was_entered_wit
     assert row["occurrence_per_year"] == pytest.approx(per_year)
 
 
-def test_a_shared_failure_counts_a_short_repair_as_entered_in_the_diagram_and_as_an_hour_in_the_simulation():
+def test_a_shared_failure_counts_a_short_repair_as_entered():
     """Beta 0.1 on units of 0.5 h and 4 h, both at 1 %. Failures per hour 0.01/0.99/r; the event has their mean rate
-    times beta and their mean repair time: 2.25 h in the diagram, 2.5 h in the simulation."""
+    times beta and their mean repair time, 2.25 h."""
     from services.adequacy import common_cause as cc
 
     units = {
@@ -233,13 +230,8 @@ def test_a_shared_failure_counts_a_short_repair_as_entered_in_the_diagram_and_as
     }
     group = cc.CommonCauseGroup("g", "gas_supply", ("a", "b"), 0.1)
     odds = 0.01 / 0.99
-    for hourly, first in ((False, 0.5), (True, 1.0)):
-        scaled, [event] = cc._split_all(
-            [group], units, lambda g: g.members, hourly=hourly
-        )
-        x = 0.1 * odds * (1 / first + 1 / 4) / 2 * (first + 4) / 2
-        assert event.mttr_hours == pytest.approx((first + 4) / 2)
-        assert event.q == pytest.approx(x / (1 + x))
-        assert scaled["a"] == pytest.approx(
-            0.9 * odds / (1 + 0.9 * odds)
-        )  # the member's own q stays
+    scaled, [event] = cc._split_all([group], units, lambda g: g.members)
+    x = 0.1 * odds * (1 / 0.5 + 1 / 4) / 2 * 2.25
+    assert event.mttr_hours == pytest.approx(2.25)
+    assert event.q == pytest.approx(x / (1 + x))
+    assert scaled["a"] == pytest.approx(0.9 * odds / (1 + 0.9 * odds))

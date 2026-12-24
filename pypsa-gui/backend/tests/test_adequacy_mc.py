@@ -98,7 +98,7 @@ def test_transition_math_is_exact():
     p_repair = 1/MTTR, and the stationary identity p_fail/(p_fail+p_repair) = q.
 
     T-trans is three clauses in three functions; the spec's named variant
-    (drop the MTTR floor) bites part 2, which is where the floor lives.
+    (drop the one-step outage) bites part 2, which is where it lives.
 
     BROKEN VARIANT (bite) for THIS clause: take the failure hazard from the
     unavailability directly (``p_fail = q``) — p_fail becomes 0.1 instead of
@@ -112,19 +112,23 @@ def test_transition_math_is_exact():
     assert t.p_fail / (t.p_fail + t.p_repair) == pytest.approx(0.1, rel=1e-12)
 
 
-def test_mttr_floor_keeps_the_stationary_unavailability():
-    """★ T-trans (part 2): the floor at one timestep must not disturb q — the
-    (0,1] clamp it replaced silently broke q = MTTR/(MTTR+MTTF) (plan review
-    finding 3).
+def test_a_repair_shorter_than_a_step_keeps_how_often_the_unit_fails():
+    """★ T-trans (part 2, E4-12): 0.5 h at q = 0.1 is one failure per 4.5 h up.
+    Each outage lasts one step, so the chain is out 1/(1 + 4.5) of the time,
+    above q, and ``Transition.q`` says so. The floor before it kept q and made
+    half as many failures.
 
-    BROKEN VARIANT (bite): remove the floor — mttr_hours stays 0.5, p_repair
-    becomes 2.0 (> 1), and the asserted floored MTTR of 1.0 fails.
+    BROKEN VARIANT (bite): keep q instead — p_fail becomes 1/9.
     """
     t = M.transition_probs(0.1, 0.5, name="tiny")
     assert t.mttr_hours == 1.0
     assert t.p_repair == pytest.approx(1.0)
-    assert 0.0 < t.p_fail <= 1.0 and 0.0 < t.p_repair <= 1.0
-    assert t.p_fail / (t.p_fail + t.p_repair) == pytest.approx(0.1, rel=1e-12)
+    assert t.p_fail == pytest.approx(1 / 4.5)
+    assert t.mttf_hours == pytest.approx(4.5)
+    assert t.q == pytest.approx(1 / 5.5)
+    assert t.q == pytest.approx(t.p_fail / (t.p_fail + t.p_repair), rel=1e-12)
+    # A chain that is not shortened starts from the q entered, to the bit.
+    assert M.transition_probs(0.1, 50.0).q == 0.1
     # ...and at MTTR exactly one hour, likewise (spec §2.2's worked case).
     t1 = M.transition_probs(0.5, 1.0, name="half")
     assert t1.p_fail == pytest.approx(1.0) and t1.p_repair == pytest.approx(1.0)

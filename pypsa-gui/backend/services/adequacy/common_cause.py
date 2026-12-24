@@ -85,9 +85,9 @@ class SharedEvent:
     members: tuple
 
 
-def _rates(u, *, hourly: bool = False) -> tuple[float, float]:
+def _rates(u) -> tuple[float, float]:
     """(λ per hour, MTTR as used): ``rbd._rates``."""
-    lam, mu = rbd._rates(u, hourly=hourly)
+    lam, mu = rbd._rates(u)
     return lam, 1.0 / mu
 
 
@@ -176,27 +176,22 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     return groups
 
 
-def _split(
-    g: CommonCauseGroup, units_by_name: Mapping, member_ids, *, hourly: bool
-) -> tuple:
+def _split(g: CommonCauseGroup, units_by_name: Mapping, member_ids) -> tuple:
     """``({member: q at (1−β)λ}, the group's SharedEvent)``."""
-    rates = {m: _rates(units_by_name[m], hourly=hourly) for m in g.members}
+    rates = {m: _rates(units_by_name[m]) for m in g.members}
     scaled = {m: _q((1.0 - g.beta) * lam, r) for m, (lam, r) in rates.items()}
     lam_cc = g.beta * sum(lam for lam, _ in rates.values()) / len(rates)
     mttr_cc = sum(r for _, r in rates.values()) / len(rates)
     return scaled, SharedEvent(g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids))
 
 
-def _split_all(
-    groups, units_by_name: Mapping, member_ids, *, hourly: bool = False
-) -> tuple:
+def _split_all(groups, units_by_name: Mapping, member_ids) -> tuple:
     """``({member: scaled q}, events)`` over all groups; ``member_ids(g)``
-    gives how a group's event names its members (names or unit indices).
-    ``hourly``: for the simulation, which floors a repair time at one hour."""
+    gives how a group's event names its members (names or unit indices)."""
     scaled: dict = {}
     events = []
     for g in groups:
-        s, ev = _split(g, units_by_name, member_ids(g), hourly=hourly)
+        s, ev = _split(g, units_by_name, member_ids(g))
         scaled.update(s)
         events.append(ev)
     return scaled, tuple(events)
@@ -324,7 +319,7 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     groups = _check_groups(groups, by_name, refused)
     index = {u.name: i for i, u in enumerate(units)}
     scaled, events = _split_all(
-        groups, by_name, lambda g: [index[m] for m in g.members], hourly=True
+        groups, by_name, lambda g: [index[m] for m in g.members]
     )
     new_units = tuple(
         replace(u, q=scaled[u.name]) if u.name in scaled else u for u in units

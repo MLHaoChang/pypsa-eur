@@ -81,8 +81,36 @@ def rate_without_repair_time(_record: dict, network) -> bool:
     return False
 
 
+def repair_shorter_than_a_step(_record: dict, network) -> bool:
+    """Whether a unit or Link with an outage rate above 0 is repaired in less than the longest time
+    step (E4-12): a simulation stretched each outage to a step and made as many fewer of them."""
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.mc import step_clock
+    from services.adequacy.occurrence import resolve_outage_params
+
+    snapshots = getattr(network, "snapshots", ())
+    if not len(snapshots):
+        return False
+    weights = network.snapshot_weightings["stores"].reindex(snapshots).to_numpy(dtype=float)
+    steps, _clock = step_clock(snapshots, weights, period_blocks(snapshots))
+    longest = 1.0 if steps is None else float(max(steps))
+    for component in ("generators", "links"):
+        df = getattr(network, component, None)
+        if df is None or df.empty:
+            continue
+        try:
+            found = resolve_outage_params(network, component)
+        except Exception:  # noqa: BLE001 - a frame no study can read has no study
+            continue
+        hours = found["mttr_hours"]
+        if ((found["rate"] > 0) & (hours > 0) & (hours < longest)).any():
+            return True
+    return False
+
+
 STAGED = "staged_links_and_stores"
 NO_REPAIR_TIME = "outage_rate_without_a_repair_time"
+SHORT_REPAIR = "repair_shorter_than_a_step"
 REPAIR_TIME = "own_repair_time_beside_the_library_rate"
 
 RULES: tuple[Rule, ...] = (
@@ -106,6 +134,13 @@ RULES: tuple[Rule, ...] = (
         "An app update now asks for a repair time beside every outage rate. This study ran before it. "
         "Where the repair time was missing, it took each outage as one hour long, or an import as never "
         "failing, so it can show too few hours of unserved load. Enter the repair times and run the study again.",
+    ),
+    Rule(
+        SHORT_REPAIR,
+        repair_shorter_than_a_step,
+        "An app update now counts how often an asset with short outages fails as you entered it. "
+        "This study ran before it. Where a repair is shorter than a time step, it counted too few "
+        "outages, so it can show too few hours of unserved load. Run the study again.",
     ),
 )
 
