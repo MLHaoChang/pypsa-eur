@@ -1,0 +1,21 @@
+_LOAD_WORDS = {"eh_datacenter": "AI-training load", "eh_datacenter_staged": "AI-training load"}
+from models.flex_archetypes import DataCentreLoadSpec
+kind = DataCentreLoadSpec.model_validate(raw).utilisation
+return {} if words == _LOAD_WORDS["eh_datacenter"] else {"load_words": words}
+cushion = "UPS or battery" if _load_words(inp) != _SITE_LOAD else "battery"
+SCENARIO_WORDS = {"ups_bridged": "UPS-bridged", "seamless": "seamless", "planned": "planned"}
+if _load_words(inp) != _LOAD_WORDS["eh_datacenter"]:
+"are not known (a data-centre project created with a load profile has one)")
+"are not known (a data-centre project created with the AI-training profile has one)")
+from models.flex_archetypes import DataCentreLoadSpec
+spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
+f"dc_load: the stored data-centre spec with its cooling plant does not "
+why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
+from models.flex_archetypes import DataCentreLoadSpec
+spec = DataCentreLoadSpec.model_validate(raw)
++ after["ups_ramp_mw_per_min"] + frac * before) if before is not None else None
+if after["covered_ups_mw"] > 0:
+parts.append(f"the UPS walks {after['covered_ups_mw']:.3g} MW in over {after['ups_walk_in_s']:g} s "
+f"({after['ups_ramp_mw_per_min']:.3g} MW/min)")
+text = re.sub(rf"(?<=UPS )({alt})(?=: [\d.e+-]+ MWh kept to bridge)",
+mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""

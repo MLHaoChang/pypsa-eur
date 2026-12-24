@@ -44,6 +44,9 @@ _CARRIER_DEFAULT = {"ac": "commercial", "dc": "commercial", "electricity": "comm
                     "low voltage": "commercial", "heat": "heat"}
 
 
+NATIVE_SKIP = "carries the network's own series; open its editor to replace it"
+
+
 def is_measured(meta) -> bool:
     """A stored series is measured when it came from a file: a raw upload
     (no meta) or one applied with provenance "measured" (the editors'
@@ -80,6 +83,7 @@ def load_defaults(ctx, replace_generated: bool) -> list[dict[str, Any]]:
     """The load family's plans and skips (`families.Family.defaults`)."""
     from services.dc_load_profile import read_envelope
     from services.profile_gen.families import DC_SPLIT_LOADS
+    from services.user_timeseries import carried_series
 
     n = ctx.network
     storage = getattr(ctx, "storage_dir", None)
@@ -96,8 +100,7 @@ def load_defaults(ctx, replace_generated: bool) -> list[dict[str, Any]]:
         if key in ctx.user_ts and is_network_native(meta):
             # A load's own demand series is real data; an archetype guessed
             # from its name would discard it, so the list leaves it alone.
-            rows.append({**row, "skipped": "carries the network's own series; "
-                                           "open its editor to replace it"})
+            rows.append({**row, "skipped": NATIVE_SKIP})
             continue
         if key in ctx.user_ts and not replace_generated:
             what = meta.get("archetype") or meta.get("kind") or meta.get("family")
@@ -106,6 +109,9 @@ def load_defaults(ctx, replace_generated: bool) -> list[dict[str, Any]]:
             continue
         if dc_owned and load in DC_SPLIT_LOADS:
             rows.append({**row, "skipped": "owned by this project's dc_load spec"})
+            continue
+        if key not in ctx.user_ts and carried_series(ctx, key)[0] is not None:
+            rows.append({**row, "skipped": NATIVE_SKIP})  # not in the store yet
             continue
         p_set = float(n.loads.at[load, "p_set"])
         if not p_set > 0:

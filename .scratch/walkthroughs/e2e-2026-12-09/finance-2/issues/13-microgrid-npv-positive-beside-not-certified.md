@@ -1,6 +1,6 @@
 # Microgrid: investment case NPV +1.65 m and IRR 10.3 % with no word about the reliability verdict 'Not certified'
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: polish
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

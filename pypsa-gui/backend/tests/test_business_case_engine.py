@@ -489,7 +489,9 @@ def test_a_capex_line_is_an_owner_asset_on_its_own_depreciation_class():
     assert cls["plant"] == "slm_10" and cls["kit"] == "db_0.25_8"
     assert cls["pv"] == "slm_20"
     assert r.sections["tax"] == "ok"
-    assert float(r.op.capex.sum()) == pytest.approx(1000 + 400 + 600 + 600)
+    assert float(r.op.capex.sum()) == pytest.approx(
+        (1000 + 400 + 600 + 600) / 1.02
+    )  # paid a year before the case's year (E5-24)
 
 
 @pytest.mark.parametrize("money_year", [2028, 2034])
@@ -2230,8 +2232,9 @@ def test_a_capex_line_is_valued_by_the_remaining_life_rule_over_its_life(rule):
     t = _term(r, "plant")
     # Bought at COD 2031, serves 10 y, the horizon is 2036: 5 y remain.
     assert (t.lifetime_years, t.start_year, t.remaining_years) == (10.0, 2031, 5.0)
-    assert t.base == 600.0
-    assert t.value == pytest.approx(600.0 * _crf(0.06, 10) * _apf(0.06, 5))
+    paid = 600.0 / 1.02  # a year before the case's year (E5-24)
+    assert t.base == pytest.approx(paid)
+    assert t.value == pytest.approx(paid * _crf(0.06, 10) * _apf(0.06, 5))
     k = kpis(r, pnl(r))
     assert k["project_npv"].value is not None and k["project_irr"].value is not None
 

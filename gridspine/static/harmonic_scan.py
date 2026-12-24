@@ -66,6 +66,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
 from gridspine.static.harmonics import H_MAX
@@ -450,6 +451,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
 def campus_cases(campus) -> tuple[int, dict, list]:
     """``(PoC bus index, {case: (s_sc_mva, rx)}, notes)`` of a built campus: max and min from its
     grid, normal from the optional ``pcc.sk_normal_mva`` / ``rx_normal`` (not scanned without it)."""
+    refuse_built(campus)
     net = campus.net
     eg = _in_service(net.ext_grid)
     if eg.empty:

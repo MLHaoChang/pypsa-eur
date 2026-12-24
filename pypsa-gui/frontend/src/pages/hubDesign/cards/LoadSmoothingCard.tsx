@@ -29,6 +29,7 @@ import {
   TORSIONAL_STATE_WORDS, TORSIONAL_TITLE, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
 import { failedReadState } from '../../../components/ResultState'
+import { BusyRead, busyRetry, isNetworkBusy } from '../../../components/BusyRead'
 
 export const LOAD_SMOOTHING_PANEL_SECTION = 'dc-load-smoothing'
 
@@ -36,7 +37,7 @@ export function useLoadSmoothing(project: string | null | undefined) {
   return useQuery<DcLoadSmoothing>({
     queryKey: nk(project ?? '', 'results', 'dc_load_smoothing'),
     queryFn: () => campusApi.getDcLoadSmoothing(project as string),
-    enabled: !!project, retry: false,
+    enabled: !!project, ...busyRetry(),
   })
 }
 
@@ -143,7 +144,7 @@ function useWindow(project: string, index: number, on: boolean, digest: string) 
   return useQuery<SmoothingWindow>({
     queryKey: nk(project, 'results', 'dc_load_smoothing', 'window', index, digest),
     queryFn: () => campusApi.getDcLoadSmoothingWindow(project, index),
-    enabled: on, retry: false,
+    enabled: on, ...busyRetry(),
   })
 }
 
@@ -337,7 +338,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
   if (!project) return null
   const d = q.data
   let body
-  if (q.isError) body = <ResultState state={failedReadState(q.error)} reason={UNAVAILABLE_REASON} />
+  if (q.isError && !isNetworkBusy(q.error)) body = <ResultState state={failedReadState(q.error)} reason={UNAVAILABLE_REASON} />
   else if (!d) body = <p className="text-xs text-muted">Reading the load profile…</p>
   else if (d.state === 'none') {
     body = (
@@ -365,7 +366,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
       {!expert && <p className="font-medium text-text">{LOAD_TITLE}</p>}
       {expert && <WorkloadMix project={project} />}
       {expert && <LoadSettingsForm key={project} project={project} />}
-      {body}
+      <BusyRead card={LOAD_TITLE} q={q}>{body}</BusyRead>
     </div>
   )
 }

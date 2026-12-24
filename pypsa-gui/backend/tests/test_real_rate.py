@@ -446,6 +446,19 @@ def _legs(lp, **fin):
     return rate_legs(_finance(**fin), lp)
 
 
+def test_a_real_case_is_compared_by_the_real_rates():
+    from services.finance.case import LpBasis
+
+    real = {"price_basis": "real", "currency_year": 2026, "inflation": None}
+    lp = LpBasis(0.07, 0.02, asset_discount_rates={"pv": 0.07, "old": None})
+    assert set(_legs(lp, **real, wacc_nominal=round(REAL, 6)).values()) == {"ok"}
+    assert (
+        _legs(lp, **real)["discount_rate"] == "differs"
+    )  # 7 % real is not 7 % nominal
+    other = LpBasis(0.07, 0.02, asset_discount_rates={"pv": 0.05})
+    assert _legs(other, **real, wacc_nominal=round(REAL, 6))["asset_rates"] == "differs"
+
+
 def test_the_rate_check_names_an_inflation_the_sizing_left_out():
     from services.finance.case import LpBasis
 

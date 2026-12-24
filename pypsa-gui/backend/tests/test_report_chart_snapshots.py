@@ -935,7 +935,8 @@ def test_v3_w8_a_neighbouring_section_id_is_still_draftable(tmp_path):
         sections=["executive_summary"],
     )
     assert job.section_ids == ["executive_summary"]
-    assert report_job.CHARTS_SECTION_ID == "charts_from_results"
+    assert CHARTS_SECTION_ID == "charts_from_results"
+    assert CHARTS_SECTION_ID in report_job.CODE_ONLY
 
 
 def test_v3_no_snapshot_text_reaches_the_admitted_facts_or_the_slice(tmp_path):

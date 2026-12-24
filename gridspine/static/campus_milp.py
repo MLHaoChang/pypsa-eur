@@ -1039,8 +1039,9 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
+    # E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers.
     status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
-                           mip_abs_gap=1e-6)
+                           mip_abs_gap=1e-6, presolve="off")
     if status != "ok":
         raise ContractError(f"the MILP did not solve: {status}, {cond}")
     xs = np.round(x.solution.values).astype(int)

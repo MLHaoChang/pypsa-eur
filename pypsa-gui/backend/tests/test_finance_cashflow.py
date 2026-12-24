@@ -88,8 +88,9 @@ def test_f4_escalation_indexation_tenor_and_a_base_year_before_cod():
         assert op.lines["exp"][i] == pytest.approx(10_000.0 * 1.01 ** (y - 2031) * 0.99 ** (k - 1),
                                                    rel=1e-12)
     assert "contract_ends:p1:2040" in op.flags
-    # Capex: 1 M × 1.1 contingency, 60/40 over the two construction years.
-    assert op.capex[0] == pytest.approx(660_000.0) and op.capex[1] == pytest.approx(440_000.0)
+    # Capex: 1 M × 1.1 contingency, 60/40 over the two construction years, the second a year after
+    # the case's year 2031 (E5-24).
+    assert op.capex[0] == pytest.approx(660_000.0) and op.capex[1] == pytest.approx(440_000.0 * 1.02)
     assert op.revenue[2] == pytest.approx(op.lines["ppa"][2] + op.lines["exp"][2])
     assert op.costs[2] == pytest.approx(-op.lines["bill"][2])
 
