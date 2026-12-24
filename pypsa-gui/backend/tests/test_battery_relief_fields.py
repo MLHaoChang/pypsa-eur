@@ -421,7 +421,7 @@ def test_the_form_offers_the_statement_and_only_the_connections_that_can_be_save
         )
         assert not any(f.required for f in specs.values())
     # The form's list is the flow's connection row.
-    names = list(import_capacity(n, {}).links)
+    names = list(import_capacity(n, {"archetype": "strong_grid"}).links)
     assert names == ["grid_import", "grid_import_2"]
     check_protected(n, names)
     with pytest.raises(ValueError, match="is no grid connection"):

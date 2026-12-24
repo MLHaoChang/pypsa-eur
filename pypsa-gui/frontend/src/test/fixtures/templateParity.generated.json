@@ -4958,6 +4958,7 @@
     "derived": false,
     "former_ids": [],
     "functions": {
+     "adequacy": "uses",
      "grid_compliance": "uses",
      "load_flow": "uses"
     },
@@ -8050,6 +8051,190 @@
    },
    {
     "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis says whether a control starts the battery by itself within seconds when a grid connection is overloaded, for example because the other connection has failed. Only then does the battery count at a grid connection that is still in use. Without it, the battery still does its planned work, such as peak shaving, and it counts in full when no grid connection is left. Only the reliability simulation reads it, and only for batteries; the dispatch does not.\n\n## Example\n\nA site has two connections of 60 MW and a load of 80 MW. When one fails, a battery of 20 MW helps only if its control starts it before the other connection trips.\n",
+    "id": "storage_unit.automatic_overload_control",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "relief_control",
+    "options": [
+     "none",
+     "automatic"
+    ],
+    "options_plain": [
+     "No automatic control",
+     "Starts automatically"
+    ],
+    "order": 29,
+    "part": null,
+    "plain_name": "Automatic overload control",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "Whether a control starts the battery by itself within seconds when a grid connection is overloaded.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThese are the grid connections whose overload starts the battery. The battery counts only when its control watches every connection of the site that is in use. Connections that are entered as one physical connection need only one tick.\n\n## Example\n\nA site with two connections and a control that watches only the first one: the battery is not counted, and the result says so.\n",
+    "id": "storage_unit.connections_it_watches",
+    "kind": "text",
+    "legacy_group": "performance",
+    "model_name": "relief_protects",
+    "options": [],
+    "options_plain": [],
+    "order": 30,
+    "part": null,
+    "plain_name": "Connections it watches",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "The grid connections whose overload starts the battery.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is the time from the overload until the battery gives its full power. It must be more than 0 and at most 60 seconds, because a slower start can't relieve an overload. The result does not compare it with how long the connection can carry the overload.\n\n## Example\n\nA control that measures the current and starts the battery within 2 seconds has the value 2.\n",
+    "id": "storage_unit.starts_within",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "relief_response_s",
+    "options": [],
+    "options_plain": [],
+    "order": 31,
+    "part": null,
+    "plain_name": "Starts within",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "The time from the overload to full power.",
+    "unit_display": "s",
+    "unit_storage": "s"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is the share of the control's starts that fail. The reliability simulation draws it anew for every overload; when the start fails, the battery gives only its planned output.\n\n## Example\n\nWith 1 %, the battery misses one overload in a hundred.\n",
+    "id": "storage_unit.fails_to_start",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "relief_failure_on_demand",
+    "options": [],
+    "options_plain": [],
+    "order": 32,
+    "part": null,
+    "plain_name": "Fails to start",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 100.0,
+    "scope": "StorageUnit",
+    "short_help": "Share of the control's starts that fail.",
+    "unit_display": "%",
+    "unit_storage": "fraction"
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis names where the control's data comes from, such as a datasheet, a test report or a contract. It changes no figure; a result without it says that no source is given.\n\n## Example\n\n“Factory acceptance test, protection relay, 2026”.\n",
+    "id": "storage_unit.source",
+    "kind": "text",
+    "legacy_group": "performance",
+    "model_name": "relief_source",
+    "options": [],
+    "options_plain": [],
+    "order": 33,
+    "part": null,
+    "plain_name": "Source",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "Where the control's data comes from: a datasheet, a test or a contract.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
     "blank": "keep",
     "default": {
      "source": "none",
@@ -8876,6 +9061,190 @@
     "short_help": "How long one forced outage lasts on average.",
     "unit_display": "h",
     "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis says whether a control starts the battery by itself within seconds when a grid connection is overloaded, for example because the other connection has failed. Only then does the battery count at a grid connection that is still in use. Without it, the battery still does its planned work, such as peak shaving, and it counts in full when no grid connection is left. Only the reliability simulation reads it, and only for batteries; the dispatch does not.\n\n## Example\n\nA site has two connections of 60 MW and a load of 80 MW. When one fails, a battery of 20 MW helps only if its control starts it before the other connection trips.\n",
+    "id": "store.automatic_overload_control",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "relief_control",
+    "options": [
+     "none",
+     "automatic"
+    ],
+    "options_plain": [
+     "No automatic control",
+     "Starts automatically"
+    ],
+    "order": 22,
+    "part": null,
+    "plain_name": "Automatic overload control",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "Whether a control starts the battery by itself within seconds when a grid connection is overloaded.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThese are the grid connections whose overload starts the battery. The battery counts only when its control watches every connection of the site that is in use. Connections that are entered as one physical connection need only one tick.\n\n## Example\n\nA site with two connections and a control that watches only the first one: the battery is not counted, and the result says so.\n",
+    "id": "store.connections_it_watches",
+    "kind": "text",
+    "legacy_group": "performance",
+    "model_name": "relief_protects",
+    "options": [],
+    "options_plain": [],
+    "order": 23,
+    "part": null,
+    "plain_name": "Connections it watches",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "The grid connections whose overload starts the battery.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is the time from the overload until the battery gives its full power. It must be more than 0 and at most 60 seconds, because a slower start can't relieve an overload. The result does not compare it with how long the connection can carry the overload.\n\n## Example\n\nA control that measures the current and starts the battery within 2 seconds has the value 2.\n",
+    "id": "store.starts_within",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "relief_response_s",
+    "options": [],
+    "options_plain": [],
+    "order": 24,
+    "part": null,
+    "plain_name": "Starts within",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "The time from the overload to full power.",
+    "unit_display": "s",
+    "unit_storage": "s"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is the share of the control's starts that fail. The reliability simulation draws it anew for every overload; when the start fails, the battery gives only its planned output.\n\n## Example\n\nWith 1 %, the battery misses one overload in a hundred.\n",
+    "id": "store.fails_to_start",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "relief_failure_on_demand",
+    "options": [],
+    "options_plain": [],
+    "order": 25,
+    "part": null,
+    "plain_name": "Fails to start",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 100.0,
+    "scope": "Store",
+    "short_help": "Share of the control's starts that fail.",
+    "unit_display": "%",
+    "unit_storage": "fraction"
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis names where the control's data comes from, such as a datasheet, a test report or a contract. It changes no figure; a result without it says that no source is given.\n\n## Example\n\n“Factory acceptance test, protection relay, 2026”.\n",
+    "id": "store.source",
+    "kind": "text",
+    "legacy_group": "performance",
+    "model_name": "relief_source",
+    "options": [],
+    "options_plain": [],
+    "order": 26,
+    "part": null,
+    "plain_name": "Source",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "relief_control": "automatic"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "Where the control's data comes from: a datasheet, a test or a contract.",
+    "unit_display": "",
+    "unit_storage": ""
    },
    {
     "aliases": [],
@@ -10069,7 +10438,7 @@
      "Generation side (shifting, reserve)",
      "Both sides"
     ],
-    "order": 29,
+    "order": 34,
     "part": null,
     "plain_name": "Battery role",
     "range": null,
@@ -10192,7 +10561,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "2610fbb1327a53848b714e572ad6847ff3e5d8ad2205ae0bd8da4e35ef46f700"
+  "version": "4b7ac0ed832408c263543085162aacbb439fa33c059a4148afeffbdecdb51f77"
  },
  "schemas": {
   "Bus": {
@@ -13797,6 +14166,107 @@
        "technical_name": "mttr_hours",
        "unit_display": "h",
        "unit_storage": "h"
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "Choose “Starts automatically” only if the site has, or will have, a control that starts the battery by itself within seconds when a connection is overloaded. The design then relies on it. Read for batteries by the reliability simulation only; the dispatch is unaffected.",
+       "key": "relief_control",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Automatic overload control",
+       "options": [
+        "none",
+        "automatic"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "relief_control",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "The grid connections whose overload starts the battery. Needed before the battery counts at the grid connection.",
+       "key": "relief_protects",
+       "key_param": false,
+       "kind": "text",
+       "label": "Connections it watches",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_protects",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "The time from the overload to full power. Needed before the battery counts at the grid connection.",
+       "key": "relief_response_s",
+       "key_param": false,
+       "kind": "number",
+       "label": "Starts within",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_response_s",
+       "unit_display": "s",
+       "unit_storage": "s"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Share of the control's starts that fail. Needed before the battery counts at the grid connection.",
+       "key": "relief_failure_on_demand",
+       "key_param": false,
+       "kind": "number",
+       "label": "Fails to start",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 100.0,
+       "technical_name": "relief_failure_on_demand",
+       "unit_display": "%",
+       "unit_storage": "fraction"
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "Where the control's data comes from: a datasheet, a test or a contract. A result without it says so.",
+       "key": "relief_source",
+       "key_param": false,
+       "kind": "text",
+       "label": "Source",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_source",
+       "unit_display": "",
+       "unit_storage": ""
       }
      ],
      "id": "performance",
@@ -14243,6 +14713,107 @@
        "technical_name": "mttr_hours",
        "unit_display": "h",
        "unit_storage": "h"
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "Choose “Starts automatically” only if the site has, or will have, a control that starts the battery by itself within seconds when a connection is overloaded. The design then relies on it. Read for batteries by the reliability simulation only; the dispatch is unaffected.",
+       "key": "relief_control",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Automatic overload control",
+       "options": [
+        "none",
+        "automatic"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "relief_control",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "The grid connections whose overload starts the battery. Needed before the battery counts at the grid connection.",
+       "key": "relief_protects",
+       "key_param": false,
+       "kind": "text",
+       "label": "Connections it watches",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_protects",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "The time from the overload to full power. Needed before the battery counts at the grid connection.",
+       "key": "relief_response_s",
+       "key_param": false,
+       "kind": "number",
+       "label": "Starts within",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_response_s",
+       "unit_display": "s",
+       "unit_storage": "s"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Share of the control's starts that fail. Needed before the battery counts at the grid connection.",
+       "key": "relief_failure_on_demand",
+       "key_param": false,
+       "kind": "number",
+       "label": "Fails to start",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 100.0,
+       "technical_name": "relief_failure_on_demand",
+       "unit_display": "%",
+       "unit_storage": "fraction"
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "Where the control's data comes from: a datasheet, a test or a contract. A result without it says so.",
+       "key": "relief_source",
+       "key_param": false,
+       "kind": "text",
+       "label": "Source",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "relief_control": "automatic"
+       },
+       "scale": 1.0,
+       "technical_name": "relief_source",
+       "unit_display": "",
+       "unit_storage": ""
       }
      ],
      "id": "performance",
