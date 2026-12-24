@@ -1207,7 +1207,9 @@ def _stage_fmea_top(st: _Study) -> None:
                 f"no Class-B Link evaluated{refused_note}", named=named)
         return _not_established(
             "no Class-B-eligible Links (no Link carries occurrence data)")
-    cost = fmea_solve_cost(k)          # frozen base + K; restore skipped
+    examined, not_examined = fmea_links(contingencies, st.remaining())
+    needed = st.solves + fmea_solve_cost(k)
+    cost = fmea_solve_cost(len(examined))  # frozen base + K; restore skipped
     if cost > st.remaining():
         return _not_established(
             f"not run: the sweep needs {cost} solves and budget_solves leaves "
@@ -1223,7 +1225,7 @@ def _stage_fmea_top(st: _Study) -> None:
     try:
         rows, restore = sw.run_class_b_sweep(
             fcopy, st.lock, cfg, log_queue=st.log_queue,
-            stop_event=st.stop_event, restore_base=False)
+            stop_event=st.stop_event, only=set(examined), restore_base=False)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("fmea_top sweep failed")
         # A failed frozen base solve is a real LP solve; charge it.
@@ -1258,6 +1260,8 @@ def _stage_fmea_top(st: _Study) -> None:
     unsolved = [{"id": r["id"], "status": r["status"]}
                 for r in rows if not r.get("failure_mode")]
     notes = [FMEA_TOP_LINK_PRIMARY_NOTE]
+    if not_examined:
+        notes.append(not_examined_text(not_examined, needed))
     if closed:
         notes.append(f"import Link(s) closed by the pack excluded: {closed}")
     if _vintage_bounds_active(st.network):
@@ -1270,6 +1274,7 @@ def _stage_fmea_top(st: _Study) -> None:
         "rows": class_b_rows[:top_n],
         "top_n": top_n,
         "k_links": k,
+        **({"not_examined": not_examined} if not_examined else {}),
         "ranked": len(ranked),
         "unsolved": unsolved,
         "in_metric_scope_counts": {
@@ -1323,6 +1328,29 @@ def frontier_point_count(remaining: int, budget_solves: int) -> int:
     from services.adequacy.frontier import MAX_FRONTIER_POINTS
     return min(remaining, max(2, math.floor(FRONTIER_BUDGET_SHARE * budget_solves)),
                MAX_FRONTIER_POINTS)
+
+
+def fmea_links(contingencies: list[dict], remaining: int) -> tuple[list, list]:
+    """``(names to examine, names left out)`` of ``sweep.class_b_scan``'s Links.
+    All of them where the solves left allow it. Else those that supply
+    electricity, as one whole group: a machine of the process leaves the hours
+    without electricity as they are. Never a part of either group, since a
+    partial ranking would mislead."""
+    every = [c["meta"]["name"] for c in contingencies]
+    supply = [c["meta"]["name"] for c in contingencies
+              if c["meta"]["in_metric_scope"]]
+    if fmea_solve_cost(len(every)) <= remaining or not supply \
+            or fmea_solve_cost(len(supply)) > remaining:
+        return every, []
+    return supply, [x for x in every if x not in supply]
+
+
+def not_examined_text(names: list[str], needed: int) -> str:
+    """Which Links ``fmea_links`` left out of the ranking, and what would examine them."""
+    from services.adequacy.rare_outages import quoted
+
+    return (f"not examined, because the study has too few calculation steps for them: {quoted(names)}; "
+            f"it would need at least {needed}")
 
 
 def fmea_solve_cost(k_links: int) -> int:
