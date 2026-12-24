@@ -83,6 +83,7 @@ def run(
     with_gh=True,
     comments=None,
     login="mlhaochang",
+    branch="claude/feature",
     workflows=WORKFLOWS_DONE,
     script=SCRIPT,
     **env,
@@ -111,6 +112,7 @@ def run(
             "comments = notes is not None and any('/comments?' in a for a in sys.argv)\n"
             "wf = any('/actions/runs' in a for a in sys.argv)\n"
             f"out = {wf_rows!r} if wf else notes if comments else {rows!r}\n"
+            f"if '.head.ref' in sys.argv: sys.exit(print({branch!r}))\n"
             "page = int(next((a.split('&page=')[1] for a in sys.argv if '&page=' in a), 1))\n"
             "sys.stdout.write(''.join(out.splitlines(True)[page * 100 - 100 : page * 100]))\n"
             f"sys.exit({gh_exit})\n"
@@ -1064,6 +1066,102 @@ def test_equal_content_does_not_skip_the_wait(repos, batch):
     assert status == 1, out
     assert "carries (same tree as the approved commit merged with master)" in out
     assert f"{WAIT}: blocks" in out
+
+
+def fixed_and_approved(remote):
+    """A batch merged, a small fix on top, and the OK on that head."""
+    approved_pr_merging_a_batch(remote)
+    return publish_pr(remote, {"gridspine/x.py": "fixed\n"}, "small fix")
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_current_ok_does_not_remove_the_wait(repos, template_script, template):
+    remote, clone = repos
+    head = fixed_and_approved(remote)
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    status, out = gate(clone, head, **kw)
+    assert status == 1, out
+    assert f"GK OK @{head}: current" in out
+    assert f"{WAIT}: blocks" in out
+    assert WAIT in out.split("RESULT: blocked")[1]
+    land(remote, "claude/batch-a")
+    status, out = gate(clone, head, **kw)
+    assert status == 0, out
+    assert "waits for" not in out
+
+
+def test_the_wait_is_printed_under_a_stale_ok_and_with_no_ok(repos):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    publish_pr(remote, {"gridspine/x.py": "fixed\n"}, "small fix")
+    out = gate(clone, old)[1]
+    assert f"GK OK @{old}: stale" in out and f"{WAIT}: blocks" in out
+    assert f"{WAIT}: blocks" in run(clone).stdout
+
+
+def test_a_batch_pr_on_top_of_another_batch_does_not_wait(repos):
+    remote, clone = repos
+    head = fixed_and_approved(remote)
+    git(remote, "branch", "claude/batch-top", head)
+    status, out = gate(clone, head, branch="claude/batch-top")
+    assert status == 0, out
+    assert "waits for" not in out
+
+
+@pytest.mark.parametrize("contains", ["at its tip", "below its tip"])
+def test_a_batch_that_contains_the_pr_is_not_the_one_to_wait_for(repos, contains):
+    remote, clone = repos
+    old = approved_pr_merging_a_batch(remote)
+    head = publish_pr(remote, {"gridspine/x.py": "fixed\n"}, "small fix")
+    git(remote, "branch", "-D", "claude/batch-a")
+    git(remote, "checkout", "-q", "-b", "claude/batch-7", head)
+    if contains == "below its tip":
+        commit(remote, {"member.py": "m\n"}, "another member")
+    git(remote, "checkout", "-q", "master")
+    assert "neither master nor a batch" in refused(clone, old, PREMERGE_WAIVE="")
+    status, out = gate(clone, head)
+    assert status == 1, out
+    assert "waits for batch claude/batch-7" not in out
+    assert "it names claude/batch-a" in out.split("RESULT: blocked")[1]
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_lost_batch_commit_is_named_under_a_current_ok(
+    repos, template_script, template
+):
+    remote, clone = repos
+    head = fixed_and_approved(remote)
+    git(remote, "branch", "-D", "claude/batch-a")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    status, out = gate(clone, head, **(kw if template else {}))
+    assert status == 1, out
+    assert "it names claude/batch-a" in out.split("RESULT: blocked")[1]
+
+
+def test_stacked_work_under_a_current_ok_is_no_wait(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/other", {"other.py": "o\n"})
+    head = merge_into_pr(remote, "claude/other")
+    status, out = gate(clone, head)
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("mode", ["symlink", "executable"])
+def test_a_note_that_is_no_plain_file_is_named(repos, mode):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "pr")
+    note = remote / ".scratch" / "n.md"
+    note.parent.mkdir()
+    if mode == "symlink":
+        note.symlink_to("../a.py")
+    else:
+        note.write_text("n\n")
+        note.chmod(0o755)
+    sha = publish_pr(remote, {}, "odd note")
+    assert sha[:7] in refused(clone, old)
 
 
 def test_a_newer_not_ok_blocks_even_when_the_ok_carries(repos):

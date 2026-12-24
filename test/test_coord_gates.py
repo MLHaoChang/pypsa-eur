@@ -14,12 +14,14 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 
 import pytest
 from gates import (  # noqa: E402
+    UNTESTED,
     carried,
     ci_state,
     fetch_targets,
     names,
     needs,
     review_states,
+    waiting,
 )
 from verdicts import verdicts  # noqa: E402
 
@@ -192,22 +194,23 @@ def test_an_old_ok_that_carries_is_fetched_and_named(
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
     states = review_states(markers, head)
-    assert carried(states, markers, files, 7, head, "master")[0]["GK"] == word
+    assert carried(states, markers, files, 7, head, "master")["GK"] == word
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize(
-    "then, word, waiting",
+    "then, branch, word, wait",
     [
-        ("nothing", "carried ok", True),
-        ("landed", "carried ok", False),
-        ("rebuilt", "carried ok", True),
-        ("deleted", "old ok", False),
+        ("nothing", "claude/x", "carried ok", "waits"),
+        ("fixed and approved", "claude/x", "ok", "waits"),
+        ("nothing", "claude/batch-top", "carried ok", None),
+        ("landed", "claude/x", "carried ok", None),
+        ("rebuilt", "claude/x", "carried ok", "waits"),
+        ("deleted", "claude/x", "old ok", "check"),
+        ("in a batch with the PR", "claude/x", "old ok", "check"),
     ],
 )
-def test_a_carried_batch_merge_waits_for_the_batch(
-    tmp_path, monkeypatch, then, word, waiting
-):
+def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word, wait):
     remote, clone = tmp_path / "remote", tmp_path / "clone"
     remote.mkdir()
     git(remote, "init", "-q", "-b", "master")
@@ -219,7 +222,11 @@ def test_a_carried_batch_merge_waits_for_the_batch(
     commit(remote, "other.py", "o\n")
     git(remote, "checkout", "-q", "-b", "pr", "master")
     old = commit(remote, "gridspine/x.py", "x\n")
-    git(remote, "merge", "-q", "--no-ff", "-m", "batch", "claude/batch-a")
+    git(
+        remote, "merge", "-q", "--no-ff", "-m", "merge claude/batch-a", "claude/batch-a"
+    )
+    if then == "fixed and approved":
+        old = commit(remote, "gridspine/x.py", "fixed\n")
     head = git(remote, "rev-parse", "HEAD")
     git(remote, "update-ref", "refs/pull/7/head", head)
     git(remote, "checkout", "-q", "master")
@@ -230,16 +237,58 @@ def test_a_carried_batch_merge_waits_for_the_batch(
         commit(remote, "kept.py", "k\n")
         git(remote, "checkout", "-q", "master")
         git(remote, "merge", "-q", "--no-ff", "-m", "land", "claude/batch-a2")
-    elif then == "deleted":
+    elif then in ("deleted", "in a batch with the PR"):
         git(remote, "branch", "-q", "-D", "claude/batch-a")
+        if then != "deleted":
+            git(remote, "branch", "claude/batch-7", head)
     monkeypatch.chdir(clone)
     fetch_targets.cache_clear()
     markers = [("GK", "OK", old[:12])]
-    states, waits = carried(
-        review_states(markers, head), markers, ENGINE, 7, head, "master"
-    )
-    assert states["GK"] == word
-    assert waits == (["waits for batch claude/batch-a to land"] if waiting else [])
+    states = review_states(markers, head)
+    assert carried(states, markers, ENGINE, 7, head, "master")["GK"] == word
+    lines = waiting(7, head, branch, "master")
+    if wait == "waits":
+        assert lines == ["waits for batch claude/batch-a to land"]
+    elif wait == "check":
+        assert len(lines) == 1 and "it names claude/batch-a" in lines[0]
+    else:
+        assert lines == []
+
+
+def test_a_wait_that_git_cannot_read_is_listed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no repository here
+    fetch_targets.cache_clear()
+    assert waiting(7, HEAD, "claude/x", "master") == ["batch wait not checked"]
+    fetch_targets.cache_clear()
+
+
+def runs(*rows):
+    """Check runs from (conclusion, name), with growing ids."""
+    return [("completed", c, n, i) for i, (c, n) in enumerate(rows, 1)]
+
+
+LABELLED = [("skipped", n) for n in ("Changes", "GUI backend", "GUI frontend")]
+RAN = [(c, n) for _, c, n in GREEN]
+
+
+@pytest.mark.parametrize(
+    "rows, state",
+    [
+        (LABELLED, UNTESTED),
+        ([("cancelled", "Changes"), *LABELLED], UNTESTED),
+        ([("cancelled", "GUI backend"), *LABELLED, *RAN], "ok"),
+        ([*RAN, *LABELLED], "ok"),
+        ([("failure", "GUI frontend"), *LABELLED], "failed: GUI frontend"),
+        ([("cancelled", "GUI backend")], "failed: GUI backend"),
+    ],
+    ids=["skipped", "cut", "label-off", "label-after", "failure-kept", "plain-cancel"],
+)
+def test_runs_the_label_skipped_are_not_ok(rows, state):
+    assert ci_state(runs(*rows)) == state
+
+
+def test_untested_is_one_line_under_needs():
+    assert needs(ENGINE, ALL_OK, UNTESTED) == [UNTESTED]
 
 
 def test_a_wait_is_listed_under_needs():
@@ -252,5 +301,5 @@ def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
     fetch_targets.cache_clear()
     markers = [("GK", "OK", OLD)]
     states = review_states(markers, HEAD)
-    assert carried(states, markers, ENGINE, 7, HEAD, "master")[0]["GK"] == "old ok"
+    assert carried(states, markers, ENGINE, 7, HEAD, "master")["GK"] == "old ok"
     fetch_targets.cache_clear()

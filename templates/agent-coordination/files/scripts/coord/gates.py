@@ -11,8 +11,9 @@ Show what each open PR still needs on its current head: reviews and checks.
 Reads GitHub through ``gh``. It is an overview for the coordinator and the
 merge lead; ``premerge.sh`` stays the gate. An OK on an older head reads
 "carried ok" when ``carries.py`` says it holds (commits are fetched), and
-"old ok" otherwise, always on a gate-file PR. A carried OK over a batch merge
-"waits for batch ... to land" until that batch is on the base branch. "builder fixes" means the NOT OK is on this head; "re-check this
+"old ok" otherwise, always on a gate-file PR. A head that merged a batch "waits
+for batch ... to land" until that batch is on the base branch, whatever the OKs
+say. "builder fixes" means the NOT OK is on this head; "re-check this
 head" means the reviewer is up. A script cannot tell whether a PR touches a trust boundary, so a
 code PR with no security verdict says "security: settle", never "ready".
 """
@@ -27,8 +28,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-from carries import GATE, carries
-from ci_required import missing
+from carries import GATE, batch_waits, carries
+from ci_required import label_skip, missing
 from verdicts import verdicts
 
 REPO = "{{REPO}}"
@@ -39,6 +40,7 @@ TEST = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
 )
 GOOD = ("success", "skipped")  # as premerge.sh
+UNTESTED = "own tests skipped, needs the batch's full test"
 
 
 def review_states(markers, head):
@@ -51,11 +53,25 @@ def review_states(markers, head):
 
 
 def ci_state(runs):
-    """``runs``: (status, conclusion, name, id); the newest run of a name counts."""
-    latest = {n: (s, c) for s, c, n, _ in sorted(runs, key=lambda r: r[3])}
+    """
+    ``runs``: (status, conclusion, name, id); the newest run of a name counts.
+
+    Runs the label ``lands-in-batch`` skipped or ended follow ``ci_required.py``.
+    """
+    runs = list(runs)
+    drop, untested = label_skip(runs)
+    latest = {}
+    for status, conclusion, name, run_id in sorted(runs, key=lambda r: r[3]):
+        # A skipped run never stands in for one that ran.
+        if run_id not in drop and (
+            conclusion != "skipped" or latest.get(name, ("", "skipped"))[1] == "skipped"
+        ):
+            latest[name] = (status, conclusion)
     failed = [n for n, (s, c) in latest.items() if s == "completed" and c not in GOOD]
     if failed:
         return "failed: " + ", ".join(sorted(failed))
+    if untested:
+        return UNTESTED
     rows = [(s, c, n) for n, (s, c) in latest.items()]
     if not rows or missing(rows) or any(s != "completed" for s, _, _ in rows):
         return "running"
@@ -84,7 +100,7 @@ def needs(files, states, ci, waits=()):
     if code and not gate and states["SECURITY"] == "-":
         out.append("SECURITY: settle whether it is needed")
     if ci != "ok":
-        out.append(f"CI {ci}")
+        out.append(ci if ci == UNTESTED else f"CI {ci}")
     return out + list(waits)
 
 
@@ -105,23 +121,44 @@ def fetch_targets(base):
     )
 
 
-def carried(states, markers, files, number, head, base):
-    """
-    ``states`` with each "old ok" that ``carries.py`` holds as "carried ok".
+def commits_here(number, shas):
+    """Fetch the PR's head unless every commit is here; True when all are."""
+    commits = [f"{sha}^{{commit}}" for sha in shas]
+    if all(git_ok("cat-file", "-e", c) for c in commits):
+        return True
+    git_ok("fetch", "-q", "origin", f"refs/pull/{number}/head")
+    return all(git_ok("cat-file", "-e", c) for c in commits)
 
-    Also returns the "waits for batch ..." lines of those.
-    """
+
+def waiting(number, head, branch, base):
+    """The lines that hold the head for a merged batch; a batch PR has none."""
+    if branch.startswith("claude/batch-"):
+        return []
+    unread = ["batch wait not checked"]
+    if not (fetch_targets(base) and commits_here(number, [head])):
+        return unread
+    try:
+        return batch_waits(
+            head,
+            f"refs/remotes/origin/{base}",
+            base,
+            "refs/remotes/origin/claude/batch-*",
+        )
+    except (RuntimeError, OSError):
+        return unread
+
+
+def carried(states, markers, files, number, head, base):
+    """``states`` with each "old ok" that ``carries.py`` holds as "carried ok"."""
     last = {who: sha for who, _, sha in markers}
     old = {who: last[who] for who, state in states.items() if state == "old ok"}
     if not old or any(GATE.match(f) for f in files) or not fetch_targets(base):
-        return states, []
-    commits = [f"{sha}^{{commit}}" for sha in (head, *old.values())]
-    if not all(git_ok("cat-file", "-e", c) for c in commits):
-        git_ok("fetch", "-q", "origin", f"refs/pull/{number}/head")
-    out, waits = dict(states), []
+        return states
+    commits_here(number, [head, *old.values()])
+    out = dict(states)
     for who, sha in old.items():
         try:
-            held, _, lines = carries(
+            held, _ = carries(
                 sha,
                 head,
                 f"refs/remotes/origin/{base}",
@@ -132,8 +169,7 @@ def carried(states, markers, files, number, head, base):
             continue
         if held:
             out[who] = "carried ok"
-            waits += [x for x in lines if x not in waits]
-    return out, waits
+    return out
 
 
 def gh(path):
@@ -205,8 +241,11 @@ def main():
             )
             try:
                 head, states, markers, files, ci = job.result()
-                states, waits = carried(
+                states = carried(
                     states, markers, files, pr["number"], head, pr["base"]["ref"]
+                )
+                waits = waiting(
+                    pr["number"], head, pr["head"]["ref"], pr["base"]["ref"]
                 )
                 left = needs(files, states, ci, waits)
             except (RuntimeError, KeyError, ValueError) as exc:

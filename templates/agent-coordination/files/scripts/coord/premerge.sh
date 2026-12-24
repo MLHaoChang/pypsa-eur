@@ -277,7 +277,6 @@ echo "== reviewer verdicts"
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
 carry_why=
-batch_waits=  # "waits for batch ... to land" lines of the carried OKs
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
 gh_pages() { # gh_pages <path> <jq that prints one line per item>
   local p=1 out n
@@ -291,16 +290,12 @@ gh_pages() { # gh_pages <path> <jq that prints one line per item>
 }
 
 # Batches the merge lead prepared; without a fresh list no batch merge carries.
-batches=
+batches= batches_read=0
 if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remote/claude/batch-*"; then
-  batches="refs/remotes/$remote/claude/batch-*"
+  batches="refs/remotes/$remote/claude/batch-*" batches_read=1
 fi
 verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  local rc=0
-  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches") || rc=$?
-  ((rc == 3)) || return "$rc"
-  batch_waits+=$(sed 1d <<<"$carry_why")$'\n'  # carried, but the landing waits
-  carry_why=$(sed -n 1p <<<"$carry_why")
+  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches")
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -337,16 +332,28 @@ if verdicts=$(command -v gh >/dev/null &&
     fi
     ((held)) || { fail=1; reasons+=("$who OK not on this head"); }
   done
-  while IFS= read -r line; do
-    [[ -n $line ]] || continue
-    echo "$line: blocks"
-    fail=1
-    reasons+=("$line")
-  done < <(sort -u <<<"$batch_waits")
 else
   echo "verdicts: not read"
   fail=1
   reasons+=("verdicts: not read")
+fi
+
+# The wait for a merged batch depends on the head, not on any OK. A batch PR (its
+# own branch is claude/batch-*, as GitHub names it) brings batches in by design.
+branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
+if [[ $branch != claude/batch-* ]]; then
+  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$base_sha" "$base_branch" "$batches"); then
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      echo "$line: blocks"
+      fail=1
+      reasons+=("$line")
+    done <<<"$waits"
+  else
+    echo "batch wait: not checked: blocks"
+    fail=1
+    reasons+=("batch wait: not checked")
+  fi
 fi
 
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
