@@ -891,7 +891,8 @@ class SolverConfigSchema(BaseModel):
     # Per-investment-period upper bound on overnight CAPEX (€). Keyed by
     # period year (str). Empty / missing entries are unconstrained. Adds an
     # LP constraint Σ overnight_cost × Δp_nom ≤ budget[P] for all
-    # extendable assets with build_year=P.
+    # extendable assets with build_year=P; on a single-period project one
+    # budget covers them all.
     capex_budget_per_period: dict[str, float] = {}
     # Security-Constrained LOPF (N-1). When `sclopf` is True and mode == "lopf",
     # solver_service routes the solve through PyPSA's
@@ -989,6 +990,16 @@ class SolverConfigSchema(BaseModel):
     # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
     # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
     business_case: dict[str, Any] | None = None
+    # The goal of the integrated design; `services/integrated_design/goal.py` has its form. Explicit null clears it.
+    design_goal: dict[str, Any] | None = None
+
+    @field_validator("design_goal")
+    @classmethod
+    def _design_goal(cls, v: dict | None) -> dict | None:
+        from services.integrated_design import goal
+
+        return None if v is None else goal.validate(v)
+
     # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
     # None = no rows. Changes LP input, so it is in every solve fingerprint.
     envelope_floors: EnvelopeFloors | None = None
@@ -1015,6 +1026,14 @@ class ExcelImportSummary(ImportSummary):
     """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
 
     report: dict
+
+
+class MatpowerImportSummary(ImportSummary):
+    """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
+
+    notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):
@@ -1221,6 +1240,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: The cost is withheld: an older rule worked it out.
+    cost_out_of_date: bool = False
     period_basis: str | None = None
     #: Unserved energy reached and allowed, ‱ of demand.
     achieved_ens_permyriad: float | None = None
@@ -1546,6 +1567,8 @@ class EmissionsComparison(BaseModel):
     total_kt: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     by_carrier_kt: dict[str, CarrierPeriodValue] = Field(default_factory=dict)
     intensity_kg_per_mwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    #: Set while a fuel unit states no efficiency, so the figures are too low (E5-34).
+    efficiency_note: str | None = None
 
 
 class CarrierEconomics(BaseModel):
@@ -1819,6 +1842,11 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # True when the app now solves this project by a corrected rule that its
+    # stored solve did not have (`services/solver/solve_rules.py`). Compare
+    # says so above both sides: a plan from before a rule beside one from
+    # after it would show the correction as a difference between the projects.
+    solve_outdated: bool = False
     # Phase 1.
     capacity: CapacityComparison | None = None
     dispatch: DispatchComparison | None = None
