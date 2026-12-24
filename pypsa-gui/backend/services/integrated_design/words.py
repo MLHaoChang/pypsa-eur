@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs as I
@@ -213,9 +213,9 @@ def _number(value: float, digits: int) -> str:
     return f"{value:,.{digits}f}"
 
 
-def _plain(value: float) -> str:
-    """A number as it was typed, without an exponent."""
-    text = f"{value:.{6 if abs(value) < 1e5 else 12}g}"
+def _plain(value: float, digits: int = 6) -> str:
+    """A number as it was typed, without an exponent. Twelve ``digits`` hold every typed one, six are for a figure."""
+    text = f"{value:.{digits if abs(value) < 1e5 else 12}g}"
     return f"{Decimal(text):,f}"
 
 
@@ -235,10 +235,18 @@ def same_side(value: float, shown: float, limit: float) -> bool:
     return (value > limit, value < limit) == (shown > limit, shown < limit)
 
 
+class Draft(NamedTuple):
+    """A goal before any run, with what its sentence needs of the site."""
+
+    goal: C.Goal
+    period_names: tuple[str, ...] = ()
+    short_interruption: C.Boundary | None = None
+
+
 class _Of:
     """How the figures of a target, or of an index without a goal, are named and printed."""
 
-    def __init__(self, t: C.Target | C.Index, r: C.Result):
+    def __init__(self, t: C.Target | C.Index, r: C.Result | Draft):
         self.target = t
         self.at_most = C.INDICES[t.index].rule == C.AT_MOST
         share = t.share_of is not None
@@ -274,7 +282,7 @@ class _Of:
             self.short = self.long = _UNITS.get(t.unit, self.unit)
         if isinstance(t, C.Index):
             return
-        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale)}"
+        self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
@@ -868,7 +876,7 @@ def _goal_rows(t: _Told) -> dict:
     return _rows(rows)
 
 
-def goal_sentence(r: C.Result) -> str:
+def goal_sentence(r: C.Result | Draft) -> str:
     """The goal in one sentence, as the goal screen and the run say it."""
     least = (
         "Lowest investment" if r.goal.minimise == C.CAPEX else "Lowest lifetime cost"
@@ -882,8 +890,9 @@ def goal_sentence(r: C.Result) -> str:
         d = " or ".join(_plain(x) for x in days)
         word = "day" if days == [1] else "days"
         out += f" A missed delivery still counts when it is made up within {d} {word}."
-    if len(r.site.periods) > 1:
-        out += f" This holds in each of {_and(_clean(p.name) for p in r.site.periods)}."
+    names = r.period_names if isinstance(r, Draft) else [p.name for p in r.site.periods]
+    if len(names) > 1:
+        out += f" This holds in each of {_and(_clean(x) for x in names)}."
     return out
 
 
@@ -1058,7 +1067,7 @@ def _and_source(text: str, s: C.Source) -> str:
     return f"{_clean(text, 200)} · {_source(s)}"
 
 
-def _assumed(t: _Told) -> dict:
+def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
     """Every input that is assumed, by kind, with its value and its source. One that the user only confirmed counts."""
     # A dict, for the list of inputs can name a value again that a unit already has.
     r, out = t.r, {}
@@ -1155,12 +1164,12 @@ def _assumed(t: _Told) -> dict:
     unknown = not r.inputs or any(x.source is None for x in r.inputs)
     return {
         "kinds": kinds,
-        **_rows(rows),
+        **_rows(rows, most),
         "note": SOURCE_UNKNOWN if unknown else "",
     }
 
 
-def _answer(r: C.Result) -> dict:
+def _answer(r: C.Result, most_inputs: int) -> dict:
     # Here and not above: the tables are made with the names and the notation of this module.
     from services.integrated_design import curve, tables
 
@@ -1180,7 +1189,7 @@ def _answer(r: C.Result) -> dict:
         "missing": _rows(_missing(t)),
         "not_covered": _rows(C.NOT_MODELLED[k] for k in r.not_modelled),
         "added": _rows(_added(t)),
-        "assumed": _assumed(t),
+        "assumed": _assumed(t, most_inputs),
         "tables": tables.tables(t),
         "curve": curve.curve(t),
     }
@@ -1219,8 +1228,9 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design) -> dict:
-    """What the page, the report and the assistant show of a stored design (module docstring)."""
+def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+    """What the page, the report and the assistant show of a stored design (module docstring).
+    The report lists more of the assumed inputs."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1240,7 +1250,7 @@ def view(design: S.Design) -> dict:
         "stored_at": _time(design.stored_at) if shown else None,
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
-        "answer": _answer(shown) if shown else None,
+        "answer": _answer(shown, most_inputs) if shown else None,
     }
 
 

@@ -40,3 +40,15 @@ export default function ResultsOutOfDate({ figures = false }: { figures?: boolea
     </div>
   )
 }
+
+const asReason = (text: string) => {
+  const reason = text.replace(/^Out of date: /, '')
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`
+}
+
+/** `OUT_OF_DATE_REASON` and `OUT_OF_DATE_FIGURES_REASON`, or what is true when no input changed. */
+export function useOutOfDateReasons(): { reason: string; figures: string } {
+  return useOnlyRulesChanged()
+    ? { reason: asReason(RULES_CHANGED_TEXT), figures: asReason(RULES_CHANGED_FIGURES_TEXT) }
+    : { reason: OUT_OF_DATE_REASON, figures: OUT_OF_DATE_FIGURES_REASON }
+}

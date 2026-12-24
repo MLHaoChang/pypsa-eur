@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+// SPDX-License-Identifier: MIT
+/**
+ * Screenshot harness of the integrated design's goal page, as a component-level page (no app chrome, no backend): the
+ * real component on the backend's own pages (`src/pages/hubDesign/__fixtures__/integratedGoal.json`),
+ * and the assistant's approval card of a changed target (`integratedGoalCard.json`).
+ * Writes goal-<theme>-<mode>-<state>.png under outDir; commit only the `.small` copies (scripts/coord/shots.sh). The
+ * temporary page and entry are removed in `finally` (UX-RULES-1107).
+ *
+ * Usage: node scripts/integrated-goal-shots.mjs [outDir]      env: PORT (5199)
+ */
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.join(here, '..')
+const OUT = path.resolve(process.argv[2] || path.join(root, '..', '..', '.scratch', 'integrated-design', 'shots-goal'))
+const PORT = process.env.PORT || '5199'
+const HTML = path.join(root, 'src', 'integrated-goal-shots.tmp.html')
+const TSX = path.join(root, 'src', 'integrated-goal-shots.tmp.tsx')
+
+const entry = `
+import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import './index.css'
+import { IntegratedGoal } from './pages/hubDesign/IntegratedGoal'
+import { useUIStore } from './store/uiStore'
+import { EditCardTable } from './components/EditCard'
+import card from './pages/hubDesign/__fixtures__/integratedGoalCard.json'
+const q = new URLSearchParams(location.search)
+useUIStore.setState({ currentProject: 'p', uiMode: q.get('mode') })
+document.documentElement.dataset.theme = q.get('theme')
+createRoot(document.getElementById('root')).render(
+  <QueryClientProvider client={new QueryClient()}>
+    <div data-testid="harness" style={{ padding: 16, background: 'var(--color-bg)', color: 'var(--color-text)', width: Number(q.get('w')) }}>
+      {q.get('card') ? <EditCardTable card={card} guided={q.get('mode') === 'guided'} /> : <IntegratedGoal />}
+    </div>
+  </QueryClientProvider>)
+`
+const page = `<!doctype html><html><head><meta charset="utf-8" /><link rel="stylesheet" href="/brand.css" /></head>
+<body><div id="root"></div><script type="module" src="/src/integrated-goal-shots.tmp.tsx"></script></body></html>`
+const url = `http://127.0.0.1:${PORT}/src/integrated-goal-shots.tmp.html`
+
+// theme, mode, state, width, the part Guided stands on
+const SHOTS = [
+  ['light', 'guided', 'eh_datacenter', 560, 'Cost'], ['light', 'guided', 'eh_microgrid', 560, 'Reliability'],
+  ['light', 'guided', 'eh_h2_hub_staged', 560, 'Reliability'], ['light', 'guided', 'eh_ipp_hybrid', 560, 'Reliability'],
+  ['light', 'guided', 'left_out', 560, 'Sustainability'], ['light', 'guided', 'eh_datacenter', 560, 'Limits'],
+  ['light', 'guided', 'eh_datacenter', 560, 'Assumed values'], ['light', 'guided', 'nothing_ticked', 560, 'Reliability'],
+  ['light', 'guided', 'eh_microgrid', 340, 'Reliability'],
+  ['light', 'expert', 'eh_concentrator_staged', 1080, ''], ['light', 'expert', 'too_much', 1080, ''],
+  ['dark', 'expert', 'every_row', 1080, ''], ['dark', 'guided', 'nothing_more', 560, 'Reliability'], ['light', 'guided', 'typed', 560, 'Reliability'],
+  ['light', 'guided', 'too_much', 560, 'Cost'], ['light', 'guided', 'card', 480, ''],
+]
+const assumed = (section, card, message) => ({ code: 'assumed_x', severity: 'warning', section, card, message, acknowledged: false, target: { section, entity: message } })
+const FLOW = { sections: [{ section: 'assets', items: [
+  assumed('assets', 'capacity', 'Transformer repair time 1,178.5 h: confirm it.'), assumed('assets', 'commercial', 'Generator price € 0.9 m per MW: confirm it.')] }] }
+
+let vite
+const problems = []
+try {
+  const examples = JSON.parse(await fs.readFile(path.join(root, 'src/pages/hubDesign/__fixtures__/integratedGoal.json'), 'utf8'))
+  await fs.writeFile(TSX, entry); await fs.writeFile(HTML, page)
+  vite = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore', detached: true })
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(r => setTimeout(r, 500)) }
+  await fs.mkdir(OUT, { recursive: true })
+  const browser = await chromium.launch()
+  for (const [theme, mode, st, w, part] of SHOTS) {
+    const ctx = await browser.newContext({ viewport: { width: w + 40, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
+    const p = await ctx.newPage()
+    p.on('pageerror', e => problems.push(`${theme}/${mode}/${st}: ${e.message}`))
+    await p.route('**/api/projects/p/**', r => r.fulfill({ json: r.request().url().endsWith('/flow') ? FLOW : r.request().url().includes('/goal') ? examples[st] : { state: 'none', answer: null } }))
+    await p.goto(`${url}?theme=${theme}&mode=${mode}&w=${w}${st === 'card' ? '&card=1' : ''}`)
+    await p.getByTestId(st === 'card' ? 'chat-edit-card' : 'integrated-goal').waitFor()
+    if (part) await p.getByRole('button', { name: new RegExp(`${part}$`) }).first().click()
+    await p.waitForTimeout(400)
+    const at = part && w < 500 ? '-narrow' : part ? `-${part.toLowerCase().replace(' ', '-')}` : ''
+    await p.getByTestId('harness').screenshot({ path: path.join(OUT, `goal-${theme}-${mode}-${st}${at}.png`) })
+    await ctx.close()
+  }
+  await browser.close()
+} finally {
+  if (vite) process.kill(-vite.pid)
+  await fs.rm(TSX, { force: true }); await fs.rm(HTML, { force: true })
+}
+if (problems.length) { console.error(problems.join('\n')); process.exit(1) }
