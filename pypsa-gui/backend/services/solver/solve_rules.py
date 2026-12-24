@@ -19,9 +19,12 @@ from types import SimpleNamespace
 from typing import Any
 
 from services.solver import (
+    always_on,
     candidate_start,
     committable_ramp,
     module_units,
+    ramp_limits,
+    stopped_solves,
     whole_numbers,
 )
 from services.solver.cfe_constraint import converters_reach
@@ -145,12 +148,15 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "margin_counts_reach": (1, _margin_counts_reach),
