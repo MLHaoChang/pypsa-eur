@@ -38,8 +38,19 @@ def is_multi_period(n) -> bool:
 
 
 def has_stages(n) -> bool:
-    """True when the network itself is planned in investment periods, whatever the solver settings say."""
-    return is_multi_period(n) or len(n.investment_periods) > 0
+    """
+    True when the network's investment periods change what is in service, whatever the
+    solver settings say: more than one period, or a single one in which some part that is
+    switched on is not in service.
+    """
+    periods = list(n.investment_periods)
+    if len(periods) != 1:
+        return bool(periods) or is_multi_period(n)
+    for name in ("Generator", "Line", "Link", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not c.static.empty and (c.get_active_assets() & ~c.get_active_assets(periods[0])).any():
+            return True
+    return False
 
 
 def branches_change(n) -> bool:
