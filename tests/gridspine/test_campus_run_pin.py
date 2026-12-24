@@ -13,6 +13,8 @@ significant digits, so a solver's last-digit noise between platforms does
 not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
+``campus_invest_scope.json`` is pinned again since it holds the distance to the
+reactive limit (CAP-RESERVE-1); nothing else in the run moved.
 """
 
 from __future__ import annotations
@@ -108,7 +110,7 @@ MASTER = {
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "ac00d1e9b3fa13f7",
+        "campus_invest_scope.json": "9d3981e772c75860",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "6f5a2243bebf5f3b",
         "campus_investment.csv": "9b693e1f4e16191a",
@@ -135,7 +137,7 @@ MASTER = {
         "campus_hourly.csv": "2e8f3414f964249e",
         "campus_invest_dispatch.csv": "c834807693a8058b",
         "campus_invest_history.csv": "c6078fd66c944338",
-        "campus_invest_scope.json": "ac00d1e9b3fa13f7",
+        "campus_invest_scope.json": "97f2666efd35c5ae",
         "campus_invest_taps.csv": "52b585d00d11e42b",
         "campus_invested.yaml": "0cb841bf1d3dbc79",
         "campus_investment.csv": "4ac4c5344a1f1a95",

@@ -381,7 +381,10 @@ def test_the_pcc_switchgear_scope_is_a_study_setting_and_is_written(tmp_path, pr
     def scope():
         got = json.loads((run / INVEST_SCOPE_JSON).read_text())
         assert got["horizon"]["period_years"] == {"2030": 1, "2040": 1}                  # plan C14
-        return {k: v for k, v in got.items() if k != "horizon"}
+        # the bought site's distance to the reactive limit, both ways (CAP-RESERVE-1)
+        assert [d["direction"] for d in got["band_distance"]] == ["import", "export"]
+        assert got["band_hours_outside"] == 0
+        return {k: v for k, v in got.items() if k not in ("horizon", "band_distance", "band_hours_outside")}
     assert scope() == {"pcc_switchgear": "grid_operator", "parallel": rules, "pcc_tap_control": "campus", **hours}
     invest_campus(run)
     assert scope() == {"pcc_switchgear": "campus", "parallel": rules, "pcc_tap_control": "campus", **hours}
