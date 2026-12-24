@@ -38,13 +38,13 @@ Allowed to import pandapower (``static/``); never pypsa.
 import copy
 import math
 
-import pandapower.shortcircuit as sc
 import pandas as pd
 
 from gridspine.schema.contingency import FAULT_CASES, validate_fault_levels
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch
 from gridspine.static import series_caps as SC
+from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
 from gridspine.static.loadflow import _apply_loads
 from gridspine.templates.unit_params import UnitTemplates
@@ -78,7 +78,9 @@ FAULT_LEDGER = (
     "R/X = rx_sc, sn_mva = installed MW read as MVA (assumed)",
     "line end-of-fault conductor temperature 80 degC for the 60909 minimum "
     "case (endtemp_degree): standard practice, no conductor data in the case "
-    "(assumed)",
+    "(assumed). The temperature from the fault itself (fault_heat) is worked "
+    "out for a campus's cables only, not for these lines",
+    *VF.LEDGER,
 )
 
 
@@ -188,7 +190,7 @@ def fault_levels(net, dispatch, loads, hour, registry, templates, case="max") ->
         raise ContractError(f"case must be one of {sorted(FAULT_CASES)}, got {case!r}")
     work = fault_basis(SC.bypass_for_faults(copy.deepcopy(net)))  # IEC 60909-0: a bypassed series cap is neglected
     apply_fault_state(work, dispatch, loads, hour, registry, templates)
-    sc.calc_sc(work, fault="3ph", case=case)
+    VF.calc_sc(work, fault="3ph", case=case)
     res = work.res_bus_sc.reindex(work.bus.index)
     out = pd.DataFrame({
         "bus": work.bus["name"].values,

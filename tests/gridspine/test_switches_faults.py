@@ -398,14 +398,14 @@ def test_two_switches_in_series_carry_the_same():
 
 @pytest.mark.parametrize("wrong", [0.0, math.nan, 0.97])
 def test_shares_that_do_not_add_up_are_not_used(monkeypatch, wrong):
-    real = sc.calc_sc
+    real = CS.VF.calc_sc
 
     def spoiled(net, **kw):
         real(net, **kw)
         if kw.get("branch_results"):
             net.res_switch_sc["ikss_ka"] *= wrong
 
-    monkeypatch.setattr(CS.sc, "calc_sc", spoiled)
+    monkeypatch.setattr(CS.VF, "calc_sc", spoiled)
     row = switch(levels(boards(normal="closed", switch={"ik_rated_ka": t(12.0)})))
     assert (row["basis"], row["adequate"]) == ("share_unknown", False)
 

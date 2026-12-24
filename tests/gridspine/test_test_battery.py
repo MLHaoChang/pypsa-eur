@@ -811,20 +811,20 @@ def test_fault_impedance_follows_the_corrected_source_by_hand():
     )
 
 
-def test_lv_end_takes_c_min_095_from_the_source_un():
-    # 0.4 kV PoC, Sk 5 / 10 MVA: Sk-max |Z1| = 0.95 * 0.16 / 10 = 0.0152 ohm,
+def test_lv_end_takes_c_min_090_from_the_source_un():
+    # 0.4 kV PoC, Sk 5 / 10 MVA: Sk-max |Z1| = 0.90 * 0.16 / 10 = 0.0144 ohm,
     # Sk-min |Z1| = 1.1 * 0.16 / 5 = 0.0352 ohm.
     cases = {c.case_id: c for c in _bb(5, 10, 3, 10)}
     strong = cases["fault_3ph_skmax_xrmax_v000"].grid
     weak = cases["fault_3ph_skmin_xrmin_v000"].grid
-    assert (voltage_factor(strong, 0.4), voltage_factor(weak, 0.4)) == (0.95, 1.1)
+    assert (voltage_factor(strong, 0.4), voltage_factor(weak, 0.4)) == (0.90, 1.1)
     assert abs(thevenin_impedances_ohm(strong, 0.4)[0]) == pytest.approx(
-        0.0152, rel=1e-12
+        0.0144, rel=1e-12
     )
     assert abs(thevenin_impedances_ohm(weak, 0.4)[0]) == pytest.approx(
         0.0352, rel=1e-12
     )
-    assert voltage_factor(strong, 1.0) == 0.95  # "at or below 1 kV"
+    assert voltage_factor(strong, 1.0) == 0.90  # "at or below 1 kV"
     assert voltage_factor(Thevenin("g", 10.0, 3.0, c_kind="unity"), 0.4) == 1.0
 
 

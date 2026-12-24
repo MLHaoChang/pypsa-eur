@@ -1,3 +1,4 @@
 "bridge": "Bridge energy of the UPS and grid-forming units",
 "ups": "UPS ride-through",
+"settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
 (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),

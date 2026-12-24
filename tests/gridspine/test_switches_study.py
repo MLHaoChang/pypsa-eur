@@ -273,6 +273,17 @@ def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
     assert ratings["assumptions"][-1]["name"] == "switch_position"
 
 
+def test_the_minimum_with_hot_cables_is_not_calculated_with_switches(tmp_path):
+    """The sequence networks behind it know none. The column is there, so the run does not read as an older one."""
+    spec = rated(mill("A"))
+    levels = pd.read_csv(study(tmp_path, spec, {0: {}})[0] / cs.SHORT_CIRCUIT_CSV)
+    assert levels["ikss_min_end_ka"].isna().all()
+    assert levels["ikss_min_ka"].notna().any()
+    campus = build_campus(spec, SIZE)
+    with pytest.raises(ContractError, match="not supported"):
+        campus_sc.campus_fault_levels(campus, set(), end_of_fault=True)
+
+
 def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
     levels = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV)

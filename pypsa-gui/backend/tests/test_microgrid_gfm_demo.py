@@ -127,7 +127,7 @@ def test_the_microgrid_gets_a_recommendation_it_can_apply(user_and_db, reset_bac
     # The demo starts from the grid-forming settings the template shipped
     # before study-harness 40 (4 % droop, τ_f 0.1 s), so that there is something
     # to improve: the retuned ones were already chosen for this check. As shipped
-    # the template fails it in 33 of its 504 hours, 9 of them for lack of stored energy
+    # the template fails it in 36 of its 504 hours, 15 of them for lack of stored energy
     # (E3-02), which no setting mends; hence the half-full batteries.
     monkeypatch.setattr(H, "MG_GFM_DROOP_PCT", PRE_SH40_GFM[0])
     monkeypatch.setattr(H, "MG_GFM_TAU_F_S", PRE_SH40_GFM[1])

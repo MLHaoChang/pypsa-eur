@@ -301,9 +301,9 @@ def test_n_plus_k_leaves_out_the_largest_genset_and_needs_one_left():
     small, large = cold_gen("S", p_n=6.0, start=30.0), cold_gen("L", p_n=10.0, start=10.0)
     res = F.e4_ups_bridged([small, large], [2.0], redundancy_n=1, dt=1e-3, t_end=30.0)
     assert res.dropped == ["L"] and res.ready_s == 35.0                  # the small one's 30 + 5 s
-    assert F.e4_ups_bridged([small, large], [2.0], dt=1e-3, t_end=30.0).ready_s == 35.0
-    with pytest.raises(ContractError, match="N\\+k"):
-        F.e4_ups_bridged([large], [2.0], redundancy_n=1)
+    assert F.e4_ups_bridged([small, large], [2.0], dt=1e-3, t_end=30.0).ready_s == 40.0   # 30 + 5 + 5
+    none = F.e4_ups_bridged([large], [2.0], redundancy_n=1)
+    assert not none.complete and none.blocks == [] and none.short == "no genset is left to start with L out"
 
 
 # ── E4 runs each block until its tail is steady, and once per fleet ────────
@@ -422,7 +422,7 @@ def test_hours_with_the_same_fleet_share_one_e4_pickup_and_keep_their_own_bridge
         # another hour: the same gensets at another dispatch and join, another UPS energy
         moved = [dataclasses.replace(gens[0], p0=4.0, join_s=0.0)]
         two = F.e4_ups_bridged(moved, blocks, [("U", 6.0, 0.001)], cache=cache)
-        assert len(calls) == n and two.blocks is one.blocks
+        assert len(calls) == n and all(a is b for a, b in zip(two.blocks, one.blocks, strict=True))
         assert one.bridge[0].ok and not two.bridge[0].ok              # the bridge is each hour's own
         # anything that reaches the simulation is in the key
         for other in (dict(blocks=[2.0, 3.0]), dict(dt=1e-3), dict(gensets=[cold_gen(h=2.0)]), dict(f0=60.0)):
@@ -634,6 +634,30 @@ def test_the_emt_inputs_by_hand():
     absent = ups_rows()
     absent.loc[absent["unit_id"] == "GEN1", ["p_mw", "status"]] = [0.0, 0]
     assert F.emt_inputs(camp, absent)["gfl_share"] == pytest.approx(16.5 / 38.5)
+
+
+def test_an_island_strength_that_is_not_calculated_is_said_and_never_dropped(monkeypatch):
+    """One converter bus without a minimum current makes the whole strength "not calculated" (E2-13): the
+    smaller of the others would read as if it had been judged, whatever the order of the buses."""
+    from gridspine.schema.island import CONVERTER_KINDS
+    from gridspine.static import island_sc
+
+    two = ups_campus_spec()
+    two["campus"]["units"]["PV1"]["bus"] = "MV2"
+    camp, real = build_campus(two), island_sc.island_fault_levels
+    buses = list(dict.fromkeys(camp.units.loc[camp.units["kind"].isin(CONVERTER_KINDS), "bus"]))
+    assert len(buses) > 1
+    for lost in buses:
+        def levels(*a, lost=lost, **kw):
+            lv = real(*a, **kw)
+            lv.loc[lv["bus"] == lost, "ikss_min_ka"] = math.nan
+            return lv
+        monkeypatch.setattr(island_sc, "island_fault_levels", levels)
+        assert math.isnan(F.emt_inputs(camp, ups_rows())["island_scr"]), lost
+    said = "island SCR not calculated, with 60% grid-forming"
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.6) == [said]
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.5) == []
+    assert F.emt_flags(m_at(-0.1), lim()) == []
 
 
 def test_a_unit_not_built_in_the_period_is_not_in_the_island():

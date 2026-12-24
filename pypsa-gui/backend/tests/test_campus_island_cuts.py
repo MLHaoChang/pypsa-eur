@@ -340,6 +340,31 @@ def test_an_early_stop_does_not_rename_another_failure_of_its_hour(saved):
                        "5 of 2030 · grid opens (E1) at hour 5 of 2030")
 
 
+@pytest.mark.parametrize("asked, words", [(2, "pass"), (3, "stopped after block 2 of 3 at hour 5")])
+def test_the_blocks_an_hour_reached_are_held_against_those_its_load_takes_not_the_whole_list(saved, asked, words):
+    events = [{**e, "blocks": asked} for e in _blocks([True, True])]
+    assert words in _after(saved, events=events, blocks=(5.0,) * 9)[0]
+
+
+def test_an_hour_without_critical_load_is_no_failed_start(saved):
+    na = {**_event("E4", hour=5, scenario="ups_bridged", ok=None), "block": None, "pickup_complete": None,
+          "binding": F.NO_CRITICAL_LOAD}
+    assert _after(saved, events=[na, _event("E1", hour=5, ok=True)], blocks=(5.0, 5.0)) == ("pass", "all pass")
+
+
+def test_a_load_the_units_left_cannot_carry_is_named_as_that(saved):
+    events = [{**e, "blocks": 2, "pickup_complete": False} for e in _blocks([True, False])]
+    events[1]["binding"] = f"{F.NOT_CARRIED}: the gensets left carry 10 MW of the 11 MW of critical load"
+    assert _after(saved, events=events, blocks=(5.0, 5.0))[0] == (
+        "fails in 1 hour. No new cut is proposed for: start from a dead bus (E4), the units left do not carry the critical "
+        "load at hour 5 of 2030")
+
+
+def test_a_ups_that_ends_too_early_says_which_time_it_missed(saved):
+    verdict, _ = _after(saved, bridge=[{"hour": 5, "ok": False, "pickup_complete": True, "needed_for": F.NEEDED_START}])
+    assert "for the start of the gensets and the pickup at hour 5 of 2030" in verdict
+
+
 def test_early_stops_at_different_blocks_are_named_apart(saved):
     verdict, _ = _after(saved, events=[*_blocks([True], hour=5), *_blocks([True, True], hour=6)], blocks=(5.0,) * 3)
     assert verdict == ("fails in 2 hours. No new cut is proposed for: start from a dead bus (E4) stopped after block 1 of 3 at hour "
@@ -451,6 +476,22 @@ def test_a_cut_met_by_units_that_do_not_run_ends_the_loop_and_says_so(saved, mon
         "the solve met the cut by enlarging “GEN1”, but what it added does not run at hour 5 of 2030, so the check "
         "still fails there. Keep a unit running in that hour or add a grid-forming battery, then run the campus study "
         "again.")
+
+
+_HOW, _LEANS = "{}, 25 s after the grid is lost", "rests on the battery BESS1, with 0.0 MW to spare"
+
+
+@pytest.mark.parametrize("notes, beside", [
+    ([_HOW, ""], ""),
+    ([_HOW, _LEANS], _LEANS),
+    ([f"{_HOW}; {_LEANS}"], _LEANS)])                        # one block carries both
+def test_a_start_that_passes_reads_pass_whatever_its_note_says_of_the_model(saved, notes, beside):
+    """What the check takes as given stays in the table; a start that rests on a battery is told after "pass"."""
+    from gridspine.static import frequency as F
+
+    events = [{**e, "note": note.format(F.PARALLELED)} for e, note in zip(_blocks([True] * len(notes)), notes)]
+    told = f". Start from a dead bus (E4) at hour {events[0]['hour']} of 2030: {beside}" if beside else ""
+    assert _after(saved, events=events, blocks=(5.0,) * len(notes)) == ("pass" + told, "all pass")
 
 
 def test_a_failure_beside_the_cut_met_in_vain_is_not_blamed_on_the_genset(saved, monkeypatch):
@@ -660,6 +701,14 @@ def test_an_event_that_had_not_settled_is_named_with_its_reason_and_is_no_pass(s
                               ups=[_ups(online=None, hour=5, event="E1")])
     left = f"Grid opens (E1) not judged at hour 5 of 2030 because {why}"
     assert (verdict, stopped) == (f"everything judged passes. {left}",) * 2
+
+
+def test_an_event_left_open_for_two_reasons_names_both(saved):
+    """A UPS whose energy is not known, and a limit with one value in each file."""
+    why = "UPS UPS1: its stored energy is not known"
+    binding = f"{F.NOT_CHECKED}: {why}; {F.NOT_JUDGED}: {DIFFER}"
+    verdict, _ = _after(saved, events=[_ups_event(binding, ok=None), _event("E2", hour=5, ok=True)])
+    assert verdict == f"everything judged passes. Grid opens (E1) not judged at hour 5 of 2030 because {why}; {DIFFER}"
 
 
 def test_a_pass_that_covers_only_the_first_minutes_says_so(saved):
@@ -1228,7 +1277,7 @@ def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
     assert out["stopped"] == NO_CUT_PROPOSED
     assert out["trials"][0]["verdict"] == (
         "fails in 3 hours. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hours 0, 1 and 2 "
-        "of 2030 · stored energy of “UPS1” at hours 0, 1 and 2 of 2030")
+        "of 2030 · stored energy of “UPS1”, for the stated bridge time at hours 0, 1 and 2 of 2030")
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):

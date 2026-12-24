@@ -262,7 +262,10 @@ def _event_rule_text(rule) -> str:
 
     return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
             "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
-            "takes only what it has stored at the start or the end of the hour, whichever is less." if rule == EVENT_RULE else
+            "takes only what it has stored at the start or the end of the hour, whichever is less. "
+            "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
+            "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
+            "first, one after the other. A load that rises during a long outage is judged at its own hour." if rule == EVENT_RULE else
             "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
@@ -375,7 +378,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "governor_notes", "hours_note") or (
+        if key in ("label", "ledger", "models", "governor_notes", "hours_note", "fault_rule") or (
                 key not in summary and key not in ("running_rule", "event_rule", "hours_rule")):
             continue
         value = summary.get(key)
@@ -409,6 +412,9 @@ _LATER_COLUMNS = {
     "must_last_s": "how long a battery must last",
     "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
+    "blocks": "how many blocks the hour's load takes",
+    "needed_for": "what sets the time the UPSs have to last",
+    "ikss_min_end_ka": "the minimum fault currents with the cables as hot as the fault leaves them",
 }
 
 
@@ -552,7 +558,8 @@ def _freq_tables(run_dir, missing) -> list:
         title += shown
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
-            df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            na = _not_run_rows(df, F)
+            df.loc[na, "ok"] = df.loc[na, "binding"]        # ok None shown as what it means
             df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         if fname == cs.FREQ_WHOLE_GENSET_CSV:
@@ -579,32 +586,33 @@ def _worst_first(df, fname, F) -> tuple:
     fails = verdict.map(F.failed)
     if "pickup_complete" in df:
         fails |= df["pickup_complete"].map(F.failed)
-    not_run = _tie_open_rows(df, F)
+    not_run = _not_run_rows(df, F)
     unjudged = ~fails & ~verdict.map(F.passed) & ~not_run
     order = pd.DataFrame({"passes": 2 - 2 * fails - unjudged, "worst": 0.0}, index=df.index)
     if "worst" in df:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
-    left, n_na = len(df) - FREQ_ROWS_SHOWN, int(not_run.sum())
+    left = len(df) - FREQ_ROWS_SHOWN
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
     two = unjudged & _two_value_rows(df, F)
     if two.any():
         said.append(f"{int(two.sum())} not judged, a limit has two values")
     if (rest := unjudged & ~two).any():
         said.append(f"{int(rest.sum())} not judged")
-    if n_na:
-        said.append(f"{n_na} {F.TIE_OPEN_NA}, not judged")
+    if not_run.any():
+        said += [f"{n} {why}, not judged" for why, n in df.loc[not_run, "binding"].value_counts().items()]
     if left > 0:
         said.append(f"{FREQ_ROWS_SHOWN} shown, failing rows first, and all of them are in the run's {fname}")
     rows = df.loc[order.sort_values(["passes", "worst"], kind="stable").index[:FREQ_ROWS_SHOWN]]
     return rows, f" ({'; '.join(said)})" if said else ""
 
 
-def _tie_open_rows(df, F):
-    """The rows not run because the hour's solved tie is open (``ok`` empty,
-    ``binding`` ``frequency.TIE_OPEN_NA``)."""
+def _not_run_rows(df, F):
+    """The rows not run because the event does not apply at the hour: its
+    solved tie is open, say (``ok`` empty, ``binding`` one of
+    ``frequency.NOT_APPLICABLE``)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
-    return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+    return df["binding"].isin(F.NOT_APPLICABLE) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
 
 
 def _two_value_rows(df, F):
