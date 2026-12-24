@@ -340,6 +340,8 @@ def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monk
 
     assert asked(None) is False
     assert asked({}) is False
+    assert asked(read) is False                               # without its campus file no stage reads the run
+    (tmp_path / ce.cs.CAMPUS_YAML).write_text("campus: {}")
     assert asked(read) is True
     assert asked({**read, "network_path": str(tmp_path / "gone.nc")}) is False
     nc.write_bytes(b"edited")

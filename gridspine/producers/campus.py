@@ -423,7 +423,7 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
         if "s_mva" in u:
-            u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
+            u["s_mva"] = _t(rated_mva(u), CALCULATED)        # also where the pf is stated: the division is ours
     req = island["requirements"]
     out = draft_requirements(req)
     if req["ride_through_storage"]:

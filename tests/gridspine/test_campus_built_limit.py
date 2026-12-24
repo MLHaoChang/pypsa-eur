@@ -196,6 +196,12 @@ def test_a_run_that_counted_a_unit_the_solve_did_not_build_is_found(
     assert cs.counted_unbuilt(run) == ([uid] if counted else [])
 
 
+def test_an_hourly_table_that_cannot_be_read_counts_no_unit(tmp_path):
+    """No stage reads such a run; the page asks this first and must not fail on it."""
+    (tmp_path / cs.HOURLY_CSV).write_text("a\n1\n")
+    assert cs.counted_unbuilt(tmp_path) == []
+
+
 def test_before_any_solve_an_extendable_unit_counts_as_built():
     """Its solved size is still 0 then, and says nothing."""
     n = hub(0.0)

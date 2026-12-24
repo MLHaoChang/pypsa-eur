@@ -443,6 +443,8 @@ def counted_unbuilt(run_dir) -> list:
     when a unit in service never has any power, as an unbuilt one."""
     run_dir = Path(run_dir)
     hourly = pd.read_csv(run_dir / HOURLY_CSV, dtype={"unit_id": str})
+    if not {"unit_id", "p_mw", "status"} <= set(hourly):      # not this table: no stage reads the run either
+        return []
     peak = hourly[hourly["status"] == 1].groupby("unit_id")["p_mw"].agg(lambda p: p.abs().max())
     idle = set(peak.index[peak <= P_TOL_MW])
     if not idle:

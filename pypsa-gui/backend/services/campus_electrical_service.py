@@ -1528,7 +1528,7 @@ def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool
 def unstated_not_recorded(run: Path) -> bool:
     """The run has two links that may be one connection and does not say so: its results are from before the
     check, so a pass among them does not count. Reads the project once per run."""
-    if not (run / cs.CAMPUS_MANIFEST).is_file() or not (run / CAMPUS_FILE).is_file():
+    if not (run / cs.CAMPUS_MANIFEST).is_file() or not (run / cs.CAMPUS_YAML).is_file():
         return False                                       # without its campus file no stage reads the run either
     m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
     if m.get(cs.UNSTATED) or not m.get("network_path"):
@@ -1548,7 +1548,7 @@ def _unbuilt_in_run(run: Path, *digests: str) -> bool:
 
 def _counted_unbuilt(run: Path) -> bool:
     """The run gave a unit that its solve did not build a fault current, a reactive power and a bay."""
-    files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV]
+    files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV, run / cs.CAMPUS_YAML]
     if files[0].is_file():
         files.append(Path(json.loads(files[0].read_text()).get("network_path") or run / "gone"))
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
