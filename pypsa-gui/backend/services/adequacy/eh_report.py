@@ -659,6 +659,7 @@ def assemble_reference_design_report(
     certified: bool | None = None,
     cost_at_target_eur: float | None = None,
     battery_wear_eur: float | None = None,
+    process_plan: dict[str, Any] | None = None,
     period_basis: str | None = None,
     valued_to_year: int | None = None,
     tea: TeaBlock | None = None,
@@ -688,6 +689,7 @@ def assemble_reference_design_report(
         certified=certified,
         cost_at_target_eur=cost_at_target_eur,
         battery_wear_eur=battery_wear_eur,
+        process_plan=process_plan,  # type: ignore[arg-type]
         period_basis=period_basis,  # type: ignore[arg-type]
         valued_to_year=valued_to_year,
         sections=sections,
@@ -721,6 +723,8 @@ def export_reference_design(report: ReferenceDesignReport) -> dict[str, Any]:
     # without it keeps master's export shape.
     if raw.get("input_stamp") is not None:
         out["input_stamp"] = raw["input_stamp"]
+    if raw.get("process_plan") is not None:  # only a hub with process units has one
+        out["process_plan"] = raw["process_plan"]
     return out
 
 

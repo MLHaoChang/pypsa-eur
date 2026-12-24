@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.solver.real_starts import one_method
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -555,7 +557,7 @@ def _cfg_for(cfg, lever: str, level: float):
     # The front prices LP points only: an AC power flow after the LOPF would
     # rewrite the condition to `lopf+ac_pf_ok`, which no point reads as
     # optimal, and it would spend a power flow per point for nothing.
-    cfg = dataclasses.replace(cfg, run_ac_pf_after_lopf=False)
+    cfg = dataclasses.replace(one_method(cfg), run_ac_pf_after_lopf=False)
     # The front sweeps its own CO2 caps (`apply_co2_cap`) on its copy, so the
     # CO2 limit goal (DC review 02) must not add a second cap: with both, the
     # goal would refuse every point as `co2_cap_duplicate` (GK A C6).

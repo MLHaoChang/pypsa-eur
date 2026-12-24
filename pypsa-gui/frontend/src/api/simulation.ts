@@ -1067,6 +1067,8 @@ export interface EhReferenceDesignReport {
   cost_note?: string | null
   /** The part of it sizing charged for the wear of battery cells: no payment. */
   battery_wear_eur?: number | null
+  /** How the plan runs its process units; absent without one, and in a report from before it. */
+  process_plan?: { state: 'real_starts' | 'passed' | 'flagged' | 'not_verified'; gap?: number | null; gap_eur?: number | null; text: string } | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null

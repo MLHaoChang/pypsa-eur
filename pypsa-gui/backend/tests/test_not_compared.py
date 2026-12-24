@@ -1,0 +1,141 @@
+"""A compared solve that found no plan with real starts in time is "not compared" in every place that ranks (E1-30):
+never the worst, never left out unseen. A plan without a record of its method is not compared at all."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from harness import solve_validity as V
+from services.adequacy import eh_review, front, frontier, redundancy
+from services.results import baseline as B
+from services.solver import process_uc as U
+from services.solver import real_starts as RS
+from services.solver_service import SolverConfig
+from services.study import supply_architectures as SA
+from tests.test_process_uc_solve_path import _process_net
+
+
+def _open(**kw):
+    return {"status": "warning", "condition": "time_limit", **kw}
+
+
+def test_only_a_proof_says_that_no_plan_exists():
+    assert "exists" in RS.not_solved_reason("infeasible")
+    assert "longer time limit" not in RS.not_solved_reason("infeasible")
+    assert "found in time" in RS.not_solved_reason("time_limit")
+    assert RS.MORE_TIME in RS.not_solved_reason("time_limit")
+
+
+@pytest.mark.parametrize(
+    "row, is_open",
+    [
+        (_open(), True),
+        ({"status": "time_limit", "point": None}, True),
+        ({"status": "warning", "condition": "infeasible"}, False),
+        ({"status": "ok", "condition": "time_limit"}, False),  # stopped with a plan
+        ({"status": "not_applicable", "condition": None}, False),
+    ],
+)
+def test_what_is_left_open(row, is_open):
+    assert RS.left_open(row) is is_open
+
+
+def _option(sid, cost):
+    return {"scenario_id": sid, "status": "ok", "condition": "optimal", "meets_target": True,
+            "cost_at_target_eur": cost}
+
+
+def test_redundancy_chooses_none_while_one_is_open():
+    good = [_option("base", 2.0), _option("n1", 1.0)]
+    assert redundancy.select_redundancy_option({"options": good})["selected_id"] == "n1"
+    with pytest.raises(redundancy.RedundancyScenarioError, match="parallel could not be compared"):
+        redundancy.select_redundancy_option({"options": [*good, _open(scenario_id="parallel")]})
+    proven = {"scenario_id": "x", "status": "warning", "condition": "infeasible"}
+    assert redundancy.select_redundancy_option({"options": [*good, proven]})["selected_id"] == "n1"
+
+
+def test_the_frontier_reads_no_knee_while_a_target_is_open():
+    def point(target, ens, cost):
+        return {"target_permyriad": target, "status": "ok",
+                "point": {"achieved_ens_mwh": ens, "total_system_cost_eur": cost}}
+
+    points = [point(10, 30.0, 100.0), point(5, 20.0, 110.0), point(1, 19.0, 5000.0)]
+    assert frontier.knee_index(points, 100.0) == 1
+    hole = {"target_permyriad": 3.0, "status": "time_limit", "point": None}
+    assert frontier.knee_index([*points[:2], hole, points[2]], 100.0) is None
+    assert frontier.left_open_targets([*points, hole]) == [3.0]
+
+
+def test_the_review_names_no_cheapest_lever_while_one_is_open():
+    def ids(options):
+        report = {"sections": {"levers": {"status": "ok", "payload": {"options": options}}}}
+        return [f["id"] for f in eh_review.review_report(report)["findings"]]
+
+    levers = [{"kind": "import_cap", "value": v, "status": "ok", "cost_at_target_eur": c}
+              for v, c in ((1, 5.0), (2, 4.0))]
+    assert "levers_best_option" in ids(levers)
+    assert "levers_best_option" not in ids([*levers, _open(kind="import_cap", value=3)])
+
+
+def test_supply_systems_put_a_failed_one_after_the_solved_ones():
+    rows = [{"architecture_id": "a", "status": "failed", "total_cost_eur_per_year": None},
+            {"architecture_id": "b", "status": "ok", "total_cost_eur_per_year": 3.0}]
+    assert [r["architecture_id"] for r in SA.ranked(rows)] == ["b", "a"]
+
+
+def test_solves_ranked_against_each_other_never_mix_methods():
+    cfg = SolverConfig()
+    assert RS.one_method(cfg).process_uc == U.REAL_ONLY and cfg.process_uc == "auto"
+    assert front._cfg_for(cfg, "ens_cap", 3.0).process_uc == U.REAL_ONLY
+    chosen = SolverConfig(process_uc="linearised")
+    assert RS.one_method(chosen) is chosen
+
+
+def _sealed(method=None, why=None, mode="binary"):
+    n = _process_net()
+    plan = SimpleNamespace(method=method, why=why, priced=False, gap=None) if method else None
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode, plan=plan)
+    return n
+
+
+def test_a_variant_that_fell_back_is_known_by_its_record():
+    assert RS.fell_back(_sealed(RS.RELAXED, "time_limit", "linearised")) == "time_limit"
+    assert RS.fell_back(_sealed(RS.REAL)) is None
+    assert RS.fell_back(_sealed(mode="linearised")) is None  # the relaxed method was chosen
+    assert RS.fell_back(_process_net()) is None
+
+
+def test_a_plan_is_exact_by_its_record_not_by_the_setting():
+    auto = SolverConfig()
+    assert RS.is_exact(_sealed(RS.REAL), auto)
+    assert not RS.is_exact(_sealed(RS.RELAXED, "time_limit", "linearised"), auto)
+    assert not RS.is_exact(_process_net(), auto)  # no record: it may have fallen back
+    assert RS.is_exact(_process_net(), SolverConfig(process_uc="binary"))
+
+
+@pytest.mark.parametrize("record", [None, {"v": "damaged"}])
+def test_a_plan_without_a_readable_record_is_not_compared(record):
+    n = _process_net()
+    n.meta.pop(V.APPLIED_KEY, None)
+    if record is not None:
+        n.meta[V.APPLIED_KEY] = record
+    with pytest.raises(RS.MethodUnknown, match="run the simulation again"):
+        RS.with_the_plans_method(n, SolverConfig())
+    chosen = SolverConfig(process_uc="linearised")
+    assert RS.with_the_plans_method(n, chosen) is chosen
+    with pytest.raises(B.BaselineRefused) as refused:
+        B.solve_baseline(n, SolverConfig(), B.BaselinePlan((), (), ()), solve=lambda *a, **k: pytest.fail("solved"))
+    assert refused.value.code == "plan_method_unknown"
+
+
+@pytest.mark.parametrize(
+    "condition, says", [("time_limit", "found in time"), ("infeasible", "exists for it")]
+)
+def test_the_investment_case_names_the_reason_and_the_way_out(condition, says):
+    n = _sealed(RS.REAL)
+    with pytest.raises(B.BaselineRefused) as refused:
+        B.solve_baseline(n, SolverConfig(), B.BaselinePlan((), (), ()), solve=lambda *a, **k: ("warning", condition))
+    assert refused.value.code == f"baseline_not_established:{condition}"
+    assert says in refused.value.detail and "for the plan and this comparison together" in refused.value.detail
+    assert (RS.MORE_TIME in refused.value.detail) is (condition == "time_limit")

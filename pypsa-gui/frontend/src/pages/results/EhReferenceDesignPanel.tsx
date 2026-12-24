@@ -856,6 +856,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
     ['cost_at_target_eur', r.cost_at_target_eur],
     ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
+    ...(r.process_plan ? [['process_plan', r.process_plan.text] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1694,6 +1695,11 @@ export function EhReferenceDesignPanel() {
                           ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment
                       </span>
                     ) : null}
+                    {report.process_plan?.gap != null && report.process_plan.gap > 1e-6 && (
+                      <span className="text-muted" data-testid="eh-report-precision" title={report.process_plan.text}>
+                        , at most {Number((report.process_plan.gap * 100).toPrecision(2))} % above the best plan
+                      </span>
+                    )}
                   </span>
                 )}
                 {report.cost_note && (
@@ -1831,6 +1837,15 @@ export function EhReferenceDesignPanel() {
               </div>
 
               <PipelineTable stages={report.pipeline?.stages ?? []} />
+
+              {report.process_plan?.state === 'real_starts' && (
+                <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">{report.process_plan.text}</p>
+              )}
+              {!report.process_plan && report.tea?.lcoa_eur_per_t != null && (
+                <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">
+                  This report is from an earlier version: it does not say whether its process units were checked against real starts and stops.
+                </p>
+              )}
 
               {(report.notes?.length ?? 0) > 0 && (
                 <ul
@@ -2290,6 +2305,11 @@ export function EhReferenceDesignPanel() {
                 {selectedId && (
                   <span className="text-[10px] text-accent" data-testid="eh-redundancy-selected">
                     selected: {selectedId}
+                  </span>
+                )}
+                {!selectedId && redTable.selection_error && (
+                  <span className="text-[10px] text-warn" data-testid="eh-redundancy-none">
+                    {redTable.selection_error}
                   </span>
                 )}
                 <CsvButton

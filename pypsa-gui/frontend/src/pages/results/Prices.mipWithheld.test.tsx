@@ -88,6 +88,15 @@ it('still draws an LP\'s prices', async () => {
   renderPage()
   expect(await screen.findAllByText(/424\.24/)).not.toHaveLength(0)
   expect(screen.queryByText(/not available/)).toBeNull()
+  expect(screen.queryByTestId('prices-basis')).toBeNull()
+})
+
+it('says what a price is where the plan has real starts and stops', async () => {
+  vi.mocked(resultsApi.getPrices).mockResolvedValue({
+    index: ['2026-01-01T00:00:00'], columns: ['Bus 0'], data: [[424.24]], basis: 'It leaves out the cost of starting a plant.',
+  } as never)
+  renderPage()
+  expect((await screen.findByTestId('prices-basis')).textContent).toBe('It leaves out the cost of starting a plant.')
 })
 
 it('keeps the withheld words and state from the bound view, never "not run" or "unavailable" (UX 31)', async () => {

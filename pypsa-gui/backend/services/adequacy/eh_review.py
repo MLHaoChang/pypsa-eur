@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.solver.real_starts import left_open
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -577,7 +578,7 @@ def review_report(report: dict, record: dict | None = None,
             and o.get("meets_target") is not False
             and not o.get("exceeds_pack_cap")
             and _num(o.get("cost_at_target_eur")) is not None]
-    if len(opts) >= 2:
+    if len(opts) >= 2 and not any(left_open(o) for o in lev.get("options") or []):
         best = min(opts, key=lambda o: _num(o["cost_at_target_eur"]))
         worst_cost = max(_num(o["cost_at_target_eur"]) for o in opts)
         add("levers_best_option", "info",

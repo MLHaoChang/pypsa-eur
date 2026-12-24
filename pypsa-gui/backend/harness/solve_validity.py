@@ -108,6 +108,11 @@ REDACTED = "<redacted>"
 #: `prices` in the applied record: the bus prices are those of the second solve, an LP with the plan's on/off and
 #: whole-number values fixed (`solver/real_starts.py`).
 FIXED_STARTS = "fixed_starts"
+#: What such a price is, wherever prices are shown.
+FIXED_STARTS_SENTENCE = (
+    "Price of one more MWh while the plants' on and off hours stay as planned. "
+    "It leaves out the cost of starting a plant."
+)
 
 
 def applied_record(

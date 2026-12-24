@@ -93,6 +93,7 @@ export const noPlanFor = (r: FrontierRow): boolean => r.status.toLowerCase().inc
 /** Why a target has no figures. */
 export function noPointReason(r: FrontierRow): string {
   if (noPlanFor(r)) return 'no plan with the supply you allow meets this target'
+  if (r.status === 'time_limit') return 'not solved (time limit), so it is open whether a plan meets this target; a longer time limit can help'
   if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${r.reason ? `: ${r.reason}` : ''}`
   if (r.status === 'no_report') return 'a plan was found, but its report is missing'
   return `not solved (${r.status.replace(/_/g, ' ')}), so it is open whether a plan meets this target`
@@ -116,6 +117,11 @@ export function kneeMessage(
   const ok = rows.filter(r => r.status === 'ok' && r.point)
   if (knee == null || ok.length < 2 || !voll) {
     if (ok.length < 2) return null
+    const open = rows.filter(r => r.status === 'time_limit').map(r => `${r.target_permyriad}‱`)
+    if (open.length) {
+      return `No knee is read: no plan was found in time for ${open.join(', ')}, so a step may be missing. `
+        + 'A longer time limit can help.'
+    }
     // F3: a flat curve is not "every step still buys more than it costs" —
     // no step bought anything, and tighter targets cannot change that. Say
     // which standard is already doing the work when one is in force.

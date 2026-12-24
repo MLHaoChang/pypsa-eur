@@ -658,7 +658,7 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
                          "the owner is the site party): incremental = total"}
     lines = [ln for t in case.counterfactual for ln in t.lines]
     site_today = "counterfactual_basis:site_today" in result.flags
-    from services.finance.baseline_text import NO_LOAD_BASIS, flag_text
+    from services.finance.baseline_text import NO_LOAD_BASIS, flag_text, starts_notes
 
     no_load = next((b for f, b in NO_LOAD_BASIS.items() if f in result.flags), None)
 
@@ -671,7 +671,8 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         # A plant with no load (template-e2e 64): `no_plant` or `existing_only`; None otherwise.
         "no_load_basis": no_load,
         "basis": BASIS_TEXT[no_load or _basis_key(result.flags, site_today)],
-        "notes": [t for t in (flag_text(f) for f in result.flags) if t],
+        "notes": [t for t in (flag_text(f) for f in result.flags) if t]
+        + starts_notes(result.flags, result.metrics.get("project_post_tax_npv"), case.inputs.currency),
         # The template starts: one per period, plus one at each listed CO2
         # price year inside a period's span (H2e sub-templates); `n_lines`
         # counts every template's lines.

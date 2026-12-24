@@ -51,6 +51,7 @@ from services.adequacy import eh_stages as stages_mod
 # Spec decision 14 / P2 — the note is owned by ``eh_stages`` and re-exported
 # here for the tests and callers that import it from the driver.
 from services.adequacy.eh_stages import FMEA_TOP_LINK_PRIMARY_NOTE
+from services.solver.real_starts import MORE_TIME
 
 logger = logging.getLogger("pypsa_gui.eh_study")
 
@@ -295,8 +296,10 @@ def _stage_ens_solve(st: _Study) -> None:
 
     st.mark("ens_solve", "run", solves_charged=1)
     from services import study_solve
+    from services.adequacy import process_plan
     from services.solver import real_starts
     study_solve.keep(st.store, st.network, st.cfg, sink)  # the workbook and run state read this solve (template-e2e 30)
+    st.process_plan = process_plan.summary(st.network, sink.get("last_process_uc_check"))
     # Every later solve of the study is compared with this one, so it is made by the same method (E1-30).
     st.cfg = real_starts.with_the_plans_method(st.network, st.cfg)
     adequacy_report = sink.get("adequacy_report")
@@ -958,6 +961,9 @@ def _stage_frontier(st: _Study) -> None:
         knee_status, knee_note = (("ok", None) if knee is not None else (
             "not_established",
             "no VOLL crossing inside the swept range — the knee lies outside it"))
+        if open_ := fr.left_open_targets(points):
+            knee_note = (f"no knee is read, because no plan was found in time for "
+                         f"{', '.join(f'{t:g} ‱' for t in open_)}; {MORE_TIME}")
     else:
         knee, knee_status = None, "not_established"
         knee_note = (f"a knee needs at least "
@@ -1242,6 +1248,9 @@ def _stage_fmea_top(st: _Study) -> None:
     unsolved = [{"id": r["id"], "status": r["status"]}
                 for r in rows if not r.get("failure_mode")]
     notes = [FMEA_TOP_LINK_PRIMARY_NOTE]
+    if unsolved:
+        notes.append("not ranked, because their solve found no result: "
+                     + ", ".join(str(u["id"]) for u in unsolved))
     if closed:
         notes.append(f"import Link(s) closed by the pack excluded: {closed}")
     if _vintage_bounds_active(st.network):
@@ -1729,7 +1738,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, battery_wear=None, process_plan=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves,
     )
@@ -1845,6 +1854,8 @@ def _run_eh_study(
         records, budget_solves=budget_solves, solves_consumed=st.solves,
         aborted=st.aborted)
 
+    from services.adequacy import process_plan as process_plan_mod
+
     report = report_mod.assemble_reference_design_report(
         archetype=pack.archetype,
         pack_hash=st.pack_h,
@@ -1858,11 +1869,12 @@ def _run_eh_study(
         certified=st.certified,
         cost_at_target_eur=st.cost_at_target,
         battery_wear_eur=st.battery_wear,
+        process_plan=st.process_plan,
         period_basis=st.period_basis,
         valued_to_year=st.valued_to_year,
         tea=tea_obj,
         gates=gates_obj,
-        notes=pack_notes,
+        notes=[*process_plan_mod.report_notes(st.process_plan, compared=st.solves > 1), *pack_notes],
         input_stamp=stamp.get("input"),
     )
     if store is not None:

@@ -41,11 +41,22 @@ Concentrator: first plan (0.63 %) after 207 s, 0.15 % at 1,069 s, first bound af
 
 ## Next
 
-1. The concentrator: a journey that fits 300 s is not possible with one plan of up to 29 minutes. Options to the coordinator before `SHORT_BUDGET_S` is touched.
-2. Time limit from the measurements; the plan and the comparison site of an investment case at 0.01 % (GK finance): not built. Measure the ammonia plan at 0.01 % first.
-3. Investment case: possible error beside the NPV ("about"), "does not decide" when it reaches past zero, the plant, period and reason when the comparison site can't run a plant, the note on cash lines priced without starting costs.
-4. Report line on the check (GK A's 7 conditions), precision and method beside the cost, the price sentence.
-5. Ramp-limit line out of `test_the_site_as_it_stands_runs_the_plant_in_2027_only_with_its_tank`.
-6. Read `run_gates._binary_check` and other places that treat "auto" as relaxed.
-7. The wider tests (`grep -lE "process_uc|eh_ammonia|eh_concentrator|eh_process|mip_gap" tests/*.py`): 16 % ran, none failed. Pins of both examples will move.
+1. The concentrator stays out of the short browser journey (one plan takes 9 minutes on a quiet machine); proven by a backend run and said in the PR. No reason to change the method (coordinator, 24 December).
+2. Time limit and 0.01 % for the plan and the comparison site of an investment case: being measured.
+3. Done: possible error beside the NPV, "does not decide", idle plants with period and reason (`results/starts_flags.py`).
+4. Done: the report line (`adequacy/process_plan.py`), precision beside the cost, the price sentence.
+5. Done: the ramp-limit line is out of the tank test (the test still has to run).
+6. Done: `run_gates._binary_check` reads the plan's record (`real_starts.is_exact`).
+7. The wider tests on a still copy; moved pins.
+7b. GK A's five conditions of 24 December on failed comparison solves: built (`tests/test_not_compared.py`). Where the app ranks: redundancy, frontier knee, cheapest lever, supply systems, design map, tornado, front. Left for the PR text: the times.
 8. Release note with run times, nine examples before and after, both journeys, prepush, PR after #3213 is on master. Reviews: GK A, second pass, UX, GK finance.
+
+## Measured on 24 December, quiet machine, real starts at 0.1 %
+
+| Study | Solves | Time |
+| --- | --- | --- |
+| Ammonia, default | 9 (main 75 s, five of 72 to 82 s, then 118, 28 and 466 s) | 18 min |
+| Ammonia, 2 steps, relaxed method for comparison | 1 | 39 s against 77 s |
+| Concentrator, 2 steps | 2 (536 s and 545 s) | 18 min |
+
+An old, separate finding: the report's frontier table marks the knee by its place among all points, while the index counts the solved points only (`services/reports/evidence.py`, `_t_frontier`). Not changed here.

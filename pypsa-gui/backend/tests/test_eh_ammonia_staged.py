@@ -149,8 +149,6 @@ def test_the_site_as_it_stands_runs_the_plant_in_2027_only_with_its_tank(reset_b
         cfg.process_uc, cfg.mip_gap, cfg.mip_time_limit_s = "binary", 0.01, 300
         if not with_tank:
             n.remove("Store", "nh3_tank_existing")
-        # Without the ramp limits, whose rows get their own correction: they don't decide this.
-        n.links.loc["haber_bosch", ["ramp_limit_up", "ramp_limit_down"]] = np.nan
         site = baseline_network(n, baseline_plan(n, cfg), reference_supplies(n, cfg))
         status, cond = run_simulation(cfg, site, threading.Lock(), threading.Event(), queue.SimpleQueue(),
                                       state_update=lambda **k: None)

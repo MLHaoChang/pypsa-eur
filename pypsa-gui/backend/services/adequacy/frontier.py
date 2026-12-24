@@ -37,6 +37,8 @@ import math
 import queue
 import threading
 
+from services.solver.real_starts import left_open, one_method
+
 logger = logging.getLogger(__name__)
 
 # A frontier point costs one full capacity-expansion solve. Twelve is already
@@ -263,7 +265,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                 "unconstrained plan")
 
         warning = non_convexity_warning(network, cfg)
-        point_cfg, ram_floor = ram_planning_cfg(network, lock, cfg, ram_rows)
+        point_cfg, ram_floor = ram_planning_cfg(network, lock, one_method(cfg), ram_rows)
         points: list[dict] = []
         # Built up front and MUTATED in place so the record the exception path
         # hands back and the record the happy path returns are the same object.
@@ -330,6 +332,11 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
         return result
 
 
+def left_open_targets(points: list[dict]) -> list[float]:
+    """The targets whose solve ran out of time: whether and at what cost they can be met is open."""
+    return [p.get("target_permyriad") for p in points if left_open(p)]
+
+
 def knee_index(points: list[dict], voll: float) -> int | None:
     """
     The economic knee: the last point where a step of tightening still buys
@@ -339,7 +346,10 @@ def knee_index(points: list[dict], voll: float) -> int | None:
     Returns an index into the OK points, or None when fewer than two are
     usable or the crossing never happens inside the swept range — saying
     "the knee is not in this range" beats inventing one at an endpoint.
+    None too while a target is open: its step would be skipped unseen.
     """
+    if left_open_targets(points):
+        return None
     ok = [p for p in points if p.get("status") == "ok" and p.get("point")]
     if len(ok) < 2 or not (math.isfinite(voll) and voll > 0):
         return None

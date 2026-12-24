@@ -88,6 +88,8 @@ describe('kneeMessage', () => {
 
   it('stays silent when there is not enough of a curve to read', () => {
     expect(kneeMessage(null, [row(300, 30, 1000)], 50)).toBeNull()
+    const open = [row(300, 30, 1000), row(200, 20, 1100), { target_permyriad: 100, status: 'time_limit', point: null }]
+    expect(kneeMessage(null, open, 50)).toMatch(/^No knee is read: no plan was found in time for 100‱/)
     expect(kneeMessage(null, [], 50)).toBeNull()
   })
 
@@ -118,7 +120,7 @@ describe('a target without figures', () => {
     expect(await screen.findByText('no plan with the supply you allow meets this target')).toBeTruthy()
     expect(screen.getByText('a plan was found, but not its full cost: a fee has no year')).toBeTruthy()
     expect(screen.getByText('a plan was found, but its report is missing')).toBeTruthy()
-    expect(screen.getByText('not solved (time limit), so it is open whether a plan meets this target')).toBeTruthy()
+    expect(screen.getByText('not solved (time limit), so it is open whether a plan meets this target; a longer time limit can help')).toBeTruthy()
     expect(screen.getByText(/meets 1 of these targets/)).toBeTruthy()
     cleanup()
     vi.clearAllMocks()

@@ -588,6 +588,20 @@ describe('EhReferenceDesignPanel', () => {
     await openPanel()
     await screen.findByTestId('eh-report-cost')
     expect(screen.queryByTestId('eh-report-wear')).toBeNull()
+    expect(screen.queryByTestId('eh-report-precision')).toBeNull()
+    expect(screen.queryByTestId('eh-report-process-plan')).toBeNull()
+  })
+
+  it('says beside the cost how far a plan with real starts can be from the best one', async () => {
+    const process_plan = { state: 'real_starts', gap: 8.04e-4, gap_eur: 101_200, text: 'Process units are planned with real starts and stops.' }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report: { ...REPORT, process_plan },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost')).textContent).toContain('at most 0.08 % above the best plan')
+    expect(screen.getByTestId('eh-report-process-plan').textContent).toBe(process_plan.text)
+    expect(reportSummaryCsvRows({ ...REPORT, process_plan } as never))
+      .toContainEqual(['headline', 'process_plan', process_plan.text])
   })
 
   it('renders report headlines and completeness when done', async () => {
@@ -1017,6 +1031,18 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('says why no redundancy option is chosen', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
+      ...RED, selection: null, selection_error: 'no option is chosen, because n1 could not be compared',
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-none')).textContent).toContain('n1 could not be compared')
+    expect(screen.queryByTestId('eh-redundancy-selected')).toBeNull()
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

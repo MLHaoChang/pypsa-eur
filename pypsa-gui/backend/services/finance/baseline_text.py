@@ -47,6 +47,34 @@ NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
 STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
 
 
+def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
+    """What the two solves behind the comparison say about it (`services.results.starts_flags`): the precision of
+    the plan and of the site as it stands, against the case's own NPV, and each plant that site cannot run."""
+    out = []
+    for flag in flags:
+        code, _sep, rest = str(flag).partition(":")
+        plant, _bar, period = rest.rpartition("|")
+        when = "" if period == "0" else f" in {period}"
+        if code == "plan_precision_eur":
+            error = float(rest)
+            text = (f"The plan and the site as it stands are each solved to a small remaining gap. Together the gaps "
+                    f"can move the NPV by about {error:,.0f} {currency}.")
+            if npv is not None and abs(npv) <= error:
+                text += " That reaches past zero, so this case does not decide whether the project pays."
+            out.append(text)
+        elif code == "plan_without_real_starts":
+            out.append("The plan lets process units run below their minimum load, because no plan with real starts "
+                       "and stops was found or asked for. The site as it stands is solved the same way. How far this "
+                       "moves the NPV is not known.")
+        elif code == "site_plant_below_minimum":
+            out.append(f"The site as it stands cannot run {plant}{when}: the delivery is below what the plant makes "
+                       "at its minimum load. The savings of this case include that.")
+        elif code == "site_plant_not_run":
+            out.append(f"The site as it stands does not run {plant}{when}: with what it has today, buying the product "
+                       "costs less or the plant cannot keep running. The savings of this case include that.")
+    return out
+
+
 def flag_text(flag: str) -> str | None:
     """A baseline or growth-placeholder flag in plain words for the IC view;
     None for any other flag."""

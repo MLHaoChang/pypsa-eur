@@ -318,7 +318,10 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     from services.solver import real_starts
     from services.solver.process_uc import REAL_ONLY
 
-    cfg = real_starts.with_the_plans_method(n, cfg)  # before the key: the method is part of the comparison
+    try:
+        cfg = real_starts.with_the_plans_method(n, cfg)  # before the key: the method is part of the comparison
+    except real_starts.MethodUnknown as exc:
+        raise BaselineRefused("plan_method_unknown", str(exc)) from exc
     live = PyPSAService.solve_target_context()
     storage = getattr(live, "storage_dir", None) if live is not None else None
     supplies = reference_supplies(n, cfg)
@@ -358,8 +361,10 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     if status not in ("ok", "optimal"):
         why = "the site without the plan's new builds does not solve"
         if getattr(cfg, "process_uc", None) == REAL_ONLY:
-            why += (". Its process units run with real starts and stops, as in the plan, and no such operation was "
-                    "found for the site as it stands")
+            why += (". Its process units run with real starts and stops, as in the plan: "
+                    + real_starts.not_solved_reason(condition)
+                    + ". Or plan the process units without real starts (Solver settings), for the plan and this "
+                    "comparison together")
         raise BaselineRefused(f"baseline_not_established:{condition or status}", why, solves=solves)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,

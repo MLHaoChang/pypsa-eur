@@ -331,6 +331,16 @@ class GatesBlock(BaseModel):
     emt_recommended: bool | None = None
 
 
+class ProcessPlanBlock(BaseModel):
+    """How a plan with process units was made and checked; ``text`` says it in words; for a plan
+    without real starts it is also the first of the report's notes. ``gap`` is the share the plan may cost more than the best one, None where it is not known."""
+
+    state: Literal["real_starts", "passed", "flagged", "not_verified"]
+    gap: float | None = None
+    gap_eur: float | None = None
+    text: str
+
+
 class ReferenceDesignReport(BaseModel):
     """The one EH product artifact (spec §4). Assembled only by P5 helper."""
 
@@ -349,6 +359,8 @@ class ReferenceDesignReport(BaseModel):
     cost_at_target_eur: float | None = None
     # The part of it charged for the wear of battery cells: no payment. None where none was charged.
     battery_wear_eur: float | None = None
+    # How the plan runs its process units (`adequacy.process_plan`): None without one, and in a report from before it.
+    process_plan: ProcessPlanBlock | None = None
     period_basis: Literal["single_period", "npv_multi_period"] | None = None
     # The year a multi-period study's cost runs to, recorded at solve time (template-e2e 28).
     valued_to_year: int | None = None

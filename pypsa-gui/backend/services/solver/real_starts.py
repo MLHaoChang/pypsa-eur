@@ -207,6 +207,26 @@ def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
             m.variables[name].lower, m.variables[name].upper = lower, upper
 
 
+#: What the user can do when no plan with real starts was found in time.
+MORE_TIME = "a longer time limit for whole-number solves can help"
+
+
+def not_solved_reason(condition) -> str:
+    """Why a solve that must have real starts has no result. Only a solver that proved it says no plan exists."""
+    if "infeasible" in str(condition).lower():
+        return "no operation with real starts and stops exists for it"
+    return f"no operation with real starts and stops was found in time; {MORE_TIME}"
+
+
+def left_open(row: dict) -> bool:
+    """A compared solve ended without a result and without proof that none exists: its option is not compared, and a
+    ranking of the others would read as if it lost. Rows that were never solved are no such case."""
+    if row.get("status") in ("ok", "optimal", "not_applicable", "refused"):
+        return False
+    said = str(row.get("condition") or row.get("status") or "").lower()
+    return "time_limit" in said
+
+
 def plan_record(n) -> dict:
     """The record of the solve that made the plan on ``n``, empty where none can be read."""
     from harness.solve_validity import MALFORMED, applied_record_of
@@ -220,16 +240,51 @@ def is_relaxed(n) -> bool:
     return plan_record(n).get("process_uc_mode") in ("linearised", "plain")
 
 
+class MethodUnknown(ValueError):
+    """The plan on the network does not say how its process units were planned, so nothing can be compared with it."""
+
+    def __init__(self):
+        super().__init__("this plan does not record whether its process units run with real starts and stops, so "
+                         "nothing can be compared with it: run the simulation again")
+
+
 def with_the_plans_method(n, cfg):
     """The settings for a solve that is compared with the plan on ``n``: a difference is only taken between two
     solves of one method. A plan with real starts asks for real starts, with no way back to the relaxed method; a
-    relaxed one for the relaxed method. Any other setting, or a plan without a record, keeps ``cfg``."""
-    mode = plan_record(n).get("process_uc_mode")
-    if mode is None or not process_uc.may_fall_back(n, cfg):
+    relaxed one for the relaxed method. Any other setting keeps ``cfg``. Raises `MethodUnknown` where the method is
+    the app's own choice and the plan has no readable record of it."""
+    if not process_uc.may_fall_back(n, cfg):
         return cfg
+    if plan_record(n).get("process_uc_mode") is None:
+        raise MethodUnknown
     out = copy.copy(cfg)
     out.process_uc = process_uc.RELAXED if is_relaxed(n) else process_uc.REAL_ONLY
     return out
+
+
+def is_exact(n, cfg) -> bool:
+    """The plan on ``n`` ran its process units with real starts and stops: its record says so, or without one, the
+    settings allowed nothing else. Under ``auto`` a plan can have fallen back, so there only the record counts."""
+    mode = plan_record(n).get("process_uc_mode")
+    if mode is not None:
+        return mode == "binary"
+    return process_uc.planning_uc_mode(n, cfg) == "binary" and not process_uc.may_fall_back(n, cfg)
+
+
+def one_method(cfg):
+    """The settings for solves that are ranked against each other without a plan of their own: where the app chooses
+    the method, every one of them asks for real starts, and one that finds none has no result."""
+    if getattr(cfg, "process_uc", "auto") != "auto":
+        return cfg
+    out = copy.copy(cfg)
+    out.process_uc = process_uc.REAL_ONLY
+    return out
+
+
+def fell_back(n) -> str | None:
+    """Why the plan on ``n`` is a relaxed one although real starts were asked for, or None."""
+    rec = plan_record(n)
+    return rec.get("plan_why") if rec.get("plan_method") == RELAXED else None
 
 
 def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
