@@ -13,7 +13,6 @@ import pypsa
 import pytest
 
 from services.solver import line_losses, solve_rules
-from services.solver.assumptions import _compute_loss_atol
 from services.solver_service import SolverConfig
 
 TRUE = 3 / 220**2 * 100**2
@@ -35,7 +34,7 @@ def _net(hours=2, load=300.0, cheap=10.0, **line):
 def _solve(n):
     status = n.optimize(
         solver_name="highs",
-        transmission_losses=_compute_loss_atol(n),
+        transmission_losses=True,
         log_to_console=False,
     )
     assert status[1] == "optimal"
@@ -155,8 +154,9 @@ def _fixed(n, kind, size):
 
 
 def _cost(n):
+    """With what PyPSA takes out of the objective: today's size of a sized branch at its price."""
     _solve(n)
-    return float(n.objective)
+    return float(n.objective + n.objective_constant)
 
 
 def _sized(kind="Line", **more):
@@ -174,22 +174,22 @@ def _sized(kind="Line", **more):
 @pytest.mark.parametrize("rating", [1.0, [0.7, 1.0]], ids=["", "hourly"])
 def test_a_sized_line_has_the_losses_of_its_size(kind, dear, rating):
     """Of 25 MVA today. A cheap line is built larger than the load needs, because that saves losses."""
-    n = _sized(kind, capital_cost=20.0 if dear else 0.5)
+    n = _sized(kind, capital_cost=20.0 if dear else 0.02)
     n.c[kind].dynamic["s_max_pu"]["ab"] = rating
     cost = _cost(n)
     size = n.c[kind].static.at["ab", "s_nom_opt"]
     paid = n.c[kind].static.at["ab", "capital_cost"]
     built = _fixed(n, kind, size)
-    assert _cost(built) + paid * size == pytest.approx(cost, rel=2e-3)
+    assert _cost(built) + paid * size == pytest.approx(cost, rel=1e-5)
     loss = n.c[kind].dynamic["loss"]["ab"], built.c[kind].dynamic["loss"]["ab"]
-    assert loss[0].tolist() == pytest.approx(loss[1].tolist(), rel=0.03)
+    assert loss[0].tolist() == pytest.approx(loss[1].tolist(), rel=1e-3, abs=1e-3)
     needed = max(100.0 / r for r in (n.c[kind].dynamic["s_max_pu"]["ab"]))
     assert dear or size > 1.3 * needed
     # No other size is cheaper.
     for other in (0.6, 0.8, 0.95, 1.05, 1.25, 2.0):
         if size * other <= 400.0:
             there = _cost(_fixed(n, kind, size * other)) + paid * size * other
-            assert there >= cost * (1 - 2e-3)
+            assert there >= cost * (1 - 1e-5)
 
 
 def test_a_sized_line_held_at_a_size_has_the_losses_of_that_size():
@@ -197,7 +197,7 @@ def test_a_sized_line_held_at_a_size_has_the_losses_of_that_size():
     n.lines["s_nom_max"] = 200.0
     _solve(n)
     assert _loss(n)[0] == pytest.approx(
-        _loss(_solved(_fixed(n, "Line", 200.0)))[0], rel=0.03
+        _loss(_solved(_fixed(n, "Line", 200.0)))[0], rel=1e-5
     )
 
 
@@ -226,7 +226,7 @@ def test_the_first_run_of_a_line_with_a_type_gives_what_the_second_gives():
     _solve(n)
     assert first == pytest.approx(_loss(n).tolist())
     true = n.lines.at["ab", "r"] / 220**2 * n.lines_t.p0["ab"][0] ** 2
-    assert first[0] == pytest.approx(true, rel=0.15)
+    assert first[0] == pytest.approx(true, rel=0.05)
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -238,8 +238,11 @@ def test_a_ring_with_losses_costs_what_it_costs_once_built(seed):
     n.lines["r"] = 0.2 * n.lines["x"]
 
     def solve():
-        got = n.optimize(solver_name="highs", transmission_losses=_compute_loss_atol(n))
-        return got
+        return n.optimize(
+            solver_name="highs",
+            transmission_losses=True,
+            include_objective_constant=False,
+        )
 
     report = Search(n, n.snapshots, solve).run()
     assert report.bound <= report.cost * (1 + 1e-6)
@@ -255,4 +258,4 @@ def test_a_ring_with_losses_costs_what_it_costs_once_built(seed):
         m.lines.loc[name, ["x", "r"]] *= m.lines.at[name, "s_nom"] / size
         m.lines.loc[name, "s_nom"] = size
         m.lines.loc[name, "s_nom_extendable"] = False
-    assert _cost(m) + paid == pytest.approx(report.cost, rel=3e-3)
+    assert _cost(m) + paid == pytest.approx(report.cost, rel=1e-4)

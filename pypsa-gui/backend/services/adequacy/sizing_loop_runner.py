@@ -62,7 +62,6 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.assumptions import _compute_loss_atol, forget_loss_prices
 from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
@@ -650,7 +649,7 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
     undo.append(apply_energization(n, frozen))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
-        kw["transmission_losses"] = ss._compute_loss_atol(n)
+        kw["transmission_losses"] = True
     return kw
 
 
@@ -811,9 +810,6 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             def solve():
-                if kw.get("transmission_losses"):
-                    kw["transmission_losses"] = _compute_loss_atol(n)  # it follows the sizes
-                    forget_loss_prices(n)
                 got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
                 # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
                 # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).

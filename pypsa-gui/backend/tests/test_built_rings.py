@@ -602,3 +602,24 @@ def test_long_names_and_many_entries_are_cut():
     n.meta[built_rings.META_KEY] = {f"{k}" * 90: entry for k in range(1000, 1500)}
     texts = built_rings.notes(n)
     assert len(texts) == 100 and max(map(len, texts)) < 800
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_ring_is_sized_with_line_losses_on(seed):
+    """PyPSA adds half the loss to a line's stored flow. The rings are about the flow without it."""
+    n = _random(seed, 2)
+    n.lines["r"] = 0.2 * n.lines["x"]
+    solve = _solver(n)
+
+    def with_losses():
+        return n.optimize(
+            solver_name="highs",
+            include_objective_constant=False,
+            transmission_losses=True,
+        )
+
+    report = Search(n, n.snapshots, with_losses).run()
+    size = n.lines.s_nom_opt[["C0", "C1"]]
+    sizes = {("Line", name): float(mw) for name, mw in size.items()}
+    assert built_rings.misses(n, n.snapshots, sizes) == []
+    assert report.cost >= Search(n, n.snapshots, solve).run().cost * (1 - 1e-3)

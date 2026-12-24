@@ -23,8 +23,6 @@ import pandas as pd
 from services.pypsa_service import PyPSAService
 from services.solver import built_rings
 from services.solver.assumptions import (
-    _compute_loss_atol,
-    forget_loss_prices,
     _normalise_dynamic_indexes,
     resolve_branch_outages,
 )
@@ -861,7 +859,6 @@ def _run_myopic_foresight(
             f"solving {full_n} snapshot(s) "
             f"({full_n - future_n} hourly + {future_n} aggregated future)."
         )
-        tl_kwarg = _compute_loss_atol(network) if cfg.transmission_losses else False
         # SCLOPF dispatch per iteration. Filter the static outage list down
         # to branches active in this period; if every candidate is in the
         # future, fall back to plain LOPF for this iteration. The outage
@@ -900,7 +897,7 @@ def _run_myopic_foresight(
                 # Validation blocks the combination upstream — assert here
                 # so a config-bypassed user gets a clean error instead of a
                 # cryptic kwargs failure inside PyPSA.
-                if tl_kwarg:
+                if cfg.transmission_losses:
                     raise RuntimeError(
                         "SCLOPF + transmission_losses is not supported by "
                         "PyPSA. Disable one of the two."
@@ -976,14 +973,10 @@ def _run_myopic_foresight(
             else:
                 def _solve_once(sns=sns) -> tuple[str, str]:
                     _check_stop(stop_event, phase, "before the next solve")
-                    losses = False
-                    if cfg.transmission_losses:
-                        losses = _compute_loss_atol(network)  # it follows the sizes
-                        forget_loss_prices(network)
                     return _checked(*network.optimize(
                         snapshots=sns,
                         solver_name=cfg.solver_name,
-                        transmission_losses=losses,
+                        transmission_losses=bool(cfg.transmission_losses),
                         multi_investment_periods=True,
                         extra_functionality=extra_fn,
                         log_fn=str(tmp_log),
