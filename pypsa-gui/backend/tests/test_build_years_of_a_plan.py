@@ -270,6 +270,10 @@ READ_OTHERWISE = {
 }
 
 
+#: The revision before the reliability engine had its units in the solve's periods.
+BEFORE = engine_revision.ENGINE_REVISION - 1
+
+
 def _study(made_with, basis="npv_multi_period") -> dict:
     report = {"mc_lole_h": 1.0, "period_basis": basis}
     return {
@@ -284,18 +288,18 @@ def test_a_reliability_study_and_a_saved_case_from_before_are_out_of_date(case):
     build_year, lifetime, _on = CASES[case]
     n = _plan(build_year, lifetime)
     moved = case in READ_OTHERWISE
-    assert engine_revision.outdated(_study(4), n) == moved
+    assert engine_revision.outdated(_study(BEFORE), n) == moved
     assert not engine_revision.outdated(_study(engine_revision.ENGINE_REVISION), n)
     assert network_rules(n) == ({"years_in_service": 1} if moved else {})
     n.generators["active"] = False  # a unit that is switched off moves nothing
-    assert not engine_revision.outdated(_study(4), n)
+    assert not engine_revision.outdated(_study(BEFORE), n)
     assert network_rules(n) == {}
 
 
 def test_without_its_network_only_a_study_of_one_period_is_spared():
-    assert engine_revision.outdated(_study(4))
-    assert engine_revision.outdated(_study(4, None))
-    assert not engine_revision.outdated(_study(4, "single_period"))
+    assert engine_revision.outdated(_study(BEFORE))
+    assert engine_revision.outdated(_study(BEFORE, None))
+    assert not engine_revision.outdated(_study(BEFORE, "single_period"))
     assert not engine_revision.outdated(_study(engine_revision.ENGINE_REVISION))
 
 
@@ -305,5 +309,5 @@ def test_a_network_that_cannot_be_read_is_in_doubt(monkeypatch):
 
     monkeypatch.setattr(period_utils, "reads_otherwise", broken)
     monkeypatch.setattr(finance_case, "reads_otherwise", broken)
-    assert engine_revision.outdated(_study(4), _plan(2030, 25.0))
+    assert engine_revision.outdated(_study(BEFORE), _plan(2030, 25.0))
     assert network_rules(None) == {"years_in_service": 0}

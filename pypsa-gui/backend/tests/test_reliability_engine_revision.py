@@ -473,6 +473,16 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+def _staged_net():
+    """Two periods, and a unit without a build year whose lifetime is entered."""
+    n = _net()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.investment_periods = [2030, 2040]
+    n.generators.loc["g", "lifetime"] = 25.0
+    return n
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -493,9 +503,12 @@ def test_every_revision_has_its_rule(monkeypatch):
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
+        24: ({"mc_lole_h": 1.0}, _staged_net()),
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # 8 to 23 are given to changes that are not here yet.
+    given = set(range(8, 24))
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3} - given
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
