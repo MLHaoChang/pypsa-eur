@@ -47,6 +47,8 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+
 logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
@@ -219,7 +221,7 @@ def _judge(value: float, limit: float, rule: dict) -> str:
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -521,6 +523,13 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note, off_words
+    if any(r["all_off"] for r in checked):
+        return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
+                     project_value=None, verdict="unknown", assumed=True,
+                     note=(f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])}). "
+                           "Switch one on to check the peak."),
+                     section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -564,6 +573,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
@@ -2634,6 +2645,15 @@ def _certification(inp: _Inputs) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _lole_rank(stage: dict, limit: float) -> tuple:
+    """How bad one stage of the certification is against ``limit``: fail over
+    undecided over pass (``_lole_row``'s rule), then the most hours per year."""
+    lo, hi = map(_num, stage["lole_ci_h_per_year"])
+    bound = _num(stage.get("critical_pocket_bound_h_per_year")) or 0.0
+    word = 2 if lo > limit else (0 if hi + bound <= limit else 1)
+    return word, _num(stage.get("lole_h_per_year"))
+
+
 def _lole_row(inp: _Inputs) -> dict:
     """LOLE against the goal. The goal is the one the study certified against
     (its ``target_lole_h``, set in Scenarios) when a study has one, else the
@@ -2666,24 +2686,38 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
     if inp.study_corrected:
-        from services.adequacy.front_words import CORRECTED_FRONT_TEXT
-        return unknown(CORRECTED_FRONT_TEXT)
+        from services.adequacy.engine_revision import cause_text
+        from services.adequacy.front_words import corrected_text
+        from services.study_state import corrected_since_field
+        cause = corrected_since_field(inp.eh_study).get("corrected_since_text") or cause_text(inp.eh_study)
+        return unknown(corrected_text(cause))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
     ci = payload.get("lole_ci") or []
-    lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
+    lo, hi = (_num(ci[0]) / years, _num(ci[1]) / years) if len(ci) == 2 and None not in map(_num, ci) else (None, None)
     # GK R1 (shared gate): the certification's own feeder bound counts toward
     # "within the goal", a chained feeder has none, and a verdict the
     # certification withheld is never read as a pass here.
     bound = _num(payload.get("critical_pocket_bound_h_per_year"))
+    # E4-11: a staged plan meets the limit in every stage, so the row judges and
+    # shows the stage that comes out worst on this row's own rule.
+    read = read_stages(payload)
+    if read is None:
+        return unknown(STAGES_UNREADABLE)
+    stages = read[0]
+    stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
+    if stage is not None:
+        mean = _num(stage.get("lole_h_per_year"))
+        lo, hi = map(_num, stage["lole_ci_h_per_year"])
+        bound = _num(stage.get("critical_pocket_bound_h_per_year"))
+        years = _num(stage.get("years"))
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
                      if isinstance(f, dict) and f.get("chained"))
     held = payload.get("verdict") == "inconclusive" and isinstance(payload.get("feeder_bound"), dict)
     if lo is None or hi is None:
         verdict, why = "warn", "the study gives no confidence interval"
     else:
-        lo, hi = lo / years, hi / years
         verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
         pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
@@ -2730,9 +2764,12 @@ def _lole_row(inp: _Inputs) -> dict:
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
-                               "horizon_years": years},
+                               "horizon_years": years,
+                               **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
+                note=("" if stage is None else f"This is the {stage['period']} period, the worst of {len(stages)}. "
+                      "The goal has to be met in every period. ")
+                     + f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 

@@ -24,8 +24,13 @@ the array the MC accumulated LOLE with (snapshot weight × period years, so it
 is per-horizon on a multi-period network). The ``w_max`` floor keeps an
 estimate with nothing sampled (0 h) from passing a goal it cannot resolve.
 ``n`` is the draws that produced the estimate (adaptive stopping), never the
-requested budget. Only the horizon's ``event_h`` is emitted; no per-period
-verdict exists (E3).
+requested budget. The horizon and each of its stages carry their own
+``event_h``: E4-11 replaces the earlier decision that no per-period verdict
+exists (E3).
+
+``stage_verdicts`` holds a goal in h/yr in EVERY stage of a staged plan
+(E4-11): the sum over the horizon would let a good early stage pay for a bad
+later one.
 
 ``settle_draws`` names what would settle a ``not_confident`` estimate: about
 ``ceil(n · ((ci_hi − lole) / (goal − lole))²)`` draws if the mean and spread
@@ -41,12 +46,18 @@ from __future__ import annotations
 import math
 
 __all__ = [
+    "LOOP_JUDGES_THE_AVERAGE",
+    "STAGES_UNREADABLE",
+    "finite",
+    "read_stages",
     "deciding_outages",
     "event_hours",
     "goal_fields",
     "lole_verdict",
     "not_confident_copy",
+    "plan_verdict",
     "settle_text",
+    "stage_verdicts",
 ]
 
 
@@ -158,6 +169,229 @@ def lole_verdict(
             out["settle_draws"] = max(need, out["settle_draws"] or 0)
             out["settle_reason"] = None
     return out
+
+
+#: Said beside a loop's verdict on a staged plan until the loops judge every stage (E4-11, second part).
+LOOP_JUDGES_THE_AVERAGE = (
+    "This search judges the goal on average over the plan, so the goal can still be missed in one period. "
+    "Run the Monte Carlo study afterwards: it judges every period."
+)
+
+#: How bad a stage's word is, for both LOLE rules (``lole_verdict`` and the
+#: certification's own words).
+_RANK = {
+    None: 0,
+    "pass": 0,
+    "not_confident": 1,
+    "inconclusive": 1,
+    "miss": 2,
+    "fail": 2,
+}
+
+
+def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | None:
+    """``{verdict, stages, worst}`` of a staged plan against a goal in h/yr;
+    without a goal the worst stage is the one with the most hours per year.
+
+    ``judge(row, target_h)`` applies one LOLE rule to one stage of the MC's
+    ``by_period``, both in hours over that stage, and returns at least
+    ``{"verdict"}``. The plan's verdict is that of its ``worst`` stage: the
+    worst word first, then the most hours per year. None when no stage is
+    given or one has no length (an MC result from before ``years``): the
+    caller then has no stages to judge.
+
+    Each stage keeps its own 95 % interval, with no correction for their
+    number. A false pass gets no likelier, since every stage must pass; a
+    false fail does, by at most 2.5 % per stage (GK A2 (14))."""
+    rows = list((by_period or {}).items())
+    if not rows or any(not float(r.get("years") or 0.0) > 0.0 for _p, r in rows):
+        return None
+    stages = []
+    for period, row in rows:
+        years = float(row["years"])
+        lo, hi = (float(x) for x in row["lole_ci"])
+        stages.append(
+            {
+                "period": str(period),
+                "years": years,
+                "lole_h_per_year": float(row["lole_hours"]) / years,
+                "lole_ci_h_per_year": [lo / years, hi / years],
+                **judge(
+                    row,
+                    None if goal_h_per_year is None else float(goal_h_per_year) * years,
+                ),
+            }
+        )
+    worst = max(stages, key=lambda s: (_RANK[s["verdict"]], s["lole_h_per_year"]))
+    return {"verdict": worst["verdict"], "stages": stages, "worst": worst}
+
+
+def stages_at_both_ends(
+    bad: dict,
+    good: dict,
+    verdict: str | None,
+    *,
+    undecided: str,
+    ends_settle: bool,
+    named: str | None = None,
+) -> dict:
+    """``{stages, worst_stage}`` of a staged plan judged at the bad and at the
+    good end of assumed failure data; ``{}`` for a plan with one stage.
+
+    ``bad`` and ``good`` hold the stages each end was judged on, ``verdict`` is
+    the plan's over all runs. A stage reaches the goal when it does so at the
+    bad end, misses it when it does so at the good end, and is ``undecided`` in
+    between. ``ends_settle`` False: another mix can be worse than the bad end,
+    or there is none, so under an undecided plan no stage is decided. The hours
+    are the bad end's, the range holds both ends'. ``named`` is the period the
+    plan's note is about, kept as the worst where it is no better than it."""
+    if not bad.get("stages") or not good.get("stages"):
+        return {}
+    at_good = {s["period"]: s for s in good["stages"]}
+    stages = []
+    for s in bad["stages"]:
+        g, word = at_good[s["period"]], s["verdict"]
+        if word is not None and (
+            word != g["verdict"] or (verdict == undecided and not ends_settle)
+        ):
+            word = undecided
+        cis = s["lole_ci_h_per_year"], g["lole_ci_h_per_year"]
+        ci = [min(c[0] for c in cis), max(c[1] for c in cis)]
+        stages.append({**s, "verdict": word, "lole_ci_h_per_year": ci})
+
+    def rank(s):
+        return _RANK[s["verdict"]], s["period"] == named, s["lole_h_per_year"]
+
+    worst = max(stages, key=rank)
+    if _RANK[worst["verdict"]] != _RANK[verdict]:
+        if verdict not in ("fail", "miss"):
+            return {"stages": bad["stages"], "worst_stage": bad["worst_stage"]}
+        # The ends miss it in different periods: no period is missed whatever
+        # the data, and the bad end's worst one gives the hours.
+        name = bad["worst_stage"]["period"]
+        worst = next(s for s in stages if s["period"] == name)
+    return {"stages": stages, "worst_stage": worst}
+
+
+def undecided_stages(judged: dict, undecided: str) -> dict:
+    """The stages of a reached goal that something else holds back, each ``undecided``."""
+    if not judged.get("stages"):
+        return {}
+    stages = [{**s, "verdict": undecided} for s in judged["stages"]]
+    worst = judged["worst_stage"]["period"]
+    return {
+        "stages": stages,
+        "worst_stage": next(s for s in stages if s["period"] == worst),
+    }
+
+
+#: What a reader says when ``read_stages`` finds a period it cannot read.
+STAGES_UNREADABLE = (
+    "The study's periods cannot be read. Run the reliability study again."
+)
+
+
+def finite(v) -> float | None:
+    """A number of a stored record as a float; None for anything else, a
+    truth value, infinity and an integer too large for a float included."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _readable_stage(s) -> bool:
+    if not isinstance(s, dict):
+        return False
+    period, ci, word = s.get("period"), s.get("lole_ci_h_per_year"), s.get("verdict")
+    if not isinstance(period, str) or not 0 < len(period) <= 40:
+        return False
+    if (
+        not period.isprintable()
+    ):  # half a surrogate pair has no UTF-8, so no answer could carry it
+        return False
+    if not isinstance(ci, (list, tuple)) or len(ci) != 2:
+        return False
+    years, hours, lo, hi = map(finite, (s.get("years"), s.get("lole_h_per_year"), *ci))
+    if None in (years, hours, lo, hi) or years <= 0 or hours < 0 or lo > hi:
+        return False
+    for key in ("critical_pocket_bound_h_per_year", "resolution_floor_h_per_year"):
+        v = s.get(key)
+        if v is not None and (finite(v) is None or finite(v) < 0):
+            return False
+    return word is None or (isinstance(word, str) and word in _RANK)
+
+
+def read_stages(payload: dict) -> tuple[list[dict], dict | None] | None:
+    """``(stages, worst)`` of a STORED certification, ``([], None)`` for a plan
+    with one period. A study record travels with an exported project, so its
+    fields can hold anything: None when any stage, or the one named the worst,
+    cannot be read. The reader then says ``STAGES_UNREADABLE`` and judges
+    nothing, never the stages that are left."""
+    stages, worst = payload.get("stages"), payload.get("worst_stage")
+    if stages is None and worst is None:
+        return [], None
+    if not isinstance(stages, list) or not stages or not isinstance(worst, dict):
+        return None
+    if not all(map(_readable_stage, stages)):
+        return None
+    by_period = {s["period"]: s for s in stages}
+    name = worst.get("period")
+    if len(by_period) < len(stages) or not isinstance(name, str):
+        return None
+    named = by_period.get(name)
+    return None if named is None else (stages, named)
+
+
+def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
+    """``lole_verdict`` of an MC result against ``target_h`` over its horizon.
+    A staged plan reaches the goal in every stage (E4-11): its verdict and the
+    figures behind it are the worst stage's, over that stage's hours, with all
+    ``stages`` listed and ``worst_stage`` the one the verdict is about. One stage is the horizon
+    itself. Stages that cannot be judged one by one leave no pass standing.
+
+    ``both``: the result beside counts as well where either may be the right one
+    (``grid_connection.either_h``), in each stage against that stage's own."""
+    from services.adequacy.grid_connection import either_h
+
+    by_period = metrics.get("by_period") or {}
+    label = {id(row): period for period, row in by_period.items()}
+
+    def judge(row: dict, target: float) -> dict:
+        return lole_verdict(
+            row["lole_hours"],
+            row.get("lole_ci"),
+            target,
+            row.get("event_h"),
+            metrics["n_samples"],
+            max_draws,
+            row.get("rare_outages"),
+            other_h=either_h(metrics, label.get(id(row))) if both else None,
+        )
+
+    whole = judge(metrics, float(target_h))
+    if len(by_period) < 2:
+        return whole
+    years = sum(float(r.get("years") or 0.0) for r in by_period.values())
+    staged = (
+        stage_verdicts(by_period, float(target_h) / years, judge) if years > 0 else None
+    )
+    if staged is None:
+        return (
+            {**whole, "verdict": "not_confident"}
+            if whole["verdict"] == "pass"
+            else whole
+        )
+    shown = ("period", "years", "lole_h_per_year", "lole_ci_h_per_year", "verdict")
+    worst = staged["worst"]
+    return {
+        **{k: v for k, v in worst.items() if k not in shown[:-1]},
+        "stages": [{k: s[k] for k in shown} for s in staged["stages"]],
+        "worst_stage": {k: worst[k] for k in shown},
+    }
 
 
 def settle_text(goal: dict) -> str:

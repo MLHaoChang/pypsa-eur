@@ -185,6 +185,7 @@ PINNED_NOT_OFFERED = {
     "Transformer": {
         "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
         "removes an asset instead.",
+        "model": "unsupported: the equivalent circuit (pi or T) stays as imported; the form offers no choice.",
         "s_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not "
         "offered.",
         "s_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; "

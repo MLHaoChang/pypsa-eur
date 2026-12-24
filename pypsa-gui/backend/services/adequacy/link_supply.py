@@ -186,6 +186,7 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
+    from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
@@ -196,6 +197,10 @@ def assemble_fleet(
     firm = None
     if side is None:
         side = fleet_side(n, scope)
+    refuse_no_load(side)
+    off = tuple(loads_off(side))
+    if off:
+        notes.append(loads_off_note(off))
     if scope.mode == "hub_side":
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
@@ -238,6 +243,7 @@ def assemble_fleet(
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
         site_assumed=tuple(scope.site_assumed or ()),
+        loads_off=off,
     )
     return _with_connections(n, scope, side, inputs)
 
@@ -349,6 +355,7 @@ def _fuel_exclusions(
     """``(why_not, fuel_generators)`` for one input ``port`` of a firm Link.
     ``why_not`` lists EVERY failed condition of the unlimited-fuel rule (each
     test reads its own words, #1257 F1a); empty means the port is fine."""
+    from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
     from services.adequacy.slack import slack_generator_mask
 
     why: list[str] = []
@@ -407,7 +414,10 @@ def _fuel_exclusions(
                 f"{port} {bus} fuel Generator {g} (carrier {carrier}) is under "
                 f"an energy cap (GlobalConstraint {', '.join(caps)})"
             )
-        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) == "asset":
+        if fuel_outage is not None and str(fuel_outage.at[g, "source"]) in (
+            "asset",
+            RANGE_SOURCE,
+        ):
             why.append(
                 f"{port} {bus} fuel Generator {g} has its own outage data, "
                 "which the Link's outage does not carry"
@@ -421,7 +431,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     from services.adequacy.copt import CoptUnit
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.occurrence import (
         OutageRateError,
         basis_refusal,
@@ -435,7 +445,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
         return [], [], []
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = electric_buses(n)
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
     for lk in ldf.index:

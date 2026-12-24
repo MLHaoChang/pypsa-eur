@@ -273,7 +273,7 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
-    from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+    from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
     try:
         model = rbd.template_rbd(n)
@@ -319,7 +319,7 @@ def build_fmeca_payload(
         "not_credited": [dict(nc) for nc in model.not_credited],
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
-        "assumptions": [] if priced else [voll_missing_row()],
+        "assumptions": ([] if priced else [voll_missing_row()]) + loads_off_rows(n),
         **({"maintenance": calendar} if calendar is not None else {}),
     }
 

@@ -230,3 +230,59 @@ def test_a_damaged_second_figure_is_left_out_and_the_notes_stay(beside):
     rows = dict(_t_certification({"batteries": batteries}).rows)
     assert rows["Batteries after a failure"] == "“bess” is held."
     assert not [k for k in rows if "the control" in k or "batteries' help" in k]
+
+
+# ── each period of a staged plan (E4-11) against both results ───────────────
+
+
+def _staged_hub(**bess):
+    """The hub over 2030 (5 years, no load yet) and 2035 (10 years, 60 MW): the battery matters in 2035 alone."""
+    from tests.test_energy_hub_critical_feeder import _staged
+
+    n = _staged(_hub(link_data=False, **bess))
+    n.loads_t.p_set = pd.DataFrame(
+        {"load": [0.0] * HOURS + [60.0] * HOURS}, index=n.snapshots
+    )
+    return n
+
+
+def test_a_period_that_only_one_result_carries_leaves_the_plan_undecided():
+    _r, cert = _certificate(_staged_hub(), 350.0)
+    early, late = cert["stages"]
+    rows = cert["batteries"]["beside"]["by_period"]
+    beside = {str(period): row for period, row in rows.items()}[late["period"]]
+    assert early["verdict"] == "pass"
+    assert beside["lole_hours"] / late["years"] < 350.0 < late["lole_h_per_year"]
+    assert cert["verdict"] == "inconclusive" == late["verdict"]
+    assert cert["worst_stage"]["period"] == late["period"]
+    assert cert["undecided_by_battery"] is True and cert["met_on_mean"] is None
+    # The average over both periods alone would have reached the goal either way.
+    assert cert["mc_lole_h"] < 350.0
+
+
+def test_a_period_both_results_miss_fails_the_plan():
+    _r, cert = _certificate(_staged_hub(), 100.0)
+    assert cert["verdict"] == "fail" and "undecided_by_battery" not in cert
+    assert cert["met_on_mean"] is False
+
+
+def test_the_simulations_goal_reads_both_results_in_each_period():
+    from services.adequacy.lole_verdict import plan_verdict
+    from tests.test_staged_goal import _stage
+
+    def run(late, other, unknown=True):
+        rows = lambda x: {"2030": _stage(5, 0.0), "2035": _stage(10, x)}  # noqa: E731
+        whole = lambda r: {k: r["2035"][k] for k in ("lole_hours", "lole_ci")}  # noqa: E731
+        beside = {"id": "battery_help", **whole(rows(other)), "by_period": rows(other)}
+        m = {**whole(rows(late)), "by_period": rows(late), "n_samples": 400, "batteries": {
+            "connection_unknown": [{"cause": "no_link"}] if unknown else [], "beside": beside}}  # fmt: skip
+        return plan_verdict(m, 15 * 3.0, 2000, both=True)
+
+    # 3.6 and 2.4 h/yr in 2035 are 36 and 24 h, both under the 45 h of the whole horizon.
+    out = run(3.6, 2.4)
+    assert (
+        out["verdict"] == "not_confident" and out["worst_stage"]["period"] == "2035"
+    )
+    assert "only one of the two results" in out["settle_reason"]
+    assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
+    assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"

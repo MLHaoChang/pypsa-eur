@@ -266,6 +266,7 @@ def test_c1_goal_free_config_drops_only_the_named_field():
             "load_growth_pct_per_year",
             "load_growth_base_year",
             "load_scalers_derived",
+            "design_goal",
         }
     )
     d = {

@@ -139,6 +139,7 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
     },
     "Transformer": {
         "active": _ACTIVE,
+        "model": "unsupported: the equivalent circuit (pi or T) stays as imported; the form offers no choice.",
         "s_nom_mod": _MOD,
         "s_nom_set": _SET,
         "v_ang_max": _V_ANG,

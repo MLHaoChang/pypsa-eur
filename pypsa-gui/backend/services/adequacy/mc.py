@@ -162,6 +162,9 @@ class MCInputs:
     # E4-14: ``FleetScope.site_assumed`` rows, for the screens that let the
     # user settle which side of a grid Link is the site.
     site_assumed: tuple = ()
+    # The loads that are switched off and so not in ``residual``
+    # (``demand.loads_off``); every result built on this fleet names them.
+    loads_off: tuple = ()
     # Issue 15: common-cause events (``common_cause.mc_inputs``), each a
     # two-state chain with ``name``, ``q``, ``mttr_hours`` and ``members``
     # (indices into ``units``, whose rates already carry (1 − β)). Empty: the
@@ -561,7 +564,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     depth: the day a slack store appears it must not be counted as a resource.
     """
     from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.metrics import electrical_columns, horizon_years
+    from services.adequacy.metrics import horizon_years
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
@@ -593,7 +597,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             refuse_bases,
             resolve_outage_params,
         )
-        elec_buses = set(electrical_columns(n, list(n.buses.index)))
+        elec_buses = electric_buses(n)
         # AS-11: a split storage (Store + charger/discharger Links) is read
         # like the equal StorageUnit: power is the charger's row, so its
         # activity and vintages come from the links frame; its outage rate
@@ -955,23 +959,25 @@ def _certain_outage_chain(stream, u, H, draws, blocks, out,  # noqa: N803
 
 def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
                  step_h=None):
-    """Each common-cause event's up path ``(H, draws)`` and the event index of
-    each member unit. The events' streams are spawned from ``rng`` AFTER the
+    """Each common-cause event's up path ``(H, draws)`` and the event indices of
+    each member unit (one that several events take out is up only while none of
+    them is on). The events' streams are spawned from ``rng`` AFTER the
     units', so every unit keeps its own stream (the CRN contract) and a fleet
     without events draws exactly what it drew before."""
     common_cause = tuple(common_cause)
     if not common_cause:
         return [], {}
-    member_of: dict[int, int] = {}
+    member_of: dict[int, list[int]] = {}
     for j, ev in enumerate(common_cause):
         for i in ev.members:
             if not 0 <= int(i) < len(units):
                 raise ValueError(f"common-cause event {ev.name}: member index "
                                  f"{i} is not a unit of the fleet")
-            if int(i) in member_of:
-                raise ValueError(f"unit {units[int(i)].name} is in more than "
-                                 "one common-cause event")
-            member_of[int(i)] = j
+            events = member_of.setdefault(int(i), [])
+            if j in events:
+                raise ValueError(f"common-cause event {ev.name}: unit "
+                                 f"{units[int(i)].name} is a member twice")
+            events.append(j)
     paths = []
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
@@ -1119,11 +1125,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         cap = _unit_capacity(u, H)
         q = float(u.q)
         included = i not in exclude
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         # Read only under ``included`` below: an excluded unit adds nothing.
         mine = [k for k, g in enumerate(groups) if i in g]
         out_mask = planned.get(i)
-        if q <= 0.0 and event is None and out_mask is None:
+        if q <= 0.0 and not events and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
                 acc += cap
@@ -1137,9 +1143,9 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
-        if event is not None:
-            # Down whenever its common-cause event is (issue 15).
-            state_path &= shock[event]
+        for j in events:
+            # Down whenever one of its common-cause events is (issue 15).
+            state_path &= shock[j]
         if out_mask is not None:
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
@@ -1175,15 +1181,15 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
                                     step_h)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):
-        event = member_of.get(i)
+        events = member_of.get(i, ())
         if float(u.q) > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
-        elif event is None:
+        elif not events:
             continue
         else:
             state_path.fill(True)
-        if event is not None:
-            state_path &= shock[event]
+        for j in events:
+            state_path &= shock[j]
         out[i] = state_path.T
     return out
 
@@ -2159,6 +2165,8 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
         out["fleet_notes"] = list(inputs.fleet_notes)
     if inputs.site_assumed:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
+    if inputs.loads_off:
+        out["loads_off"] = list(inputs.loads_off)
     return out
 
 
@@ -2203,15 +2211,22 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
     return {"clock": {**clock, "notes": notes}}
 
 
-def _figures(lole, eue, parts: dict) -> dict:
+def _figures(inputs: MCInputs, lole, eue, parts: dict) -> dict:
     """The headline figures of per-draw ``(n,)`` totals and of the periods'
     ``parts`` (``{label: (lole arrays, eue arrays)}``)."""
+    from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.metrics import HOURS_PER_YEAR
+
+    n_total = len(lole)
+    span = {lab: (int(a), int(b)) for lab, a, b in inputs.periods}
     lole_mean, lole_ci, _ = _mean_ci(lole)
     eue_mean, eue_ci, _ = _mean_ci(eue)
     by_period = {}
     for lab, (loles, eues) in parts.items():
         p_lole = np.concatenate(loles)
         p_eue = np.concatenate(eues)
+        w_lab = inputs.weights[slice(*span[lab])]
+        w_lab = w_lab[w_lab > 0]
         # Phase 12c: the period's own interval, from the same per-draw
         # arrays — a per-period ELCC row must not carry the horizon's CI
         # beside a period LOLE that lies outside it (shipped-code review,
@@ -2219,7 +2234,15 @@ def _figures(lole, eue, parts: dict) -> dict:
         by_period[lab] = {"lole_hours": float(p_lole.mean()),
                           "eue_mwh": float(p_eue.mean()),
                           "lole_ci": _mean_ci(p_lole)[1],
-                          "eue_ci": _mean_ci(p_eue)[1]}
+                          "eue_ci": _mean_ci(p_eue)[1],
+                          # E4-11: what a verdict on this stage alone needs:
+                          # its years, one more draw as heavy as its own
+                          # heaviest, and what its draws can resolve.
+                          "years": float(w_lab.sum()) / HOURS_PER_YEAR,
+                          "event_h": event_hours(w_lab, n_total, p_lole),
+                          "resolution_floor_h": (
+                              float(w_lab.min()) / n_total
+                              if w_lab.size and n_total else None)}
     return {"lole_hours": lole_mean, "lole_ci": lole_ci, "eue_mwh": eue_mean,
             "eue_ci": eue_ci, "by_period": by_period}
 
@@ -2241,7 +2264,7 @@ def _replay(inputs: MCInputs, batches, simulate_blocks, stop_event,
             parts[lab][1].append(eue)
     return {"id": "battery_help" if sim_kwargs["battery_help"]
             else "without_control",
-            **_figures(sum(np.concatenate(p[0]) for p in parts.values()),
+            **_figures(inputs, sum(np.concatenate(p[0]) for p in parts.values()),
                        sum(np.concatenate(p[1]) for p in parts.values()),
                        parts)}
 
@@ -2380,7 +2403,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         if size <= 0:
             break
 
-    figures = _figures(lole_all, eue_all, parts)
+    figures = _figures(inputs, lole_all, eue_all, parts)
     if batteries is not None:
         if takes:
             batteries["matters"] = bool(seen.get("matters"))
@@ -2397,11 +2420,12 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 del batteries["beside"]
                 batteries["matters"] = False
             batteries = with_range_note(batteries)
+    from services.adequacy.lole_verdict import event_hours
 
     from services.adequacy.metrics import resolve_time_basis
 
     nyears = float(inputs.nyears)
-    from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.demand import with_loads_off
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
@@ -2420,7 +2444,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
-        "warning": MC_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()
