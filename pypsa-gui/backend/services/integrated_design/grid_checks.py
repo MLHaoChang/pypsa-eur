@@ -120,7 +120,7 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         except HTTPException as exc:
             told = exc.detail
             told = told.get("message") if isinstance(told, dict) else told
-            why = f"The electrical model of this design could not be checked: {told}"
+            why = f"The electrical model of this design could not be checked: {_no_path(told, own)}"
             return C.Compliance(design, C.OPEN, (), grid_code, strategy, reason=why), ()
         campus = spec["campus"]
         rows = study.get("compliance") or []
@@ -131,7 +131,10 @@ def run(n, cfg, island: Mapping | None, folder: pathlib.Path, code: Mapping | No
         if island is not None:
             alone = _island(own / ce.SUBDIR / "run", campus)
             checks.append(alone)
-        checks.append(_n_1(study.get("planning"), campus, alone))
+        planning = dict(study.get("planning") or {})
+        if planning.get("error"):
+            planning["error"] = _no_path(planning["error"], own)
+        checks.append(_n_1(planning, campus, alone))
     free = [LABELS.get(x["check"], "Grid check") for x in rows if _no_limit(x)]
     screens = _screens(study)
     told = [OWN_FILE]
@@ -202,6 +205,11 @@ class Typed:
 
 class Unreadable(ValueError):
     """The project's campus file is there and cannot be read."""
+
+
+def _no_path(text, folder: pathlib.Path) -> str:
+    """A result is read by others too: the folder of the run says nothing to them."""
+    return str(text).replace(str(folder), "the run")
 
 
 def _stated(x) -> bool:

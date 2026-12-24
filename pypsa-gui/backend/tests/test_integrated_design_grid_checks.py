@@ -172,6 +172,17 @@ def test_the_loss_of_the_only_connection_is_the_question_of_running_alone(alone,
     assert ("is not judged" in got.detail) == (status == C.OPEN)
 
 
+@pytest.mark.parametrize("more", [
+    {"T3": {"hv_bus": "GRID", "lv_bus": "FAR"}},  # a second connection, of another part of the site
+    {"T3": {"hv_bus": "FAR", "lv_bus": "FARTHER"}},  # a part that hangs on nothing
+])  # fmt: skip
+def test_a_loss_that_splits_the_site_is_not_the_question_of_running_alone(more):
+    apart = {**CAMPUS["buses"], "FAR": {}, "FARTHER": {}}
+    campus = {**CAMPUS, "buses": apart, "transformers": {**CAMPUS["transformers"], **more}}  # fmt: skip
+    got = G._n_1({"rows": [{**GRID_LOST, "load_lost_mw": 3.0}]}, campus, check(row()))
+    assert got.status == C.FAIL and "3.0 MW of load are cut off" in got.detail
+
+
 def test_a_branch_whose_loss_cuts_off_load_fails():
     cut = {**case("MAIN-HALL-2", "fail", islanded=True, converged=False, pct=None), "load_lost_mw": 2.0}  # fmt: skip
     got = n_1(cut, alone=check(row()))
@@ -380,13 +391,18 @@ def test_the_grid_code_of_the_project_is_the_one_read_for_the_run(project, monke
     assert seen["settings"] == {"invest": False, "profile": "ours"}
     assert seen["title"] == "Our own" and seen["known"]["ours"] == "Our own"
     assert got.grid_code.name == "ours"
+    # A study without a table of results has decided nothing.
+    (first, *_) = got.checks
+    assert (first.id, first.status) == ("load_flow", C.OPEN)
 
 
 def test_a_model_that_cannot_be_drafted_says_why(project, monkeypatch):
     def refuse(own, **_):
-        raise ce.HTTPException(422, "the network has no bus voltage")
+        raise ce.HTTPException(
+            422, f"{own.storage_path}/x.nc: the network has no bus voltage"
+        )
 
     monkeypatch.setattr(ce, "draft", refuse)
     got, _ = run(project, FOUR, None)
     assert (got.status, got.checks) == (C.OPEN, ())
-    assert "has no bus voltage" in got.reason
+    assert "the run/x.nc: the network has no bus voltage" in got.reason

@@ -224,3 +224,19 @@ def test_a_project_without_a_design_is_not_written(proj):
     before = (proj / "metadata.json").read_text()
     assert not job.settle(proj, alive=lambda: False)
     assert (proj / "metadata.json").read_text() == before
+
+
+def test_the_run_has_the_campus_file_of_the_project_as_it_was_at_the_start(proj):
+    """Without one it runs all the same: every other test here."""
+    path = proj / "campus_electrical" / "campus_input.yaml"
+    path.parent.mkdir()
+    path.write_text("campus: 1")
+    seen = []
+
+    def engine(_taken, folder, _goal, _run):
+        path.write_text("campus: 2")
+        seen.append((folder / "campus_electrical" / "campus_input.yaml").read_text())
+        raise job.Refused("far enough")
+
+    execute(proj, engine)
+    assert seen == ["campus: 1"]
