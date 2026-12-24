@@ -541,16 +541,16 @@ def _tonnes(m, bus, value):
 def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, float]:
     # `include_objective_constant=False`: with every capacity fixed the objective is the
     # operating cost of the window (capex is a constant, not a decision).
-    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32).
+    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
+    # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
-                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, None), **kw)
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
-    # A link the plan sized holds its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
-    from services.adequacy.energization import wrap_lp
-
-    status, cond = m.optimize(multi_investment_periods=multi, extra_functionality=wrap_lp(m, None), **common)
+    status, cond = m.optimize(multi_investment_periods=multi, **common)
     return status, cond, float(m.objective)
 
 

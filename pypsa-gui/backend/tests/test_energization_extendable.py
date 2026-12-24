@@ -15,6 +15,7 @@ import pypsa
 import pytest
 
 from services.adequacy import energization as en
+from services.solver import solve_rules
 from services.solver_service import SolverConfig, run_simulation
 
 LINK = "import"
@@ -425,9 +426,7 @@ def test_the_template_check_solves_with_the_rows(monkeypatch):
     assert seen == [LINK]
 
 
-def test_a_firm_agreement_with_a_connection_fee_keeps_the_schedule():
-    """The fee makes a fixed connection extendable for the solve, up to the contract's 80 MW: the row holds it, and
-    not 30/100 of whatever size it takes."""
+def _agreement_with_a_fee():
     from datetime import date
 
     from models.commercial import ConnectionAgreement, TariffItem, TariffPeriod
@@ -444,12 +443,65 @@ def test_a_firm_agreement_with_a_connection_fee_keeps_the_schedule():
         available_from=date(2030, 1, 1),
         capacity_fee=fee,
     )
+    return {
+        "commercial": {
+            "poc_link": LINK,
+            "connection": agreement.model_dump(mode="json"),
+        }
+    }
+
+
+def test_a_firm_agreement_with_a_connection_fee_keeps_the_schedule():
+    """The fee makes a fixed connection extendable for the solve, up to the contract's 80 MW: the row holds it, and
+    not 30/100 of whatever size it takes."""
     n = network(p_nom_extendable=False, p_nom=100.0, capital_cost=0.0)
-    flow = solve(
-        n,
-        commercial={"poc_link": LINK, "connection": agreement.model_dump(mode="json")},
-    )
-    assert flow.max() == pytest.approx(30.0)
+    assert solve(n, **_agreement_with_a_fee()).max() == pytest.approx(30.0)
+
+
+# ── which stored plans read out of date (finance on #3099) ───────────────────
+
+
+def _reached(n, cfg=None):
+    return "schedule_on_sized_link" in solve_rules.touching(n, cfg)
+
+
+def test_a_plan_of_a_sized_link_with_a_schedule_reads_out_of_date_until_solved_again():
+    """From before, it bought 100 MW and cost 57.56 million EUR; held to the 30 MW schedule, 30 MW and 72.456."""
+    n = network()
+    assert solve_rules.outdated(n, SolverConfig()) == ("schedule_on_sized_link",)
+    solve(n)
+    assert n.links.at[LINK, "p_nom_opt"] == pytest.approx(30.0)
+    assert solve_rules.outdated(n, SolverConfig()) == ()
+
+
+@pytest.mark.parametrize(
+    "schedule, link",
+    [
+        (30.0, {"p_nom_extendable": False, "p_nom": 50.0}),  # held before too
+        (None, {}),
+        (float("nan"), {}),
+        (30.0, {"active": False}),
+    ],
+)
+def test_a_plan_the_schedule_does_not_change_stays_current(schedule, link):
+    assert not _reached(network(schedule, **link), SolverConfig())
+
+
+def test_a_fixed_link_that_the_solve_builds_in_steps_reads_out_of_date():
+    n = network(periods=[2030, 2040], p_nom_extendable=False, p_nom=20.0)
+    assert not _reached(n)
+    n.meta["vintage_bounds"] = {
+        "Link": {LINK: {"2030": {"p_nom_min": 0.0, "p_nom_max": 60.0}}}
+    }
+    assert _reached(n)
+
+
+def test_a_fixed_link_that_an_agreement_with_a_fee_sizes_reads_out_of_date():
+    n = network(p_nom_extendable=False, p_nom=100.0)
+    with_fee = _agreement_with_a_fee()
+    assert _reached(n, SolverConfig(**with_fee))
+    with_fee["commercial"]["connection"]["capacity_fee"] = None
+    assert not _reached(n, SolverConfig(**with_fee))
 
 
 def test_a_security_constrained_run_holds_the_schedule():
@@ -567,7 +619,7 @@ SOLVES = {
     (
         "services/solver_service.py",
         "run_simulation",
-    ): 3,  # build_lp_chain: full, SCLOPF, rolling
+    ): 4,  # build_lp_chain: full, SCLOPF, rolling; and a power flow
     (
         "services/solver/myopic.py",
         "_run_myopic_foresight",
@@ -595,6 +647,7 @@ SOLVES = {
         "services/solver/co2_cap.py",
         "unreachable",
     ): 1,  # the solved model again, its rows still in it
+    ("services/ac_pf_service.py", "_flow_and_capture"): 1,  # a power flow
     # Not a network's solve: numpy's, and the runner a fork's stage is given.
     ("services/adequacy/mc.py", "ctmc_stationary"): 1,
     ("services/study_chain/bundle_chain.py", "_run_planning"): 1,
