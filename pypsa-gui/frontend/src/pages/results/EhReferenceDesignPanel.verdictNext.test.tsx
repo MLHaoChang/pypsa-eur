@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import {
+  CERTIFICATION_NEXT,
   certificationHeadline, EhReferenceDesignPanel, statusTone,
 } from './EhReferenceDesignPanel'
 
@@ -66,12 +67,31 @@ describe('certificationHeadline.next', () => {
     }
   })
 
+  it('assumed failure data → the study\'s own sentence, whatever the verdict', () => {
+    const said = { text: 'Reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
+    expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: said }))!.next)
+      .toBe('Reached even in the bad case. Shortfall: 8 h a year in the bad case.')
+    expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 13,
+      assumed_ranges: { text: 'Not reached.', figure: '20 h a year even in the good case', notes: [] } }))!.next)
+      .toBe(`Not reached. Shortfall: 20 h a year even in the good case. ${CERTIFICATION_NEXT.fail}`)
+    for (const bad of [{}, 'x', { text: 3, figure: 'y', notes: [{ a: 1 }] }]) {
+      expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: bad }))!.next).toBeNull()
+    }
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
         bound_h_per_year: 43.8 }], chained: [] } }))!.next
     expect(next).toMatch(/second feeder/)
     expect(next).not.toMatch(/raise the MC draws/)
+  })
+
+  it('feeders that can fail together → what the note says, not a second feeder', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['fa', 'fb'], unbounded: ['fa and fb can fail together'] } }))!.next
+    expect(next).toMatch(/as the note says/)
+    expect(next).not.toMatch(/second feeder/)
   })
 
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
@@ -178,5 +198,18 @@ describe('Expert says the verdict in the words Guided uses (asset-walk 2026-11-1
       critical_feeder_note: 'Must-stay-on feeders: added in closed form for hospital_feeder: …' })
     expect(screen.getByTestId('eh-certification-feeders').textContent)
       .toBe('Must-stay-on feeders: added in closed form for Hospital feeder: …')
+  })
+
+  it.each([[true, 'text-warn'], [undefined, 'text-muted']])('shows the note on a long repair, as a warning when hours can be missing (%s)', async (low, tone) => {
+    const note = 'The longest repair (1,000 h) is longer than the 168 h modelled at a time. It is cut off at the end.'
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1, repair_note: note, repair_low: low })
+    const line = screen.getByTestId('eh-certification-repair')
+    expect(line.textContent).toBe(note)
+    expect(line.className).toBe(tone)
+  })
+
+  it('shows no line without that note', async () => {
+    await renderWith({ verdict: 'pass', target_lole_h: 3, mc_lole_h: 1 })
+    expect(screen.queryByTestId('eh-certification-repair')).toBeNull()
   })
 })

@@ -189,7 +189,10 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   rate_list_length: () => 'one debt rate per tenor year',
   replacement_outside_axis: () => 'replacements inside the analysis period',
   tax_basis_invalid: () => 'a valid tax basis',
-  tax_input_missing: a => plain(a[0]) || 'a tax input',
+  // A write-off names its asset, and why its class cannot be applied (`tax_layers._class_at`).
+  tax_input_missing: a => a[0] === 'depreciation_class' && a[1]
+    ? `a depreciation class for “${displayName(a[1])}”${a[2] ? ` (${a.slice(2).join(':')})` : ''}`
+    : plain(a[0]) || 'a tax input',
   tax_layers_missing: () => 'the tax layers',
   tax_not_established: () => 'the tax section',
   tax_pack_missing: () => 'a tax pack',

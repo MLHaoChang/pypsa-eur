@@ -117,7 +117,7 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
 def test_an_older_pass_is_old_on_any_network(made_with, old):
     # Revision 3: a pass may rest on an outage the runs hardly held.
     def rec(verdict):
@@ -328,6 +328,18 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
+@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
+def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
+    made_with, old
+):
+    # Revision 4 (E4-06): such a feeder carries no more than its MW.
+    for verdict in ("fail", "inconclusive", None):
+        pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
+        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
+        rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+        assert R.outdated(rec, _net()) is old
+
+
 def test_the_workbook_drops_the_verdict_of_a_corrected_study(open_project, monkeypatch):
     from routers import results
     from services.adequacy import eh_review, verdict_line
@@ -384,3 +396,37 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+# ── a changed end of an assumed range ─────────────────────────────────────
+
+
+def _ranged(key="battery"):
+    from services.adequacy import assumed_ranges as A
+
+    n = _net()
+    n.generators["outage_range"] = [key, ""]
+    return _record(**{R.ENGINE_KEY: R.ENGINE_REVISION, A.RECORD_KEY: A.ends_used(n)})
+
+
+def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
+    from services.adequacy import assumed_ranges as A
+
+    used, other = _ranged(), _ranged("grinding_mill")
+    assert used[A.RECORD_KEY] == {"battery": [2.0, 5.0, 8.0, 126.0]}
+    assert not R.outdated(used) and not R.outdated(other)
+    battery = A.CLASSES["battery"]
+    changed = A.MachineClass("Battery", A.Range(battery.range.good, None), "p. 1")
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    assert R.outdated(used, _net()) and not R.outdated(other, _net())
+    monkeypatch.delitem(A.CLASSES, "battery")
+    assert R.outdated(used)
+    assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
+
+
+def test_an_unreadable_note_of_the_ends_marks_the_study():
+    from services.adequacy import assumed_ranges as A
+
+    for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
+        assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
+    assert not R.outdated({**_ranged(), A.RECORD_KEY: None})

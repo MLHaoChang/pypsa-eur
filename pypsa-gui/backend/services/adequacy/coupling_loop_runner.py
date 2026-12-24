@@ -18,10 +18,12 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.range_text import sizing_note
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
@@ -311,6 +313,7 @@ def start_coupling_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -481,6 +484,7 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         "target_lole_h": target,
@@ -501,7 +505,9 @@ def start_coupling_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + LOOP_WARNING_V1,
+        "warning": with_loads_off(
+            MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on, inputs.loads_off
+        ),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -752,7 +758,9 @@ def start_coupling_loop(
             iterations = (res or {}).get("iterations")
             if iterations is None:
                 iterations = record["iterations"]
-            warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
+            warning = with_loads_off(
+                MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on, inputs.loads_off
+            )
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
             ):

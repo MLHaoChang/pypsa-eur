@@ -33,6 +33,8 @@ NONE, CURRENT, OUT_OF_DATE = "none", "current", "out_of_date"
 UNKNOWN, UNREADABLE = "unknown", "unreadable"
 #: ``Design.state``. A run under way or failed stands beside it (``attempts``), as the last result stays.
 STATES = (NONE, CURRENT, OUT_OF_DATE, UNKNOWN, UNREADABLE)
+#: ``Design.problem`` of a result with another ``contracts.SCHEMA_VERSION``.
+STORED_BY_ANOTHER_VERSION = "the design was stored by another version of the app"
 
 #: The simulated sets of a longer result are cut, down to four. ``metadata.json`` is read by every list of projects and
 #: by polls, and a search can simulate thousands of sets.
@@ -219,8 +221,7 @@ def read(project_dir, now: Now | None = None) -> Design:
     if not {"result", "made_from"} & set(part) and len(current) == len(records):
         return Design(NONE, attempts=attempts)
     if isinstance(raw, Mapping) and raw.get("schema_version") != C.SCHEMA_VERSION:
-        problem = "the design was stored by another version of the app"
-        return Design(UNREADABLE, attempts=attempts, problem=problem)
+        return Design(UNREADABLE, attempts=attempts, problem=STORED_BY_ANOTHER_VERSION)
     try:
         result, made_from, at = _of_the_store(part)
     except ValueError:

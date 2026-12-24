@@ -302,11 +302,15 @@ export interface McGoalVerdict {
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** The saved maintenance windows and how the run took them; absent without windows. */
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics
   /** Walkthrough asset-investment 01. Absent on older payloads. */
   goal?: McGoalVerdict | null
+  assumed_ranges?: EhAssumedRanges | null
+  no_failure_data?: NoFailureData | null
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -861,8 +865,8 @@ export interface EhCriticalFeeder {
    *  its rate is not known and is taken as 1 (GK R2), so its pocket is
    *  bounded (`upper_bound`) unless chained; sampled: its outages are drawn in
    *  the certification's MC, the bus on its own units and storage while cut
-   *  off (DC COH 28). */
-  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled'
+   *  off (DC COH 28); no_capacity: 0 MW, it feeds nothing (E4-06). */
+  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled' | 'no_capacity'
   buses: string[]
   pocket_buses?: string[]
   feeders?: string[]
@@ -883,6 +887,19 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** What a verdict says of assumed failure data (`services/adequacy/range_text.py`): the sentences are the server's. */
+export interface EhAssumedRanges {
+  /** The verdict and what it rests on; null without a goal and when more runs settle it. */
+  text: string | null
+  figure: string
+  notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
+}
+/** Supply without failure data, counted as never failing. */
+export interface NoFailureData { names: string[]; text: string }
+
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
 
@@ -893,6 +910,8 @@ export interface EhFeederBound {
     /** Feeders whose outage rate is not known, taken as always out (GK R2). */
     no_data?: string[]; own_units?: boolean }[]
   chained: string[]
+  /** Why the feeders in `chained` have no bound, when it is not a chain (E4-06). */
+  unbounded?: string[]
   target_h_per_year?: number
 }
 
@@ -929,6 +948,9 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  repair_note?: string
+  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -1206,6 +1228,8 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        assumed_ranges?: EhAssumedRanges | null
+        no_failure_data?: string | null
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
@@ -1499,15 +1523,16 @@ export interface ReserveMarginPayload {
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
 export interface CurtailmentCauses {
-  export_limit: number
-  negative_price: number
-  both: number
-  other: number
+  export_limit: number | null
+  negative_price: number | null
+  both: number | null
+  other: number | null
 }
 
 export interface CurtailmentByCausePlant {
-  total_mwh: number
-  available_mwh: number
+  /** Null for a plant of unlimited size, which has no figure. */
+  total_mwh: number | null
+  available_mwh: number | null
   /** Absent when the split is not established. */
   by_cause_mwh?: CurtailmentCauses
   by_period?: Record<string, CurtailmentCauses>
@@ -1742,8 +1767,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null
@@ -2400,4 +2426,8 @@ export interface MaintenancePayload {
   horizon_h: number
   hours_of: string
   saved: boolean
+  /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
+  simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }
