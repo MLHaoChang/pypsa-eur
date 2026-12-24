@@ -407,8 +407,13 @@ def solve_tags(n, link: str, folder: Path | None) -> list[list]:
     if gl is None:
         return []
     own = n.links.at[link, "bus1"]
+    try:
+        rows = _behind(n, link, folder)[1]
+    except Exception:  # noqa: BLE001 - a fingerprint is read all the time; the solve itself says what is wrong
+        logger.warning("loads not read for the solve's fingerprint", exc_info=True)
+        return [["unreadable"]]
     return [
         [r["load"], r["pf"]]
-        for r in _behind(n, link, folder)[1]
+        for r in rows
         if r["source"] != gl.STATED or n.loads.at[r["load"], "bus"] != own
     ]

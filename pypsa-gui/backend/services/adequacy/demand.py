@@ -38,8 +38,11 @@ def load_scale_factors(n, cfg) -> list[tuple]:
     resolution, nothing else. Empty when the LP would scale nothing."""
     if cfg is None:
         return []
-    by_carrier_cfg = getattr(cfg, "load_scalers_by_carrier", {}) or {}
-    load_scalers = getattr(cfg, "load_scalers", {}) or {}
+    # Saved settings open unchecked, and the solve's fingerprint reads them: a block that is no mapping scales nothing.
+    by_carrier_cfg, load_scalers = (
+        block if isinstance(block := getattr(cfg, key, None), dict) else {}
+        for key in ("load_scalers_by_carrier", "load_scalers")
+    )
     loads_t = getattr(n, "loads_t", None)
     p_set = getattr(loads_t, "p_set", None) if loads_t is not None else None
     if not (
@@ -66,7 +69,7 @@ def load_scale_factors(n, cfg) -> list[tuple]:
     def _finite(raw):
         try:
             f = float(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return f if math.isfinite(f) else None
 

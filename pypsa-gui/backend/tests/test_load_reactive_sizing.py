@@ -251,7 +251,9 @@ def test_growth_of_a_stated_demand_enters_the_fingerprint(folder):
         n = _periodic([50.0, 50.0], [2030, 2035])
         n.loads_t.q_set["dc"] = q
         config = {"multi_investment_periods": True, "load_scalers": scalers}
-        assert bool(load_reactive.grown_tags(n, config)) == bool(q and scalers)
+        assert bool(load_reactive.grown_tags(n, config)) == (
+            bool(q) and scalers == {"2035": 2.0}
+        )
         ctx = SimpleNamespace(
             network=n,
             solver_state={"solver_config": config},
@@ -262,6 +264,34 @@ def test_growth_of_a_stated_demand_enters_the_fingerprint(folder):
 
     assert digest(20.0, {"2035": 2.0}) != digest(20.0, {})
     digest(0.0, {"2035": 2.0})
+    # saved settings open unchecked: a block or a factor that says nothing scales nothing
+    for damaged in (3.0, "2.0", [2.0], {"2035": "x"}):
+        assert digest(20.0, damaged)
+
+
+def test_a_growth_factor_that_is_no_number_scales_nothing():
+    from services.adequacy.demand import load_scale_factors
+    from services.solver_service import SolverConfig
+
+    class Factor:
+        def __float__(self):
+            raise OverflowError
+
+    config = SolverConfig(
+        multi_investment_periods=True, load_scalers={"2030": 2.0, "2035": 2.0}
+    )
+    n = _periodic([50.0, 50.0], [2030, 2035])
+    assert len(load_scale_factors(n, config)) == 2
+    config.load_scalers = {"2030": 2.0, "2035": Factor()}
+    assert [f[0] for f in load_scale_factors(n, config)] == [2030]
+
+
+def test_loads_that_cannot_be_read_never_break_the_fingerprint(folder, monkeypatch):
+    def broken(*_):
+        raise TypeError("text in q_set")
+
+    monkeypatch.setattr(load_reactive, "_behind", broken)
+    assert load_reactive.solve_tags(_net(), "trafo", folder) == [["unreadable"]]
 
 
 def test_the_comparison_has_no_grown_year(folder):
