@@ -484,7 +484,7 @@ def test_what_a_bus_can_send_more_than_its_links_take(comp, kw, more):
         pocket_buses=["crit", "aux"],
         back={"f": (0.0, 8.0, five, np.ones(2))},
     )
-    assert cf._can_send_more(n, p) is more
+    assert cf._sends_more_in(n, p) == ([[0, 2]] if more else [])
 
 
 def test_a_fail_stays_a_fail_there():

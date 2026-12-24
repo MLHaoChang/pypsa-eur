@@ -740,9 +740,10 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
-def _can_send_more(n, p: Pocket) -> bool:
-    """Whether the units and batteries at the pocket's buses, at full size,
-    exceed its load and what the hub can get back through its Links (E4-28).
+def _sends_more_in(n, p: Pocket) -> list[list[int]]:
+    """The periods (first and last snapshot + 1) in which the units and
+    batteries at the pocket's buses, at full size, exceed its load and what the
+    hub can get back through its Links (E4-28).
     Asked for a pocket that is not simulated: the hub counts them in full."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import SHORTFALL_TOL
@@ -775,10 +776,11 @@ def _can_send_more(n, p: Pocket) -> bool:
     take = np.clip(np.asarray(p.load, dtype=float), 0.0, None)
     for _, _, mw, _ in p.back.values():
         take = take + mw
-    return any(
-        (mw - take[start:stop] > SHORTFALL_TOL).any()
+    return [
+        [int(start), int(stop)]
         for (_, start, stop), mw in zip(blocks, give)
-    )
+        if (mw - take[start:stop] > SHORTFALL_TOL).any()
+    ]
 
 
 def mc_pocket_name(p: Pocket) -> str:
@@ -880,10 +882,10 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 # Its hours are the MC's, not a closed-form figure.
                 r["lole_h"] = r["eue_mwh"] = None
     for p in pockets:
-        if p.own_units and p.bound and _can_send_more(n, p):
+        if p.own_units and p.bound and (periods := _sends_more_in(n, p)):
             for r in rows:
                 if r["name"] in p.feeders:
-                    r["sends_unlimited"] = True
+                    r["sends_unlimited"] = periods
     return tuple(specs)
 
 
@@ -1343,7 +1345,14 @@ def bounded_verdict(
             "look better supplied than it is. Outage data for its feeders and units "
             "would settle it"
             for buses in sorted(
-                {tuple(r["buses"]) for r in rows if r.get("sends_unlimited")}
+                {
+                    tuple(r["buses"])
+                    for r in rows
+                    # Only where it falls in the hours judged here (E4-11).
+                    if any(
+                        np.any(weights[a:b]) for a, b in r.get("sends_unlimited", ())
+                    )
+                }
             )
         ]
     )
