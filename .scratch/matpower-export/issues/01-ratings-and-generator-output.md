@@ -21,4 +21,4 @@ The import does not read Pg. It must not change the optimised dispatch: PyPSA fi
 
 ## Also seen
 
-PyPSA states a transformer's `model` as `" Input (required)"`, with a space first. Every check of the form `startswith("Input")` passes it by. Slice 1 fixes the one in `network_crud._merge_partial_update`, where each edit turned a pi circuit into a T circuit. The workbook export and import (`gridspine/ingest/excel_export.py`, `excel_import.py`) have the same check and still have to be looked at.
+PyPSA states a transformer's `model` as `" Input (required)"`, with a space first. Every check of the form `startswith("Input")` passes it by. Slice 1 fixes the one in `network_crud._merge_partial_update`, where each edit turned a pi circuit into a T circuit. The project's input workbook leaves the field out in the same way (`gridspine/ingest/excel_export.py::_input_attrs`, and the reader in `excel_import.py`). The next pull request fixes that, with one round trip over every transformer field for each way out and in.
