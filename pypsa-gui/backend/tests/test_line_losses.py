@@ -306,12 +306,12 @@ def test_a_sized_line_without_a_largest_size():
 
 
 def test_the_segments_never_lie_below_the_loss():
-    """In shares of the loss at full load, at every flow. Above it they are 1/400 at most."""
+    """In shares of the loss at full load, at every flow. Above it they are 0.64 % at most."""
     ends = line_losses.ENDS
     for k in range(1001):
         u = k / 1000
         there = max((a + b) * u - a * b for a, b in zip(ends, ends[1:]))
-        assert -1e-12 <= there - u * u <= 1 / 400 + 1e-12
+        assert -1e-12 <= there - u * u <= 0.0064 + 1e-12
 
 
 def _app(n, install_network, **cfg):

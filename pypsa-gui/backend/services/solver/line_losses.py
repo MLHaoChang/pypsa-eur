@@ -15,9 +15,9 @@ from __future__ import annotations
 import numpy as np
 import xarray as xr
 
-#: The segments end at these shares of the highest rating. They lie at most 0.25 % of the full-load loss above the
+#: The segments end at these shares of the highest rating. They lie at most 0.64 % of the full-load loss above the
 #: curve, and less at low load.
-ENDS = (0.0, 0.05, *(k / 10 for k in range(1, 11)))
+ENDS = (0.0, 0.1, 0.22, 0.36, 0.52, 0.68, 0.84, 1.0)
 
 
 def define_losses(n, sns, component: str, *args, **kwargs) -> None:
