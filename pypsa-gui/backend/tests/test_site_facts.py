@@ -821,6 +821,12 @@ def test_the_products_and_goals_of_each_template(networks, tid):
 
 
 @pytest.mark.parametrize("tid", sorted(KINDS))
+def test_the_shipped_site_block_is_what_the_builder_writes(tid):
+    """The other tests read the shipped file; a project with its own years gets the builder's block."""
+    assert T.template_meta(tid)["site"] == _marker(tid)["site"]
+
+
+@pytest.mark.parametrize("tid", sorted(KINDS))
 def test_the_site_of_each_template(networks, tid):
     n = _network(networks, tid)
     facts, site = S.read(_marker(tid), n), S.site(_marker(tid), n)
@@ -881,6 +887,19 @@ def test_a_load_without_an_amount_or_on_electricity_is_no_product(load):
     n = _hub(**load)
     assert S.products(_block(), n) == ()
     assert S.proposed_targets(_block(), n) == ()  # nor has it a goal
+
+
+def test_each_periods_hours_stand_for_their_own_share_of_the_year():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = [1.0, 2.0, 6.0] * 2
+    n.snapshot_weightings["generators"] = [2.0, 1.0, 1.0, 1.0, 1.0, 2.0]
+    (p,) = S.products(_block(), n)
+    # (2·1 + 2 + 6) / 4 and (1 + 2 + 2·6) / 4 t/h, over 8760 hours.
+    assert p.contract_by_period == {
+        "2030": pytest.approx(21900),
+        "2035": pytest.approx(32850),
+    }
 
 
 def test_a_product_that_starts_later_is_left_out():
@@ -976,8 +995,17 @@ def test_a_site_without_one_word_for_its_grid_is_none():
     assert S.site(None, _site(p_nom_extendable=True, p_nom=0)) is None
     n = _site()
     n.set_scenarios({"a": 0.5, "b": 0.5})
-    assert S.site(None, n) is None and S.products(_block(), n) == ()
+    assert S.site(None, n) is None
+    changes = _site((2027, 2030), build_year=2030, lifetime=20)
+    assert _grids(changes) == ["absent", "connected"] and S.site(None, changes) is None
     assert S.site(None, _site()) == C.Site(None, "connected")
+
+
+def test_a_network_with_scenarios_states_no_product():
+    n = _hub()
+    assert len(S.products(_block(), n)) == 1
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    assert S.products(_block(), n) == ()
 
 
 def test_the_products_and_goals_change_nothing_in_the_network(networks):
