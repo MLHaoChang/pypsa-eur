@@ -48,6 +48,12 @@ describe('AssumptionsBehindResult', () => {
     expect(screen.getByTestId('results-assumptions-row').textContent).toContain('Shared fuel store of d1, d2: not counted')
     expect(screen.queryByTestId('results-assumptions-edit')).toBeNull()
   })
+  it('puts what the study leaves out first, so the fold does not hide it', () => {
+    const ledger = ['a', 'b', 'c', 'd', 'e', 'f'].map(item => ({ item, value: 1, source: 'assumed' }))
+    const store = { ...run, key: 'fuel_storage_onsite', label: 'Shared fuel store of “d1”', shown: 'not counted', source: 'not_modelled' }
+    const keys = assumptionRows(ledger, [run, store] as never).map(r => r.key)
+    expect(keys).toEqual(['run/fuel_storage_onsite', ...ledger.map(r => `ledger/${r.item}`), `run/${run.key}`])
+  })
   it('says so when an older study recorded none', () => {
     mount({ ...SITE_TEMPLATE, ledger: [] }, { status: 'done' })
     expect(screen.getByTestId('results-assumptions-none').textContent).toMatch(/did not record the defaults it assumed\./)

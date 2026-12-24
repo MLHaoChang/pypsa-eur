@@ -470,13 +470,13 @@ def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
     assert set(row) == ROW_KEYS
     assert (row["key"], row["source"]) == ("fuel_storage_onsite", "not_modelled")
     assert (row["label"], row["shown"]) == (
-        "Shared fuel store of g0, g2",
+        "Shared fuel store of “g0” and “g2”",
         "not counted",
     )
     assert row["reason"] == (
         "A failure of the fuel store on site would stop all these units at once. "
-        "The reliability diagram counts it, 0.05 failures a year and 24 h each "
-        "(assumed); this study does not"
+        "The reliability diagram counts it, with 0.05 failures a year of 24 h "
+        "each (assumed). This study does not, so its shortfall can be too low."
     )
     # Nothing to set, so no "Edit" on the page.
     assert not any(row[k] for k in ("section", "component", "entity", "field"))
@@ -484,18 +484,24 @@ def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
 
 def test_a_site_on_a_gas_line_names_the_line_and_no_store():
     (row,) = fuel_supply_rows(_site("gas"))
-    assert row["label"] == "Shared gas supply line of g0"
+    assert row["label"] == "Shared gas supply line of “g0”"
     assert row["reason"] == (
         "A failure of the gas supply line would stop this unit. The reliability "
-        "diagram counts it, 0.0014 failures a year and 72 h each (assumed); this "
-        "study does not"
+        "diagram counts it, with 0.0014 failures a year of 72 h each (assumed). This "
+        "study does not, so its shortfall can be too low."
     )
     both = fuel_supply_rows(_site("gas", "diesel"))
     assert [r["key"] for r in both] == ["fuel_storage_onsite", "gas_supply_line"]
 
 
 @pytest.mark.parametrize(
-    "n", [_site(), _site("solar", "wind", "hydro"), _site("diesel", p_nom=0.0)]
+    "n",
+    [
+        _site(),
+        _site("solar", "wind", "hydro"),
+        _site("diesel", p_nom=0.0),
+        _site("gas", active=False),
+    ],
 )
 def test_a_site_without_fuelled_units_names_neither(n):
     assert fuel_supply_rows(n) == []
@@ -504,7 +510,41 @@ def test_a_site_without_fuelled_units_names_neither(n):
 def test_a_unit_to_size_counts_and_an_unserved_load_unit_does_not():
     n = _site("diesel", p_nom=0.0, p_nom_extendable=True)
     n.add("Generator", "__voll_l", bus="ac", carrier="diesel", p_nom=1e6)
-    assert [r["label"] for r in fuel_supply_rows(n)] == ["Shared fuel store of g0"]
+    assert [r["label"] for r in fuel_supply_rows(n)] == ["Shared fuel store of “g0”"]
+
+
+def test_only_five_units_are_named():
+    label = lambda k: fuel_supply_rows(_site(*["gas"] * k))[0]["label"]  # noqa: E731
+    assert label(5).endswith("of “g0”, “g1”, “g2”, “g3” and “g4”")
+    assert label(7).endswith("of “g0”, “g1”, “g2”, “g3”, “g4” and 2 more")
+
+
+@pytest.mark.parametrize("on_site", [True, False])
+def test_a_plant_on_the_grid_side_does_not_share_the_sites_line(on_site):
+    n = _site(*["gas"] * on_site)
+    n.add("Bus", "town", carrier="AC")
+    n.add("Generator", "grid_supply", bus="town", carrier="grid", p_nom=1e3)
+    n.add("Generator", "town_plant", bus="town", carrier="gas", p_nom=300.0)
+    n.add("Load", "site", bus="ac", p_set=3.0)
+    n.add(
+        "Link", "grid_import", bus0="town", bus1="ac", p_nom=10.0, carrier="grid_import"
+    )
+    n.links["eh_role"] = "grid_import"
+    labels = [r["label"] for r in fuel_supply_rows(n)]
+    assert labels == ["Shared gas supply line of “g0”"] * on_site
+
+
+def test_a_gas_plant_beside_a_templates_grid_is_not_on_the_sites_line():
+    n = build_for_solve(T, "eh_datacenter")
+    before = fuel_supply_rows(n)
+    n.add(
+        "Generator",
+        "town_plant",
+        bus=n.generators.at["grid_supply", "bus"],
+        carrier="gas",
+        p_nom=300.0,
+    )
+    assert before and fuel_supply_rows(n) == before
 
 
 def test_readiness_does_not_ask_for_the_fuel_store():
@@ -520,7 +560,7 @@ def test_the_report_names_the_fuel_store():
         {"ledger": []}, {"recorded": True, "rows": fuel_supply_rows(_site("diesel"))}
     )
     (row,) = C.template_ledger_table(payload, "/x").rows
-    assert row[:2] == ["Shared fuel store of g0", "not counted"]
+    assert row[:2] == ["Shared fuel store of “g0”", "not counted"]
 
 
 def test_a_recorder_failure_leaves_the_record_saying_not_recorded():
