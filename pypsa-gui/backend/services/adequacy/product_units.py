@@ -81,29 +81,36 @@ class Units:
     # ── rows of the plan ──────────────────────────────────────────────────
 
     def rows(self, row: Callable, hours: int) -> list[dict]:
-        """Adds the rows of every unit; per unit those that its state sets."""
+        """Adds the rows of every unit; per unit those that its state sets.
+
+        The rows of the ramps are the tight ones (Morales-Espana et al. 2013): for a unit on or off they allow what
+        PyPSA's do, but for one on in part less, so far fewer branches are needed. Each stands for the power above the
+        minimum load."""
         found = []
         for u in self.of:
             on, off = max(1, u.of.least_on), max(1, u.of.least_off)
-            size, rise, fall = u.size, u.of.up * u.size, u.of.down * u.size
+            size, least = u.size, u.load
+            rise, fall = (least + x * size for x in (u.of.up, u.of.down))
+            start, stop = (x * size for x in (u.of.start, u.of.stop))
             mine = {"still": []}
             for t in range(hours):
-                row(-math.inf, 0.0, [(t, u.power, 1.0), (t, u.on, -size)])
-                row(0.0, math.inf, [(t, u.power, 1.0), (t, u.on, -u.load)])
+                full = [(t, u.power, 1.0), (t, u.on, -size), (t, u.start, size - start)]
+                row(-math.inf, 0.0, full)
+                row(0.0, math.inf, [(t, u.power, 1.0), (t, u.on, -least)])
                 change = [(t, u.on, 1.0), (t, u.start, -1.0), (t, u.stop, 1.0)]
-                up = [(t, u.power, 1.0), (t, u.start, -u.of.start * size)]
+                up = [(t, u.power, 1.0), (t, u.on, -rise), (t, u.start, rise - start)]
                 down = [
                     (t, u.power, 1.0),
-                    (t, u.on, fall),
-                    (t, u.stop, u.of.stop * size),
+                    (t, u.on, -least),
+                    (t, u.stop, stop - fall),
                     (t, u.trip, size),
                 ]
                 row(-math.inf, 0.0, [(t, u.trip, 1.0), (t, u.stop, -1.0)])
                 if t:
                     row(0.0, 0.0, [*change, (t - 1, u.on, -1.0)])
-                    before = [(t - 1, u.power, -1.0)]
-                    row(-math.inf, 0.0, [*up, *before, (t - 1, u.on, -rise)])
-                    row(0.0, math.inf, [*down, *before])
+                    before = (t - 1, u.power, -1.0)
+                    row(-math.inf, 0.0, [*up, before, (t - 1, u.on, least)])
+                    row(0.0, math.inf, [*down, before, (t - 1, u.on, fall)])
                 else:
                     mine["change"] = row(0.0, 0.0, change)
                     mine["up"] = row(-math.inf, 0.0, up)
@@ -136,12 +143,24 @@ class Units:
                 at[mine["down"]] = -math.inf
                 continue
             at[mine["change"]] = to[mine["change"]] = float(s.on)
-            to[mine["up"]] = s.power + u.of.up * u.size * s.on
-            at[mine["down"]] = s.power
+            to[mine["up"]] = s.power - u.load * s.on
+            at[mine["down"]] = s.power - (u.load + u.of.down * u.size) * s.on
             if s.on:
                 at[mine["still"][: s.left]] = 1.0
             else:
                 high[: s.left, u.on] = 0.0
+
+    def could_run(self, runs: np.ndarray, states) -> np.ndarray:
+        """``(hours, units)``: where a unit stands still in ``runs`` although its waiting time is over."""
+        out = np.zeros_like(runs)
+        for k, (u, s) in enumerate(zip(self.of, states)):
+            on, left = (bool(runs[0, k]), 0) if s.open else (s.on, s.left)
+            for t, now in enumerate(runs[:, k]):
+                if on and not now:
+                    left = u.of.least_off
+                out[t, k] = not now and left <= 0
+                on, left = now, left - 1
+        return out
 
     # ── from plan to plan ─────────────────────────────────────────────────
 
@@ -212,7 +231,9 @@ class Units:
                 left = max(0, left - 1)
             power = max(0.0, float(plan[hours - 1, u.power])) if on else 0.0
             back = None if on else _first(runs[hours:, k])
-            out.append(State(on, left, power=math.floor(power * 1e6) / 1e6, back=back))
+            # Rounded down, but a unit that runs is at its minimum load or above it.
+            power = max(math.floor(power * 1e6) / 1e6, u.load if on else 0.0)
+            out.append(State(on, left, power=power, back=back))
         return hours, out
 
 

@@ -234,6 +234,9 @@ def runs(monkeypatch):
             year |= {"made_up": np.zeros(draws), "missed_without_outages": 0.0}
             return {p: {**year, "lines": None} for p in self.system.products}, []
 
+        def held_back(self, _draws):
+            return {}
+
     monkeypatch.setattr(R, "Years", Years)
     return seen
 
@@ -335,7 +338,7 @@ def test_what_it_cannot_do_is_refused():
     with pytest.raises(ValueError, match="two years"):
         _study(_hub(), 1)
     with pytest.raises(SystemRefusal, match="electrolyser"):
-        _study(_hub(committable=True), 2)
+        _study(_hub(p_min_pu=-1.0, ramp_limit_up=0.1), 2)
     stop = threading.Event()
     stop.set()
     with pytest.raises(BatchStopped):
@@ -557,3 +560,44 @@ def test_the_range_allows_for_every_look():
     )
     (low, high), (low3, high3) = (x["in_time"]["share_ci"] for x in (once, thrice))
     assert low3 < low and high < high3
+
+
+# ── units with a minimum load ─────────────────────────────────────────────
+
+
+def _with_unit(**more):
+    limits = {"p_min_pu": 0.4, "min_up_time": 24, "min_down_time": 8}
+    return _failing(committable=True, **limits | more)
+
+
+def test_a_restart_lowers_the_share_and_its_rules_are_named():
+    plain, unit = _study(_failing(), 20), _study(_with_unit(), 20)
+    of = [x["periods"]["ALL"]["products"]["h2"] for x in (plain, unit)]
+    assert of[1]["missed"] > of[0]["missed"] * 1.1
+    assert of[1]["in_time"]["share_ci"][0] < of[0]["in_time"]["share_ci"][0]
+    said = [" ".join(x["periods"]["ALL"]["notes"]) for x in (plain, unit)]
+    for rule in ("planned 48 hours ahead", "is known in advance", "for a restart"):
+        assert rule in said[1] and rule not in said[0]
+    assert unit["periods"]["ALL"]["held_back_hours"] == {"link:electrolyser": 0.0}
+    assert plain["periods"]["ALL"]["held_back_hours"] == {}
+
+
+def test_the_hours_a_unit_is_held_back_are_named():
+    """A day with five windy hours, too few for a unit that has to run for eight."""
+    n = _with_unit(min_up_time=8, min_down_time=0)
+    wind = np.zeros(24)
+    wind[8:13] = 1.0
+    n.generators_t.p_max_pu["supply"] = pd.Series(wind, n.snapshots)
+    period = _study(n, 2)["periods"]["ALL"]
+    hours = period["held_back_hours"]["link:electrolyser"]
+    assert 0.9 * 5 * 365 < hours <= 5 * 365
+    assert any(f"not started in about {hours:.0f} hours" in x for x in period["notes"])
+
+
+def test_a_period_without_a_proven_plan_has_no_figures(monkeypatch):
+    def fail(*_args):
+        raise R.NotDecided("no plan was proven")
+
+    monkeypatch.setattr(R, "_calm", fail)
+    period = _study(_with_unit(), 2)["periods"]["ALL"]
+    assert period == {"products": {}, "not_decided": "no plan was proven"}

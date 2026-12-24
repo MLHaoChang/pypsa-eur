@@ -198,7 +198,7 @@ def test_no_other_way_to_switch_them_has_fewer_trips_or_less_loss(seed):
     levels = tuple(float(d.upper[s.level].max()) * rng.random() for s in d.stores)
     states = tuple(_start(rng, u) for u in d.units.of)
     args = (idx, (), levels, (0.0,), ((),), states)
-    plan, runs = d._plan(*args)
+    plan, runs, _held = d._plan(*args)
     m = d.models[8]
     trips, short = d.units.trip, next(iter(d.short.values()))
     # A restart that outlasts the window counts, at the contract or at what the unit gives.
@@ -241,6 +241,72 @@ def _after(u, d, hour: int) -> float:
     return max(0, hour + u.of.least_off - 8) * min(gives / contract, 1.0)
 
 
+def _plant_of_two_products(rng) -> pypsa.Network:
+    """Two units on one feed, each with a contract of its own, that take hours to start again."""
+    n = _random_plant(rng)
+    n.remove("Store", list(n.stores.index))
+    n.add("Bus", "b", carrier="H2")
+    n.links.loc["unit 0", ["bus0", "bus1"]] = ["hub", "h2"]
+    n.links.loc["unit 1", ["bus0", "bus1"]] = ["hub", "b"]
+    n.links["min_down_time"] = rng.integers(2, 6, 2)
+    n.add("Load", "offtake b", bus="b", p_set=float(rng.uniform(5.0, 25.0)))
+    n.add("Store", "tank b", bus="b", e_nom=float(rng.uniform(0.0, 40.0)))
+    n.add("Store", "tank h2", bus="h2", e_nom=float(rng.uniform(0.0, 40.0)))
+    return n
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_no_other_way_serves_the_first_product_better_and_then_the_second(seed):
+    """Every way to switch them in 6 hours: trips and loss of the first product, then those of the second."""
+    rng = np.random.default_rng(seed)
+    order = [("h2", "b"), ("b", "h2")][seed % 2]
+    system = read_system(_plant_of_two_products(rng), priority=order)
+    d = P.Dispatch(system, window=6, step=6)
+    levels = tuple(float(d.upper[s.level].max()) * rng.random() for s in d.stores)
+    states = tuple(_start(rng, u) for u in d.units.of)
+    plan, _runs, _held = d._plan(np.arange(6), (), levels, (0.0, 0.0), ((), ()), states)
+    costs = []
+    for bus in order:
+        (u,) = (u for u in d.units.of if d.system.ranks[u.rank] == (_bus(d, bus),))
+        flow = next(f for f in system.flows if f.machine == u.machine)
+        contract = float(system.demand[_bus(d, bus)].max())
+        rate = min(u.of.size * float(flow.ports[1][1][0]) / contract, 1.0)
+        short = d.short[_bus(d, bus)]
+        trips, loss = np.zeros((2, 6, d.columns))
+        trips[:, u.trip] = 1.0
+        late = np.maximum(np.arange(6) + u.of.least_off - 6, 0)
+        loss[:, u.stop] = late * rate * _worth(d, bus)
+        loss[:, short] = 1.0
+        costs += [trips, loss]
+    best = [float((x * plan).sum()) for x in costs]
+
+    m = d.models[6]
+    patterns = [_allowed(u, s, 6) for u, s in zip(d.units.of, states)]
+    for ways in itertools.product(*patterns):
+        m.begin(*m.begins)
+        m.fix(np.array([w for w, _ in ways], dtype=float).T)
+        kept = np.zeros_like(m.costs)
+        for k, x in enumerate(costs):
+            try:
+                other = m.solve(x + kept, cold=True)
+            except RuntimeError:
+                break  # nothing feeds the units in one of these hours
+            now = float((x * other).sum())
+            assert now > best[k] - 1e-4, (ways, k, now, best)
+            if now > best[k] + 1e-4:
+                break
+            kept += 1e3 * x
+
+
+def _bus(d, name: str) -> int:
+    return d.system.buses.index(name)
+
+
+def _worth(d, bus: str) -> float:
+    """What an hour of the contract at ``bus`` counts in the plan."""
+    return float(d.system.demand[_bus(d, bus)].max()) * float(d.value[_bus(d, bus)])
+
+
 def _allowed(u, state: State, hours: int) -> list:
     """``(pattern, trips)`` of every way to switch one unit that keeps to its waiting time; trips by hand."""
     out = []
@@ -269,3 +335,55 @@ def test_no_plan_is_used_that_the_solver_did_not_finish(monkeypatch):
     monkeypatch.setattr(m, "optimal", None)
     with pytest.raises(P.NotDecided, match="could not settle when its units run"):
         m.solve_whole(m.costs, 1e-7)
+
+
+# ── the end of the window, ranks, and units held back ─────────────────────
+
+
+def test_a_restart_that_outlasts_the_window_is_charged():
+    """The feed ends in the last hour of the window. The tank could serve a few hours before in full, or keep the unit
+    at its minimum load in that one, for the same loss in the window. A stop would cost 7 more hours after it."""
+    n = _site(min_up_time=0)
+    n.add("Bus", "gas", carrier="H2")
+    n.links.loc["electrolyser", ["bus2", "efficiency2"]] = ["gas", -1.0]
+    well = np.full(480, 1.0)
+    well[40:47], well[47] = 0.3, 0.0
+    n.add("Generator", "well", bus="gas", p_nom=100.0, p_max_pu=well)
+    n.add("Store", "gas tank", bus="gas", e_nom=24.0)
+    d = P.Dispatch(read_system(n))
+    (u,) = d.units.of
+    np.testing.assert_allclose(d._after(u)[40:], np.arange(8.0))
+    levels = tuple(float(d.upper[s.level].max()) for s in d.stores)
+    _plan, runs, _held = d._plan(
+        np.arange(48), (), levels, (0.0,), ((),), (State(True, 0, power=0.0),)
+    )
+    assert runs.all()
+
+
+def _two_ranks(power: float) -> pypsa.Network:
+    n = _site()
+    n.add("Bus", "h2 b", carrier="H2", unit="MWh", mwh_per_t=33.33)
+    limits = {"p_nom": 60.0, "efficiency": 0.68, "eh_process": True}
+    n.add("Link", "second", bus0="hub", bus1="h2 b", **limits, **_process())
+    n.add("Load", "offtake b", bus="h2 b", p_set=CONTRACT)
+    n.generators_t.p_max_pu.loc[n.snapshots[100:130], "wind"] = power / 100.0
+    return n
+
+
+@pytest.mark.parametrize("first, last", [("h2", "h2 b"), ("h2 b", "h2")])
+def test_the_first_product_keeps_its_unit_and_its_contract(first, last):
+    """Enough for both minimum loads, or for the first contract in full: the second unit goes, however young it is."""
+    system = read_system(_two_ranks(50.0), priority=(first, last))
+    account = P.Dispatch(system).run({}, system.year[:480])
+    assert account.short[first].sum() == pytest.approx(0.0, abs=1e-3)
+    assert account.short[last][100:130] == pytest.approx(np.full(30, CONTRACT))
+
+
+def test_a_unit_is_held_back_when_it_would_have_to_stop_too_early():
+    """Five windy hours between two calm spells: no start for them, and they count as missed and are named."""
+    n = _site([(100, 120), (125, 145)], min_down_time=0)
+    account = _run(n, {}, 480)
+    assert _hours_lost(account) == pytest.approx(45, abs=1e-3)
+    held = np.flatnonzero(account.held_back[UNIT])
+    np.testing.assert_array_equal(held, np.arange(120, 125))
+    assert not _run(_site([(100, 120)]), {}, 480).held_back[UNIT].any()

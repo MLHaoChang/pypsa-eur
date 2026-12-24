@@ -80,6 +80,10 @@ _GAP_LOSS, _GAP = 1e-7, 1e-3
 #: Branches the solver may try for one such plan. A number of branches, not a time: the figures don't depend on the
 #: computer.
 MOST_NODES = 20_000
+#: The same for a first try, and for the last step, which only looks for the best use of stores and late deliveries.
+FEW_NODES = 500
+#: HiGHS' mark of a solution that keeps to every limit.
+_FEASIBLE = 2
 #: Memory for plans kept for use again, in bytes; past it the store of plans starts afresh. Every core has its own.
 PLAN_MEMORY = 100_000_000
 #: What a plan's key and its place take, besides the plan itself.
@@ -96,6 +100,7 @@ class Account:
     late: dict
     levels: np.ndarray = field(repr=False)
     loads: dict = field(repr=False)  # MW each unit with a minimum load or a ramp took
+    held_back: dict = field(repr=False)  # per unit the hours of ``Dispatch._held_back``
 
 
 # ── the plan ──────────────────────────────────────────────────────────────
@@ -134,6 +139,10 @@ def _unit_values(system: ProductSystem) -> np.ndarray:
 
 class NotDecided(RuntimeError):
     """No plan was proven to be the best one. What was simulated so far says nothing about the period."""
+
+
+class _NoPlan(RuntimeError):
+    """The solver found none in any way. As every plan has a solution, this is its error or ours."""
 
 
 class _Model:
@@ -223,6 +232,7 @@ class _Model:
         matrix = sp.csc_matrix((vals, (rows, cols)), shape=shape)
         lp = highspy.HighsLp()
         lp.num_col_, lp.num_row_ = shape[1], shape[0]
+        self.largest = max([1.0, *(u.size for u in d.units.of)])
         self.costs = d.cost(hours)
         self.steps = []
         for columns, k in d.order:
@@ -243,7 +253,6 @@ class _Model:
             ("dual_feasibility_tolerance", _EXACT),
             ("mip_feasibility_tolerance", _EXACT),
             ("mip_rel_gap", 0.0),
-            ("mip_max_nodes", MOST_NODES),
         ):
             self.solver.setOptionValue(key, value)
         self.solver.passModel(lp)
@@ -262,9 +271,10 @@ class _Model:
         )
         self.solver.changeRowsBounds(self.all_rows.size, self.all_rows, at, to)
 
-    def solve_whole(self, costs: np.ndarray, gap: float) -> np.ndarray:
-        """The best plan for ``costs``, within ``gap``, with every unit either on or off in every hour."""
-        from highspy import HighsModelStatus, HighsVarType
+    def solve_whole(self, costs: np.ndarray, gap: float, *, settled: bool = False):
+        """The best plan for ``costs``, within ``gap``, with every unit either on or off in every hour. ``settled``: the
+        losses are held already, so the best plan after ``FEW_NODES`` branches will do; None when there is none."""
+        from highspy import HighsVarType
 
         def states(kind) -> None:
             kinds = np.full(self.on.size, int(kind), dtype=np.uint8)
@@ -277,20 +287,22 @@ class _Model:
             self.all_columns.size, self.all_columns, costs.ravel()
         )
         self.solver.setOptionValue("simplex_strategy", _DUAL)
-        self.solver.run()
-        if self.solver.getModelStatus() not in (
-            self.optimal,
-            HighsModelStatus.kSolutionLimit,
-            HighsModelStatus.kIterationLimit,
-        ):
+        # Presolve mostly saves time, but some plans take twenty times the branches with it.
+        for presolve, nodes in (("choose", FEW_NODES), ("off", MOST_NODES)):
             self.solver.clearSolver()
-            self.solver.setOptionValue("presolve", "off")
+            self.solver.setOptionValue("presolve", presolve)
+            self.solver.setOptionValue("mip_max_nodes", nodes)
             self.solver.run()
-            self.solver.setOptionValue("presolve", "choose")
+            if settled or self.solver.getModelStatus() == self.optimal:
+                break
+        self.solver.setOptionValue("presolve", "choose")
         status = self.solver.getModelStatus()
         plan = np.array(self.solver.getSolution().col_value)
+        found = self.solver.getInfo().primal_solution_status == _FEASIBLE
         states(HighsVarType.kContinuous)
         self.solver.clearSolver()
+        if settled and status != self.optimal:
+            return plan.reshape(self.hours, -1) if found else None
         if status != self.optimal:
             raise NotDecided(
                 f"The product simulation could not settle when its units run in the next {self.hours} h ({status})."
@@ -319,7 +331,7 @@ class _Model:
             self.solver.run()
             self.solver.setOptionValue(key, usual)
         if (status := self.solver.getModelStatus()) != self.optimal:
-            raise RuntimeError(
+            raise _NoPlan(
                 f"The product simulation found no plan for the next {self.hours} h ({status}). This is a fault in "
                 "the program, not in the project."
             )
@@ -328,7 +340,8 @@ class _Model:
     def keep(self, row: int, terms: np.ndarray, plan: np.ndarray, most: bool) -> None:
         """Later steps keep the sum over ``terms`` that ``plan`` has in ``row``, at ``most`` or at least."""
         reached = float((terms * plan).sum())
-        slack = _HELD + _EXACT * abs(reached)
+        # The solver's error in a state counts as often as the largest factor that a state has.
+        slack = _HELD * max(self.largest, float(terms.max())) + _EXACT * abs(reached)
         low, high = (
             (-math.inf, reached + slack) if most else (reached - slack, math.inf)
         )
@@ -515,8 +528,8 @@ class Dispatch:
         due: tuple,
         states: tuple = (),
     ) -> tuple:
-        """``(plan, runs)`` from this state: the next hours (up to ``step``) in units of value, and whether each unit
-        runs, for the whole window."""
+        """``(plan, runs, held back)`` from this state: the next hours (up to ``step``) in units of value; whether
+        each unit runs, for the whole window; and ``_held_back`` for the next hours."""
         states = tuple(replace(s, waits=False, back=None) for s in states)
         key = (idx.tobytes(), down, levels, still, due, states)
         if (known := self.plans.get(key)) is not None:
@@ -550,12 +563,31 @@ class Dispatch:
         self.units.enter(states, m.units, high, at, to)
         m.begin(low, high, at, to)
         whole = self._in_steps(m, any(still))
-        plan = whole[: self.step].copy(), self.units.runs(whole)
+        runs = self.units.runs(whole)
+        held_back = self._held_back(m, whole, runs, states)
+        plan = whole[: self.step].copy(), runs, held_back[: self.step]
         self.solves += 1
         if len(self.plans) >= self.most_plans:
             self.plans.clear()
         self.plans[key] = plan
         return plan
+
+    def _held_back(self, m: _Model, plan, runs: np.ndarray, states) -> np.ndarray:
+        """``(hours, units)``: where a unit is not started, though its load goes short, because it would have to stop
+        again too early: it could run at its minimum load in a plan in which a trip costs nothing (GK A2)."""
+        held = np.zeros_like(runs)
+        short = np.zeros_like(runs)
+        for k, u in enumerate(self.units.of):
+            if u.of.least_on > 1 and u.rank < len(self.system.ranks):
+                loads = [self.short[b] for b in self.system.ranks[u.rank]]
+                short[:, k] = plan[:, loads].max(axis=1) > _TOL
+        if short.any() and (short := short & self.units.could_run(runs, states)).any():
+            m.begin(*m.begins)
+            costs = m.costs.copy()
+            costs[:, self.units.trip] = 0.0
+            on = m.solve(costs, cold=True)[:, self.units.on]
+            held = short & (on > 1.0 - _TOL)
+        return held
 
     def _in_steps(self, m: _Model, is_open: bool) -> np.ndarray:
         """The plan that serves in the order of the module's text. ``is_open``: a missed amount can still come in."""
@@ -567,11 +599,12 @@ class Dispatch:
             # hours lose is found anew: the solver's "on" is whole up to its error only.
             held = np.zeros_like(m.costs)
             exact = np.array_equal(plan[:, self.units.on], on)
+            begun = False
             for row, x in zip(m.totals, m.steps):
                 if not exact or float((x * plan).sum()) > _TOL:
-                    plan = m.solve(x + held, cold=True)
+                    plan, begun = m.solve(x + held, cold=not begun), True
                 m.keep(row, x, plan, most=True)
-                held += _LOSS * x
+                held += _LOSS * np.minimum(x, 1.0)
         plan = m.solve(m.costs, cold=True)
         shorts = np.array(list(self.short.values()), dtype=np.int32)
         misses = plan[:, shorts].max() > _TOL
@@ -638,36 +671,51 @@ class Dispatch:
         has reached is a bound for the one with whole states: a step is solved again only where the plan is worse. From
         the first step on that ends worse, the bounds are found anew, as they hold for the same steps before (GK A2)."""
         bounds: list[float] = []
-        for whole in (False, True):
-            if whole:
-                m.begin(*m.begins)
-
-            def best(costs, gap):
-                return m.solve_whole(costs, gap) if whole else m.solve(costs, cold=True)
-
-            plan = None if whole else m.solve(m.costs, cold=True)
-            kept, same, changed = np.zeros_like(m.costs), True, whole
-            for k, (row, x) in enumerate(zip(m.totals, m.steps)):
-                now = math.inf if plan is None else float((x * plan).sum())
-                if now > _TOL:
-                    if whole and not same:
-                        bound = float((x * m.solve(x + kept, cold=True)).sum())
-                    else:
-                        bound = bounds[k] if whole else 0.0
-                    if now > bound + _TOL:
-                        plan, changed = best(x + kept, _GAP_LOSS), True
-                        now = float((x * plan).sum())
-                        same = same and now <= bound + _TOL
-                if not whole:
-                    bounds.append(now)
-                m.keep(row, x, plan, most=True)
-                kept += _LOSS * x
-            if changed:
-                plan = best(m.costs + kept, _GAP)
+        try:
+            plan = self._totals(m, bounds, whole=False)
             on = plan[:, self.units.on]
             if np.abs(on - on.round()).max() <= _TOL:
-                break
-        return on.round(), plan
+                return on.round(), plan
+        except _NoPlan:
+            pass  # the bounds not found here are found below
+        m.begin(*m.begins)
+        plan = self._totals(m, bounds, whole=True)
+        return plan[:, self.units.on].round(), plan
+
+    def _totals(self, m: _Model, bounds: list[float], *, whole: bool) -> np.ndarray:
+        """The steps of ``_choose``. ``bounds``: what each has reached with units that may be on in part; filled when
+        not ``whole``."""
+        plan = None if whole else m.solve(m.costs, cold=True)
+        kept, same, changed = np.zeros_like(m.costs), True, False
+        for k, (row, x) in enumerate(zip(m.totals, m.steps)):
+            now = math.inf if plan is None else float((x * plan).sum())
+            if now > _TOL:
+                bound = self._bound(m, x + kept, x, bounds[k:] if same else [], whole)
+                if now > bound + _TOL:
+                    if whole:
+                        plan = m.solve_whole(x + kept, _GAP_LOSS)
+                    else:
+                        plan = m.solve(x + kept)
+                    changed, now = True, float((x * plan).sum())
+                    same = same and now <= bound + _TOL
+            if not whole:
+                bounds.append(now)
+            m.keep(row, x, plan, most=True)
+            kept += _LOSS * np.minimum(x, 1.0)
+        if whole:
+            last = m.solve_whole(m.costs + kept, _GAP, settled=True)
+            return plan if last is None else last
+        return m.solve(m.costs + kept) if changed else plan
+
+    @staticmethod
+    def _bound(m: _Model, costs, x: np.ndarray, known: list, whole: bool) -> float:
+        """What no plan with whole states can be below in the step ``x``: the first of ``known``, or a new one."""
+        if known or not whole:
+            return known[0] if known else 0.0
+        try:
+            return float((x * m.solve(costs, cold=True)).sum())
+        except _NoPlan:
+            return -math.inf  # then the step is solved in any case
 
     def run(
         self,
@@ -714,6 +762,7 @@ class Dispatch:
                     q.append([k, float(amount)])
         track = np.zeros((n_h, len(self.stores)))
         loads = np.zeros((n_h, len(self.units.of)))
+        held_back = np.zeros(loads.shape, dtype=bool)
         levels = tuple(
             _down(float(self.upper[s.level, hours[0]]) * full) for s in self.stores
         )
@@ -733,12 +782,12 @@ class Dispatch:
                 failed,
                 lambda states: make(tuple(states))[1],
             )
-            plan, runs = make(tuple(planned))
+            plan, runs, held = make(tuple(planned))
             ahead_h, states = self.units.after(
                 states, first, runs, plan, z - t, not failed
             )
             z = t + ahead_h
-            plan = plan[:ahead_h]
+            plan, held_back[t:z] = plan[:ahead_h], held[:ahead_h]
             for b, c in self.short.items():
                 short[b][t:z] = plan[:, c]
             for p, q, came, made in zip(self.products, queues, late, made_up):
@@ -772,6 +821,7 @@ class Dispatch:
                 u.machine: loads[:, k] / self.unit[u.power]
                 for k, u in enumerate(self.units.of)
             },
+            {u.machine: held_back[:, k] for k, u in enumerate(self.units.of)},
         )
 
     def _due(self, p, queue: deque, t: int, still: float) -> tuple:

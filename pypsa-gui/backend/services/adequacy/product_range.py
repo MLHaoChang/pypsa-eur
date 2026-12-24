@@ -5,8 +5,8 @@ The unfavourable end of a delivered share, with the losses that no draw has show
 
 Every draw may be free of losses, or hold only the small ones, while two machines out together would cost weeks. The
 spread of the draws says nothing about such a loss. What it can cost has a limit, though: **from any hour on, a year
-misses no more on average than a year that begins in the worst state**, with every machine out, every store empty and a
-make-up period of every contract still open.
+misses no more on average than a year that begins in the worst state**, with every machine out, every store empty, every
+unit just stopped and a make-up period of every contract still open.
 So with W the share missed in a year from the worst state, whatever a year has missed when it passes W:
 
     expected missed share <= E[min(year's miss, W)] + P(year misses more than W) x W
@@ -321,7 +321,7 @@ def _worst_year(chains, seed, late: int, dispatch: Dispatch, task: tuple) -> dic
         for p, (bus, terms) in system.products.items()
         if (n := int(terms.make_up_hours))
     }
-    account = dispatch.run(down, hours, full=0.0, owed=owed)
+    account = dispatch.run(down, hours, full=0.0, owed=owed, stopped=True)
     return {
         p: (
             float(account.short[p][:size].sum()),

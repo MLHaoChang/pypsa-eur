@@ -32,7 +32,7 @@ from functools import partial
 import numpy as np
 
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.product_dispatch import Dispatch
+from services.adequacy.product_dispatch import Dispatch, NotDecided
 from services.adequacy.product_range import (
     chains_of,
     effects,
@@ -77,6 +77,20 @@ NOTES = (
 NOTE_SHORT_ALREADY = (
     "“{}” misses part of its contract even with every machine running, so its share is not the machines' alone. It "
     "also depends on how far ahead the weather is known."
+)
+
+#: For a system with units that are off or above a minimum load (GK A2).
+NOTES_UNITS = (
+    "Which units run is planned 48 hours ahead with known weather. A calm spell of up to 48 h is known in advance: a "
+    "unit that stops in it can run again as it ends, unless a machine that fails delays its supply.",
+    "No power, heat or feed is counted for a restart: the design states none.",
+    "Stores and late deliveries are used as well as the chosen running hours allow. Other hours with the same losses "
+    "could use them better.",
+)
+
+NOTE_HELD_BACK = (
+    "“{}” was not started in about {:.0f} hours a year, because it would have had to stop again before its minimum "
+    "running time. What its contract misses in them counts as missed."
 )
 
 NOTE_TURNED_ALONE = (
@@ -147,16 +161,19 @@ def draw_outages(
 
 
 def _years(machines, groups, seed, hours, counts, dispatch: Dispatch, chunk: int):
-    """``(products, _CHUNK, 2)``: missed and made up in every year of the ``chunk``-th batch."""
+    """``(products, _CHUNK, 2)``: missed and made up in every year of the ``chunk``-th batch; and the hours in which
+    each unit was held back, ``(units, _CHUNK)``."""
     # By number, not by ``spawn``: the k-th batch is the same however many there are, and ``seed`` stays as it was.
     own = np.random.SeedSequence(seed.entropy, spawn_key=(*seed.spawn_key, chunk))
     out = draw_outages(machines, hours.size, _CHUNK, own, groups)
     found = np.empty((len(dispatch.system.products), _CHUNK, 2))
+    held_back = []
     for d in range(_CHUNK):
         account = dispatch.run({m: x[d] for m, x in out.items()}, hours)
         for i, p in enumerate(dispatch.system.products):
             found[i, d] = [x[p][counts].sum() for x in (account.short, account.made_up)]
-    return found
+        held_back.append([x[counts].sum() for x in account.held_back.values()])
+    return found, np.array(held_back, dtype=float).T
 
 
 def _calm(hours, counts, dispatch: Dispatch, _task) -> dict:
@@ -188,13 +205,21 @@ class Years:
         self.lines: dict = {}  # per set of outages that are too rare
         (self.calm,) = self.spread(partial(_calm, self.hours, self.counts), [None])
 
+    def held_back(self, draws: int) -> dict:
+        """``{unit: hours a year}`` in which it was not started because it would have had to stop too early."""
+        names = [f.machine for f in self.system.flows if f.unit is not None]
+        if not names:
+            return {}
+        hours = np.concatenate([h for _x, h in self.batches], axis=1)[:, : int(draws)]
+        return dict(zip(names, hours.mean(axis=1).tolist()))
+
     def upto(self, draws: int) -> tuple[dict, list]:
         """``({product: {"contract", "in_time", "made_up", "missed_without_outages", "lines"}}, rare)`` of the first
         ``draws`` years: the middle two as ``(draws,)`` arrays, and ``product_range.product_lines``. ``rare``:
         ``[{"name", "chance"}]``, what the draws hold too few outages of."""
         batches = range(len(self.batches), -(-int(draws) // _CHUNK))
         self.batches += self.spread(self.work, batches)
-        years = np.concatenate(self.batches, axis=1)[:, : int(draws)]
+        years = np.concatenate([x for x, _h in self.batches], axis=1)[:, : int(draws)]
         rare = too_rare(self.chains, int(draws), self.hours.size)
         key = tuple(rare)
         if self.chains and key not in self.lines:
@@ -282,9 +307,14 @@ def _period(
             done[key] = _figures(known[key], draws)
         return done[key]
 
-    products, _rare = run({name: r.bad or r.good for name, r in ranges.items()})
+    bad = {name: r.bad or r.good for name, r in ranges.items()}
+    products, _rare = run(bad)
+    held_back = known[frozenset(bad.items())].held_back(draws)
     several = len(system.demand) > 1
-    notes = [*NOTES, *system.notes]
+    notes = [*NOTES, *(NOTES_UNITS if held_back else ()), *system.notes]
+    for name, hours in held_back.items():
+        if hours >= 0.5:
+            notes.append(NOTE_HELD_BACK.format(name.removeprefix("link:"), hours))
     if ranges:
         products = {p: _over_the_ends(system, p, ranges, run) for p in products}
         if several and len(ranges) > 1:
@@ -311,6 +341,7 @@ def _period(
             notes.append(NOTE_SHORT_ALREADY.format(name))
     return {
         "products": products,
+        "held_back_hours": held_back,
         "rare_outages": [{"name": k, "chance": x} for k, x in rare.items()],
         "without_failure_data": [
             m.name for m in (*system.machines, *batteries) if m.q is None
@@ -378,7 +409,8 @@ def product_reliability(
     ``lock``: the network's, held while it is read and not longer. ``workers``: how many cores share the work, all but
     one if None; the result does not depend on it. Periods use the same draws, so what differs between them is the
     system. ``stop_event`` ends the work: the last finished look is returned with ``stopped``, and without one
-    ``mc.BatchStopped`` is raised."""
+    ``mc.BatchStopped`` is raised. A period in which the solver could not prove a plan has ``not_decided``, the reason,
+    and no figures."""
     from contextlib import nullcontext
 
     from services.adequacy.activity import period_blocks
@@ -406,6 +438,17 @@ def product_reliability(
     _check_members(systems.values(), groups, diagram_names)
     result = None
     known: dict = {label: {} for label in systems}
+    failed: dict = {}
+
+    def period(label, draws: int, new: Callable) -> dict:
+        """A period without a proven plan has no figures, only the reason (GK A2)."""
+        if label not in failed:
+            try:
+                return _period(systems[label], known[label], new, draws, groups)
+            except NotDecided as reason:
+                failed[label] = str(reason)
+        return {"products": {}, "not_decided": failed[label]}
+
     try:
         with Crew(workers, stop_event) as crew:
             new = partial(Years, crew=crew, seed=seed, looks=len(looks))
@@ -418,10 +461,7 @@ def product_reliability(
                     "stopped": False,
                     "hours_a_year": HOURS_PER_YEAR,
                     "range_covers": "draws, losses not yet seen, rare outages, assumed failure values",
-                    "periods": {
-                        label: _period(system, known[label], new, draws, groups)
-                        for label, system in systems.items()
-                    },
+                    "periods": {label: period(label, draws, new) for label in systems},
                 }
                 if decided is not None and decided(result):
                     break
