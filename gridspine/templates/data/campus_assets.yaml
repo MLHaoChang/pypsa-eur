@@ -129,6 +129,12 @@
 # 20, 25 and 31.5 MVA miss it, and 16 and 20 MVA miss Tier 1 too, so an EU
 # project buys units with lower losses there than these.
 #
+# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06) cost what
+# [EI-NVL] asks for the next voltage class, 52/12-24 kV. They are tagged `assumed`
+# although the figures are published: the class is not the unit's own. Ei's own
+# 24-36/12 kV rows ask more for the same unit at 16, 20 and 25 MVA, and end there.
+# The reference-cost document above still shows the earlier prices of these five.
+#
 # The discount rate is unchanged (0.07, assumed): no source here justifies
 # another, and the project's own rate replaces it when the study runs.
 #

@@ -94,10 +94,11 @@ def test_the_prices_are_the_published_units_converted():
 @pytest.mark.parametrize("unit", OWN)
 def test_a_unit_the_list_prices_itself_names_that_price_and_why_it_is_not_used(unit):
     row, sek = OWN[unit]
-    note = _transformers()[unit]["capex_eur"]["note"]
+    price = _transformers()[unit]["capex_eur"]
+    note = price["note"]
     assert f"{row}, {sek} SEK = {round(sek * 0.10378, -2):.0f} EUR" in note
     assert "asks more for the same unit at the lower voltage" in note
-    assert sek > SEK[row.replace("T-1-", "T-2-")]
+    assert price["value"] < round(sek * 0.10378, -2)
 
 
 def test_a_larger_33_11_kv_transformer_costs_more():

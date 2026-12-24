@@ -4,7 +4,7 @@
 # E6-15 (B): a single transformer is not asked what happens when it fails, so it can win by avoiding the rule
 
 Status: ready-for-agent
-Blocks: 33/11 kV transformers of 63 and 80 MVA in the library (TRAFO-PRICE-1), until (1) below is built
+Blocks: 33/11 kV transformers of 63 and 80 MVA in the library (TRAFO-PRICE-1), until the second step below (issue 08, condition 11) is built
 
 **What is wrong.** The investment step asks two or more units to carry the load plus the margin when one is out. One unit is not asked. If the site was drawn with one transformer, one large unit and three smaller ones compete on price alone, and the result does not say that the single one has no spare.
 

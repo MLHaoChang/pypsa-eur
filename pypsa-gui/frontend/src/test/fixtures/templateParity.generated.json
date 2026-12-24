@@ -956,7 +956,7 @@
    },
    {
     "category": "demand",
-    "colour": "--color-asset-load",
+    "colour": "--color-asset-data-hall",
     "components": [
      "Link",
      "Load"
@@ -978,8 +978,8 @@
      "replacement"
     ],
     "guide": "## What it means\n\nA data hall is an electrical demand, which can be modelled as a load or as a link when it needs more detail. It represents the computing equipment and its cooling. On a site it is usually the main reason for supply reliability needs.\n\n## Example\n\nA data hall drawing 5 MW.\n",
-    "icon": "load_elec",
-    "id": "load",
+    "icon": "server",
+    "id": "dataHall",
     "internal": false,
     "match": [
      {
@@ -988,8 +988,13 @@
       "port": "bus0"
      },
      {
+      "carrier": "data.?cent",
+      "component": "Load"
+     },
+     {
+      "carrier": "^(ac|dc|electricity|electric|el|power)?$",
       "component": "Load",
-      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+      "name": "(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)"
      }
     ],
     "only_for": [],
@@ -1010,6 +1015,52 @@
      {
       "carrier": "any",
       "component": "Load",
+      "id": "bus",
+      "model_name": "bus",
+      "plain_name": "Connected to",
+      "side": ""
+     }
+    ],
+    "symbols": {}
+   },
+   {
+    "category": "demand",
+    "colour": "--color-asset-load",
+    "components": [
+     "Load"
+    ],
+    "functions": [
+     "dispatch",
+     "load_flow",
+     "grid_compliance",
+     "adequacy"
+    ],
+    "groups": [
+     "general",
+     "size_limits",
+     "electrical",
+     "operation"
+    ],
+    "guide": "## What it means\n\nAn electrical load is any use of power on the site that has no type of its own, such as offices, workshops or a village. Its demand can be one constant value or a profile over time. A data centre has its own type, the data hall.\n\n## Example\n\nAn office building drawing 0.2 MW on average, with a peak of 0.4 MW.\n",
+    "icon": "load_elec",
+    "id": "load",
+    "internal": false,
+    "match": [
+     {
+      "component": "Load",
+      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+     }
+    ],
+    "only_for": [],
+    "palette": {
+     "category": "demand"
+    },
+    "plain_name": "Electrical load",
+    "plural": "Electrical loads",
+    "ports": [
+     {
+      "carrier": "any",
+      "component": null,
       "id": "bus",
       "model_name": "bus",
       "plain_name": "Connected to",
@@ -10106,7 +10157,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "48a8d78024d5ad65d0abf9cd9a2d0b12ca7b4797de76234eb9e71a54a1ddd819"
+  "version": "f76edd2d02fe5a808f0b90517e79dd839f9fa3715b1fde566a957310ccfaa4c0"
  },
  "schemas": {
   "Bus": {
