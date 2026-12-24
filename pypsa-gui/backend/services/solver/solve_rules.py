@@ -60,6 +60,14 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _electric_by_bus(n, cfg) -> bool:
+    """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
+    adds its own, and the hours of unserved energy are counted at the solve."""
+    from services.carrier_kind import reads_differently
+
+    return reads_differently(n)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -101,6 +109,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "battery_wear": (1, _cells_wear),
     "margin_counts_reach": (1, _margin_counts_reach),

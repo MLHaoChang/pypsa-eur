@@ -548,7 +548,8 @@ def _dispatch_campuses(campus, dispatch_rows) -> dict:
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
                          variant=None, ratings=None, filter_branches=(), system_cases=None, dispatch_rows=None,
-                         chain_fingerprint=None, load_kinds=None) -> CampusBundle:
+                         chain_fingerprint=None, chain_stage=None, playback=None,
+                         load_kinds=None) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -560,8 +561,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
-    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
-    ``chain_fingerprint`` go to the PSS/E pack. ``load_kinds`` is
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), goes to
+    the PSS/E pack, and ``playback`` (``emt_playback.Playback``, DC 50) to
+    the EMT pack. ``chain_fingerprint`` with ``chain_stage`` (the study-chain
+    record cited, one never without the other) goes to both. ``load_kinds`` is
     ``kinds_of_loads``'s: only an IT load gets load-model parameters, and the
     manifest's ``load_models`` states every load's kind and its source. A manifest without
     that key is from before load kinds, when every load got them."""
@@ -579,7 +582,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     for label, point in (dispatch_points or {}).items():
         _refuse_hour_records(label, point, lines)
     from gridspine.handoff.psse_pack import SUBDIR, check_system_request, write_psse_pack  # noqa: PLC0415 (GC-04)
-    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint}
+    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint,
+              "chain_stage": chain_stage}
     check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file
     out.mkdir(parents=True, exist_ok=True)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
@@ -627,7 +631,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
         manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
-    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
+    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings, chain_fingerprint=chain_fingerprint,
+                                           chain_stage=chain_stage, playback=playback)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 

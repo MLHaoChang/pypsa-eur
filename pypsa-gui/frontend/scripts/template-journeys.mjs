@@ -541,7 +541,8 @@ async function journey(t) {
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
       // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/, `verdict is neither a goal result nor the no-goal notice: ${verdict.slice(0, 80)}`)
+      // The microgrids' solar and wind have no failure data: the verdict names them instead of deciding (#3264).
+      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type|^Not decided\. The goal is reached if “.+” never fail/, `verdict is neither a goal result nor a known notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)

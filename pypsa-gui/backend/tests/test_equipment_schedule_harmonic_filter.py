@@ -154,12 +154,49 @@ def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path
     )
 
 
-def test_an_indicative_best_emits_no_row(tmp_path):
-    """W1: a run whose best is unknown (indicative, fundamental only) never builds."""
+def test_an_indicative_best_builds_nothing_and_names_the_missing_source(tmp_path):
+    """W1: a run whose best is unknown (indicative, fundamental only) never builds; E6-03: it says why."""
     d = hf.design(_site(**INDICATIVE))
     assert "unknown" in set(d.rows["verdict"]) and d.chosen is None
     rows, assumptions = _filters(tmp_path, d)
-    assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
+    (r,) = rows
+    assert (r["quantity"], r["rating"], r["capex_eur"]) == (0, None, None)
+    assert (
+        r["source"] == "not sized"
+        and r["governing"] == f"not sized: {hf.NONE_KNOWN}drive"
+    )
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]
+
+
+@pytest.mark.parametrize("generation", [True, False])
+def test_a_filter_bought_only_for_the_strict_reading_says_so(tmp_path, generation):
+    """E6-03: Isc/IL 25. Order 5 at 6 % passes the ordinary row (7 %) and fails the generation row (4 %)."""
+    from gridspine.static.current_tdd import READING_ONLY
+
+    site = _site(spectrum="5: 6", i_l=20.0)
+    site.units["generation"] = generation
+    d = hf.design(site)
+    rows, _ = _filters(tmp_path, d)
+    if not generation:
+        assert d.chosen is None and rows[0]["governing"].startswith("none needed")
+        return
+    assert d.chosen is not None and rows and all(r["capex_eur"] for r in rows)
+    assert all(f"order 5 {READING_ONLY}" in r["governing"] for r in rows)
+
+
+def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path):
+    """E6-03: a harmonic source without inputs: nothing is sized for the total, and the row names it."""
+    site = _site(**CHOSEN)
+    blank = dict.fromkeys(site.units.columns) | {"unit": "offices", "poc": site.poc}
+    site.units = pd.DataFrame([*site.units.to_dict("records"), blank])
+    d = hf.design(site)
+    assert d.chosen is None
+    (r,), assumptions = _filters(tmp_path, d)
+    assert (
+        r["source"] == "not sized"
+        and r["governing"] == f"not sized: {hf.KNOWN_ONLY}offices"
+    )
+    assert not [a for a in assumptions if a["applies_to"] == "filter"]
 
 
 @pytest.mark.parametrize(

@@ -286,9 +286,24 @@ export interface ActivitySummary {
   note: string | null
 }
 
+/** E4-11: one period of a staged plan against the goal, per year. */
+export interface EhStage {
+  period: string
+  years: number
+  lole_h_per_year: number
+  lole_ci_h_per_year: [number, number]
+  /** The certification's words or `lole_verdict`'s; null without a goal. */
+  verdict: string | null
+  resolution_floor_h_per_year?: number | null
+}
+
 /** The MC run judged against the project's goal (`lole_verdict`, the one
  *  LOLE-vs-goal rule); `null` when no goal applies. */
 export interface McGoalVerdict {
+  /** E4-11: every period of a staged plan against the goal; absent with one period. */
+  stages?: EhStage[]
+  /** The period the verdict comes from. */
+  worst_stage?: EhStage
   /** The goal in h/yr. */
   target_lole_h: number
   /** `default`: nobody set it; it is the site type's assumed goal. */
@@ -327,6 +342,8 @@ export interface McResult {
   metrics: McMetrics
   /** Walkthrough asset-investment 01. Absent on older payloads. */
   goal?: McGoalVerdict | null
+  assumed_ranges?: EhAssumedRanges | null
+  no_failure_data?: NoFailureData | null
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -558,6 +575,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -691,6 +710,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -836,6 +857,8 @@ export type EhImportFirmness =
   | 'planning_limit_only' | 'outage_sampled' | 'partially_outage_sampled'
   | 'grid_sampled' | 'outage_and_grid_sampled' | 'common_mode_sampled'
   | 'outage_and_common_mode_sampled' | 'not_counted'
+  /** A grid without outage data: it never fails, but gives no more than its size. */
+  | 'grid_limited' | 'outage_and_grid_limited'
 
 /** One import Link in `fleet_scope.import_link_models`. */
 export interface EhImportLinkModel {
@@ -855,6 +878,8 @@ export interface EhGridArea {
   links: string[]
   buses?: string[]
   sampled: boolean
+  /** Without outage data, held to what its generators have left. */
+  limited?: boolean
   reason?: string | null
   units: string[]
   n_units: number
@@ -909,6 +934,28 @@ export interface EhCriticalFeeder {
   /** h/yr the pocket is cut off (an upper bound when `upper_bound`). */
   lole_h?: number | null
   eue_mwh?: number | null
+}
+
+/** What a verdict says of assumed failure data (`services/adequacy/range_text.py`): the sentences are the server's. */
+export interface EhAssumedRanges {
+  /** The verdict and what it rests on; null without a goal and when more runs settle it. */
+  text: string | null
+  figure: string
+  notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
+  /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
+  period?: string
+  good_period?: string
+  /** Which case the hours in the list of periods are for. */
+  stages_note?: string
+}
+/** Supply without failure data, counted as never failing. */
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
 }
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
@@ -974,6 +1021,9 @@ export interface EhCertificationPayload {
   /** LOLE per YEAR (the report headline). */
   mc_lole_h?: number | null
   lole_h_per_year?: number | null
+  /** E4-11: every period, and the one the verdict comes from; null with one period. The two above are averages. */
+  stages?: EhStage[] | null
+  worst_stage?: EhStage | null
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
@@ -1053,6 +1103,8 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1239,7 +1291,13 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        assumed_ranges?: EhAssumedRanges | null
+        no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
+        /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
+        worst_stage?: EhStage | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
@@ -1312,6 +1370,8 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -2414,10 +2474,15 @@ export interface AssetEconomicsPayload {
   reading_notes?: string[]
 }
 
+/** Shown when the server ends a live stream; the run itself is not affected. */
+export const LIVE_LOG_ENDED =
+  'The live log stopped here. The run itself may still be going on. Reload the page to see where it stands.'
+
 export function createLogStream(
   onMessage: (line: string) => void,
   onDone: (data: Record<string,unknown>) => void,
   onError?: (reason: string) => void,
+  onClosed?: () => void,
 ): () => void {
   const es = new EventSource('/api/simulation/log_stream')
   let doneReceived = false
@@ -2436,7 +2501,15 @@ export function createLogStream(
     try { onDone(JSON.parse((e as MessageEvent).data)) } catch { onDone({}) }
     es.close()
   })
+  // The server ended the stream itself: no outcome, and no reconnect.
+  let closed = false
+  es.addEventListener('closed', () => {
+    closed = true
+    es.close()
+    onClosed?.()
+  })
   es.onerror = () => {
+    if (closed) return
     if (doneReceived) {
       es.close()
       return
@@ -2454,6 +2527,7 @@ export function createLogStream(
     if (Date.now() - lastEventAt > STALE_MS) {
       simulationApi.getStatus()
         .then(s => {
+          if (closed) return
           if (!s.running) {
             es.close()
             onError?.(`Log stream silent for ${Math.round((Date.now() - lastEventAt) / 1000)}s — solve is no longer running`)
@@ -2462,6 +2536,7 @@ export function createLogStream(
           }
         })
         .catch(() => {
+          if (closed) return
           es.close()
           onError?.('Log stream silent and /status unreachable — connection lost')
         })

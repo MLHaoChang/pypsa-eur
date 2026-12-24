@@ -363,7 +363,8 @@ def test_a_way_the_solved_plan_did_not_build_is_none(monkeypatch):
     assert D.grid_still_feeds(n, ["import_poc"]) is None
     # off-grid sizing may still build it
     assert (
-        D.grid_still_feeds(n, ["import_poc"], sizing=True) == "Link “way_2”, then Line “inside”"
+        D.grid_still_feeds(n, ["import_poc"], sizing=True)
+        == "Link “way_2”, then Line “inside”"
     )
     assert [c.kind for c in D.islanding_cases(n, ["import_poc"], sizing=True)] == [
         "connection"
@@ -588,7 +589,7 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
 
     one, two, export = _weak_network(), _split(), _split(export=True)
     export.remove("Link", "import_2")
-    for made_with in ({}, {R.ENGINE_KEY: 2}):
+    for made_with in ({}, {R.ENGINE_KEY: 6}):
         assert R.outdated(_record(_table(*LINKS), **made_with), two)
         assert R.outdated(
             _record(_table("import_poc"), _table(*LINKS), **made_with), two
@@ -611,9 +612,9 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
     )
     figures = _record(
         _table("import_poc")
-    )  # its Monte Carlo figures were corrected before revision 2
+    )  # a study of revision 6 has the corrected Monte Carlo figures
     figures["report"]["mc_lole_h"] = 1.0
-    assert not R.outdated({**figures, R.ENGINE_KEY: 2}, one)
+    assert not R.outdated({**figures, R.ENGINE_KEY: 6}, one)
     assert R.outdated({**figures, R.ENGINE_KEY: 1}, None)
     skipped = {
         "study": "eh_study",

@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tansta
 import { useNavigate } from 'react-router-dom'
 import { useSimulationStore, appLog } from '../store/simulationStore'
 import { networkApi } from '../api/network'
-import { simulationApi, resultsApi, createLogStream } from '../api/simulation'
+import { simulationApi, resultsApi, createLogStream, LIVE_LOG_ENDED } from '../api/simulation'
 import { projectsApi } from '../api/projects'
 import { downloadProjectBundle, saveProjectQuietly, type BundleSaveResult } from '../utils/projectActions'
 import { useSolveQueue, useEnqueueSolve, useAbortJob, activeJobForProject } from '../hooks/useSolveQueue'
@@ -837,6 +837,13 @@ export default function AppHeader() {
         }
         setStatus('failed')
         appLog('ERROR', `${label}: ${reason}`)
+        qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
+      },
+      // The server ended the stream itself, without an outcome to report.
+      () => {
+        esCleanupRef.current = null
+        appLog('WARN', LIVE_LOG_ENDED)
+        setStatus('idle')
         qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
       },
     )
