@@ -79,13 +79,13 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     revenue = sum(a[k] - b.get(k, 0.0) for k in trade)
     upkeep = -a["asset:fom:StorageUnit:bess"]
     stated = cells * annuity(REAL, wear["stated_years"])
-    benefit = (
-        revenue
-        - upkeep
-        - power * annuity(REAL, battery.parts[0].lifetime_years)
-        - stated
-        - wear["eur_per_year"]
+    # The library's prices are in 2025 money: the sizing reads them as they are, the case in 2030 money (MONEY-YEAR-2).
+    dearer = (1 + PRICES) ** 5
+    worn = wear["eur_per_year"] * dearer
+    yearly = (
+        upkeep + power * annuity(REAL, battery.parts[0].lifetime_years) + stated + worn
     )
+    benefit = revenue - yearly / dearer
     # The sizing side first: its objective contains exactly these terms.
     assert obj_none - obj == pytest.approx(benefit, abs=5.0)
 
@@ -121,9 +121,8 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     items = {
         "the sizing's own benefit": benefit * all_years,
-        "straight lines instead of the curve": (
-            stated + wear["eur_per_year"] - at_full_depth
-        )
+        "the costs in 2030 money": -yearly * (1 - 1 / dearer) * all_years,
+        "straight lines instead of the curve": (stated + worn - at_full_depth)
         * all_years,
         "full depth instead of counted cycles": (
             at_full_depth - cells * annuity(REAL, counted)
