@@ -13,7 +13,7 @@ A study solved in rolling windows, with an always-on plant that has a ramp limit
 
 **Do**
 1. Leave the stored status of always-on plants unset between windows, or set it to "running"; GK A decides which. An on/off unit keeps its real status.
-2. Check stage by stage (myopic) solves for the same fault: not done by the finder.
+2. Stage by stage (myopic) solves have the same fault from the second stage on (found by the builder): the same fix and rule.
 3. A solve rule for stored plans solved in windows that this can reach, no others.
 
 **Tests:** the four cases in windows give the full solve's plan; a limit upwards only; links; an on/off unit's start and stop across a window's edge unchanged; a plan without on/off units unchanged.
