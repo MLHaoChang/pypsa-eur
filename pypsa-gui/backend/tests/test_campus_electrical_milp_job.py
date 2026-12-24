@@ -21,6 +21,7 @@ real least-cost pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
 import hashlib
+import json
 import threading
 import time
 
@@ -452,6 +453,27 @@ def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_alike_on_ano
 def test_the_milp_turns_stale_when_its_basis_is_missing(milp_done):
     (ce.campus_dir(milp_done) / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE).unlink()
     assert ce.get_state(milp_done)["milp"]["stale"] is True
+
+
+@pytest.mark.parametrize("held", [None, {}, {"whole_numbers_without_presolve": 0}])
+def test_a_milp_from_before_a_corrected_solve_rule_is_out_of_date_and_not_used(milp_done, held):
+    """E1-39: HiGHS could report a wrong optimum for it. Nothing the job was made from changed, and the text says so."""
+    d = ce.campus_dir(milp_done)
+    path = d / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
+    now = ce.get_state(milp_done)
+    assert now["milp"]["stale"] is False and "only_rules_changed" not in now["milp"]
+    basis = json.loads(path.read_text())
+    del basis["solve_rules"]
+    path.write_text(json.dumps(basis if held is None else {**basis, "solve_rules": held}))
+
+    milp = ce.get_state(milp_done)["milp"]
+    assert milp["stale"] is True and milp["only_rules_changed"] is True
+    assert ce._owner_source(milp_done)[0] == "least_cost"
+    basis["inputs"] = {}
+    basis["settings"] = {"other": 1}
+    path.write_text(json.dumps(basis))
+    milp = ce.get_state(milp_done)["milp"]
+    assert milp["stale"] is True and "only_rules_changed" not in milp
 
 
 def test_the_milp_job_refuses_a_project_of_another_kind(user_and_db):  # noqa: F811
