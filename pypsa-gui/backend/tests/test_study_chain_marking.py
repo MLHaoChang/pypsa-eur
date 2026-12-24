@@ -104,6 +104,25 @@ def test_the_copies_are_named_only_where_a_page_makes_them(tmp_path):
     assert marking.of(tmp_path, "ram")["reason"] == "not possible yet"
 
 
+@pytest.mark.parametrize(
+    "template, drawn",
+    [("eh_datacenter", True), ("eh_ipp_hybrid", False), ("eh_h2_hub_staged", False)],
+)
+def test_the_copies_are_no_way_to_a_reliability_study_without_its_diagram(
+    tmp_path, template, drawn
+):
+    from project_templates import eh_templates as T
+
+    assert marking.draws_diagram(T.BUILDERS[template]()) is drawn
+    (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
+    got = marking.of(tmp_path, "ram", drawn)
+    assert got["where"] == ("elsewhere" if drawn else "not_yet")
+    assert ("“Critical bus”" in got["reason"]) is (not drawn)
+    assert ("Three futures" in got["note"]) is drawn
+    # the other stages of the copies do not need the diagram
+    assert marking.of(tmp_path, "inputs", drawn)["where"] == "elsewhere"
+
+
 @pytest.mark.parametrize("held", [{"co2": 1.0}, {}, "damaged"])
 def test_a_scenario_copy_marks_the_stages_that_have_a_runner(tmp_path, held):
     (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: held}))

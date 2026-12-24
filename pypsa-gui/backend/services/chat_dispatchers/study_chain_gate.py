@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 def study_chain_gate(stage: str = "") -> dict:
     from services import run_gates, run_profiles
+    from routers.study_chain import draws_diagram
     from services.study_chain import marking
     from services.study_chain import record as R
 
@@ -73,7 +74,11 @@ def study_chain_gate(stage: str = "") -> dict:
         ],
         "marking": None
         if row["status"] == R.DONE
-        else marking.of(proj.directory, stage),
+        else marking.of(
+            proj.directory,
+            stage,
+            draws_diagram(proj) if stage == marking.DIAGRAM_STAGE else None,
+        ),
         "status": row["status"],
         "freshness": row["freshness"],
         "stale_because": row["stale_because"],

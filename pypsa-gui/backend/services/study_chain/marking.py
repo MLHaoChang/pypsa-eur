@@ -22,6 +22,11 @@ HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
 FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
 _IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
 _NOT_YET = "not possible yet"
+#: The copies leave the reliability stage out where they cannot draw its diagram (``bundle_chain``).
+DIAGRAM_STAGE = "ram"
+_NO_DIAGRAM = (
+    "not possible yet: its diagram needs one bus marked “Critical bus”, with one source"
+)
 
 
 def writers(stage: str) -> list[str]:
@@ -33,9 +38,21 @@ def writers(stage: str) -> list[str]:
     )
 
 
-def of(project_dir, stage: str) -> dict:
+def draws_diagram(n) -> bool:
+    """Whether the copies can draw the reliability diagram of the network."""
+    from services.adequacy.rbd import template_rbd
+
+    try:
+        template_rbd(n)
+    except ValueError:
+        return False
+    return True
+
+
+def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     """``{"where", "by", "reason", "note"}`` of ``stage`` on the project: the reason as a clause, the note as the
-    whole statement; both None where the app marks it."""
+    whole statement; both None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
+    cannot be read now."""
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.
     held, problem = project_meta.read_key_checked(project_dir, B.OVERRIDES_KEY)
@@ -44,11 +61,17 @@ def of(project_dir, stage: str) -> dict:
     copies = SCENARIO_COPY in by and site_facts.ships_data_centre(
         template_marker.read_marker(project_dir)
     )
+    more = ""
+    if copies and stage == DIAGRAM_STAGE and diagram is False:
+        copies, reason, more = False, _NO_DIAGRAM, _NO_DIAGRAM.removeprefix(_NOT_YET)
+    elif copies:
+        reason, more = _IN_COPIES, f", {_IN_COPIES}"
+    else:
+        reason = _NOT_YET
     return {
         "where": ELSEWHERE if copies else NOT_YET,
         "by": by,
-        "reason": _IN_COPIES if copies else _NOT_YET,
-        "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet"
-        f"{f', {_IN_COPIES}' if copies else ''}. "
+        "reason": reason,
+        "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet{more}. "
         "This is a limit of the app, not of your inputs. Until then the report lists the stage as not done.",
     }

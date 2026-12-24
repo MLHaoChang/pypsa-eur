@@ -49,12 +49,13 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
         pass  # the state below names what cannot be read
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     out = study_chain.chain_state(proj.directory, probe)
+    diagram = draws_diagram(proj)
     stages = [
         {
             **s,
             "marking": None
             if s["status"] == study_chain.R.DONE
-            else marking.of(proj.directory, s["stage"]),
+            else marking.of(proj.directory, s["stage"], diagram),
         }
         for s in out["stages"]
     ]
@@ -72,19 +73,32 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
 
 def _data_centre_load(proj: AuthorizedProject) -> bool | None:
-    """Whether the site has a data-centre load (``site_facts``): None also while the project is not open or busy."""
-    from routers.campus_electrical import _quiet_read
+    """Whether the site has a data-centre load (``site_facts``): None also while the project is busy."""
     from services import site_facts
 
+    return _of_open_network(
+        proj,
+        lambda n: site_facts.project_has_data_centre(proj.directory, n),
+        lambda: site_facts.project_has_data_centre(proj.directory, None),
+    )
+
+
+def draws_diagram(proj: AuthorizedProject) -> bool | None:
+    """``marking.draws_diagram`` of the open project; None while it is not open or busy."""
+    return _of_open_network(proj, marking.draws_diagram, lambda: None)
+
+
+def _of_open_network(proj: AuthorizedProject, read, closed):
+    """``read(network)``; ``closed()`` for a project that is not open; None while it is busy, so that the chain's read
+    is never refused for it."""
+    from routers.campus_electrical import _quiet_read
+
     ctx = study_chain._resident(proj.name, proj.registry_key)
-    network = getattr(ctx, "network", None) if ctx is not None else None
-    if network is None:
-        return site_facts.project_has_data_centre(proj.directory, None)
+    if getattr(ctx, "network", None) is None:
+        return closed()
     try:
-        return _quiet_read(
-            ctx, lambda n, _tz: site_facts.project_has_data_centre(proj.directory, n)
-        )
-    except HTTPException:  # busy: not known now, and never a refusal of the chain
+        return _quiet_read(ctx, lambda n, _tz: read(n))
+    except HTTPException:
         return None
 
 

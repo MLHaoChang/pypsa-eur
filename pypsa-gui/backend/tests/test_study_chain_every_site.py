@@ -202,3 +202,14 @@ def test_a_product_row_that_cannot_be_read_leaves_the_chain_readable(site):
     assert r.json()["detail"]["error_kind"] == "pq_dc_not_known"
     err, _, _ = _call(site, "get_study_chain", {})
     assert err is None
+
+
+@pytest.mark.parametrize("site", ["eh_datacenter"], indirect=True)
+def test_without_a_critical_bus_the_copies_are_no_way_to_reliability(site):
+    site["ctx"].network.buses["eh_critical"] = False
+    r = site["client"].get(f"/api/projects/{site['name']}/study-chain")
+    reasons = {x["stage"]: x["reason"] for x in r.json()["cannot_be_finished_here"]}
+    assert "“Critical bus”" in reasons[R.STAGE_LABELS["ram"]]
+    assert "Three futures" in reasons[R.STAGE_LABELS["inputs"]]
+    err, _, gate = _call(site, "study_chain_gate", {"stage": "ram"})
+    assert err is None and "Critical bus" in gate and "Three futures" not in gate
