@@ -41,7 +41,6 @@ from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
-from services.solver.solve_rules import COST_RULES
 from services.study_chain import basis as B
 
 SCHEMA_VERSION = 1
@@ -679,6 +678,8 @@ def evaluate(
                 **((floor_rules or {}) if has_floor else {}),
             }
             if stage != "planning":  # the only stage that keeps a cost (`COST_RULES`)
+                from services.solver.solve_rules import COST_RULES  # not at import: the solve stack
+
                 reached = {k: v for k, v in reached.items() if k not in COST_RULES}
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
