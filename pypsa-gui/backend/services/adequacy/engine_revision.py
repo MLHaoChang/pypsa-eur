@@ -39,7 +39,7 @@ Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 
-Revision 7 (E4-56): a generator or Link counts as the units it stands for, not
+Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
 as one machine. The hours themselves change, so an older study is marked,
 whatever it says, when in its network and settings a plant that can fail has a
 unit size below its own.
@@ -51,7 +51,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 7
+ENGINE_REVISION = 8
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -111,7 +111,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     if _made_with(record) >= ENGINE_REVISION:
         return False
     made = _made_with(record)
-    if made < 7 and n is not None and _plants_split(n, ctx):
+    if made < 8 and n is not None and _plants_split(n, ctx):
         return True
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
