@@ -16,7 +16,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: full test nearly done; all approvals in; waits for master's run |
 | 28 | 71 | 876567d1 | #3313 #3332 #3220 | #3370: full test |
 | 29 | 73 | 8f27a5d9 | #3325 #3298 #3321 | nothing |
-| 30 | 74 | ff686102 | #3213 #3340 #3341 #3348 #3257 | nothing |
+| 30 | 74 | 9c3882aa | #3213 #3340 #3341 #3348 #3257 | renewals on #3213 |
 | 31 | 75 | d14e89a7 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
 
 ## Planned, in this order
@@ -43,4 +43,4 @@ Batch 31 waits for one fix in #3174 (Security). #3277 and #3312 wait for the eng
 
 ## Engine revision numbers
 
-4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = E4-56 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = E4-32 · 13 = E4-38 · 14 = #3304 · 15 = E4-42 · 16 = #3301 · 17 = E4-34/36 · 18 = E4-52 · 19 = E4-40 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = issue 34 · 24 = #3369 · next free: 25
+4 = master · 5 = E1-54 #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = E4-56 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = E4-32 · 13 = E4-38 · 14 = #3304 · 15 = E4-42 · 16 = #3301 · 17 = E4-34/36 · 18 = E4-52 · 19 = E4-40 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = issue 34 · 24 = #3369 · next free: 25
