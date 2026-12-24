@@ -454,6 +454,7 @@ def extend_area(area, inputs, repeats: int):
         else extend(replace(area.grid, stretches=inputs.stretches), repeats),
         firm_import_mw=_series(area.firm_import_mw, index),
         delivery_ratio=_series(area.delivery_ratio, index),
+        aside=tuple((name, _series(ratio, index)) for name, ratio in area.aside),
     )
 
 

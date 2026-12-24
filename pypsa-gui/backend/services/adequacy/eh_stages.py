@@ -532,6 +532,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     from services.adequacy.connected import import_hours
     imports = import_hours(n, {lk: orient[lk] for lk in links})
     reach_notes: list[str] = []
+    from services.adequacy.rare_outages import quoted as _quoted
     for lk in links:
         g, h = orient[lk]
         cap_max_mw, cap_series = actx.capacity_series(lk, ldf.loc[lk])
@@ -550,12 +551,17 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             sending = delivered * eff
         # E4-38: it brings power only while something can feed it and an open
         # path leads on to a load.
-        counts, why_not, aside_h = imports[lk]
-        aside = delivered * aside_h if aside_h.any() else None
+        counts, why_not, fills = imports[lk]
+        aside_h = np.logical_or.reduce([np.zeros(H, dtype=bool), *fills.values()])
+        aside = delivered * aside_h if (delivered * aside_h).any() else None
+        aside_sending = None if aside is None else sending * aside_h
         if why_not and float(delivered.max(initial=0.0)) > 0.0:
             delivered, sending = delivered * counts, sending * counts
             if counts.any() or aside is not None:
-                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}.")
+                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}." + (
+                    "" if aside is None else
+                    f" In {int((aside > 0).sum())} of them it still charges {_quoted(sorted(fills))}, with what "
+                    "its grid has left. A grid that is not simulated is taken to have enough."))
         else:
             why_not = None
         cap_max = float(delivered.max()) if H else 0.0
@@ -603,7 +609,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             continue
         cap_total += delivered
         link_grid[str(lk)] = {"comp": comp[g], "bus": g, "delivered": delivered,
-                              "sending": sending, "aside": aside}
+                              "sending": sending, "aside": aside,
+                              "aside_sending": aside_sending}
         mttr = float(occ["mttr_hours"]) if src != "missing" else float("nan")
         if sample_links and src != "missing":
             if (why := basis_refusal(occ)) is not None:
@@ -874,6 +881,13 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     cm_seen: list[str] = []
     for k, c in enumerate(comps):
         links = [m.name for m in live if scope.link_grid[m.name]["comp"] == c]
+        # E4-38: the Links that fill a store of the hub behind a shut connection.
+        aside = []
+        for lk in links:
+            info = scope.link_grid[lk]
+            if info.get("aside") is not None:
+                takes = info["aside_sending"]
+                aside.append((lk, np.divide(info["aside"], takes, out=np.zeros(H), where=takes > 0.0)))
         firm = np.zeros(H, dtype=np.float64)
         deliv = np.zeros(H, dtype=np.float64)
         send = np.zeros(H, dtype=np.float64)
@@ -924,7 +938,8 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                              if lk in sampled_links),
             firm_import_mw=np.ascontiguousarray(firm),
             delivery_ratio=np.ascontiguousarray(ratio),
-            stream=k))
+            stream=k,
+            aside=tuple(aside)))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None, "reason": why,
                  "copt_surplus_fraction_min": None}

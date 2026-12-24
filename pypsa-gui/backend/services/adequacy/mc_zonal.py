@@ -99,6 +99,9 @@ class GridArea:
     # WP4: common-mode events that take this area's Links AND its grid down
     # together — (CommonMode, ...), one two-state chain each.
     common_mode: tuple = ()
+    # E4-38: ((Link, MW delivered per MW withdrawn (H,)), ...), the Links that
+    # charge a store behind a shut connection: with what this area has left.
+    aside: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -370,6 +373,19 @@ class _AreaState:
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
 
+    def left(self, h, imp, dt, was):
+        """MWh this grid still has after step ``h``: its surplus without what
+        the hub is offered and what its own stores took since ``was``. None:
+        a grid that is not simulated always has enough."""
+        if self.grid_t is None:
+            return None if self.cm_up is None else np.where(self.cm_up[h] > 0.0, np.inf, 0.0)
+        r = self.ratio[h]
+        spare = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0) * dt
+        if self.n_s:
+            took = np.maximum(self.soc - was, 0.0) / self.eff_s[:, None]
+            spare = np.maximum(spare - took.sum(axis=0), 0.0)
+        return spare
+
     def flow(self, h, deficit, offered, imp, busy=None):
         """``support`` and ``charge`` for ``mc._follow_step``, after an
         ``offer`` that left the grid's own deficit to the stores here:
@@ -499,7 +515,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
     pockets = tuple(getattr(hub, "pockets", ()) or ())
-    behind = _behind(hub, H, draws)
+    behind = _behind(hub, H, draws, tuple(a.aside for a in z.areas))
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
@@ -583,6 +599,15 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             charging = [(x, s, x.before(h, s))
                         for x, s in ((behind, soc), *((a.behind, a.soc) for a in areas))
                         if x is not None]
+            held = ([a.soc.copy() for a in areas]
+                    if behind is not None and behind.takes_from_grids(h) else None)
+
+            def charge(dt):
+                left = () if held is None else [
+                    a.left(h, i, dt, s) for a, (_o, i), s in zip(areas, offers, held)]
+                for x, s, was in charging:
+                    x.charge(h, dt, was, s, left if x is behind else ())
+
             if by_time:
                 def flows(busy):
                     if run is None:
@@ -608,8 +633,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 hours, mwh = _follow_step(
                     dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
                     flows, tally)
-                for x, s, was in charging:
-                    x.charge(h, dt, was, s)
+                charge(dt)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -626,8 +650,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
-            for x, s, was in charging:
-                x.charge(h, 1.0, was, s)
+            charge(1.0)
             short = deficit > SHORTFALL_TOL
             if run is not None:
                 short = run.account(short, eue, w_h)
