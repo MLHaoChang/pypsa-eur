@@ -114,7 +114,7 @@ def check_work(
     in every period."""
     if buses > MOST_BUSES:
         raise ValueError(
-            f"the fuel check reads at most {MOST_BUSES} fuel buses, this site has {buses}"
+            f"the fuel check reads at most {MOST_BUSES} fuel buses, this site has {buses}. Join fuel buses"
         )
     steps = math.ceil(hours / step_h - 1e-9)
     ways = math.comb(buses + spare - 1, spare)
@@ -122,12 +122,17 @@ def check_work(
     work = periods * (ways * 2**buses * window + load_steps * steps)
     rows = periods * ways * buses * window
     held = periods * levels**2 * load_steps if buses > 1 else 0
-    if work > MOST_WORK or rows > MOST_ROWS or held > MOST_LEVELS:
+    if work > MOST_WORK or rows > MOST_ROWS:
+        fields = ["“Genset redundancy (N+k)”"] * (spare > 0) + ["“Fuel autonomy (h)”"]
         raise ValueError(
             f"this site is too large for the fuel check: {spare} spare "
             f"genset{'' if spare == 1 else 's'} on {buses} fuel bus{'' if buses == 1 else 'es'}, "
-            f"for {hours:g} h. Lower “Genset redundancy (N+k)” or “Fuel autonomy (h)”, or join "
-            "fuel buses"
+            f"for {hours:g} h. Lower {' or '.join(fields)}{', or join fuel buses' if buses > 1 else ''}"
+        )
+    if held > MOST_LEVELS:
+        raise ValueError(
+            f"this site is too large for the fuel check: the tanks on {levels} fuel buses, in "
+            f"{periods * load_steps:,} time steps. Join fuel buses, or use longer time steps"
         )
 
 

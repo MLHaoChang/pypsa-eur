@@ -193,15 +193,58 @@ def test_a_check_of_minutes_is_refused_before_it_starts():
     with pytest.raises(ValueError, match="1 spare genset on 1 fuel bus, for 8000 h"):
         F.check_work(1, 1, 8760, 1.0, 8000.0, 1)  # the outages to look through
     F.check_work(1, 1, 8760, 1.0, 24.0, 1, levels=1)
+
+
+@pytest.mark.parametrize(
+    "limit, under, over, said",
+    [
+        ("MOST_BUSES", (12, 0, 48, 1.0, 24.0, 1), (13, 0, 48, 1.0, 24.0, 1), "Join"),
+        # 1 way x 2 sets x 24 steps + 8,760 x 24 steps of outages
+        (
+            "MOST_WORK",
+            (1, 1, 8760, 1.0, 24.0, 1),
+            (1, 1, 8760, 1.0, 25.0, 1),
+            "Lower “Genset",
+        ),
+        # 3 ways x 3 buses x 24 steps
+        (
+            "MOST_ROWS",
+            (3, 1, 8760, 1.0, 24.0, 1),
+            (3, 1, 8760, 1.0, 25.0, 1),
+            "or join fuel",
+        ),
+        # 4 buses squared x 1,000 steps
+        (
+            "MOST_LEVELS",
+            (4, 0, 1000, 1.0, 24.0, 1, 4),
+            (4, 0, 1001, 1.0, 24.0, 1, 4),
+            "longer time steps",
+        ),
+    ],
+)
+def test_each_limit_holds_to_the_last_step(monkeypatch, limit, under, over, said):
+    at = {
+        "MOST_BUSES": 12,
+        "MOST_WORK": 210_288,
+        "MOST_ROWS": 216,
+        "MOST_LEVELS": 16_000,
+    }
+    monkeypatch.setattr(F, limit, at[limit])
+    F.check_work(*under)
+    with pytest.raises(ValueError, match=said):
+        F.check_work(*over)
+
+
+def test_the_refusal_names_only_what_helps():
+    with pytest.raises(ValueError) as no_spare:
+        F.check_work(1, 0, 8760, 1.0, 8000.0, 1)
+    assert "redundancy" not in str(no_spare.value) and "join" not in str(no_spare.value)
+    with pytest.raises(
+        ValueError, match="on 5 fuel buses, in 8,760 time steps"
+    ) as levels:
+        F.check_work(5, 1, 8760, 1.0, 24.0, 1, levels=5)
+    assert "Lower" not in str(levels.value)
     F.check_work(4, 1, 8760, 1.0, 24.0, 1, levels=4)
-    with pytest.raises(ValueError, match="1 spare genset on 5 fuel buses"):
-        F.check_work(5, 1, 8760, 1.0, 24.0, 1, levels=5)  # each tank's level, hourly
-    F.check_work(12, 1, 1000, 1.0, 24.0, 1, levels=12)
-    with pytest.raises(ValueError, match="12 fuel buses"):
-        F.check_work(12, 1, 2920, 3.0, 24.0, 1, levels=12)  # took four minutes
-    F.check_work(3, 100, 8760, 6.0, 12.0, 1)
-    with pytest.raises(ValueError, match="too large"):
-        F.check_work(3, 100, 8760, 6.0, 18.0, 1)  # the rows alone: 5,151 x 3 x 3
 
 
 @pytest.mark.live_solve
@@ -230,8 +273,13 @@ def test_only_tanks_with_a_known_level_make_a_long_plan_too_large(monkeypatch):
         n.add("Store", "t1", bus="f1", e_nom=600.0, **{"e_cyclic": True, **level})
         n.add("Generator", "d1", bus="f1", p_nom=50.0)
         n.links.loc["g1", "bus0"] = "f1"
-        out = _survival(n, _island(n))
+        rows = []
+        real = I._fuel_rows
+        with monkeypatch.context() as m:
+            m.setattr(I, "_fuel_rows", lambda *a, **k: (rows.append(1), real(*a, **k)))
+            out = _survival(n, _island(n))
         assert ("on 2 fuel buses" in str(out["reason"])) is refused, out
+        assert bool(rows) is not refused  # refused before a row is built
 
 
 def _net(*tanks, eta=(0.4,), mw=12.0, supply=None, load=10.0, hours=48):
