@@ -646,7 +646,6 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
-        "hours_note": _chosen_hours_only(run_dir, pd.DataFrame(hours, columns=["period", "hour"])) or None,
         "governor_notes": frequency_notes(
             campus, None if "frequency_limits.transition.f_min_hz" in unclear
             else F._limits(campus)[0]["transition"]["f_min_hz"]),
@@ -659,6 +658,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
                           None if pd.isna(k["units"]) else int(k["units"]),
                           None if pd.isna(k["p_mw"]) else float(k["p_mw"]), k["note"]]
                          for k in study.keep_running.astype(object).to_dict("records")],
+        "hours_note": _chosen_hours_only(run_dir, pd.DataFrame(hours, columns=["period", "hour"])) or None,
     }
     one_sided = F.scenarios_on_one_side(differences or {})
     if unclear or one_sided:
