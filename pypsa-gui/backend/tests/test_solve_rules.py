@@ -110,4 +110,5 @@ def test_no_merge_drops_a_rule():
         "ramp_start_stop",
         "module_units",
         "candidate_start",
+        "state_over_windows",
     ]

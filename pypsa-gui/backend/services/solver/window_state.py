@@ -20,6 +20,30 @@ import pandas as pd
 from xarray import DataArray
 
 
+#: The solve rule (`solve_rules`) that makes a plan from before E1-36 read out of date.
+RULE, VERSION = "state_over_windows", 1
+
+
+def touches(n, cfg=None) -> bool:
+    """Whether a stored plan was solved in windows or period by period with an on/off unit whose starts, stops or
+    minimum times count."""
+    from services.solver.assumptions import dispatched_strategy
+
+    if cfg is None:
+        return False
+    # A solve with outages asked for still runs in windows when the grid has no branch to take out.
+    if dispatched_strategy(cfg, sclopf=False) == "full":
+        return False
+    counts = ["start_up_cost", "shut_down_cost", "min_up_time", "min_down_time"]
+    for comp in ("Generator", "Link"):
+        g = n.c[comp].static
+        if g.empty or "committable" not in g.columns:
+            continue
+        if (g.loc[_flag(g["committable"]), counts].fillna(0) > 0).any(axis=None):
+            return True
+    return False
+
+
 def _flag(s: pd.Series) -> pd.Series:
     return s.fillna(False).astype(bool)
 

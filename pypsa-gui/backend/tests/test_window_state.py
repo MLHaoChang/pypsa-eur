@@ -1,0 +1,228 @@
+"""The state of the on/off units at the start of a window (`services.solver.window_state`, E1-36)."""
+
+from __future__ import annotations
+
+import random
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from services.solver import committable_ramp as R
+from services.solver import module_stages, window_state
+from tests.test_module_units import _net
+
+OPTIONS = {
+    "solver_name": "highs",
+    "solver_options": {"output_flag": False, "presolve": "off", "mip_rel_gap": 0.0},
+}
+KINDS = pytest.mark.parametrize("kind", ["Generator", "Link"])
+
+
+def _windows(n, horizon, overlap=0):
+    """Solved in windows, or as a whole without a ``horizon``: the units on by hour."""
+    how = {**OPTIONS, "extra_functionality": R.wrap_lp(n, None)}
+    if horizon:
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=horizon, overlap=overlap, **how
+        )
+    else:
+        assert n.optimize(**how)[1] == "optimal"
+    return _of(n).status.sum(axis=1).round().astype(int).tolist()
+
+
+def _of(n):
+    return n.links_t if len(n.links) else n.generators_t
+
+
+def _booked(n, unit):
+    """What the plan costs, with the starts and stops that the solve booked."""
+    d = _of(n)
+    made = d["p0"] if len(n.links) else d.p.filter(like="u").drop(columns="buy")
+    cost = 100.0 * n.generators_t.p["buy"].sum() + made.to_numpy().sum()
+    for moved in ("start_up", "shut_down"):
+        cost += unit.get(f"{moved}_cost", 0.0) * d[moved].to_numpy().sum()
+    return cost
+
+
+@KINDS
+@pytest.mark.parametrize("plant", [None, "fixed"])
+@pytest.mark.parametrize("least", [0, 1, 3])
+def test_a_unit_that_keeps_running_pays_its_start_once(kind, plant, least):
+    """8 MW for 6 hours at 1 and one start of 500: 548. In three windows it was 1,548 without a minimum up time."""
+    unit = {"start_up_cost": 500.0, "min_up_time": least}
+    for horizon, overlap in ((None, 0), (2, 0), (3, 1)):
+        n = _net([8.0] * 6, unit, kind=kind, modules=1, plant=plant)
+        assert _windows(n, horizon, overlap) == [1] * 6
+        assert _booked(n, unit) == pytest.approx(548.0)
+
+
+@KINDS
+def test_a_stop_in_the_first_hour_of_a_window_is_paid(kind):
+    unit = {"shut_down_cost": 40.0}
+    for horizon in (None, 2):
+        n = _net([8.0, 8.0, 0.0, 0.0], unit, kind=kind, modules=1)
+        assert _windows(n, horizon) == [1, 1, 0, 0]
+        assert _booked(n, unit) == pytest.approx(56.0)
+
+
+@KINDS
+@pytest.mark.parametrize("plant", [None, "fixed"])
+def test_a_unit_that_stops_in_a_window_s_first_hour_stays_off(kind, plant):
+    """No load in hour 4, the first of the second window, and a minimum down time of 3: back in hour 7. It came back
+    in hour 5."""
+    load = [8.0, 8.0, 8.0, 0.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+    for horizon in (None, 3):
+        n = _net(load, {"min_down_time": 3}, kind=kind, modules=1, plant=plant)
+        assert _windows(n, horizon) == [1, 1, 1, 0, 0, 0, 1, 1, 1]
+
+
+def test_a_minimum_time_longer_than_a_window_reaches_over_several():
+    """It stops in hour 3 and must stay off for 5, over two borders; started in hour 1 it must run for 5 at 200."""
+    n = _net([8.0, 8.0, 0.0] + [8.0] * 6, {"min_down_time": 5}, modules=1)
+    assert _windows(n, 2) == [1, 1, 0, 0, 0, 0, 0, 1, 1]
+    unit = {"min_up_time": 5, "marginal_cost": 200.0}
+    n = _net([8.0] * 8, unit, modules=1)
+    n.generators.loc["buy", "p_max_pu"] = 1.0
+    n.generators_t.p_max_pu["buy"] = [0.0] + [1.0] * 7
+    assert _windows(n, 2) == [1] * 5 + [0] * 3
+
+
+def test_the_hours_before_the_study_count_in_a_later_window():
+    """It ran for an hour before the study and must run for 4: off from hour 4. The second window took the 2 hours of
+    the study alone and kept it on for one more."""
+    unit = {"min_up_time": 4, "up_time_before": 1, "marginal_cost": 200.0}
+    n = _net([8.0] * 6, unit, modules=1)
+    assert _windows(n, 2) == [1, 1, 1, 0, 0, 0]
+
+
+def test_a_status_just_below_1_is_on():
+    n = _net([8.0] * 4, {"start_up_cost": 500.0, "min_up_time": 3}, modules=1)
+    how = {**OPTIONS, "extra_functionality": R.wrap_lp(n, None)}
+    n.optimize(n.snapshots[:2], **how)
+    n.generators_t.status.iloc[:2] = 0.9999999
+    n.optimize(n.snapshots[2:], **how)
+    assert n.generators_t.start_up["u0"].tolist()[2:] == [0.0, 0.0]
+
+
+@pytest.mark.parametrize("ramp", [None, 0.3])
+@pytest.mark.parametrize(
+    "load, whole, cut",
+    [
+        ([20, 20, 20, 20, 8, 20, 20, 20], [2, 2, 2, 2, 1, 1, 1, 2], None),
+        # Stopping early costs the same for the whole study; a window does not see the gain, and pays the same.
+        ([20, 20, 20, 8, 20, 20, 20, 20], None, [2, 2, 2, 1, 1, 1, 2, 2]),
+    ],
+)
+def test_a_module_stays_off_over_the_border(load, whole, cut, ramp):
+    """The gatekeeper's two cases on #3333: two modules, minimum load 60 %, minimum down time 3, windows of 4 hours.
+    The module came back too early and the plan cost 148."""
+    unit = {"p_min_pu": 0.6, "min_up_time": 1, "min_down_time": 3}
+    if ramp:
+        unit |= {"ramp_limit_up": ramp, "ramp_limit_down": ramp}
+    for horizon, on in ((None, None if ramp else whole), (4, cut or whole)):
+        n = _net([float(x) for x in load], unit, plant="fixed")
+        found = _windows(n, horizon)
+        assert on is None or found == on
+        assert _booked(n, unit) == pytest.approx(2128.0)
+
+
+# ── every window against separate units in the same state ─────────────────────
+
+
+def _case(seed):
+    pick = random.Random(seed)
+    modules, horizon = pick.choice([2, 3, 4]), pick.choice([3, 4, 5])
+    levels = [0, 4, 8, 10, 14, 20, 27, 33]
+    load = [
+        round(pick.choice(levels) * modules / 3 + pick.random(), 2)
+        for _ in range(3 * horizon)
+    ]
+    few = {
+        "p_min_pu": [0.3, 0.4, 0.6],
+        "start_up_cost": [0, 7, 40],
+        "shut_down_cost": [0, 3],
+        "min_up_time": [0, 1, 2, 4, 6],
+        "min_down_time": [0, 1, 2, 4, 6],
+        "up_time_before": [0, 1, 3],
+        "ramp_limit_up": [0.1, 0.2, 0.4],
+        "ramp_limit_down": [0.1, 0.2, 0.4],
+        "ramp_limit_start_up": [0.6, 0.8, 1.0],
+        "ramp_limit_shut_down": [0.6, 0.8, 1.0],
+    }
+    unit = {k: pick.choice(v) for k, v in few.items()}
+    how = {"modules": modules, "kind": pick.choice(["Generator", "Link"])}
+    return load, unit, how, horizon, pick.choice([0, 1])
+
+
+def _case_net(load, unit, how, **kw):
+    n = _net(load, unit, **how, **kw)
+    # A module that must stay on can always give away what it makes.
+    n.add("Generator", "dump", bus="b", p_nom=1e3, marginal_cost=-50.0)
+    n.generators.loc["dump", ["p_min_pu", "p_max_pu"]] = [-1.0, 0.0]
+    return n
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_every_window_costs_what_separate_units_in_the_same_state_do(seed):
+    load, unit, how, horizon, overlap = _case(seed)
+    n = _case_net(load, unit, how, plant="fixed")
+    kind, attr = how["kind"], R.COMPONENTS[how["kind"]]
+    rows, checked = R.wrap_lp(n, None), 0
+    for start in range(0, len(load) - overlap, horizon - overlap):
+        sns = n.snapshots[start : start + horizon]
+        if start:
+            on = n.c[kind].dynamic["status"].iloc[start - 1].round()
+            var = SimpleNamespace(indexes={"snapshot": sns})
+            state = module_stages.carried(n, kind, attr, on, var)["u"]
+            before = state.modules(how["modules"])
+        assert n.optimize(sns, extra_functionality=rows, **OPTIONS)[1] == "optimal"
+        if not start:
+            continue
+        # The same window for separate units, after 12 hours that leave them in the state of the modules.
+        still = {"up_time_before": 0, "down_time_before": 0}
+        apart = _case_net([0.0] * 12 + load[start : start + horizon], unit | still, how)
+        d = apart.c[kind].dynamic
+        names = [f"u{k}" for k in range(how["modules"])]
+        d["status"] = pd.DataFrame(0.0, index=apart.snapshots, columns=names)
+        d[attr] = d["status"].copy()
+        for u, was, gave, hours in zip(names, *before, strict=True):
+            last = np.arange(12) >= 12 - hours
+            d["status"].loc[:11, u] = np.where(last, was, not was).astype(float)
+            d[attr].loc[:11, u] = 10.0 * d["status"].loc[:11, u]
+            d[attr].loc[11, u] = gave
+        status = apart.optimize(
+            apart.snapshots[12:], extra_functionality=R.wrap_lp(apart, None), **OPTIONS
+        )
+        assert status[1] == "optimal"
+        assert n.objective == pytest.approx(apart.objective, abs=1e-2)
+        checked += 1
+    assert checked
+
+
+@pytest.mark.parametrize(
+    "unit, cfg, reached",
+    [
+        ({"start_up_cost": 1.0}, "rolling", True),
+        ({"shut_down_cost": 1.0}, "rolling", True),
+        ({"min_up_time": 1}, "rolling", True),
+        ({"min_down_time": 1}, "rolling", True),
+        ({}, "rolling", False),
+        ({"start_up_cost": 1.0}, "full", False),
+        ({"start_up_cost": 1.0, "committable": False}, "rolling", False),
+        ({"start_up_cost": 1.0}, "myopic", True),
+    ],
+)
+@KINDS
+def test_which_stored_plans_read_out_of_date(kind, unit, cfg, reached):
+    from services.solver_service import SolverConfig
+
+    many = {"multi_investment_periods": cfg == "myopic"}
+    cfg = SolverConfig(solve_strategy=cfg, **many)
+    n = _net(
+        [8.0] * 4, {}, kind=kind, modules=1, periods=many["multi_investment_periods"]
+    )
+    for key, value in unit.items():
+        n.c[kind].static.loc["u0", key] = value
+    assert window_state.touches(n, cfg) is reached

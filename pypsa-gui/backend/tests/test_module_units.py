@@ -575,20 +575,6 @@ def test_the_given_starts_leave_no_prices_behind():
     assert (n.buses_t.marginal_price == 0).all(axis=None)
 
 
-def test_the_log_says_once_that_minimum_times_end_at_a_window(caplog):
-    unit = {"ramp_limit_up": 0.1, "min_down_time": 3}
-    for times, said in ((unit, 1), ({"ramp_limit_up": 0.1}, 0)):
-        caplog.clear()
-        n = _net([12.0] * 9, times, plant="fixed")
-        n.optimize.optimize_with_rolling_horizon(
-            horizon=3,
-            solver_name="highs",
-            extra_functionality=R.wrap_lp(n, None),
-            solver_options={"output_flag": False},
-        )
-        assert caplog.text.count("not carried over from the window before") == said
-
-
 SLOW = {"ramp_limit_up": 0.1}
 
 

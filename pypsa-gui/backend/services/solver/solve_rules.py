@@ -23,6 +23,7 @@ from services.solver import (
     committable_ramp,
     module_units,
     whole_numbers,
+    window_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    window_state.RULE: (window_state.VERSION, window_state.touches),
 }
 
 
