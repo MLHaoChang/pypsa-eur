@@ -864,7 +864,7 @@ def branch_limits_change_the_margin(n, cfg) -> bool:
     the answer is yes. The same where it takes long to work out."""
     if _prm_margin(cfg) is None:
         return False
-    elec_buses = _electrical_buses(n.buses)
+    elec_buses = electric_buses(n)
     imports = set(_grid_imports(n, elec_buses) or ())
     from services.solver.margin_flow import only_imports_bind
 
@@ -879,6 +879,17 @@ def branch_limits_change_the_margin(n, cfg) -> bool:
             for per in facts["stash"]["periods"].values())
     except TimeoutError:
         return True
+
+
+def ring_changes_the_margin(n, cfg) -> bool:
+    """Whether a margin from before issue 09 can differ from today's (``solve_rules``): a line or transformer of a
+    ring can reach its limit in a peak hour. Where that takes long to work out, the answer is yes."""
+    if _prm_margin(cfg) is None:
+        return False
+    facts = reserve_margin_facts(n, cfg, seconds=1.0)
+    return bool(facts["too_slow"]) or any(
+        per["flow"] is not None and per["required_mw"] > 0 and any(g.ringed for g in per["flow"].groups)
+        for per in facts["stash"]["periods"].values())
 
 
 def reach_changes_the_margin(n, cfg) -> bool:
@@ -1077,6 +1088,12 @@ def unreachable_text(n, margin: float, where: str, per: dict) -> str:
         else:
             if full:
                 causes.append(f"{quoted(full)} {'is at its limit' if len(full) == 1 else 'are at their limits'}")
+            if by := deciding["split_by"]:
+                single = len(by) == 1
+                it = ("it" if single else "they") if by == full else quoted(by)
+                causes[-1] += (f", where {it} {'holds' if single else 'hold'} back the connections beside "
+                               f"{'it' if single else 'them'}. In a ring, power splits by impedance and can't choose "
+                               "its way")
             out.append(
                 f"The peak hour {when} decides: {deciding['reaches_mw']:,.1f} MW can reach {load}, and with the "
                 f"margin {'it needs' if one else 'they need'} {deciding['needs_mw']:,.1f} MW"
@@ -1666,6 +1683,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     solve_flows: list[tuple[int, int]] = []   # per period: how many, for how many different hours
     rows_seen = [paths["connected"][b] for b in sorted({m["bus"] for m in members})]
     ways = margin_flow.ordinary_ways(n, set(imports or ()))
+    lines = margin_flow.impedances(n, ways)
     load_mw = _load_by_bus(n, cfg, scope, demand_scaled_in_place=demand_scaled_in_place)
     most = sum(m["p_nom_max"] if m["extendable"] else m["p_nom"] for m in members)
     if imports is not None:
@@ -1916,7 +1934,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 [*ways, *margin_flow.import_ways(n, caps), *margin_flow.site_ways(site, len(n.snapshots))],
                 {margin_flow.SITE: np.ones(len(n.snapshots))} if site else load_mw,
                 1.0 if site else peak,
-                sum(largest[key] for key in {k for feed in feeds for k, *_r in feed}))
+                sum(largest[key] for key in {k for feed in feeds for k, *_r in feed}), lines)
             if flow.whole:
                 flow = None
         late = False
@@ -1973,9 +1991,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     # One horizon-wide variable set ⇒ one horizon-wide standard at the
     # maximum peak, NOT a per-period one. Say which it is (§2.1).
     stash["horizon_wide"] = len(set(ext_sets)) <= 1
-    stash["warning"] = margin_flow.ring_text(sorted({
-        name for P in periods for name in margin_flow.ring_branches(
-            ways, np.concatenate([h for _t, h in groups_of[P]]), most)}))
+    stash["warning"] = margin_flow.ring_text(
+        sorted({name for P in periods for name in margin_flow.dead_in_a_ring(
+            n, P, np.concatenate([h for _t, h in groups_of[P]]))}),
+        sorted(name for (_c, name), line in lines.items() if line.x is None))
     stash["imports_without_data"] = sorted(set(link_nodata) & imports_taken)
 
     cut_off = {
@@ -2001,7 +2020,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "imports_without_data": stash["imports_without_data"],
         "warning": stash["warning"],
         "longer_solve": margin_flow.longer_solve_text(
-            [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows)),
+            [flows for flows, _g in solve_flows], sum(g for _f, g in solve_flows),
+            rings=any(g.ringed for per in stash["periods"].values() if per["flow"] is not None
+                      for g in per["flow"].groups)),
         "too_slow": [P for P, per in stash["periods"].items() if per["too_slow"]],
         "unpriceable": unpriceable,
         "refused_basis": refused_basis,

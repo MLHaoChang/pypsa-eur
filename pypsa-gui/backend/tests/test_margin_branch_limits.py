@@ -148,6 +148,8 @@ def test_the_check_and_the_results_name_the_load_that_limits():
         "hours_short": 24,
         "shut": [],  # never open, so no hour is to blame
         "at_limit": [],
+        "split_by": [],
+        "resized": [],
         "uncounted": [],
         "next": None,
     }
@@ -212,6 +214,7 @@ def test_the_results_name_the_hour_its_cause_and_the_next_one():
         "hour": "2030-01-01 00:00:00",
         "firm_mw": pytest.approx(SITE + BEHIND),
         "shut": [],
+        "split_by": [],
         "at_limit": ["poc"],
     }
     assert not payload.get("judged_by_average")
@@ -538,35 +541,6 @@ def test_the_expected_time_follows_the_measurement():
     assert longer_solve_text([60_000], 200) is None
     assert "roughly 1 min" in longer_solve_text([450_000], 1500)
     assert "roughly 10 min" in longer_solve_text([2_000_000], 6600)
-
-
-def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
-    """By hand: a 10 MW line beside a way of two lines, all with the same impedance. The power flow lets 15 MW
-    through, the margin counts 110."""
-
-    def said(n):
-        return [
-            i.message
-            for i in _check_reserve_margin(n, _cfg())
-            if i.code == "reserve_margin_ring"
-        ]
-
-    n = _site(imports=False)
-    n.remove("Link", ["cable", "poc"])
-    n.add("Line", "ab", bus0="far", bus1="site", x=0.1, s_nom=10.0)
-    assert said(n) == []
-    n.add("Line", "ac", bus0="far", bus1="grid", x=0.1, s_nom=100.0)
-    n.add("Line", "cb", bus0="grid", bus1="site", x=0.1, s_nom=100.0)
-    (text,) = said(n)
-    assert "“ab”, “ac” and “cb”" in text and "can't choose its way" in text
-    payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
-    assert payload["warning"] == text
-    n.lines.at["ac", "active"] = False
-    assert said(n) == []
-    n.add("Line", "beside", bus0="far", bus1="site", x=0.2, s_nom=10.0)
-    assert "“ab” and “beside”" in said(n)[0]
-    n.lines["s_nom"] = 1e4  # no line in the ring can reach its limit
-    assert said(n) == []
 
 
 def _by_cuts(n, hour):

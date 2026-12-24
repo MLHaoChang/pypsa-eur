@@ -1556,9 +1556,13 @@ export interface DecidingHour {
   hours_short: number
   shut: string[]
   at_limit: string[]
+  /** Those at their limit that hold back their ring, because power splits by impedance there. */
+  split_by?: string[]
+  /** Lines of rings that were built at another size, where the margin is missed. */
+  resized?: string[]
   uncounted: string[]
   /** The lowest hour with another cause. */
-  next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[] } | null
+  next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[]; split_by?: string[] } | null
 }
 
 /** One investment period's standard and what met it. */

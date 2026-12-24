@@ -100,6 +100,13 @@ def _margin_branch_limits(n, cfg) -> bool:
     return branch_limits_change_the_margin(n, cfg)
 
 
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
 #: the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -121,6 +128,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "battery_wear": (1, _cells_wear),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

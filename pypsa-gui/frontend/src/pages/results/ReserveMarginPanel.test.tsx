@@ -332,6 +332,20 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     const one = decidingHourText({ ...flat, n_peak_hours: 1, deciding: { ...dark, hours_short: 1, buses: ['a', 'b'] } })
     expect(one).toBe('The peak hour 2030-01-07 18:00 decides. Nothing feeds the loads at “a” and “b” then. '
       + 'There is too little in the peak hour.')
+    const ring = { ...deciding, next: null, shut: [], load_mw: 50, at_limit: ['ab'], split_by: ['ab'] }
+    expect(decidingHourText({ ...flat, deciding: { ...ring, resized: ['ab'] } })).toContain(
+      'On the way, “ab” is at its limit, where it holds back the connections beside it. In a ring, power splits by '
+      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours. “ab” was built at another "
+      + 'size than it has today. That changes how power splits, and the solve did not count this, '
+      + 'so the margin is missed although the solve met it. A higher margin or more supply near the load can close '
+      + 'the gap; run again to see.')
+    const next = { hour: '2030-01-08 18:00', firm_mw: 20, shut: [], at_limit: ['cd'], split_by: ['cd'] }
+    const twice = decidingHourText({ ...flat, deciding: { ...ring, next } })!
+    expect(twice.split("can't choose its way")).toHaveLength(2)
+    expect(twice).toMatch(/“cd” is at its limit, where it holds back the connections beside it\.$/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, split_by: [], next } })).toMatch(/can't choose its way\.$/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'], resized: ['ab', 'cd'] } }))
+      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\. .* were built at another size than they have today/)
     expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()
     expect(marginPriceText({ price_eur_per_mw: 0 })).toBe('The margin adds no cost: the plan has this capacity anyway.')
     expect(marginPriceText({ price_eur_per_mw: 1000 })).toContain('EUR 1,000 a year.')
