@@ -175,6 +175,17 @@ def test_a_battery_that_splits_one_outage(battery, supply, most):
     assert _one(x) == most
 
 
+def test_which_battery_is_empty_first_differs_from_shortage_to_shortage():
+    """Batteries of 1 and 5 MW, 1 MW of supply left, two shortages in one outage. With
+    the small one alone (2 MW) the first is short twice and the second once, with the
+    large one alone (6 MW) none and twice. So one battery left: 2 + 2, more than either
+    has in both. With both (7 MW) twice; and each runs empty once in each: 4."""
+    load = np.zeros(48)
+    load[5:10] = [2.0, 4.0, 2.0, 4.0, 2.0]
+    load[20:25] = [5.0, 8.0, 5.0, 8.0, 5.0]
+    assert _most(load, np.ones(48), [0], [1.0, 5.0]) == 4 + (2 + 2) + 2
+
+
 def _blocks(r, high):
     """A series of 48 hours in 2 to 12 blocks of whole MW."""
     cuts = np.sort(r.choice(np.arange(1, 48), r.integers(1, 12), replace=False))
@@ -207,7 +218,7 @@ def test_no_outage_of_a_built_site_gives_more(batteries):
             assert seen <= most + 1e-6
             nearest = max(nearest, seen / most)
     # And not far too high.
-    assert nearest >= (0.999, 0.6, 0.3)[batteries]
+    assert nearest >= (0.999, 0.6, 0.25)[batteries]
 
 
 def test_maintenance_changes_the_level():

@@ -37,21 +37,6 @@ __all__ = ["most_by_one_outage"]
 MAX_BATTERIES = 3
 
 
-def _highest(values, last) -> np.ndarray:
-    """The largest of ``values`` from each position ``i`` to ``last[i]``."""
-    table = [values]
-    while 2 ** len(table) <= values.size:
-        half = 2 ** (len(table) - 1)
-        table.append(np.maximum(table[-1][:-half], table[-1][half:]))
-    at = np.arange(values.size)
-    power = np.floor(np.log2(last - at + 1)).astype(int)
-    out = np.empty(values.size)
-    for k in np.unique(power):
-        i = at[power == k]
-        out[i] = np.maximum(table[k][i], table[k][last[i] + 1 - 2**k])
-    return out
-
-
 def _most(x, w, starts, batteries=(), limited=False) -> float:
     """The largest weighted number of times ``x`` goes above a constant level, over all
     levels. ``starts``: the first step of each stretch. The time before a stretch is
@@ -73,25 +58,37 @@ def _most(x, w, starts, batteries=(), limited=False) -> float:
     np.add.at(change, np.searchsorted(levels, x[up]), -w[up])
     begins = (each[:, None] * (first[:, None] > levels)).max(axis=0)
     times = np.cumsum(change) + begins
+    if not len(batteries):
+        return float(times.max())
+    # The peaks of ``x`` above each level: no level above it is crossed more often in
+    # any of the times that ``x`` is above it, whichever battery is empty by then.
+    at, after = [], []
+    for a, b in zip(starts, ends):
+        turns = a + np.flatnonzero(x[a:b] != before[a:b])
+        at.append(turns)
+        after.append(np.roll(turns, -1))
+    at, after = np.concatenate(at), np.concatenate(after)
+    tops = at[up[at] & ~up[after]]
+    lost = np.zeros(levels.size)
+    np.add.at(lost, np.searchsorted(levels, x[tops]), w[tops])
+    peaks = lost.sum() - np.cumsum(lost) + begins
+    n = len(batteries)
+    if limited or n > MAX_BATTERIES:
+        return float((n * (times + peaks)).max())
+    # Per number of batteries that still give, what each such set of them gives.
     mw = [round(float(b) / SHORTFALL_TOL) for b in batteries]
-    if limited or len(mw) > MAX_BATTERIES:
-        top = np.append(levels[1:], np.inf) + sum(mw)
-        last = np.searchsorted(levels, top, side="right") - 1
-        return float((len(mw) * (times + _highest(times, last))).max())
-    # Per number of batteries that still give, what any such set of them gives.
-    sets = [
-        sorted({sum(c) for c in combinations(mw, k)}) for k in range(1, len(mw) + 1)
-    ]
+    sets = [sorted({sum(c) for c in combinations(mw, k)}) for k in range(1, n + 1)]
     at = np.unique(np.concatenate([levels, *(levels - y for s in sets for y in s)]))
     at = at[at >= 0.0]
 
-    def times_at(level):
-        return times[np.searchsorted(levels, level, side="right") - 1]
+    def on(values, level):
+        return values[np.searchsorted(levels, level, side="right") - 1]
 
     # Each one that runs empty can begin an interruption in each time above the level.
-    total = max(len(mw), 1) * times_at(at)
+    total = n * on(times, at)
     for s in sets:
-        total = total + np.max([times_at(at + y) for y in s], axis=0)
+        # Which set it is can differ from one of those times to the next.
+        total = total + np.minimum(sum(on(times, at + y) for y in s), on(peaks, at))
     return float(total.max())
 
 
