@@ -226,6 +226,33 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
+@pytest.mark.parametrize("text, stale", [
+    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / name
+    path.write_text(text.replace('%s"', f'{RUNNING_RULE}", "event_rule": "{EVENT_RULE}"'))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("stored", [{}, {"event_rule": "older"}])
+def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, stored):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE}))
+    assert not ce.get_state(hub)["stale"]                     # the steady state has no events
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
+    assert ce.get_state(hub)["stale"]
+
+
 @pytest.mark.parametrize("settings, match", [
     ({"k": 0}, "k"),
     ({"pf": 1.5}, "pf"),

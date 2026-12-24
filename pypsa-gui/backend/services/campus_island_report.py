@@ -56,6 +56,7 @@ _FREQ_TITLES = {
     "bridge": "Bridge energy of the UPS and grid-forming units",
     "planned": "Planned islanding",
     "ups": "UPS ride-through",
+    "whole_genset": "Loss of a whole genset at once",
 }
 
 
@@ -69,7 +70,7 @@ TABLE_IDS = (
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
     "freq_summary", "freq_e1_hourly", "freq_events", "freq_losses",
-    "freq_bridge", "freq_planned", "freq_ups",
+    "freq_bridge", "freq_planned", "freq_ups", "freq_whole_genset",
 )
 
 
@@ -180,15 +181,84 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+def _old_rule(rule) -> bool:
+    from services.campus_electrical_service import RUNNING_RULE
+
+    return rule != RUNNING_RULE
+
+
+OLD_RULE_TEXT = "This run used an earlier rule for which gensets count. Run the campus study again."
+
+
+def _rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
+        "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
+
+
+def _event_rule_text(rule) -> str:
+    from services.campus_electrical_service import EVENT_RULE
+
+    return ("The rate of change is the steepest one over the window anywhere in the event." if rule == EVENT_RULE else
+            "This run used an earlier rule for how fast the frequency changes. Run the campus study again.")
+
+
+def _static_rule_text(rule) -> str:
+    return OLD_RULE_TEXT if _old_rule(rule) else (
+        "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
+        "unit.")
+
+
+def _not_viable_text(entries) -> str:
+    from services.campus_island_verdict import flow_words
+
+    said = []
+    for period, hour, note in entries:
+        how, why = flow_words(note)
+        said.append(f"hour {hour} of {period}: the island load flow {how} ({why})")
+    return "; ".join(said) or "none"
+
+
+def _keep_text(entries) -> str:
+    """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
+    from services.campus_island_verdict import F
+
+    said = []
+    for period, hour, genset, units, mw, note in entries:
+        if genset is None:
+            what = KEEP_NONE_TEXT if note == F.KEEP_NONE else note
+        else:
+            size = "running" if units is None else f"{units} unit{'' if units == 1 else 's'} running"
+            total = " in total" if units is not None and units > 1 else ""
+            what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(F.KEEP_HELPS)}"
+        said.append(f"hour {hour} of {period}: {what}")
+    return "; ".join(said) or "none"
+
+
+KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the number of its units"
+#: Muted, below the summary that names a genset to keep running.
+KEEP_NOTE = "Only this check was run again with these units."
+
+
+#: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
+_SUMMARY_TEXT = {
+    "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "static": {"running_rule": _static_rule_text},
+}
+
+
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
     other values as they are, then one ``ledger`` row per ledger line."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models") or key not in summary:
+        # a run from before the rule was recorded names none, which says that it used an earlier one
+        if key in ("label", "ledger", "models") or key not in summary and key not in ("running_rule", "event_rule"):
             continue
-        value = summary[key]
-        if isinstance(value, list) and all(isinstance(e, list) for e in value):
+        value = summary.get(key)
+        if key in _SUMMARY_TEXT.get(group, ()):
+            value = _SUMMARY_TEXT[group][key](value)
+        elif isinstance(value, list) and all(isinstance(e, list) for e in value):
             value = _hours_text(value)
         elif isinstance(value, list):
             value = ", ".join(str(v) for v in value)
@@ -197,9 +267,13 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
 
 
-#: Columns a later contract added (``trip_s``: the frequency check's trip
-#: floor). A run written before them reads them as empty, not as off the contract.
-_LATER_COLUMNS = frozenset({"trip_s"})
+#: Columns a later contract added, and what a run written before them lacks.
+#: Such a run reads them as empty, not as off the contract.
+_LATER_COLUMNS = {
+    "trip_s": "trip times",
+    "trips": "how much of a genset the unit trip takes out",
+    "pickup_complete": "whether the start from a dead bus settled after its last block",
+}
 
 
 def _read(path, columns, missing, notes=None, note_column=None):
@@ -220,11 +294,12 @@ def _read(path, columns, missing, notes=None, note_column=None):
             notes[note_column] = text
     have, want = list(df.columns), list(columns)
     if have != want:
-        if have != [c for c in want if c not in _LATER_COLUMNS]:
+        if have != [c for c in want if c in have or c not in _LATER_COLUMNS]:
             missing.append(f"{path.name} (columns differ from the contract)")
             return None
-        # empty is not "no trip": the run predates the floor
-        missing.append(f"{path.name} written before the trip floor: re-run for trip times")
+        # empty is not "no trip": the run predates the column
+        lacks = ", ".join(_LATER_COLUMNS[c] for c in want if c in _LATER_COLUMNS and c not in have)
+        missing.append(f"{path.name} was written by an earlier version: re-run for {lacks}")
     df = df.reindex(columns=want)
     return df.astype(object).where(pd.notna(df), None)
 
@@ -286,6 +361,10 @@ def _static_tables(run_dir, missing) -> list:
     return tables
 
 
+#: An older run has no such table: never read as "the site holds it".
+WHOLE_GENSET_MISSING = "loss of a whole genset at once (not calculated in this run: run the campus study again)"
+WHOLE_GENSET_NOTE = "Shown for comparison with the unit trip. It does not change the verdict."
+
 #: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).
 E1_ROWS_SHOWN = 200
 
@@ -306,11 +385,14 @@ def _freq_tables(run_dir, missing) -> list:
     model = summary.get("label") or F.LABEL
     tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
                              "frequency")]
+    if any(entry[2] is not None for entry in summary.get("keep_running") or ()):
+        tables[0]["note"] = KEEP_NOTE
     for fname, columns in ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
                            (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
-                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS)):
+                           (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
+                           (cs.FREQ_WHOLE_GENSET_CSV, F.EVENT_COLUMNS)):
         if not (run_dir / fname).is_file():
-            missing.append(fname)
+            missing.append(WHOLE_GENSET_MISSING if fname == cs.FREQ_WHOLE_GENSET_CSV else fname)
             continue
         notes = {}   # LG-05 (GK A R3): the losses come from a load flow, which names its cable R basis
         df = _read(run_dir / fname, columns, missing, notes,
@@ -345,6 +427,8 @@ def _freq_tables(run_dir, missing) -> list:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
+        if fname == cs.FREQ_WHOLE_GENSET_CSV:
+            table["note"] = WHOLE_GENSET_NOTE
         # only then, so a run without a library cable keeps its payload (as the flow tables)
         if line := _basis_line(notes.get(BASIS_COLUMN), display_note):
             table[BASIS_COLUMN] = line

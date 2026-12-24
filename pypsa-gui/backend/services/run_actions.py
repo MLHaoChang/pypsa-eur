@@ -2137,6 +2137,12 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
+        return {
+            "state": "old_rule",
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
+            "Run the campus study again",
+        }
     try:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
