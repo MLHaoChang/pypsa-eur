@@ -97,3 +97,29 @@ def test_buses_that_differ_show_no_value(client):
 def test_a_value_that_means_nothing_is_refused(client, body):
     _site(client)
     assert _put(client, **body).status_code == 422
+
+
+def test_a_record_that_leaves_no_hour_with_gas_is_refused_and_writes_nothing(client):
+    _site(client)
+    assert _put(client, outages_per_year=2, outage_hours=5).status_code == 200
+    before = client.get("/api/network/buses").json()
+    r = _put(client, country="DE", outages_per_year=100, outage_hours=100)
+    assert r.status_code == 422 and "no hour of the year with gas" in r.text
+    # One number alone is judged with the stored other one: 2 x 8,000 h.
+    assert _put(client, outage_hours=8000).status_code == 422
+    assert client.get("/api/network/buses").json() == before
+
+
+def test_such_a_record_set_on_the_buses_leaves_the_card_open_to_correct_it(client):
+    _site(client)
+    for bus in ("hub", "second"):
+        for field, value in (("gas_outages_per_year", 400), ("gas_outage_hours", 24)):
+            r = client.put(f"/api/network/buses/{bus}", json={"name": bus, field: value})  # fmt: skip
+            assert r.status_code == 200, r.text
+    got = _get(client)
+    assert (got["outages_per_year"], got["outage_hours"]) == (400, 24)
+    assert "leaves no hour of the year with gas" in got["problem"]
+    assert got["good"] is not None  # the country's figures count instead
+    assert _put(client, country="DE").status_code == 200  # other answers can be saved
+    got = _put(client, outages_per_year=1, outage_hours=24).json()
+    assert got["problem"] is None and got["good"] is None

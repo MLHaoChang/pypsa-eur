@@ -32,10 +32,12 @@ describe('what the hours leave out', () => {
 describe('readAssumedData', () => {
   it('reads only text from a stored study', () => {
     expect(readAssumedData({ assumed_ranges: { text: 'T', figure: 'F', notes: ['n', 3] }, no_failure_data: { text: 'N' } }))
-      .toEqual({ said: { text: 'T', figure: 'F', notes: ['n'] }, noData: 'N', holds: null, notCounted: [] })
-    expect(readAssumedData({ no_failure_data: { text: 'N', holds: true } })).toEqual({ said: null, noData: null, holds: 'N', notCounted: [] })
+      .toEqual({ said: { text: 'T', figure: 'F', notes: ['n'] }, noData: 'N', holds: null, reachedIf: null, notCounted: [] })
+    expect(readAssumedData({ no_failure_data: { text: 'N', holds: true } })).toEqual({ said: null, noData: null, holds: 'N', reachedIf: null, notCounted: [] })
+    const gas = (reached_if: unknown, holds = true) => readAssumedData({ no_failure_data: { text: 'N', holds, reached_if } }).reachedIf
+    expect([gas('Reached, if'), gas(3), gas('Reached, if', false)]).toEqual(['Reached, if', null, null])
     for (const bad of [null, {}, { assumed_ranges: 'x', no_failure_data: 3 }, { assumed_ranges: { figure: {} } }]) {
-      expect(readAssumedData(bad as Record<string, unknown> | null)).toEqual({ said: null, noData: null, holds: null, notCounted: [] })
+      expect(readAssumedData(bad as Record<string, unknown> | null)).toEqual({ said: null, noData: null, holds: null, reachedIf: null, notCounted: [] })
     }
   })
 })

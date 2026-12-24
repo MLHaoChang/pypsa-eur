@@ -55,6 +55,49 @@ describe('the gas supply card', () => {
     for (const x of ['yes', 'no', 'unknown']) expect(screen.getByTestId<HTMLInputElement>(`gas-supply-cut-${x}`).checked).toBe(false)
   })
 
+  it('says so on the line too, and offers a way out on the card', async () => {
+    vi.spyOn(gasSupplyApi, 'get').mockResolvedValue({ ...STATE, can_be_cut: null, mixed: ['can_be_cut'] })
+    show(<><GasSupplyCard /><GasSupplyLine origin="Backup and power" /></>)
+    expect((await screen.findByTestId('gas-supply-line')).textContent).toContain('different answers are set on the buses of this site')
+    expect(screen.getByTestId('gas-supply-cut-mixed').textContent).toContain('Choose one here for the whole site.')
+  })
+
+  it('names the record that counts where the buses hold different ones, and can take them back', async () => {
+    vi.spyOn(gasSupplyApi, 'get').mockResolvedValue({ ...STATE, good: null, mixed: ['outages_per_year'], outage_hours: 5,
+      bad: { failures_per_year: 2, repair_hours: 5, source: 'Your values' } })
+    show(<GasSupplyCard />)
+    expect((await screen.findByTestId('gas-supply-own-mixed')).textContent).toContain('The worst one counts: 10 h a year without gas.')
+    expect(screen.getByTestId<HTMLDetailsElement>('gas-supply-details').open).toBe(true)
+    expect(screen.getByTestId('gas-supply-country-help').textContent).toContain('Not used: your own figures count.')
+    await userEvent.clear(screen.getByTestId('gas-supply-hours'))
+    await userEvent.click(screen.getByTestId('gas-supply-own-save'))
+    expect(vi.mocked(gasSupplyApi.save).mock.calls[0][0]).toEqual({ outages_per_year: null, outage_hours: null })
+  })
+
+  it('shows a stored record that leaves no hour with gas, and why it does not count', async () => {
+    vi.spyOn(gasSupplyApi, 'get').mockResolvedValue({ ...STATE, outages_per_year: 400, outage_hours: 24, problem: 'x' })
+    show(<GasSupplyCard />)
+    expect((await screen.findByTestId<HTMLInputElement>('gas-supply-rate')).value).toBe('400')
+    expect(screen.getByTestId('gas-supply-own-problem').textContent).toContain('These leave no hour of the year with gas.')
+    expect(screen.getByTestId<HTMLDetailsElement>('gas-supply-details').open).toBe(true)
+  })
+
+  it('names a country without a published figure', async () => {
+    vi.spyOn(gasSupplyApi, 'get').mockResolvedValue({ ...STATE, country: 'ES' })
+    show(<GasSupplyCard />)
+    expect((await screen.findByTestId('gas-supply-country-no-figure')).textContent)
+      .toBe('No published figure for Spain: the worst published one counts.')
+  })
+
+  it('says that it could not be read, and tries again', async () => {
+    const get = vi.spyOn(gasSupplyApi, 'get').mockRejectedValueOnce(new Error('500')).mockResolvedValue(STATE)
+    show(<GasSupplyCard />)
+    expect((await screen.findByTestId('gas-supply-card-failed')).textContent).toContain('The gas supply could not be read.')
+    await userEvent.click(screen.getByText('Try again'))
+    expect(await screen.findByTestId('gas-supply-card')).toBeTruthy()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
   it('takes both own figures or neither', async () => {
     vi.spyOn(gasSupplyApi, 'get').mockResolvedValue(STATE)
     show(<GasSupplyCard detailsOpen />)

@@ -215,6 +215,9 @@ def review_report(report: dict, record: dict | None = None,
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     from services.adequacy import gas_line
     on_gas = data_holds and cert["no_failure_data"].get("cause") == gas_line.KEY
+    # Read from a stored study: only text is a verdict.
+    reached_if = cert["no_failure_data"].get("reached_if") if on_gas else None
+    reached_if = reached_if if isinstance(reached_if, str) else None
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
@@ -224,7 +227,7 @@ def review_report(report: dict, record: dict | None = None,
           "converged": cert.get("converged")}
     if data_holds:
         add("certification_inconclusive", "medium",
-            "Certification not decided: it depends on the gas supply" if on_gas
+            reached_if or "Certification not decided: it depends on the gas supply" if on_gas
             else "Certification not decided: some supply has no failure data", ev, no_data)
     elif verdict == "inconclusive" and assumed and assumed["text"]:
         # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
@@ -688,6 +691,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"no_failure_data": no_data} if no_data else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
         **({"no_failure_data_cause": gas_line.KEY} if on_gas else {}),
+        **({"reached_if": reached_if} if reached_if else {}),
         **({"not_counted": left_out} if (left_out := _not_counted(cert)) else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,

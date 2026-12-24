@@ -266,8 +266,8 @@ def not_confident_copy(
     settle = settle_text(goal)
     if goal.get("without_gas_h") is not None:
         said = (
-            f"Not decided: the plan at {lever} meets the goal of at most {target_h:g} h of shortfall{_span(years)} only if "
-            f"the gas supply is firm. Without gas it is short for {float(goal['without_gas_h']):,.0f} h. State under Gas "
+            f"{goal['reached_if']}: the plan at {lever} then meets the goal of at most {target_h:g} h of "
+            f"shortfall{_span(years)}. Without gas it is short for {float(goal['without_gas_h']):,.0f} h. State under Gas "
             "supply whether the supplier may cut the gas. "
         )
     elif goal.get("limit_draws"):
@@ -324,10 +324,11 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
 
 def goal_fields(nearest, final) -> dict:
     """A finished loop record's ``event_h`` / ``settle_draws`` /
-    ``settle_reason`` / ``range_h``: the nearest iterate's goal verdict when the loop ended
+    ``settle_reason`` / ``range_h`` / ``reached_if``: the nearest iterate's goal verdict when the loop ended
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
     return {
-        k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason", "range_h")
+        k: goal.get(k)
+        for k in ("event_h", "settle_draws", "settle_reason", "range_h", "reached_if")
     }

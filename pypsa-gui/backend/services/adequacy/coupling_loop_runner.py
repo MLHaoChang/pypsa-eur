@@ -20,7 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
-from services.adequacy.loop_feeders import feeders_alone
+from services.adequacy.loop_feeders import feeders_alone, without_a_plan
 from services.adequacy.loop_feeders import snapshot as loop_snapshot
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -835,6 +835,7 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + without_a_plan(status, first_plan)
                 + met_condition(status, missing)
                 + met_range_text((res or {}).get("final"), nyears)
                 + ram_floor_copy(status, record.get("ram")),

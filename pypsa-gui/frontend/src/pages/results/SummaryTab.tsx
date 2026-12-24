@@ -266,7 +266,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const studyLeads = studyFigure != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
   const reliabilityLine = studyLeads
-    ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
+    ? [`${(studyVerdict === 'inconclusive' && review?.summary?.reached_if) || verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
         + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
       solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
     : solveReliability ?? (studyFigure == null ? null : `${studyFigure}, ${studyOrigin}`)

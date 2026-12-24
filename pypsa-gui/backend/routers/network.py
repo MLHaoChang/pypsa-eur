@@ -311,6 +311,13 @@ def put_gas_supply(body: GasSupply) -> dict:
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         buses = gas_line.site_buses(n)
+        # Refused before anything is written: a stored pair like this would leave the reliability runs without gas.
+        for name in buses if {gas_line.RATE_COL, gas_line.HOURS_COL} & row.keys() else ():
+            pair = [row[c] if c in row else gas_line._number(n.buses.loc[name], c)
+                    for c in (gas_line.RATE_COL, gas_line.HOURS_COL)]
+            if None not in pair and pair[1] > 0 and gas_line.record(*pair) is None:
+                raise HTTPException(
+                    422, "These failures and hours leave no hour of the year with gas. Enter fewer failures or fewer hours.")
     for name in buses if row else ():
         update_bus(name, BusCreate(name=name, **row))
     return get_gas_supply()

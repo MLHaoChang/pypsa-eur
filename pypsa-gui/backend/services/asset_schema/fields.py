@@ -680,13 +680,14 @@ BUS: tuple[FieldSpec, ...] = (
               "policy constraints.", kind="text"),
     FieldSpec("gas_supply_can_be_cut", "identity", "Supplier may cut the gas", "Whether the contract of the site's gas "
               "supply lets the supplier cut it. Yes: a reliability goal counts as reached only if the site also reaches "
-              "it without gas. Empty: not stated. Read by the reliability runs only.", kind="enum",
-              options=("yes", "no"), options_plain=("Yes", "No")),
-    FieldSpec("gas_outages_per_year", "identity", "Failures of the gas supply", "How often a year the gas supply of the "
+              "it without gas. Empty: not stated. The card Gas supply sets it for the whole site. Read by the "
+              "reliability runs only.", kind="enum", options=("yes", "no"), options_plain=("Yes", "No")),
+    FieldSpec("gas_outages_per_year", "identity", "Gas supply failures", "How often a year the gas supply of the "
               "site fails, from your own record. It counts only with the hours without gas; empty: the good and bad case "
-              "of the country. Read by the reliability runs only.", "1/yr"),
-    FieldSpec("gas_outage_hours", "identity", "Hours without gas", "How long the site is without gas each time the "
-              "supply fails, from your own record.", "h", "h"),
+              "of the country. The card Gas supply sets it for the whole site. Read by the reliability runs only.",
+              "1/yr"),
+    FieldSpec("gas_outage_hours", "identity", "Hours without gas per failure", "How long the site is without gas each "
+              "time the supply fails, from your own record. The card Gas supply sets it for the whole site.", "h", "h"),
     FieldSpec("unit", "identity", "Unit", "What the bus carries, for a product bus: MWh for an energy product (H2, "
               "NH3) or t for a material (ore, concentrate). Empty for an electrical bus, which reads as MW.",
               kind="text"),

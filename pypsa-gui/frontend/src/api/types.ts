@@ -910,6 +910,8 @@ export interface CompareStudy {
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
   verdict?: string | null
+  // The verdict in short where only an unanswered question holds back a reached goal.
+  reached_if?: string | null
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────

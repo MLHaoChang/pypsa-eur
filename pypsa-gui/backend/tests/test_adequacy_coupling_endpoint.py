@@ -926,6 +926,22 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
     assert body["final"] is None and body["eps_star"] is None
 
 
+@pytest.mark.parametrize("contract", ["yes", "no"])
+def test_a_loop_without_a_plan_says_that_gas_that_may_be_cut_counts_as_nothing(
+    client, install_network, monkeypatch, contract
+):
+    """GAS-CONTRACT-1: the solve still buys such machines, so the user has to hear why no cap helps."""
+    _install_stubs(monkeypatch, _Stubs(lole_seq=[9.0], binding="voll"))
+    n = _network()
+    n.buses["gas_supply_can_be_cut"] = contract
+    _setup(client, install_network, n)
+    client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS})
+    body = _poll(client)
+    assert body["status"] == "unreachable", body
+    said = "The supplier may cut the gas, so "
+    assert (said in body["verdict"]) is (contract == "yes")
+
+
 def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
     client, install_network, monkeypatch
 ):

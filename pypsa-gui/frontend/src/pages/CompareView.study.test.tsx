@@ -73,6 +73,12 @@ describe('Compare: Guided study headline', () => {
     expect(screen.queryByText('Fail')).toBeNull()
   })
 
+  it('names the condition of a goal that is reached only if the gas supply is firm', async () => {
+    renderWith(study({ verdict: 'pass' }), study({ certified: false, verdict: 'inconclusive', reached_if: 'Reached, if the gas supply is firm' }))
+    expect(await screen.findByText('Reached, if the gas supply is firm')).toBeTruthy()
+    expect(screen.queryByText('Not decided')).toBeNull()
+  })
+
   it('shows both studies side by side with plain labels, equal numbers and no delta', async () => {
     renderWith(study(), study())
     expect(await screen.findByText('Guided study')).toBeTruthy()

@@ -546,7 +546,10 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
     # What the hours leave out: pinned here by value.
     [gas] = report.sections["certification"].payload.pop("not_counted")
-    assert gas == "Extreme cold and a gas shortage are not counted."
+    assert (
+        gas
+        == "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
+    )
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,

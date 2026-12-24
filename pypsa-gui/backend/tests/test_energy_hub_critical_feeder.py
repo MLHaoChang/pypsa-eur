@@ -680,7 +680,10 @@ def test_a_bound_under_the_goal_does_not_block_a_pass():
     assert pay["confident"] is True and pay["feeder_bound"] is None
     # Next to a reached goal: the gas line both engines depend on is simulated (E4-42), so only these two are left out.
     [gas] = pay["not_counted"]
-    assert gas == "Extreme cold and a gas shortage are not counted."
+    assert (
+        gas
+        == "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
+    )
 
 
 def test_solar_without_failure_data_leaves_the_goal_undecided_not_the_feeder():
@@ -1004,7 +1007,10 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     }
     # So is what the hours leave out: the gas line itself is simulated (E4-42).
     [gas] = got["payload"].pop("not_counted")
-    assert gas == "Extreme cold and a gas shortage are not counted."
+    assert (
+        gas
+        == "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
+    )
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
     rare = got["payload"].pop("rare_outages")

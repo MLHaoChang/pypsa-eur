@@ -530,7 +530,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}
+                  {loopStatusWord(payload.status, !!payload.no_failure_data, payload.reached_if)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field

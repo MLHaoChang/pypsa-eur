@@ -417,18 +417,21 @@ def gas_supply_rows(n) -> list[dict]:
             row(
                 "gas_contract",
                 "Gas supply",
-                "not stated whether the supplier may cut it",
+                "different answers are set on the buses of this site"
+                if "can_be_cut" in said["mixed"]
+                else "not stated whether the supplier may cut it",
                 "the result assumes not, and says so where the goal depends on it",
             )
         )
-    own = said["outages_per_year"] is not None and said["outage_hours"] is not None
-    if not own and not said["country"] and said["bad"]:
+    if said["good"] and not said["country"]:
         hours = said["bad"]["failures_per_year"] * said["bad"]["repair_hours"]
         out.append(
             row(
                 "gas_country",
                 "Country of the site, for its gas supply",
-                "not set",
+                "different countries are set on the buses of this site"
+                if "country" in said["mixed"]
+                else "not set",
                 f"the bad case counts {hours:.2g} h a year without gas, the worst published figure",
             )
         )

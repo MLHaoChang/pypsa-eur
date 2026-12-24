@@ -55,6 +55,13 @@ describe('chapterTiles', () => {
     expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
   })
 
+  it('carries the condition of a goal reached only if the gas supply is firm', () => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 1.2, target: 3, verdict: 'inconclusive',
+      noFailureData: true, onlyWithGas: true, reachedIf: 'Reached, if the gas supply is firm' } })
+    expect(t.reliability.basis).toContain('Reached, if the gas supply is firm: the goal is 3 h/yr')
+    expect(t.reliability.basis).not.toContain('Not decided')
+  })
+
   it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
     const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
       assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })

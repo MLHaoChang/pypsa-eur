@@ -744,6 +744,23 @@ def test_the_cap_is_never_passed_through_to_the_controller(
                 and body["solves_used"] == 1), body
 
 
+@pytest.mark.parametrize("contract", ["yes", "no"])
+def test_a_loop_without_a_plan_says_that_gas_that_may_be_cut_counts_as_nothing(
+        client, install_network, monkeypatch, contract):
+    """GAS-CONTRACT-1: the solve still buys such machines, so the user has to hear why no margin helps."""
+    _install_stubs(monkeypatch, _Stubs(lole_fn=lambda m: 9.0))
+    n = _network()
+    n.buses["gas_supply_can_be_cut"] = contract
+    _setup(client, install_network, network=n, reserve_margin=0.10)
+    _start(client, max_solves=3)
+    body = _poll(client)
+    assert body["status"] == "unreachable", body
+    assert (
+        "The supplier may cut the gas, so “firm” and “peak” count as nothing here, but the plan still buys them. Set "
+        "their maximum to 0, or offer supply that needs no gas." in body["verdict"]
+    ) is (contract == "yes")
+
+
 # ── ★ §2.1 — binding comes from the margin's own block ────────────────────
 
 def test_binding_is_read_from_the_margins_own_block(

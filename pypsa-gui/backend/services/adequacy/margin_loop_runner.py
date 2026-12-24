@@ -20,7 +20,7 @@ from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
-from services.adequacy.loop_feeders import feeders_alone
+from services.adequacy.loop_feeders import feeders_alone, without_a_plan
 from services.adequacy.loop_feeders import snapshot as loop_snapshot
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, met_range_text, not_confident_copy
@@ -1078,6 +1078,7 @@ def start_margin_loop(
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
                                       base_restored=bool(base_restored))
+                + without_a_plan(status, first_plan)
                 + met_condition(status, missing)
                 + met_range_text(final_out, nyears),
                 no_failure_data=missing,

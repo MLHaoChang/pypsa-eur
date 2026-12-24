@@ -38,6 +38,8 @@ class Plan:
     pockets: list = field(default_factory=list)
     #: The same plan without the machines whose gas contract is not stated; None without one.
     without_gas: Plan | None = None
+    #: What a loop says of its gas machines when it ends without a plan.
+    gas_note: str | None = None
 
     @property
     def added(self) -> list:
@@ -82,14 +84,22 @@ def _feed(h, value) -> None:
 
 
 def snapshot(n, *, cfg=None) -> Plan:
-    """The plan ``n`` holds now. Machines whose gas the supplier may cut give nothing, so that a loop never buys them to
-    reach the goal (GAS-CONTRACT-1). Call under the PyPSAService lock."""
-    from services.adequacy.gas_line import in_doubt, off_site, without_gas
+    """The plan ``n`` holds now. Machines whose gas the supplier may cut count as nothing (GAS-CONTRACT-1). The
+    solve may still buy them; a loop that ends without a plan says so (``gas_line.not_counted_in_a_loop``). Call under the PyPSAService lock."""
+    from services.adequacy.gas_line import (
+        in_doubt,
+        not_counted_in_a_loop,
+        off_site,
+        without_gas,
+    )
     from services.adequacy.link_supply import loop_scope
 
     away = loop_scope(n, keep_zero_capacity=True).excluded_buses
     side = [str(b) for b in n.buses.index if str(b) not in away]
-    plan = _snapshot(without_gas(n, side, ("yes",)), cfg)
+    plan = dataclasses.replace(
+        _snapshot(without_gas(n, side, ("yes",)), cfg),
+        gas_note=not_counted_in_a_loop(n),
+    )
     if said := off_site(n, plan.inputs.units, side):
         inputs = dataclasses.replace(
             plan.inputs, fleet_notes=(*plan.inputs.fleet_notes, said)
@@ -160,6 +170,12 @@ def _good_case_hours(n, plan: Plan, pockets) -> float:
     return good._hours([p for p in good.added if tuple(p.buses) in same])
 
 
+def without_a_plan(status: str, plan: Plan) -> str:
+    """The sentence a loop adds to its verdict when it ends without a plan while gas that may be cut is in it."""
+    ended = status in ("unreachable", "budget_exhausted", "not_confident")
+    return f" {plan.gas_note}" if ended and plan.gas_note else ""
+
+
 def feeders_alone(n, plan: Plan, target_h: float, years: float) -> str | None:
     """Why no plan of this loop can reach the goal, or be shown to, where the feeders alone miss it; else None. Hours
     per horizon."""
@@ -227,6 +243,8 @@ def judged(res: dict, plan: Plan, target_h: float) -> dict:
 
 def only_with_gas(goal: dict, dry: dict) -> dict:
     """``goal`` of a plan that reaches it only while the gas flows, which nobody has stated. ``dry``: its result without."""
+    from services.adequacy.gas_line import REACHED_IF
+
     return {
         **goal,
         "verdict": "not_confident",
@@ -234,4 +252,5 @@ def only_with_gas(goal: dict, dry: dict) -> dict:
         "settle_draws": None,
         "settle_reason": "it is not stated whether the supplier may cut the gas",
         "without_gas_h": float(dry["lole_hours"]),
+        "reached_if": REACHED_IF,
     }

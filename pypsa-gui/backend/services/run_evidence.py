@@ -1443,6 +1443,8 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
                 message = (
                     'The study finished and no plan meets the target (unreachable).'
                 )
+            elif raw == 'not_confident' and record.get('reached_if'):
+                message = f"{record['reached_if']}: it is not stated whether the supplier may cut the gas."
             elif raw == 'not_confident' and record.get('draws_limit'):
                 message = (
                     f"The study finished without a decision: after {int(record['draws_limit']):,} draws, the "

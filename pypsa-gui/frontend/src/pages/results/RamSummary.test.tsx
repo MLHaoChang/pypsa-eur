@@ -41,6 +41,16 @@ describe('RamSummary', () => {
       .toMatch(/likely between 33\.7 h\/yr and 61\.2 h\/yr/))
   })
 
+  it('says that the goal hangs on the gas supply, not that failure data is missing', async () => {
+    const base = review()
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue({ ...base, summary: { ...(base as { summary: object }).summary,
+      verdict: 'inconclusive', no_failure_data: 'Reached, if the gas supply is firm (assumed, not answered).', no_failure_data_holds: true,
+      no_failure_data_cause: 'gas_supply_line', reached_if: 'Reached, if the gas supply is firm' } } as never)
+    renderSummary()
+    expect(await screen.findByText('Reached, if the gas supply is firm')).toBeTruthy()
+    expect(screen.queryByTestId('hub-results-reliability-no-data')).toBeNull()
+  })
+
   it('after a solve with no edit, says from the earlier solve, not out of date', async () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
     renderSummary()

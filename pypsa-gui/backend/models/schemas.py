@@ -1283,6 +1283,8 @@ class CompareStudy(BaseModel):
     certified: bool | None = None
     #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
     verdict: str | None = None
+    #: The verdict in short where only an unanswered question holds back a reached goal; None otherwise.
+    reached_if: str | None = None
 
 
 class CompareState(BaseModel):

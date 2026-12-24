@@ -320,7 +320,7 @@ def test_the_result_names_what_is_not_stated():
     assert lines == [
         "The country of the site is not set, so the bad case counts 9.3 h a year without gas. Set the country under Gas "
         "supply.",
-        "Extreme cold and a gas shortage are not counted.",
+        "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher.",
         "It is not stated whether the supplier may cut the gas. This result assumes not, so the real shortfall can be "
         "higher. State it under Gas supply.",
     ]
@@ -328,13 +328,13 @@ def test_the_result_names_what_is_not_stated():
 
 def test_the_result_of_a_stated_site():
     assert said(site(country="DE", gas_supply_can_be_cut="no")) == [
-        "Extreme cold and a gas shortage are not counted."
+        "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
     ]
     assert said(site(country="ES", gas_supply_can_be_cut="no"))[0] == (
-        "There is no figure for the country ES, so the bad case counts 9.3 h a year without gas."
+        "There is no published figure for the country of the site, so the bad case counts 9.3 h a year without gas."
     )
     assert said(site(2, country="DE", gas_supply_can_be_cut="yes"))[0] == (
-        "The energy, cost and CO₂ shown are those of a year in which the gas flows."
+        "The hours without electricity and the energy, cost and CO₂ shown are those of a year in which the gas flows."
     )
     assert said(site(carrier="diesel")) == []
 
@@ -422,6 +422,24 @@ def test_a_goal_reached_only_with_gas_is_reached_on_a_condition_where_nobody_sai
     assert G.UNSTATED not in payload["not_counted"]
 
 
+@pytest.mark.parametrize(
+    ("contract", "title"),
+    [
+        ("yes", "Certification not decided: it depends on the gas supply"),
+        ("", "Reached, if the gas supply is firm"),
+    ],
+)
+def test_the_finding_and_the_summary_use_the_short_verdict(contract, title):
+    """The owner's words where nobody answered; "not decided" stays for a supplier who may cut the gas."""
+    from services.adequacy.eh_review import review_report
+
+    payload = _study(3.0, country="DE", gas_supply_can_be_cut=contract)
+    review = review_report({"sections": {"certification": {"status": "ok", "payload": payload}}})  # fmt: skip
+    [found] = [f for f in review["findings"] if f["id"] == "certification_inconclusive"]
+    assert found["title"] == title
+    assert review["summary"].get("reached_if") == (None if contract else title)
+
+
 @pytest.mark.parametrize("said_of_contract", ["yes", ""])
 def test_a_goal_reached_without_gas_too_is_reached(said_of_contract):
     """A diesel engine that never fails carries the load alone."""
@@ -458,6 +476,69 @@ def test_the_line_beside_an_import_that_the_two_area_simulation_draws():
     assert got["lole_hours"] == pytest.approx(43.8, rel=0.1)
 
 
+def _two_boards(contract):
+    """One engine on gas that never fails, and a second board on a cable: no mark of a site, so no shared line."""
+    n = site(1, q=0.0, gas_supply_can_be_cut=contract)
+    n.add("Bus", "hall", carrier="AC", v_nom=20.0)
+    n.add("Line", "cable", bus0="hub", bus1="hall", s_nom=1.0, x=0.1)
+    assert not G.one_site(n)
+    return n
+
+
+def test_a_stated_contract_counts_on_every_network():
+    n = _two_boards("yes")
+    inputs = fleet(n)
+    assert G.in_doubt(n, inputs) == {"engine_1": "yes"}
+    dry = G.without_gas(n)
+    assert (dry.generators_t.p_max_pu["engine_1"] == 0.0).all()
+    assert _loop_goal(n)["verdict"] == "miss"
+    assert G.notes(n, inputs)[0] == G.GAS_FLOWS
+    # The unanswered question and the line stay limited to one site.
+    n = _two_boards("")
+    assert G.in_doubt(n, fleet(n)) == {} and fleet(n).common_cause == ()
+
+
+def test_the_study_holds_a_stated_contract_against_a_goal_on_every_network(monkeypatch):
+    monkeypatch.setattr(G, "one_site", lambda *_a, **_k: False)
+    payload = _study(3.0, gas_supply_can_be_cut="yes")
+    assert payload["verdict"] == "inconclusive"
+    assert payload["no_failure_data"]["text"].startswith("Not decided. The supplier")
+
+
+def test_a_second_run_without_a_figure_does_not_read_as_a_missed_goal():
+    for contract in ("yes", ""):
+        text = G.held({"engine_1": contract}, 1.2, None)["text"]
+        assert "The year without gas could not be calculated." in text
+        assert "missed" not in text
+
+
+def test_a_stopped_second_run_says_that_it_gave_no_figure():
+    """The real path: ``once`` ends the second run without a certification."""
+    from types import SimpleNamespace
+
+    from services.adequacy import range_certificate as RC
+
+    n = site(1, q=0.0, country="DE", gas_supply_can_be_cut="yes")
+    st = SimpleNamespace(network=n, aborted=False, sections={}, fixed_plan=None)
+    frozen = SimpleNamespace(mc_inputs=fleet(n), zonal_inputs=None)
+
+    def once(case):
+        case.aborted = True
+        case.sections["certification"] = ("aborted", None, "stopped")
+
+    payload = {"horizon_years": 1.0, "lole_h_per_horizon": 1.2, "not_counted": []}
+    why = RC._only_with_gas(st, once, lambda _st: ({"hub_buses": ["hub"]}, frozen), payload)  # fmt: skip
+    assert st.aborted and why["without_gas_h_per_year"] is None
+    assert "The year without gas could not be calculated." in why["text"]
+
+
+def test_a_record_that_leaves_no_hour_with_gas_does_not_count_and_the_result_says_so():
+    n = site(1, country="DE", gas_supply_can_be_cut="no", gas_outages_per_year=400.0, gas_outage_hours=24.0)  # fmt: skip
+    assert said(n)[0] == G.IMPOSSIBLE
+    assert G.ranged(fleet(n))  # the country's range takes its place
+    assert G.typed(n, ["hub"]) is None
+
+
 # ── The sizing loops ───────────────────────────────────────────────────────
 
 
@@ -485,6 +566,21 @@ def test_a_loop_does_not_end_on_met_while_nobody_said_whether_the_gas_may_be_cut
     goal = _loop_goal(n)
     assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
     assert goal["without_gas_h"] == pytest.approx(H)
+    from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+    from services.run_gates import _not_confident_words
+
+    mc_block = {"goal": goal, "lole_ci": goal["range_h"], "lole_hours": 0.0}
+    text = not_confident_copy(mc_block, 3.0, "a reserve margin of 10%")
+    assert text.startswith(
+        "Reached, if the gas supply is firm: the plan at a reserve margin of 10% then meets the goal of at most 3 h of "
+        "shortfall. Without gas it is short for 8,760 h."
+    )
+    # The record the screens, the gate and the run list read.
+    record = goal_fields({"mc": mc_block}, None)
+    assert record["reached_if"] == "Reached, if the gas supply is firm"
+    assert _not_confident_words({**record, "draws_limit": 256_000}).startswith(
+        "Reached, if the gas supply is firm: the loop's nearest plan meets the goal only then, so the rule is not evaluated"
+    )
     n.buses["gas_supply_can_be_cut"] = "no"
     assert _loop_goal(n)["verdict"] == "pass"
 
@@ -494,6 +590,24 @@ def test_a_loop_ends_on_met_where_the_plan_reaches_the_goal_without_gas():
     n.add("Generator", "diesel", bus="hub", carrier="diesel", p_nom=1.0, p_nom_opt=1.0,
           outage_rate_value=0.0, outage_rate_basis="FOR", mttr_hours=20.0)  # fmt: skip
     assert _loop_goal(n)["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("grows", [True, False])
+def test_a_loop_without_a_plan_says_that_it_counts_such_gas_as_nothing(grows):
+    from services.adequacy.loop_feeders import snapshot, without_a_plan
+
+    n = site(2, country="DE", gas_supply_can_be_cut="yes")
+    n.generators["p_nom_extendable"] = grows
+    plan = snapshot(n)
+    text = without_a_plan("unreachable", plan)
+    assert text.startswith(
+        " The supplier may cut the gas, so “engine_1” and “engine_2” count as nothing here, "
+    )
+    assert ("Set their maximum to 0" in text) is grows
+    assert "offer supply that needs no gas" in text.lower()
+    assert without_a_plan("met", plan) == without_a_plan("aborted", plan) == ""
+    n.buses["gas_supply_can_be_cut"] = "no"
+    assert without_a_plan("unreachable", snapshot(n)) == ""
 
 
 def test_what_nobody_stated_of_the_gas_supply_is_listed_to_check():
@@ -517,10 +631,29 @@ def test_what_nobody_stated_of_the_gas_supply_is_listed_to_check():
     )  # 0.56 × 16.5 h + 1/32 × 2.13 h
 
 
+def test_what_differs_between_the_buses_is_listed_as_different_not_as_unset():
+    from services.adequacy.run_assumptions import gas_supply_rows
+
+    n = site(2)
+    n.add("Bus", "hall", carrier="AC", v_nom=20.0, eh_critical=True)
+    n.generators.loc["engine_2", "bus"] = "hall"
+    for col, values in (("gas_supply_can_be_cut", ("yes", "no")), ("country", ("DE", "NL"))):  # fmt: skip
+        n.buses.loc[["hub", "hall"], col] = values
+    [cut, where] = gas_supply_rows(n)
+    assert cut["shown"] == "different answers are set on the buses of this site"
+    assert where["shown"] == "different countries are set on the buses of this site"
+    # Two records that differ: the worst counts, so the country is not asked for.
+    n.buses.loc[["hub", "hall"], "gas_outages_per_year"] = (1.0, 2.0)
+    n.buses.loc[["hub", "hall"], "gas_outage_hours"] = (5.0, 5.0)
+    assert G.state(n)["good"] is None
+    assert [r["key"] for r in gas_supply_rows(n)] == ["gas_contract"]
+
+
 def test_the_capacity_table_says_that_it_leaves_the_line_out():
     n = site(2)
     assert G.capacity_table_note(n, fleet(n).units) == (
-        "This table does not hold a failure of the gas supply line, which would stop “engine_1” and “engine_2” at once"
+        "This table does not hold a failure of the gas supply line, which would stop “engine_1” and “engine_2” at once, "
+        "so the real shortfall can be higher"
     )
     n = site(1, carrier="diesel")
     assert G.capacity_table_note(n, fleet(n).units) is None

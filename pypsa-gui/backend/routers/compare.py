@@ -368,9 +368,14 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     if edited is False and outdated(rec):
         edited = True
     certified = report.get("certified")
-    part = report
-    for key in ("sections", "certification", "payload", "verdict"):
-        part = part.get(key) if isinstance(part, dict) else None
+
+    def stored(*keys):
+        part = report
+        for key in keys:
+            part = part.get(key) if isinstance(part, dict) else None
+        return part if isinstance(part, str) else None
+
+    certification = ("sections", "certification", "payload")
     period = report.get("period_basis")
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
@@ -380,7 +385,8 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
         mc_lole_h=_safe_float(report.get("mc_lole_h"), None),
         certified=certified if isinstance(certified, bool) else None,
-        verdict=part if isinstance(part, str) else None,
+        verdict=stored(*certification, "verdict"),
+        reached_if=stored(*certification, "no_failure_data", "reached_if"),
     )
 
 

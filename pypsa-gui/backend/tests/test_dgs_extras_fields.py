@@ -45,7 +45,7 @@ LOAD = {
 
 # Bus, Line and Transformer re-recorded on purpose by expert-catalogue 10 (the load-flow inputs became entries).
 PRE_DGS_EXTRAS_SHA256 = {
-    "Bus": "e3355ec9f6d5dc2a22344c613a75d825e29c05c4bea3c161457dc2a256a2a5ca",
+    "Bus": "f87b4c896eb845fb33046d1e59ab97af4086eedcf4f7eea62fead4f253240b61",
     "Carrier": "a1285884064f19c0e275e8aa3d07e9ef2cb6e8924d4f50c79c22bf725dcd962d",
     "GlobalConstraint": "0ce876213a5b687d73814bfb9ae47be96be6bce48c5e92b90ab106f423894a17",
     "Line": "98710bd35eb4e67b15f636b507158403be5eca799015f19cd046b45696c41ed1",

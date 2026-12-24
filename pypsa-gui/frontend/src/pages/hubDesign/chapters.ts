@@ -76,6 +76,8 @@ export interface ChapterInputs {
                  /** Supply without failure data holds back a reached goal. */
                  noFailureData?: boolean
                  onlyWithGas?: boolean
+                 /** The verdict in short where only an unanswered question holds back a reached goal. */
+                 reachedIf?: string | null
                  /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */
                  assumed?: AssumedCases | null }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
@@ -235,7 +237,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
       reason: 'The study ran, but its shortfall figure is not established.' }
   }
   const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
-    : r.verdict === 'inconclusive' ? 'Not decided' : null
+    : r.verdict === 'inconclusive' ? r.reachedIf || 'Not decided' : null
   const basis = r.target == null ? 'No goal set'
     : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.

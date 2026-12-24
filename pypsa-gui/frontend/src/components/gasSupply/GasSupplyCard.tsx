@@ -31,11 +31,12 @@ export function useGasSupply() {
 const INPUT = 'rounded border border-border bg-bg px-2 py-1 text-[12px] text-text disabled:opacity-50'
 const HELP = 'text-[11px] text-muted'
 
+const yearly = (end: RangeEnd) => Number((end.failures_per_year * end.repair_hours).toPrecision(2))
+
 function CaseLine({ name, end }: { name: string; end: RangeEnd }) {
-  const hours = end.failures_per_year * end.repair_hours
   return (
     <p className={HELP} data-testid={`gas-supply-${name.toLowerCase()}`}>
-      {name}: {Number(hours.toPrecision(2))} h a year without gas. {end.source}.
+      {name}: {yearly(end)} h a year without gas. {end.source}.
     </p>
   )
 }
@@ -54,7 +55,8 @@ function OwnRecord({ data, disabled, save }: { data: GasSupply; disabled: boolea
   const [hours, setHours] = useState(data.outage_hours?.toString() ?? '')
   const problem = ownRecordProblem(rate, hours)
   const number = (s: string) => (s.trim() ? Number(s) : null)
-  const changed = number(rate) !== data.outages_per_year || number(hours) !== data.outage_hours
+  const mixed = data.mixed.includes('outages_per_year') || data.mixed.includes('outage_hours')
+  const changed = mixed || number(rate) !== data.outages_per_year || number(hours) !== data.outage_hours
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-end gap-3">
@@ -71,8 +73,29 @@ function OwnRecord({ data, disabled, save }: { data: GasSupply; disabled: boolea
           className="rounded border border-border px-2 py-1 text-[12px] text-text disabled:opacity-50">Save</button>
       </div>
       <p className={HELP}>From your own records. Leave both empty to use the figures for the country.</p>
+      {mixed && (
+        <p data-testid="gas-supply-own-mixed" className="text-[11px] text-warn">
+          Different records are set on the buses of this site. {data.good || !data.bad ? 'None of them can be used, so the figures for the country count.'
+            : `The worst one counts: ${yearly(data.bad)} h a year without gas.`} Enter one here for the whole site, or save both empty.
+        </p>
+      )}
+      {data.problem && !problem && (
+        <p role="alert" data-testid="gas-supply-own-stored-problem" className="text-[11px] text-warn">
+          A record on a bus of this site leaves no hour of the year with gas, so it does not count.
+        </p>
+      )}
       {problem && <p role="alert" data-testid="gas-supply-own-problem" className="text-[11px] text-warn">{problem}</p>}
     </div>
+  )
+}
+
+/** Shown in place of the card and its line when the read failed: a link from a result must never open an empty drawer. */
+function ReadFailed({ testId, again }: { testId: string; again: () => void }) {
+  return (
+    <p role="alert" data-testid={testId} className="text-[12px] text-text">
+      The gas supply could not be read.{' '}
+      <button type="button" className="text-link underline underline-offset-2" onClick={again}>Try again</button>
+    </p>
   )
 }
 
@@ -80,14 +103,16 @@ export function GasSupplyCard({ detailsOpen = false }: { detailsOpen?: boolean }
   const project = useUIStore(s => s.currentProject)
   const readOnly = useUIStore(s => s.readOnly)
   const qc = useQueryClient()
-  const { data } = useGasSupply()
+  const { data, isError, refetch } = useGasSupply()
   const save = useMutation({
     mutationFn: gasSupplyApi.save,
     onSuccess: now => { qc.setQueryData(gasSupplyKey(project), now); invalidateNetworkQueries(qc, project) },
   })
+  if (!data && isError) return <ReadFailed testId="gas-supply-card-failed" again={() => void refetch()} />
   if (!data?.machines.length) return null
   const disabled = readOnly || save.isPending
-  const own = data.outages_per_year != null && data.outage_hours != null
+  // The server gives no good case where a record of the user counts, also when the buses hold different ones.
+  const own = data.good === null
   return (
     <section data-testid="gas-supply-card" aria-label="Gas supply"
       className="flex flex-col gap-2.5 rounded border border-border px-3 py-2">
@@ -108,7 +133,7 @@ export function GasSupplyCard({ detailsOpen = false }: { detailsOpen?: boolean }
           the site also reaches it without gas.
         </p>
         {data.mixed.includes('can_be_cut') && (
-          <p data-testid="gas-supply-cut-mixed" className="text-[11px] text-warn">Different answers are set on the buses of this site.</p>
+          <p data-testid="gas-supply-cut-mixed" className="text-[11px] text-warn">Different answers are set on the buses of this site. Choose one here for the whole site.</p>
         )}
       </fieldset>
       <div className="flex flex-col gap-1">
@@ -124,11 +149,14 @@ export function GasSupplyCard({ detailsOpen = false }: { detailsOpen?: boolean }
         <p className={HELP} data-testid="gas-supply-country-help">
           {own ? 'Not used: your own figures count.' : 'Decides how often the gas supply fails in the bad case.'}
         </p>
+        {!own && data.country && !data.country_has_figure && (
+          <p data-testid="gas-supply-country-no-figure" className={HELP}>No published figure for {countryName(data.country)}: the worst published one counts.</p>
+        )}
         {data.mixed.includes('country') && (
-          <p data-testid="gas-supply-country-mixed" className="text-[11px] text-warn">Different countries are set on the buses of this site.</p>
+          <p data-testid="gas-supply-country-mixed" className="text-[11px] text-warn">Different countries are set on the buses of this site. Choose one here for the whole site.</p>
         )}
       </div>
-      <details open={detailsOpen} data-testid="gas-supply-details">
+      <details open={detailsOpen || !!data.problem || data.mixed.includes('outages_per_year') || data.mixed.includes('outage_hours')} data-testid="gas-supply-details">
         <summary className="cursor-pointer text-[12px] text-text">Details</summary>
         <div className="mt-1.5 flex flex-col gap-1.5">
           {!own && data.good && <CaseLine name="Good" end={data.good} />}
@@ -148,11 +176,12 @@ const STATED: Record<GasCut, string> = {
 
 /** The read-only line under "Backup and power". */
 export function GasSupplyLine({ origin }: { origin: string }) {
-  const { data } = useGasSupply()
+  const { data, isError, refetch } = useGasSupply()
+  if (!data && isError) return <ReadFailed testId="gas-supply-line-failed" again={() => void refetch()} />
   if (!data?.machines.length) return null
   return (
     <p data-testid="gas-supply-line" className="text-[12px] text-text">
-      Gas supply: {STATED[data.can_be_cut ?? '']}.{' '}
+      Gas supply: {data.mixed.includes('can_be_cut') ? 'different answers are set on the buses of this site' : STATED[data.can_be_cut ?? '']}.{' '}
       <button type="button" data-testid="gas-supply-line-open" className="text-link underline underline-offset-2"
         onClick={() => openGasSupply(origin)}>Set in Gas supply ›</button>
     </p>

@@ -33,7 +33,7 @@ from tests.firm_gas import firm_gas
 
 HOURS_PER_YEAR = 8760.0
 #: Every site with machines on gas says it last.
-COLD = "Extreme cold and a gas shortage are not counted."
+COLD = "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
 
 
 def _hand(hours: int = 4) -> pypsa.Network:
@@ -1935,6 +1935,18 @@ def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
     assert note.endswith(
         "Every design is shown for the good case of the assumed failure data of “gas”, because there is no bad case. "
         f"The real shortfall can be higher. {COLD}"
+    )
+
+
+def test_the_comparison_of_designs_says_that_its_hours_hold_no_cut_by_the_supplier():
+    """No second run without gas is made here, so the note has to name the hours too (GK A2)."""
+    n = _hand()
+    assert "in which the gas flows" not in _run(n, lever="ens_cap", levels=[100.0])["range_note"]  # fmt: skip
+    n.buses["gas_supply_can_be_cut"] = "yes"
+    note = _run(n, lever="ens_cap", levels=[100.0])["range_note"]
+    assert (
+        "The hours without electricity and the energy, cost and CO₂ shown are those of a year in which the gas flows."
+        in note
     )
 
 

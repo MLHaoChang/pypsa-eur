@@ -127,8 +127,10 @@ export const ACTIVITY_MODE_WORDS: Record<string, string> = { foreground: 'Foregr
 export const activityModeWord = (m: string): string => ACTIVITY_MODE_WORDS[m] ?? (spaced(m).charAt(0).toUpperCase() + spaced(m).slice(1))
 
 /** A finished loop's status in plain words for its status chip (UX (20): no engine ids in user text).
- *  `noData`: supply without failure data helped to meet the target, which the verdict below names. */
-export const loopStatusWord = (status: string, noData = false): string =>
+ *  `noData`: supply without failure data helped to meet the target, which the verdict below names.
+ *  `reachedIf`: the study's own words where only an unanswered question holds back a met target. */
+export const loopStatusWord = (status: string, noData = false, reachedIf: string | null = null): string =>
+  status === 'not_confident' && reachedIf ? reachedIf :
   status === 'met' && noData ? 'Target met, failure data missing' :
   NATIVE_OUTCOME_WORDS[status] ?? (spaced(status).charAt(0).toUpperCase() + spaced(status).slice(1))
 

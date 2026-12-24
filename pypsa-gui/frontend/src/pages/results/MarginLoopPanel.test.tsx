@@ -893,6 +893,15 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(chip.textContent).not.toMatch(/met/i)
   })
 
+  it('names the condition of a target met only if the gas supply is firm, without green', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...NOT_CONFIDENT, draws_limit: 256_000, reached_if: 'Reached, if the gas supply is firm' })
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Reached, if the gas supply is firm')
+    expect(chip.className).toMatch(/text-warn/)
+  })
+
   it('does not call a target plainly met while supply without failure data helps to meet it', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
       { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })

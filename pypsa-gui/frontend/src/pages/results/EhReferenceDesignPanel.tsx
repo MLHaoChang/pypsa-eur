@@ -337,6 +337,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   verdict: string | null
   target: number | null
   next: string | null
+  reachedIf: string | null
 } | null {
   const payload = report.sections?.certification?.payload as
     | Record<string, unknown> | null | undefined
@@ -354,7 +355,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
-  const { said: assumed, holds } = readAssumedData(payload)
+  const { said: assumed, holds, reachedIf } = readAssumedData(payload)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
   const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
@@ -374,6 +375,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
     verdict,
     target: typeof payload.target_lole_h === 'number' ? payload.target_lole_h : null,
     next,
+    reachedIf: verdict === 'inconclusive' ? reachedIf : null,
   }
 }
 
@@ -1712,7 +1714,7 @@ export function EhReferenceDesignPanel() {
                     className={verdictTone(cert.verdict)}
                     title="MC LOLE certification (decision 2): certified only when the 95% CI upper bound is within the target"
                   >
-                    {verdictWord(cert.verdict)}
+                    {cert.reachedIf ?? verdictWord(cert.verdict)}
                     {' '}({cert.verdict}
                     {cert.target != null ? ` vs ${cert.target} h/yr` : ''})
                   </span>

@@ -25,6 +25,8 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
   said: EhAssumedRanges | null; noData: string | null
   /** Supply without failure data holds back a reached goal: the verdict in words, in place of `noData`. */
   holds: string | null
+  /** That verdict in short, where only an unanswered question holds the goal back. */
+  reachedIf: string | null
   /** What the hours leave out whatever the verdict. */
   notCounted: string[]
 } {
@@ -39,6 +41,7 @@ export function readAssumedData(payload: Record<string, unknown> | null | undefi
     },
     noData: holds ? null : missing,
     holds: holds ? missing : null,
+    reachedIf: holds ? text(field(payload?.no_failure_data, 'reached_if')) : null,
     notCounted: Array.isArray(payload?.not_counted) ? payload.not_counted.filter((x): x is string => text(x) !== null) : [],
   }
 }

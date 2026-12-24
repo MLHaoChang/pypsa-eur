@@ -11,6 +11,8 @@ export interface GasSupply {
   can_be_cut: GasCut | null
   outages_per_year: number | null
   outage_hours: number | null
+  /** Why a stored record does not count: it leaves no hour of the year with gas. */
+  problem?: string | null
   good: RangeEnd | null
   bad: RangeEnd | null
   country_has_figure: boolean

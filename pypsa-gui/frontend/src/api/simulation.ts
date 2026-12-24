@@ -559,6 +559,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The verdict in short where only an unanswered question holds back a met target. */
+  reached_if?: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
   warning: string
@@ -696,6 +698,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The verdict in short where only an unanswered question holds back a met target. */
+  reached_if?: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
   warning: string
@@ -1260,6 +1264,8 @@ export type EhReview =
         no_failure_data_holds?: boolean
         /** What the goal hangs on where it is not missing data: the site's gas supply. */
         no_failure_data_cause?: string | null
+        /** The verdict in short where only an unanswered question holds back a reached goal; absent otherwise. */
+        reached_if?: string | null
         /** What the hours leave out whatever the verdict: ready sentences. */
         not_counted?: string[]
         mc_lole_h_per_year?: number | null

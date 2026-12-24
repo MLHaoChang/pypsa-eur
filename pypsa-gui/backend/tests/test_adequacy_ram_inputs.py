@@ -935,7 +935,7 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         base["result"]["metrics"]["eue_mwh"],
     ) == (4.0625, 175.625)
     assert base["result"]["not_counted"] == [
-        "Extreme cold and a gas shortage are not counted."
+        "Extreme cold and a gas shortage are not counted, so the real shortfall can be higher."
     ]
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False

@@ -253,6 +253,7 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_draws": 1200,
         "settle_reason": None,
         "range_h": None,
+        "reached_if": None,
     }
     assert goal_fields(None, final)["event_h"] == 0.1
     assert goal_fields(None, None) == {
@@ -260,4 +261,5 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "settle_draws": None,
         "settle_reason": None,
         "range_h": None,
+        "reached_if": None,
     }
