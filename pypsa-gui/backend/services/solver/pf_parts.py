@@ -9,6 +9,9 @@ PyPSA 1.1.2 books the power that balances a part of the network on that part's s
 ``solve`` then runs the flow on a copy that has a neutral stand-in for what is missing, and copies the results back.
 The stand-in generator has no power of its own, so what it delivers is what the part needs and nothing in it supplies.
 The stand-in branch ends at an empty bus and carries nothing.
+
+A switched-off generator counts as none where a link or a storage delivers power to its part. Where nothing does,
+the part keeps it: ``pf_seed.run_pf`` then refuses the flow by name when something there needs power.
 """
 
 from __future__ import annotations
@@ -16,6 +19,9 @@ from __future__ import annotations
 import pandas as pd
 
 from services.solve_snapshot import _copy as copy_solved
+from services.solver import inactive_parts
+
+inactive_parts.install()
 
 _NAME = "pf stand-in "
 
@@ -48,6 +54,20 @@ def _balancing_bus(delivered: pd.Series, buses) -> str:
     return str(at.index[(at >= at.max() - 1e-6)][0])
 
 
+def _lacks_a_generator(network, part, delivered: pd.Series) -> bool:
+    """No generator in the part; or only switched-off ones, and something else delivers power to it."""
+    generators = part.c.generators.static
+    if generators.empty or generators["active"].astype(bool).any():
+        return generators.empty
+    buses = part.buses_i()
+    if (delivered[buses] > 0).any():
+        return True
+    return any(
+        (df["bus"].isin(buses) & df["active"].astype(bool)).any()
+        for df in (network.storage_units, network.stores)
+    )
+
+
 def solve(network, pf) -> tuple[object, list[dict]]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
     balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot."""
@@ -58,12 +78,12 @@ def solve(network, pf) -> tuple[object, list[dict]]:
     for part in parts:
         own = set(part.branches_i(active_only=True).get_level_values(0))
         missing.append([c for c in types if own and c not in own])
-    unbalanced = [part.c.generators.static.empty for part in parts]
+    delivered = _delivered(network)
+    unbalanced = [_lacks_a_generator(network, part, delivered) for part in parts]
     if not any(unbalanced) and not any(missing):
         return pf(network), []
 
     copy = copy_solved(network)
-    delivered = _delivered(network)
     names: dict[str, str] = {}
     for i, part in enumerate(parts):
         buses = list(part.buses_i())

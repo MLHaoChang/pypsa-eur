@@ -22,7 +22,7 @@ from services import ac_pf_service
 from services.ac_pf_service import run_ac_pf_stage
 from services.results import solved_hours
 from services.results.losses import compute_losses_summary
-from services.solver import pf_parts
+from services.solver import pf_parts, pf_seed
 from services.solver_service import SolverConfig
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -282,6 +282,102 @@ def test_one_part_of_lines_and_one_of_transformers():
     # r on the transformer's own 50 MVA base; |V| is within 1 % of 1.
     loss = (frames["transformers_t.p0"] + frames["transformers_t.p1"])["t"].iloc[0]
     assert loss == pytest.approx(0.01 / 50 * 20**2, rel=0.02)
+
+
+def _off_and_deleted(n, cls, name):
+    """What the flow gives with the part switched off, and with it deleted."""
+    outs = []
+    for how in ("off", "deleted"):
+        net = n.copy()
+        if how == "off":
+            net.c[cls].static.loc[name, "active"] = False
+        else:
+            net.remove(cls, name)
+        out = _solve(net)
+        frames = {
+            key: frame.drop(columns=name, errors="ignore").iloc[0].to_dict()
+            for key, frame in out["ac_pf_results"].items()
+            if key in ("generators_t.p", "lines_t.p0", "buses_t.v_mag_pu")
+        }
+        notes = out["ac_pf_notes"]
+        outs.append(
+            (
+                out["ac_pf_converged_count"],
+                {k: pytest.approx(v, abs=1e-6) for k, v in frames.items()},
+                [(p["bus"], p["buses"]) for p in notes["without_generator"]],
+                [
+                    pytest.approx(p["max_mw"], abs=1e-6)
+                    for p in notes["without_generator"]
+                ],
+                notes["single_buses"],
+            )
+        )
+    return outs
+
+
+def _comparable(out):
+    """Plain numbers on one side: two ``approx`` never compare equal."""
+    count, frames, parts, power, alone = out
+    plain = {k: v.expected for k, v in frames.items()}
+    return count, plain, parts, [p.expected for p in power], alone
+
+
+def test_a_link_fed_site_flows_alike_with_its_own_unit_off_or_deleted():
+    n = _fed_by_a_link([60])
+    n.add("Generator", "backup", bus="site", p_nom=50, marginal_cost=5)
+    off, deleted = _off_and_deleted(n, "Generator", "backup")
+    assert _comparable(off) == deleted
+    assert off[0] == 1 and off[2] == [("site", 2)]
+
+
+@pytest.mark.parametrize("cls", ["StorageUnit", "Store"])
+def test_a_storage_fed_part_flows_alike_with_its_own_unit_off_or_deleted(cls):
+    n = _two_buses(60)
+    n.add("Bus", ["x", "y"], v_nom=110.0)
+    n.add("Line", "xy", bus0="x", bus1="y", r=1.0, x=10.0, s_nom=90)
+    n.add("Load", "own", bus="y", p_set=50.0)
+    n.add("Generator", "backup", bus="y", p_nom=90, marginal_cost=5)
+    if cls == "Store":
+        n.add("Store", "cell", bus="x", e_nom=900, e_initial=900)
+    else:
+        size = {"p_nom": 90, "max_hours": 10, "state_of_charge_initial": 900}
+        n.add("StorageUnit", "cell", bus="x", **size)
+    off, deleted = _off_and_deleted(n, "Generator", "backup")
+    assert _comparable(off) == deleted
+    assert off[0] == 1 and off[2] == [("x", 2)]
+
+
+@pytest.mark.parametrize("off", ["Line", "Transformer"])
+def test_a_part_flows_alike_with_a_branch_off_or_deleted(off):
+    """Its only branch, and then one beside a branch of the other class."""
+    n = _fed_by_a_link([60])
+    n.add("Bus", ["x", "y"], v_nom=110.0)
+    n.add("Generator", "own", bus="x", p_nom=9, marginal_cost=2)
+    n.add("Load", "own", bus="x", p_set=3.0)
+    size = {"Line": {"x": 1.0, "r": 0.1}, "Transformer": {"x": 0.1, "r": 0.01}}
+    for cls in (off, "Transformer" if off == "Line" else "Line"):
+        n.add(cls, "xy", bus0="x", bus1="y", s_nom=9, **size[cls])
+        a, b = _off_and_deleted(n, off, "xy")
+        assert a[0] == 1 and _comparable(a) == b
+
+
+def test_an_off_slack_unit_beside_a_part_without_a_generator():
+    n = _fed_by_a_link([60])
+    n.add("Generator", "first", bus="grid", p_nom=500, control="Slack")
+    off, deleted = _off_and_deleted(n, "Generator", "first")
+    assert _comparable(off) == deleted
+    assert off[0] == 1
+
+
+def test_a_part_that_nothing_feeds_is_still_refused_when_its_unit_is_off():
+    n = _two_buses(60)
+    n.add("Bus", "alone", v_nom=110.0)
+    n.add("Generator", "backup", bus="alone", p_nom=50, active=False)
+    n.add("Load", "own", bus="alone", p_set=5.0)
+    n.add("StorageUnit", "off", bus="alone", p_nom=50, active=False)
+    n.generators.at["g", "control"] = "Slack"
+    with pytest.raises(ValueError, match="'backup'.*switched off"):
+        pf_parts.solve(n, pf_seed.run_pf)
 
 
 # --- E2-05: load that the optimisation left unserved ------------------------------------------
