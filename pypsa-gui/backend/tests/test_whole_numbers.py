@@ -168,7 +168,9 @@ def test_a_contradiction_stops_the_run_and_says_what_to_do(monkeypatch):
     def answer(h):
         seen.append(h)
         got = plain(h)
-        return dataclasses.replace(got, cost=9.0, bound=9.0) if len(seen) == 2 else got
+        # As the fault did: the first solve calls a plan the cheapest that costs too much.
+        too_much = 2.0 * got.cost
+        return dataclasses.replace(got, cost=too_much, bound=too_much) if len(seen) == 1 else got
 
     monkeypatch.setattr(second_solve, "_answer", answer)
     (status, condition), text = _run_with_log(ON_OFF)

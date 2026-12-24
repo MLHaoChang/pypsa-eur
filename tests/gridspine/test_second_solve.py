@@ -3,6 +3,7 @@
 import types
 
 import highspy
+import linopy
 import numpy as np
 import pytest
 from linopy import solvers
@@ -259,3 +260,42 @@ def test_a_first_solve_out_of_time_still_gives_its_bound(monkeypatch):
     h.run()
     with pytest.raises(two.SolvesContradict):
         two.check(h, first=two.Answer(None, 19.0, finished=False))
+
+
+@pytest.mark.parametrize("sense", [1, -1])
+def test_the_cheaper_of_two_plans_that_hold_is_kept(monkeypatch, sense):
+    """At a gap of 30 % the first solve may stop at 21: within what is allowed, but the second one's 17 is better."""
+    two.install()
+    n = linopy.Model()
+    sets = n.add_variables(0, 5, name="sets", integer=True)
+    bought = n.add_variables(0, 100, name="bought")
+    n.add_constraints(2 * sets + bought >= 3)
+    n.add_objective(
+        sense * (10 * sets + 7 * bought), sense="min" if sense > 0 else "max"
+    )
+    plain = two._answer
+    answers = iter([lambda _h: two.Answer(21.0, 15.0), plain, plain])
+    monkeypatch.setattr(two, "_answer", lambda h: next(answers)(h))
+    taken = []
+    keep = two._Kept.getSolution
+    monkeypatch.setattr(
+        two._Kept, "getSolution", lambda self: (taken.append(1), keep(self))[1]
+    )
+    with two.collected() as checks:
+        assert n.solve(solver_name="highs", io_api="direct") == ("ok", "optimal")
+    assert taken and checks[0].second_kept and checks[0].better is None
+    assert n.objective.value == pytest.approx(17.0 * sense)
+    assert float(sets.solution) == 1.0 and float(bought.solution) == 1.0
+    assert n.solver_model.getInfo().mip_gap == pytest.approx(0.0)
+    assert two.said(checks).endswith(
+        "It found a cheaper plan within the allowed gap, which is the one kept here."
+    )
+
+
+def test_a_cheaper_plan_that_only_leaks_is_not_kept(monkeypatch):
+    h = _switch()
+    h.run()
+    _second(monkeypatch, two.Answer(1e-4, 0.0), [1e-6, 1.0, 0.0])
+    first = two.Answer(100.0, 0.0)
+    check = two.check(h, first=first, plan=[1.0, 1.0, 0.0])
+    assert check.better is None and not check.second_kept

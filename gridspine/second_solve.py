@@ -10,7 +10,7 @@ plan and gives a lower bound of its own.
 The two contradict each other if one's plan costs less than the other says a plan must cost, or if only one says that
 no plan exists. Two different costs within the allowed gap don't. A whole number may be 0.000001 off, which lets a big
 size through a switch that is off: so the cheaper plan first gets exact whole numbers, and the cost it then has counts
-(``cleaned``). That the two agree proves nothing: the text to the user says only that no contradiction was found.
+(``cleaned``). Where both plans hold, the cheaper one is kept. That the two agree proves nothing: the text to the user says only that no contradiction was found.
 
 linopy builds every HiGHS model here, PyPSA's too, so ``install`` wraps its one solve, once per process.
 """
@@ -23,6 +23,7 @@ import dataclasses
 import functools
 import logging
 import math
+import types
 
 import highspy
 import numpy as np
@@ -74,6 +75,11 @@ class Check:
     first: Answer
     second: Answer | None
     finished: bool
+    #: The second solve, where its plan is cheaper within the allowed gap and so the one to keep.
+    better: highspy.Highs | None = dataclasses.field(
+        default=None, repr=False, compare=False
+    )
+    second_kept: bool = False
 
     @property
     def compared(self) -> bool:
@@ -118,12 +124,17 @@ def said(checks) -> str | None:
     of = f" ({{}} of {len(checks)} solves)" if len(checks) > 1 else ""
     if missing:
         return f"Not checked{of.format(missing)}: the second solve without presolve gave nothing to compare this plan with."
+    kept = (
+        " It found a cheaper plan within the allowed gap, which is the one kept here."
+        if any(c.second_kept for c in checks)
+        else ""
+    )
     if open_:
         return (
             f"The second solve without presolve did not finish in the time allowed{of.format(open_)}, so this plan was "
-            "not fully compared with it. It found no contradiction so far."
+            "not fully compared with it. It found no contradiction so far." + kept
         )
-    return "A second solve without presolve found no contradiction to this plan."
+    return "A second solve without presolve found no contradiction to this plan." + kept
 
 
 def tolerance(*answers: Answer) -> float:
@@ -254,13 +265,65 @@ def check(h: highspy.Highs, *, first: Answer | None = None, plan=None) -> Check:
     if why is not None:
         why = contradiction(first, second, tolerance(first, second))
     if why is None:
-        found = Check(first, second, second.finished)
+        better = _cheaper(h, first, second, other, left)
+        found = Check(
+            first, second, second.finished, better, second_kept=better is not None
+        )
         logger.info(said([found]))
         return found
     third = _solved(h, left, None, seed=1)
     raise SolvesContradict(
         _message(h, first, second, None if third is None else _answer(third))
     )
+
+
+def _cheaper(h, first, second, other, left) -> highspy.Highs | None:
+    """``other`` where its plan costs less than the first and holds as it stands."""
+    tol = tolerance(first, second)
+    if (
+        first.cost is None
+        or second.cost is None
+        or not second.cost < first.cost - tol
+        or broken_row(h, other.getSolution().col_value) is not None
+    ):
+        return None
+    exact = cleaned(h, other.getSolution().col_value, second.cost, left)
+    return other if exact is not None and exact <= second.cost + tol else None
+
+
+class _Kept:
+    """
+    The first solve with the plan of the second, for linopy to read: solved already, with the first one's status,
+    which holds for the cheaper plan too, and the better of the two bounds.
+    """
+
+    def __init__(self, h: highspy.Highs, found: Check):
+        self._h, self._other = h, found.better
+        turn = -1.0 if _maximised(h) else 1.0
+        cost, bound = found.second.cost, max(found.first.bound, found.second.bound)
+        self._info = types.SimpleNamespace(
+            objective_function_value=turn * cost,
+            mip_dual_bound=turn * bound,
+            mip_gap=max(cost - bound, 0.0) / abs(cost) if cost else math.inf,
+        )
+
+    def __getattr__(self, name):
+        return getattr(self._h, name)
+
+    def run(self):
+        return highspy.HighsStatus.kOk
+
+    def getSolution(self):  # noqa: N802
+        return self._other.getSolution()
+
+    def getObjectiveValue(self):  # noqa: N802
+        return self._info.objective_function_value
+
+    def getInfo(self):  # noqa: N802
+        return self._info
+
+    def writeSolution(self, *args):  # noqa: N802
+        return self._other.writeSolution(*args)
 
 
 _NEXT = (
@@ -362,6 +425,9 @@ def install() -> None:
         result = plain(self, h, *args, **kwargs)
         if whole and h.getModelStatus() != highspy.HighsModelStatus.kInterrupt:
             found = check(h)
+            if found.better is not None:
+                result = plain(self, _Kept(h, found), *args, **kwargs)
+                found = dataclasses.replace(found, better=None)
             checks = _collected.get()
             if checks is not None:
                 checks.append(found)

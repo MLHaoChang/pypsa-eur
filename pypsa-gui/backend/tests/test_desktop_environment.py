@@ -199,7 +199,7 @@ def test_the_optimisation_stack_is_pinned_not_floating(platform):
 
     for name, version in (
         ("pypsa", "1.1.2"),
-        ("highspy", "1.14.0"),   # the LP solver
+        ("highspy", "1.16.1"),   # the LP solver
         ("linopy", "0.8.0"),     # the modelling layer between them
         ("scip", "10.0.2"),      # the OTHER solver — missed on the first pass,
         ("pyscipopt", "6.2.0"),  # while claiming "both are pinned"
@@ -207,6 +207,24 @@ def test_the_optimisation_stack_is_pinned_not_floating(platform):
         ("tsam", "2.3.9"),       # temporal aggregation; took a MAJOR jump to
     ):                           # 3.4.1 on win-64 alone while unpinned
         assert default[name].startswith(f"{version}="), f"{name}={default[name]}"
+
+
+def test_every_place_names_the_same_highs():
+    """
+    HiGHS decides which plan is the cheapest, and 1.14.0 could get it wrong (E1-39). One place left behind would
+    install the old one: also in an environment that only builds the documentation.
+    """
+    root = _LOCK.parent
+    want = re.search(r'^highspy = "==([\d.]+)"$', (root / "pixi.toml").read_text(), re.M).group(1)
+    found = {
+        "pixi.lock": set(re.findall(r"/highspy-([\d.]+)-", _LOCK.read_text())),
+        "gui-requirements.txt": set(
+            re.findall(r"^highspy==(\S+)$", (root / "pypsa-gui" / "gui-requirements.txt").read_text(), re.M)),
+    }
+    pins = sorted((root / "envs").glob("default_*.pin.txt"))
+    assert len(pins) == len(_PLATFORMS)
+    found |= {p.name: set(re.findall(r"/highspy-([\d.]+)-", p.read_text())) for p in pins}
+    assert found == dict.fromkeys(found, {want})
 
 
 @pytest.mark.parametrize("platform", _PLATFORMS)

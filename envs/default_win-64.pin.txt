@@ -39,7 +39,7 @@ https://conda.anaconda.org/conda-forge/noarch/six-1.17.0-pyhe01879c_1.conda#3339
 https://conda.anaconda.org/conda-forge/noarch/python-dateutil-2.9.0.post0-pyhe01879c_2.conda#5b8d21249ff20967101ffa321cab24e8
 https://conda.anaconda.org/conda-forge/win-64/pandas-3.0.3-py313h26f5e95_0.conda#9ceae84ab5002af792f42f1abc7ce997
 https://conda.anaconda.org/conda-forge/noarch/networkx-3.6.1-pyhcf101f3_0.conda#a2c1eeadae7a309daed9d62c96012a2b
-https://conda.anaconda.org/conda-forge/win-64/highspy-1.14.0-np2py313h776c0ec_0.conda#d7585ded3380f85bb1b74e055f754690
+https://conda.anaconda.org/conda-forge/win-64/highspy-1.16.1-np2py313h4acb890_0.conda#233d1aa3aff1922a1d676539db54543b
 https://conda.anaconda.org/conda-forge/noarch/tsam-2.3.9-pyhd8ed1ab_0.conda#2b661fd7a718757b2e91bbcac81deb48
 https://conda.anaconda.org/conda-forge/win-64/websockets-16.1-py313h4ac8b90_0.conda#04645c556917de14ecbb22f6ca01af72
 https://conda.anaconda.org/conda-forge/win-64/yaml-0.2.5-h6a83c73_3.conda#433699cba6602098ae8957a323da2664

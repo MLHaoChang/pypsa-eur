@@ -107,7 +107,7 @@ graphviz = ">=12.2.1"
 gurobi = ">=12.0.3"
 # The LP solver. Pinned for the same reason as pypsa: a solver change moves
 # optimisation results, and this workstream is about windows and shutdown.
-highspy = "==1.14.0"
+highspy = "==1.16.1"
 # The OTHER solver in the workspace. Missed on the first pass, which claimed
 # "a solver change would be the risk and both are pinned" while scip had in
 # fact moved 10.0.2 -> 10.0.3 on all four platforms. CLAUDE.md documents SCIP
