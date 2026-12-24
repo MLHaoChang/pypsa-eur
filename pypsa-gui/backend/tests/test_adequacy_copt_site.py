@@ -242,6 +242,14 @@ def test_a_second_grid_link_nobody_marked_is_named_beside_the_marked_one():
 
     assert [s for s, _t, _n in _said(**tie, change=beside)] == ["link_counted"]
 
+    # Nor is that side the grid of a town it also feeds.
+    def a_town(n):
+        n.add("Bus", "town")
+        n.add("Load", "homes", bus="town", p_set=1.0)
+        n.add("Link", "out", bus0="grid", bus1="town", p_nom=5.0, carrier="AC")
+
+    assert [s for s, _t, _n in _said(**tie, change=a_town)] == ["link_counted"]
+
 
 def test_a_site_without_a_unit_of_its_own_gets_the_grids_figure():
     grid = [(30.0, 0.04), (25.0, 0.1)]
@@ -713,8 +721,10 @@ def test_a_feeder_that_cuts_nothing_off_is_not_named(case, change):
 
 
 def test_a_feeder_is_not_also_taken_for_the_grid_connection():
+    from services.adequacy.scope_statements import _unmarked_grid_links
+
     n = _fed_site()
-    n.links["carrier"] = "grid_import"
+    assert _unmarked_grid_links(n, set()) == ["f"]  # by its carrier alone
     said = [s["id"] for s in _copt(n)["scope"]["statements"]]
     assert "feeder_not_counted" in said and "link_unmarked" not in said
 

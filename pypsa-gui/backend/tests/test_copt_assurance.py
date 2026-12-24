@@ -321,8 +321,8 @@ def test_the_v2_card_writes_the_figures_and_units_out(classical, checked):
     assert not any(line.startswith("Screening EUE") or line.endswith(" probability.") for line in lines)
 
 
-def behind_a_link(ctx, *, grid_rate=None):
-    """The hand fleet with a 20 MW link (rate 0.25) to a 500 MW supply."""
+def behind_a_link(ctx, *, grid_rate=None, link_rate=0.25):
+    """The hand fleet with a 20 MW link to a 500 MW supply."""
     n = ctx.network
     n.add("Bus", "grid", carrier=n.buses.at["B1", "carrier"])
     n.add("Carrier", "supply")
@@ -330,7 +330,7 @@ def behind_a_link(ctx, *, grid_rate=None):
     if grid_rate is not None:
         n.generators.loc["far", ["outage_rate_value", "mttr_hours"]] = [grid_rate, 10.0]
     n.add("Link", "tie", bus0="grid", bus1="B1", p_nom=20)
-    n.links.loc["tie", ["eh_role", "outage_rate_value", "mttr_hours"]] = ["grid_import", 0.25, 10.0]
+    n.links.loc["tie", ["eh_role", "outage_rate_value", "mttr_hours"]] = ["grid_import", link_rate, 10.0]
     return ctx
 
 
@@ -347,6 +347,17 @@ def test_the_grid_counts_up_to_its_link(classical, checked):
     frames = ask(checked, classical, values)
     assert answered(checked, frames) == values
     assert "The grid counts only through “tie”, up to 20 MW and with the link's own outages." in public_text(frames)
+
+
+def test_a_link_that_never_fails_lowers_what_the_check_has_to_meet(classical, checked):
+    """50 MW short with 40 or less, 80 MW short with 60 or less: 100 - 30 and 100 MW, less the 20 MW of the tie."""
+    behind_a_link(classical, link_rate=None)
+    lolp = [0.08 + 0.02, 0.18 + 0.08 + 0.02]
+    eue = [0.08 * 10 + 0.02 * 50, 0.18 * 20 + 0.08 * 40 + 0.02 * 80]
+    values = published(classical, {"screening_lole": 3 * sum(lolp), "screening_eue": 3 * sum(eue),
+                                   "screening_lolp_max": max(lolp)})
+    assert engine()["lole_hours"] == pytest.approx(values["screening_lole"])
+    assert answered(checked, ask(checked, classical, values)) == values
 
 
 def test_a_sampled_grid_is_not_recalculated_and_the_apps_figure_is_given(classical, checked):
