@@ -293,7 +293,7 @@ export const projectsApi = {
   // (Save-As, clone, first save). Without it, the backend stays bound to the
   // prior project and every subsequent save of the new name 409s until reload.
   // Save-a-Copy leaves it false so the original stays the active binding.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false) =>
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
@@ -301,6 +301,7 @@ export const projectsApi = {
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
       },
+      ...(background ? { background: true } : {}),
     }).then(r => {
       // The save itself worked, so every caller goes on; only this tells the user what the copy lacks.
       if (r.data.grid_study_warning) toast(r.data.grid_study_warning, { icon: '⚠️', duration: 12_000 })
