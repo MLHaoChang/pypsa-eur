@@ -631,10 +631,11 @@ def get_objective_decomposition():
     out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
     # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
-    from services.adequacy.report import cost_before_shortfall
+    from services.adequacy.report import cost_before_shortfall, old_shortfall_capture
 
-    out["cost_before_shortfall_eur"] = (
-        None if run is None else cost_before_shortfall(n, run.state.get("last_lost_load")))
+    captured = None if run is None else run.state.get("last_lost_load")
+    out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
+    out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
     return out
 
 
@@ -1517,6 +1518,7 @@ def get_maintenance():
         RamInputError,
         load_windows,
         member_candidates,
+        simulation_note,
         window_dicts,
     )
     from services.network_read import ctx_read
@@ -1527,18 +1529,27 @@ def get_maintenance():
     except RamInputError as exc:
         raise _ram_error(exc) from exc
 
+    windows = stored.windows if stored else ()
+
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(rbd.template_rbd(n), for_windows=True)
+            return member_candidates(
+                rbd.template_rbd(n), for_windows=True
+            ), simulation_note(
+                windows,
+                n.snapshots,
+                n.snapshot_weightings.generators,
+                {*n.generators.index, *n.links.index},
+                stores=bool(len(n.storage_units) or len(n.stores)),
+            )
 
     try:
-        candidates = ctx_read(PyPSAService.get_active_context(), read)
+        candidates, note = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(
             422, {"error_kind": "mw_no_diagram", "message": str(exc)}
         ) from exc
     known = {c["name"] for c in candidates}
-    windows = stored.windows if stored else ()
     return {
         "version": stored.version if stored else 0,
         "windows": window_dicts(windows),
@@ -1553,6 +1564,8 @@ def get_maintenance():
         "horizon_h": YEAR_H,
         "hours_of": "a 365-day year from 1 January 00:00; 29 February reads as 28 February",
         "saved": project_dir is not None,
+        # E4-10: only where the simulation does more than place them on dates.
+        **note,
     }
 
 
@@ -3784,11 +3797,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
+    finance = getattr(_state["solver_config"], "finance", None)
+    tax_pack = finance.get("tax_pack_id") if isinstance(finance, dict) else None
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
+        return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
+    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                      ic_current=(current[0] if current else None, why))
 
 
@@ -4425,11 +4440,21 @@ def get_eh_redundancy():
 
 @results_router.get("/eh_levers")
 def get_eh_levers():
-    """Last import/storage lever comparison table (Phase 3c). 204 if none."""
+    """
+    Last import/storage lever comparison table (Phase 3c). 204 if none.
+
+    A later solve clears the stored table; the study record's report keeps its
+    copy, which is served with ``stale: true`` (as `/eh_reference_design` does).
+    """
+    from services.adequacy.eh_report import record_report
+
     table = _state.get("eh_lever_comparison")
-    if not table:
-        return Response(status_code=204)
-    return table
+    if table:
+        return table
+    kept = record_report(_state.get("eh_study"))
+    for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
+        kept = kept.get(key) if isinstance(kept, dict) else None
+    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

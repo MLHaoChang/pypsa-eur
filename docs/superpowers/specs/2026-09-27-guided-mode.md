@@ -207,7 +207,7 @@ The initial `uiMode` is computed by `initialUiMode(FIRST_RUN)`. If the store did
 
 ### 3.3 Switch
 
-- `AppHeader.tsx`: a segmented control `data-testid="ui-mode-switch"` with two buttons `ui-mode-guided` / `ui-mode-expert`, placed immediately left of the status pill (before the block at `AppHeader.tsx:~1000`). `aria-pressed` reflects the mode. Hover titles: Guided — "A step-by-step hub design with the assistant doing the engineering; advanced panels are hidden but reachable through the assistant."; Expert — "Every panel and tab, as today." Click → `setUiMode(m, { explicit: true })`; a toast "Guided mode on — advanced panels hidden, ask the assistant for any of them" / "Expert mode on".
+- `AppHeader.tsx`: a segmented control `data-testid="ui-mode-switch"` with two buttons `ui-mode-guided` / `ui-mode-expert`, at the right of the header: the runs indicator, the status, Run and then this switch, so that Run and the switch keep their places. `aria-pressed` reflects the mode. Hover titles: Guided — "A step-by-step hub design with the assistant doing the engineering; advanced panels are hidden but reachable through the assistant."; Expert — "Every panel and tab, as today." Click → `setUiMode(m, { explicit: true })`; a toast "Guided mode on — advanced panels hidden, ask the assistant for any of them" / "Expert mode on".
 - `CommandPalette.tsx`: entry `id: 'act-ui-mode'`, title "Switch to Guided mode" / "Switch to Expert mode" (next state, like `act-toggle-theme` at 466), same action.
 
 ### 3.4 New-project rule (G4, literal)

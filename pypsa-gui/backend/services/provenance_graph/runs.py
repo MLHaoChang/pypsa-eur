@@ -25,6 +25,7 @@ An unreadable current fingerprint is stale (fail closed, ADR-0001). Reads only: 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import threading
 import weakref
 from dataclasses import dataclass
@@ -311,6 +312,8 @@ class RunsRead:
     study_edited: bool | None  # `study_state.edited_since`; None: no captured revision
     study_corrected: bool  # `study_state.corrected_since`
     revision: int
+    # The solve rules the stored plan was not made under (`solve_rules.outdated`).
+    outdated_rules: tuple[str, ...] = ()
 
 
 def _records(ctx) -> dict:
@@ -345,7 +348,14 @@ def _records(ctx) -> dict:
         else None,
         "study_corrected": done and study_state.corrected_since(record, ctx=ctx),
         "revision": revision,
+        "outdated_rules": _outdated_rules(ctx) if isinstance(solved, str) else (),
     }
+
+
+def _outdated_rules(ctx) -> tuple[str, ...]:
+    from services.solver import solve_rules
+
+    return solve_rules.outdated_in(ctx)
 
 
 def _is_active(ctx) -> bool:
@@ -464,6 +474,17 @@ def add_runs(b, r: RunsRead) -> None:
                 "matches",
                 lambda: "differs" if dispatch == "stale" else "matches",
             ),
+        )
+    )
+
+    rules = r.outdated_rules
+    b.node(Node("input", "input:solve_rules", rules))
+    b.edge(
+        Edge(
+            "derived_from",
+            opt,
+            "input:solve_rules",
+            pins.Pin("the app's solve rules", (), lambda: rules),
         )
     )
 
@@ -597,6 +618,15 @@ def kept_run_withheld(n) -> bool:
 
 def read_runs(ctx=None) -> RunsRead:
     return read(cached=True) if ctx is None else read(ctx, cached=True)
+
+
+def only_rules_changed(ctx=None) -> bool:
+    """Whether the optimisation is out of date for one reason alone: the app's solve rules changed, not an input."""
+    r = read_runs(ctx)
+    if not r.outdated_rules:
+        return False
+    rest = dataclasses.replace(r, outdated_rules=())
+    return results_verdicts(rest)["optimisation"].state == "fresh"
 
 
 def results_verdicts(r: RunsRead) -> dict[str, Verdict]:

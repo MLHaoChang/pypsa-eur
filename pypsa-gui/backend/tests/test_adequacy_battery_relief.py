@@ -181,6 +181,101 @@ def test_the_battery_of_a_section_that_is_cut_off_counts_there(states):
     _is(_run(inp), 0.0, 0.0)
 
 
+def _sized(load, mw, units=(), stores=()):
+    names = ("f", "g")[: len(mw)]
+    return M.PocketSpec(
+        "ward",
+        tuple((x, 0.01, 6.0) for x in names),
+        np.full(H, load),
+        units=units,
+        stores=stores,
+        feeder_mw=tuple(np.full(H, float(x)) for x in mw),
+    )
+
+
+def test_a_section_short_of_a_feeder_plans_only_with_what_it_still_takes(states):
+    """With nothing out the battery shaves 100 - 80 = 20 MW. With one feeder left the section takes 20 of its 30 MW, so
+    90 - 80 = 10 MW of shaving are planned: 90 - 40 - 10 = 40 are missing on the site and 10 in the section."""
+    states(f=range(4), a=range(4))
+    units = [_unit("a", 40.0), _unit("b", 40.0)]
+    inp = _inputs(units, 100.0, [_bat()], pockets=(_sized(30.0, (20.0, 20.0)),))
+    _is(_run(inp), 4.0, 4 * (40.0 + 10.0))
+
+
+def test_the_battery_of_a_section_short_of_a_feeder_counts_there(states):
+    """The rule is about the grid connection; behind a feeder that is too small the section's own battery works."""
+    states(f=range(4))
+    inp = _inputs(
+        TWO,
+        80.0,
+        [_bat("ups")],
+        pockets=(_sized(30.0, (20.0, 20.0), stores=("ups",)),),
+    )
+    _is(_run(inp), 0.0, 0.0)
+
+
+@pytest.mark.parametrize("flow", [False, True], ids=["whole hours", "within a step"])
+def test_a_held_draw_and_a_charging_draw_of_one_step_do_not_touch_each_other(flow):
+    """Draw 0: 30 MW missing, 10 of them planned, the second store free for the rest. Draw 1: 50 MW to spare, of which
+    the feeders of the first store's section let 4 through. Each has to come out as it does alone."""
+    e, eff_s, eff_d = np.array([100.0, 100.0]), np.array([0.9, 0.9]), np.ones(2)
+    deficit, soc = np.array([30.0, -50.0]), np.array([[60.0, 60.0], [50.0, 50.0]])
+    power = np.full((2, 2), 12.0)
+    first = np.array([10.0, -50.0])
+    free = np.array([[False, False], [True, False]])
+    split = M.Split(first, deficit - first, free, np.array([True, False]))
+    room = np.array([[9.0, 4.0]])
+
+    def run(cols):
+        now, part = (
+            soc[:, cols].copy(),
+            M.Split(first[cols], split.rest[cols], free[:, cols], split.mixed[cols]),
+        )
+        if flow:
+            inside = np.array([[True, False]])
+            limit = (inside, room[:, cols])
+            return M._fullest_first_split(
+                deficit[cols], now, power[:, cols], e, eff_s, eff_d, part, None, limit
+            )
+        limit = (
+            np.array([0, 1]),
+            np.vstack([room[:, cols], np.full((1, len(cols)), np.inf)]),
+        )
+        order = np.argsort(now, axis=0, kind="stable")
+        left = M._dispatch_split(
+            deficit[cols], now, power[:, cols], e, eff_s, eff_d, order, part, limit
+        )
+        return left, now - soc[:, cols]
+
+    rest, change = run([0, 1])
+    for d in (0, 1):
+        alone, moved = run([d])
+        assert rest[d] == alone[0] and (change[:, d] == moved[:, 0]).all()
+    # 10 MW of plan from the fullest, 12 from the free one; 4 through the feeders and 12 beside them.
+    assert rest == pytest.approx([30.0 - 10.0 - 12.0, -(50.0 - 4.0 - 12.0)])
+    assert change[:, 1] == pytest.approx([4.0 * 0.9, 12.0 * 0.9])
+
+
+def test_the_rule_holds_in_every_copy_of_the_year_the_maintenance_makes(states):
+    """Half the year ``b`` is away for maintenance. ``a`` out for 5 h: with ``b`` 20 MW are missing and held; without
+    it no connection is left, so the battery helps and 60 of 80 MW are missing."""
+    states(a=range(5))
+    away = ((1, np.ones(H, dtype=bool)),)
+    inp = _inputs(TWO, 80.0, [_bat()], planned_states=((0.5, ()), (0.5, away)))
+    _is(_run(inp), 5.0, 0.5 * 5 * 20.0 + 0.5 * 5 * 60.0)
+    _is(_run(inp, battery_help=True), 2.5, 0.5 * 5 * 60.0)
+
+
+def test_one_more_outage_can_end_a_shortage(states):
+    """Why rare outages are never forced all at once where the rule applies (``rare_outages``): with the connection out
+    as well, the battery may carry the site."""
+    inp = _inputs([_unit("a", 60.0), _unit("g", 20.0)], 80.0, [_bat(mw=80.0)])
+    states(g=range(5))
+    _is(_run(inp), 5.0, 100.0)
+    states(a=range(5))
+    _is(_run(inp), 0.0, 0.0)
+
+
 # ── B3: with and without a control on one site ─────────────────────────────
 
 

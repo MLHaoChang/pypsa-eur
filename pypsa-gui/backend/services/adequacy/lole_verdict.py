@@ -41,6 +41,7 @@ from __future__ import annotations
 import math
 
 __all__ = [
+    "deciding_outages",
     "event_hours",
     "goal_fields",
     "lole_verdict",
@@ -75,11 +76,35 @@ def _settle(lole: float, hi: float, target: float, n: int, max_draws: int):
     return need, None
 
 
+def deciding_outages(lines, excess_h) -> list[dict]:
+    """The fewest of ``rare_outages``' lines, largest first, without which the
+    upper end would be ``excess_h`` lower: the ones that hold a pass back."""
+    out = []
+    for line in sorted(lines or (), key=lambda x: -float(x["upper_h"])):
+        if excess_h <= 0.0:
+            break
+        out.append(line)
+        excess_h -= float(line["upper_h"])
+    return out
+
+
 def lole_verdict(
-    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, other_h=None
+    lole_h,
+    lole_ci,
+    target_h,
+    event_h,
+    n_samples,
+    max_draws,
+    rare_outages=None,
+    other_h=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
+
+    ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
+    ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
+    an outage that was not drawn, so their hours count on that arm too.
+
     ``other_h``: a second estimate that may be the right one as well
     (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree."""
     lole = float(lole_h)
@@ -106,13 +131,31 @@ def lole_verdict(
     if lole > target:
         out["verdict"] = "miss"
         return out
-    if confident or (event_h is not None and lole + float(event_h) <= target):
+    rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
+    if confident or (event_h is not None and lole + float(event_h) + rare_h <= target):
         out["verdict"] = "pass"
         return out
     out["verdict"] = "not_confident"
     out["settle_draws"], out["settle_reason"] = _settle(
-        lole, hi, target, int(n_samples), int(max_draws)
+        lole, hi - rare_h, target, int(n_samples), int(max_draws)
     )
+    if rare_h > 0.0:
+        # Below the goal on either arm once these are seen; all of them when
+        # the simulation's own range is above it too.
+        arm = math.inf if event_h is None else lole + float(event_h) + rare_h
+        held = deciding_outages(rare_outages, min(hi, arm) - target)
+        need = max(int(r["draws_needed"]) for r in held)
+        if min(hi, arm) - rare_h <= target:
+            # The simulation alone would pass: these lines hold it back.
+            out["held_by"] = [r["name"] for r in held]
+        if need > max_draws:
+            out["settle_draws"], out["settle_reason"] = (
+                None,
+                (f"beyond the limit of {int(max_draws)} draws"),
+            )
+        elif out["settle_draws"] is not None or hi - rare_h <= target:
+            out["settle_draws"] = max(need, out["settle_draws"] or 0)
+            out["settle_reason"] = None
     return out
 
 
@@ -147,6 +190,11 @@ def not_confident_copy(
         if event is not None
         else "the study did not report how much one more sampled draw is worth"
     )
+    if goal.get("held_by"):
+        from services.adequacy.rare_outages import quoted
+
+        names = quoted(goal["held_by"])
+        event_clause = f"the draws hold too few outages of {names} to rule them out"
     settle = settle_text(goal)
     return (
         f"Not confident: no plan was confirmed to meet {target_h:g} h. The "

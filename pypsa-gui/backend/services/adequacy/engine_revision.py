@@ -14,7 +14,15 @@ the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
 
-Revision 3 (BATTERY-RELIEF-2): while a grid connection is in service a battery
+Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
+It can only take a "pass" away, so an older study that says "pass" is marked,
+whatever its network, and any other verdict stands.
+
+Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
+MW. The hours themselves change, so an older study with such feeders is marked
+whatever it says.
+
+Revision 19 (BATTERY-RELIEF-2): while a grid connection is in service a battery
 relieves it only through a stated automatic control. A record from before it is
 spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
@@ -25,7 +33,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 19
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -58,9 +66,13 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if isinstance(made_with, int) and made_with >= 2:
-        return _battery_rule_may_matter(n) or _joins_links(n)
-    return not _unaffected(n) or _battery_rule_may_matter(n)
+    revision = made_with if isinstance(made_with, int) else 1
+    report = record["report"]
+    if revision < 4 and (_may_have_passed(report) or _has_critical_feeders(report)):
+        return True
+    if _battery_rule_may_matter(n) or _joins_links(n):
+        return True
+    return revision < 2 and not _unaffected(n)
 
 
 def corrected_text(n=None) -> str:
@@ -95,7 +107,7 @@ def _battery_rule_may_matter(n) -> bool:
 
 
 def _joins_links(n) -> bool:
-    """Whether several Links are one connection, which fail together from revision 3 on."""
+    """Whether several Links are one connection, which fail together from revision 19 on."""
     from services.adequacy.grid_connection import connection_groups
 
     groups = connection_groups(n, n.links.index)
@@ -146,6 +158,27 @@ def _has_mc_figures(report) -> bool:
         or (s.get("stage") in _MC_STAGES and s.get("status") in ("run", "aborted"))
         for s in stages
     )
+
+
+def _may_have_passed(report) -> bool:
+    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    part = report
+    for key in ("sections", "certification", "payload", "verdict"):
+        if part is None:
+            return False
+        if not isinstance(part, dict):
+            return True
+        part = part.get(key)
+    return part == "pass"
+
+
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus; only
+    asked where its payload was readable (``_may_have_passed``)."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = (part or {}).get(key)
+    return bool((part or {}).get("critical_feeders"))
 
 
 def _unaffected(n) -> bool:

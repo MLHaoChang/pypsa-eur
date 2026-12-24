@@ -7,6 +7,7 @@ import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
+import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -164,6 +165,10 @@ export function ResultsCard() {
   const lcoh = report ? lcohChip(report) : null
   // The cost of ammonia per t, where the design synthesises it (issue 28a); the study's figure only.
   const lcoa = report?.tea?.lcoa_eur_per_t ?? null
+  // A cost from before the app counted plants for their years in service only: withheld, with the reason.
+  const oldCosts = report?.tea?.unit_costs_out_of_date === true
+  const lcohReason = oldCosts && lcoh?.status === 'not_established' ? lcoh.note : null
+  const lcoaReason = oldCosts && report?.tea?.lcoa_status === 'not_established' ? report.tea.lcoa_note : null
   const teaCurrency = report?.tea?.currency || 'EUR'
   const project = useUIStore(s => s.currentProject)
   const multiPeriod = report?.period_basis === 'npv_multi_period'
@@ -325,13 +330,17 @@ export function ResultsCard() {
       {/* An edit since the study makes the study's figures out of date too: the edited banner is their
           mark, and the headline's mixed-source line and chart then say so (review P1, GK B G1). */}
       <ResultsHeadline reliability={{ ...reliability, stale: stale || outOfDate }}
-        freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost != null && (
+        freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost == null ? report?.cost_note && (
+        <Kpi testId="hub-results-cost" headline
+          label={costTileLabel(report.period_basis, periods.data?.periods, report.valued_to_year)}
+          value="" state="stale" reason={report.cost_note} />
+      ) : (
         // The cost of the planned design at the pack's energy target, without
         // shortfall costs — never "the cost of your goal" (P24-FE gate B1).
         // The shared KPI tile (UX S6, G-item 2), the glossary text on hover.
         <Kpi testId="hub-results-cost" headline
           label={costTileLabel(report?.period_basis, periods.data?.periods, report?.valued_to_year)}
-          value={cost != null ? signedMoney(cost, 'EUR') : '—'} fromStudy={solved === false && !stale && !freshnessUnknown}
+          value={signedMoney(cost, 'EUR')} fromStudy={solved === false && !stale && !freshnessUnknown}
           hint={solved === false && !stale && !freshnessUnknown ? `${TERM_FALLBACK.cost_at_target} ${FROM_STUDY_HINT}` : TERM_FALLBACK.cost_at_target}
           // The banner above says "Out of date" once for the card; the tile only dims.
           state="ready" dimmed={stale || freshnessUnknown} />
@@ -347,7 +356,7 @@ export function ResultsCard() {
 
       {/* The product costs share the headline's two-column grid (UX 31): hydrogen left, ammonia right,
           a lone tile in the left column. */}
-      {(lcoh?.value != null || lcoa != null) && (
+      {(lcoh?.value != null || lcoa != null || lcohReason || lcoaReason) && (
         <div data-testid="hub-results-products" className="grid grid-cols-2 gap-2">
           {/* The cost of the product, where the design makes one (issue 28): hydrogen's levelised cost per kg,
               from the study report's TEA block; absent for a design with no electrolyser. */}
@@ -357,6 +366,7 @@ export function ResultsCard() {
               hint="Levelised cost of the hydrogen this design produces, per kilogram, as the study priced it."
               state="ready" dimmed={stale || freshnessUnknown} />
           )}
+          {lcohReason && <Kpi testId="hub-results-lcoh" label="Cost of hydrogen" value="" state="stale" reason={lcohReason} />}
           {/* Ammonia's cost per tonne (issue 28a), the unit of the template's Haber-Bosch flows (t/d);
               absent for a design with no ammonia synthesis. */}
           {lcoa != null && (
@@ -364,6 +374,12 @@ export function ResultsCard() {
               value={`${unitPrice(lcoa, teaCurrency)}/t`}
               hint="Levelised cost of the ammonia this design produces, per tonne, as the study priced it."
               state="ready" dimmed={stale || freshnessUnknown} />
+          )}
+          {lcoaReason && <Kpi testId="hub-results-lcoa" label="Cost of ammonia" value="" state="stale" reason={lcoaReason} />}
+          {lcoh?.value != null && !!report?.tea?.idle_electrolysers?.length && (
+            <p data-testid="hub-results-lcoh-idle" className="col-span-2 text-[11px] text-muted">
+              {idleElectrolysersNote(report.tea.idle_electrolysers)}
+            </p>
           )}
         </div>
       )}

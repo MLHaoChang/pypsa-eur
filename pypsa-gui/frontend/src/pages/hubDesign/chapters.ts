@@ -40,6 +40,8 @@ export interface ChapterTile {
   value: string
   unit?: string
   basis?: string
+  /** What the figure leaves out, on a line of its own that wraps (the unit never does). */
+  caveat?: string
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
@@ -164,7 +166,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     lead, label: figureName(id),
     value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
     basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
-    reason: stale ? 'The inputs changed since the case ran.' : undefined,
+    reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
   }
 }
 
@@ -194,7 +196,8 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
     label, value: `${after.pass} of ${after.judged}`, open,
-    unit: ['checks pass', ...left].join(' · '),
+    unit: 'checks pass',
+    caveat: left.join(' · ') || undefined,
     state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,

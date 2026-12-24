@@ -188,6 +188,8 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
+    # E4-06: what each carries per snapshot, for ``pocket_series``; not payload.
+    critical_feeder_mw: dict = field(default_factory=dict)
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -374,13 +376,13 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
     so an outage of such a Link is never drawn by the MC itself."""
-    from services.adequacy.critical_feeders import critical_feeder_rows
+    from services.adequacy.critical_feeders import critical_feeders
 
     scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders = critical_feeder_rows(
+    scope.critical_feeders, scope.critical_feeder_mw = critical_feeders(
         n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
         import_links=list(scope.import_links))
     return scope
@@ -1345,7 +1347,9 @@ def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
     (for a bounded row an upper bound, its ``upper_bound`` flag set)."""
     from services.adequacy import critical_feeders as cf
 
-    pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg)
+    pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg,
+                               feeder_mw=scope.critical_feeder_mw)
+    cf.name_partial_feeders(scope.critical_feeders, pockets)
     years = float(getattr(inputs, "nyears", 0.0) or 0.0)
     w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
     for p in pockets:
