@@ -283,3 +283,64 @@ def test_the_replanning_loop_does_not_converge_on_an_open_goal(monkeypatch):
     row = feedback._check_row(FT.Template.ram(me, {}, {"round": 1}))
     assert row["ok"] is True
     assert "2027 has no" in feedback._unjudged("ram", row)
+
+
+def _down_without_grid(net):
+    net = net.copy()
+    net.links.loc["import", "p_nom"] = 0.0
+    return _down(net)
+
+
+def test_a_unit_that_grows_counts_at_its_size_in_each_period():
+    """10 MW at first, 25 more from 2030 on: neither the plan's one size (35 MW) in
+    2027 nor the first one in 2030. A unit whose first part is retired by 2030 stays
+    with its second part."""
+    n = _site({2027: 38.0, 2030: 38.0})
+    n.generators.loc["g2", ["p_nom", "p_nom_opt", "p_nom_extendable"]] = [
+        10.0,
+        35.0,
+        True,
+    ]
+    n.generators.loc["old", ["build_year", "lifetime"]] = [2020, 10]
+    n.generators.loc["old", ["p_nom_opt", "p_nom_extendable"]] = [18.0, True]
+    part = {"build_year": 2030, "lifetime": 25}
+    n.meta["vintage_results"] = {
+        "Generator": {
+            "g2": {"initial_capacity": 10.0, "periods": [{**part, "p_nom_opt": 25.0}]},
+            "old": {"initial_capacity": 10.0, "periods": [{**part, "p_nom_opt": 8.0}]},
+        }
+    }
+    sizes = {
+        s: net.generators["p_nom_opt"].to_dict()
+        for s, _, net in rbd_stages.stage_networks(n)
+    }
+    assert (sizes[2027]["g2"], sizes[2027]["old"]) == (10.0, 10.0)
+    assert (sizes[2030]["g2"], sizes[2030]["old"]) == (35.0, 8.0)
+    # Without the grid only the units of 2030 (43 MW) carry the 38 MW.
+    down = {s: _down_without_grid(net) for s, _, net in rbd_stages.stage_networks(n)}
+    assert down[2027] == 1.0 and down[2030] == pytest.approx(1 - 0.9**2, abs=1e-9)
+
+
+def test_the_study_chain_records_the_worst_period_with_its_check(monkeypatch, tmp_path):
+    import json
+
+    from services.study_chain import bundle_chain as BC
+
+    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
+    plan = rbd.availability(rbd.template_rbd(n).root)
+    monkeypatch.setattr(BC, "_ram_target", lambda r: (plan, {}))
+    monkeypatch.setattr(BC, "_fork_network", lambda r, notes: (n, None))
+    kept = {}
+    monkeypatch.setattr(BC, "_record", lambda *a, **k: kept.update(k))
+    BC._run_ram(
+        SimpleNamespace(
+            fork_dir=str(tmp_path),
+            run_id="r1",
+            network_fingerprint="fp",
+            stop_event=SimpleNamespace(is_set=lambda: False),
+            ledger_keys=[],
+            overrides={},
+        )
+    )
+    check = json.loads(kept["table"][1])["check"]
+    assert check["meets_target"] is False and check["period"] == 2030
