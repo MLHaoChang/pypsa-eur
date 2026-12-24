@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The comparison with the site as it stands is refused with its own reason when its solve stops at a time or iteration limit. Before, the app solved it again without the island rules, as if the site could not meet them. The log and the failure card now say that the solver stopped before it had a valid plan.
