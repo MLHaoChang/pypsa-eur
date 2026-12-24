@@ -1,11 +1,18 @@
 """One source for the unit size (E6-23): what splits an asset of several units, for every reader."""
+
 import math
 from types import SimpleNamespace
 
 import pypsa
 import pytest
 
-from services.adequacy.unit_sizes import MAX_UNITS, UnitSizeConflict, UnitSizeError, UnitSplit, unit_sizes
+from services.adequacy.unit_sizes import (
+    MAX_UNITS,
+    UnitSizeConflict,
+    UnitSizeError,
+    UnitSplit,
+    unit_sizes,
+)
 
 
 def network(**mod):
@@ -21,22 +28,34 @@ def cfg(**units):
 
 
 def island(value, source="user"):
-    return {"units": {"g": {"kind": "genset", "unit_mw": {"value": value, "source": source}}}}
+    return {
+        "units": {
+            "g": {"kind": "genset", "unit_mw": {"value": value, "source": source}}
+        }
+    }
 
 
 def split(mw=40.0, n=None, c=None, isl=None):
-    return unit_sizes(n or network(), "Generator", ["g"], {"g": mw}, c or cfg(), isl)["g"]
+    return unit_sizes(n or network(), "Generator", ["g"], {"g": mw}, c or cfg(), isl)[
+        "g"
+    ]
 
 
-@pytest.mark.parametrize("mw, sizes", [
-    (40.0, (10.0, 10.0, 10.0, 10.0)),
-    (110 / 3, (10.0, 10.0, 10.0, 20 / 3)),   # the data centre template's new generator, by hand
-    (7.0, (7.0,)),
-    (30.005, (10.0, 10.0, 10.005)),           # the solver's rounding joins the last unit
-    (29.995, (10.0, 10.0, 9.995)),
-    (0.005, ()),                              # nothing but rounding: no unit
-    (0.0, ()),
-])
+@pytest.mark.parametrize(
+    "mw, sizes",
+    [
+        (40.0, (10.0, 10.0, 10.0, 10.0)),
+        (
+            110 / 3,
+            (10.0, 10.0, 10.0, 20 / 3),
+        ),  # the data centre template's new generator, by hand
+        (7.0, (7.0,)),
+        (30.005, (10.0, 10.0, 10.005)),  # the solver's rounding joins the last unit
+        (29.995, (10.0, 10.0, 9.995)),
+        (0.005, ()),  # nothing but rounding: no unit
+        (0.0, ()),
+    ],
+)
 def test_whole_units_and_the_rest_as_the_last_one(mw, sizes):
     got = split(mw, c=cfg(g=10.0))
     assert got.sizes_mw == pytest.approx(sizes) and not got.assumed
@@ -53,7 +72,9 @@ def test_the_order_of_the_sources():
 
 
 def test_without_a_size_the_asset_is_one_unit_and_says_it_is_assumed():
-    assert split() == UnitSplit((40.0,), "no unit size entered: counted as one unit", True)
+    assert split() == UnitSplit(
+        (40.0,), "no unit size entered: counted as one unit", True
+    )
     assert split(isl={"units": {"g": {"unit_mw": None}}}).sizes_mw == (40.0,)
 
 
@@ -63,14 +84,22 @@ def test_a_size_the_app_assumed_is_marked_and_gives_way_to_one_that_was_entered(
     for kw in ({"c": cfg(g=20.0)}, {"n": network(g=20.0)}):
         won = split(isl=island(10.0, "assumed"), **kw)
         assert won.sizes_mw == (20.0, 20.0) and not won.assumed
-        assert "10 MW" in won.source and "assumed" in won.source      # the reader learns what was set aside
+        assert (
+            "10 MW" in won.source and "assumed" in won.source
+        )  # the reader learns what was set aside
 
 
-@pytest.mark.parametrize("kw, places", [
-    ({"c": cfg(g=20.0), "isl": island(10.0)}, ("solver settings", "island settings")),
-    ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("solver settings", "p_nom_mod")),
-    ({"n": network(g=20.0), "isl": island(10.0)}, ("p_nom_mod", "island settings")),
-])
+@pytest.mark.parametrize(
+    "kw, places",
+    [
+        (
+            {"c": cfg(g=20.0), "isl": island(10.0)},
+            ("solver settings", "island settings"),
+        ),
+        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("solver settings", "p_nom_mod")),
+        ({"n": network(g=20.0), "isl": island(10.0)}, ("p_nom_mod", "island settings")),
+    ],
+)
 def test_two_different_sizes_that_were_entered_are_refused_by_name(kw, places):
     with pytest.raises(UnitSizeConflict) as err:
         split(**kw)
@@ -105,4 +134,6 @@ def test_each_asset_has_its_own_size_and_the_network_is_not_changed():
 def test_the_island_settings_speak_of_generators_and_links_only():
     n = network()
     n.add("StorageUnit", "g", bus="b", p_nom=40.0)
-    assert unit_sizes(n, "StorageUnit", ["g"], {"g": 40.0}, cfg(), island(10.0))["g"].sizes_mw == (40.0,)
+    assert unit_sizes(n, "StorageUnit", ["g"], {"g": 40.0}, cfg(), island(10.0))[
+        "g"
+    ].sizes_mw == (40.0,)

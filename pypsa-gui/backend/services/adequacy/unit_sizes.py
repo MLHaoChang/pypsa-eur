@@ -12,6 +12,7 @@ one unit comes from the first of these that names it:
 A size the app assumed (the island settings carry a ``source``) gives way to one that was entered. Two entered sizes
 that differ are refused, naming both places. This module reads the network and the settings only, never a solve, so a
 stored study can be read again."""
+
 from __future__ import annotations
 
 import math
@@ -23,7 +24,11 @@ ROUNDING = 1e-3
 #: More units than this from one asset is a mistyped size, not a plant.
 MAX_UNITS = 1000
 
-SETTINGS, BUILD_STEP, ISLAND = "the solver settings", "the asset's build step (p_nom_mod)", "the island settings"
+SETTINGS, BUILD_STEP, ISLAND = (
+    "the solver settings",
+    "the asset's build step (p_nom_mod)",
+    "the island settings",
+)
 ONE_UNIT = "no unit size entered: counted as one unit"
 
 _FRAMES = {"Generator": "generators", "Link": "links", "StorageUnit": "storage_units"}
@@ -46,12 +51,20 @@ class UnitSplit(NamedTuple):
 
 
 def _entered(name: str, value) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and value > 0):
-        raise UnitSizeError(f"The unit size of “{name}” in {SETTINGS} must be a number of MW above 0, got {value}.")
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not (math.isfinite(value) and value > 0)
+    ):
+        raise UnitSizeError(
+            f"The unit size of “{name}” in {SETTINGS} must be a number of MW above 0, got {value}."
+        )
     return float(value)
 
 
-def _known(n, component: str, name: str, overrides: Mapping, island: Mapping | None) -> list[tuple[str, float, bool]]:
+def _known(
+    n, component: str, name: str, overrides: Mapping, island: Mapping | None
+) -> list[tuple[str, float, bool]]:
     """``(place, MW, assumed)`` of every place that names a size, in the module's order."""
     out = []
     if name in overrides:
@@ -62,7 +75,11 @@ def _known(n, component: str, name: str, overrides: Mapping, island: Mapping | N
         out.append((BUILD_STEP, step, False))
     if component != "StorageUnit":
         cell = (((island or {}).get("units") or {}).get(name) or {}).get("unit_mw")
-        value, source = (cell.get("value"), cell.get("source")) if isinstance(cell, Mapping) else (cell, None)
+        value, source = (
+            (cell.get("value"), cell.get("source"))
+            if isinstance(cell, Mapping)
+            else (cell, None)
+        )
         size = float(value or 0.0)
         if math.isfinite(size) and size > 0:
             out.append((ISLAND, size, source == "assumed"))
@@ -76,15 +93,23 @@ def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:
     rest = mw - whole * unit
     count = whole + (rest > ROUNDING * unit)
     if count > MAX_UNITS:
-        raise UnitSizeError(f"“{name}”: {mw:g} MW in units of {unit:g} MW gives {count} units, more than {MAX_UNITS}. "
-                            "Check the unit size.")
+        raise UnitSizeError(
+            f"“{name}”: {mw:g} MW in units of {unit:g} MW gives {count} units, more than {MAX_UNITS}. "
+            "Check the unit size."
+        )
     if count == whole:
         return (unit,) * (whole - 1) + (mw - (whole - 1) * unit,)
     return (unit,) * whole + (rest,)
 
 
-def unit_sizes(n, component: str, names: Iterable[str], capacity_mw: Mapping[str, float], cfg,
-               island: Mapping | None = None) -> dict[str, UnitSplit]:
+def unit_sizes(
+    n,
+    component: str,
+    names: Iterable[str],
+    capacity_mw: Mapping[str, float],
+    cfg,
+    island: Mapping | None = None,
+) -> dict[str, UnitSplit]:
     """``{name: UnitSplit}``: ``capacity_mw`` of each asset, solved or planned, in units of its size.
 
     Whole units and the rest as the last one, so the sum is the capacity and no unit is larger than its size but for
@@ -98,8 +123,10 @@ def unit_sizes(n, component: str, names: Iterable[str], capacity_mw: Mapping[str
         entered = [k for k in known if not k[2]]
         for place, size, _ in entered[1:]:
             if not math.isclose(size, entered[0][1], rel_tol=ROUNDING):
-                raise UnitSizeConflict(f"The unit size of “{name}” is {entered[0][1]:g} MW in {entered[0][0]} and "
-                                       f"{size:g} MW in {place}. Make them equal, or remove one.")
+                raise UnitSizeConflict(
+                    f"The unit size of “{name}” is {entered[0][1]:g} MW in {entered[0][0]} and "
+                    f"{size:g} MW in {place}. Make them equal, or remove one."
+                )
         if math.isnan(mw):
             out[name] = UnitSplit((mw,), "the capacity is not known", True)
         elif not known:
@@ -107,7 +134,13 @@ def unit_sizes(n, component: str, names: Iterable[str], capacity_mw: Mapping[str
         else:
             place, size, assumed = (entered or known)[0]
             source = f"{size:g} MW from {place}" + (", assumed" if assumed else "")
-            if aside := [k for k in known if k[2] and entered and not math.isclose(k[1], size, rel_tol=ROUNDING)]:
-                source += f"; the {aside[0][1]:g} MW assumed in {aside[0][0]} are not used"
+            if aside := [
+                k
+                for k in known
+                if k[2] and entered and not math.isclose(k[1], size, rel_tol=ROUNDING)
+            ]:
+                source += (
+                    f"; the {aside[0][1]:g} MW assumed in {aside[0][0]} are not used"
+                )
             out[name] = UnitSplit(_split(name, mw, size), source, assumed)
     return out
