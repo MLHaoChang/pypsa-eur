@@ -336,6 +336,8 @@ export interface BandDistance {
 export interface InvestScope {
   /** Smallest distance to the operator's reactive limits (CAP-RESERVE-1), each hour against its own limit. */
   band_distance?: BandDistance[]
+  /** Leading reactive demands the campus file leaves out; absent when there are none. `band_distance` lacks them. */
+  leading_left_out?: { load: string; mvar: number }[]
   /** Hours at a power the operator's curve does not cover: they have no limit and no distance. */
   band_hours_outside?: number
   pcc_switchgear: 'campus' | 'grid_operator'

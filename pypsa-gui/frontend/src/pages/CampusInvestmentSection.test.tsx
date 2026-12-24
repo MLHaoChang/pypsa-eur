@@ -1036,6 +1036,20 @@ describe('which result feeds the investment case', () => {
     expect(line.className).toContain('text-warn')
   })
 
+  it('does not call the distance judged while a leading reactive demand is left out, for either choice', async () => {
+    const scope = { ...results().scope!, leading_left_out: [{ load: 'cooling', mvar: 2 }, { load: 'IT', mvar: 0.5 }],
+      band_distance: [{ direction: 'export' as const, mvar: 6.25, period: 2035, hour: 3, band_mvar: 10 }] }
+    const joint = { ...milpOf(), scope }
+    api.state.mockResolvedValue(stateWith({ ...results(), scope }, { milp: { status: null, results: joint, stale: false } }))
+    renderPanel()
+    const lines = await screen.findAllByTestId('invest-band-distance')
+    expect(lines.map(l => l.textContent)).toEqual(Array(2).fill(
+      "Distance to the operator's reactive limit: 6.25 Mvar when the site supplies reactive power (2035, hour 3). "
+      + 'Calculated with everything in service, without outages. Leaves out a leading reactive demand: '
+      + 'cooling (2.00 Mvar), IT (0.50 Mvar), so the true distance is smaller when the site supplies reactive power. '))
+    for (const l of lines) expect(l.className).toContain('text-warn')
+  })
+
   it('says why the least cost feeds it when a joint optimisation is stale', async () => {
     api.state.mockResolvedValue(stateWith(results(), {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))
