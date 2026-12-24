@@ -30,10 +30,10 @@ concave in S_x, so the chord is an inner bound: the LP credits PCS Q at rated P,
 than the exact circle the forward check (`gridspine.static.campus_reactive`) uses. The PF allowance stays signed
 on p_tr, so an export hour needs the loss and gets no allowance.
 
-Several investment periods in one solve over the whole horizon (issue 39): every row reads its own period's hours.
+Several investment periods in one solve over the whole horizon (integrated-design 39): every row reads its own period's hours.
 A converter's S_x counts in the periods its Store and its charger both stand in, never before they are built or
-after they retire. Q_ss and Q_dyn are bought per period and stand from then on (the tags hold no lifetime), so
-each is one size per period that never falls while the Link stands; where the Link does not stand there is no pq
+after they retire. The STATCOM is bought per period and stands from then on (the tags hold no lifetime): its total
+Q_ss + Q_dyn never falls while the Link stands, and each period splits it anew between the two slices; where the Link does not stand there is no pq
 row and no STATCOM. A size costs its typed annual cost in every period it stands, times the period's objective
 weight, as PyPSA charges every other investment. An LP over a part of the horizon that spans periods (the myopic
 look-ahead) is refused. A result over periods carries `by_period`; `standing(n, period)` reads one of them.
@@ -204,7 +204,7 @@ def _wrap_with_pcs_statcom(network: "pypsa.Network", user_fn, log_queue=None):
             user_fn(n, snapshots)
         stores, link = _check(n)
         _add_rows(n, snapshots, stores, link, emit)
-        lps.built(n.model, _period_of(snapshots), _standing_stores(n, _periods(snapshots)))
+        lps.built(n.model, _period_of(snapshots), _standing_stores(n, periods_of(snapshots)))
 
     return pcs_statcom_fn
 
@@ -213,7 +213,7 @@ def _plain(period):
     return period.item() if hasattr(period, "item") else period
 
 
-def _periods(snapshots) -> list:
+def periods_of(snapshots) -> list:
     """The investment periods `snapshots` span, in order; [None] on flat snapshots."""
     if not isinstance(snapshots, pd.MultiIndex):
         return [None]
@@ -222,24 +222,24 @@ def _periods(snapshots) -> list:
 
 def _period_of(snapshots):
     """The investment period an LP decides: its only one, or the first of several. None on flat snapshots."""
-    return _periods(snapshots)[0]
+    return periods_of(snapshots)[0]
 
 
-def _in_period(index, period) -> np.ndarray:
+def hours_in(index, period) -> np.ndarray:
     """The positions in `index` of the hours of `period` (all of them for None)."""
     if period is None:
         return np.arange(len(index))
     return np.flatnonzero(index.get_level_values(0) == period)
 
 
-def _stands(n, component: str, name: str, period) -> bool:
+def stands(n, component: str, name: str, period) -> bool:
     """Whether the asset is built and not retired in `period`, by PyPSA's own activity rule."""
     return bool(n.components[component].get_active_assets(period).get(name, False))
 
 
 def store_stands(n, store: str, period) -> bool:
     """Whether a split storage's converter stands in `period`: its Store and its charger both do."""
-    return _stands(n, "Store", store, period) and _stands(n, "Link", n.stores.at[store, "charger"], period)
+    return stands(n, "Store", store, period) and stands(n, "Link", n.stores.at[store, "charger"], period)
 
 
 def _standing_stores(n, periods: list) -> dict:
@@ -299,7 +299,7 @@ def _p_nom(n, link: str):
 
 
 def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
-    periods = _periods(snapshots)
+    periods = periods_of(snapshots)
     if len(periods) > 1 and len(snapshots) != len(n.snapshots):
         raise PcsStatcomRefusal("the PCS/STATCOM rows hold several investment periods only in one solve over the "
                                 "whole horizon; run the periods myopically without a look-ahead")
@@ -313,7 +313,7 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
               for p in periods}
     k_loss = t["pq_x_pu"] * t["pq_p_cap_mw"] / (t["pq_pf"] ** 2 * t["pq_s_n_mva"])
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
-    link_on = [p for p in periods if _stands(n, "Link", link, p)]
+    link_on = [p for p in periods if stands(n, "Link", link, p)]
     q_set = n.get_switchable_as_dense("Load", "q_set").loc[snapshots]
     q_load = q_set[n.loads.index[n.loads["bus"] == t["bus1"]]].sum(axis=1)
     margin = float(t.get("pq_q_margin_mvar", np.nan))
@@ -321,6 +321,10 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
         q_load = q_load + margin
 
     q_ss, q_dyn = (_statcom_size(m, name, periods, link_on) for name in ("Statcom-q_ss", "Statcom-q_dyn"))
+    for before, after in zip(periods, periods[1:]):         # what is bought stays, for either slice
+        if before in link_on and after in link_on:
+            m.add_constraints(_at(q_ss, after) + _at(q_dyn, after) - _at(q_ss, before) - _at(q_dyn, before) >= 0,
+                              name=f"Statcom-stays-{after}")
     abs_p = m.add_variables(lower=0, coords=[snapshots], name="PQ-abs_p")
     rows = 0
     if link_on:                     # PyPSA gives a Link that stands in none of the periods no flow variable
@@ -351,7 +355,7 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
                 rows += 1
     if "pq" in ROWS:
         for period in link_on:
-            hours = _in_period(snapshots, period)
+            hours = hours_in(snapshots, period)
             a = abs_p.isel(snapshot=hours)
             lhs = _at(q_ss, period) - k_loss * a + tan_req * p_tr.isel(snapshot=hours)
             if on[period]:
@@ -372,16 +376,11 @@ _PERIOD_DIM = "statcom_period"
 
 
 def _statcom_size(m, name: str, periods: list, link_on: list):
-    """One STATCOM slice: a single variable for one period, else one per period that never falls from a period to
-    the next while the Link stands (what is bought stays) and is 0 where it does not."""
+    """One STATCOM slice: a single variable for one period, else one per period, 0 where the Link does not stand."""
     if len(periods) == 1:
         return m.add_variables(lower=0, upper=np.inf if link_on else 0, name=name)
     upper = pd.Series([np.inf if p in link_on else 0.0 for p in periods], pd.Index(periods, name=_PERIOD_DIM))
-    size = m.add_variables(lower=0, upper=upper, name=name)
-    for before, after in zip(periods, periods[1:]):
-        if before in link_on and after in link_on:
-            m.add_constraints(_at(size, after) - _at(size, before) >= 0, name=f"{name}-stays-{after}")
-    return size
+    return m.add_variables(lower=0, upper=upper, name=name)
 
 
 def _at(size, period):
@@ -397,9 +396,9 @@ def _as_array(series: pd.Series, idx: pd.Index):
 
 def solution(n: "pypsa.Network") -> dict:
     """The solved S_x per store (MVA), Q_ss and Q_dyn (Mvar), read from the model after the solve. Over several
-    periods Q_ss and Q_dyn are the largest, and `by_period` holds what stands in each: {period: {"q_ss", "q_dyn",
+    periods Q_ss and Q_dyn are those of the period with the largest STATCOM, and `by_period` holds what stands in each: {period: {"q_ss", "q_dyn",
     "s_x"}}."""
-    return _read_solution(n.model, _standing_stores(n, _periods(n.snapshots)))
+    return _read_solution(n.model, _standing_stores(n, periods_of(n.snapshots)))
 
 
 def standing(n: "pypsa.Network", period=None) -> dict:
@@ -421,14 +420,13 @@ def _model_solution(m, stores: dict | None = None) -> dict | None:
 
 def _read_solution(m, stores: dict | None = None) -> dict:
     q_ss, q_dyn = (m.variables[name].solution for name in ("Statcom-q_ss", "Statcom-q_dyn"))
-    out = {"q_ss": float(q_ss.max(skipna=False)), "q_dyn": float(q_dyn.max(skipna=False)),
-           "s_x": pd.Series(dtype=float)}
-    if "PCS-s_x" in m.variables:
-        out["s_x"] = m.variables["PCS-s_x"].solution.to_pandas()
-    if _PERIOD_DIM in q_ss.dims:
-        out["by_period"] = {p: {"q_ss": float(_at(q_ss, p)), "q_dyn": float(_at(q_dyn, p)),
-                                "s_x": out["s_x"].loc[names]} for p, names in (stores or {}).items()}
-    return out
+    s_x = m.variables["PCS-s_x"].solution.to_pandas() if "PCS-s_x" in m.variables else pd.Series(dtype=float)
+    if _PERIOD_DIM not in q_ss.dims:
+        return {"q_ss": float(q_ss), "q_dyn": float(q_dyn), "s_x": s_x}
+    by_period = {p: {"q_ss": float(_at(q_ss, p)), "q_dyn": float(_at(q_dyn, p)), "s_x": s_x.loc[names]}
+                 for p, names in stores.items()}
+    largest = max(by_period.values(), key=lambda at: at["q_ss"] + at["q_dyn"])
+    return {"q_ss": largest["q_ss"], "q_dyn": largest["q_dyn"], "s_x": s_x, "by_period": by_period}
 
 
 #: `n.meta` key naming what the persisted sizes cover: "horizon" (one LP sized the whole run) or
@@ -553,10 +551,23 @@ def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str
 
 def _standing_record(n, sol: dict) -> dict:
     """`STANDING_KEY`'s value for the one solve `sol` over the whole horizon."""
-    by_period = sol.get("by_period") or {p: sol for p in _periods(n.snapshots)}
+    by_period = sol.get("by_period") or {p: sol for p in periods_of(n.snapshots)}
     on = _standing_stores(n, list(by_period))
     return {"statcom": [[p, at["q_ss"] + at["q_dyn"]] for p, at in by_period.items()],
             "stores": {str(s): [[p, float(v)] for p in by_period if s in on[p]] for s, v in sol["s_x"].items()}}
+
+
+def _standing_read(n) -> dict | None:
+    """The stored `STANDING_KEY` record; None when the network has none. One that cannot be read books nothing,
+    and `cost_notes` says so."""
+    if STANDING_KEY not in n.meta:
+        return None
+    raw = n.meta[STANDING_KEY]
+    try:
+        return {"statcom": [(p, float(v)) for p, v in raw["statcom"]],
+                "stores": {str(s): [(p, float(v)) for p, v in rows] for s, rows in raw["stores"].items()}}
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {"statcom": [], "stores": {}, "unreadable": True}
 
 
 def cost_notes(n: "pypsa.Network") -> list[str]:
@@ -571,6 +582,9 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
         sized = frame.reindex(columns=list(cols)).loc[tagged.index].notna().all(axis=1)
         notes += [f"{what} {name}: tagged for PCS/STATCOM but no solved size; its cost is not counted"
                   for name in sized.index[~sized]]
+    if (_standing_read(n) or {}).get("unreadable"):
+        notes.append("the record of the PCS/STATCOM sizes per period cannot be read; their cost is not counted. "
+                     "Solve again")
     if n.meta.get(BASIS_KEY) == LAST_SOLVE_BASIS:
         notes.append(LAST_SOLVE_NOTE)
     if n.meta.get(BASIS_KEY) == MAX_BASIS:
@@ -602,13 +616,13 @@ def cost_items(n: "pypsa.Network", weight=None) -> list[tuple[str, object, float
         def weight(period):
             return years_for_period(years_map, period)
 
-    standing_sizes = n.meta.get(STANDING_KEY) or {}
+    record = _standing_read(n)
     split = n.meta.get(PERIODS_KEY) or {}
     years = fom_horizon_factor(n)
 
-    def book(label, unit_cost, size, stands, shares):
-        if stands is not None:
-            return [(label, p, years * unit_cost * float(v) * weight(p)) for p, v in stands]
+    def book(label, unit_cost, size, held, shares):
+        if record is not None:
+            return [(label, p, years * unit_cost * float(v) * weight(p)) for p, v in held]
         return [(label, p, years * unit_cost * size * float(share)) for p, share in shares or [[None, 1.0]]]
 
     items = []
@@ -616,13 +630,13 @@ def cost_items(n: "pypsa.Network", weight=None) -> list[tuple[str, object, float
     if all(c in stores.columns for c in ("pcs_s_x_opt", "pcs_capital_cost")):
         for name, s_x in stores["pcs_s_x_opt"].dropna().items():
             items += book("PCS oversize", float(stores.at[name, "pcs_capital_cost"]), float(s_x),
-                          (standing_sizes.get("stores") or {}).get(str(name)),
+                          record and record["stores"].get(str(name), []),
                           (split.get("stores") or {}).get(str(name)))
     links = n.links
     if all(c in links.columns for c in (*RESULT_LINK_COLUMNS, "statcom_capital_cost")):
         for name, q in links[list(RESULT_LINK_COLUMNS)].dropna().iterrows():
             items += book("STATCOM", float(links.at[name, "statcom_capital_cost"]), float(q.sum()),
-                          standing_sizes.get("statcom"), split.get("statcom"))
+                          record and record["statcom"], split.get("statcom"))
     return items
 
 

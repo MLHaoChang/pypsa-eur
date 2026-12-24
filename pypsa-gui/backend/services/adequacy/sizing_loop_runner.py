@@ -64,8 +64,15 @@ from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
-from services.solver import pcs_statcom as ps
-from services.solver.pcs_statcom import pcs_statcom_tags, solution
+from services.solver.pcs_statcom import (
+    hours_in,
+    pcs_statcom_tags,
+    periods_of,
+    solution,
+    standing,
+    stands,
+    store_stands,
+)
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
@@ -921,9 +928,9 @@ def _gridspine():
 
 def _link_periods(n, link: str) -> list:
     """The investment periods the grid Link stands in ([None] on flat snapshots): the grid checks judge each on its
-    own hours, with what stands then."""
-    periods = ps._periods(n.snapshots)
-    return [p for p in periods if ps._stands(n, "Link", link, p)] or periods
+    own hours, with what stands then. Every period when the Link stands in none."""
+    periods = periods_of(n.snapshots)
+    return [p for p in periods if stands(n, "Link", link, p)] or periods
 
 
 def _worst(rows: list[dict], key) -> tuple[dict, dict]:
@@ -949,12 +956,12 @@ def _pq_in(n, inp, flow, s_n, period) -> dict:
     cr = _gridspine()[0]
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
-    flow = flow.iloc[ps._in_period(flow.index, period)]
+    flow = flow.iloc[hours_in(flow.index, period)]
     q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
-    pq = ps.standing(n, period)
+    pq = standing(n, period)
     q_pcs = 0.0
     for s, s_x in pq["s_x"].items():
         p_mw = _nominal(n.links, "p_nom", n.stores.at[s, "charger"])
@@ -975,22 +982,23 @@ def _escr(n, inp, sizes) -> dict:
     strength = _gridspine()[3]
     rows = []
     for period in _link_periods(n, inp.link):
-        p_n = inp.p_n_mw if inp.p_n_mw is not None else float(load.iloc[ps._in_period(load.index, period)].max())
+        p_n = inp.p_n_mw if inp.p_n_mw is not None else float(load.iloc[hours_in(load.index, period)].max())
         if not p_n > 0:
             continue
-        gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm
-                      if ps.store_stands(n, s, period))
+        here = [s for s in gfm if store_stands(n, s, period)]
+        gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in here)
         escr = strength.escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
         rows.append({"period": period, "ok": escr >= inp.escr_min - 1e-9, "value": escr, "limit": inp.escr_min,
-                     "p_n": p_n})
+                     "p_n": p_n, "gfm": here})
     if not rows:
         raise SizingLoopRefusal(f"P_n must be > 0 for the ESCR check, got {p_n}")
     r, shown = _worst(rows, lambda r: -r["value"])
     if r["ok"]:
         return _check("escr", True, value=r["value"], limit=inp.escr_min, **shown)
-    if not gfm:
+    if not r["gfm"]:        # no purchase can cure it: none is offered, or none stands in the period that fails
+        when = f" in {r['period']}" if gfm else ""
         return _check("escr", False, lever="none", value=r["value"], limit=inp.escr_min,
-                      note="no grid-forming store is offered; the grid alone sets the ESCR", **shown)
+                      note=f"no grid-forming store is offered{when}; the grid alone sets the ESCR", **shown)
     return _check("escr", False,
                   cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, r["p_n"], inp.sk_mva, inp.gfm_credit)},
                   value=r["value"], limit=inp.escr_min, **shown)

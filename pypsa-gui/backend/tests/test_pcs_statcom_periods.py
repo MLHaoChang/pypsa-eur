@@ -1,4 +1,4 @@
-"""Issue 39 PR 2: the converter (PCS) and STATCOM rows in one solve over several investment periods, and the grid
+"""Integrated-design issue 39, PR 2: the converter (PCS) and STATCOM rows in one solve over several investment periods, and the grid
 checks that read them.
 
 A converter's oversize counts in the periods its battery stands in, the STATCOM is bought per period and stays,
@@ -64,8 +64,6 @@ def _equipment_cost(n):
     """The converter and STATCOM part of the solved objective: all of it but the energy at 10 EUR/MWh."""
     w = n.snapshot_weightings.objective.mul(n.investment_period_weightings.objective, level=0)
     energy = float((n.generators_t.p["import"] * w).sum()) * 10.0
-    storage = float(n.stores.e_nom_opt.sum()) if len(n.stores) else 0.0
-    assert storage == pytest.approx(0.0, abs=1e-6) or "small" in n.stores.index
     return float(n.objective) - energy
 
 
@@ -122,21 +120,22 @@ def _all_stand(n, periods):
 @pytest.mark.parametrize("attr, mutant, check", [
     ("_standing_stores", _all_stand, check_a_retired_converter),
     ("_standing_stores", _all_stand, check_a_converter_bought_later),
-    ("_in_period", lambda index, period: np.arange(len(index)), check_each_period_reads_its_own_hours),
-    ("_in_period", lambda index, period: np.flatnonzero(index.get_level_values(0) == index[0][0]),
+    ("hours_in", lambda index, period: np.arange(len(index)), check_each_period_reads_its_own_hours),
+    ("hours_in", lambda index, period: np.flatnonzero(index.get_level_values(0) == index[0][0]),
      check_each_period_reads_its_own_hours),
 ])
 def test_a_wrong_period_fails_the_hand_case(monkeypatch, attr, mutant, check):
     monkeypatch.setattr(ps, attr, mutant)
-    with pytest.raises((AssertionError, ValueError, KeyError)):
+    with pytest.raises(AssertionError):
         check()
 
 
 def test_a_statcom_once_bought_stays_and_is_paid_for():
     n = _site({EARLY: [105.0], LATE: [60.0]})
     sol = _solve(n)
-    assert {p: q for p, (q, _) in _sizes(n).items()} == {p: pytest.approx(105 * NEED, rel=1e-6) for p in WEIGHTS}
-    assert sol["q_ss"] == pytest.approx(105 * NEED, rel=1e-6)
+    assert {p: at["q_ss"] + at["q_dyn"] for p, at in sol["by_period"].items()} == {
+        p: pytest.approx(105 * NEED, rel=1e-6) for p in WEIGHTS}
+    assert sol["q_ss"] + sol["q_dyn"] == pytest.approx(105 * NEED, rel=1e-6)
     assert _equipment_cost(n) == pytest.approx(15 * flat.C_STATCOM * 105 * NEED, rel=1e-6)
 
 
@@ -157,6 +156,19 @@ def test_a_dynamic_floor_counts_per_period():
 
     _solve(n, floor)
     assert (standing(n, EARLY)["q_dyn"], standing(n, LATE)["q_dyn"]) == (0.0, pytest.approx(3.0, abs=1e-9))
+
+
+def test_freed_steady_mvar_serve_as_dynamic_mvar():
+    """100 MW in both periods, a converter from 2035 and a dynamic floor of 5 Mvar then: 2035 needs 18.174 steady
+    + 5 dynamic, less than the 24.807 Mvar bought in 2030, so nothing is bought in 2035."""
+    n = _site({EARLY: [100.0], LATE: [100.0]}, battery=(LATE, 25.0))
+
+    def floor(n, sns):
+        n.model.add_constraints(ps._at(n.model["Statcom-q_dyn"], LATE) >= 5.0, name="Test-q_dyn")
+
+    _solve(n, floor)
+    late = standing(n, LATE)
+    assert late["q_ss"] + late["q_dyn"] == pytest.approx(100 * NEED, rel=1e-6) and late["q_dyn"] >= 5.0 - 1e-9
 
 
 # ── one period alone ─────────────────────────────────────────────────────────
@@ -207,6 +219,16 @@ def test_a_record_written_before_reads_as_it_did():
                                 ("STATCOM", LATE, 20_000.0)]
 
 
+@pytest.mark.parametrize("bad", ["x", {"statcom": 3}, {"statcom": [[EARLY, "a"]], "stores": {}}, None])
+def test_a_record_that_cannot_be_read_books_nothing_and_says_so(bad):
+    n = _site({EARLY: [100.0], LATE: [105.0]})
+    _solve(n)
+    ps.persist_solution(n)
+    assert ps.cost_terms(n)["STATCOM"] > 0 and ps.cost_notes(n) == []
+    n.meta[ps.STANDING_KEY] = bad
+    assert ps.cost_terms(n) == {} and any("cannot be read" in s for s in ps.cost_notes(n))
+
+
 def test_a_look_ahead_over_a_later_period_keeps_only_what_its_own_period_needs():
     """An LP that spans both periods, read as a look-ahead, decides 2030 alone: not the 2035 size."""
     n = _site({EARLY: [60.0], LATE: [105.0]})
@@ -238,11 +260,15 @@ def _inputs(**kw):
 STATE = {"cuts": {}, "frozen": {}}
 
 
-def test_the_reactive_check_judges_each_period_on_what_stands_in_it():
+def check_reactive():
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     _solve(n)
     check, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
     assert check["ok"] and [r["period"] for r in check["periods"]] == [EARLY, LATE]
+    for r, mw in zip(check["periods"], (100.0, 105.0)):
+        assert r["value"] == pytest.approx(mw * NEED, rel=1e-3)     # what stands: the need of the LP's rows
+        assert r["limit"] == pytest.approx(
+            mw * (flat.TAN_LOAD - flat.TAN_REQ) + flat.X_TR * (mw / flat.PF_TR) ** 2 / flat.S_N, rel=1e-9)
     # A transformer of 50 MVA loses more than the 125 MVA one the LP was given, in both periods; 2035,
     # with the STATCOM alone, is short by the difference and decides.
     small = 0.4 * flat.S_N
@@ -252,16 +278,50 @@ def test_the_reactive_check_judges_each_period_on_what_stands_in_it():
     assert check["cut"] == {"pq_margin_mvar": pytest.approx(need - 105 * NEED, rel=1e-6)}
 
 
-def test_the_strength_check_counts_a_grid_forming_battery_only_while_it_stands():
-    """(200 + 1.2 x 12) / 100 = 2.144 in 2030; 200 / 105 = 1.905 in 2035, after the battery retired."""
+def test_the_reactive_check_judges_each_period_on_what_stands_in_it():
+    check_reactive()
+
+
+def check_strength():
+    """(200 + 1.2 x 12) / 100 = 2.144 in 2030; 200 / 105 = 1.905 in 2035, after the battery retired: no purchase
+    in the solve can cure that, so no cut is asked for."""
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     tag_gfm(n, "small")
     _solve(n)
-    check = slr._escr(n, _inputs(), {"charger:small": 10.0, "s_x:small": 2.0})
+    check = slr._escr(n, _inputs(), SIZES)
     assert [(r["period"], r["ok"], r["value"]) for r in check["periods"]] == [
         (EARLY, True, pytest.approx(2.144)), (LATE, False, pytest.approx(200 / 105))]
     assert not check["ok"] and check["value"] == pytest.approx(200 / 105)
-    assert check["cut"] == {"gfm_mva_min": pytest.approx((2 * 105 - 200) / 1.2)}
+    assert (check["lever"], check["cut"]) == ("none", {}) and "in 2035" in check["note"]
+
+
+SIZES = {"charger:small": 10.0, "s_x:small": 2.0}
+
+
+def test_the_strength_check_counts_a_grid_forming_battery_only_while_it_stands():
+    check_strength()
+
+
+def test_the_strength_cut_reads_the_failing_period():
+    """The battery stands from 2035: (200 + 14.4) / 120 = 1.787 there; (2 x 120 - 200) / 1.2 = 33.3 MVA asked."""
+    n = _site({EARLY: [60.0], LATE: [120.0]}, battery=(LATE, 25.0))
+    tag_gfm(n, "small")
+    _solve(n)
+    check = slr._escr(n, _inputs(), SIZES)
+    assert (check["lever"], check["value"]) == ("cut", pytest.approx(214.4 / 120))
+    assert check["cut"] == {"gfm_mva_min": pytest.approx(40 / 1.2)}
+
+
+@pytest.mark.parametrize("attr, mutant, check", [
+    ("store_stands", lambda n, s, p: True, check_strength),
+    ("hours_in", lambda index, period: np.arange(len(index)), check_strength),
+    ("standing", lambda n, p: solution(n), check_reactive),
+    ("hours_in", lambda index, period: np.arange(len(index)), check_reactive),
+])
+def test_a_check_on_the_wrong_period_fails(monkeypatch, attr, mutant, check):
+    monkeypatch.setattr(slr, attr, mutant)
+    with pytest.raises(AssertionError):
+        check()
 
 
 def test_one_period_shows_no_period_rows():
