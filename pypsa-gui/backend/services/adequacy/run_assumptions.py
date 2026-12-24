@@ -439,13 +439,14 @@ def fuel_supply_rows(n) -> list[dict]:
 
 def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
     """One row per component for the plants that can fail and whose unit size is
-    not entered, so all of a plant's power is lost at once (E4-56). A size that
+    not entered, so all of a plant's power is lost at once (E4-56), and one for
+    each plant whose size the app assumed itself. A size that
     cannot be used gives no row: the run refuses it by name."""
     from types import SimpleNamespace
 
     from services.adequacy.copt import _membership_walk
     from services.adequacy.link_supply import firm_backup_units
-    from services.adequacy.unit_sizes import unit_sizes
+    from services.adequacy.unit_sizes import ONE_UNIT, unit_sizes
     from services.carrier_kind import electric_buses
 
     if isinstance(cfg, dict):
@@ -465,11 +466,16 @@ def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
     except ValueError:
         return []
     found = {
-        "Generator": [g for g, s in sizes.items() if s.assumed],
-        "Link": [
-            u.name.removeprefix("link:") for u in links if u.size_assumed and u.q > 0.0
-        ],
+        "Generator": {g: s.source for g, s in sizes.items() if s.assumed},
+        "Link": {
+            u.name.removeprefix("link:"): u.size_source
+            for u in links
+            if u.size_assumed and u.q > 0.0
+        },
     }
+    # A size the app assumed itself has a figure of its own; the others count as one unit.
+    given = [(c, g, s) for c, x in found.items() for g, s in x.items() if s != ONE_UNIT]
+    found = {c: [g for g, s in x.items() if s == ONE_UNIT] for c, x in found.items()}
     return [
         _row(
             f"one_unit:{component}",
@@ -485,6 +491,20 @@ def one_unit_rows(n, cfg: Any, island: dict | None) -> list[dict]:
         )
         for component, names in found.items()
         if names
+    ] + [
+        _row(
+            f"unit_size:{component}:{name}",
+            f"Unit size ({name})",
+            None,
+            source.removesuffix(", assumed"),
+            "default",
+            "no unit size was entered, so this one decides how much fails at once",
+            ASSET_SECTION,
+            component=component,
+            entity=name,
+            field="p_nom_mod",
+        )
+        for component, name, source in given
     ]
 
 

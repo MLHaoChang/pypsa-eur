@@ -954,8 +954,8 @@ export interface EhAssumedRanges {
   /** Which case the hours in the list of periods are for. */
   stages_note?: string
 }
-/** Plants counted as one unit because no unit size was entered; `text` stands right after the verdict. */
-export interface OneUnit { rows: { name: string; mw: number }[]; text: string }
+/** Plants whose unit size is only assumed, mostly as one unit; `text` stands right after the verdict. */
+export interface OneUnit { rows: { name: string; mw: number; units: number }[]; text: string }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData {
   names: string[]; text: string

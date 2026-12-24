@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""Plants whose unit size nobody entered: each counts as one unit, and the verdict on them says so (E4-56)."""
+"""Plants whose unit size nobody entered: the verdict on them says what was assumed (E4-56).
+
+Most count as one unit. A few get a size the app assumed itself (the island settings of a genset)."""
 
 from __future__ import annotations
 
@@ -10,28 +12,40 @@ from collections.abc import Iterable
 MOST = 3
 
 
-def one_unit_rows(units: Iterable) -> list[dict]:
-    """``[{name, mw}]`` of the simulated ``units`` that can fail and are taken as one unit without anyone saying so."""
+def assumed_rows(units: Iterable) -> list[dict]:
+    """``[{name, mw, units}]`` of the simulated ``units`` that can fail and whose unit size is only assumed."""
     return [
-        {"name": u.name.removeprefix("link:"), "mw": float(u.capacity_mw)}
+        {
+            "name": u.name.removeprefix("link:"),
+            "mw": float(u.capacity_mw),
+            "units": max(len(u.shares), 1),
+        }
         for u in units
         if u.size_assumed and u.q > 0.0 and u.capacity_mw > 0.0
     ]
 
 
-def one_unit_text(rows: list[dict]) -> str:
-    """What stands right after the verdict: ", if the 40 MW of “plant” are one unit (assumed)"; "" without any."""
-    if not rows:
-        return ""
+def _which(rows: list[dict]) -> str:
     named = rows if len(rows) <= MOST else rows[: MOST - 1]
     said = [f"the {r['mw']:.4g} MW of “{r['name']}”" for r in named]
     if len(rows) > len(named):
         said.append(f"{len(rows) - len(named)} more")
-    which = said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
-    return f", if {which} are one unit{' each' if len(rows) > 1 else ''} (assumed)"
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
+
+
+def assumed_text(rows: list[dict]) -> str:
+    """What stands right after the verdict: ", if the 40 MW of “plant” are one unit (assumed)"; "" without any."""
+    parts = []
+    for count in sorted({r["units"] for r in rows}):
+        same = [r for r in rows if r["units"] == count]
+        each = " each" if len(same) > 1 else ""
+        parts.append(
+            f"{_which(same)} are {'one unit' if count == 1 else f'{count} units'}{each}"
+        )
+    return f", if {' and '.join(parts)} (assumed)" if parts else ""
 
 
 def one_unit(units: Iterable) -> dict:
     """``{"one_unit": {rows, text}}`` for a result's payload; empty without any."""
-    rows = one_unit_rows(units)
-    return {"one_unit": {"rows": rows, "text": one_unit_text(rows)}} if rows else {}
+    rows = assumed_rows(units)
+    return {"one_unit": {"rows": rows, "text": assumed_text(rows)}} if rows else {}

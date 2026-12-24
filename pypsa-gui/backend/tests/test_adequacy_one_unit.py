@@ -7,7 +7,7 @@ import pytest
 
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import mc_adequacy
-from services.adequacy.one_unit import one_unit_text
+from services.adequacy.one_unit import assumed_text
 from services.adequacy.run_assumptions import run_assumptions
 from services.solver_service import SolverConfig
 
@@ -34,7 +34,7 @@ def test_the_result_names_the_plant_that_counts_as_one_unit():
         _net(big={}, split={"p_nom_mod": 10.0}, safe={"outage_rate_value": 0.0})
     )["one_unit"]
     assert found == {
-        "rows": [{"name": "big", "mw": 40.0}],
+        "rows": [{"name": "big", "mw": 40.0, "units": 1}],
         "text": ", if the 40 MW of “big” are one unit (assumed)",
     }
 
@@ -61,9 +61,28 @@ def test_a_size_that_was_entered_says_nothing():
 )
 def test_several_plants_are_named_up_to_a_few(count, text):
     assert (
-        one_unit_text([{"name": "abcde"[i], "mw": i + 1.0} for i in range(count)])
+        assumed_text(
+            [{"name": "abcde"[i], "mw": i + 1.0, "units": 1} for i in range(count)]
+        )
         == text
     )
+
+
+def test_a_size_the_app_assumed_itself_is_said_as_it_is():
+    n = _net(big={}, sized={"p_nom": 36.67})
+    island = {"units": {"sized": {"unit_mw": {"value": 10.0, "source": "assumed"}}}}
+    assert _result(n, island=island)["one_unit"]["text"] == (
+        ", if the 40 MW of “big” are one unit and the 36.67 MW of “sized” are 4 units (assumed)"
+    )
+    rows = [
+        r
+        for r in run_assumptions(n, None, None, island)
+        if r["label"].startswith("Unit size")
+    ]
+    assert [(r["entity"], r["shown"]) for r in rows] == [
+        ("big", "one unit"),
+        ("sized", "10 MW from the island settings"),
+    ]
 
 
 def _rows(n, cfg=None, island=None):
