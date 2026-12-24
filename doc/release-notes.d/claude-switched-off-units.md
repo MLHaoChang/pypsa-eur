@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A switched-off generator or link no longer stops the solve. It did when the asset itself was an on/off unit, was sized in whole modules or had a ramp limit, and also when it was a plain asset and any other generator or link had a ramp limit. The plan is now the same as without the switched-off asset.

@@ -1,7 +1,7 @@
 """Keep switched-off parts out of PyPSA's topology and power flow.
 
 PyPSA 1.1.2 counts some parts with ``active=False`` (e2e-2026-12-22 grid audit,
-issues 01 and 02):
+issues 01 and 02; E1-37):
 
 - without an investment period, ``determine_network_topology`` leaves a
   switched-off line or transformer in its sub-network, so a loop through it
@@ -12,6 +12,11 @@ issues 01 and 02):
 - ``pf`` and ``lpf`` read the admittance of every shunt, the ``control`` of
   every generator and the ``p_set`` of every link. ``without_inactive`` hides
   the switched-off ones for one call.
+
+- a solve leaves such a part out, but still writes rows for its on/off
+  operation, its modules and, as soon as any part of its kind has one, its ramp
+  limit. The rows need a variable that does not exist, and the solve stops with
+  an error. ``install`` hides the part while PyPSA writes them.
 
 The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the loops.
 """
@@ -28,6 +33,7 @@ import pandas as pd
 import pypsa
 from pypsa.common import as_index
 from pypsa.network.power_flow import find_cycles
+from pypsa.optimization import optimize
 from scipy.sparse import csgraph
 
 #: Least output (MW, Mvar) of a switched-off slack unit that counts as serving
@@ -36,7 +42,7 @@ SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
-    """Wrap ``pypsa.Network.determine_network_topology``, once per process.
+    """Correct PyPSA's topology step and the rows of a solve, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -64,6 +70,36 @@ def install() -> None:
     determine_network_topology.hides_inactive_parts = True
     determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
+    for name in _ROWS:
+        setattr(optimize, name, _of_active_parts(getattr(optimize, name)))
+
+
+#: What PyPSA writes for each kind of part without leaving out the inactive ones.
+_ROWS = (
+    "define_committability_variables_constraints_with_fixed_upper_limit",
+    "define_committability_variables_constraints_with_variable_upper_limit",
+    "define_modular_constraints",
+    "define_ramp_limit_constraints",
+)
+
+
+def _of_active_parts(original):
+    """``original`` for a network that has only the active parts of its kind."""
+
+    @functools.wraps(original)
+    def define(n, *args):
+        # (n, component, attr) or (n, snapshots, component, attr)
+        c = n.c[args[-2]]
+        everything = c.static
+        names = everything.index.get_level_values("name")
+        c.static = everything[~names.isin(c.inactive_assets)]
+        try:
+            return original(n, *args)
+        finally:
+            c.static = everything
+
+    define.pypsa_original = original
+    return define
 
 
 def pypsa_topology(n) -> None:

@@ -76,13 +76,15 @@ def _has(n, attrs) -> pd.Series:
 
 
 def units(n) -> pd.Index:
-    """The committable, extendable, modular generators with a ramp limit set: the ones this module covers."""
+    """The committable, extendable, modular generators with a ramp limit set: the ones this module covers. Not
+    one that is switched off: it has no rows (`inactive_parts`)."""
     g = n.generators
     if g.empty or "committable" not in g.columns:
         return pd.Index([], name="name")
     mod = pd.to_numeric(g.get("p_nom_mod", 0.0), errors="coerce").fillna(0.0) > 0
     covered = _flag(g["committable"]) & _flag(g["p_nom_extendable"]) & mod
-    return g.index[covered & (_has(n, _UP_LIMITS) | _has(n, _DOWN_LIMITS))]
+    limited = _has(n, _UP_LIMITS) | _has(n, _DOWN_LIMITS)
+    return g.index[covered & limited].difference(n.c.generators.inactive_assets)
 
 
 def snapshot_hours(n) -> float:
