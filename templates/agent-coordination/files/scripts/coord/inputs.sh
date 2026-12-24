@@ -11,7 +11,9 @@
 #                        board: each PR's head is fetched (refs/pull/<pr>/head) and
 #                        diffed against origin/<base>, so a merged or stale PR never
 #                        shows up as an overlap
-#   sessions-issues.txt  one "<session> <doing>" line per `sessions` row
+#   sessions-issues.txt  one "<session> <doing>" line per `sessions` row, "to
+#                        archive" rows included: frontier.py needs them to see a
+#                        package as taken, and brief.py leaves them out itself
 #
 # Then: frontier.py --open-prs prs.txt --sessions sessions-issues.txt [--stages]
 # A PR whose head cannot be fetched is named on stderr and left out.
