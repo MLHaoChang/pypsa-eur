@@ -46,10 +46,12 @@ def opened(client, monkeypatch):
     """A project from a template, open and saved, with a design in it that adds ``counts``. ``engines``: what one of
     them has today, and what it has at least."""
 
-    def made(tid, counts, **engines):
+    def made(tid, counts, unpriced=None, **engines):
         r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
         assert r.status_code == 200, r.text
         ctx = project(tid)
+        if unpriced:
+            ctx.network.generators.loc[unpriced, ["overnight_cost", "capital_cost"]] = 0.0  # fmt: skip
         for engine, (now, least) in engines.items():
             ctx.network.generators.loc[engine, ["p_nom", "p_nom_min"]] = [now, least]
         found = offers.offer(
@@ -575,7 +577,8 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
     cfg = ctx.solver_state["solver_config"]
     fin = {**cfg.finance, "cod_by_asset": {"site_transformer": "2015-01-01"}}
     ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
-    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    told = listed(client, name)
+    assert use(client, name, told["seen"]).status_code == 200
     ctx = project(name)
     assert ctx.network.meta["asset_params"]["Link"] == {
         "site_transformer": about,
@@ -585,7 +588,10 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
     (unit,) = [c for c in found.candidates if c.id == "site_transformer (2)"]
     assert row.overnight_cost * row.p_nom == pytest.approx(unit.capex_eur, abs=0.01)
     dates = ctx.solver_state["solver_config"].finance["cod_by_asset"]
-    assert dates == {"site_transformer": "2015-01-01"}
+    assert dates == {
+        "site_transformer": "2015-01-01"
+    }  # no other unit says when, so the list does
+    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
     got = take.swapped({"asset_ids": ["t"], "x_by_asset": {"t": 1}}, {"t": ("t2",)}, frozenset(), "s", frozenset({"t"}))  # fmt: skip
     assert got == {"asset_ids": ["t"], "x_by_asset": {"t": 1, "t2": 1}}
 
@@ -672,13 +678,16 @@ def invested(ctx) -> dict:
     import routers.results as R
     from models.finance import FinanceInputs
     from services.integrated_design import normal_operation
-    from services.results.finance_case import build_finance_case
+    from services.results import baseline
+    from services.results.finance_case import baseline_plan, build_finance_case
 
     cfg = ctx.solver_state["solver_config"]
     ran = normal_operation.dispatch(ctx.network.copy(), cfg, ctx.storage_dir)
     assert ran.state == C.SERVED, ran.reason
     fin = FinanceInputs.model_validate(cfg.finance)
-    case = build_finance_case(ran.solved, cfg, fin, result_df=R._result_df)
+    baseline.clear_cache()
+    today = baseline.solve_baseline(ran.solved, cfg, baseline_plan(ran.solved, cfg))
+    case = build_finance_case(ran.solved, cfg, fin, result_df=R._result_df, baseline=today)  # fmt: skip
     return {
         x.name: (x.overnight_cost, case.asset_cod.get(x.name, case.cod).year)
         for x in case.assets
@@ -699,6 +708,56 @@ def test_the_investment_case_buys_what_the_list_says(client, opened):
     assert {k: y for k, (_, y) in got.items()} == {k: y for k, (_, y) in want.items()}
     for k, (euro, _) in want.items():
         assert got[k][0] == pytest.approx(euro, abs=0.01)
+
+
+@pytest.mark.parametrize("counts", [TEMPLATES["eh_datacenter"], {"site_transformer (2)": 1}])  # fmt: skip
+def test_the_investment_case_runs_with_a_second_transformer(client, opened, counts):
+    """It starts when the other new units do, or, if it is the only one, when those on offer would have."""
+    name, ctx, _ = opened("eh_datacenter", counts)
+    day = ctx.solver_state["solver_config"].finance["cod_by_asset"]["genset_new"]
+    told = listed(client, name)
+    assert not any("start date" in x for x in told["notes"])
+    assert use(client, name, told["seen"]).status_code == 200
+    cfg = project(name).solver_state["solver_config"]
+    assert cfg.finance["cod_by_asset"]["site_transformer (2)"] == day
+    assert cfg.finance_assumed["cod_by_asset"]["value"]["site_transformer (2)"] == day
+    assert invested(project(name))["site_transformer (2)"] == (pytest.approx(2_721_600, abs=0.01), int(day[:4]))  # fmt: skip
+
+
+def test_new_units_that_start_on_different_days_leave_it_to_the_user(client, opened):
+    name, ctx, _ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    cfg = ctx.solver_state["solver_config"]
+    fin = {**cfg.finance, "cod_by_asset": {**cfg.finance["cod_by_asset"], "bess_new": "2031-01-01"}}  # fmt: skip
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
+    told = listed(client, name)
+    assert any("site_transformer (2) has no start date yet" in x for x in told["notes"])  # fmt: skip
+
+
+def test_a_unit_without_a_price_is_never_free(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2, "bess_new": 1}, unpriced="genset_new")  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    told = listed(client, name)
+    assert told["headline"] == (
+        "The design adds 3 units for € 4.9 m. “genset_new” has no price yet, so € 4.9 m is not the whole sum."
+    )
+    assert told["budget"] == ""
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 1e9})  # fmt: skip
+    assert listed(client, name)["budget"] == (
+        "“genset_new” has no price yet, so it is not known whether the design keeps to the project's budget."
+    )
+    assert take._headline(2, 0.0, ["a"], "EUR") == "The design adds 2 units. “a” has no price yet."  # fmt: skip
+
+
+@pytest.mark.parametrize("budget, over", [(1.45e7, True), (1.8e7, False)])
+def test_the_budget_counts_what_the_project_builds_in_any_case(client, opened, budget, over):  # fmt: skip
+    name, ctx, _ = opened("eh_datacenter_staged", {"genset_new_2030": 2}, genset_new_2030=(0.0, 10.0))  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": budget})  # fmt: skip
+    assert listed(client, name)["budget"] == (
+        "The design costs more than the project's budget: € 17 m in 2030 (budget € 15 m). That includes € 5.8 m for what the project builds in any case."
+        if over
+        else ""
+    )
 
 
 @pytest.mark.parametrize("today, grows", [(10.0, 10.0), (0.0, 10.0)])

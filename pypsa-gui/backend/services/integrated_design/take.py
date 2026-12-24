@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from harness.guards import fingerprint
+from services.asset_schema.schema import CLASS_ATTR
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
 from services.integrated_design import inputs, store
@@ -231,6 +232,34 @@ def _document_names() -> dict[str, str]:
     }
 
 
+def _start_dates(n, after: dict, before: Mapping, chosen, offered, new, beside) -> list[str]:  # fmt: skip
+    """A unit bought beside one that stands there starts when the other new units do, if they all start on one day. The
+    names of those left without a date, though the investment case has dates (``finance_case._asset_cods``)."""
+    fin, was = after.get("finance") or {}, (before.get("finance") or {}).get("cod_by_asset") or {}  # fmt: skip
+    dates = fin.get("cod_by_asset")
+    if not dates:
+        return []
+    out = []
+    names = {x for source in beside for x in new[source]}
+    for c, k in chosen:
+        for x in offered.members[c.id][:k]:
+            row = getattr(offered.network, _TABLES[c.component]).loc[x]
+            if x not in names or float(row["build_year"] or 0) > 0:
+                continue
+            others = {str(v) for y, v in dates.items() if y in {z for zs in new.values() for z in zs}}  # fmt: skip
+            # The design has none but this one: then the units that were on offer say when the project buys.
+            others = others or {str(was[y]) for y in offered.members if y in was}
+            if len(others) != 1:
+                out.append(x)
+                continue
+            (day,) = others
+            assumed = ((after.get("finance_assumed") or {}).get("cod_by_asset") or {}).get("value")  # fmt: skip
+            for table in (dates, assumed):
+                if isinstance(table, dict):
+                    table[x] = day
+    return out
+
+
 def _documents(project_dir) -> Iterator[tuple[str, Any]]:
     """The other files that can name a unit, by the words for them. Undo does not hold them, so one that does is
     refused, and so is one that cannot be parsed."""
@@ -327,6 +356,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     for text, document in _documents(project_dir):
         swapped(document, new, gone, text)
     after = swapped(settings, new, gone, "the project's settings", frozenset(beside))
+    undated = _start_dates(n, after, settings, chosen, offered, new, beside)
     island_after = None if island is None else _island_with(island, new, gone)
     plan = Plan(
         rows=rows,
@@ -351,6 +381,8 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         and _BRIDGES not in island_after["requirements"]
     ):
         told["notes"].append(NO_BRIDGE)
+    if undated:
+        told["notes"].append(f"{W._and(map(W._clean, undated))} has no start date yet. The investment case needs one: enter it there as its COD.")  # fmt: skip
     written = {
         "rows": _json(rows),
         "series": {
@@ -488,12 +520,14 @@ def _can_be_solved(n, config, plan: Plan) -> None:
 def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> dict:
     """The list the user sees before the click."""
     money = result.currency
-    rows, total, by_year = [], 0.0, {}
+    rows, total, by_year, unpriced = [], 0.0, {}, []
     for c, k in chosen:
         table = getattr(offered.network, _TABLES[c.component])
         year = int(table.at[offered.members[c.id][0], "build_year"])
         price = None if c.capex_eur is None else k * c.capex_eur
         total += price or 0.0
+        if price is None:
+            unpriced.append(W._clean(c.label))
         if c.stage is not None:
             by_year[c.stage] = by_year.get(c.stage, 0.0) + (price or 0.0)
         rows.append(
@@ -530,12 +564,10 @@ def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> 
     if placed:
         notes.append(f"The 3D view loses the place of {W._and(map(W._clean, placed))}. Undo does not bring that back.")  # fmt: skip
     return {
-        "headline": f"The design adds {sum(k for _, k in chosen)} units for {W._money(total, money)}."
-        if chosen
-        else "The design adds no unit.",
+        "headline": _headline(sum(k for _, k in chosen), total, unpriced, money),
         "adds": W._rows(rows),
         "holds": W._rows(kept),
-        "budget": _budget(config, by_year, total, n, money),
+        "budget": _budget(config, by_year, total, n, money, held, plan, unpriced),
         "notes": notes,
         "reached": _reached(result),
     }
@@ -584,22 +616,61 @@ def _has_campus(project_dir) -> bool:
     )
 
 
-def _budget(config, by_year: Mapping[str, float], total: float, n, money: str) -> str:
+def _headline(count: int, total: float, unpriced: list[str], money: str) -> str:
+    if not count:
+        return "The design adds no unit."
+    units = f"The design adds {count} {'unit' if count == 1 else 'units'}"
+    if not unpriced:
+        return f"{units} for {W._money(total, money)}."
+    known = f" for {W._money(total, money)}" if total else ""
+    rest = f", so {W._money(total, money)} is not the whole sum" if total else ""
+    return f"{units}{known}. {W._has(unpriced)} no price yet{rest}."
+
+
+def _in_any_case(n, config, held, plan: Plan) -> tuple[dict[str, float], list[str]]:
+    """What the project builds whatever the design is, and has not got yet: its price by year ("" without periods), and
+    the names of what has none. The budget of the optimisation counts it too (``capex_budget``)."""
+    from services.asset_schema.access import upfront_parts
+    from services.solver.periodized_costs import rates_on
+
+    component = {v: k for k, v in CLASS_ATTR.items()}
+    out, unpriced, rates = {}, [], rates_on(n, config)
+    for df, sizes in held.items():
+        for x, (_, least) in sizes.items():
+            if least <= 0 or x in plan.paid.get(df, ()):
+                continue
+            parts = upfront_parts(n, component[df], x, discount_rate=rates)
+            price = sum(p.upfront_per_unit for p in parts or ()) * least
+            if not price > 0:
+                unpriced.append(W._clean(x))
+                continue
+            stage, _ = offers._stage(n, getattr(n, df).at[x, "build_year"])
+            out[stage or ""] = out.get(stage or "", 0.0) + price
+    return out, unpriced
+
+
+def _budget(config, by_year: Mapping[str, float], total: float, n, money: str, held, plan: Plan, unpriced) -> str:  # fmt: skip
     """The investment budget holds what the optimisation sizes, and these units are bought already: so this says it."""
     limits = {str(k): v for k, v in (config.capex_budget_per_period or {}).items() if v}
+    if not limits:
+        return ""
+    fixed, no_price = _in_any_case(n, config, held, plan)
     if len(limits) == 1 and not n.has_investment_periods:
         by_year = dict.fromkeys(limits, total)
+        fixed = dict.fromkeys(limits, sum(fixed.values()))
+    by_year = {k: by_year.get(k, 0.0) + fixed.get(k, 0.0) for k in limits}
     over = [
         f"{W._money(by_year[k], money)}{f' in {W._clean(k)}' if n.has_investment_periods else ''} "
         f"(budget {W._money(v, money)})"
         for k, v in limits.items()
-        if by_year.get(k, 0.0) > v
+        if by_year[k] > v
     ]
-    return (
-        f"The design costs more than the project's budget: {W._and(over)}."
-        if over
-        else ""
-    )
+    if over:
+        part = sum(fixed.get(k, 0.0) for k, v in limits.items() if by_year[k] > v)
+        more = f" That includes {W._money(part, money)} for what the project builds in any case." if part else ""  # fmt: skip
+        return f"The design costs more than the project's budget: {W._and(over)}.{more}"  # fmt: skip
+    names = [*unpriced, *no_price]
+    return f"{W._has(names)} no price yet, so it is not known whether the design keeps to the project's budget." if names else ""  # fmt: skip
 
 
 # ── putting it in ────────────────────────────────────────────────────────────
