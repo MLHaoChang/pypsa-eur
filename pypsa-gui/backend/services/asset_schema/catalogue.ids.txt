@@ -46,6 +46,8 @@ demand_response.demand_response_volume
 generator.ac_control
 generator.availability
 generator.availability_includes_outages
+generator.bad_case_failures_a_year
+generator.bad_case_hours_to_repair
 generator.build_year
 generator.capacity
 generator.carrier
@@ -58,6 +60,8 @@ generator.fixed_o_and_m
 generator.forced_outage_rate
 generator.fuel_curve_slope
 generator.fuel_price
+generator.good_case_failures_a_year
+generator.good_case_hours_to_repair
 generator.harmonic_source
 generator.harmonic_spectrum
 generator.largest_size
@@ -89,6 +93,7 @@ generator.shut_down_cost
 generator.smallest_size
 generator.stand_by_cost
 generator.start_up_cost
+generator.without_failure_data_assume
 generator.yearly_capital_cost
 global_constraint.carrier
 global_constraint.carrier_attribute
@@ -133,6 +138,8 @@ line.smallest_size
 line.to
 line.usable_share_of_rating
 line.yearly_capital_cost
+link.bad_case_failures_a_year
+link.bad_case_hours_to_repair
 link.build_year
 link.capacity
 link.carrier
@@ -144,6 +151,8 @@ link.energy_hub_role
 link.fixed_o_and_m
 link.forced_outage_rate
 link.from_bus
+link.good_case_failures_a_year
+link.good_case_hours_to_repair
 link.harmonic_source
 link.harmonic_spectrum
 link.largest_power_step
@@ -186,6 +195,7 @@ link.start_method
 link.start_up_cost
 link.throughput_unit
 link.to_bus
+link.without_failure_data_assume
 link.yearly_capital_cost
 load.carrier
 load.connected_to
@@ -226,6 +236,8 @@ shunt_impedance.name
 shunt_impedance.susceptance
 site.site_coordinates
 site.site_time_zone
+storage_unit.bad_case_failures_a_year
+storage_unit.bad_case_hours_to_repair
 storage_unit.battery_role
 storage_unit.build_year
 storage_unit.carrier
@@ -240,6 +252,10 @@ storage_unit.energy_part_lifetime
 storage_unit.energy_part_overnight_cost
 storage_unit.fixed_o_and_m_total
 storage_unit.forced_outage_rate
+storage_unit.good_case_failures_a_year
+storage_unit.good_case_hours_to_repair
+storage_unit.harmonic_source
+storage_unit.harmonic_spectrum
 storage_unit.inflow
 storage_unit.initial_state_of_charge
 storage_unit.largest_size
@@ -252,10 +268,14 @@ storage_unit.power
 storage_unit.power_part_fixed_o_and_m
 storage_unit.power_part_lifetime
 storage_unit.power_part_overnight_cost
+storage_unit.rated_apparent_power
 storage_unit.running_cost
 storage_unit.smallest_size
 storage_unit.standing_loss
+storage_unit.without_failure_data_assume
 storage_unit.yearly_capital_cost
+store.bad_case_failures_a_year
+store.bad_case_hours_to_repair
 store.build_year
 store.carrier
 store.connected_to
@@ -264,6 +284,8 @@ store.discount_rate
 store.energy_capacity
 store.fixed_o_and_m
 store.forced_outage_rate
+store.good_case_failures_a_year
+store.good_case_hours_to_repair
 store.initial_energy
 store.largest_size
 store.let_the_optimiser_size_it
@@ -277,6 +299,7 @@ store.overnight_cost
 store.running_cost
 store.smallest_size
 store.standing_loss
+store.without_failure_data_assume
 store.yearly_capital_cost
 transformer.build_year
 transformer.declared_hv_voltage
