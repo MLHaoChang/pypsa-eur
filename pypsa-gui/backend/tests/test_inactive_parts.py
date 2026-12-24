@@ -423,6 +423,7 @@ SOLVE_FUNCTIONS = {
     ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    ("services/solver/myopic.py", "secured_solve"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/pf_parts.py", "_parts"),
