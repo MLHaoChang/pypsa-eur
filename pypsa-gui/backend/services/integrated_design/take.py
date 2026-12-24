@@ -453,8 +453,14 @@ def _paid(n, held) -> dict[str, tuple[str, ...]]:
     for df, sizes in held.items():
         for x, (now, least) in sizes.items():
             year = float(getattr(n, df).at[x, "build_year"])
-            if least <= 0 or now <= 0 or (first is not None and year > first):
+            if now <= 0 or (first is not None and year > first):
                 continue
+            if least < now * (1 - 1e-9):
+                raise Refused(
+                    f"{W._clean(x)} has {W._plain(now)} today, but the design counts on {W._plain(least)} of it, because "
+                    f"that is its smallest size. Set its smallest size to {W._plain(now)}, and run the integrated design "
+                    "again."
+                )
             if least > now * (1 + 1e-9):
                 raise Refused(
                     f"{W._clean(x)} has {W._plain(now)} already and has to grow to {W._plain(least)}. The app cannot write "

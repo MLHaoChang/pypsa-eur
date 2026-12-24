@@ -458,6 +458,10 @@ def test_a_failure_after_the_exchange_puts_all_back(client, opened, monkeypatch)
     from services import network_crud
 
     name, ctx, _ = opened("eh_h2_hub", TEMPLATES["eh_h2_hub"])
+    from services.user_timeseries import _user_ts
+
+    monkeypatch.setitem(_user_ts, ("generators", "p_max_pu", "wind_new"), ctx.network.generators_t.p_max_pu["wind_new"])  # fmt: skip
+    own = {*_user_ts}
     seen, before = listed(client, name)["seen"], everything(ctx)
     steps, real = len(ctx.undo.stack), network_crud.purge_component_side_data
 
@@ -469,6 +473,7 @@ def test_a_failure_after_the_exchange_puts_all_back(client, opened, monkeypatch)
     with pytest.raises(RuntimeError):
         use(client, name, seen)
     assert same(before, everything(project(name))) == []
+    assert {*_user_ts} == own
     assert len(project(name).undo.stack) == steps
 
 
@@ -575,6 +580,9 @@ def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, 
         "site_transformer": about,
         "site_transformer (2)": {"mttr_hours": {"source": "sheet"}},
     }
+    row = ctx.network.links.loc["site_transformer (2)"]
+    (unit,) = [c for c in found.candidates if c.id == "site_transformer (2)"]
+    assert row.overnight_cost * row.p_nom == pytest.approx(unit.capex_eur, abs=0.01)
     dates = ctx.solver_state["solver_config"].finance["cod_by_asset"]
     assert dates == {"site_transformer": "2015-01-01"}
     got = take.swapped({"asset_ids": ["t"], "x_by_asset": {"t": 1}}, {"t": ("t2",)}, frozenset(), "s", frozenset({"t"}))  # fmt: skip
@@ -704,6 +712,38 @@ def test_what_the_site_has_is_not_bought_again(client, opened, today, grows):  #
     bought = invested(project(name))
     new = {"genset_new_2027 (unit 1)", "genset_new_2027 (unit 2)"}
     assert set(bought) == new | (set() if today else {"genset_new_2027"})
+
+
+def test_one_that_stands_there_never_leaves(client, opened):
+    """The search counts an open unit at its smallest size. Taking away what the site has is not for a click to do."""
+    name, *_ = opened("eh_datacenter", {"genset_new": 1}, genset_new=(5.0, 0.0))
+    told = listed(client, name)
+    assert not told["ready"] and "Set its smallest size to 5" in told["reason"]
+
+
+def test_undo_brings_the_investment_back_to_the_euro(client, opened):
+    name, ctx, _ = opened("eh_datacenter_staged", TEMPLATES["eh_datacenter_staged"], genset_new_2027=(10.0, 10.0))  # fmt: skip
+    before = invested(ctx)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    assert invested(project(name)) != before
+    assert client.post("/api/network/undo").status_code == 200
+    assert invested(project(name)) == before
+
+
+def test_an_owner_entry_moves_with_all_its_fields():
+    rows = [{"asset_id": "a", "component": "Generator", "owner": "me", "share": 0.4}]
+    got = take.swapped({"asset_owners": rows}, NEW, GONE, "s")["asset_owners"]
+    assert got == [rows[0] | {"asset_id": x} for x in NEW["a"]]
+
+
+def test_a_design_the_app_could_not_solve_is_refused(client, opened):
+    """A line without a size stays as one of 0 MVA, which the app's own check refuses."""
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    n = ctx.network
+    a, b = n.buses.index[:2]
+    n.add("Line", "cable", bus0=a, bus1=b, x=0.1, r=0.01, s_nom_extendable=True, capital_cost=1.0)  # fmt: skip
+    told = listed(client, name)
+    assert not told["ready"] and "could not be solved" in told["reason"], told
 
 
 def test_one_that_has_to_grow_is_refused(client, opened):
