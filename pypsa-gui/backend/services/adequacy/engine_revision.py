@@ -22,7 +22,7 @@ Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
-Revision 19 (BATTERY-RELIEF-2): while a grid connection is in service a battery
+Revision 7 (BATTERY-RELIEF-2): while a grid connection is in service a battery
 relieves it only through a stated automatic control. A record from before it is
 spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 19
+ENGINE_REVISION = 7
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -107,7 +107,7 @@ def _battery_rule_may_matter(n) -> bool:
 
 
 def _joins_links(n) -> bool:
-    """Whether several Links are one connection, which fail together from revision 19 on."""
+    """Whether several Links are one connection, which fail together from revision 7 on."""
     from services.adequacy.grid_connection import connection_groups
 
     groups = connection_groups(n, n.links.index)

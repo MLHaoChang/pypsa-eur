@@ -3,7 +3,7 @@
 
 # Where a figure of the battery rule is stored, and what marks an old one
 
-The rule changes the expected shortfall, the energy not served, the verdict, the loops' result and a unit's capacity credit. Engine revision 19 (`services/adequacy/engine_revision.py`) marks what was made before it.
+The rule changes the expected shortfall, the energy not served, the verdict, the loops' result and a unit's capacity credit. Engine revision 7 (`services/adequacy/engine_revision.py`) marks what was made before it.
 
 | Place | Kept on disk | What marks an old figure |
 |---|---|---|
