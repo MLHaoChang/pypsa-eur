@@ -30,6 +30,7 @@ SDK error matrix:
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import json
 import sys
@@ -399,7 +400,7 @@ def test_project_exists_propagates_to_tool_error_kind(tmp_projects_dir, install_
             streamed.append(e)
         done.set()
 
-    t = threading.Thread(target=_run); t.start()
+    t = threading.Thread(target=contextvars.copy_context().run, args=(_run,)); t.start()
     deadline = _t.monotonic() + 2.0
     token = None
     while _t.monotonic() < deadline:
@@ -466,7 +467,7 @@ def test_descendants_exist_propagates_to_tool_error_kind(tmp_projects_dir, insta
         for e in chat_service.run_turn(session, "delete P", client=client):
             streamed.append(e)
         done.set()
-    t = threading.Thread(target=_run); t.start()
+    t = threading.Thread(target=contextvars.copy_context().run, args=(_run,)); t.start()
     deadline = _t.monotonic() + 2.0
     token = None
     while _t.monotonic() < deadline:
