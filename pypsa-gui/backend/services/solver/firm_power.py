@@ -215,12 +215,19 @@ def facts(
     st = settings(cfg)
     if st is None:
         return None
+    from services.adequacy.demand import off_words
+
     scope = _adequacy.firm_scope(
         n, cfg, snapshots, demand_scaled_in_place=demand_scaled_in_place
     )
     if scope is None:
         raise FirmPowerRefusal(
             "firm power needs the network's buses and loads; none were found"
+        )
+    if scope["all_off"]:
+        raise FirmPowerRefusal(
+            f"firm power: every load is switched off ({off_words(scope['off'])}), so there is "
+            "nothing to supply. Switch one on, or turn the firm-power rule off."
         )
     snaps, elec = scope["snapshots"], scope["elec_buses"]
     walk = _adequacy.firm_walk(n, elec)
@@ -586,11 +593,15 @@ def cost_split(n, cfg) -> dict:
     objective = getattr(n, "objective", None)
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
+    from services.period_utils import in_the_run
     from services.solver.battery_wear import charged, unreadable
-    from services.solver.periodized_costs import periodized_capital_costs
+    from services.solver.periodized_costs import (
+        periodized_capital_costs,
+        statistics_view,
+    )
 
     fixed_cost = periodized_capital_costs(n, cfg)
-    opex = n.statistics.opex(groupby=["name"])
+    opex = statistics_view(n).statistics.opex(groupby=["name"])
     opex_of = {
         (str(c), str(a)): float(v)
         for (c, a), v in opex.items()
@@ -598,7 +609,7 @@ def cost_split(n, cfg) -> dict:
     }
     rows: list[dict[str, Any]] = []
     for comp, (attr, nom) in _NOMINAL.items():
-        df = getattr(n, attr)
+        df = in_the_run(getattr(n, attr))
         if df.empty:
             continue
         ext_col = f"{nom}_extendable"

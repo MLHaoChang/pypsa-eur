@@ -22,7 +22,7 @@ What it builds:
   a staged build (P5c, below); one built after it with no built capacity
   (`p_nom_opt` / `e_nom_opt` / `s_nom_opt` when extendable, else the static
   capacity, ≤ 1e-6) is not an investment: no capex, no COD, flagged
-  `not_built:<a>`.
+  `not_built:<a>`; neither is one that is switched off, `switched_off:<a>`.
 * **The annual check (C3)** — Σ objective weights per period within 0.5 % of
   8,760 (8,784 in a leap weight-majority year), else refused
   `template_not_annual:<hours>`; `fin.annualise` scales every template line
@@ -217,6 +217,7 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
+from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
@@ -585,7 +586,7 @@ def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
     """({contract: the first year its length counts}, flags) (E5-20): the year typed on it, else
     the first year of its plant, else the case's: a contract without plant, or on plant that
     already stands. Plant starts in its own COD year (`dates`: what the owner invests in), else in
-    its build year (leased, or a third party's); a stage that builds nothing does not count."""
+    its build year (leased, or a third party's); a stage that builds nothing, or is switched off, does not count."""
     frames = {str(a): comp for comp in ("Generator", "Link", *_STORAGE_FRAMES)
               for a in getattr(n, _frame_of(comp)).index}
     years: dict[str, int] = {}
@@ -596,7 +597,7 @@ def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
         built = []
         for a in getattr(c, "asset_ids", None) or ():
             size = _built_capacity(n, frames[a], a) if a in frames else None
-            if a in frames and (size is None or size > _EPS_MW):
+            if a in frames and not _switched_off(n, frames[a], a) and (size is None or size > _EPS_MW):
                 own = dates[a].year if a in dates else _build_year(n, frames[a], a)
                 built.append(own or 0)  # 0: it already stands
         plant = max(min(built, default=0), case_start)
@@ -935,7 +936,7 @@ def _all_returns(n, parsed, buses: list[str]) -> bool:
     cell without a hydrogen customer): followed from bus to bus through the Links, it reaches an electric
     bus, and on the way no demand, no sale and no store that ends fuller than it began."""
     ports = {}
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         into = {str(n.links.at[name, "bus0"])}
         out = set(_output_buses(n, name))
         into |= {str(n.links.at[name, f"bus{k}"]) for k in range(1, 5)
@@ -958,14 +959,14 @@ def _all_returns(n, parsed, buses: list[str]) -> bool:
 def _leaves(n, bus: str) -> bool:
     """Whether something is taken from the plant at this bus: a demand, a sale (a Generator that can
     run negative), or a Store left fuller than it began."""
-    loads = n.loads.index[n.loads.bus == bus]
+    loads = in_the_run(n.loads[n.loads.bus == bus]).index
     if (n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0) != 0.0).any(axis=None):
         return True
-    for g in n.generators.index[n.generators.bus == bus]:
+    for g in in_the_run(n.generators[n.generators.bus == bus]).index:
         low = n.generators_t.p_min_pu[g] if g in n.generators_t.p_min_pu else n.generators.at[g, "p_min_pu"]
         if n.generators.at[g, "sign"] < 0 or np.any(np.asarray(low, dtype=float) < 0):
             return True
-    for s in n.stores.index[n.stores.bus == bus]:
+    for s in in_the_run(n.stores[n.stores.bus == bus]).index:
         cyclic = n.stores.at[s, "e_cyclic"] or (n.has_periods and n.stores.at[s, "e_cyclic_per_period"])
         if not cyclic and s in n.stores_t.e and \
                 n.stores_t.e[s].iloc[-1] > n.stores.at[s, "e_initial"] + _EPS_MW:
@@ -1107,10 +1108,10 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
                 g.setdefault(b, set()).add(a)
 
     for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
+        df = in_the_run(getattr(n, comp))
         for name in df.index:
             edge(str(df.at[name, "bus0"]), str(df.at[name, "bus1"]), True, True)
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         if name in meter:
             continue
         b0, b1 = str(n.links.at[name, "bus0"]), str(n.links.at[name, "bus1"])
@@ -1133,7 +1134,7 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
 
 def _site_loads(n, parsed, sides) -> list[str]:
     electric = _lp._electric_bus_test(n, parsed)
-    return [str(ld) for ld in n.loads.index
+    return [str(ld) for ld in in_the_run(n.loads).index
             if str(n.loads.at[ld, "bus"]) in sides.site and electric(str(n.loads.at[ld, "bus"]))]
 
 
@@ -1151,7 +1152,7 @@ def _no_load_flag(n, plan=None) -> str | None:
     baseline keeps no supply asset. A baseline that keeps one (an owned
     existing row, or an extendable row at a size above zero) is compared with
     the existing equipment only. None for a network with a Load."""
-    if not n.loads.empty:
+    if not in_the_run(n.loads).empty:
         return None
     # `plan.fixed` holds every owned extendable row at its kept size, so a removed
     # build with a size kept above zero is counted here too.
@@ -1239,7 +1240,7 @@ def _is_sink(n, g: str) -> bool:
 def _supply(n, parsed, sides) -> tuple[list[str], str | None]:
     """(the priced grid-side supply generators, why the commodity price is not
     established or None)."""
-    gens = [str(g) for g in n.generators.index
+    gens = [str(g) for g in in_the_run(n.generators).index
             if str(n.generators.at[g, "bus"]) in sides.grid and not _is_sink(n, str(g))]
     if not gens:
         return [], None
@@ -1259,6 +1260,8 @@ def _supply(n, parsed, sides) -> tuple[list[str], str | None]:
 def _supply_capacity(n, gens: list[str]) -> np.ndarray:
     cap = np.zeros(len(n.snapshots))
     for g in gens:
+        if _switched_off(n, "Generator", g):
+            continue
         pn = _fin(n.generators.at[g, "p_nom_opt"]) if "p_nom_opt" in n.generators.columns \
             else None
         pn = pn if pn is not None else float(n.generators.at[g, "p_nom"])
@@ -1270,14 +1273,15 @@ def _non_owner_site_assets(n, parsed, sides, owned: set[tuple[str, str]]) -> lis
     """Site-side generation and storage the owner does not own: the served-load
     meter removes it too, so the counterfactual would not be 'the site
     without the owner's assets'."""
-    out = [f"Generator:{g}" for g in _lp.site_generators(n, parsed) if ("Generator", g) not in owned]
+    out = [f"Generator:{g}" for g in _lp.site_generators(n, parsed)
+           if ("Generator", g) not in owned and not _switched_off(n, "Generator", g)]
     for comp, frame in (("StorageUnit", "storage_units"), ("Store", "stores")):
-        df = getattr(n, frame)
+        df = in_the_run(getattr(n, frame))
         for name in df.index:
             if str(df.at[name, "bus"]) in sides.site and (comp, str(name)) not in owned:
                 out.append(f"{comp}:{name}")
     for link in _lp.site_generating_links(n, parsed):
-        if ("Link", str(link)) not in owned:
+        if ("Link", str(link)) not in owned and not _switched_off(n, "Link", str(link)):
             out.append(f"Link:{link}")
     return sorted(out)
 
@@ -1296,7 +1300,7 @@ def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], li
     names: list[str] = []
     owner: list[str] = []
     unknown = False
-    for link in n.links.index:
+    for link in in_the_run(n.links).index:
         name = str(link)
         if name in meter or name in generating:
             continue
@@ -1431,7 +1435,7 @@ def _import_capacity(n, parsed) -> np.ndarray:
 
     cap = np.zeros(len(n.snapshots))
     for m in _lp.import_links(parsed):
-        if m not in n.links.index:
+        if m not in n.links.index or _switched_off(n, "Link", m):
             continue
         pn = _fin(n.links.at[m, "p_nom_opt"]) if "p_nom_opt" in n.links.columns else None
         pn = pn if pn is not None else float(n.links.at[m, "p_nom"])
@@ -1603,7 +1607,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     if draw_unknown:
         blockers.append("counterfactual_not_established:conversion_load_unknown")
     electric = _lp._electric_bus_test(n, parsed)
-    non_electric = [str(ld) for ld in n.loads.index if str(n.loads.at[ld, "bus"]) in sides.site
+    non_electric = [str(ld) for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in sides.site
                     and not electric(str(n.loads.at[ld, "bus"]))]
     # The non-electric buses the owner's conversion feeds: a load there has no
     # source without the investment. A load a non-owner converter feeds is in
@@ -2005,7 +2009,7 @@ def _island_critical_load(n) -> list[str]:
     the network marks no critical bus."""
     crit = set(n.buses.index[n.buses["eh_critical"].astype(bool)]) \
         if "eh_critical" in n.buses.columns else set()
-    loads = [ld for ld in n.loads.index if str(n.loads.at[ld, "bus"]) in crit]
+    loads = [ld for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in crit]
     if not loads:
         return []
     mw = 0.0
@@ -2136,7 +2140,7 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
         if g in bp.columns:
             supplied[ld] = np.clip(bp[g].reindex(baseline.network.snapshots).fillna(0.0)
                                    .to_numpy(dtype=float), 0.0, None)
-    for ld in n.loads.index:
+    for ld in in_the_run(n.loads).index:
         bus = str(n.loads.at[ld, "bus"])
         if bus not in sides.site or electric(bus) or ld not in baseline.network.loads.index:
             continue
@@ -2251,6 +2255,11 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
 
 # ── assets, dates ────────────────────────────────────────────────────────────
 
+def _switched_off(n, comp: str, name: str) -> bool:
+    df = getattr(n, _frame_of(comp) or "", None)
+    return df is not None and name in df.index and in_the_run(df.loc[[name]]).empty
+
+
 def _capacity(df, name: str, col: str) -> float | None:
     opt = _fin(df.at[name, f"{col}_opt"]) if f"{col}_opt" in df.columns else None
     return opt if opt is not None else _fin(df.at[name, col]) if col in df.columns else None
@@ -2354,7 +2363,15 @@ def _raw_value(v):
 def investment_year_moved(n, commercial, fin) -> bool:
     """Whether a case stored before E5-12 had its first investment on the point of its first income:
     the close in the year operation starts. The start years are the typed ones, else the network's,
-    of every owner's plant: each owner's case starts with its own, and one that starts before the close is refused. False where no case can be built; the caller holds the lock."""
+    of every owner's plant: each owner's case starts with its own, and one that starts before the close is refused.
+    `fin` is the stored form or the parsed one. False where no case can be built; the caller holds the lock."""
+    from models.finance import FinanceInputs
+
+    if isinstance(fin, dict):
+        try:
+            fin = FinanceInputs.model_validate(fin) if fin else None
+        except ValueError:              # no case can be built from it either
+            fin = None
     vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
     entries = vf.get("asset_owners") if isinstance(vf, dict) else None
     if fin is None or not isinstance(entries, list):
@@ -2398,11 +2415,50 @@ def owner_assets_digest(n, commercial) -> str:
                 cols.append(fuel_curve.LIFE_HOURS)      # homer-parity 02b: it wears the parts (present only if set)
             if comp == "Transformer":
                 cols.append("s_nom_opt")
-            out.append([comp, name, {c: _raw_value(df.at[name, c]) for c in cols
-                                     if c in df.columns}])
+            row = {c: _raw_value(df.at[name, c]) for c in cols if c in df.columns}
+            if _switched_off(n, comp, name):             # present only then, so every other stored digest holds
+                row["active"] = False
+            out.append([comp, name, row])
         return json_digest(sorted(out, key=lambda e: (e[0], e[1])))
     except Exception as exc:                        # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})
+
+
+#: The parts whose switch the case follows beside the owner's plants (`_supply`, `_lossy_poc`, `_converting_links` …).
+_BESIDE = {"Load": "loads", "Generator": "generators", "Link": "links", "Line": "lines",
+           "Transformer": "transformers", "Store": "stores", "StorageUnit": "storage_units"}
+
+
+def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
+    are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
+    (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
+    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of operation
+    (`investment_year_moved`). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    from services.fuel_curve import running_costs
+    from services.solver.process_uc import counts_starts
+
+    def off() -> bool:
+        vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
+        entries = vf.get("asset_owners") if isinstance(vf, dict) else None
+        owned = {(o.get("component"), o.get("asset_id")) for o in entries or () if isinstance(o, dict)}
+        return any((comp, str(name)) not in owned
+                   for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
+                   for name in df.index.difference(in_the_run(df).index))
+
+    out: dict[str, int] = {}
+    for rule, touches in (("switched_off_beside", off),
+                          ("running_costs", lambda: counts_starts(n) or running_costs(n)),
+                          ("investment_year", lambda: investment_year_moved(n, commercial, finance))):
+        try:
+            if touches():
+                out[rule] = 1
+        except Exception:                           # noqa: BLE001 — a key part never raises
+            out[rule] = 0
+    return out
 
 
 def _build_year(n, comp: str, name: str) -> int | None:
@@ -2754,7 +2810,7 @@ def short_lived_cells(n, cfg) -> list[dict]:
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
     owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a)]
+             and _is_extendable(n, c, a) and not _switched_off(n, c, a)]
     if not owned:
         return []
     templates = []
@@ -2834,7 +2890,7 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     sides = P.classify_buses(n, parsed)
     for o in vf.asset_owners:
         if o.component in _STORAGE_FRAMES and not same_party(o.owner, owner) and o.asset_id not in kept \
-                and can_degrade(n, o.component, o.asset_id):
+                and can_degrade(n, o.component, o.asset_id) and not _switched_off(n, o.component, o.asset_id):
             flags.append(f"battery_fade_other_owner:{o.asset_id}")
     if not own:
         return lambda _k, lines: lines
@@ -3167,13 +3223,19 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     flags += [f"meter_link_not_investment:{m}" for m in meter_skip]
     invest_list = [(c, a) for c, a in owned_list if not (c == "Link" and a in meter_skip)]
 
+    # A switched-off part is in no run, so the owner buys and keeps nothing of it (`switched_off:<a>`).
+    off = [(c, a) for c, a in invest_list if _switched_off(n, c, a)]
+    dropped = {a for _c, a in off}
+    flags += [f"switched_off:{a}" for _c, a in off]
+    invest_list = [x for x in invest_list if x not in off]
+
     # Staged builds (P5c): an owned asset built after the first period with no
     # built capacity is not an investment (`not_built:<a>`); a built one is a
     # stage (its COD and the stage rules below). Vintage-bound parents that
     # build in a later period are still refused until they are split.
     if periods[0] is not None:
         first = periods[0]
-        kept, dropped = [], set()
+        kept = []
         for comp, name in invest_list:
             df = getattr(n, _frame_of(comp) or "", None)
             by = _fin(df.at[name, "build_year"]) if df is not None and name in df.index \
@@ -3190,12 +3252,12 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                      f"the first period {first}, through vintage bounds (P5)")
             kept.append((comp, name))
         invest_list = kept
-        if dropped & set(fin.cod_by_asset):
-            # A typed COD on a candidate that built nothing names no asset of
-            # the case: passed on, the engine would check it against the
-            # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
-            fin = fin.model_copy(update={"cod_by_asset": {
-                k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
+    if dropped & set(fin.cod_by_asset):
+        # A typed COD on a candidate that built nothing names no asset of
+        # the case: passed on, the engine would check it against the
+        # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
+        fin = fin.model_copy(update={"cod_by_asset": {
+            k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
     extras = tuple(extra_assets)
     extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
 
@@ -3220,7 +3282,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
-    site_gens = _lp.site_generators(n, parsed)
+    site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
     site_total: dict[str, float | None] = {}
@@ -3229,7 +3291,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         m = _mask(n, p)
         gens[_key(p)] = _generation(n, result_df, sorted(owner_gens), m)
         site_total[_key(p)] = _site_generation(n, parsed, result_df, m)
-        electricity[_key(p)] = _electricity(n, parsed, owned, gens[_key(p)], m)
+        on = {g: e for g, e in gens[_key(p)].items() if ("Generator", g) not in off}
+        electricity[_key(p)] = _electricity(n, parsed, owned - set(off), on, m)
     # E5-20: each contract's length counts from its own first year.
     if contract_years is None:
         contract_years = {}, {}
@@ -3248,7 +3311,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
             inputs, vf, ledger, conservation = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
             contracts = {c.id: c for c in parsed.contracts}
-    other_output = _other_output(n, parsed, owned)
+    other_output = _other_output(n, parsed, owned - set(off))
     products = {x.name for x in inputs.assets if P._product_role(x) is not None}
     growth = fin.escalation.get(REFERENCE_CLASS)
     last = fin.financial_close.year + len(fin.capex_phasing) + (fin.analysis_years or 0)
@@ -3303,11 +3366,12 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     flags += _envelope_flags(n, parsed)
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
-    storage_years = _storage_years(n, parsed, P.classify_buses(n, parsed), owned_list,
+    in_run = [x for x in owned_list if x not in off]
+    storage_years = _storage_years(n, parsed, P.classify_buses(n, parsed), in_run,
                                    result_df, accs, flags, factors) \
-        if any(c in _STORAGE_FRAMES for c, _a in owned_list) else {}
+        if any(c in _STORAGE_FRAMES for c, _a in in_run) else {}
 
-    battery_lines = _battery_lines(n, cfg, parsed, vf, owner, owned_list, storage_years, factors,
+    battery_lines = _battery_lines(n, cfg, parsed, vf, owner, in_run, storage_years, factors,
                                    None if baseline is None else {a for _c, a in baseline.plan.kept},
                                    result_df, lost_load, owner_side, actual, flags)
 
@@ -3368,7 +3432,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         templates.append(Template(first_year=year,
                                   lines=_scale(lines, f, monthly) + _extra_fom_lines(
                                       extra_finance, k, base_year),
-                                  energy_mwh={g: e * f for g, e in gen.items() if e is not None},
+                                  energy_mwh={g: e * f for g, e in gen.items()
+                                              if e is not None and ("Generator", g) not in off},
                                   electricity_mwh=_annualised(electricity[k], f),
                                   money_year=year,
                                   storage=_scale_storage(storage_years.get(k, {}), f, base_year)))

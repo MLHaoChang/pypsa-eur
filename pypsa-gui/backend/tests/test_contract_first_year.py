@@ -161,6 +161,13 @@ def test_the_first_year_is_that_of_the_first_plant_really_built():
     assert _first(n, {"s35": date(2036, 1, 1)}, "s35") == (2036, [])
 
 
+def test_a_switched_off_stage_starts_no_contract():
+    """Its size stays from an earlier run, but it is in no run (issue 29 of the grid audit)."""
+    n = _network(s30=(2030, 20.0), s35=(2035, 40.0))
+    n.generators.loc["s30", "active"] = False
+    assert _first(n, {"s35": date(2035, 1, 1)}, "s30", "s35") == (2035, [])
+
+
 def test_a_typed_start_year_counts_and_says_how_many_years_it_loses():
     n = _network(s35=(2035, 40.0))
     own = {"s35": date(2035, 1, 1)}

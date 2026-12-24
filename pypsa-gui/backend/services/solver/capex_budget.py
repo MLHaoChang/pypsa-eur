@@ -67,15 +67,41 @@ def _fixed(cfg) -> bool:
 
 
 def _entered(cfg) -> dict[int, float]:
+    return _read(cfg)[0]
+
+
+def unreadable(cfg) -> bool:
+    """Whether the stored budget, or one of its years, is no amount. Settings read back from a file are not
+    checked the way an edit is."""
+    return _read(cfg)[1]
+
+
+def _read(cfg) -> tuple[dict[int, float], bool]:
+    """The budgets above 0, and whether something in there can't be read. An empty amount is no budget."""
+    stored = getattr(cfg, "capex_budget_per_period", None)
+    if not isinstance(stored, dict):
+        return {}, bool(stored)
     out: dict[int, float] = {}
-    for year, eur in (getattr(cfg, "capex_budget_per_period", None) or {}).items():
+    bad = False
+    for year, eur in stored.items():
+        if eur is None:
+            continue
         try:
             year, eur = int(year), float(eur)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            bad = True
             continue
-        if eur > 0 and math.isfinite(eur):
+        if math.isnan(eur):
+            bad = True
+        elif eur > 0 and math.isfinite(eur):
             out[year] = eur
-    return out
+    return out, bad
+
+
+UNREADABLE = (
+    "The stored investment budget can't be read, or one of its years can't. That part does not limit this run. "
+    "Enter the budget again in the solver settings."
+)
 
 
 def build_year(row) -> int | None:
@@ -97,10 +123,14 @@ def extendable(n) -> list[tuple[str, str, str, int | None]]:
             can_build |= df.index.isin(_with_period_limits(n, comp))
         if "active" in df.columns:
             can_build &= df["active"].astype(bool)
-        out += [
-            (comp, size, name, build_year(df.loc[name])) for name in df.index[can_build]
-        ]
+        rows = _cells(df[can_build], "build_year")
+        out += [(comp, size, name, build_year(row)) for name, row in rows.items()]
     return out
+
+
+def _cells(df, *columns) -> dict[str, dict]:
+    """{asset: {column: value}}, read by column: one `loc` per asset takes a second on a few thousand."""
+    return df[[c for c in columns if c in df.columns]].to_dict("index")
 
 
 def _with_period_limits(n, comp: str) -> set[str]:
@@ -171,12 +201,18 @@ def may_shrink(row, size: str) -> bool:
 def shrinkable(n, cfg) -> list[str]:
     """The assets a budget covers that cost something and that the solve may make smaller."""
     held = budgets(cfg)
+    if not held:
+        return []
     covers_all = single_period(n) and len(held) == 1
+    rows = {
+        comp: _cells(getattr(n, attr), size, f"{size}_min")
+        for comp, attr, size in CAPACITY_ATTRS
+    }
     return [
         _named(comp, name)
         for comp, size, name, year in extendable(n)
         if (covers_all or year in held)
-        and may_shrink(getattr(n, _FRAMES[comp]).loc[name], size)
+        and may_shrink(rows[comp][name], size)
         and costs(n, cfg, comp, name)
     ]
 

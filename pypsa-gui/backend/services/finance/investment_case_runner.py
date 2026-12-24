@@ -145,8 +145,7 @@ def _has_dated_write_off(finance: dict | None, commercial: dict | None, extra_as
 
 
 def case_rules(commercial: dict | None, finance: dict | None = None, *,
-               extra_assets: bool = False, degradation: str | None = None,
-               investment_moved: bool = False) -> dict[str, int]:
+               extra_assets: bool = False, degradation: str | None = None) -> dict[str, int]:
     """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
     version makes the cases it touches read out of date, and no other. Raise the version when the
     rule changes; add a rule only for the cases whose figures it can move.
@@ -171,9 +170,7 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
     `contract_paid_once` 1 (E5-09): energy sold under a physical contract earns the contract's
     price only, not the export price as well. A physical PPA at a site that can export.
     `contract_first_year` 1 (E5-20): a contract's years count from its own plant's first year. Every
-    contract with a length: a later stage, or an indexed price without a base year.
-    `investment_year` 1 (E5-12): the first investment is paid at least a year before the first year of
-    operation. `investment_moved` (`finance_case.investment_year_moved`)."""
+    contract with a length: a later stage, or an indexed price without a base year."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     rules = {"lcoe": 2} if commercial else {}
@@ -193,7 +190,6 @@ def case_rules(commercial: dict | None, finance: dict | None = None, *,
             c.get("kind") in ("pay_as_produced", "sleeved") and c.get("settlement") != "financial"
             for c in ppas),
         "contract_first_year": any(c.get("tenor_years") for c in contracts),
-        "investment_year": investment_moved,
     }
     return rules | {rule: 1 for rule, applies in reaches.items() if applies}
 
@@ -204,7 +200,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        energization: str | None = None,
                        degradation: str | None = None,
                        run_source: str | None = None,
-                       investment_moved: bool = False) -> tuple[str, dict[str, Any]]:
+                       network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -230,8 +226,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `case_rules` is `case_rules(...)`, present only when one of the app's rules
-    reaches the case, so every other key is the key it was."""
+    `case_rules` joins `case_rules(...)`, the app's rules the case's settings bring
+    in, and `network_rules` (`finance_case.network_rules`), those its network
+    brings in, as {rule: version}; present only when there is one, so every other
+    key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -253,8 +251,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if rules := case_rules(commercial, finance, extra_assets=extra_assets is not None, degradation=degradation,
-                           investment_moved=investment_moved):
+    rules = {
+        **case_rules(commercial, finance, extra_assets=extra_assets is not None, degradation=degradation),
+        **(network_rules or {}),
+    }
+    if rules:
         parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds

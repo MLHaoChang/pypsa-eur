@@ -35,6 +35,7 @@ import time
 import uuid
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.linalg import expm
 
@@ -47,6 +48,7 @@ user_and_db = _ces.user_and_db
 P = "Freq Hub"
 LOAD = 40.0
 BESS_MW, PF, H_V, DROOP = 100.0, 0.95, 5.0, 4.0
+BESS_MWH = 100.0   # of 200 MWh; an hour of the 40 MW load takes 40
 TOL = 1e-6
 
 
@@ -74,6 +76,8 @@ def _network(genset_mw=0.0):
     n.generators.loc["pv", "p_nom"] = 0.0
     n.generators_t.p["pv"] = 0.0
     n.storage_units_t.p["bess"] = 0.0
+    n.storage_units.loc["bess", "state_of_charge_initial"] = BESS_MWH   # idle, half full: energy never limits
+    n.storage_units_t.state_of_charge["bess"] = pd.Series(BESS_MWH, n.snapshots)
     n.generators_t.p["grid_supply"] = LOAD
     n.links_t.p0["grid_import"] = LOAD / 0.99
     n.links_t.p1["grid_import"] = -LOAD
@@ -439,14 +443,15 @@ def test_e4_each_block_steps_the_genset_alone_from_nominal(make_hub, droop):
 
 
 def test_e4_at_n_plus_1_drops_the_largest_genset_and_waits_for_the_rest(make_hub):
-    """N+1 with a second, 80 MW genset starting at 20 s: it is the largest,
-    so it fails to start; the 60 MW genset alone picks up the blocks with
-    the same figures, ready at 15 s (not 25 s, the dropped unit's), and the
-    bridge's needed time is counted on that."""
+    """N+1 with a second, 80 MW genset starting at 20 s. For the power the
+    largest is out: the 60 MW genset alone picks up the blocks with the same
+    figures. For the time the quick one is out (ISLAND-FREQ-1): the bus waits
+    25 s for the slow one, not 15 s, and the bridge's needed time is counted
+    on that."""
     blocks, bridge = _e4(make_hub, second=(80.0, 20.0))
     assert "gen2" in bridge["dropped"].lower()
-    assert bridge["ready_s"] == pytest.approx(15.0, abs=TOL)
-    assert blocks[0]["t_block_s"] == pytest.approx(15.0, abs=TOL)
+    assert bridge["ready_s"] == pytest.approx(25.0, abs=TOL)
+    assert blocks[0]["t_block_s"] == pytest.approx(25.0, abs=TOL)
     for b in blocks:
         assert b["df_qss_hz"] == pytest.approx(_gen_settled(20.0), abs=1e-4)
     assert bridge["needed_s"] == pytest.approx(max(1.0, blocks[-1]["t_block_s"]), abs=TOL)

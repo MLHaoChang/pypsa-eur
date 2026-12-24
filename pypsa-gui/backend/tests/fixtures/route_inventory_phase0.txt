@@ -173,6 +173,7 @@ GET     /api/network/asset_schema/{component}/units/{name}                      
 GET     /api/network/asset_schema/{component}/table_units                         -> get_table_units_api_network_asset_schema__component__table_units_get
 GET     /api/network/asset_schema/{component}/provenance/{name}                    -> get_asset_provenance_api_network_asset_schema__component__provenance__name__get
 GET     /api/network/asset_schema/{component}/provenance/{name}/why/{field}        -> get_asset_provenance_why_api_network_asset_schema__component__provenance__name__why__field__get
+GET     /api/network/assumed_ranges                                                -> get_assumed_ranges_api_network_assumed_ranges_get
 GET     /api/network/buses                                                         -> get_buses_api_network_buses_get
 POST    /api/network/buses                                                         -> create_bus_api_network_buses_post
 DELETE  /api/network/buses/{name}                                                  -> delete_bus_api_network_buses__name__delete

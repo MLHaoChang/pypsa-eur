@@ -353,8 +353,8 @@ def battery_built(monkeypatch):
     """The 2030 battery candidate forced to build 2 MW, the solve dispatching it."""
     orig = T.BUILDERS[TID]
 
-    def forced():
-        n = orig()
+    def forced(**planning):
+        n = orig(**planning)
         n.storage_units.loc["bess_new_2030", "p_nom_min"] = 2.0
         return n
     monkeypatch.setitem(T.BUILDERS, TID, forced)

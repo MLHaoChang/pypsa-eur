@@ -155,12 +155,13 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
     # a current file carries no such note, and any other difference is still off the contract
     _freq(run)
     assert not any("earlier version" in m for m in island_report(saved)["missing"])
-    _write(run, fname, old[:-1], [])
+    _write(run, fname, [c for c in old if c != "binding"], [])
     assert f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
 
 
 def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]],
+                                           "fault_rule": "a-rule-1"})
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
@@ -169,9 +170,27 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert rows["not_viable_hours"] == "p0 h5 no grid-forming unit"
     assert rows["blind_relay_hours"] == "p0 h3 islanding R1"
     assert rows["gate_failing_hours"] == "none"
-    assert "models" not in rows and "label" not in rows
+    assert "models" not in rows and "label" not in rows and "fault_rule" not in rows
     ledger = [r[1] for r in t["rows"] if r[0] == "ledger"]
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
+
+
+def test_a_run_of_chosen_hours_says_so_at_what_fails_and_not_as_a_row(saved):
+    words = "Judged at the chosen hours only, 5 of 168."
+    run = _run_dir(saved)
+    _static(run, summary={"hours_note": words})
+    _freq(run, summary={"hours_note": words})
+    tables = _tables(island_report(saved))
+    assert tables["static_summary"]["hours_note"] == words
+    assert tables["freq_summary"]["hours_note"] == f"{words} E1 was judged at every hour of the seamless scenario."
+    assert {t for t in tables if "hours_note" in tables[t]} == {"static_summary", "freq_summary"}
+    for t in ("static_summary", "freq_summary"):
+        assert "hours_note" not in [r[0] for r in tables[t]["rows"]]
+    _freq(run, summary={"hours_note": words, "every_hour_e1": False})
+    _static(run, summary={"hours_note": None})
+    tables = _tables(island_report(saved))
+    assert tables["freq_summary"]["hours_note"] == words
+    assert "hours_note" not in tables["static_summary"]
 
 
 def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
@@ -474,6 +493,19 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
     _freq(_run_dir(saved), summary=summary)
     assert _item(saved, "running_rule") == (
         "This run used an earlier rule for which gensets count. Run the campus study again.")
+
+
+@pytest.mark.parametrize("rule, words", [
+    (F.EVENT_RULE, "The rate of change is the steepest one over the window anywhere in the event. Each event runs until it "
+     "has settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+     "takes only what it has stored at the start or the end of the hour, whichever is less. The start from a dead bus picks "
+     "up the critical load of its own hour, in the order of the pickup blocks and with the last one cut to what is left, so "
+     "the first blocks are the larger steps. All genset units left are synchronised first, one after the other. A load that "
+     "rises during a long outage is judged at its own hour."),
+    (None, "This run used an earlier rule for how an event is judged. Run the campus study again.")])
+def test_the_summary_says_how_the_rate_of_change_is_read(saved, rule, words):
+    _freq(_run_dir(saved), summary={"event_rule": rule} if rule else {})
+    assert _item(saved, "event_rule") == words
 
 
 @pytest.mark.parametrize("rule, words", [

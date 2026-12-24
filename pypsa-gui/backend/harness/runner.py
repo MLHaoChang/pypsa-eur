@@ -867,7 +867,7 @@ class Runner:
         if run_explore.check_step(task, step, args) is not None:
             raise _Stop("needs_user", "explore_args")  # E1: only the args harness code built from run.cases
         decision = None
-        if self._policy(session, step["tool"]) != "none":
+        if self._policy(session, step["tool"], args) != "none":
             decision = decide(task, step["id"], args)
             if decision is None and run_envelope.covers(path, step["tool"]):
                 decision = "envelope"  # the envelope decides at dispatch; a refusal waits for the user
@@ -1178,14 +1178,14 @@ class Runner:
         if _tasks()._effectful(step["tool"]):
             harness_locks.hold(task["project_id"], task["task_id"])
 
-    def _policy(self, session, tool):
+    def _policy(self, session, tool, args=None):
         """The card policy the dispatch path will apply (Guided: every write
         and run is carded, COP-1)."""
         from harness import confirm, edit_card, loop, restrictions
         tier = loop._tool_tier(session, tool)
         guided = tool not in confirm.GUIDED_UNCARDED or (tier != "read" and edit_card.is_edit(tool))
         try:
-            mode = (restrictions.capture(session) or {}).get("mode", "standard")
+            mode = (restrictions.capture(session, tool, args) or {}).get("mode", "standard")
             policy = confirm.confirmation_policy(tier, guided=guided, restriction_mode=mode)
         except Exception:  # noqa: BLE001 — an unreadable rule asks the user
             return "user"

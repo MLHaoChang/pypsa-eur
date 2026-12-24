@@ -142,10 +142,9 @@ def test_a_later_stage_may_not_be_paid_before_the_first_point():
 
 def test_only_a_moved_case_reads_out_of_date():
     assert "investment_year" not in case_rules(None, None)
-    assert case_rules(None, None, investment_moved=True) == {"investment_year": 1}
     base = {"finance": None, "commercial": None, "dispatch": "d", "packs": {}}
     assert (
-        assumptions_digest(**base, investment_moved=True)[0]
+        assumptions_digest(**base, network_rules={"investment_year": 1})[0]
         != assumptions_digest(**base)[0]
     )
 
@@ -179,7 +178,7 @@ def test_which_stored_cases_moved_is_read_from_the_network(
     import pypsa
 
     from models.finance import FinanceInputs
-    from services.results.finance_case import investment_year_moved
+    from services.results.finance_case import investment_year_moved, network_rules
 
     n = pypsa.Network()
     n.add("Bus", "b")
@@ -195,6 +194,10 @@ def test_which_stored_cases_moved_is_read_from_the_network(
         investment_year_moved(n, {"value_flows": {"asset_owners": owners}}, fin)
         is moved
     )
+    rules = network_rules(
+        n, {"value_flows": {"asset_owners": owners}}, fin.model_dump(mode="json")
+    )
+    assert rules == ({"investment_year": 1} if moved else {})
     assert (
         investment_year_moved(n, None, fin) is False
         and investment_year_moved(n, {}, None) is False

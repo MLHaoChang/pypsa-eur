@@ -216,7 +216,7 @@ function ResultRows({ onCloseModal }: Props) {
       <SItem icon={<TrendingUp size={15} />} label="Results"
         active={activeSlidePanel === 'results'} onClick={() => toggle('results')} />
       <SItem icon={<Cable size={15} />} label="Grid study results"
-        title="What the electrical design study found: transformers, reactive compensation, short circuit and PCC compliance at the critical hours."
+        title="What the electrical design study found: transformers, reactive compensation, short circuit and PCC compliance at every hour."
         active={activeSlidePanel === 'campusResults'} onClick={() => toggle('campusResults')} />
       {showDecision && (
         <SItem icon={<Scale size={15} />} label="Decision study"
