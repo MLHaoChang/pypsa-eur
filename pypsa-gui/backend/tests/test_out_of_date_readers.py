@@ -596,6 +596,39 @@ def test_the_pack_marks_an_out_of_date_gc07_judgment(judged_run, what):
     _assert_marked(project, "GC-07", fresh, reason)
 
 
+def _older(project, monkeypatch, what):
+    """Leave the run without a check the app makes now, its inputs as they are."""
+    if what == "chosen_hours":
+        (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
+    else:
+        check = {
+            "links_unchecked": "unstated_not_recorded",
+            "unit_not_built": "_counted_unbuilt",
+            "cable_full_current": "_cable_bought_at_full_current",
+        }[what]
+        monkeypatch.setattr(ce, check, lambda _: True)
+
+
+@pytest.mark.parametrize("what", sorted(sources.OLDER_THAN))
+def test_a_run_older_than_a_check_says_so_and_not_that_an_input_changed(
+    campus_run, monkeypatch, what
+):
+    _, fresh = sources.read(campus_run, "GC-08")
+    assert ce.run_changes(campus_run) == ()
+    _older(campus_run, monkeypatch, what)
+    assert ce.run_changes(campus_run) == (what,)
+    assert ce.get_state(campus_run)["stale"] is True
+    _assert_marked(campus_run, "GC-08", fresh, sources.OLDER_THAN[what])
+
+
+def test_an_old_run_whose_campus_file_changed_too_says_both(campus_run, monkeypatch):
+    _, fresh = sources.read(campus_run, "GC-08")
+    _older(campus_run, monkeypatch, "chosen_hours")
+    _edit_campus(campus_run)
+    both = f"{sources.CAMPUS_CHANGED} {sources.OLDER_THAN['chosen_hours']}"
+    _assert_marked(campus_run, "GC-08", fresh, both)
+
+
 def test_the_tracker_shows_an_out_of_date_source(campus_run):
     def feed():
         return next(
@@ -686,7 +719,7 @@ def test_a_source_whose_freshness_cannot_be_checked_is_unavailable(
     def broken(*_a):
         raise ValueError("manifest")
 
-    monkeypatch.setattr(ce, "_stale", broken)
+    monkeypatch.setattr(ce, "_inputs_changed", broken)
     assert sources.read(campus_run, "GC-08") == ("unavailable", None)
 
 
