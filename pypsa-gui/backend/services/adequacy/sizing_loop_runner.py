@@ -63,7 +63,7 @@ from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import (BUILD_ONE_EARLIER, _flagged, floors_from_envelope, has_smoothing_battery,
                                              least_smoothing, marked_out_of_service, periods_without_smoothing,
-                                             smoothing_reaches)
+                                             smoothing_reaches, swing_note)
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
@@ -1002,7 +1002,7 @@ def _none_in_service(n) -> str | None:
     if not bare:
         return None
     return (f"No smoothing battery is in service in {', '.join(map(str, bare))}. "
-            + BUILD_ONE_EARLIER.format(period=bare[0]))
+            + f"{BUILD_ONE_EARLIER.format(period=bare[0])} {swing_note(n)}".rstrip())
 
 
 def _least_reach(n, k: int) -> tuple[float, str]:
@@ -1025,7 +1025,7 @@ def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
         if need > have * (1 + 1e-9) + 1e-6:
             asked, most = _apart(need, have)
             short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most{when}.")
-    return " ".join([*short, "Raise their largest size, or lower the load swing."]) if short else None
+    return " ".join([*short, "Raise their largest size, or lower the load swing.", swing_note(n)]).strip() if short else None
 
 
 def _smoothing(n, inp, sizes) -> dict:

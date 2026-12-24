@@ -861,7 +861,7 @@ def test_the_sizing_says_which_period_falls_short():
     n.storage_units.at["first", "build_year"] = 2035
     assert R._out_of_reach(n, 5.0) == (
         "No smoothing battery is in service in 2027. Plan one with a build year of 2027 or earlier and a lifetime "
-        "that covers it, or lower the load swing."
+        "that covers it, or lower the load swing. " + EF.SWING_UNKNOWN
     )
     assert R._out_of_reach(n, 0.0) is None
     n.storage_units.at["first", "build_year"] = 2027
@@ -880,3 +880,71 @@ def test_the_solved_smoothing_is_that_of_the_period_with_the_least():
     assert R._smoothed(n, "EnvelopeFloor-p_smooth") == pytest.approx(held["first"])
     assert R._smoothed(n, "EnvelopeFloor-p_smooth") >= 40.0 - 1e-6
     assert R._smoothed(n, "EnvelopeFloor-unknown") == 0.0
+
+
+def _hall(n, *years):
+    """The IT load, 20 MW in these years and nothing in the others."""
+    there = n.snapshots.get_level_values(0).isin(years)
+    n.add("Load", "it_load", bus="ac", p_set=[20.0 * on for on in there])
+
+
+@LAYOUTS
+@pytest.mark.parametrize(
+    ("years", "first"), [((2035,), 0.0), ((2027, 2035), 40.0), ((), 40.0)]
+)
+def test_a_year_without_the_swinging_load_needs_no_battery(split, years, first):
+    """A hall from 2035 on needs its 40 MW then, and one in both years needs them in both. A hall that never takes
+    power says nothing about the swing, so every year needs them."""
+    n = _staged(2027, 2035)
+    n.generators["p_nom"] = n.generators["p_nom"].clip(lower=500.0)
+    _hall(n, *years)
+    _candidate(n, "early", split, 2027, lifetime=8.0)
+    _candidate(n, "late", split, 2035)
+    assert EF.swing_note(n) == ("" if years else EF.SWING_UNKNOWN)
+    _solve_staged(n, power_floor_mw=40.0)
+    assert _bought(n, "early", split) == pytest.approx(first, abs=1e-6)
+    assert _bought(n, "late", split) == pytest.approx(40.0)
+
+
+def test_only_a_year_with_the_swinging_load_is_refused_without_a_battery():
+    n = _staged(2027, 2035)
+    _candidate(n, "late", False, 2035)
+    floors = {"power_floor_mw": 40.0}
+    assert EF.refusals(n, floors)[0].endswith(EF.SWING_UNKNOWN)
+    _hall(n, 2035)
+    assert EF.refusals(n, floors) == [] and EF.smoothing_reach(n)[0] == 100.0
+    n.loads.at["it_load", "active"] = False
+    assert "2027" in EF.refusals(n, floors)[0]
+    n.loads.at["it_load", "active"] = True
+    n.loads_t.p_set["it_load"] = 20.0
+    why = EF.refusals(n, floors)
+    assert "none is in service in 2027" in why[0] and EF.SWING_UNKNOWN not in why[0]
+
+
+def test_the_flicker_limit_leaves_out_a_year_without_the_swinging_load():
+    from services.solver import sizing_cuts as SC
+
+    n = _staged(2027, 2035)
+    n.add("Bus", "grid")
+    n.add("Link", "import", bus0="grid", bus1="ac", p_nom=200.0)
+    n.add("Generator", "supply", bus="grid", p_nom=200.0, marginal_cost=40.0)
+    SC.tag_cuts(
+        n,
+        "import",
+        {"pst_rhs_mva": 10.0 * COS_PSI},
+        swing_mw=40.0,
+        tan_phi_swing=0.0,
+        xr=4.0,
+    )
+    _hall(n, 2035)
+    _candidate(n, "early", False, 2027, lifetime=8.0)
+    _candidate(n, "late", False, 2035)
+    fn = SC._wrap_with_sizing_cuts(
+        n, EF._wrap_with_envelope_floors(n, None, SimpleNamespace(envelope_floors=None))
+    )
+    done = n.optimize(
+        solver_name="highs", multi_investment_periods=True, extra_functionality=fn
+    )
+    assert done == ("ok", "optimal")
+    assert _bought(n, "early", False) == pytest.approx(0.0, abs=1e-6)
+    assert _bought(n, "late", False) == pytest.approx(30.0)

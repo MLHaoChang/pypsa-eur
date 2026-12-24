@@ -133,13 +133,38 @@ def _tier_units(n: pypsa.Network) -> list[str]:
     return [u for u in smoothing_units(n) if _runs(n, "StorageUnit", u)]
 
 
+#: Said where a plan has periods and the load with the swing is not known.
+SWING_UNKNOWN = "Which load has the swing isn't known, so every period needs the smoothing."
+
+
+def _swings_in(n: pypsa.Network) -> list | None:
+    """The investment periods in which the load with the swing, the data centre's IT load, takes power in some hour;
+    None where it is not known, or takes none in any period."""
+    from services.solver.dc_curtailment import IT_LOAD
+
+    if IT_LOAD not in n.loads.index or not n.investment_periods.size:
+        return None
+    taken = n.get_switchable_as_dense("Load", "p_set")[IT_LOAD].abs().groupby(level=0).max()
+    on = bool(n.loads.at[IT_LOAD, "active"])
+    return [period for period, mw in taken.items() if on and mw > 0] or None
+
+
+def swing_note(n: pypsa.Network) -> str:
+    """`SWING_UNKNOWN` where it applies, else ""."""
+    return SWING_UNKNOWN if n.investment_periods.size and _swings_in(n) is None else ""
+
+
 def smoothing_by_period(n: pypsa.Network, snapshots=None) -> dict:
-    """The smoothing batteries in service in each investment period, a split one with its charger and discharger;
-    ``{"ALL": …}`` for a plan without periods. ``snapshots``: only the periods of these."""
+    """The smoothing batteries in service in each investment period in which the load swings (`_swings_in`; every period
+    where that is not known), a split one with its charger and discharger; ``{"ALL": …}`` for a plan without periods.
+    ``snapshots``: only the periods of these."""
     from services.adequacy.activity import active_mask, period_blocks
 
     stores, units, out = _tier_stores(n), _tier_units(n), {}
+    swings = _swings_in(n)
     for period, _, _ in period_blocks(n.snapshots if snapshots is None else snapshots):
+        if swings is not None and period not in swings:
+            continue
         there = {c: active_mask(n, c, period) for c in ("stores", "links", "storage_units")}
         out[period] = [s for s in stores if there["stores"][s] and all(
             link is None or there["links"][link] for link in (_link(n, s, "charger"), _link(n, s, "discharger")))]
@@ -359,7 +384,7 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
     floor = floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0
     if floor and has_smoothing_battery(n) and (bare := periods_without_smoothing(n)):
         out.append("The sizing asks for a smallest power or energy of the smoothing batteries, but none is in service in "
-                   f"{', '.join(map(str, bare))}. {BUILD_ONE_EARLIER.format(period=bare[0])}")
+                   f"{', '.join(map(str, bare))}. {BUILD_ONE_EARLIER.format(period=bare[0])} {swing_note(n)}".rstrip())
     if floor and not has_smoothing_battery(n):
         off = marked_out_of_service(n)
         out.append("The sizing asks for a smallest power or energy of the smoothing batteries, but "
@@ -553,5 +578,7 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
         if kind in ("power_floor", "energy_floor", "headroom", "soc_band") and not tier:
             continue
         added[kind] = fn(m, ctx)
+    if tier and _asks_smoothing(n, floors) and (note := swing_note(n)):
+        emit(note)
     emit(f"{sum(added.values())} envelope rows ({', '.join(f'{k} {v}' for k, v in added.items() if v)}) on "
          f"{len(tier)} smoothing batter{'y' if len(tier) == 1 else 'ies'}")
