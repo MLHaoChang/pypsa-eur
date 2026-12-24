@@ -889,6 +889,23 @@ def test_validation_failed_ends_the_search_when_the_margin_is_the_cause(
     assert body["verdict"], body
 
 
+def test_a_first_step_past_the_schemas_bound_still_tries_the_ceiling(
+        client, install_network, monkeypatch):
+    """From 60 MW above the peak the first step asks for 552 %, past the 500 % the
+    schema takes. It used to be refused unsolved: "unreachable", with a plan that
+    meets the target at the fleet's own ceiling of 134 %."""
+    stubs = _Stubs(firm_base=160.0, lole_fn=lambda m: 0.0 if m > 1.3 else 9.0,
+                   fail_above=2.0)
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+
+    _start(client, max_solves=6)
+    body = _poll(client)
+
+    assert body["status"] == "met", body
+    assert max(stubs.margins) == pytest.approx(1.34)
+
+
 def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve(
         client, install_network, monkeypatch):
     """★ Adequacy loops 04, F2 (GK A (26)): the at-ceiling iterate that is

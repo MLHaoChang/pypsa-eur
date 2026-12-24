@@ -462,20 +462,6 @@ def start_margin_loop(
                "ens_mwh": None, "cap_mwh": None, "binding": None,
                "report": None}
 
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            # The controller's blind step multiplies the margin by ~4 per
-            # iterate, so it can walk past the schema's own bound in two
-            # steps. Solving there would build a plan against a margin the
-            # config schema refuses — and `restore="final"` would then persist
-            # a value the next PUT rejects. Stopping is honest and free.
-            out.update(
-                status="error",
-                condition=(
-                    f"infeasible: a reserve margin of {m:.1%} is beyond the "
-                    f"configured maximum of {MAX_MARGIN:.0%} — the search has "
-                    "run out of lever, not out of budget"))
-            return out
-
         # THE CLAMP, and it is the difference between a verdict and a guess.
         # The controller's blind step multiplies the margin ~4x per iterate, so
         # from a small start it can leap clean over `m_ceiling` — and an
@@ -487,8 +473,18 @@ def start_margin_loop(
         # "unreachable" — with a plan that meets the target sitting between
         # them. Clamping makes the strictest REACHABLE margin the thing that
         # gets evaluated, so an `unreachable` verdict is one this study
-        # actually verified.
+        # actually verified. The ceiling is never above `MAX_MARGIN`, the
+        # largest margin the config schema takes, so a step past that bound is
+        # clamped too: from a start of 25 % or more the first step can be.
         if m > m_ceiling:
+            if _ceiling_missed[0] and m_max > MAX_MARGIN:
+                out.update(
+                    status="error",
+                    condition=(
+                        f"infeasible: a reserve margin of {m:.1%} is beyond the "
+                        f"configured maximum of {MAX_MARGIN:.0%} — the search has "
+                        "run out of lever, not out of budget"))
+                return out
             if _ceiling_missed[0]:
                 # Already evaluated AT the ceiling and it missed, or was not
                 # confidently met. Nothing stricter exists to try, so this is
@@ -608,8 +604,6 @@ def start_margin_loop(
             m = float(to_margin(x))
         except ValueError:
             return None
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            return None                       # refused: out of lever
         if m > m_ceiling:
             if _ceiling_missed[0]:
                 return None                   # refused: the ceiling missed
