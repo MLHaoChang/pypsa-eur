@@ -405,6 +405,7 @@ def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
 
     n = T.BUILDERS["eh_h2_hub"]()
     n.links.loc["grid_import", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.links.loc["grid_import", "outage_range"] = ""
     notes = list(sampled_fleet(n, keep_zero_capacity=True).fleet_notes)
     firm = [x for x in notes if x.startswith("grid import taken as never failing")]
     assert firm

@@ -7,6 +7,7 @@ from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Fiel
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
+from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.project_settings import POC_XR_MAX
@@ -57,6 +58,36 @@ def _mttr_sentence(v, handler):
 
 
 MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
+
+
+def _known_range(v):
+    if v is None or isinstance(v, str) and (v.strip() in ("", _ranges.OWN) or v.strip() in _ranges.CLASSES):
+        return v and v.strip()
+    raise ValueError(f"“{v}” is not a machine class the app knows.")
+
+
+_PerYear = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+
+
+class _AssumedRange(BaseModel):
+    """What stands in for a missing outage rate (``services/adequacy/assumed_ranges.py``): a machine class, or the
+    user's own good and bad case. Custom columns, like the outage rate itself."""
+
+    outage_range: Annotated[str | None, BeforeValidator(_known_range)] = None
+    failures_per_year_good: _PerYear | None = None
+    repair_hours_good: MttrHours | None = None
+    failures_per_year_bad: _PerYear | None = None
+    repair_hours_bad: MttrHours | None = None
+    replacement_hours: MttrHours | None = None
+
+    @model_validator(mode="after")
+    def _bad_at_least_as_bad(self):
+        cases = [(self.failures_per_year_good, self.repair_hours_good),
+                 (self.failures_per_year_bad, self.repair_hours_bad)]
+        ends = [_ranges.End(*c) for c in cases if None not in c]
+        if len(ends) == 2:
+            _ranges.Range(*ends)
+        return self
 
 
 def _blank_basis_is_none(v):
@@ -242,7 +273,7 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
 LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
 
 
-class LinkCreate(BaseModel):
+class LinkCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -351,7 +382,7 @@ class LinkCreate(BaseModel):
         return self
 
 
-class GeneratorCreate(BaseModel):
+class GeneratorCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -460,7 +491,7 @@ class GeneratorCreate(BaseModel):
         return False if v is None else v
 
 
-class StorageUnitCreate(BaseModel):
+class StorageUnitCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -519,7 +550,7 @@ class StorageUnitCreate(BaseModel):
     inv_energy_fom_share: float | None = None
 
 
-class StoreCreate(BaseModel):
+class StoreCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -1234,8 +1265,10 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
 
 
 class CompareState(BaseModel):

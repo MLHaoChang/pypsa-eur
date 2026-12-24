@@ -59,6 +59,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
+from services.adequacy.assumed_ranges import machines_in
+
 logger = logging.getLogger(__name__)
 
 # Numerical dust must not count as a loss-of-load hour (spec §2.4 step 5); the
@@ -153,6 +155,9 @@ class MCInputs:
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
     supply_links: tuple = ()
+    # The loads that are switched off and so not in ``residual``
+    # (``demand.loads_off``); every result built on this fleet names them.
+    loads_off: tuple = ()
     # Issue 15: common-cause events (``common_cause.mc_inputs``), each a
     # two-state chain with ``name``, ``q``, ``mttr_hours`` and ``members``
     # (indices into ``units``, whose rates already carry (1 − β)). Empty: the
@@ -875,6 +880,41 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             out[h] = state
 
 
+def _park(stream, u, H, draws, blocks, step_h, cap, totals,  # noqa: N803
+          shock, out_mask) -> None:
+    """Add a park's equal machines to every array of ``totals``: the first one
+    by ``_unit_chain`` from the park's own ``stream``, so a stage with one
+    machine is that machine, and of the others how many are out, from a stream
+    below it. That number is a Markov chain itself, so this is exact for any
+    number of machines. A common cause and a maintenance window take all of
+    them. A certain outage of the park is the first machine's: by symmetry
+    and the sum over the machines that bounds an outage of any of them."""
+    first = np.empty((H, draws), dtype=bool)
+    _unit_chain(stream, u, H, draws, blocks, first, step_h)
+    others = stream.spawn(1)[0]
+    q = float(u.q)
+    by_step = {d: transition_probs(q, u.mttr_hours, name=u.name,
+                                   **({} if d is None else {"step_h": d}))
+               for d in ({None} if step_h is None
+                         else {float(d) for d in np.unique(step_h)})}
+    mw = np.broadcast_to(np.asarray(cap, dtype=np.float64).reshape(-1), (H,))
+    for _label, start, end in blocks:
+        k = machines_in(u, start, end)
+        down = others.binomial(k - 1, q, size=draws)
+        for h in range(start, end):
+            if h > start and k > 1:
+                t = by_step[None if step_h is None else float(step_h[h - 1])]
+                repaired = others.binomial(down, t.p_repair)
+                down = down + others.binomial(k - 1 - down, t.p_fail) - repaired
+            if out_mask is not None and out_mask[h]:
+                continue
+            up = first[h] + (k - 1 - down)
+            if shock is not None:
+                up = np.where(shock[h], up, 0)
+            for total in totals:
+                total[h] += mw[h] / k * up
+
+
 def with_certain_outage(chain):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
     every draw holds an outage of it (``_certain_outage_chain``)."""
@@ -1090,6 +1130,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
+        if q > 0.0 and getattr(u, "machines", 1) > 1:
+            _park(children[i], u, H, draws, blocks, step_h, cap,
+                  [acc, *(parts[k] for k in mine)] if included else [],
+                  None if event is None else shock[event], out_mask)
+            continue
         if q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
@@ -1971,7 +2016,7 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                **sim_kwargs) -> dict:
+                until=None, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -2002,6 +2047,10 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
     site omits it and is unchanged bit for bit.
 
+    ``until`` (a sizing loop's ``enough_draws.PlanDraws``) replaces the
+    ``cov_target`` rule: ``until.room(n)`` says how many draws are left to its
+    next look, and ``until(lole)`` with every draw's hours whether it is the last.
+
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
@@ -2017,8 +2066,6 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     size = min(max(int(draws), 1), cap)
     n_total = 0
     converged = False
-    lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -2054,11 +2101,15 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if until is not None:
+            until.drew(n_total)
 
-        lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
-        mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        if until is None:
+            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            done = _cov(mean_l, sem_l) <= cov_target
+        else:
+            done = until.room(n_total) == 0 and until(np.concatenate(lole_parts))
+        if done:
             converged = True
             break
         if n_total >= cap:
@@ -2069,21 +2120,25 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # from the batches that actually ran, so a stopped run describes
         # itself honestly.
         #
-        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC OR LOOP CALL
-        # SITE. `elcc.metrics_at`, `elcc_of_portfolio` and both certifying
-        # loops call `mc_adequacy` to REPLAY a baseline's batch sequence bit
-        # for bit — that replay is what common random numbers rest on. A
-        # truncated candidate compared against a full-budget baseline breaks
-        # CRN and returns a wrong `elcc_mw` with `status="ok"`, which
-        # `baseline_key` cannot catch because it hashes the arguments and
-        # never the result. Those callers pass `stop_event=None`; only the
-        # `/mc` worker's own baseline passes the flag.
+        # THE FLAG MUST NEVER REACH THIS FUNCTION FROM AN ELCC CALL SITE.
+        # `elcc.metrics_at` and `elcc_of_portfolio` call `mc_adequacy` to
+        # REPLAY a baseline's batch sequence bit for bit — that replay is what
+        # common random numbers rest on. A truncated candidate compared
+        # against a full-budget baseline breaks CRN and returns a wrong
+        # `elcc_mw` with `status="ok"`, which `baseline_key` cannot catch
+        # because it hashes the arguments and never the result. Those callers
+        # pass `stop_event=None`. The sizing loops pass the flag, but never use
+        # a stopped result: `enough_draws.draw_plan` raises instead.
         if stop_event is not None and stop_event.is_set():
             break
         size = min(int(batch), cap - n_total)
+        if until is not None:
+            size = min(size, until.room(n_total) or size)
         if size <= 0:
             break
 
+    lole_all = np.concatenate(lole_parts)
+    eue_all = np.concatenate(eue_parts)
     lole_mean, lole_ci, _ = _mean_ci(lole_all)
     eue_mean, eue_ci, _ = _mean_ci(eue_all)
     by_period = {}
@@ -2102,6 +2157,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     from services.adequacy.metrics import resolve_time_basis
 
     nyears = float(inputs.nyears)
+    from services.adequacy.demand import with_loads_off
     from services.adequacy.lole_verdict import event_hours
 
     # A horizon of unknown length cannot state a floor; None says so instead of
@@ -2125,7 +2181,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
-        "warning": MC_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()
@@ -2138,4 +2194,5 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         **clock_field(inputs),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
     }

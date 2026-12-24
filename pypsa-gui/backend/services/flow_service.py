@@ -927,6 +927,10 @@ def _readiness_key(revision: int, voll: float, template: dict, cfg_hash: str) ->
 
 # ── Sources ─────────────────────────────────────────────────────────────────
 
+# Preflight warnings that the flow shows as a hint: nothing to fix or confirm unless the text applies (UX (68)).
+HINT_CODES = frozenset({"profile_and_outage_modelled"})
+
+
 def _validation_items(issues, connection_links: frozenset[str]) -> list[dict]:
     out = []
     # A line with r = x = 0 trips `line_x_invalid` and Stage 2's
@@ -942,7 +946,8 @@ def _validation_items(issues, connection_links: frozenset[str]) -> list[dict]:
         source = "loadflow" if i.code in STAGE2_CODES else "validation"
         # An aggregate count ("3 item(s)") names no element: no drawer can open it.
         counted = bool(re.fullmatch(r"\d+ item\(s\)", i.name or ""))
-        out.append(_item(i.code, i.severity, i.message, source, section,
+        severity = "info" if i.code in HINT_CODES else i.severity
+        out.append(_item(i.code, severity, i.message, source, section,
                          component="" if counted else i.component_class or "",
                          entity="" if counted else i.name or "",
                          blocking=i.severity == "error", title=ISSUE_TITLES.get(i.code)))
@@ -1446,6 +1451,15 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
     out: list[dict] = []
     for r in rows:
         if (r["entity"], r["field"]) in ledger:
+            continue
+        if r["key"] == "loads_off":
+            # The user's own switch, not a fallback to confirm.
+            out.append(_item("loads_switched_off", "warning",
+                             f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. "
+                             "Switch a load on if it should count.", "run_defaults", r["section"],
+                             component=r["component"], entity=r["entity"], fld=r["field"],
+                             value=json.dumps(r["value"])))
+            out[-1]["card"] = r["card"]
             continue
         out.append(_item(f"assumed_run_{r['key']}", "warning",
                          f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "

@@ -519,6 +519,13 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note, off_words
+    if any(r["all_off"] for r in checked):
+        return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
+                     project_value=None, verdict="unknown", assumed=True,
+                     note=(f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])}). "
+                           "Switch one on to check the peak."),
+                     section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -562,6 +569,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
@@ -2587,8 +2596,11 @@ def _lole_row(inp: _Inputs) -> dict:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
     if inp.study_corrected:
-        from services.adequacy.front_words import CORRECTED_FRONT_TEXT
-        return unknown(CORRECTED_FRONT_TEXT)
+        from services.adequacy.engine_revision import cause_text
+        from services.adequacy.front_words import corrected_text
+        from services.study_state import corrected_since_field
+        cause = corrected_since_field(inp.eh_study).get("corrected_since_text") or cause_text(inp.eh_study)
+        return unknown(corrected_text(cause))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")

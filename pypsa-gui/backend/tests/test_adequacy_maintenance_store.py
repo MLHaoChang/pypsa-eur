@@ -619,10 +619,11 @@ def _payload(n, windows=(), groups=()):
         )
 
 
-def test_fmeca_without_windows_is_unchanged(dc_network):
+def test_fmeca_without_windows_is_unchanged(dc_network, monkeypatch):
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
+    pin.former_gas_line(monkeypatch)
     body = _payload(with_former_outage_data(dc_network))
     assert "maintenance" not in body
     # The same recording as in test_adequacy_ram_inputs: no windows is master.

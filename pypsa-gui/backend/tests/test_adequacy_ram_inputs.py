@@ -677,11 +677,12 @@ def _payload(n, groups=()):
         )
 
 
-def test_fmeca_without_groups_is_unchanged(dc_network):
+def test_fmeca_without_groups_is_unchanged(dc_network, monkeypatch):
     from services.adequacy import rbd
     from tests import _fmeca_master_pin as pin
     from tests._outage_data_before import with_former_outage_data
 
+    pin.former_gas_line(monkeypatch)
     n = with_former_outage_data(dc_network)
     body = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.
@@ -932,6 +933,8 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         base["result"]["metrics"]["lole_hours"],
         base["result"]["metrics"]["eue_mwh"],
     ) == (4.0625, 175.625)
+    [gas] = base["result"]["not_counted"]
+    assert "gas supply line is not counted" in gas and "“g1”" in gas
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -944,6 +947,8 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         "not_in_fleet": [],
         "summary": "1 of 1 common-cause groups modelled",
     }
+    # The group lets their gas supply fail, so it is counted.
+    assert "“g1”" not in str(res.get("not_counted"))
     assert res["metrics"]["lole_hours"] != base["result"]["metrics"]["lole_hours"]
     assert body["edited_since_study"] is False
     # Q2-3: an identical save writes nothing, so the run stays current.

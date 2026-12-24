@@ -591,6 +591,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     years = [s["year"] for s in p["stages"]]
     last_peak = p["stages"][-1]["peak_mw"]
     fuel_carrier, fuel_co2, fuel_mc, fuel_tech = _FUEL[ex["gensets"]["fuel"]]
+    engine = "diesel_engine" if fuel_carrier == "diesel" else "gas_engine"
 
     n = _T._base(f"{_LABEL[p['site_type']]} Energy Hub")
     for c, co2 in (("AC", 0.0), (fuel_carrier, fuel_co2), ("solar", 0.0), ("battery", 0.0),
@@ -627,12 +628,13 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
         g = f"genset_{i}"
         n.add("Generator", g, bus="site_mv", carrier=fuel_carrier, p_nom=ex["gensets"]["unit_mw"],
               marginal_cost=fuel_mc)
-        _T._outage(n, "generators", g, 0.03, 24.0)
+        _T._assume(n, "generators", g, engine)
     sun = _T._solar()
     pmax = {}
     if ex["pv_mw"] > 0:
         n.add("Generator", "site_pv", bus="site_mv", carrier="solar", p_nom=ex["pv_mw"],
               marginal_cost=0.0)
+        _T._assume(n, "generators", "site_pv", "solar_park")
         pmax["site_pv"] = sun
     if ex["battery"]["mw"] > 0:
         n.add("StorageUnit", "site_battery", bus="site_mv", carrier="battery",
@@ -642,6 +644,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
         n.add("StorageUnit", "ups_battery", bus="critical", carrier="battery",
               p_nom=ex["ups"]["mw"], max_hours=ex["ups"]["minutes"] / 60.0,
               efficiency_store=0.95, efficiency_dispatch=0.95, cyclic_state_of_charge=True)
+    if len(n.storage_units):
+        _T._assume(n, "storage_units", n.storage_units.index, "battery")
     n.generators_t.p_max_pu = pd.DataFrame(pmax, index=n.snapshots)
 
     _T._tag_columns(n)
@@ -654,7 +658,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["site_mv", "eh_ibr_mva"] = ibr
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    _T._outage(n, "links", "grid_import", _T.GRID_CONNECTION_FOR, _T.GRID_CONNECTION_MTTR_H)
+    _T._assume(n, "links", "grid_import", _T.GRID_CONNECTION)
     for feeder in CRITICAL_FEEDERS:
         _T._outage(n, "links", feeder, 0.005, 72.0)
 
@@ -665,7 +669,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
                     p_nom_extendable=True, p_nom_max=cand["genset"]["max_mw"],
                     marginal_cost=fuel_mc, build_year=y)
             _T._price(net, "generators", g, fuel_tech)
-            _T._outage(net, "generators", g, 0.03, 24.0)
+            _T._assume(net, "generators", g, engine)
         if cand["bess"]["enabled"]:
             b = f"bess_new_{y}"
             net.add("StorageUnit", b, bus="critical", carrier="battery", p_nom=0.0,
@@ -673,12 +677,14 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
                     efficiency_store=0.95, efficiency_dispatch=0.95,
                     cyclic_state_of_charge=True, build_year=y)
             _T._price(net, "storage_units", b, "battery")
+            _T._assume(net, "storage_units", b, "battery")
         if cand["pv"]["enabled"]:
             v = f"pv_new_{y}"
             net.add("Generator", v, bus="site_mv", carrier="solar", p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=cand["pv"]["max_mw"], marginal_cost=0.0,
                     build_year=y)
             _T._price(net, "generators", v, PV_TECHNOLOGY)
+            _T._assume(net, "generators", v, "solar_park")
             net.generators_t.p_max_pu[v] = np.tile(sun, len(years))
 
     scale = {s["year"]: {"critical_load": s["peak_mw"] / last_peak,

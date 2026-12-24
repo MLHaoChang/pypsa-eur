@@ -14,9 +14,10 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
+import { LOOP_ABORT_TITLE, LoopDrawing } from './LoopDrawing'
 import { StepClockNote } from './StepClockNote'
 import {
-  compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  compact, entryHorizonYears, eur, leverSpelling, loleCell, loleRangeHead, DECIDING_RANGE_HINT, restoreSentence,
   notHeldWord,
   restoredWord,
   targetEcho, type LeverCopy,
@@ -139,7 +140,7 @@ export function ceilingLabel(fleet: number | null,
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
-  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  // Adequacy loops 04, E4-27: not decided against the goal; never met.
   not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
@@ -226,6 +227,9 @@ export function MarginLoopPanel() {
   })
 
   const rows: MarginIteration[] = payload?.iterations ?? []
+  // E4-27: drawn up to the limit without a decision; the estimate may lie above the goal, and the verdict says it all.
+  const decides = payload?.draws_limit != null
+  const undecided = payload?.status === 'not_confident' && decides
   const floor = payload?.resolution_floor_h ?? null
 
   return (
@@ -246,7 +250,9 @@ export function MarginLoopPanel() {
             <strong>planning reserve margin</strong> instead of an energy cap:
             solve the plan at a margin, run the sequential MC on the plan that
             solve produced, raise the margin and re-solve — until the plan
-            meets your target on the <strong>MC's own LOLE</strong>. Your ENS
+            meets your target on the <strong>MC's own LOLE</strong>. Outages
+            are drawn until the plan is clearly below or above the target,
+            starting with the goal's MC draws. Your ENS
             cap, if you set one, is left in force for every iterate and is
             never rewritten. One probing solve measures where the search should
             start; it is reported separately from the solve budget.
@@ -271,11 +277,12 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
+                title={LOOP_ABORT_TITLE}
               >
                 <Square size={9} /> Abort
               </button>
             )}
+            {running && <LoopDrawing drawing={payload?.drawing} testId="margin-loop-drawing" />}
             {blocked && (
               <span className="text-[10px] text-warn" data-testid="margin-loop-blocked">
                 Blocked: {blocked}
@@ -345,12 +352,12 @@ export function MarginLoopPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={'px-2 py-0.5 rounded text-[10px] font-semibold '
-                    + (STATUS_CLASS[payload.status]
+                    + (STATUS_CLASS[payload.status === 'met' && payload.no_failure_data ? 'not_confident' : payload.status]
                       ?? 'bg-panel border border-border')}
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status, !!payload.no_failure_data)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -379,11 +386,11 @@ export function MarginLoopPanel() {
                   {ceilingLabel(payload.margin_ceiling,
                                 payload.search_ceiling ?? null, leverUnit)}
                 </span>
-                {payload.confident && (
+                {payload.confident && !payload.no_failure_data && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="margin-loop-confident"
-                    title="The 95% CI upper bound also clears the target, not just the mean — the verdict survives the sampling error at these draws."
+                    title="The upper end of the range also meets the target, not only the estimate."
                   >
                     <ShieldCheck size={10} /> confident
                   </span>
@@ -400,7 +407,7 @@ export function MarginLoopPanel() {
                   {' + '}{payload.probe_solves} probe solve
                   {payload.probe_solves === 1 ? '' : 's'}
                 </span>
-                <span
+                {!running && <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="margin-loop-restored"
@@ -408,9 +415,9 @@ export function MarginLoopPanel() {
                   {payload.base_restored
                     ? restoredWord(payload)
                     : notHeldWord(payload)}
-                </span>
+                </span>}
               </div>
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !undecided && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
@@ -440,7 +447,7 @@ export function MarginLoopPanel() {
                 <span className="text-[10px] text-muted font-mono">
                   final MC-LOLE{' '}
                   <span data-testid="margin-loop-final-lole">
-                    {loleCell(payload.final.mc, unit, floor)}
+                    {loleCell(payload.final.mc, unit, floor, decides)}
                   </span>
                 </span>
               )}
@@ -473,7 +480,7 @@ export function MarginLoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3">MC-LOLE (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={decides ? DECIDING_RANGE_HINT : undefined}>MC-LOLE {loleRangeHead(decides)}</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>
@@ -499,7 +506,7 @@ export function MarginLoopPanel() {
                         {r.cost_eur != null ? eur(r.cost_eur) : '—'}
                       </td>
                       <td className="py-0.5 pr-3" data-testid={`margin-loop-iter-${i}-lole`}>
-                        {loleCell(r.mc, unit, floor)}
+                        {loleCell(r.mc, unit, floor, decides)}
                       </td>
                       <td className="py-0.5 font-sans text-muted">
                         {r.plateau ? 'plateau (metrics reused)' : ''}

@@ -3,6 +3,7 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
 import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
@@ -13,7 +14,6 @@ import { failureLine, runningLine } from '../campusRunProgress'
 import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
-import { CORRECTED_REASON } from '../../utils/correctedStudy'
 import { FROM_EARLIER_SOLVE } from './flow'
 
 export type ChapterId = Exclude<ResultsGroup, 'summary'>
@@ -62,8 +62,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
-                 /** It is out of date because an app update corrected its calculation, not only because of an edit. */
-                 corrected?: boolean
+                 /** The cause in words when it is out of date because of an app update, not only because of an edit. */
+                 corrected?: string | null
                  /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
@@ -72,7 +72,11 @@ export interface ChapterInputs {
                   *  (review `summary.feeder_bound`, GK A F6'). */
                  feederBound?: boolean
                  /** The goal is under the run's resolution floor (template-e2e 21). */
-                 belowFloor?: boolean }
+                 belowFloor?: boolean
+                 /** Supply without failure data holds back a reached goal. */
+                 noFailureData?: boolean
+                 /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */
+                 assumed?: AssumedCases | null }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
   /** `noLoad`: a plant with no load (template-e2e 27), whose figure above is its net revenue. */
   operation: {
@@ -236,10 +240,16 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
-  const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
+  const cases = r.assumed ?? null
+  const decides = cases && decidingCase(cases)
+  const figure = !cases ? String(r.lole) : decides != null ? String(decides)
+    : cases.bad == null ? String(cases.good) : `${cases.good.toFixed(1)}–${cases.bad.toFixed(1)}`
+  const which = !cases ? '' : cases.verdict === 'pass' ? 'In the bad case. ' : cases.verdict === 'fail' ? 'Even in the good case. '
+    : cases.bad == null ? 'Good case only. ' : 'Good to bad case. '
+  const sampled = `${which}${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
-  return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
-    reason: r.stale ? (r.corrected ? CORRECTED_REASON : STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
+  return { label, hint, value: figure, unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
+    reason: r.stale ? (r.corrected || STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
 /** Why a "capacity is needed" verdict will not show in a hub solve (UX review N7). */

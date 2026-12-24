@@ -296,12 +296,12 @@ def test_microgrid_a_changed_project_ends_where_a_new_one_does(
         hub = _ok(client.get("/api/results/eh_reference_design"))["sections"]
         cost = hub["cost"]["payload"]["total_system_cost_eur"]
         assert cost == pytest.approx(n.objective, rel=1e-6)
-        # The hospital's only feeder is out for its outage rate's share of the year, whatever
-        # the units do: the certified outage hours cannot be below that.
+        # The hospital's only feeder is out for its failures times its repair hours, in the bad case the
+        # run judges, whatever the units do: the certified outage hours cannot be below that.
         outage = hub["certification"]["payload"]["lole_h_per_year"]
-        assert outage >= n.links.outage_rate_value["hospital_feeder"] * HOURS * (
-            1 - 1e-9
-        )
+        feeder = n.links.loc["hospital_feeder"]
+        out = feeder.failures_per_year_bad * feeder.repair_hours_bad
+        assert outage >= out * (1 - 1e-9) > 0
         return {"cost": cost, "outage": outage, "built": _built(n)}
 
     changed, fresh = "Chain microgrid", "Chain microgrid from new"

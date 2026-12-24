@@ -186,13 +186,24 @@ def template(request):
 
 
 @pytest.fixture
-def baseline(client, session_ctx, install_network, template, tmp_path):
+def failure_data(request):
+    """Which failure data: "shipped", or "former", the values before OUTAGE-DATA-1 and ASSUMED-RANGE-1, with which the goal is met."""
+    return getattr(request, "param", "shipped")
+
+
+@pytest.fixture
+def baseline(client, session_ctx, install_network, template, tmp_path, failure_data):
     """The shipped template network as the run's project (in place of
     `tests.test_workflow_tools.baseline`, which the run fixtures build on),
     read back from its netCDF as a saved project is."""
     from services.solver_service import SolverConfig
 
-    T.BUILDERS[template]().export_to_netcdf(tmp_path / "template.nc")
+    n = T.BUILDERS[template]()
+    if failure_data == "former":
+        from tests._outage_data_before import with_former_outage_data
+
+        n = with_former_outage_data(n)
+    n.export_to_netcdf(tmp_path / "template.nc")
     install_network(pypsa.Network(tmp_path / "template.nc"))
     name = f"H2 Hub {template}"
     response = client.post(f"/api/projects/{name}")
@@ -335,9 +346,13 @@ def test_an_electrolyser_beyond_the_envelopes_bound_is_refused_and_nothing_chang
     assert float(_ctx().network.links.at["electrolyser", "p_nom"]) == 20.0
 
 
-@pytest.mark.parametrize("template", list(REFS), indirect=True)
+@pytest.mark.parametrize(
+    "template, failure_data",
+    [("eh_h2_hub", "former"), ("eh_h2_hub_staged", "former"), ("eh_h2_hub", "shipped")],
+    indirect=True,
+)
 def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_import(
-    goal_granted, rated, fake_report, template
+    goal_granted, rated, fake_report, template, failure_data
 ):
     """Adequacy loops 01 (closes the loop half of study-harness 11's
     acceptance 1): the shipped profile, EH study and coupling loop real, on
@@ -346,19 +361,21 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     The loop samples the hub side, its grid_import Link a two-state unit, and
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
-    - eh_h2_hub meets the goal on the first solve, the rule passes and the
-      run completes (block before, pass now). Its 1.46 h/yr is two sampled
-      shortfall events; a third would miss the 2 h/yr goal;
-    - eh_h2_hub_staged ends undecided on the import's outages alone: 32.0 h
-      over the horizon against a goal of 36, where one more bad draw would
-      miss it. The rule is not evaluated and the run stops at the result
-      gate. Before REAL-RATE-1 its sizes gave 36.2 h, a miss.
+    - eh_h2_hub meets the goal of 2 h/yr on the first solve, the rule passes and
+      the run completes: 0.68 h/yr (0 to 1.92) in 2,000 draws; 256,000 draws
+      give 1.66;
+    - eh_h2_hub_staged misses on the import's outages alone and no lever moves
+      them, so the rule reads fail and the run stops at the result gate: 38.7 h,
+      above 36.3, in 128,000 draws against a goal of 36 over the horizon. 500
+      draws gave 32.0 h and "not decided" (E4-27);
+    - with the failure data it ships with (ASSUMED-RANGE-1, the bad case), eh_h2_hub
+      misses the goal too, for the same reason.
     The solve count is the loop's own: solves used + probe solves + the
     closing re-solve."""
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks
 
-    met = template == "eh_h2_hub"
+    met = (template, failure_data) == ("eh_h2_hub", "former")
     task, path = goal_granted(REFS[template])
     clicks = Clicks(refs={"solve.2"})
     record = go(run_runner(clicks), path, task)
@@ -375,12 +392,12 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     assert engine["tool"] == "run_coupling_loop" and engine["status"] == "completed"
     lole = verdicts["eh.adequacy.lole"]
     loop = engine["result"]["loop"]
-    assert loop["status"] == ("met" if met else "not_confident")
+    assert loop["status"] == ("met" if met else "unreachable")
     assert loop["error"] is None
     assert loop["solves_used"] == (1 if met else 2)
-    assert lole["facts"][0]["value"] == (True if met else "not_confident")
+    assert lole["facts"][0]["value"] is met
     assert (lole["verdict"], lole["severity"]) == (
-        "pass" if met else "not_evaluated",
+        "pass" if met else "fail",
         "block",
     )
     assert run_gates.passed([lole]) is met

@@ -628,6 +628,7 @@ def test_readiness_outage_units_count_via_resolve_outage_params(
     assert thermal
     victim = thermal[0]
     n.generators.at[victim, "outage_rate_value"] = float("nan")
+    n.generators.at[victim, "outage_range"] = ""
     n.generators.at[victim, "carrier"] = "diesel_unrated"
     install_network(n)
     r = client.get("/api/results/eh_readiness", params={

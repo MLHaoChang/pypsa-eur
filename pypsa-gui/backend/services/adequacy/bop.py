@@ -141,12 +141,17 @@ BOP_LIBRARY: dict[str, BopDefault] = {
     ),
     "gas_supply_line": BopDefault(
         "Gas supply line (site lateral)",
-        0.0014,
-        72.0,
-        "EGIG gas transmission pipeline incident frequency, five-year moving "
-        "average ≈ 0.14 per 1000 km·yr, × an assumed 10 km site lateral "
-        "(every incident taken as an interruption)",
-        "assumed 72 h: " + _JUDGEMENT,
+        0.0064 + 1.0 / 32.0,
+        (0.0064 * 176.1 + 4.0) / 60.0 / (0.0064 + 1.0 / 32.0),
+        "0.0064 interruptions a year per customer, Netherlands, mean of 2020 "
+        "to 2024 (Netbeheer Nederland, reliability of the gas networks, "
+        "results 2025, PDF p. 3), plus the site's pressure station, one "
+        "failure in 32 years (Gerbec, Reliability Engineering and System "
+        "Safety 95, 2010, abstract). A bad case for Germany is nine times as "
+        "many hours a year",
+        "176.1 min per interruption and 4 min a year for the pressure "
+        "station, the same two sources. Extreme cold, a gas shortage and "
+        "contracts that let the supplier cut the gas are not counted",
     ),
     "fuel_storage_onsite": BopDefault(
         "On-site fuel storage and transfer",
