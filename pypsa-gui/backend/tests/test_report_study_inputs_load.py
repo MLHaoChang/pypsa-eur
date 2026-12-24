@@ -688,5 +688,20 @@ def test_the_assumptions_route_body_is_pinned_field_by_field(
                     "section": "scenarios",
                 },
             ),
+            # E4-56: a plant whose unit size nobody entered counts as one unit.
+            _row(
+                key="run:unit_size:Generator:gas",
+                stage="planning",
+                label="Unit size (gas)",
+                shown="one unit",
+                source="no unit size was entered, so a failure takes out the whole plant",
+                fix={
+                    "card": "reliability",
+                    "component": "Generator",
+                    "entity": "gas",
+                    "field": "unit_size_mw",
+                    "section": "assets",
+                },
+            ),
         ]
     }
