@@ -638,7 +638,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
         manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
     manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings, chain_fingerprint=chain_fingerprint,
-                                           chain_stage=chain_stage, playback=playback)
+                                           chain_stage=chain_stage, playback=playback,
+                                           corrected=reactive.setpoints is not None)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 

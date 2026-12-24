@@ -11,6 +11,7 @@ has the bus voltages and the PCC Q of the study's own corrected load flow
 
 import json
 
+import pandas as pd
 import pytest
 
 from gridspine.drivers import campus_study as cs
@@ -45,6 +46,30 @@ def test_the_raw_read_back_is_the_corrected_load_flow(tmp_path, limit):
             assert got[bus] == pytest.approx(vm, abs=2e-5), (raw.name, bus)
         steps = [d["steps"] for d in r.dispatch.values()]
         assert fixed(raw)["active"].tolist() == [k > 0 for k in steps]
+
+
+def test_the_emt_files_hold_the_corrected_hour_and_no_longer_miss_it(tmp_path):
+    camp, r = corrected(4.0)
+    held = {**r.setpoints, "shunt_step": {**r.setpoints["shunt_step"], "CAP1": 2}}
+    for name, reactive in (("after", HourReactive(held)), ("before", HourReactive())):
+        b = CB.export_campus_bundle(
+            tmp_path / name, camp, rows(), "h18", reactive=reactive
+        )
+        emt = b.path / "emt"
+        units = pd.read_csv(emt / "network/injections.csv").set_index("name")
+        shunts = pd.read_csv(emt / "network/shunts.csv").set_index("name")
+        q, step = units["q_mvar [Mvar]"], shunts["step [-]"]
+        missing = pd.read_csv(emt / "to_be_supplied.csv")
+        missing = set(missing.loc[missing["param"].isin(["q_mvar", "step"]), "element"])
+        text = (emt / "README.md").read_text()
+        if name == "after":
+            assert {u: q[u] for u in held["sgen_q"]} == pytest.approx(held["sgen_q"])
+            assert step.to_dict() == held["shunt_step"]
+            assert not missing and "after the study's reactive correction" in text
+        else:
+            assert q[list(held["sgen_q"])].isna().all() and step.isna().all()
+            assert missing == {*held["sgen_q"], *held["shunt_step"]}
+            assert "holds P and status only" in text
 
 
 def test_both_readmes_name_the_hour_and_the_dispatch(tmp_path):
@@ -137,8 +162,6 @@ def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path
 
 
 def test_a_sized_run_hands_both_tools_the_corrected_hour(tmp_path):
-    import pandas as pd
-
     from tests.gridspine.test_harmonics_campus import _hub, _run
 
     run, _ = _run(tmp_path, _hub())
