@@ -18,7 +18,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import only_if, undecided, with_endless
+from services.adequacy.fuel_tank import only_if, undecided, with_fuel
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -400,7 +400,7 @@ def start_mc(
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
-                    "warning": with_loads_off(with_endless(MC_WARNING_V1, inputs), inputs.loads_off),
+                    "warning": with_loads_off(with_fuel(MC_WARNING_V1, inputs), inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.
                     #

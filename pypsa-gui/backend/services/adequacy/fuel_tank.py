@@ -20,6 +20,9 @@ batteries. They burn fuel for what is still missing then, and, with
   efficiency at any load. Between places the hub's units run before those of a
   pocket without ``charges``, and stand back first for a surplus with it; with
   different efficiencies that changes the fuel burnt a little.
+* With two pockets behind lossy feeders the units may burn more than the least
+  that serves the load: up to 5.6 MW of fuel in the random sites tried (GK A2).
+  The tank is empty earlier then, never later.
 * In steps of one hour the fuel limits the hour's energy; longer steps are
   followed to the moment the tank runs empty or is filled (``mc._follow_step``).
 
@@ -78,7 +81,6 @@ IF_LASTS = "if the fuel lasts through every outage"
 RULES = (
     "The tank starts full. The first fuel burnt from a full tank orders a delivery, "
     "which fills it whatever its size.",
-    "The gensets also run to charge the batteries.",
     "A genset burns the same fuel per MWh at part load as at full load.",
 )
 
@@ -145,8 +147,6 @@ def undecided(inputs, met: bool, still_missed) -> str:
             "they only serve the load."
         )
     if (tank.size_assumed or tank.delivery_assumed) and not still_missed(None):
-        size = f"a tank of {tank.fuel_mwh:,.0f} MWh{' (assumed)' * tank.size_assumed}"
-        wait = f"a delivery in {tank.delivery_h:g} h{' (assumed)' * tank.delivery_assumed}"
         enter = " and ".join(
             x
             for x, on in (
@@ -156,7 +156,7 @@ def undecided(inputs, met: bool, still_missed) -> str:
             if on
         )
         said.append(
-            f"The goal is missed with {size} and {wait}, but not if the fuel always "
+            f"The goal is missed with a tank of {_tank_words(tank)}, but not if the fuel always "
             f"lasts. Enter {enter} to decide it."
         )
     return " ".join(said)
@@ -174,15 +174,29 @@ def followed(inputs) -> dict | None:
         "delivery_h": tank.delivery_h,
         "delivery_assumed": tank.delivery_assumed,
         "units": [x for x, _ in tank.units],
-        "rules": list(RULES),
     }
 
 
-def with_endless(warning: str, inputs) -> str:
-    """A study's standing warning, with ``ENDLESS`` where it holds."""
-    if not endless(inputs):
-        return warning
-    return " ".join(filter(None, (warning, ENDLESS, inputs.fuel_why)))
+def with_fuel(warning: str, inputs) -> str:
+    """A study's standing warning, with what it says of the fuel: the tank it
+    follows and how, and ``ENDLESS`` where that holds."""
+    said = [warning]
+    if tank := inputs.tank:
+        said.append(
+            f"It follows the site's fuel tank: {_tank_words(tank)}. {' '.join(RULES)}"
+        )
+        if tank.charges and inputs.storage:
+            said.append("The gensets also run to charge the batteries.")
+    if endless(inputs):
+        said += [ENDLESS, inputs.fuel_why]
+    return " ".join(filter(None, said))
+
+
+def _tank_words(tank) -> str:
+    return (
+        f"{tank.fuel_mwh:,.0f} MWh{' (assumed)' * tank.size_assumed} and "
+        f"a delivery in {tank.delivery_h:g} h{' (assumed)' * tank.delivery_assumed}"
+    )
 
 
 def goal_note(status: str, inputs) -> str:

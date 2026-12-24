@@ -2488,7 +2488,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
         "warning": with_loads_off(
-            fuel_tank.with_endless(MC_WARNING_V1, inputs), inputs.loads_off),
+            fuel_tank.with_fuel(MC_WARNING_V1, inputs), inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()

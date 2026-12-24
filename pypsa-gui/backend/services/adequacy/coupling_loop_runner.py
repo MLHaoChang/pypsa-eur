@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import followed, goal_note, with_endless
+from services.adequacy.fuel_tank import followed, goal_note, with_fuel
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -506,7 +506,7 @@ def start_coupling_loop(
         "nearest": None,
         "verdict": None,
         "warning": with_loads_off(
-            with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
+            with_fuel(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
             inputs.loads_off,
         ),
         "error": None,
@@ -760,7 +760,7 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             warning = with_loads_off(
-                with_endless(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
+                with_fuel(MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs),
                 inputs.loads_off,
             )
             if any(

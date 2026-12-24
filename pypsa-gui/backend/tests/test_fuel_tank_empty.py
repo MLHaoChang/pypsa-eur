@@ -891,7 +891,14 @@ def test_a_result_says_which_tank_it_followed_or_why_none():
     said = fuel(dataclasses.replace(inputs, tank=_tank(size_assumed=True)))
     assert (said["tank_mwh"], said["tank_assumed"], said["units"]) == (600.0, True, [GENSET])
     assert (said["delivery_h"], said["delivery_assumed"]) == (72.0, False)
-    assert "charge the batteries" in " ".join(said["rules"])
+
+    def warning(**kw):
+        x = dataclasses.replace(inputs, tank=_tank(size_assumed=True), **kw)
+        return mc.mc_adequacy(x, draws=2, max_draws=2)["warning"]
+
+    assert "600 MWh (assumed) and a delivery in 72 h. The tank starts full." in warning()
+    assert "charge the batteries" not in warning()
+    assert "charge the batteries" in warning(storage=(BATTERY,))
 
 
 def test_gas_and_oil_are_fuel_and_the_table_names_it():
