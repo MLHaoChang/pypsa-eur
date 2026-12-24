@@ -50,7 +50,26 @@ def test_the_chosen_bus_balances_the_flow_and_holds_its_voltage():
     # The solve gives ga 50 MW; the losses come from the slack, its largest unit.
     assert power["ga"] == pytest.approx(50.0)
     assert 0.0 < power["large"] < 1.0 and power["small"] == pytest.approx(0.0)
-    assert volts["a"] == pytest.approx(1.0)  # the former slack still holds its bus
+
+
+def test_the_former_slack_keeps_its_own_control_in_the_first_run_and_holds_its_voltage_in_the_second():
+    """A solve leaves an island's first generator marked Slack, so only the first run can tell what it was."""
+    n = _net()
+    _, state, lines = _run(n, "b")
+    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] > 1.004
+    assert not [line for line in lines if "was the slack" in line]
+    assert n.generators.control["ga"] == "Slack"
+
+    _, state, lines = _run(n, "b")
+    assert state["ac_pf_results"]["buses_t.v_mag_pu"].iloc[0]["a"] == pytest.approx(1.0)
+    assert [line for line in lines if "Generator 'ga' was the slack; it now holds its bus at 1 pu" in line]
+
+
+@pytest.mark.parametrize("control", ["PV", "Slack"])
+def test_a_former_slack_that_held_its_voltage_goes_on_holding_it(control):
+    n = _net()
+    n.generators.loc["ga", "control"] = control
+    assert _flow(n, "b")[1]["a"] == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("bus", ["", "a"])

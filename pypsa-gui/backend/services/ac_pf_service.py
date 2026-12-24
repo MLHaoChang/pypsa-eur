@@ -255,14 +255,16 @@ def slack_bus_gone(bus: str) -> str:
             "picked as when the setting is empty.")
 
 
-def _make_slack(n, bus: str) -> None:
+def _make_slack(n, bus: str, before_solve: pd.Series | None, phase) -> None:
     """
     Make `bus` the slack bus of its island for the coming `pf()`.
 
     PyPSA reads the slack from the generators, never from `buses.control`: the one
     marked Slack, else the island's first. So a generator on the bus is marked: the
-    one that is Slack already, else the largest. Any other Slack of the island goes
-    on holding its bus voltage (PV), which is what PyPSA makes of a second one.
+    one that is Slack already, else the largest. Any other Slack of the island gets
+    the control it had before the solve, which marks each island's first generator
+    Slack for good. Where that is Slack too, or not known (`before_solve` None), it
+    goes on holding its bus voltage (PV), as PyPSA has it for a second one.
     The caller puts the controls back after the flow.
     """
     candidates = slack_candidates(n, bus)
@@ -272,7 +274,12 @@ def _make_slack(n, bus: str) -> None:
     n.determine_network_topology()
     islands = gens["bus"].map(n.buses["sub_network"])
     here = islands == n.buses.at[bus, "sub_network"]
-    gens.loc[here & (gens["control"] == "Slack"), "control"] = "PV"
+    for name in gens.index[here & (gens["control"] == "Slack") & (gens.index != chosen)]:
+        own = None if before_solve is None else before_solve.get(name)
+        gens.loc[name, "control"] = "PQ" if own == "PQ" else "PV"
+        if own != "PQ":
+            volts = float(n.buses.at[gens.at[name, "bus"], "v_mag_pu_set"])
+            phase(f"Stage 2: Generator '{name}' was the slack; it now holds its bus at {volts:g} pu.")
     gens.loc[chosen, "control"] = "Slack"
 
 
@@ -465,6 +472,7 @@ def run_ac_pf_stage(
     network,
     config: SolverConfig,
     log_queue,
+    controls_before_solve: pd.Series | None = None,
 ) -> dict:
     """
     Run Stage 2 (AC PF) on a network that has LP-stage dispatch populated.
@@ -552,12 +560,13 @@ def run_ac_pf_stage(
         **lopf_snapshot,
     }
     try:
-        return _flow_and_capture(network, config, phase, lopf_snapshot, revision)
+        return _flow_and_capture(network, config, phase, lopf_snapshot, revision, controls_before_solve)
     finally:
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision) -> dict:
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision,
+                      controls_before_solve: pd.Series | None = None) -> dict:
     """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
@@ -604,7 +613,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
             from services.solver.pf_seed import run_pf
 
             if known:
-                _make_slack(network, asked)
+                _make_slack(network, asked, controls_before_solve, phase)
             pf_result, seeded_by = run_pf(
                 network,
                 phase,

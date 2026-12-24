@@ -930,6 +930,7 @@ def run_simulation(
             )
 
             _check_stop(stop_event, phase, "before validation")
+            controls = network.generators["control"].copy()  # the solve marks a slack in each island
             phase("Running pre-flight validation...")
             issues = validate_for_run(network, config)
             if issues:
@@ -1978,7 +1979,7 @@ def run_simulation(
                     from services.workflow_tools import hold_solve_inputs
                     release_ac_pf = hold_solve_inputs(network, lock)
                     try:
-                        ac_pf_out = run_ac_pf_stage(network, config, log_queue)
+                        ac_pf_out = run_ac_pf_stage(network, config, log_queue, controls)
                     finally:
                         release_ac_pf()
                     try:
