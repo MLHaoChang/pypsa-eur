@@ -160,7 +160,7 @@ export default function CapacityExpansion() {
     queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
   })
   const { data: vintageResults } = useQuery({
-    queryKey: nk(currentProject, 'vintage_results'),
+    queryKey: nk(currentProject, 'results', 'vintage_results'),
     queryFn: networkApi.listVintageResults,
   })
   const vintagesFor = (componentClass: string, name: string) => {
@@ -196,6 +196,8 @@ export default function CapacityExpansion() {
   const { data: assetCosts = {} } = useQuery({
     queryKey: nk(currentProject, 'asset_costs'),
     queryFn: simulationApi.getAssetCosts,
+    // Solver Settings' discount rate moves these too: read again whenever the tab opens.
+    staleTime: 0,
   })
   // ── CAPEX display mode ──────────────────────────────────────────────────
   // "Annualised"        — €/MW/yr from PyPSA's periodized cost (LP value).

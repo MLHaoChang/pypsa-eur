@@ -26,6 +26,7 @@ import { displayedResultsApi, type EconomicsParts } from '../../api/displayedRes
 import type { PartState } from '../../utils/resultsSource'
 import { withheldCell, withheldTotalNote } from './sectionWords'
 import { figureBasis, figureName, figureTag } from '../../utils/figureWords'
+import { idleElectrolysers, idleElectrolysersNote, UNSURE_ELECTROLYSERS } from '../../utils/idleElectrolysers'
 
 // ── Economics tab ──────────────────────────────────────────────────────────
 // Per-asset profitability view. Each row is one Generator / StorageUnit /
@@ -1000,7 +1001,7 @@ export default function Economics() {
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Storage only — cost to charge from the market.">Charge cost</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Σ |output| × running cost.">VOM</th>
                 {showWear && <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Batteries only — what sizing charged for replacing worn cells earlier than their stated life. A cost of the plan, not a payment.">Cell wear</th>}
-                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (yearly capital cost + fixed O&M) × optimised capacity × horizon years — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
+                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (yearly capital cost + fixed O&M) × optimised capacity × years in service — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Net profit</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="LCOE for generators, LCOS for storage, and for converters the all-in cost per MWh of output — capital + VOM + the energy bought. That last one matches the LCOH panel exactly.">LCOE/LCOS</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Avg price for generators (€/MWh sold); discharge−charge spread for storage.">Spread / avg €</th>
@@ -1097,7 +1098,7 @@ export default function Economics() {
             their stated life. It is a cost of the plan, not a payment, so it is not in the investment case, which books the replacement itself.
           </p>
           <p>
-            <span className="font-mono">fixed_cost</span> = (yearly capital cost + fixed O&M) × optimised capacity × horizon years. The yearly capital cost is already annualised
+            <span className="font-mono">fixed_cost</span> = (yearly capital cost + fixed O&M) × optimised capacity × the years the asset is in service. The yearly capital cost is already annualised
             (overnight × annuity if you typed an overnight cost) and the LP objective adds fixed O&M on top of it, so this equals the
             LP-objective contribution; Fixed O&amp;M is the O&M share of it, shown separately, not an extra.
             Σ fixed_cost across this table reconciles exactly with the Dispatch tab's <span className="font-mono">CAPEX (annuitised)</span> KPI.
@@ -1350,7 +1351,11 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
       </p>
     )
   }
-  if (!lcoh || lcoh.rows.length === 0) return null
+  // Links whose buses don't say whether they make hydrogen: without a word the figure would just be missing.
+  const unsure = lcoh?.unsure_links?.length ? (
+    <p data-testid="economics-lcoh-unsure" className="text-[11px] text-muted mb-2.5">{UNSURE_ELECTROLYSERS}{lcoh.unsure_links.join(', ')}.</p>
+  ) : null
+  if (!lcoh || lcoh.rows.length === 0) return unsure
 
   const isPeriod = filter.selectedPeriod != null && typeof filter.selectedPeriod === 'number'
   const periodInt = isPeriod ? (filter.selectedPeriod as number) : null
@@ -1365,13 +1370,14 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
   const usePeriodView = !!fleetPeriod
 
   const fleetH2 = usePeriodView ? fleetPeriod!.h2_produced_mwh : (fleet?.h2_produced_mwh ?? 0)
-  const fleetCapex = usePeriodView ? fleetPeriod!.capex_eur : (fleet?.capex_eur_per_year ?? 0)
+  const fleetCapex = usePeriodView ? fleetPeriod!.capex_eur : (fleet?.capex_eur ?? 0)
   const fleetVom = usePeriodView ? fleetPeriod!.vom_cost_eur : (fleet?.vom_cost_eur ?? 0)
   const fleetElec = usePeriodView ? fleetPeriod!.electricity_cost_eur : (fleet?.electricity_cost_eur ?? 0)
   const fleetLcohMwh = usePeriodView ? fleetPeriod!.lcoh_eur_per_mwh_h2 : (fleet?.lcoh_eur_per_mwh_h2 ?? null)
   const fleetLcohKg = usePeriodView ? fleetPeriod!.lcoh_eur_per_kg_h2 : (fleet?.lcoh_eur_per_kg_h2 ?? null)
 
   const scopeLabel = usePeriodView ? `period ${periodInt}` : 'horizon (all periods)'
+  const idle = idleElectrolysers(lcoh.rows, usePeriodView ? periodInt : null)
 
   return (
     <section>
@@ -1404,13 +1410,19 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
           <KPI label="Fixed cost (CAPEX + FOM)"
                value={fmtCurrency(fleetCapex)}
                sub="electrolyser fleet"
-               hint="Σ (capital_cost + fom_cost) × p_nom_opt scaled by ipw.years for the selected scope — annuitised CAPEX plus fixed O&M, the fixed cost the LP objective paid" />
+               hint="Yearly capital cost plus fixed O&M, for the years each electrolyser is in service" />
           <KPI label="Electricity input cost"
                value={fmtCurrency(fleetElec)}
                sub="corrected bus0 price × consume"
                hint="Cost of electrons fed into the electrolysers, priced at merit-order (curtailment-subsidy-removed) bus duals — same correction the per-asset economics use" />
         </div>
       )}
+      {fleetLcohMwh != null && idle.length > 0 && (
+        <p data-testid="economics-lcoh-idle" className="text-[11px] text-muted mb-2.5">
+          {idleElectrolysersNote(idle, usePeriodView ? periodInt : null)}
+        </p>
+      )}
+      {unsure}
       <div className="rounded-card border border-border bg-bg overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-[11.5px] min-w-[900px]">
@@ -1435,7 +1447,7 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
                   : null
                 const useP = !!periodRow
                 const h2 = useP ? periodRow!.h2_produced_mwh : r.h2_produced_mwh
-                const cap = useP ? periodRow!.capex_eur : r.capex_eur_per_year
+                const cap = useP ? periodRow!.capex_eur : r.capex_eur
                 const vom = useP ? periodRow!.vom_cost_eur : r.vom_cost_eur
                 const elec = useP ? periodRow!.electricity_cost_eur : r.electricity_cost_eur
                 const lcohMwh = useP ? periodRow!.lcoh_eur_per_mwh_h2 : r.lcoh_eur_per_mwh_h2

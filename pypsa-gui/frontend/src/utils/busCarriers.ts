@@ -18,6 +18,26 @@ export const ELEC_BUS_RE = /^(ac|dc|electricity|)$/i
 export const H2_CARRIER_RE = /^(h2|hydrogen|h₂)([ _].*)?$/i
 export const isH2Carrier = (carrier: string): boolean => H2_CARRIER_RE.test(carrier ?? '')
 
+// Carrier names, for telling an electrolyser by the buses it joins: the same patterns as in `lcoh.py`.
+const HYDROGEN_RE = /(h2|h₂)(?!o)|hydrogen/i
+const ELECTRIC_RE = /^(ac|dc|el|power|electric(al|ity)?( (grid|network|distribution))?|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$/i
+const ELECTROLYSIS_RE = /electroly/i
+/** Known, and neither hydrogen nor electricity. */
+const OTHER_RE = /gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|coal|lignite|heat|steam|cool|water|co2/i
+
+/** A link that makes hydrogen from electricity, by the buses it joins and not by its name: a fuel cell, a hydrogen
+ *  turbine and a pipeline often carry "H2" too. A feed the app doesn't know is not enough, unless the link's carrier
+ *  names electrolysis. That name also decides where the outlet bus is not named as hydrogen, unless it is a known
+ *  other product. The same rule as
+ *  `lcoh.py::electrolyser_links`. */
+export function isElectrolyser(linkCarrier: string | null | undefined, bus0: string | undefined, bus1: string | undefined): boolean {
+  const feed = (bus0 ?? '').trim()
+  const out = (bus1 ?? '').trim()
+  if (HYDROGEN_RE.test(feed)) return false
+  const toHydrogen = HYDROGEN_RE.test(out)
+  return ELECTROLYSIS_RE.test(linkCarrier ?? '') ? toHydrogen || !OTHER_RE.test(out) : toHydrogen && ELECTRIC_RE.test(feed)
+}
+
 export type BusFilter = 'h2' | 'non-h2' | 'electricity' | 'heat' | 'gas'
 export type BusFamily = 'h2' | 'heat' | 'gas' | 'electricity' | 'other'
 

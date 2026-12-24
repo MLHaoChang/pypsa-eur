@@ -83,6 +83,8 @@ export interface ObjectiveDecomposition {
   /** The solve's objective less its lost-load cost: the Guided study's "cost before any shortfall costs"
    *  (`cost_at_target_eur`), the same number (template-e2e 58). Null without a finite objective. */
   cost_before_shortfall_eur?: number | null
+  /** That cost is withheld: the solve is from an older version of the app. */
+  cost_before_shortfall_out_of_date?: boolean
   /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve
    *  (`X-Results-Source: study`), 'live' for the project's own solve. Set by the client, not the payload. */
   served_from?: 'study' | 'live'
