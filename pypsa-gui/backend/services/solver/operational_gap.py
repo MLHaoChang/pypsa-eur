@@ -27,6 +27,7 @@ import hashlib
 import pandas as pd
 
 from services.solver import inactive_parts, open_branches
+from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
 
 inactive_parts.install()
 open_branches.install()
@@ -216,6 +217,7 @@ def record(
             "overlap": overlap,
             "weightings": weightings_digest(n),
             "reference_status": None if ref is None else ref["status"],
+            **({"start_costs": STARTS_WEIGHTED} if counts_starts(n) else {}),
         },
         "windows": {
             "total": total,
@@ -328,6 +330,7 @@ def _flag(n, cfg, rec: dict | None, live_fingerprint: str | None) -> str:
         or key.get("horizon") != h
         or key.get("overlap") != o
         or key.get("weightings") != weightings_digest(n)
+        or (counts_starts(n) and key.get("start_costs") != STARTS_WEIGHTED)
     ):
         return STALE
     if rec["windows"]["failed"]:

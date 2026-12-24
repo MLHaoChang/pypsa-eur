@@ -804,6 +804,10 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Connection schedule in MW on a link the solve sizes (E8-12). No-op without a schedule.
+    from services.adequacy import energization
+
+    extra_fn = energization.wrap_lp(network, extra_fn)
     # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
     # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
     extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
@@ -1221,7 +1225,8 @@ def run_simulation(
                     status, condition = "error", "commercial_binding_failed"
                     return status, condition
                 # A connection energized in steps (absolute MW, E2E slice 8):
-                # p_max_pu = min(own, E / p_nom) for this solve, after the
+                # p_max_pu = min(own, E / p_nom) on a fixed link for this solve
+                # (a sized one gets rows in `build_lp_chain`), after the
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
@@ -1517,7 +1522,7 @@ def run_simulation(
                             except _operational.OperationalWindowFailed as _wexc:
                                 _windows, _failed = None, _wexc
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _failed is not None:
                             phase(f"{_failed} [{_failed.kind}]")
                             status = _failed.window["status"]
@@ -1559,7 +1564,7 @@ def run_simulation(
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _roll_catcher.failures:
                             _fst, _fcond = _roll_catcher.failures[0]
                             phase(
