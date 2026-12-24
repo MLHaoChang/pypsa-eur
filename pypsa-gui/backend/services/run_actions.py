@@ -2087,7 +2087,8 @@ def mg_frequency(project, task, revision) -> dict:
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
     judges fail it, with `"tie_open_hours"`, the island hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
-    summary's word when that is every island hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
+    summary's word when that is every island hour (SH 40), and `"two_values"`, in words, when some
+    limits have two values and other limits fail; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2153,6 +2154,11 @@ def mg_frequency(project, task, revision) -> dict:
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
         unchecked = {(int(p), int(h)) for p, h in summary["not_checked_hours"]}
+        # The limits with two values, one in the island settings and one in the campus file.
+        two_values = [
+            str(text).removeprefix("not judged: ")
+            for text in summary.get("not_judged") or []
+        ]
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
@@ -2166,6 +2172,15 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "not_checked",
             "reason": f"the frequency check could not judge {n} island hour{'' if n == 1 else 's'} to the end: an event had not "
-            f"settled at the longest simulated time ({len(hours)} fail{'s' if len(hours) == 1 else ''})",
+            f"settled at the longest simulated time ({len(hours)} fail{'s' if len(hours) == 1 else ''})"
+            + (f". Not judged: {'; '.join(two_values)}" if two_values else ""),
         }
-    return {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    out = {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    if two_values:
+        unclear = "; ".join(two_values)
+        if not hours:
+            return {"state": "not_judged", "reason": unclear}
+        # A known failure comes first: it holds whichever value is meant.
+        count = f"{len(hours)} hour{'s' if len(hours) > 1 else ''}"
+        out["two_values"] = f"Fails in {count} on other limits. Not judged: {unclear}"
+    return out
