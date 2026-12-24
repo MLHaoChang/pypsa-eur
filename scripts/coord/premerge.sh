@@ -173,6 +173,13 @@ echo "head:       $head"
 echo "$base_branch:     $master"
 echo "merge-base: $mbase"
 echo "behind:     $behind merge(s) on $base_branch since merge-base"
+# When the merge adds nothing to the head, what lands is the head's difference from
+# $base_branch itself. A merge base can be older, and then shows $base_branch's own work.
+if merged=$(git merge-tree --write-tree "$master" "$head" 2>/dev/null) &&
+  [[ ${merged%%$'\n'*} == "$(git rev-parse "$head^{tree}")" && $mbase != "$master" ]]; then
+  mbase=$master
+  echo "compared:   with $base_branch itself, which the head holds in full"
+fi
 
 fail=0
 reasons=()  # why the PR is blocked; appended to the RESULT line
@@ -281,10 +288,8 @@ echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
 # post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as PR comments. A
-# NOT OK newer than that reviewer's last OK blocks, for all four. An OK carries to the
-# head only when every commit after it is a clean merge of $base_branch, or when its
-# tree merged with the current $base_branch equals the head tree; any other commit
-# needs a fresh OK.
+# NOT OK newer than that reviewer's last OK blocks, for all four. Which later commits an
+# OK carries over is decided by carries.py.
 #
 # Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
 # gates.py shows the same): a missing or stale OK blocks when the PR's own files need
@@ -326,23 +331,35 @@ gh_pages() { # gh_pages <path> <jq that prints one line per item>
   done
 }
 
-verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
-  local x=$1 c p1 p2 extra mt ok=1
-  git merge-base --is-ancestor "$x" "$head" || return 1
-  carry_why="clean $base_branch merge"
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents. Any other commit needs a
-    # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
-    fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+# Batches the merge lead prepared; without a fresh list no batch merge carries.
+batches= batches_read=0
+if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remote/claude/batch-*"; then
+  batches="refs/remotes/$remote/claude/batch-*" batches_read=1
+fi
+verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
+  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
 }
+
+# The wait for a merged batch depends on the head, not on any OK. A batch PR (its
+# own branch is claude/batch-*, as GitHub names it) brings batches in by design; any
+# session can push such a name, so there a batch merge carries no OK.
+branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
+if ((only_verdicts)) || [[ $branch != claude/batch-* ]]; then # a batch's member always waits
+  if ((batches_read)) && waits=$(python3 -I "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      echo "$line: blocks"
+      fail=1
+      reasons+=("$line")
+    done <<<"$waits"
+  else
+    echo "batch wait: not checked: blocks"
+    fail=1
+    reasons+=("batch wait: not checked")
+  fi
+else
+  batches=
+fi
 
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
@@ -376,8 +393,8 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else
-      files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
-      echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
+      echo "$who OK @$full: stale: review only:"
+      sed 's/^/    /' <<<"$carry_why"
     fi
   done
   for who in GK UX "SECOND PASS" SECURITY; do
@@ -449,8 +466,18 @@ if runs=$(command -v gh >/dev/null &&
       bad=$(awk -F'\t' -v id="$id" '$4 != id' <<<"$bad")
     done <<<"$bad"
   fi
+  # A PR labelled `lands-in-batch` skips the Test workflow. Skipped is not passed
+  # (OWN-RUNS-1): the head reads as untested, and what ran keeps its result.
+  label=$(python3 -I "$script_dir/ci_required.py" --label-skip <<<"$runs")
+  bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
+    for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
   [[ -n $waived ]] && printf '%s' "$waived"
+  if grep -qx untested <<<"$label"; then
+    echo "  own tests skipped, needs the batch's full test"
+    fail=1
+    reasons+=("own tests skipped, needs the batch's full test")
+  fi
   if ((total == 0)); then
     echo "  none yet"
     if (($(date +%s) - $(git log -1 --format=%ct "$head") > 600)); then
@@ -458,7 +485,7 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
     echo "  not created yet: $(python3 -I "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
@@ -472,7 +499,7 @@ if runs=$(command -v gh >/dev/null &&
     ((running)) && msg+=("$running running")
     ((failed)) && msg+=("$failed failed")
     reasons+=("checks: $(IFS=,; echo "${msg[*]}" | sed 's/,/, /g')")
-  else
+  elif ! grep -qx untested <<<"$label"; then
     echo "all success or skipped"
   fi
 else

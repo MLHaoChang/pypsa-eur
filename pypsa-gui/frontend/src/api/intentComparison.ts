@@ -22,12 +22,19 @@ export interface IntentRow {
   outcome: Outcome
   verdict: string
   cost_eur: number | null
+  /** Why the cost is not that of the sizes shown; null when it is. */
+  cost_note?: string | null
   assets: Record<string, { value: number; unit: 'MW' | 'MWh' | 'Mvar' }>
   transformer_mva: number | null
   statcom_mvar: number | null
   checks: { name: string; state: CheckState; value: number | null; limit: number | null; note: string }[]
   basis_note: string
   warnings: string[]
+  /** The three parts of `warnings`: the grid code's, the sizing loop's (the user should act on them), and the loop's
+   *  notes, which state a fact (an existing transformer). */
+  grid_code_warnings?: string[]
+  loop_warnings?: string[]
+  loop_notes?: string[]
   backup_autonomy_h: number | null
   backup_energy_mwh: number | null
   /** The row's control-settings sheet: whether it passed and its flags; null when it has none (not converged). */

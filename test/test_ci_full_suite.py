@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "scripts/coord"))
 import batch_check  # noqa: E402
 import ci_required  # noqa: E402
 
-TOKEN = re.compile(r"\s*('[^']*'|&&|\|\||==|!=|!|[(),]|[A-Za-z_][\w.-]*)")
+TOKEN = re.compile(r"\s*('[^']*'|&&|\|\||==|!=|!|[(),]|[A-Za-z_][\w.*-]*)")
 
 
 def evaluate(expression, context):
@@ -49,6 +49,8 @@ def evaluate(expression, context):
     known = {
         "startsWith": lambda a, b: (a or "").casefold().startswith(b.casefold()),
         "cancelled": lambda: False,
+        "contains": lambda a, b: b in a,
+        "format": lambda text, *values: text.format(*values),
         "same": same,
     }
     text = expression.strip().removeprefix("${{").removesuffix("}}").strip()
@@ -76,7 +78,17 @@ def fill(text, context):
     )
 
 
-def event(name="pull_request", branch="", repo=REPO, ref="refs/pull/7/merge", run="1"):
+def event(
+    name="pull_request",
+    branch="",
+    repo=REPO,
+    ref="refs/pull/7/merge",
+    run="1",
+    action="synchronize",
+    label=None,
+    state="open",
+    labels=(),
+):
     return {
         "github.event_name": name,
         "github.head_ref": branch,
@@ -85,6 +97,10 @@ def event(name="pull_request", branch="", repo=REPO, ref="refs/pull/7/merge", ru
         "github.workflow": "Test",
         "github.ref": ref,
         "github.run_id": run,
+        "github.event.action": action,
+        "github.event.label.name": label,
+        "github.event.pull_request.state": state,
+        "github.event.pull_request.labels.*.name": labels,
     }
 
 
@@ -128,11 +144,15 @@ def test_a_fork_or_a_similar_branch_name_is_no_full_run(branch, repo):
     assert check_name(context, "false") == ci_required.AFFECTED_ONLY
 
 
-def test_the_branch_name_is_used_only_in_that_expression():
+def test_the_branch_name_is_only_compared_with_a_batch_name():
     # Anyone can name a branch, so its name must never reach a shell.
     text = (ROOT / ".github/workflows/test.yaml").read_text()
-    assert len(re.findall(r"head_ref|head\.ref|head\.label", text)) == 1
-    assert "head_ref" in JOBS["changes"]["outputs"]["full"]
+    named = r"head_ref|head\.ref|head\.label"
+    compared = "startsWith(github.head_ref, 'claude/batch-')"
+    assert re.search(named, text.replace(compared, "")) is None
+    places = (JOBS["changes"]["outputs"]["full"], JOBS["changes"]["if"])
+    places += (WORKFLOW["concurrency"]["group"],)
+    assert sum(p.count(compared) for p in places) == text.count(compared)
 
 
 def test_the_check_has_the_full_suite_s_name_only_on_a_full_run():
@@ -238,3 +258,31 @@ def test_a_master_run_is_never_cancelled_and_a_pull_request_keeps_one():
     assert len(set(on_master)) == 4
     assert group(run="1") == group(run="2")
     assert group(ref="refs/pull/7/merge") != group(ref="refs/pull/8/merge")
+    # The label ends the run in progress; an event that says nothing about it does not.
+    on = {"action": "labeled", "label": "lands-in-batch"}
+    assert group(run="1") == group(run="2", **on)
+    for other in ({"label": "x"}, {"state": "closed"}, {"branch": "claude/batch-1"}):
+        assert group(run="1") != group(run="2", **on | other)
+
+
+@pytest.mark.parametrize(
+    "kw, runs",
+    [
+        ({}, True),
+        ({"labels": ["lands-in-batch"]}, False),
+        ({"labels": ["lands-in-batch"], "branch": "claude/batch-1"}, True),
+        ({"action": "labeled", "label": "lands-in-batch"}, False),
+        ({"action": "unlabeled", "label": "lands-in-batch"}, True),
+        ({"action": "unlabeled", "label": "x"}, False),
+        ({"name": "push", "labels": ["lands-in-batch"]}, True),
+    ],
+)
+def test_the_label_skips_the_run_of_a_pr_that_is_no_batch(kw, runs):
+    assert evaluate(JOBS["changes"]["if"], event(**kw)) is runs
+
+
+def test_a_skipped_run_gives_no_backend_check_that_ran():
+    for result in ("success", "failure", "skipped"):
+        context = {"needs.changes.result": result}
+        want = result != "skipped"
+        assert evaluate(JOBS["gui-backend"]["if"], context) is want

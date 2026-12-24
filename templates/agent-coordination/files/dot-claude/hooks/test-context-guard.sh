@@ -37,7 +37,7 @@ transcript "$t" 10 200000 50000            # 250010: below 300k
 go s1 "$t"; check "below limit is silent" "" "$out" $code
 
 transcript "$t" 10 250000 50000            # 300010
-go s1 "$t"; check "at limit warns" "Context at 300k (limit 300k): write your hand-off note (steward Rotation) and send it to the coordinator now." "$out" $code
+go s1 "$t"; check "at limit warns" "Context at 300k: you stay in this session and your context compacts by itself. Bring the notes file in your scratchpad up to date now (steward skill, Compaction). Send no hand-off." "$out" $code
 jq -e '.hookSpecificOutput.hookEventName == "PostToolUse"' <<<"$out" >/dev/null || { echo "FAIL: output shape"; fail=1; }
 
 go s1 "$t"; check "same level is silent" "" "$out" $code
@@ -49,7 +49,7 @@ go s2 "$t"; check "another session warns on its own" "Context at 320k" "$out" $c
 
 : >"$HOME/.claude-coordinator"
 transcript "$t" 10 250000 55000            # 305010
-go s3 "$t"; check "the coordinator saves its state, no hand-off" "Context at 305k: this session stays" "$out" $code
+go s3 "$t"; check "the coordinator saves its state, no hand-off" "Context at 305k: this session stays and will compact by itself. Bring the state file up to date and upload it now" "$out" $code
 rm "$HOME/.claude-coordinator"
 
 # Fail open.

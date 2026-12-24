@@ -212,6 +212,8 @@ def ci_problems(runs, jobs_of, branch):
         and r["path"].split("@")[0] == WORKFLOW
         and r["head_branch"] == branch
         and (r.get("head_repository") or {}).get("full_name") == REPO
+        # A label put on the batch PR starts a run whose jobs all skip.
+        and r.get("conclusion") != "skipped"
     ]
     if not own:
         return ["no pull_request run of the Test workflow on this head"]

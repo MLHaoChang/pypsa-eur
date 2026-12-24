@@ -52,6 +52,8 @@ sgen (RES / IBR machine) decisions:
   re-derive Q limits from WPF, fighting the explicit fields. Tech
   classification (wind/solar) travels in the unit registry, not the RAW.
 
+Fixed shunts: each ``net.shunt`` row is a FIXED SHUNT record (:func:`raw_shunts`), on or off, in every version.
+
 RAW v35 / v36 (``version=35`` or ``36``; v33 stays the default and its output
 is unchanged). The layouts follow files PSS/E 35.3, 35.6, 36.0 and 36.1 wrote
 themselves, whose ``@!`` header lines carry the manual's field names (the
@@ -74,6 +76,8 @@ the v36 NAME / DROOPNAME fields, transformer ZCOD, which PSS/E itself leaves
 off two-winding records) are omitted, so the importer's defaults apply.
 """
 import math
+from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 
@@ -151,6 +155,24 @@ def sgen_mbase(s) -> float:
     return p_inst if p_inst > 0 else SBASE_MVA
 
 
+def sgen_q(s) -> tuple:
+    """An sgen row's ``(QG, QT, QB)`` as the RAW writes them. Without both limits
+    finite the machine is fixed-Q: QT = QB = QG."""
+    qg = float(s.get("q_mvar", 0.0)) * float(s.get("scaling", 1.0))
+    qt_raw = s.get("max_q_mvar", np.nan)
+    qb_raw = s.get("min_q_mvar", np.nan)
+    if np.isfinite(qt_raw) and np.isfinite(qb_raw):
+        return qg, float(qt_raw), float(qb_raw)
+    # A lone bound is not a capability box; backfilling the
+    # missing side from QG can invert the pair (QT < QB —
+    # malformed v33 record). Collapse to fixed-Q instead.
+    return qg, qg, qg
+
+
+#: Every machine's ZX (pu on its MBASE), with ZR = 0: one value for all, not machine data
+ZX_PU = 0.15
+
+
 class _IdCounter:
     """Sequential 2-char IDs per key — (I, ID) / (I, J, CKT) uniqueness."""
 
@@ -161,6 +183,69 @@ class _IdCounter:
         n = self._seen.get(key, 0) + 1
         self._seen[key] = n
         return str(n)
+
+
+class RawShunt(NamedTuple):
+    """A shunt of the network as its FIXED SHUNT record: GL (MW) and BL (Mvar, positive for a capacitor)
+    at 1.0 pu of the bus's nominal voltage, of the steps switched in. One with no step in is written off
+    (``on`` False), with all its steps."""
+
+    name: str
+    bus: str
+    id: str
+    on: bool
+    steps: int
+    max_steps: int
+    gl_mw: float
+    bl_mvar: float
+
+    @property
+    def comment(self) -> str:
+        """The name, on the record's one line."""
+        return " ".join("".join(c if c.isprintable() else " " for c in self.name).split())
+
+
+def raw_shunts(net) -> list[RawShunt]:
+    """The network's own shunts (capacitor banks, reactors) as ``write_raw`` writes them. pandapower holds
+    P and Q per step, in the load convention, at the shunt's own ``vn_kv``. The IDs are
+    numbers; a harmonic filter's starts with F."""
+    ids, out = _IdCounter(), []
+    for i, sh in net.shunt.iterrows():
+        bus, kv = net.bus.at[sh["bus"], "name"], float(net.bus.at[sh["bus"], "vn_kv"])
+        steps, most = int(sh["step"]), int(sh["max_step"])
+        on = bool(sh["in_service"]) and steps > 0
+        k = (steps if on else most) * (kv / float(sh["vn_kv"])) ** 2
+        name = sh["name"]
+        out.append(RawShunt(f"shunt_{i}" if name is None or name != name else str(name), bus, ids.next(bus), on,
+                            steps, most, float(sh["p_mw"]) * k, -float(sh["q_mvar"]) * k))
+    return out
+
+
+#: What the manifest and the README say of the network's own shunts.
+SHUNTS_BASIS = ("one FIXED SHUNT record each, with GL (MW) and BL (Mvar, positive for a capacitor) at 1.0 pu voltage, "
+                "for the steps that are in at this hour; one with no step in has status 0 and holds all its steps")
+SHUNTS_DISPATCH = ("the .raw is the hour before any reactive correction: the steps are those of the campus's own load "
+                   "flow of the hour, and the converters give 0 Mvar")
+SHUNTS_DGS = "PowerFactory: the .dgs file does not hold the active power of a capacitor bank or reactor"
+
+
+def shunts_manifest(net) -> dict:
+    """The manifest's ``shunts``, or nothing for a network without one."""
+    shunts = [s._asdict() for s in raw_shunts(net)]
+    return {"shunts": {"records": shunts, "basis": SHUNTS_BASIS, "dispatch": SHUNTS_DISPATCH, "dgs": SHUNTS_DGS}
+            } if shunts else {}
+
+
+def shunts_readme(manifest) -> list[str]:
+    """The README's section on them: every shunt by name."""
+    if "shunts" not in manifest:
+        return []
+    m = manifest["shunts"]
+    return ["## Capacitor banks and reactors", "",
+            *(f"- {s['name']}: bus {s['bus']}, ID '{s['id']}', {'on' if s['on'] else 'off (status 0)'}, "
+              f"{s['steps']} of {s['max_steps']} steps in, GL {s['gl_mw']:g} MW, BL {s['bl_mvar']:g} Mvar"
+              for s in m["records"]), "",
+            *(f"{m[k][0].upper()}{m[k][1:]}." for k in ("basis", "dispatch", "dgs")), ""]
 
 
 def trafo_impedance(net, tr):
@@ -250,6 +335,72 @@ def branch_ids(net):
             ids.append((i, j, ckts.next((min(i, j), max(i, j)))))
         out.append(ids)
     return tuple(out)
+
+
+class RawMachine(NamedTuple):
+    """One GENERATOR record. ``kind``: the ``swing``'s P and Q and a ``controlled``
+    machine's Q (QT > QB) are solved; a ``fixed`` machine's Q (QT = QB) is an input."""
+
+    name: str
+    on: bool  # STAT
+    kind: str
+    qg: float  # Mvar
+
+
+@dataclass(frozen=True)
+class RawElements:
+    """What ``write_raw`` writes for a network, by the RAW's own ids
+    (``raw_elements``). ``True`` is the record's own status (IDE 4 is ``False``)."""
+
+    buses: dict  # number -> (in service, BASKV)
+    loads: dict  # (I, ID) -> (STAT, PL MW)
+    machines: dict  # (I, ID) -> RawMachine
+    branches: dict  # (I, J, CKT) -> STAT; lines, series capacitors, bypasses, transformers
+
+
+def raw_elements(net) -> RawElements:
+    """The ids, statuses and stated values of every record ``write_raw`` writes
+    for ``net``, from its own numbering. Two branches with the same buses and
+    circuit id (a line beside a transformer) are refused: one id must name one
+    record."""
+    nums = _bus_numbers(net)
+    num_at = {i: nums[net.bus.at[i, "name"]] for i in net.bus.index}
+    buses = {num_at[i]: (bool(net.bus.at[i, "in_service"]), round(float(net.bus.at[i, "vn_kv"]), 4))
+             for i in net.bus.index}
+    ids, loads = _IdCounter(), {}
+    for _, ld in net.load.iterrows():
+        num = num_at[ld["bus"]]
+        pl = round(float(ld["p_mw"]) * float(ld.get("scaling", 1.0)), 3)
+        loads[(num, ids.next(num))] = (bool(ld["in_service"]), pl)
+    ids, machines = _IdCounter(), {}
+
+    def add(row, kind, qg):
+        num = num_at[row["bus"]]
+        machines[(num, ids.next(num))] = RawMachine(row["name"], bool(row["in_service"]), kind, qg)
+
+    for _, g in net.gen.iterrows():
+        add(g, "controlled", 0.0)
+    for _, e in net.ext_grid.iterrows():
+        add(e, "swing", 0.0)
+    for _, s in net.sgen.iterrows():
+        qg, qt, qb = sgen_q(s)
+        add(s, "controlled" if qt > qb else "fixed", qg)
+    lines, trafos = branch_ids(net)
+    rows = list(zip(lines, net.line["in_service"]))
+    caps, joined = cap_ids(net), SC._switched(net)
+    for k, (i, j, ckt, bypass) in caps.items():
+        sc = net.impedance.loc[k]
+        rows.append(((i, j, ckt), sc["in_service"]))
+        rows.append(((i, j, bypass), frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in joined))
+    rows += zip(trafos, net.trafo["in_service"])
+    branches, seen = {}, set()
+    for (i, j, ckt), stat in rows:
+        key = (min(i, j), max(i, j), ckt)
+        if key in seen:
+            raise ContractError(f"PSS/E RAW: two branches are {i}-{j} circuit {ckt!r}; the id names no one record")
+        seen.add(key)
+        branches[(i, j, ckt)] = bool(stat)
+    return RawElements(buses, loads, machines, branches)
 
 
 #: X (pu on SBASE) of a series capacitor's bypass breaker, written as a
@@ -424,9 +575,9 @@ def _rates(rate):
 
 def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=()):
     """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
-    (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis); the network's own shunts
-    are not written. A bus not in ``net``, a value that is not finite or an ID that is not one or two
-    characters is refused."""
+    (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis), after the network's own
+    shunts (:func:`raw_shunts`). A bus not in ``net``, a value that is not finite or an ID that is not one
+    or two characters is refused."""
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
     nums = _bus_numbers(net)
@@ -481,7 +632,9 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
         )
     begin("FIXED SHUNT")
 
-    for bus, sid, status, gl, bl, comment in fixed_shunts:
+    own = raw_shunts(net)
+    for bus, sid, status, gl, bl, comment in [
+        *((s.bus, s.id, s.on, s.gl_mw, s.bl_mvar, s.comment) for s in own), *fixed_shunts]:
         if bus not in nums:
             raise ContractError(f"RAW: fixed shunt {sid!r} at bus {bus!r}, which the network does not have")
         if not (math.isfinite(gl) and math.isfinite(bl)):
@@ -502,7 +655,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
         return (
             f"{num},'{mach_ids.next(num):<2s}',{p_mw:10.3f},{qg:8.3f},"
             f"{qt:8.3f},{qb:9.3f},"
-            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,0.15000, 0.00000, 0.00000,1.00000,"
+            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,{ZX_PU:7.5f}, 0.00000, 0.00000,1.00000,"
             f"{stat},100.0,{mbase:9.3f},   0.000,{baslod} 1,1.0000"
         )
 
@@ -520,16 +673,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
             scal = float(s.get("scaling", 1.0))
             p_inst = float(s["p_mw"])
             mbase = sgen_mbase(s)
-            qg = float(s.get("q_mvar", 0.0)) * scal
-            qt_raw = s.get("max_q_mvar", np.nan)
-            qb_raw = s.get("min_q_mvar", np.nan)
-            if np.isfinite(qt_raw) and np.isfinite(qb_raw):
-                qt, qb = float(qt_raw), float(qb_raw)
-            else:
-                # A lone bound is not a capability box; backfilling the
-                # missing side from QG can invert the pair (QT < QB —
-                # malformed v33 record). Collapse to fixed-Q instead.
-                qt = qb = qg
+            qg, qt, qb = sgen_q(s)
             lines.append(gen_record(s["bus"], p_inst * scal, 1.0, mbase,
                                     1 if s["in_service"] else 0,
                                     qg=qg, qt=qt, qb=qb))

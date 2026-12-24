@@ -6,7 +6,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from services.adequacy.critical_feeders import Pocket, bounded_verdict, compose
+from services.adequacy.critical_feeders import (
+    NOT_PER_STAGE,
+    PeriodMismatch,
+    Pocket,
+    bounded_verdict,
+    compose,
+)
 
 
 def _res(lole, ci, eue, by_period=None):
@@ -198,7 +204,9 @@ def test_periods_the_mc_did_not_report_compose_on_the_whole_horizon():
         periods=(("2030", 0, 4), ("2040", 4, 8)),
     )
     assert out["lole_hours"] == pytest.approx(4.0)
-    assert out["by_period"] == by  # left as reported, not half-composed
+    # The hub's own figure, marked: never read as the stage's certified one.
+    assert out["by_period"] == {"2030": {**by["2030"], "pocket_note": NOT_PER_STAGE}}
+    assert "pocket_note" not in by["2030"]
 
 
 def test_no_periods_given_is_the_whole_horizon():
@@ -406,3 +414,89 @@ def test_the_bound_of_the_bounded_pockets_is_their_union():
     ]
     assert bound_hours(p, np.ones(4)) == pytest.approx(4 * (1 - 0.25))
     assert bound_hours(p[2:], np.ones(4)) is None
+
+
+def _zero():
+    return {"lole_hours": 0.0, "lole_ci": [0.0, 0.0], "eue_mwh": 0.0}
+
+
+# The network's label beside the MC's, for the stages 2030 and 2040.
+@pytest.mark.parametrize(
+    "ours, theirs",
+    [
+        (int, int),
+        (int, str),
+        (str, int),
+        (float, int),
+        (int, float),
+        (np.int64, int),
+        (int, lambda y: f"{y}.0"),
+    ],
+)
+def test_a_period_pairs_however_its_label_is_written(ours, theirs):
+    # e2e 2026-12-22 microgrid 01: the MC keys ``by_period`` with the
+    # network's own labels, whole numbers on a staged project; the total
+    # carried the feeder's hours while every stage read 0.
+    out = compose(
+        _res(0.0, (0.0, 0.0), 0.0, {theirs(2030): _zero(), theirs(2040): _zero()}),
+        [Pocket(["h"], ["f"], 0.5, np.ones(8))],
+        weights=np.array([10.0] * 4 + [20.0] * 4),
+        periods=((ours(2030), 0, 4), (ours(2040), 4, 8)),
+    )
+    assert out["lole_hours"] == pytest.approx(60.0)
+    # The MC's own keys, not a second set beside them.
+    assert list(out["by_period"]) == [theirs(2030), theirs(2040)]
+    first, second = out["by_period"].values()
+    assert first["lole_hours"] == pytest.approx(20.0)
+    assert second["lole_hours"] == pytest.approx(40.0)
+    assert second["lole_ci"] == pytest.approx([40.0, 40.0])
+    assert "pocket_note" not in first
+
+
+@pytest.mark.parametrize(
+    "keys, named",
+    [
+        ((2030, 2050), "2050"),  # every stage reported, one under a wrong label
+        ((2030, 2040, 2050), "2050"),
+        ((2030, "2030"), "2030"),  # two entries for one stage
+        ((2030.5, 2040), "2030.5"),
+    ],
+)
+def test_a_period_the_network_does_not_have_is_refused_by_name(keys, named):
+    with pytest.raises(PeriodMismatch) as exc:
+        compose(
+            _res(0.0, (0.0, 0.0), 0.0, {k: _zero() for k in keys}),
+            [Pocket(["h"], ["f"], 0.5, np.ones(8))],
+            weights=np.ones(8),
+            periods=((2030, 0, 4), (2040, 4, 8)),
+        )
+    assert f"period {named} does not match" in str(exc.value)
+    assert "[2030, 2040]" in str(exc.value)
+
+
+def test_the_total_is_the_stages_sum_when_the_hub_is_short_in_one_stage():
+    # The hub is short in 2030 only, the pocket has load in 2040 only: they
+    # never overlap, so nothing is taken off. One union over the horizon took
+    # 10 · 5 / 20 = 2.5 h off a total no stage could explain.
+    by = {2030: {**_zero(), "lole_hours": 10.0, "lole_ci": [7.0, 10.0]}, 2040: _zero()}
+    out = compose(
+        _res(10.0, (8.0, 10.0), 0.0, by),
+        [Pocket(["h"], ["f"], 0.5, np.array([0.0] * 10 + [1.0] * 10))],
+        weights=np.ones(20),
+        periods=((2030, 0, 10), (2040, 10, 20)),
+    )
+    assert [v["lole_hours"] for v in out["by_period"].values()] == [10.0, 5.0]
+    assert out["lole_hours"] == pytest.approx(15.0)
+    # The interval is the sum of the stages' too: wider than the MC's own.
+    assert out["lole_ci"] == pytest.approx([12.0, 15.0])
+
+
+def test_stages_reported_without_the_networks_periods_are_noted_not_refused():
+    out = compose(
+        _res(0.0, (0.0, 0.0), 0.0, {2030: _zero()}),
+        [Pocket(["h"], ["f"], 0.5, np.ones(4))],
+        weights=np.ones(4),
+        periods=None,
+    )
+    assert out["lole_hours"] == pytest.approx(2.0)
+    assert out["by_period"][2030]["pocket_note"] == NOT_PER_STAGE

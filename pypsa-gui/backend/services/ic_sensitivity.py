@@ -46,6 +46,7 @@ from services.asset_schema.derive import (
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
 from services.finance.case import FinanceRefused
+from services.solver.periodized_costs import Rates
 from services.pypsa_service import PyPSAService
 from services.solve_queue import KIND_IC_SENSITIVITY as KIND
 
@@ -71,11 +72,11 @@ def _frame(n, comp: str):
     return getattr(n, CLASS_ATTR[comp])
 
 
-def _rate(row, global_rate: float) -> float:
+def _rate(row, global_rate: Rates | float) -> float:
     return effective_discount_rate(row.get("discount_rate"), global_rate)
 
 
-def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
+def capex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
     """Owner assets' purchase costs × `f` on `n` (mutated); the assets
     touched. A priced composite asset moves each part's upfront cost, and its
     FOM share ÷ `f` so its fixed O&M stays put (that is the opex driver); a
@@ -115,7 +116,7 @@ def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
     return touched
 
 
-def opex_step(n, owned, f: float, global_rate: float) -> list[str]:
+def opex_step(n, owned, f: float, global_rate: Rates | float) -> list[str]:
     """Owner assets' operating costs × `f` on `n` (mutated): the marginal
     cost (its time series too) and the fixed O&M (a composite asset's FOM
     share); the assets touched."""
@@ -345,7 +346,7 @@ def evaluate(
     copy and its solve (a chat step's run evidence, live-voice 24)."""
     from routers import results as R
     from services.provenance_graph.runs import input_fingerprint
-    from services.solver.periodized_costs import rate_in_force
+    from services.solver.periodized_costs import rate_in_force, rates_in_force
 
     if solve is None:
         from services.solver_service import run_simulation as solve
@@ -398,7 +399,8 @@ def evaluate(
             result_df=rdf0,
             lost_load=ctx.solver_state.get("last_lost_load"),
         )
-        rate = rate_in_force(getattr(cfg0, "discount_rate", None))
+        rate_in_force(getattr(cfg0, "discount_rate", None))  # a null is refused
+        rate = rates_in_force(cfg0)
         step = capex_step if d.key == "capex" else opex_step
         detail["assets"] = step(n, owned, 1.0 + delta, rate)
     elif d.key == "discount_rate":
@@ -421,6 +423,7 @@ def evaluate(
             stop_event,
             queue.SimpleQueue(),
             state_update=lambda **kw: sink.update(kw),
+            uc_check=False,
         )
     if stop_event.is_set():
         raise StepAborted()
@@ -451,6 +454,7 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     from services.finance.engine import run_case
+    from services.finance import irr_note
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -463,6 +467,16 @@ def evaluate(
     return {
         "npv": _num(m.get("project_post_tax_npv")),
         "irr": _num(m.get("project_post_tax_irr")),
+        **(
+            {
+                "irr_note": note,
+                "irr_note_figures": irr_note.figures(
+                    result.flags, m, "project_post_tax"
+                ),
+            }
+            if (note := irr_note.notes(result.flags, m).get("project_post_tax"))
+            else {}
+        ),
         "flags": list(result.flags),
         **detail,
     }
@@ -925,6 +939,7 @@ def _publish_step(
     error: dict | None = None,
     metrics: dict | None = None,
     sections: dict | None = None,
+    warnings: list[str] | None = None,
 ):
     """The outcome row. Best effort, as every publisher: a failure is logged."""
     from services import run_evidence as RE
@@ -944,6 +959,7 @@ def _publish_step(
             error=error,
             metrics=metrics,
             sections=sections,
+            warnings=warnings,
         )
     except Exception:  # noqa: BLE001 - the outcome stays unpublished, never invented
         logger.exception(
@@ -1136,7 +1152,13 @@ def run_step(job, spec: dict, stop_event: threading.Event, *, solve=None) -> str
         "flags": [str(f) for f in vals.get("flags") or []][:20],
     }
     if (
-        _publish_step(token, "completed", metrics=metrics, sections={"step": step})
+        _publish_step(
+            token,
+            "completed",
+            metrics=metrics,
+            sections={"step": step},
+            warnings=[f"IRR: {vals['irr_note']}"] if vals.get("irr_note") else None,
+        )
         is None
     ):
         # The values could not be kept: the attempt still gets its outcome row.

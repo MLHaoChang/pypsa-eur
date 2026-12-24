@@ -4,7 +4,7 @@
 // three states; the cashflow, debt and tax tables; the xlsx link; every
 // button named.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../../store/uiStore'
 import { financeApi, StudyBusyError } from '../../../api/finance'
@@ -161,6 +161,28 @@ describe('InvestmentCaseView', () => {
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
       .toMatch(/Out of date: the grid checks' equipment, the owner assets' investment columns changed/)
+  })
+
+  it.each([
+    [['solve_rules'], 'Out of date: the app now solves this project more accurately. Run the solve again, then the investment case.'],
+    [['finance_inputs', 'solve_rules'], 'Out of date: finance inputs, how the app solves this project changed since this report was computed. Run the solve again, then the investment case.'],
+  ])('sends the user to the solve first when only the app changed: %j', async (changed, text) => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-stale').textContent).toBe(text)
+  })
+
+  it('says in words that a case is out of date because the LCOE rule changed (E5-01)', async () => {
+    api.getInvestmentCase.mockResolvedValue({ status: 'done',
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['case_rules'] } })
+    api.getReport.mockResolvedValue(structuredClone(REPORT))
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-stale').textContent)
+      .toMatch(/Out of date: how the app works out this case changed/)
   })
 
   it('a comparison baseline that could not run is said beside the headlines (#283 review)', async () => {
@@ -325,6 +347,53 @@ describe('InvestmentCaseView', () => {
     const gate = await screen.findByTestId('ic-wacc-gate')
     expect(gate.getAttribute('data-state')).toBe('differs')
     expect(gate.textContent).toMatch(/differs/)
+  })
+
+  it('notes a shorter cell life beside the NPV only while the case is up to date', async () => {
+    api.getReport.mockResolvedValue(REPORT)
+    const short_lived_cells = [{ asset: 'bess', part: 'energy', sizing_years: 25, finance_years: 7 }]
+    api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, verdict: { state: 'fresh', broken: [] } }, short_lived_cells })
+    renderView()
+    expect((await screen.findByTestId('ic-cell-life')).textContent).toContain('they last 7 years')
+    cleanup()
+    api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, stale: true }, short_lived_cells })
+    renderView()
+    await screen.findByTestId('ic-stale')
+    expect(screen.queryByTestId('ic-cell-life')).toBeNull()
+  })
+
+  it('says which inflation the sizing and the finance inputs used, from the record of the solve', async () => {
+    const gates = (legs: object, values: object) => {
+      const rep = structuredClone(REPORT)
+      rep.sections = { ...rep.sections, gates: { status: 'ok', note: null, payload: { legs, values } } } as typeof rep.sections
+      api.getReport.mockResolvedValue(rep)
+      renderView()
+    }
+    gates({ inflation: 'differs', annuity_basis: 'ok' }, { inflation: 0.02, lp_inflation_rate: 0 })
+    expect((await screen.findByTestId('ic-inflation-notes')).textContent)
+      .toContain('Sizing used 0 % inflation and the finance inputs use 2 %')
+    expect(screen.getByRole('button', { name: 'Finance inputs ›' })).toBeTruthy()
+    cleanup()
+    gates({ inflation: 'ok', annuity_basis: 'differs' }, { inflation: 0.02, lp_inflation_rate: 0.02 })
+    expect((await screen.findByTestId('ic-inflation-notes')).textContent)
+      .toContain('sized without taking inflation out of the discount rate, so the yearly cost of each investment is higher')
+    expect(screen.queryByRole('button', { name: 'Finance inputs ›' })).toBeNull()
+    cleanup()
+    gates({ inflation: 'ok', annuity_basis: 'differs' }, { inflation: 0, lp_inflation_rate: 0 })
+    await screen.findByTestId('ic-report')
+    expect(screen.queryByTestId('ic-inflation-notes')).toBeNull()
+    cleanup()
+    gates({ inflation: 'differs', annuity_basis: 'differs' }, { inflation: 0.03, lp_inflation_rate: 0.02 })
+    await screen.findByTestId('ic-inflation-notes')
+    expect(screen.getByRole('button', { name: 'Finance inputs ›' })).toBeTruthy()
+    act(() => useUIStore.setState({ uiMode: 'expert' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Inflation rate ›' }))
+    expect(useUIStore.getState()).toMatchObject({ uiMode: 'expert', activeSlidePanel: 'economics', economicsTabRequest: 'finance' })
+    expect(useUIStore.getState().flowReturn).toMatchObject({ label: 'Investment case', resultsBack: { tab: 'investment', section: 'case' } })
+    cleanup()
+    gates({ inflation: null }, { inflation: 0.02, lp_inflation_rate: null })
+    await screen.findByTestId('ic-report')
+    expect(screen.queryByTestId('ic-inflation-notes')).toBeNull()
   })
 
   it('a project section not established marks the cash table incomplete (review B2)', async () => {

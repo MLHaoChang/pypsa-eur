@@ -12,11 +12,9 @@ the tool-results file as saved, wrapper included), then run::
 
 Each line shows the id suffix, status, last update, title, status category,
 status detail, context used (``context_usage.used_tokens``) and whether the
-session needs action. A session past 300k tokens (owner decisions USE-1, USE-2) of context is flagged
-``ROTATE``: the coordinator asks it for a hand-off note and a fresh session.
-``list_sessions`` does not report context reliably: ``?`` means unknown.
-Before deciding on rotation, the coordinator must read ``get_session``'s
-``context_usage``; this script reads a saved file and cannot call tools.
+session needs action. A long context needs none: the session compacts by itself
+(owner decision STAY-OPEN-1). ``list_sessions`` does not report context
+reliably: ``?`` means unknown.
 A session whose status or bucket is ``requires_action`` or ``blocked`` gets a
 trailing ``BLOCKED <N>m`` (minutes since ``updated_at``); ``--blocked-over MINUTES``
 prints only the blocked sessions at least that old (the coordinator's watchdog).
@@ -33,7 +31,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ARCHIVED = {"SESSION_STATUS_ARCHIVED", "archived"}
-ROTATE_TOKENS = 300_000
 # A row's closing status, as its own phrase; "not yet to archive" is not one.
 TO_ARCHIVE = re.compile(r"(?:^|[·,;:(—–])\s*to archive[\s.)*]*$", re.IGNORECASE)
 
@@ -96,8 +93,7 @@ def context_tokens(session):
 def fmt_context(tokens):
     if tokens is None:
         return "?"
-    flag = " ROTATE" if tokens > ROTATE_TOKENS else ""
-    return f"{round(tokens / 1000)}k{flag}"
+    return f"{round(tokens / 1000)}k"
 
 
 BLOCKED = {"requires_action", "blocked"}

@@ -7,6 +7,9 @@ on:
   pull_request:
     branches:
     - master
+    # The label events are for `lands-in-batch` only: putting it on ends the run a
+    # push has just started, taking it off starts the full test.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
   - cron: "0 5 * * 1-6"
   - cron: "0 5 * * 0"
@@ -16,10 +19,12 @@ permissions:
   contents: read
   pull-requests: read # dorny/paths-filter lists the changed files
 
-# A new push to a pull request cancels its run in progress. On master every run has
-# a group of its own, so a later merge neither cancels one nor drops one that waits.
+# A new push to a pull request cancels its run in progress. On master every run, the
+# daily one too, has a group of its own, so a later one neither cancels a run nor drops
+# one that waits. So has a label event that says nothing about testing (another label, a
+# closed PR, a batch PR): it cancels nothing, and its jobs all skip.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.run_id || 'latest' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.ref == 'refs/heads/master' || (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'lands-in-batch' || github.event.pull_request.state != 'open' || startsWith(github.head_ref, 'claude/batch-'))) && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -27,8 +32,19 @@ jobs:
   # is skipped by its job-level `if:` on one of these outputs, so it never takes
   # a runner slot: the bottleneck is concurrent job slots, not runner-minutes.
   # Scheduled and manual runs always run everything.
+  # OWN-RUNS-1: a pull request labelled `lands-in-batch` skips its own test; the
+  # batch's full test covers it. Every other job needs this one, so it skips too.
+  # A batch PR (branch claude/batch-*) always runs. A skipped run is not a pass:
+  # premerge.sh and ciwait.sh read it from this job's check run.
   changes:
     name: Changes
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'lands-in-batch' &&
+      github.event.pull_request.state == 'open' && !startsWith(github.head_ref, 'claude/batch-')) ||
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
+      (!contains(github.event.pull_request.labels.*.name, 'lands-in-batch') ||
+      startsWith(github.head_ref, 'claude/batch-')))
     runs-on: ubuntu-latest
     outputs:
       # CI-FULL-1: the backend suite and the browser journeys run in full on a batch
@@ -382,7 +398,7 @@ jobs:
       || github.event_name == 'workflow_dispatch' && 'GUI backend (manual run)'
       || 'GUI backend' }}
     needs: [changes, gui-backend-tests, gui-backend-qa, gui-backend-select, gui-backend-affected]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -657,21 +673,39 @@ jobs:
     - name: Setup cache keys
       run: |
         echo "WEEK=$(date +'%Y%U')" >> $GITHUB_ENV # data
+        for n in 1 2; do # the first form is GNU's, the second macOS's
+          echo "WEEK_$n=$(date -d "$((7 * n)) days ago" +'%Y%U' 2>/dev/null || date -v-$((7 * n))d +'%Y%U')" >> $GITHUB_ENV
+        done
         echo "MONTH=$(date +'%Y%m')" >> $GITHUB_ENV # cutouts
         echo "VERSIONS_HASH=${{ hashFiles('data/versions.csv') }}" >> $GITHUB_ENV
 
-    - uses: actions/cache@v6
+    # A run starts from this week's data, complete or partial. A pull request may
+    # also start from an older week's: its files are in folders named by version, so
+    # only what is missing is downloaded. Master and the scheduled runs never do, so
+    # they still show when a download no longer works.
+    - uses: actions/cache/restore@v6
+      id: data
       with:
         path: data
         key: data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}
+        restore-keys: |
+          data-${{ env.WEEK }}-${{ env.VERSIONS_HASH }}-partial-
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_1, env.VERSIONS_HASH) || '' }}
+          ${{ github.event_name == 'pull_request' && format('data-{0}-{1}', env.WEEK_2, env.VERSIONS_HASH) || '' }}
 
-    - uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
+      id: cutouts
       with:
         path: cutouts
         key: cutouts-${{ env.MONTH }}
+        restore-keys: |
+          cutouts-${{ env.MONTH }}-partial-
+          ${{ github.event_name == 'pull_request' && 'cutouts-' || '' }}
 
     - name: Restore git-tracked files in data/
-      run: git checkout HEAD -- data/
+      run: |
+        git checkout HEAD -- data/
+        touch "$RUNNER_TEMP/restored"
 
     - name: Run pylint check on scripts
       # check for undefined variables to reuse functions across scripts
@@ -684,6 +718,34 @@ jobs:
         SNAKEMAKE_STORAGE_CACHED_HTTP_SKIP_REMOTE_CHECKS: "1"
       run: |
         pixi run integration-tests
+
+    # Not after a cancelled job: it may have stopped in the middle of a file.
+    - name: Choose the keys to save the data under
+      if: success() || failure()
+      id: save
+      env:
+        DATA_KEY: ${{ steps.data.outputs.cache-primary-key }}
+        DATA_RESTORED: ${{ steps.data.outputs.cache-matched-key }}
+        CUTOUTS_KEY: ${{ steps.cutouts.outputs.cache-primary-key }}
+        CUTOUTS_RESTORED: ${{ steps.cutouts.outputs.cache-matched-key }}
+        STATUS: ${{ job.status }}
+        SUFFIX: ${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        data=$(.github/scripts/data_cache_key.sh data "$DATA_KEY" "$DATA_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        cutouts=$(.github/scripts/data_cache_key.sh cutouts "$CUTOUTS_KEY" "$CUTOUTS_RESTORED" "$STATUS" "$RUNNER_TEMP/restored" "$SUFFIX")
+        printf 'data=%s\ncutouts=%s\n' "$data" "$cutouts" | tee -a "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.data != ''
+      with:
+        path: data
+        key: ${{ steps.save.outputs.data }}
+
+    - uses: actions/cache/save@v6
+      if: (success() || failure()) && steps.save.outputs.cutouts != ''
+      with:
+        path: cutouts
+        key: ${{ steps.save.outputs.cutouts }}
 
     - name: Upload artifacts
       if: always()

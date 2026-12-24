@@ -646,7 +646,7 @@ def test_the_smoothing_candidate_is_pinned():
         "p_max_pu": 1.0,
         "eh_bess_role": "load_side",
     }
-    assert row["capital_cost"] == pytest.approx(46750.59077574218, rel=1e-12)
+    assert row["capital_cost"] == pytest.approx(40911.93387104463, rel=1e-12)
     staged = T.BUILDERS["eh_datacenter_staged"]()
     srow = staged.storage_units.loc["bess_smoothing_new"]
     assert list(staged.investment_periods) == [2027, 2030, 2035]
@@ -656,7 +656,7 @@ def test_the_smoothing_candidate_is_pinned():
         srow["p_nom_extendable"],
         srow["p_nom_max"],
     ) == (2027, 25.0, True, 30.0)
-    assert srow["capital_cost"] == pytest.approx(46750.59077574218, rel=1e-12)
+    assert srow["capital_cost"] == pytest.approx(40911.93387104463, rel=1e-12)
 
 
 @pytest.mark.live_solve

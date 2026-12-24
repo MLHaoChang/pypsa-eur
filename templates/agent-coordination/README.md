@@ -28,7 +28,7 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `.claude/skills/steward/SKILL.md` | How a work session drives its PR to green and reports it |
 | `.claude/skills/gatekeeper/SKILL.md` | Plan checks, repeated-failure help and head-exact reviews |
 | `.claude/settings.json`, `.claude/hooks/session-start.sh` | SessionStart hook skeleton for cloud sessions. `permissions.deny` and `skillOverrides` drop the tools and skills no procedure calls from every session's starting context (see LEARNINGS, 10 Nov 2026) |
-| `.claude/hooks/context-guard.sh`, `test-context-guard.sh` | PostToolUse hook: tells the agent to write its hand-off note once context passes 200k (300k when `~/.claude-coordinator` exists), then every +20k |
+| `.claude/hooks/context-guard.sh`, `test-context-guard.sh` | PostToolUse hook: tells the agent to bring its notes file up to date once context passes 300k, then every +20k; the session stays open and compacts |
 | `.claude/hooks/coordinator-now.sh`, `test-coordinator-now.sh` | PreCompact and SessionStart hook for the permanent coordinator: puts `~/.claude-coordinator-now.md` back into the context after a compaction and tells the summary what to keep |
 | `.claude/hooks/block-dangerous-git.sh`, `test-block-dangerous-git.sh` | PreToolUse hook on Bash: allows a normal `git push`, blocks force-push, a coordinator push that creates a remote branch other than its own (`~/.claude-coordinator`), `reset --hard`, `rebase`, `commit --amend`, `filter-branch`/`filter-repo`, `clean -f`, `branch -D`; with its matcher tests |
 | `docs/agents/roles.md` | The one place for the gatekeeper's session id, the dashboard link, the routine id and the template home |
@@ -39,8 +39,9 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` | Local markdown issues under `.scratch/`, triage roles, glossary layout |
 | `scripts/coord/premerge.sh` | The whole merge gate: conflicts, overlap, optional semantic tests, reviewer verdict comments, every check run, every workflow run on the head |
 | `scripts/coord/batch_check.py`, `gate_files.py` | Used by `premerge.sh` with `batches_only=1`: a batch PR (branch `claude/batch-*`) holds only clean merges of reviewed PRs and passed the full test run, and gate files need a GK and a SECURITY OK |
+| `scripts/coord/carries.py` | The one rule for which later commits keep a reviewer's OK; `premerge.sh` runs it and `gates.py` imports it |
 | `scripts/coord/gates.py` | The reviews and checks each open PR still needs on its current head; an overview, not the gate |
-| `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used and a `ROTATE` flag past 200k |
+| `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used |
 | `scripts/coord/mutants.py` | AST mutants on the lines a PR changed in one module, run against one targeted test; prints survivors. A project-specific pre-push script (lint, the fixed contract tests first, mapped tests under a wall-clock cap, a random-order rerun, a diff guard such as `scripts/coord/prepush.sh` here) is written per project, with an affected-tests runner like `scripts/coord/affected-tests.py` (parallel pytest processes in the background, one summary line per test file under `.scratch/<branch>/` for a successor to read) |
 | `scripts/coord/ciwait.sh` | Waits for CI on a PR that has no session; prints READY, FAIL, MACOS or TIMEOUT. `--board <board.json>` watches every `prs` row in one process and prints one line per PR head |
 | `scripts/coord/inputs.sh` | Writes `frontier.py`'s `prs.txt` and `sessions-issues.txt` from the board's rows and the PRs' fetched heads |

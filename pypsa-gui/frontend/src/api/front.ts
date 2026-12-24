@@ -2,6 +2,7 @@
 // CO2, one full re-optimisation per point. Two sources share one record shape:
 // the Expert study (GET /results/front, which a point can be applied from) and
 // the Energy Hub study's opt-in front stage (GET /results/eh_front, read-only).
+import type { StepClock } from '../pages/results/StepClockNote'
 import client from './client'
 
 export type FrontLever = 'ens_cap' | 'reserve_margin'
@@ -16,6 +17,8 @@ export interface FrontMc {
   converged?: boolean | null
   below_floor?: boolean
   time_basis?: 'hours_per_year' | 'hours_per_horizon' | string | null
+  /** E4-03: the time steps' length; absent when every step is one hour. */
+  clock?: StepClock | null
 }
 
 export interface FrontPointValues {
@@ -70,10 +73,14 @@ export interface FrontResult {
   points: FrontPoint[]
   reliability_basis?: 'mc_eue' | 'lp_ens'
   reliability_basis_note?: string | null
+  /** Names the points whose simulated ranges leave rare outages out; absent when none does. */
+  range_note?: string | null
   /** DC chain 72 PR 2d: the stored maintenance windows this run did not model (a disclosure; absent with none). */
   maintenance_note?: string | null
   degenerate?: FrontDegenerate | null
   warning?: string | null
+  /** Units without an efficiency, so the CO₂ axis is too low (E5-34). */
+  efficiency_note?: string | null
   aborted?: boolean
   reference_co2_t_per_yr?: number | null
   /** The case's currency (ISO code): the network's own costs, labelled in it, not converted. */
@@ -88,6 +95,8 @@ export interface FrontRecord {
   result: FrontResult | null
   error?: string | null
   edited_since_study?: boolean | null
+  /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
+  corrected_since_study?: boolean
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null

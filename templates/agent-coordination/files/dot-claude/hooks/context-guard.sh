@@ -1,9 +1,9 @@
 #!/bin/bash
-# PostToolUse hook: tells the agent to hand off once its context passes the
-# rotation limit (300k tokens for every session on a 1M-context model, owner
-# decision USE-2; the coordinator, which creates ~/.claude-coordinator at
-# start, is told to save its state instead of handing off), then again at
-# every further +20k.
+# PostToolUse hook: tells the agent to bring its notes file up to date once its
+# context passes 300k tokens, because the context compacts by itself soon after
+# (owner decision STAY-OPEN-1: a session never hands off for its size). The
+# coordinator, which creates ~/.claude-coordinator at start, is told to upload
+# its state file. Repeats at every further +20k.
 # Reads the latest assistant `usage` from the transcript. Silent and fast
 # below the limit; fails open (no output, exit 0) on any error.
 # Test overrides: CONTEXT_GUARD_LIMIT (tokens), CONTEXT_GUARD_STATE_DIR.
@@ -16,9 +16,7 @@ transcript=$(jq -r '.transcript_path // empty' <<<"$input") || exit 0
 [[ -r $transcript ]] || exit 0
 session=$(jq -r '.session_id // "x"' <<<"$input" | tr -c 'A-Za-z0-9_-' '_')
 
-if [[ -n ${CONTEXT_GUARD_LIMIT:-} ]]; then limit=$CONTEXT_GUARD_LIMIT
-elif [[ -e $HOME/.claude-coordinator ]]; then limit=300000
-else limit=300000; fi
+limit=${CONTEXT_GUARD_LIMIT:-300000}
 
 # Only the tail: the newest assistant line is near the end. The first line of
 # the window may be cut, so it is dropped.
@@ -37,7 +35,7 @@ last=$(cat "$state" 2>/dev/null || true)
 ((last == 0 || tokens >= last + 20000)) || exit 0
 echo "$tokens" >"$state" 2>/dev/null || true
 
-msg="Context at $((tokens / 1000))k (limit $((limit / 1000))k): write your hand-off note (steward Rotation) and send it to the coordinator now."
+msg="Context at $((tokens / 1000))k: you stay in this session and your context compacts by itself. Bring the notes file in your scratchpad up to date now (steward skill, Compaction). Send no hand-off."
 if [[ -e $HOME/.claude-coordinator ]]; then
   msg="Context at $((tokens / 1000))k: this session stays and will compact by itself. Bring the state file up to date and upload it now (coordinator skill, Compaction)."
 fi

@@ -134,7 +134,7 @@ class Hub:
         """Merge the commits into the batch branch and open its PR, fully tested."""
         git(self.remote, "checkout", "-q", "-B", branch, "master")
         for sha in merge:
-            git(self.remote, "merge", "-q", "--no-ff", "--no-edit", sha)
+            git(self.remote, "merge", "-q", "--no-ff", "-m", f"add {sha}", sha)
         return self.publish_batch(branch, repo)
 
     def publish_batch(self, branch="claude/batch-x", repo=REPO):
@@ -265,6 +265,36 @@ def test_only_a_batch_branch_of_this_repository_is_a_batch(hub, branch, repo):
     res = hub.premerge(PREMERGE_WAIVE="GK: fixture; SECOND PASS: fixture")
     assert res.returncode == 3, res.stdout + res.stderr
     assert "ok to merge" not in res.stdout
+
+
+def test_a_label_on_the_batch_does_not_hide_its_full_run(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    skipped = dict.fromkeys(SUITE, "skipped")
+    hub.test_run(head, 101, skipped, conclusion="skipped")
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "run 100, attempt 1" in res.stdout
+
+
+def test_a_batch_whose_only_run_skipped_everything_blocks(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.replace_run(head, dict.fromkeys(SUITE, "skipped"), conclusion="skipped")
+    hub.blocked("BLOCKS: no pull_request run of the Test workflow on this head")
+
+
+def test_a_member_named_like_a_batch_waits_for_the_batch_it_merged(hub):
+    """Only this repository's batch branches bring batches in by design."""
+    git(hub.remote, "checkout", "-q", "-b", "claude/batch-other", "master")
+    hub.commit({"other.py": "o\n"})
+    git(hub.remote, "checkout", "-q", "-B", "claude/pr-1", "master")
+    git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", "claude/batch-other")
+    sha = hub.commit({"gridspine/x.py": "x\n"})
+    git(hub.remote, "checkout", "-q", "master")
+    notes = [f"{who} OK @{sha}: checked" for who in ("GK", "SECOND PASS")]
+    hub.pull(1, "claude/batch-mine", sha, repo="someone/pypsa-eur", comments=notes)
+    hub.batch(sha)
+    why = "waits for batch claude/batch-other to land: blocks"
+    hub.blocked(why, PREMERGE_ALLOW_FORK="1")
 
 
 def test_a_direct_commit_blocks(hub):
@@ -1054,7 +1084,7 @@ def test_every_call_of_a_script_of_the_check_is_isolated(which):
         if not line.lstrip().startswith("py=")
     ]
     scripts = {n for c in calls for n in re.findall(r"(\w+)\.py", c)}
-    want = {"batch_check", "gate_files", "verdicts", "ci_required"}
+    want = {"batch_check", "gate_files", "verdicts", "ci_required", "carries"}
     assert want <= scripts
     assert [c for c in calls if not c.startswith("python3 -I ")] == []
     runs = [c for c in code if '"$script_dir/$overlap_tests_script"' in c]
@@ -1062,7 +1092,7 @@ def test_every_call_of_a_script_of_the_check_is_isolated(which):
     assert len(runs) == (1 if which == "template" else 0)
 
 
-SAME = ["batch_check.py", "gate_files.py", "gates.py", "verdicts.py"]
+SAME = ["batch_check.py", "carries.py", "gate_files.py", "gates.py", "verdicts.py"]
 
 
 @pytest.mark.parametrize("name", SAME)

@@ -17,7 +17,8 @@ TOOLS = [
         "The campus electrical study of a capacity-expansion (hub) project: the "
         "solved hub taken to its electrical design by AC load flow at its "
         "critical hours. Returns {campus_yaml (the campus description, every "
-        "value tagged measured|datasheet|assumed, or null before a draft), "
+        "value tagged result (size chosen by the solve)|project|calculated "
+        "(from assumed values)|assumed|user|measured|datasheet, or null before a draft), "
         "skipped (what the draft left out), profiles (grid codes a study can use), "
         "settings, results, stale}. results is null before a run, else "
         "{selection (critical hours per investment period with their reasons), "
@@ -119,11 +120,14 @@ TOOLS = [
         "genset and UPS data; requirements with the ride-through, bridge, fuel, "
         "N+k, scenarios ups_bridged|seamless|planned, frequency limits and "
         "linearised_uc; every number {value, source} with source "
-        "measured|datasheet|assumed; null when the project has none), study "
+        "measured|datasheet|assumed|user; null when the project has none), study "
         "(null until campus_run_island_study has run with this config: "
         "variants with each objective, cost_of_island_capability per scenario, "
         "cost_of_seamless, the binding island rows with their hours and duals, "
-        "and the model)}. Every result is a screening on the hub LP, not a "
+        "and the model; a variant with status not_checked says in reason why "
+        "the study checked nothing: that is never a pass and has no cost), "
+        "study_refusal (why the study does not run on this project: it is "
+        "staged; else null)}. Every result is a screening on the hub LP, not a "
         "certificate; say so, and say which values are assumed. 409 for a "
         "project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -142,7 +146,8 @@ TOOLS = [
         "rapid voltage change from the AI-training envelope (before UPS/BESS "
         "smoothing), reactive range, frequency support and the profile's "
         "dynamic requirements (always unknown: an EMT study is needed), grid "
-        "former, island ride-through per scenario, LOLE against the goal. "
+        "former, island ride-through per scenario, fuel on site when the island "
+        "requirements ask for hours of fuel, LOLE against the goal. "
         "With an AI-training load and a committed battery/UPS, the ramp, "
         "oscillation and voltage-change rows also carry after_battery {value, "
         "verdict, units, note}: the value after the battery/UPS smooths, judged "
@@ -165,12 +170,13 @@ TOOLS = [
         "number or ups_bridged without pickup_blocks is refused (422, naming "
         "the field; 413 over 256 kB) and nothing is saved. Start from "
         "campus_island_config, change only what the user asked, and keep every "
-        "source tag honest: a value from a datasheet is datasheet, a guess "
+        "source tag honest: a value from a datasheet is datasheet, a number "
+        "the user gives without saying where it is from is user, a guess "
         "stays assumed. You must ask before replacing a config the user "
         "already saved. The last island study is dropped, since it was made "
         "with the old config. To change a few fields, pass patch instead of "
         "config: {requirements: {field: value}, units: {unit: {field: value}}} "
-        "with plain values (a changed tagged number becomes datasheet), plus "
+        "with plain values (a changed tagged number becomes user), plus "
         "base, the revision campus_island_config returned; a stale base is "
         "refused (409 island_config_changed: read it again). Pass exactly one "
         "of config or patch. Safety: write.",
@@ -194,8 +200,11 @@ TOOLS = [
         "against the baseline), cost_of_seamless (seamless minus ups_bridged, "
         "or null), binding rows with hours and duals, model} and stores it for "
         "campus_island_config. scenarios may name one the config does not "
-        "ship, to compare it. 422 when the project has no island config or a "
-        "scenario is refused. Safety: write.",
+        "ship, to compare it. A variant with status not_checked was not checked "
+        "against the island limits: give its reason, never call it a pass or "
+        "a zero cost. 422 when the project has no island config, a scenario is "
+        "refused, or the project is staged "
+        "(island_study_multi_period_unsupported). Safety: write.",
         {
             "project_id": {"type": "string"},
             "scenarios": {

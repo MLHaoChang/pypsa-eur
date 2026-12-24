@@ -195,6 +195,14 @@ describe('front parity', () => {
       else expect(screen.queryByTestId(`${id}-use-0`)).toBeNull()
     })
 
+  it('names an app update that corrected the study', async () => {
+    serve(record({ edited_since_study: false, corrected_since_study: true }))
+    await renderExpert()
+    const notice = screen.getByTestId('front-view-out-of-date').textContent
+    expect(notice).toContain('Out of date: an app update corrected the reliability calculation after the study ran.')
+    expect(notice).not.toContain(OUT_OF_DATE_TEXT)
+  })
+
   it.each([['expert', renderExpert, 'front-view']] as const)(
     '%s: a revision refusal is one plain line with a retry that reads the revision again', async (_m, renderIt, id) => {
       vi.mocked(frontApi.apply)

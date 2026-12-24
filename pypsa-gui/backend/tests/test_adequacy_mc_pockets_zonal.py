@@ -501,7 +501,8 @@ def _golden_zonal():
 
 def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
     # GK A B5: blocks, trace and the mc_adequacy payload, pinned from master
-    # 298c73bf (the generator ran this fixture there).
+    # 298c73bf (the generator ran this fixture there). E4-02 pinned the file
+    # again: float64 sums move EUE figures by under 1e-4 MWh and no hour.
     golden = json.loads(
         (
             Path(__file__).parent / "fixtures" / "dc_coh_28_zonal_no_pocket.json"

@@ -204,8 +204,8 @@ def main(argv=None):
     if args.prs >= 2 or args.size.strip().upper()[:1] in {"M", "L", "X"}:
         of = f" (one of {args.prs})" if args.prs >= 2 else ""
         task += (
-            f"\n\nOne PR per session: this session covers one PR{of} and ends when it "
-            "merges; hand off to the coordinator with the next PR's plan (steward, Rotation)."
+            f"\n\nOne PR at a time: start with one PR{of}; when it merges, go on with "
+            "the next in this session (steward, Compaction)."
         )
     values = {
         "Task": task,

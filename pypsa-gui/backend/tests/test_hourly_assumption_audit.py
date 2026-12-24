@@ -33,11 +33,12 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
     "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
-                                  "per year, a unit); hour_of_year's 1 h step REFUSES a "
-                                  "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
+                                  "per year, a unit); _step_starts reads each step's length from "
+                                  "the time index and compares it with its weight"),
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
-    "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
-                                "weights in hours) — a unit"),
+    "adequacy/eh_study.py": (2, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
+                                "weights in hours); a repair of up to 8760 h fits in a full year "
+                                "(repair_note), in hours — units"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
                                           "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
@@ -57,6 +58,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "asset_results/compute.py": (2, "prose explaining why Σweights/8760 is avoided"),
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
+    "integrated_design/contracts.py": (1, "HOURS_A_YEAR: the most h/yr a yearly figure can count, and whether a "
+                                          "run's hours cover a year; the records hold hours, never steps — a unit"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
     "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
                                        "its artifact has at least 8760 rows at any resolution of hourly "
@@ -111,9 +114,10 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "process_heat.py": (1, "the two-level heat demo builds its OWN network on an hourly axis "
                            "(`hours` snapshots); user snapshots are never assumed hourly, a "
                            "flat demand on non-whole-hour snapshots is refused"),
-    "results/finance_case.py": (2, "IC P4 C3: a period is a year when its represented hours "
+    "results/finance_case.py": (3, "IC P4 C3: a period is a year when its represented hours "
                                    "(Σ snapshot weights, any resolution) are 8760 h (8784 in a leap "
-                                   "year); `annualise` scales by 8760 / those hours — units"),
+                                   "year); `annualise` scales by 8760 / those hours, and so does the "
+                                   "note on short-lived battery cells its cycles — units"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
     "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
@@ -223,6 +227,9 @@ def test_the_inventory_is_pinned():
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
     # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
     # DC chain 26 PR2: +1 there, the common-cause frequency f = λ_cc·8760 (docstring).
-    assert sum(c for c, _ in ALLOWED.values()) == 122
-    assert len(ALLOWED) == 64
+    # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
+    # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
+    # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
+    assert sum(c for c, _ in ALLOWED.values()) == 125
+    assert len(ALLOWED) == 65
     assert all(reason for _, reason in ALLOWED.values())

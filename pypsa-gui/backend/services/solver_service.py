@@ -43,6 +43,7 @@ from services.solver.myopic import (  # noqa: F401
 )
 from services.solver.objective import (  # noqa: F401
     _log_objective_conditioning,
+    _a_broken_budget_is_a_failure,
     _no_solution_is_a_failure,
     _objective_conditioning,
     _rescale_results_for_objective,
@@ -88,13 +89,17 @@ from services.solver.periodized_costs import (  # noqa: F401
     upfront_cost_series,
     periodized_capital_costs,
     upfront_cost_series,
+    ANNUITY_RATE_BASES,
+    rates_in_force,
     with_periodized_cost_defaults,
 )
 from services.validation_service import has_errors, validate_for_run
+from services.solver import capex_budget as _capex_budget
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
     _wrap_with_ens_cap,
@@ -170,7 +175,7 @@ from services.adequacy.slack import (  # noqa: F401
 from services.adequacy.window import snapshot_label as _snapshot_label  # noqa: F401
 from services.pypsa_service import PyPSAService
 from services.validation_service import _check_nonfinite_bounds  # noqa: F401
-from services.vintage_service import apply_vintage_bounds  # noqa: F401
+from services.vintage_service import apply_vintage_bounds, outside_limits  # noqa: F401
 
 
 
@@ -193,14 +198,16 @@ class SolverConfig:
     # with ``discount_rate`` to derive the REAL discount used in the per-period
     # PV factor when ``auto_discount_periods`` is on:
     #   real_r = (1 + discount_rate) / (1 + inflation_rate) − 1
-    # Default 0.0 ⇒ identity (real_r = discount_rate), so existing solver
-    # configs that don't set this field behave exactly as before. PyPSA's
-    # annuity (capital_cost = overnight × annuity(r, L)) keeps using
-    # ``discount_rate`` directly — users who entered a REAL rate there keep
-    # that interpretation. The inflation knob only modulates the cross-period
-    # PV factor, which is the only place where the gap between nominal and
-    # real matters for LP behaviour.
+    # Default 0.0 ⇒ identity (real_r = discount_rate): users who entered a
+    # REAL rate there keep that interpretation. The same real rate annuitises
+    # every overnight cost (REAL-RATE-1; `periodized_costs.Rates`), an asset's
+    # own nominal rate included.
     inflation_rate: float = 0.0
+    # "real", or "nominal": the annuity at the nominal rate, as before
+    # REAL-RATE-1. Never a choice for a new project; a stored config with an
+    # inflation and no basis loads as "nominal" (`periodized_costs.stored_basis`),
+    # so its figures do not move until the user switches.
+    annuity_rate_basis: str = "real"
     default_lifetime: float = 25.0      # years; fallback when asset.lifetime is empty
     co2_price: float = 0.0              # €/tCO2 — added to fossil marginal_cost
     # Per-investment-period CO2 price override. Keyed by period year as str
@@ -330,7 +337,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.
@@ -378,6 +385,8 @@ class SolverConfig:
     # EUR. Applied as the LP constraint:
     #   Σ over extendable assets with build_year=P:
     #     overnight_cost_g × Δp_nom_g ≤ capex_budget_per_period[str(P)]
+    # On a project with a single period, one budget covers every extendable
+    # asset whatever its build_year (`services/solver/capex_budget.py`).
     # Empty / missing entries are unconstrained (no upper bound for that
     # period). Models real-world planning constraints — utilities can't
     # build unlimited capacity in any single year regardless of LP
@@ -560,10 +569,16 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
     def __post_init__(self):
+        if self.annuity_rate_basis not in ANNUITY_RATE_BASES:
+            raise ValueError(f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} "
+                             f"(got {self.annuity_rate_basis})")
         # ── Sanitize solver_options ───────────────────────────────────────
         # solver_options is a free-form dict forwarded to the solver (HiGHS,
         # Gurobi, …) for solver-specific tuning. Users sometimes accidentally
@@ -721,7 +736,10 @@ def build_lp_chain(network, config, log_queue):
     # component has a plain extendable generator; write those rows with the status. No-op when none is ramped.
     from services.solver import committable_ramp
 
-    extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
+    # An island's generators are committed later, around the solve (`full_solve_uc`).
+    extra_fn = committable_ramp.wrap_lp(
+        network, extra_fn, log_queue, island=bool(getattr(config, "island_constraints", False))
+    )
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable
@@ -828,7 +846,12 @@ def run_simulation(
     stop_event: threading.Event,
     log_queue: queue.SimpleQueue,
     state_update: Callable[..., None] | None = None,
+    *,
+    uc_check: bool = True,
 ) -> tuple[str, str]:
+    # `uc_check=False` leaves out the binary operational check of a plan with
+    # committable process units. Only for a trial solve whose `state_update` is
+    # a private sink that is thrown away: nobody could read the check's result.
     # `state_update` is the sink for this solve's side-results (lost-load,
     # AC-PF). It's injected (not imported) so a multi-project dispatcher can
     # point it at the SOLVING project's ProjectSolverState rather than the
@@ -1172,6 +1195,7 @@ def run_simulation(
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
+                _capex_budget.record(network, config)
                 try:
                     # The strategy that will actually RUN (rolling falls back to
                     # full with SCLOPF or multi-period; WP1.5a review #7).
@@ -1182,7 +1206,8 @@ def run_simulation(
                         network, getattr(config, "commercial", None),
                         log=lambda m: _safe_log(log_queue, m),
                         solve_strategy=_ic_strategy,
-                        multi_period=bool(config.multi_investment_periods))
+                        multi_period=bool(config.multi_investment_periods),
+                        inflation=rates_in_force(config).inflation)
                 except CommercialBindingError as exc:
                     _unfreeze()
                     log_queue.put(f"[COMMERCIAL] ERROR: {exc}")
@@ -1261,7 +1286,12 @@ def run_simulation(
                 merged_solver_options = _resolve_presolve_kwargs(
                     config.solver_name, config.presolve_enabled, config.solver_options
                 )
-                if merged_solver_options != (config.solver_options or {}):
+                pinned = merged_solver_options == (config.solver_options or {})
+                if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
+                    phase("Presolve: on, but off wherever decisions are whole numbers (on/off units, modules), because "
+                          "HiGHS can report a wrong optimum with it"
+                          + ("; your solver option for it doesn't change that." if pinned else "."))
+                elif not pinned:
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one
@@ -1448,6 +1478,7 @@ def run_simulation(
                             **merged_solver_options,
                         )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
+                        status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         _rescale_results_for_objective(network, log_queue=log_queue)
                         # PyPSA's SCLOPF leaves NaN in passive-branch _t
@@ -1564,6 +1595,7 @@ def run_simulation(
                                 **uc_kwargs,
                             )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
+                        status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
                         # so the post-solve diagnostics below (and every
@@ -1591,8 +1623,14 @@ def run_simulation(
                             and (plan_uc_kwargs.get("linearized_unit_commitment") or _plain)
                             and len(_process_uc.process_committable(network))
                             and not getattr(network, "_ic_operational", False)):
-                        _proc_check = _run_process_uc_check(
-                            network, config, merged_solver_options, phase)
+                        if uc_check:
+                            _proc_check = _run_process_uc_check(
+                                network, config, merged_solver_options, phase)
+                        else:
+                            # Never None: that says "nothing to check".
+                            _proc_check = _process_uc.unverified_payload(
+                                network, _process_uc.NOT_RUN, time.monotonic())
+                            phase(_proc_check["message"])
                     _emit_state(last_process_uc_check=_proc_check)
                 finally:
                     # DISARM the abort watcher FIRST — the solve window is over.
@@ -1652,6 +1690,11 @@ def run_simulation(
                 # `plan_uc_kwargs`; `harness/solve_validity` reads this record.
                 _applied = _applied_record(
                     config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode)
+                if (status in ("ok", "optimal") and config.multi_investment_periods
+                        and (_outside := outside_limits(network))):
+                    # E1-22: a plan that built past its limits per period is no result.
+                    phase(f"ERROR: sizes outside their limits per period: {'; '.join(_outside)}")
+                    status, condition = "error", f"limits_per_period_broken: {'; '.join(_outside)}"
                 # Persist the commercial price frame only for a solve that
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).
@@ -1833,8 +1876,9 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
+                from services.solver import pf_parts
                 from services.solver.pf_seed import run_pf as _run_pf
-                _run_pf(network, phase)
+                pf_parts.solve(network, lambda m: _run_pf(m, phase))
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
@@ -1986,7 +2030,8 @@ def run_simulation(
                     log_queue.put(f"ERROR: Stage 2 AC PF: {exc}")
                     for line in tb_str.rstrip().split("\n"):
                         log_queue.put(f"TRACEBACK: {line}")
-                    condition = f"{condition}; ac_pf_failed: {exc}"
+                    from services.run_grid_pf import flow_error
+                    condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
