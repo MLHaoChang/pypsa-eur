@@ -93,6 +93,16 @@ def coerce_eh_value(component_class: str, col: str, value):
         return v
     if kind == "dc_ac_ratio":
         return dc_ac_ratio(value)
+    if kind == "power_factor":
+        if value is None or value == "":
+            return float("nan")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            v = float("nan")
+        if isinstance(value, bool) or not 0 < v <= 1:
+            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value}")
+        return v
     if kind == "fraction":
         if value is None or value == "":
             return float("nan")
@@ -274,7 +284,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": "", "relief_control": "", "relief_protects": "", "relief_source": "",
             "relief_response": float("nan"), "relief_failure": float("nan")}[kind]

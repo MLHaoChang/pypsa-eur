@@ -207,11 +207,9 @@ def test_the_unknown_stage_guard_names_the_stages():
 
 
 @pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
-def test_a_non_dc_project_is_refused(world, tool):
+def test_a_project_of_another_template_is_served(world, tool):
     (world["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_site"}))
-    err = _refusal(world, tool)
-    assert err["error_kind"] == "not_a_dc_project"
-    assert "this project's template is eh_site" in err["message"]
+    assert _result(world, tool, {})
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -414,11 +412,9 @@ def test_the_whole_fmeca_is_the_routes_byte_for_byte(rbd_network):
 
 
 @pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
-def test_a_project_without_a_marker_names_no_template(world, tool):
+def test_a_project_without_a_marker_is_served(world, tool):
     (world["path"] / "eh_template.json").unlink(missing_ok=True)
-    err = _refusal(world, tool)
-    assert err["error_kind"] == "not_a_dc_project"
-    assert "this project's template is none" in err["message"]
+    assert _result(world, tool, {})
 
 
 @pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))

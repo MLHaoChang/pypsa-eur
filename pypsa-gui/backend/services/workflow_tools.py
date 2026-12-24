@@ -975,6 +975,19 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
         if tags is not None:
             both(label)
             frame(tags)
+        if tags is not None and label.startswith("pcs-statcom-links"):
+            # LOAD-PF-2: the power factors its rows take from the campus file or a default. Only when one is taken.
+            from services import load_reactive
+            home = getattr(ctx, "storage_dir", None)
+            found = [load_reactive.solve_tags(n, k, Path(home) if home else None)
+                     for k in tags.index]
+            if any(found):
+                both("load-pf/1")
+                both(json.dumps(found))
+            # The Mvar a load states grow with its MW (GK #3323); before, a solve left them. Only where both are there.
+            if grown := load_reactive.grown_tags(n, ctx.solver_state.get("solver_config")):
+                both("load-growth-mvar/1")
+                both(json.dumps(grown))
     # AS-06: the sizing loop's cut tags, likewise only when a Store or Link carries one.
     from services.solver.sizing_cuts import sizing_cuts_tags
     for label, tags in zip(("sizing-cuts-stores/1", "sizing-cuts-links/1"), sizing_cuts_tags(n)):
@@ -1067,13 +1080,18 @@ def cost_the_parts_own_problem(n, change) -> str | None:
     """Why a change sets a cost a target's investment parts own (the single edit's rule and words,
     `network_crud.check_parts_own_costs`), naming the target; None when it does not. The sweep (TCU 09) and the
     experiment preflight copy (TCU 11) share it, each refusing with its own kind."""
-    from services.asset_schema.derive import split_parts
+    from services.asset_schema.derive import number, split_parts
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
     from services.network_crud import check_parts_own_costs
 
+    frame = getattr(n, CLASS_ATTR[change.component_class])
+    if change.attribute == "capital_cost" and "overnight_cost" in frame.columns:
+        for name in change.names:
+            if name in frame.index and number(frame.at[name, "overnight_cost"]) is not None:
+                return (f"{change.component_class} {name}: its yearly cost comes from its upfront cost, so this change "
+                        "would have no effect. Change the upfront cost instead.")
     if change.component_class not in COMPOSITE:
         return None
-    frame = getattr(n, CLASS_ATTR[change.component_class])
     for name in change.names:
         if name not in frame.index:
             continue  # the caller's own write refuses an unknown name

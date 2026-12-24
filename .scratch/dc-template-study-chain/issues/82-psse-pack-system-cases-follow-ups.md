@@ -28,6 +28,14 @@ Read-back gaps to close before any route accepts a pack from a user (Security (6
    `FileNotFoundError` when `system_cases.json` is missing, and is read through a link that leaves the pack.
    Refuse the keys there, or check that one file.
 7. A wrong `chain_fingerprint` is quoted whole in the refusal; cut it.
+8. Removing `system_cases`, `dispatch_points` and the `system_cases.json` entry from the manifest together is still
+   accepted.
+
+Grid source, from the second pass and Security (7) on #3062:
+
+9. `grid_source` gives a NaN impedance for an extremely small short-circuit power (1e-320 MVA). Refuse an impedance
+   that is not finite.
+10. No test covers an in-service grid source on a bus that is out of service.
 
 ## Conditions for issue 47 PR 3
 
