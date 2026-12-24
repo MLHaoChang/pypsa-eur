@@ -551,9 +551,9 @@ def _beside(products) -> dict:
     """What stands beside an N-1 row's tonnes: all the output lost, and the tonnes with every outage of exactly the
     mean length (`process_loss.expected_outage_loss`), None when any product's is."""
     out = {}
-    for key, field in (("gross_t_per_year", "gross_t_per_year"),
-                       ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length")):
-        parts = [p.get(field) for p in products]
+    for key, source in (("gross_t_per_year", "gross_t_per_year"),
+                        ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length")):
+        parts = [p.get(source) for p in products]
         out[key] = None if None in parts else sum(parts)
     return out
 
