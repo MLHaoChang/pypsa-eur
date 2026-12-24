@@ -61,7 +61,16 @@ describe('RbdSection', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
-    expect(await screen.findByText(/exactly one bus marked as the critical load/)).toBeTruthy()
+    expect(await screen.findByText(/^The diagram needs one bus marked as critical, and every other critical load on the bus that supplies it/)).toBeTruthy()
+  })
+  it("says why this network has no diagram in the server's words", async () => {
+    const plain = 'Several buses are marked as critical: “a” and “b”. Keep the mark on one.'
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,
+      { status: 422, data: { detail: { error_kind: 'no_diagram', message: 'eh_critical', plain } },
+        statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
+    expect(await screen.findByText(plain)).toBeTruthy()
   })
   it('names a saved group the network no longer admits, not the critical bus', async () => {
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,

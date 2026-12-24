@@ -1835,22 +1835,16 @@ class _Side:
 
 
 def _island_critical_load(n) -> list[str]:
-    """`island_critical_load_mw:<mw>`: the mean critical load (`eh_critical`
-    buses) the island capability carries, for the break-even per MWh (the
+    """`island_critical_load_mw:<mw>`: the mean critical load (`critical_load`)
+    the island capability carries, for the break-even per MWh (the
     outage hours are the user's, `FinanceInputs.island_outage`). Nothing when
-    the network marks no critical bus."""
-    crit = set(n.buses.index[n.buses["eh_critical"].astype(bool)]) \
-        if "eh_critical" in n.buses.columns else set()
-    loads = [ld for ld in n.loads.index if str(n.loads.at[ld, "bus"]) in crit]
+    the network marks no critical load."""
+    from services.adequacy import critical_load
+
+    loads = critical_load.critical_loads(n)
     if not loads:
         return []
-    mw = 0.0
-    for ld in loads:
-        if ld in n.loads_t.p_set.columns:
-            mw += float(n.loads_t.p_set[ld].mean())
-        else:
-            mw += float(n.loads.at[ld, "p_set"])
-    return [f"island_critical_load_mw:{mw:g}"]
+    return [f"island_critical_load_mw:{critical_load.load_mw(n, loads).mean():g}"]
 
 
 def _shed_mwh(n, lost_load, loads: list[str], mask) -> float:

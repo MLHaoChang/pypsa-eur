@@ -1382,6 +1382,7 @@ def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
     # scales the load frame in place for its duration.
+    from services.adequacy import critical_load
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.maintenance import MaintenanceError
@@ -1401,13 +1402,15 @@ def _fmeca_payload() -> dict:
 
     def read(n):
         with PyPSAService.get_lock():
-            return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"),
-                                       groups=groups, windows=windows)
+            return {**build_fmeca_payload(n, _state.get("solver_config"),
+                                          sweep_record=_state.get("fmea_sweep"),
+                                          groups=groups, windows=windows),
+                    **critical_load.note_field(PyPSAService.get_active_context())}
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, {"error_kind": "no_diagram", "message": str(exc),
+                                  "plain": exc.plain}) from exc
     except (CommonCauseError, MaintenanceError) as exc:
         raise _ram_error(exc) from exc
 
@@ -1446,7 +1449,8 @@ def get_common_cause():
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         # As the PUT: the network has no RBD to name members in.
-        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc),
+                                  "plain": rbd.plain_refusal(exc)}) from exc
     known = {c["name"] for c in candidates}
     groups = stored.groups if stored else ()
     return {
@@ -1491,7 +1495,7 @@ def put_common_cause(body: CommonCausePut):
                 except ValueError as exc:
                     # The network has no RBD to name members in. Only this
                     # call's refusal is cc_no_diagram (GK B (98)).
-                    raise RamInputError("cc_no_diagram", str(exc)) from exc
+                    raise RamInputError("cc_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     common_cause.split_tree(tree, groups)
                 except common_cause.CommonCauseError:
@@ -1566,7 +1570,8 @@ def get_maintenance():
         candidates, note = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(
-            422, {"error_kind": "mw_no_diagram", "message": str(exc)}
+            422, {"error_kind": "mw_no_diagram", "message": str(exc),
+                  "plain": rbd.plain_refusal(exc)}
         ) from exc
     known = {c["name"] for c in candidates}
     return {
@@ -1625,7 +1630,7 @@ def put_maintenance(body: MaintenancePut):
                 try:
                     model = rbd.template_rbd(n)
                 except ValueError as exc:
-                    raise RamInputError("mw_no_diagram", str(exc)) from exc
+                    raise RamInputError("mw_no_diagram", rbd.plain_refusal(exc)) from exc
                 try:
                     known = {c.name for c in rbd.components(model.root)}
                     missing_components(windows, known)
@@ -2297,6 +2302,7 @@ def get_eh_study():
     st = _state.get("eh_study")
     if not st:
         return Response(status_code=204)
+    from services.adequacy import critical_load
     from services.study_state import corrected_since_field, edited_since
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
@@ -2309,6 +2315,7 @@ def get_eh_study():
     out["edited_since_study"] = edited_since(st)
     out.update(_study_state.out_of_date_field(st))
     out.update(corrected_since_field(st))
+    out.update(critical_load.note_field(PyPSAService.get_active_context()))
     return out
 
 

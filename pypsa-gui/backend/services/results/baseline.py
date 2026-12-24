@@ -303,6 +303,16 @@ def _island_sidecar(storage) -> dict | None:
     return {"sidecar": path.read_text(), "f_hz": f_hz}
 
 
+def _other_critical_loads(n, storage) -> tuple[str, ...]:
+    """The break-even divides by the network's critical load: a flag when the project's
+    electrical model marks other loads (E4-54)."""
+    from services.adequacy import critical_load
+
+    there, here = critical_load.differences(n, critical_load.sidecar(storage))
+    names = sorted({*there, *here})
+    return (f"critical_loads_differ:{critical_load.quoted(names)}",) if names else ()
+
+
 def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     """The baseline solved: a copy of `n` (see `baseline_network`) through
     `run_simulation` with the same solver config, so energization, the
@@ -351,7 +361,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         conf.island_constraints = False
         base, sink, status, condition = attempt(conf)
         solves = 2
-        relaxed = ("baseline_island_rows_relaxed",)
+        relaxed = ("baseline_island_rows_relaxed", *_other_critical_loads(n, storage))
     if status not in ("ok", "optimal"):
         raise BaselineRefused(f"baseline_not_established:{condition or status}",
                               "the site without the plan's new builds does not solve", solves=solves)

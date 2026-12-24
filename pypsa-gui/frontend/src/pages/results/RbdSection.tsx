@@ -1,5 +1,6 @@
 // DC chain 18 (Expert, Step 4): the site's reliability-block diagram as a
 // read-only table. The blocks follow the network, so they are changed in Assets.
+import { noDiagramWords } from './diagramRefusal'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -106,7 +107,7 @@ export default function RbdSection() {
     body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (refused) {
     body = <ResultState state="not_applicable"
-      reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
+      reason={noDiagramWords(error)} />
   } else if (error) {
     body = <ResultState state={failedReadState(error)} reason="The diagram could not be read. Try again in a moment." />
   } else {

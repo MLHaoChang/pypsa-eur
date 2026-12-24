@@ -204,7 +204,7 @@
   },
   "stages": null,
   "study_notes": [
-    "IT load is critical (it_bus); cooling and offices are not.",
+    "The IT load and the cooling it needs are critical; the offices are not.",
     "The grid import carries its own outage data, so the MC can credit it as a firm unit (decision 6).",
     "Try the energy import budget (Pack settings \u2192 Import energy) to see a capped-import plan."
   ]

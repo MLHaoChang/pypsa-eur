@@ -201,7 +201,12 @@ def fmeca_roles(n, model) -> dict:
 
 class FmecaRefusal(ValueError):
     """The network has no RBD to analyse (no critical bus, or not one): the
-    route's 422. Any other error is a bug, never a 422."""
+    route's 422. Any other error is a bug, never a 422. ``plain``: the reason in the
+    app's words (``rbd.NoDiagram``)."""
+
+    def __init__(self, message: str, plain: str | None = None) -> None:
+        super().__init__(message)
+        self.plain = plain or message
 
 
 # What the About sheet says about the sweep cross-reference.
@@ -276,7 +281,7 @@ def build_fmeca_payload(
     try:
         model = rbd.template_rbd(n)
     except ValueError as exc:
-        raise FmecaRefusal(str(exc)) from exc
+        raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
     roles = fmeca_roles(n, model)
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
@@ -384,6 +389,7 @@ def fmeca_workbook(payload: dict) -> bytes:
         ("Worksheet", "FMECA of the site's reliability-block diagram, ranked by "
                       "criticality (€ per year), highest first"),
         ("Critical bus", payload.get("critical_bus")),
+        *([("Critical load", payload["critical_load_note"])] if payload.get("critical_load_note") else []),
         ("Critical peak (MW)", payload.get("critical_peak_mw")),
         ("VoLL (€/MWh)", voll),
         ("System availability", payload.get("system_availability")),

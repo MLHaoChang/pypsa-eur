@@ -72,12 +72,15 @@ def get_fmeca(top: int | None = None) -> dict:
     try:
         out = _route(_h)
     except HTTPException as exc:
-        if exc.status_code == 422 and isinstance(exc.detail, str):
+        why = exc.detail
+        if isinstance(why, dict) and why.get("error_kind") == "no_diagram":
+            why = why["message"]
+        if exc.status_code == 422 and isinstance(why, str):
             raise HTTPException(
                 422,
                 detail={
                     "error_kind": "fmeca_unavailable",
-                    "message": f"The FMECA worksheet cannot be built: {exc.detail}. "
+                    "message": f"The FMECA worksheet cannot be built: {why}. "
                     "The diagram is built from the one bus marked critical (its "
                     "eh_critical field) and the rated branches feeding it from one "
                     "source bus; fix that with update_component on the bus or the "

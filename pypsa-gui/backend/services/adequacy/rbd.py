@@ -474,18 +474,24 @@ class RBDModel:
     assumptions: dict = field(default_factory=dict)
 
 
-def _critical_peak(n, critical: set) -> float:
-    from services.adequacy.demand import loads_in_service
+class NoDiagram(ValueError):
+    """The network has no reliability diagram. ``plain``: why, and what to do, in the
+    app's words."""
 
-    loads = n.loads.loc[loads_in_service(n)]
-    loads = loads[loads.bus.isin(critical)]
-    total = pd.Series(0.0, index=n.snapshots)
-    for name, row in loads.iterrows():
-        if name in n.loads_t.p_set.columns:
-            total = total + n.loads_t.p_set[name].astype(float)
-        else:
-            total = total + float(row.get("p_set", 0.0) or 0.0)
-    return float(total.max()) if len(total) else 0.0
+    def __init__(self, message: str, plain: str) -> None:
+        super().__init__(message)
+        self.plain = plain
+
+
+def plain_refusal(exc: Exception) -> str:
+    return getattr(exc, "plain", None) or str(exc)
+
+
+def _critical_peak(n, critical: set) -> float:
+    from services.adequacy import critical_load
+
+    at = [x for x, b in n.loads["bus"].items() if b in critical]
+    return float(critical_load.load_mw(n, at).max(initial=0.0))
 
 
 def _not_credited(name, component: str, cap: float, note: str) -> dict:
@@ -607,7 +613,9 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
       criterion is its peak load (non-critical load is shed in an outage),
       read from the network's ``p_set`` as stored: a solver-side load
       scaling (a run's demand multiplier) is not applied here.
-      This version takes one such bus and refuses none or several.
+      This version takes one such bus and refuses none or several. A load marked
+      critical itself on the source bus adds to what the supply must deliver, not to
+      what the feeders carry; one on any other bus is refused.
     * **The feeders** are the rated branches between the site and one other
       bus, the **source bus**: links whose ``bus1`` is the site, and lines and
       transformers with an end there. Together they must carry the peak (a
@@ -636,6 +644,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     14 are added (``bop.with_balance_of_plant``); without it the diagram is
     the network's own branches and units only.
     """
+    from services.adequacy import critical_load
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.demand import loads_off, refuse_no_load
     from services.adequacy.eh_study import critical_buses
@@ -646,9 +655,14 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
 
     critical = critical_buses(n)
     if len(critical) != 1:
-        raise ValueError(
+        raise NoDiagram(
             "template RBD needs exactly one bus tagged "
-            f"eh_critical, found {sorted(critical)}"
+            f"eh_critical, found {sorted(critical)}",
+            f"Several buses are marked as critical: {critical_load.quoted(sorted(critical))}. "
+            "Keep the mark on one."
+            if critical
+            else "No bus is marked as critical. Select the bus on the map and tick "
+            "“Critical bus” in its properties.",
         )
     crit = critical[0]
     peak = _critical_peak(n, {crit})
@@ -656,7 +670,11 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     refuse_no_load(n, here, f"load on the critical bus {crit}")
     off = [x for x in loads_off(n) if x in here]
     if peak <= 0.0:
-        raise ValueError(f"critical bus {crit} carries no load")
+        raise NoDiagram(
+            f"critical bus {crit} carries no load",
+            f"The critical bus “{crit}” has no load. Mark the bus of the load that must "
+            "stay on.",
+        )
 
     params = {
         c: resolve_outage_params(n, c)
@@ -684,12 +702,17 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     ]
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
-        raise ValueError(f"no rated branch feeds the critical bus {crit}")
+        raise NoDiagram(
+            f"no rated branch feeds the critical bus {crit}",
+            f"Nothing with a capacity feeds the critical bus “{crit}”.",
+        )
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
-        raise ValueError(
+        raise NoDiagram(
             "template RBD supports one source bus feeding the "
-            f"critical bus, found {sorted(sources)}"
+            f"critical bus, found {sorted(sources)}",
+            f"The critical bus “{crit}” is fed from several buses: "
+            f"{critical_load.quoted(sorted(sources))}. The diagram can only show a site fed from one.",
         )
     src = next(iter(sources))
     feeder_block = KofN(
@@ -700,7 +723,23 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         ),
         threshold_mw=peak,
     )
-    source_demand = peak / min(f[4] for f in feeders)
+    # A marked load on the source bus (a data centre's cooling) is no part of what the
+    # feeders carry, but the supply must deliver it in the same hour (E4-54).
+    beside = sorted(critical_load.loads_beside(n))
+    if far := [x for x in beside if str(n.loads.at[x, "bus"]) != src]:
+        one = len(far) == 1
+        raise NoDiagram(
+            "template RBD takes a critical load on the critical bus or on the source "
+            f"bus {src}: {', '.join(far)} is on neither",
+            f"The critical load{'' if one else 's'} {critical_load.quoted(far)} "
+            f"{'is' if one else 'are'} neither on the critical bus nor on the bus that "
+            f"supplies it, so the diagram cannot count {'it' if one else 'them'}.",
+        )
+    off += [x for x in loads_off(n) if x in beside]
+    site_mw = critical_load.load_mw(n, here)
+    beside_mw = critical_load.load_mw(n, beside)
+    source_demand = float((site_mw / min(f[4] for f in feeders) + beside_mw).max())
+    critical_peak = float((site_mw + beside_mw).max())
 
     gp = params.get("generators")
     # A slack row is a modelling device, not an asset (GK A (25), #1461 S1).
@@ -829,7 +868,10 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         )
         not_credited.append(_not_credited(s, "StorageUnit", cap, note))
     if not supply:
-        raise ValueError(f"nothing supplies the source bus {src}")
+        raise NoDiagram(
+            f"nothing supplies the source bus {src}",
+            f"Nothing supplies “{src}”, the bus that feeds the critical bus.",
+        )
 
     root = Series(
         "System",
@@ -844,7 +886,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         not_credited=tuple(not_credited),
         assumptions={
             "critical_bus": crit,
-            "critical_peak_mw": peak,
+            "critical_peak_mw": critical_peak,
             "source_bus": src,
             "source_demand_mw": source_demand,
             # Components taken as failed for want of outage data (C1).
@@ -930,7 +972,11 @@ def rbd_table(model) -> list[dict]:
                 "balance-of-plant and protection values are assumed "
                 "(library defaults, issue 14)"
             )
-            fuel = model.assumptions["balance_of_plant"].get("fuel_notes") or []
+            placed = model.assumptions["balance_of_plant"]
+            fuel = [
+                *(placed.get("fuel_notes") or []),
+                *(placed.get("pools_sharing_the_load") or []),
+            ]
             bop_note = "; ".join(
                 [bop_note] + [f"{f['name']}: {f['reason']}" for f in fuel]
             )

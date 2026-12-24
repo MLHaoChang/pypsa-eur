@@ -1087,6 +1087,19 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     })[0][5]).toBe('hospital=1.235')
   })
 
+  it('names loads the electrical model marks critical and the study does not', async () => {
+    const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT, critical_load_note: NOTE,
+    } as never)
+    vi.mocked(resultsApi.getEhDtc).mockResolvedValue({
+      attribution: 'bus_aggregate_not_per_load',
+      contingencies: [{ contingency: 'grid_import', status: 'optimal', critical_unserved_mwh: 40, noncritical_unserved_mwh: 1 }],
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-dtc-critical-load-note')).textContent).toBe(NOTE)
+  })
+
   it('warns when a lossy path can invert the per-Load priority', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
@@ -1100,7 +1113,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-dtc-priority-caveat')).textContent)
-      .toMatch(/lossy Links feeder can invert the priority/)
+      .toMatch(/lossy Links feeder can invert the priority.*too high, never too low\.$/)
   })
 
   it('shows a per_load refusal', async () => {

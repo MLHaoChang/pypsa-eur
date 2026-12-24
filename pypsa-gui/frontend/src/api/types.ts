@@ -150,6 +150,8 @@ export interface Load {
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
   p_set_peak?: number | null
+  /** Critical wherever it is connected (custom column, absent until first set). */
+  eh_critical?: boolean | null
 }
 export interface Transformer {
   name: string; bus0: string; bus1: string; type: string; s_nom: number

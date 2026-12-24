@@ -30,6 +30,7 @@
     "counterfactual_removes_non_owner_assets",
     "counterfactual_shed_at_voll",
     "counterfactual_shed_unpriced",
+    "critical_loads_differ",
     "degradation_bill_first_order",
     "degradation_bill_value_negative",
     "degradation_bill_volume_items_only",

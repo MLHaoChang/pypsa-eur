@@ -1,4 +1,5 @@
 // DC chain 72 PR 2c: the Expert maintenance-windows editor.
+import { DIAGRAM_NEEDS_WORDS } from './diagramRefusal'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
@@ -129,7 +130,7 @@ describe('MaintenanceSection', () => {
   it('mw_no_diagram on read: the critical-bus words', async () => {
     vi.mocked(resultsApi.getMaintenance).mockRejectedValue(refusal(422, 'mw_no_diagram'))
     renderIt(); await openIt()
-    expect(await screen.findByText(MW_NO_DIAGRAM_WORDS)).toBeTruthy()
+    expect(await screen.findByText(`${MW_NO_DIAGRAM_WORDS} ${DIAGRAM_NEEDS_WORDS}`)).toBeTruthy()
   })
   it('mw_writes_closed on save: the backend message under the editor, nothing marked saved', async () => {
     vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload() as never)

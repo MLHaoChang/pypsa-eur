@@ -832,7 +832,8 @@ export function dtcPriorityCaveat(t: EhDtcStressTable): string | null {
   if (t.priority_caveat_line_losses) parts.push('line losses')
   return 'Critical Loads are shed last only on loss-free paths — ' +
     `${parts.join(' and ') || 'a lossy path'} can invert the priority, ` +
-    'so a critical Load behind them may be shed first.'
+    'so a critical Load behind them may be shed first. ' +
+    'The critical unserved energy is then too high, never too low.'
 }
 
 /** The attribution chip: the raw mode, plus the disclosed premium. */
@@ -2464,6 +2465,11 @@ export function EhReferenceDesignPanel() {
                   <span className="text-[10px] text-warn w-full"
                         data-testid="eh-dtc-priority-caveat">
                     {dtcPriorityCaveat(dtcTable)}
+                  </span>
+                )}
+                {study?.critical_load_note && (
+                  <span className="text-[10px] text-warn w-full" data-testid="eh-dtc-critical-load-note">
+                    {study.critical_load_note}
                   </span>
                 )}
                 {dtcTable.refused && (

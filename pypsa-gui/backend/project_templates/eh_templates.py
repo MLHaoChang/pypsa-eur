@@ -849,6 +849,9 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["grid", "eh_sk_mva"] = 250.0
     n.buses.at["dc_mv", "eh_sk_mva"] = 220.0
     n.buses.at["it_bus", "eh_critical"] = True
+    # The servers stop within minutes without their cooling, so it must stay on too. Its
+    # bus also feeds the offices, which need not.
+    n.loads["eh_critical"] = n.loads.index == "cooling"
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
     _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
@@ -2347,7 +2350,7 @@ TEMPLATE_META: dict[str, dict] = {
         "stages": None,
         "dtc_attribution": "per_load",
         "study_notes": [
-            "IT load is critical (it_bus); cooling and offices are not.",
+            "The IT load and the cooling it needs are critical; the offices are not.",
             "The grid import carries its own outage data, so the MC can "
             "credit it as a firm unit (decision 6).",
             "Try the energy import budget (Pack settings → Import energy) "

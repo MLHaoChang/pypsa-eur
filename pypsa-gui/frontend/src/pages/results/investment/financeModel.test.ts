@@ -481,6 +481,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     ])
     for (const line of out) expect(line).not.toMatch(SNAKE)
   })
+  it('names the loads the two models mark differently, unless the notes already do', () => {
+    const flag = 'critical_loads_differ:“cooling”'
+    expect(projectFlagWords([flag])).toEqual([expect.stringMatching(/don't mark the same loads as critical: “cooling”\. .*Mark the same loads in both\.$/)])
+    const project = { payload: { counterfactual: { basis: 'site_today', notes: ['x'] }, flags: [flag] } }
+    expect(projectFlagWords([flag], statedFlags({ sections: { project } } as never))).toEqual([])
+  })
   it('says a single asset of unknown lifetime in the singular', () => {
     expect(projectFlagWords(['asset_lifetime_unknown:genset_1'])).toEqual([
       'No lifetime is stated for genset 1: the case does not check whether it needs replacing inside its horizon.'])

@@ -69,6 +69,7 @@ RULE_MODULES = (
             "mc_zonal",
             "copt",
             "critical_feeders",
+            "critical_load",
             "link_supply",
             "lole_verdict",
             "occurrence",
@@ -108,7 +109,7 @@ RULE_HELPERS = {
     "services.adequacy.scr_gate": ("_solved",),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
-    "services.solver.process_uc": ("_fallback_truthy",),
+    "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
     "services.solver.split_storage": ("_tagged",),
 }
 
