@@ -289,10 +289,17 @@ def _period(
         products = {p: _over_the_ends(system, p, ranges, run) for p in products}
         if several and len(ranges) > 1:
             notes.append(NOTE_TURNED_ALONE)
+    helping = {
+        name
+        for bus, _t in system.products.values()
+        for name, (_hurts, helps) in effects(system, bus).items()
+        if helps
+    }
     for g in groups:
         if g not in shared:
             notes.append(NOTE_NOT_SHARED.format(g.name))
-        elif ranges.keys() & set(g.members):
+        # Where every member only hurts, all bad and all good are the true ends (GK A2).
+        elif ranges.keys() & set(g.members) and helping & set(g.members):
             notes.append(NOTE_SHARED.format(g.name))
     rare: dict = {}  # over all runs, as each of them can widen the range
     for _products, found in done.values():

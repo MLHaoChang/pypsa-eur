@@ -23,6 +23,7 @@ from services.adequacy.assumed_ranges import (
 )
 from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 from services.adequacy.mc import BatchStopped
+from services.adequacy.product_dispatch import Dispatch
 from services.adequacy.product_range import worst_years
 from services.adequacy.product_workers import Crew
 from services.adequacy.product_system import (
@@ -483,16 +484,76 @@ def test_a_battery_without_failure_data_is_named():
     assert "battery:bess" in found["without_failure_data"]
 
 
-def test_a_common_cause_with_assumed_values_is_named_as_a_limit():
-    """It takes the mean of its members' rates: one of them at another end moves the others too."""
-    n, pair = _staged_pair(), ("link:electrolyser", "link:second")
+def test_a_common_cause_with_assumed_values_is_named_as_a_limit(runs):
+    """It takes the mean of its members' rates: one of them at another end moves the others too. That matters where a
+    member helps by failing; where all only hurt, all bad and all good stay the true ends."""
+    n = _failing()
+    n.add("Bus", "b", carrier="H2")
+    n.add("Link", "make b", bus0="hub", bus1="b", p_nom=30.0, efficiency=0.5)
+    n.add("Load", "b", bus="b", p_set=5.0)
+    n.links.loc["make b", ["outage_rate_value", "mttr_hours"]] = 0.01, 24.0
+    n.links.loc["make b", "outage_rate_basis"] = "FOR"
+    pair = ("link:electrolyser", "link:make b")
     groups = [CommonCauseGroup("room", "shared_switchgear", pair, 0.5)]
 
-    def notes() -> list:
+    def named(n) -> list:
         periods = _study(n, 2, groups=groups)["periods"].values()
         return [R.NOTE_SHARED.format("room") in x["notes"] for x in periods]
 
-    assert notes() == [False, False]
+    assert named(n) == [False]
+    n.links.loc["make b", ["outage_rate_value", "mttr_hours"]] = np.nan
+    _assume(n, "links", "make b")
+    assert named(n) == [True]
+
+    n, pair = _staged_pair(), ("link:electrolyser", "link:second")
+    groups = [CommonCauseGroup("room", "shared_switchgear", pair, 0.5)]
     n.links.loc["second", ["outage_rate_value", "mttr_hours"]] = np.nan
     _assume(n, "links", "second")
-    assert notes() == [False, True]  # the second one is not there in the first period
+    assert named(n) == [False, False]
+
+
+def _hub_with_little_to_spare():
+    """A tank that an outage of days empties, and that takes weeks to fill again."""
+    return read_system(
+        _hub(3000.0, outage_rate_value=0.1, outage_rate_basis="FOR", mttr_hours=100.0)
+    )
+
+
+def test_every_batch_of_years_has_its_own_outages():
+    with Crew(1) as crew:
+        found, _rare = R.Years(_hub_with_little_to_spare(), crew, seed=5).upto(30)
+    years = found["h2"]["in_time"].reshape(3, R._CHUNK)
+    assert np.unique(years, axis=0).shape == years.shape
+
+
+def test_the_year_after_the_run_in_is_the_one_that_counts():
+    system = _hub_with_little_to_spare()
+    with Crew(1) as crew:
+        years = R.Years(system, crew, seed=5)
+        found, _rare = years.upto(R._CHUNK)
+    batch = np.random.SeedSequence(5, spawn_key=(0,))
+    out = R.draw_outages(system.machines, years.hours.size, R._CHUNK, batch)
+    year, late = system.year.size, years.hours.size - 2 * system.year.size
+    assert late == 720
+    dispatch, first = Dispatch(system), []
+    for d in range(R._CHUNK):
+        account = dispatch.run({m: x[d] for m, x in out.items()}, years.hours)
+        missed = account.short["h2"][year : 2 * year].sum()
+        assert found["h2"]["in_time"][d] == pytest.approx(
+            found["h2"]["contract"] - missed
+        )
+        first.append(account.short["h2"][:year].sum() - missed)
+    assert min(map(abs, first)) > 1.0  # another year would give another figure
+
+
+def test_the_range_allows_for_every_look():
+    """The same 20 years, once as the only look and once as the last of three."""
+    once, thrice = (
+        _study(_failing(), 0, seed=3, **kw)["periods"]["ALL"]["products"]["h2"]
+        for kw in (
+            {"looks": (20,)},
+            {"looks": (5, 10, 20), "decided": lambda _r: False},
+        )
+    )
+    (low, high), (low3, high3) = (x["in_time"]["share_ci"] for x in (once, thrice))
+    assert low3 < low and high < high3
