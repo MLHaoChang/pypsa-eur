@@ -22,6 +22,7 @@ from typing import Any
 
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.irr_note import note_of
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -125,6 +126,9 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
+        # Only when there is a reason, so a report stored without one keeps its evidence hash.
+        **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
+        **({"irr_notes": marked} if (marked := p.get("irr_notes")) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
@@ -190,6 +194,11 @@ def investment_disclosures(payload: dict) -> list[str]:
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
+    if payload.get("lcoe_not_established"):
+        out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
+    for series, when in (("project_pre_tax", "before"), ("project_post_tax", "after")):
+        if text := note_of(payload, series):
+            out.append(f"Investment case, project IRR {when} tax: {text}")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
@@ -876,6 +885,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
 
     if code == "network":
         return "the network changed since it ran"
+    if code == "solve_rules":
+        return "the app now solves this project more accurately"
     if code.startswith("ledger:"):
         return "an assumption it read has changed"
     if code.startswith("basis:"):

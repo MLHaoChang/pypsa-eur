@@ -28,7 +28,10 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
+from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+
+inactive_parts.install()
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -237,6 +240,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
             f"Carrier '{carrier}' looks like a fossil fuel but has co2_emissions = 0, "
             f"so every emissions figure for it is zero.{hint}"))
     return out
+
+
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
 
 
 def _check_bus_v_nom(n) -> list[Issue]:
@@ -2880,6 +2891,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)

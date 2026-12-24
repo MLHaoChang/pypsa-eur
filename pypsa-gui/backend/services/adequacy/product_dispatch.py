@@ -55,6 +55,8 @@ _EARLY, _EARLY_MAKE_UP = 0.1, 0.5
 _SPREAD = 1e4
 #: The solver's error per row and bound, and the slack an hour's result has while later hours are served. The slack is
 #: far above the error: the errors of a whole window add up, and with no room for them the plan has no solution.
+#: A step can pass the slack of the ones before it on to later hours: seen on random sites up to 0.5 % of a day's loss.
+#: The ranks are kept exactly for loads up to 1e5 times apart; a load 1e7 times smaller can take some of the slack.
 _EXACT, _HELD = 1e-9, 5e-7
 #: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
 _DECIMALS = 6

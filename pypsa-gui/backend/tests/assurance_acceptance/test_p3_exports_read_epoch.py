@@ -136,7 +136,7 @@ def _excel(tmp_path, monkeypatch):
 def _matpower(tmp_path, monkeypatch):
     from routers import io as io_routes
 
-    return io_routes._export_matpower_text()
+    return io_routes._export_matpower()[0]
 
 
 def _workbook(tmp_path, monkeypatch):
@@ -398,7 +398,7 @@ def _reader_done(start, bind):
     def run():
         PyPSAService.bind_request_context(bind)
         start.wait(10)
-        io_routes._export_matpower_text()
+        io_routes._export_matpower()[0]
         done.set()
 
     threading.Thread(target=run, daemon=True).start()
@@ -450,7 +450,7 @@ def test_the_exports_are_unchanged_without_contention(baseline):  # noqa: F811
     from routers import io as io_routes
 
     n = PyPSAService.get_network()
-    assert io_routes._export_matpower_text() == io_routes._matpower_text(n)
+    assert io_routes._export_matpower()[0] == io_routes._matpower_text(n)
 
     with tempfile.TemporaryDirectory() as d:
         PyPSAService.export_network_to_netcdf(n, pathlib.Path(d) / "a.nc")
