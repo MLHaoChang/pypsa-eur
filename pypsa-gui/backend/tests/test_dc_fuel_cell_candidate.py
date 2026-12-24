@@ -825,6 +825,8 @@ n = _without_technology(T.BUILDERS["eh_datacenter"]())
 before_the_smoothing_mark(n)
 blank = _heads(X.template_bytes())
 blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
+for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
+    blank[sheet].remove(mark)
 print(json.dumps([_h(blank),
                   _h(_heads(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
