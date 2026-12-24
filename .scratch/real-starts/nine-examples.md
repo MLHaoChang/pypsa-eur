@@ -29,4 +29,4 @@ Possible error of the NPV from the two gaps: about 27,000 EUR.
 
 ## Concentrator
 
-The plan stopped at its limit of one hour (before: 49 s); the site as it stands took 204 s (before: 8 s). An earlier run to 0.1 % reached 186,043,873 EUR in 545 s: here the finer gap costs an hour and gives no better plan. The reached gap is being measured again. Payback 8.71 → 8.73 years. Saved cash 5.43 → 5.37 million EUR in 2027, 8.78 → 8.77 in 2030, 12.63 in 2035 both times. New in the plan: 28.6 t of ore stockpile in 2030; solar and battery the same to 0.2 MW.
+The plan stopped at its limit of one hour (before: 49 s); the site as it stands took 204 s (before: 8 s). An earlier run to 0.1 % reached 186,043,873 EUR in 545 s: here the finer gap costs an hour and gives no better plan. Its gap after the hour: 0.102 % (about 190,000 EUR); the repeat gave the same plan. The earlier run is within 0.083 % of the same bound. Payback 8.71 → 8.73 years. Saved cash 5.43 → 5.37 million EUR in 2027, 8.78 → 8.77 in 2030, 12.63 in 2035 both times. New in the plan: 28.6 t of ore stockpile in 2030; solar and battery the same to 0.2 MW.
