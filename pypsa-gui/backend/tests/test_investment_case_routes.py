@@ -617,7 +617,8 @@ def test_g3_an_owner_asset_investment_column_marks_the_report_stale(client, inst
     assert client.post(STUDY_URL, json={}).status_code == 200
     assert _poll(client)["report"]["stale"] is False
 
-    edits = (("storage_units", "bess", "build_year", 2031), ("storage_units", "bess",
+    # A build year other than the close's: that one would bring in E5-12's rule as well.
+    edits = (("storage_units", "bess", "build_year", 2033), ("storage_units", "bess",
              "inv_power_overnight", 250_000.0), ("storage_units", "bess", "lifetime", 20.0),
              ("storage_units", "bess", "max_hours", 4.0), ("storage_units", "bess", "carrier",
              "li-ion"), ("storage_units", "bess", "inv_energy_fom_share", 0.02),
