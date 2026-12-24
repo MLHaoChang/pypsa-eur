@@ -311,7 +311,7 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     ``in_metric_scope=False`` with zeroed severity, never ranked as
     beneficial criticality.
     """
-    from services.carrier_kind import electric_buses
+    from services.carrier_kind import demand_buses
 
     links = getattr(n, "links", None)
     if links is None or name not in links.index:
@@ -328,7 +328,7 @@ def link_in_electricity_metric_scope(n, name: str) -> bool:
     buses = getattr(n, "buses", None)
     if buses is None or buses.empty or "carrier" not in buses.columns:
         return True
-    electric = electric_buses(n)
+    electric = demand_buses(n)
     electrical: list[bool] = []
     for col in ("bus0", "bus1"):
         if col not in links.columns:

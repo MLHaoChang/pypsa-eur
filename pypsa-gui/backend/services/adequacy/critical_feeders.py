@@ -268,11 +268,11 @@ def critical_feeders(
         resolve_outage_params,
     )
 
-    from services.carrier_kind import electric_buses
+    from services.carrier_kind import demand_buses
 
     # Electrical buses only: a conversion Link from a fuel or heat bus is a
     # supplying unit the fleet walk already samples, not a feeder.
-    electric = electric_buses(n)
+    electric = demand_buses(n)
     buses = [str(b) for b in hub_buses if str(b) in electric]
     if not buses or "eh_critical" not in n.buses.columns:
         return [], {}

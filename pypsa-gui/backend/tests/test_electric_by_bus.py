@@ -15,7 +15,7 @@ from services.adequacy import engine_revision as E
 from services.adequacy import multi_energy
 from services.adequacy.copt import fleet_and_residual
 from services.adequacy.metrics import electrical_columns
-from services.carrier_kind import carrier_kind, electric_buses, electric_loads, quoted, reads_differently
+from services.carrier_kind import carrier_kind, electric_buses, electric_loads, reads_differently
 from services.pypsa_service import PyPSAService
 from services.solver import solve_rules
 from services.solver.adequacy import reserve_margin_facts
@@ -99,7 +99,7 @@ def test_a_load_speaks_for_itself_only_where_its_bus_says_nothing(bus, own, coun
     assert electric_loads(n) == (["hall"] if counts else [])
     sure = (bus == "") if certain is None else certain    # an empty bus is electric, as in PyPSA
     assert electric_loads(n, certain=True) == (["hall"] if sure else [])
-    assert electrical_columns(n, ["site"]) == (["site"] if counts or bus == "" else [])
+    assert electrical_columns(n, ["site"]) == (["site"] if counts else [])
 
 
 def _brine() -> pypsa.Network:
@@ -129,9 +129,9 @@ def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
     said = [i for i in validate_for_run(n, SolverConfig()) if i.code == "bus_carrier_unknown"]
     assert [(i.severity, i.name) for i in said] == [("warning", "well")]
     assert said[0].message == (
-        "The app doesn't know the carrier “brine” of bus “well”. To be safe, it counts the loads there as electric, "
-        "but nothing there as electric supply. If the bus carries electricity, set the carrier to AC; if not, for "
-        "example to H2, heat or gas.")
+        "The app doesn't know the carrier “brine” of bus “well”. To be safe, it counts a load there as electric "
+        "unless the load's own carrier names another energy, and nothing there as electric supply. If the bus carries "
+        "electricity, set the carrier to AC. If not, set it to what the bus carries, for example H2, heat or gas.")
     n.add("Bus", "second", carrier="brine")
     n.add("Bus", "vat", carrier="must", unit="t")    # a product bus is known by its unit
     assert ["of buses “well” and “second”. " in i.message
@@ -193,11 +193,6 @@ def test_no_template_reads_differently():
 
     assert len(BUILDERS) == 9
     assert [name for name, build in BUILDERS.items() if reads_differently(build())] == []
-
-
-def test_names_are_quoted_up_to_five():
-    assert [quoted(list(x)) for x in ("a", "ab", "abc", "abcde", "abcdefg")] == [
-        "“a”", "“a” and “b”", "“a”, “b” and “c”", "“a”, “b”, “c”, “d” and “e”", "“a”, “b”, “c”, “d”, “e” and 2 more"]
 
 
 def _hub(bus: str, load: str) -> pypsa.Network:
@@ -292,3 +287,67 @@ def test_a_battery_on_an_unknown_bus_is_no_supply():
     n = _brine()
     n.add("StorageUnit", ["here", "there"], bus=["site", "well"], carrier="battery", p_nom=4.0, max_hours=2.0)
     assert [s.name for s in snapshot_inputs(n).storage] == ["here"]
+
+
+def test_a_bus_without_a_carrier_goes_by_its_loads():
+    """Load and supply leave together: a unit on a bus with heat loads only never covers the site."""
+    n = _site()
+    n.add("Bus", "blank")
+    n.buses.at["blank", "carrier"] = ""
+    n.add("Generator", "boiler", bus="blank", carrier="gas", p_nom=60.0, outage_rate_value=0.05,
+          outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add("Load", "radiators", bus="blank", carrier="heat", p_set=50.0)
+    assert electric_buses(n) == {"site"} and electric_loads(n) == ["hall"]
+    n.add("Load", "lights", bus="blank", carrier="", p_set=1.0)
+    assert electric_buses(n) == {"site", "blank"} and electric_loads(n) == ["hall", "lights"]
+    n.add("Line", "cable", bus0="site", bus1="blank", x=0.1)
+    assert electric_loads(n) == ["hall", "radiators", "lights"]
+
+
+def test_a_grid_import_makes_an_unknown_site_bus_electric():
+    from services.solver import contingency_dispatch
+
+    def imported(site):
+        n = _site(site)
+        n.add("Bus", "grid", carrier="AC")
+        n.add("Generator", "far", bus="grid", carrier="gas", p_nom=1000.0)
+        n.add("Link", "import", bus0="grid", bus1="site", p_nom=20.0)
+        n.links["eh_role"] = "grid_import"
+        margin = reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))
+        return repr((margin, contingency_dispatch.participants(n))), n
+
+    assert imported("campus")[0] == imported("AC")[0]
+    n = imported("campus")[1]
+    n.links["eh_role"] = ""
+    assert electric_buses(n) == {"grid"}
+
+
+def test_a_feeder_to_a_critical_unknown_bus_is_still_a_feeder():
+    from services.adequacy import critical_feeders, sweep
+
+    def feeders(hall):
+        n = _hub("AC", "")
+        n.buses.at["hall_bus", "carrier"] = hall
+        rows = critical_feeders.critical_feeders(n, hub_buses=["site", "hall_bus"], import_links=["import"])
+        return repr(rows), sweep.link_in_electricity_metric_scope(n, "feeder")
+
+    assert feeders("campus") == feeders("AC") and feeders("AC")[1]
+
+
+@pytest.mark.parametrize("name", ["Woodside", "boiler house", "coil", "Las Vegas", "Heathrow", "Waterloo"])
+def test_a_place_name_is_no_energy(name):
+    assert carrier_kind(name) is None
+
+
+def test_the_assistants_check_counts_the_same_load():
+    from harness.copt_calculations import _residual
+
+    n = _brine()
+    n.add("Load", "coils", bus="well", carrier="heat", p_set=7.0)
+    assert list(_residual(n, SolverConfig())) == list(fleet_and_residual(n)[1]) == [13.0] * 4
+
+
+def test_a_load_without_a_carrier_value_reads_the_same():
+    n = _site()
+    n.loads["carrier"] = float("nan")
+    assert not reads_differently(n)

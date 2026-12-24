@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pandas as pd
-
 ATTRIBUTION_DEDICATED = "dedicated_bus_by_carrier"
 ATTRIBUTION_PER_LOAD = "per_load_slack"
 HONESTY_DEDICATED = (
@@ -91,11 +89,10 @@ def dedicated_carrier_violations(n) -> list[str]:
     Return human-readable violations when a bus is not carrier-dedicated.
 
     A bus is dedicated when every Load on it has the same canonical carrier
-    key as ``buses.carrier`` (blank bus carrier → electrical). Empty buses
+    key as the bus: electrical for an electric bus, else its carrier. Empty buses
     (no loads) are not violations.
     """
     loads = getattr(n, "loads", None)
-    buses = getattr(n, "buses", None)
     if loads is None or loads.empty or "bus" not in loads.columns:
         return []
     violations: list[str] = []

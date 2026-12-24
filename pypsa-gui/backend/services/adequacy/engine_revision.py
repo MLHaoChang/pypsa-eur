@@ -24,7 +24,8 @@ whatever it says.
 
 Revision 17 (E1-46): a load counts by its bus, and a bus named DC, LV or low
 voltage is electric. An older study is marked when its network has a bus or a
-load that reads differently now.
+load that reads differently now. The numbers 5 to 16
+belong to other changes.
 """
 
 from __future__ import annotations

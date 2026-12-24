@@ -19,20 +19,30 @@ HYDROGEN = "hydrogen"
 #: the battery's converters.
 BATTERY = "battery"
 
+#: A bus without a carrier that has electric loads and others: electric supply, and each load by its own carrier.
+_MIXED = "mixed"
+
+
+def _word(names: str) -> str:
+    """One of `names` as a word of its own: "gas 2", but not the gas in "Las Vegas" or the oil in "coil"."""
+    return rf"(?<![a-z])({names})(?![a-z])"
+
+
 #: In this order: "hydrogen gas" is hydrogen, "hot water" heat, "cooling heat" heat (the chilled-water
 #: bus of a data centre). Electricity is matched on the whole name, since its names are short.
 PATTERNS: tuple[tuple[str, str], ...] = (
     (HYDROGEN, r"(h2|h₂)(?!o|s\b)|hydrogen"),
     ("ammonia", r"ammonia|nh3|nh₃"),
-    ("heat", r"heat|steam|thermal|hot water|water tank"),
-    ("cooling", r"cool|chill|cold"),
+    ("heat", _word("(district)?heat(ing)?|steam|thermal|hot water|water tanks?")),
+    ("cooling", _word("cool(ing|th|ant)?|chill(ed|er)?|cold")),
     (BATTERY, r"batter|\bbess\b|\bli ion\b"),
     (ELECTRICITY,
      r"^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v"
      r"|(low|medium|high) voltage)?$"),
     ("co2", r"co2|co₂"),
-    ("water", r"water|h2o|h₂o"),
-    ("fuel", r"gas|methan|ch4|lng|lpg|biomass|waste|wood|oil|diesel|fuel|coal|lignite|kerosene|naphtha|uranium"),
+    ("water", _word("(waste|sea|fresh)?water") + r"|h2o|h₂o"),
+    ("fuel", r"methan|ch4|biomass|diesel|lignite|kerosene|naphtha|uranium|gasoline|"
+     + _word("(bio|syn|nat|erd)?gas|lng|lpg|waste|wood|oil|(bio|syn|e)?fuels?|(char)?coal")),
     ("material", r"\bore\b|slurry|concentrate"),
 )
 _COMPILED = tuple((kind, re.compile(pattern)) for kind, pattern in PATTERNS)
@@ -51,7 +61,8 @@ def carrier_kind(name: object) -> str | None:
 
 
 def _bus_kinds(n) -> dict[str, str | None]:
-    """{bus: kind}, an unknown bus behind a Line or a Transformer to an electric one being electric."""
+    """{bus: kind}. A Line, a Transformer or a grid import to an electric bus makes electric a bus that doesn't say
+    what it carries. Without one, a bus with no carrier goes by its loads: "heat" loads alone make it a heat bus."""
     from services.process_products import is_product_bus
 
     buses = n.buses
@@ -65,24 +76,36 @@ def _bus_kinds(n) -> dict[str, str | None]:
             kinds[bus] = "material"
         else:
             unknown.add(bus)
-    if not unknown:
+    own = n.loads["carrier"] if "carrier" in n.loads.columns else {}
+    said: dict[str, set[str]] = {}
+    for load, bus in n.loads["bus"].astype(str).items():
+        said.setdefault(bus, set()).add((carrier_kind(own[load]) if len(own) else None) or ELECTRICITY)
+    by_loads = {
+        bus: _MIXED if ELECTRICITY in kinds_there else min(kinds_there)
+        for bus, kinds_there in said.items()
+        if bus in kinds and not _text(buses.at[bus, "carrier"]) and kinds_there != {ELECTRICITY}}
+    open_ = unknown | set(by_loads)
+    if not open_:
         return kinds
-    ends = [(str(a), str(b)) for branches in (n.lines, n.transformers) if len(branches)
-            for a, b in zip(branches["bus0"], branches["bus1"], strict=True)]
-    moved = True
-    while moved:
-        moved = False
-        for a, b in (*ends, *((b, a) for a, b in ends)):
-            if a in unknown and kinds.get(b) == ELECTRICITY:
-                kinds[a] = ELECTRICITY
-                unknown.discard(a)
-                moved = True
-    return kinds
+    imports = n.links[n.links["eh_role"].astype(str).str.strip() == "grid_import"] \
+        if "eh_role" in n.links.columns else n.links.iloc[:0]
+    joined: dict[str, set[str]] = {}
+    for branches in (n.lines, n.transformers, imports):
+        for a, b in zip(branches["bus0"].astype(str), branches["bus1"].astype(str), strict=True):
+            joined.setdefault(a, set()).add(b)
+            joined.setdefault(b, set()).add(a)
+    reached = [bus for bus in joined if kinds.get(bus) == ELECTRICITY and bus not in open_]
+    while reached:
+        for bus in joined[reached.pop()] & open_:
+            kinds[bus] = ELECTRICITY
+            open_.discard(bus)
+            reached.append(bus)
+    return kinds | {bus: by_loads[bus] for bus in open_ if bus in by_loads}
 
 
 def electric_buses(n) -> set[str]:
     """The buses whose generators, stores and converters count as electric supply."""
-    return {bus for bus, kind in _bus_kinds(n).items() if kind == ELECTRICITY}
+    return {bus for bus, kind in _bus_kinds(n).items() if kind in (ELECTRICITY, _MIXED)}
 
 
 def electric_loads(n, *, certain: bool = False) -> list[str]:
@@ -94,7 +117,7 @@ def electric_loads(n, *, certain: bool = False) -> list[str]:
     out = []
     for name, bus in loads["bus"].astype(str).items():
         kind, sure = kinds.get(bus), True
-        if kind is None or (kind == ELECTRICITY and not _text(n.buses.at[bus, "carrier"] if "carrier" in n.buses else "")):
+        if kind in (None, _MIXED):
             said = carrier_kind(own[name]) if len(own) and _text(own[name]) else None
             sure = kind is not None or said is not None
             kind = said or ELECTRICITY
@@ -109,14 +132,6 @@ def demand_buses(n) -> set[str]:
     """The buses whose unserved energy is electric: `electric_buses`, and any other with an electric load."""
     electric = set(electric_loads(n))
     return electric_buses(n) | {str(b) for load, b in n.loads["bus"].items() if str(load) in electric}
-
-
-def quoted(names: list[str], limit: int = 5) -> str:
-    """“A”, “B” and “C”; past `limit` names, the first ones "and N more"."""
-    shown = [f"“{name}”" for name in names[:limit]]
-    if len(names) > limit:
-        return f"{', '.join(shown)} and {len(names) - limit} more"
-    return " and ".join([", ".join(shown[:-1]), shown[-1]] if len(shown) > 1 else shown)
 
 
 def unknown_bus_carriers(n) -> dict[str, list[str]]:
@@ -146,5 +161,5 @@ def reads_differently(n) -> bool:
     own = n.loads["carrier"] if "carrier" in n.loads.columns else {}
     return any(
         (str(bus) in was) != (str(load) in loads)
-        or (bool(len(own)) and str(own[load]).strip() != "" and before(own[load]) != (str(load) in loads))
+        or (bool(len(own)) and _text(own[load]) != "" and before(own[load]) != (str(load) in loads))
         for load, bus in n.loads["bus"].items())
