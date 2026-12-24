@@ -334,7 +334,15 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
+    # copy_net keeps the switches as they are
+    known = {
+        "dead_buses",
+        "joined",
+        "no_supply",
+        "switch_flow",
+        "apply_setpoints",
+        "copy_net",
+    }
     out = {}
     for module, f in FUNCTIONS:
         if (
