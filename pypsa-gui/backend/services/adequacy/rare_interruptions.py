@@ -9,7 +9,7 @@ Interruptions by outages too rare for the simulated years (integrated design, is
 ``rare_outages.MIN_DRAWN`` of its draws. Each one adds a line of its own to the upper
 end of the count, never to the count: the chance of such an outage in the simulated
 hours times the upper end of a simulation that holds one in every draw. A line that is
-not simulated takes one interruption a day of every draw with the outage.
+not simulated takes the most one outage can give (``unseen_outage``).
 
 Every line has a simulation of its own. Unlike the hours, the count of a simulation
 with all of them out at once is no bound: outages that overlap interrupt less often.
@@ -18,7 +18,7 @@ with all of them out at once is no bound: outages that overlap interrupt less of
 from __future__ import annotations
 
 from services.adequacy import run_up
-from services.adequacy.outage_range import INTERRUPTIONS_A_DAY, weighted_range
+from services.adequacy.outage_range import weighted_range
 from services.adequacy.rare_outages import (
     MAX_EXTRA_RUNS,
     _stores,
@@ -45,13 +45,13 @@ def _chances(chain, inputs, before: int, alone: float) -> list[float]:
     ]
 
 
-def rare_lines(inputs, areas, draws: int, subjects, simulate) -> list[dict]:
+def rare_lines(inputs, areas, draws: int, one, simulate) -> list[dict]:
     """``[{"name", "kind", "simulated", "most": {period: {subject: interruptions}}}]``
-    in the period's weights, the largest first. ``simulate(inputs, areas)`` returns the
+    in the period's weights, the largest first. ``one``: per period and subject the most
+    one outage can give (``unseen_outage``). ``simulate(inputs, areas)`` returns the
     ``outage_frequency.Count`` of a run, or None where it was stopped."""
     lines = rare_outages(inputs, draws, areas=areas)
     lines.sort(key=lambda x: -max(x.chance))
-    days = [float(inputs.weights[a:b].sum()) / 24.0 for _label, a, b in inputs.periods]
     out = []
     for i, line in enumerate(lines):
         count = None
@@ -65,12 +65,15 @@ def rare_lines(inputs, areas, draws: int, subjects, simulate) -> list[dict]:
             chances = _chances(line.chain, inputs, before, alone)
         most = {}
         for k, (label, _a, _b) in enumerate(inputs.periods):
-            bound = line.chance[k] * days[k] * INTERRUPTIONS_A_DAY
             if count is None:
-                most[label] = dict.fromkeys(subjects, bound)
+                most[label] = {s: line.chance[k] * x for s, x in one[label].items()}
                 continue
             most[label] = {
-                s: min(bound, chances[k] * weighted_range(x, days[k])[1])
+                # No chance in a period that holds enough of these outages already.
+                s: min(
+                    line.chance[k] * max(one[label][s], float(x.max())),
+                    chances[k] * weighted_range(x, one[label][s])[1],
+                )
                 for s, x in count.draws(label, "events").items()
             }
         out.append(

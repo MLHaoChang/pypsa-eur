@@ -78,16 +78,16 @@ def test_an_outage_that_costs_nothing_costs_no_more_than_unseen_ones_do():
     _, row = _row(x)
     chance = 1 / 65 / 8760 * (168 + 100)
     # None of 1,000 draws with that outage has an interruption.
-    assert 0.0 < row["upper_end_rare"] < 2.0 * chance * 365 * 3.7 / 1000
+    assert 0.0 < row["upper_end_rare"] < 2.0 * chance * WEEK_W * 3.7 / 1000
 
 
-def test_beyond_the_most_simulations_a_line_is_one_interruption_a_day(monkeypatch):
+def test_beyond_the_most_simulations_a_line_is_the_most_one_outage_gives(monkeypatch):
     x = _inputs([_rare(20.0, 1 / 65, 100.0)])
     monkeypatch.setattr(ri, "MAX_EXTRA_RUNS", 0)
     got, row = _row(x)
     assert got["rare_outages"][0]["simulated"] is False
     chance = 1 / 65 / 8760 * (167 + 100)
-    assert row["upper_end_rare"] == pytest.approx(365 * chance, rel=0.01)
+    assert row["upper_end_rare"] == pytest.approx(WEEK_W * chance, rel=0.01)
 
 
 def test_a_stopped_simulation_leaves_the_line_as_it_is(monkeypatch):
@@ -105,7 +105,7 @@ def test_a_stopped_simulation_leaves_the_line_as_it_is(monkeypatch):
     assert len(calls) == 2
     assert got["rare_outages"][0]["simulated"] is False
     chance = 1 / 65 / 8760 * (167 + 100)
-    assert row["upper_end_rare"] == pytest.approx(365 * chance, rel=0.01)
+    assert row["upper_end_rare"] == pytest.approx(WEEK_W * chance, rel=0.01)
 
 
 def test_a_period_in_which_the_unit_is_drawn_often_has_no_line():

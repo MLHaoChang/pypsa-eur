@@ -65,20 +65,20 @@ def test_often_in_every_year_the_range_is_that_of_the_mean():
 
 
 def test_none_drawn_is_not_none():
-    """-ln(0.025) unseen outages at most, each with an interruption a day."""
+    """-ln(0.025) unseen outages at most, here with an interruption a day each."""
     low, high = rng.weighted_range(np.zeros(2000), 365.0)
     assert low == 0.0
     assert high == pytest.approx(-np.log(0.025) * 365.0 / 2000)
     assert rng.weighted_range(np.zeros(4000), 365.0)[1] == pytest.approx(high / 2)
 
 
-def test_under_ten_draws_an_unseen_one_counts_for_every_day():
+def test_under_ten_draws_an_unseen_one_counts_for_the_most_one_outage_gives():
     def high(k):
         x = np.zeros(2000)
         x[:k] = WEEK_W
         return rng.weighted_range(x, 365.0)[1]
 
-    # Every day of a week drawn once is seven times one interruption.
+    # 365 for the unseen one, against 52 drawn.
     assert high(9) > high(10) + 0.1
     assert high(10) < 20 * WEEK_W / 2000
 

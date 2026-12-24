@@ -273,7 +273,8 @@ def interruptions(
     ones; None for all in one, which takes more memory.
 
     ``range``: 95 % (``outage_range``), with ``few_draws`` where the estimate does
-    not stand alone. ``upper_end_rare``: the part of its upper end that comes from
+    not stand alone; ``most_by_one_outage`` is what an unseen outage then counts for
+    (``unseen_outage``). ``upper_end_rare``: the part of its upper end that comes from
     the ``rare_outages``. ``upper_end_lacks``: what the upper end does not hold yet.
 
     ``critical``: ``{"does_not_apply": reason}`` without one, else the
@@ -297,6 +298,7 @@ def interruptions(
     )
     from services.adequacy.rare_interruptions import rare_lines
     from services.adequacy.run_up import repeated
+    from services.adequacy.unseen_outage import most_by_one_outage
 
     def simulate(hub, sides):
         count = Count(critical)
@@ -322,7 +324,8 @@ def interruptions(
             return None
 
     run, count = simulate(inputs, areas)
-    rare = rare_lines(inputs, areas, run["n_samples"], count.subjects, again)
+    most = most_by_one_outage(inputs, areas, critical)
+    rare = rare_lines(inputs, areas, run["n_samples"], most, again)
     stores = bool(inputs.storage) or any(
         a.grid is not None and a.grid.storage for a in areas
     )
@@ -354,7 +357,7 @@ def interruptions(
                 if s == ALL_LOAD
                 else float(hours[s].mean())
             )
-            low, high = weighted_range(events[s], total / 24.0)
+            low, high = weighted_range(events[s], most[label][s])
             # An interruption by the feeders while the hub is short as well, or the
             # other way round, is no new one: the lower end leaves those out.
             low = low * (1.0 - short / total) + more * (1.0 - mine / total)
@@ -365,6 +368,7 @@ def interruptions(
                 "hours_per_year": _union(mine, short, total) / years,
                 "range": [low / years, (high + more + unseen) / years],
                 "draws_with_one": with_one,
+                "most_by_one_outage": most[label][s],
             }
             if with_one < MIN_DRAWS_WITH_ONE:
                 rows[s]["few_draws"] = FEW_DRAWS
