@@ -42,6 +42,8 @@ from __future__ import annotations
 import math
 from statistics import NormalDist
 
+from services.adequacy.metrics import HOURS_PER_YEAR
+
 __all__ = [
     "decided",
     "deciding_outages",
@@ -221,7 +223,7 @@ def _span(years: float) -> str:
     if round(years, 2) > 1.0:
         return f" over the {years:.3g} years"
     if round(years, 2) < 1.0:
-        return f" over the {years * 8760.0:,.0f} hours modelled"
+        return f" over the {years * HOURS_PER_YEAR:,.0f} hours modelled"
     return ""
 
 
