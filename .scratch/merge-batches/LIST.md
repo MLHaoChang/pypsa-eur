@@ -15,16 +15,16 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 |---|---|---|---|---|
 | 27 | 70 | d564e61a | #3144 #3322 #3300 #3318 #3329 #3303 | nothing |
 | 28 | 71 | be16029b | #3313 #3332 | nothing |
-| 29 | 73 | 7da567f2 | #3325 #3298 #3321 | Security on #3321 |
-| 30 | 74 | 5ed56b6f | #3213 #3340 #3341 #3348 #3257 | nothing |
-| 31 | 75 | 1a0f1f4a | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | Security, second pass |
+| 29 | 73 | cb1ce1ef | #3325 #3298 #3321 | Security on #3321, GK on one test line |
+| 30 | 74 | b27a45de | #3213 #3340 #3341 #3348 #3257 | nothing |
+| 31 | 75 | 3acdff36 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | Security, second pass |
 
 ## Planned, in this order
 
-1. #3280 → #3308, #3323 (all reviews in; #3323 meets #3332 in three files)
+1. #3187 (ready), #3280 → #3308 → #3319, #3323 (#3323 meets #3332 in three files)
 2. Reliability joins a, b, c (#3185 #3211 · #3264 #3326 #3164 #3337 · #3305)
 3. #3126 (after the joins), then its form PR, then E4-56
-4. #3198, #3187, #3108, #3064
+4. #3198, #3108, #3064, #3227; #3158 → #3239 → #3115 → #3243 → #3276
 5. #3099 → #3131 → #3133, #3159 → #3315, #3327, #3248, #3231
 6. #3177 → #3294 → #3310; #3334; #3344 → #3353
 7. #3270 → #3277 → #3299 → #3324; after #3277: #3314 → #3328 → #3331 → #3343
