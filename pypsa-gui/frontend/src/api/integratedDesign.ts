@@ -2,6 +2,7 @@
 // (`backend/services/integrated_design/words.py`). Every sentence is made there, for the page,
 // the report and the assistant alike: the page prints them and never compares a figure with a limit.
 import client from './client'
+import type { EhArchetype } from './simulation'
 import { nk } from '../utils/queryKeys'
 
 export type DesignState = 'none' | 'current' | 'out_of_date' | 'unknown' | 'unreadable' | 'other_version'
@@ -212,6 +213,7 @@ export interface GoalPage {
   /** The body for `PUT /simulation/solver_config`; null when there is nothing to store or something is wrong. */
   patch: Record<string, unknown> | null
   minimise: { value: string; options: { id: string; name: string; text: string; not_yet: string }[] }
+  site_type: EhArchetype
   every_period: string
   groups: GoalGroup[]
   no_reliability: string

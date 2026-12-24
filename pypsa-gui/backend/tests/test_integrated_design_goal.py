@@ -101,6 +101,8 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**SHARE, "make_up_days": 1, "make_up_source": "me"}), "a target's source"),
         (goal({**HOSPITAL, "off": 1}), "off is true or false"),
         (goal({**HOSPITAL, "confirmed": "yes"}), "confirmed is true or false"),
+        (goal({**HOSPITAL, "chosen": "yes"}), "chosen is true or false"),
+        (goal({**SHARE, "chosen": True}), "only a target on the critical load"),
         (goal({**HOSPITAL, "duration": "weekly"}), "duration"),
         (goal({**HOSPITAL, "source": ["kind", "text"]}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "user", "text": "x", "by": "me"}}), "a target's source"),
@@ -120,7 +122,7 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
 def test_the_largest_goal_is_accepted():
     said = {"kind": "user", "text": "x" * 200}
     every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "make_up_confirmed": True, "confirmed": True, "off": True}  # fmt: skip
-    assert set(every) == G._KEYS - {"unit"}
+    assert set(every) == G._KEYS - {"chosen"} - {"unit"}
     many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
     assert G.validate(goal(every, *many))["targets"] == [every, *many]
 
@@ -131,6 +133,7 @@ def test_what_says_nothing_is_not_stored():
         "off": False,
         "confirmed": False,
         "make_up_confirmed": False,
+        "chosen": False,
         "duration": "any",
     }
     assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))
@@ -257,6 +260,29 @@ def test_a_setting_too_large_for_a_goal_is_named_and_blocks_only_where_it_counts
     assert everything(goal(HOSPITAL), **{field: 1e16}).left_out == (
         (name, "it is not in the goal"),
     )
+
+
+@pytest.mark.parametrize("index", ["lole", "eens"])
+def test_a_stricter_proposal_that_does_not_count_is_named(index):
+    unit = C.INDICES[index].unit
+    care = C.Target(index, C.CRITICAL_LOAD, C.AT_MOST, 1.0, unit, ASSUMED)
+    offer = G.Offer(LOAD_ONLY.subjects | {C.CRITICAL_LOAD}, (), (care,))
+    own = {"index": index, "subject": C.ALL_LOAD}
+    if index == "lole":
+        for stored in (None, goal(own, {**HOSPITAL, "source": {"kind": "assumed", "text": "x"}})):  # fmt: skip
+            got = everything(stored, offer, target_lole_h=3.0)
+            assert [t.subject for t in got.goal.targets] == [C.ALL_LOAD]
+            assert got.left_out == (("expected shortfall of the critical load", G.STRICTER),)  # fmt: skip
+        assert everything(None, offer, target_lole_h=0.5).left_out == ()
+    else:
+        proposed = {"index": index, "subject": C.CRITICAL_LOAD, "limit": 1.0, "source": {"kind": "assumed", "text": "x"}}  # fmt: skip
+        ((name, why),) = everything(goal({**own, "limit": 3.0}, proposed), offer).left_out  # fmt: skip
+        assert name.endswith(" of the critical load") and why == G.STRICTER
+
+
+def test_every_index_on_both_loads_has_a_name_for_the_critical_one():
+    both = {C.ALL_LOAD, C.CRITICAL_LOAD}
+    assert set(G._OF_CRITICAL) == {i for i, k in C.INDICES.items() if both <= set(k.subjects)}  # fmt: skip
 
 
 def test_a_target_that_is_off_keeps_its_value_and_does_not_count():

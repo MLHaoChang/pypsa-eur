@@ -38,7 +38,6 @@ from db.session import get_db
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import (
-    flow_scope,
     flow_service,
     project_meta,
     reliability_goal,
@@ -53,6 +52,7 @@ from services.integrated_design import (
     store,
     words,
 )
+from services.network_read import ctx_read
 
 logger = logging.getLogger(__name__)
 
@@ -117,14 +117,31 @@ class GoalEdits(_Strict):
     )
 
 
-def _offer(proj: AuthorizedProject, template: dict | None) -> goal.Offer:
-    """What the site can be judged on. Until ``site_facts`` says it (G1), that is its load alone, where it has one."""
-    load = (
-        set()
-        if flow_scope.project_no_load(proj.directory, template)
-        else {contracts.ALL_LOAD}
-    )
-    return goal.Offer(frozenset(load | {contracts.WHOLE_SITE}))
+NOT_OPEN = "The project is not open. Open it to see and set its goal."
+SOLVING = "A solve is running. The goal can be read when it ends."
+
+
+def _offer(proj: AuthorizedProject, template: dict | None, config: dict) -> goal.Offer:
+    """What the site can be judged on, from its open network. 409 while that is not known: a page without the site's
+    products would call the targets on them gone."""
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if ctx is None:
+        raise HTTPException(status_code=409, detail=NOT_OPEN)
+    _no_solve(ctx)
+    try:
+        return ctx_read(ctx, lambda n: goal.offer_of(template, n, config))
+    finally:
+        # One that began during the read has changed the network under it, whatever came of the read.
+        _no_solve(ctx)
+
+
+def _no_solve(ctx) -> None:
+    """409 while a solve runs: until it ends the network has its changes, such as loads that have grown already."""
+    from routers.simulation import _solver_in_flight_ctx
+
+    if _solver_in_flight_ctx(ctx):
+        detail = {"code": "solver_in_flight", "error_kind": "solver_in_flight", "message": SOLVING}  # fmt: skip
+        raise HTTPException(status_code=409, detail=detail)
 
 
 def _goal_page(
@@ -135,7 +152,9 @@ def _goal_page(
     if template and not isinstance(template.get("pack_overrides") or {}, dict):
         template = {**template, "pack_overrides": None}
     periods, _ = goal_page.planning_years(config)
-    return goal_page.view(config, template, _offer(proj, template), periods, edits)
+    return goal_page.view(
+        config, template, _offer(proj, template, config), periods, edits
+    )
 
 
 @router.get("/{name}/integrated-design/goal")
