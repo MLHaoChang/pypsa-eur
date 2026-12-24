@@ -236,6 +236,39 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     return chosen
 
 
+def slack_candidates(n, bus: str) -> pd.Index:
+    """The generators that can be the slack of `bus`: on it and switched on."""
+    gens = n.generators
+    return gens.index[(gens["bus"].astype(str) == bus) & gens["active"].fillna(True).astype(bool)]
+
+
+def no_slack_generator(bus: str) -> str:
+    """What to say when the chosen slack bus has no generator to balance the flow."""
+    return (f"The slack bus setting names bus '{bus}', which has no generator in service. "
+            "Choose a bus with a generator, or leave the setting empty.")
+
+
+def _make_slack(n, bus: str) -> None:
+    """
+    Make `bus` the slack bus of its island for the coming `pf()`.
+
+    PyPSA reads the slack from the generators, never from `buses.control`: the one
+    marked Slack, else the island's first. So a generator on the bus is marked: the
+    one that is Slack already, else the largest. Any other Slack of the island goes
+    on holding its bus voltage (PV), which is what PyPSA makes of a second one.
+    The caller puts the controls back after the flow.
+    """
+    candidates = slack_candidates(n, bus)
+    gens = n.generators
+    marked = gens.loc[candidates, "control"] == "Slack"
+    chosen = marked.idxmax() if marked.any() else gens.loc[candidates, "p_nom"].idxmax()
+    n.determine_network_topology()
+    islands = gens["bus"].map(n.buses["sub_network"])
+    here = islands == n.buses.at[bus, "sub_network"]
+    gens.loc[here & (gens["control"] == "Slack"), "control"] = "PV"
+    gens.loc[chosen, "control"] = "Slack"
+
+
 def _strip_voll_slacks(n) -> list[str]:
     """
     Remove VOLL slack generators (added by _apply_modelling_assumptions)
@@ -529,6 +562,12 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         phase(f"Stage 2: Stripped {len(stripped)} VOLL slack generator(s) "
               f"({', '.join(stripped[:5])}{'...' if len(stripped) > 5 else ''})")
 
+    # A chosen slack bus that cannot balance the flow is refused before anything changes.
+    asked = (config.ac_pf_slack_bus or "").strip()
+    known = asked in network.buses.index
+    if known and slack_candidates(network, asked).empty:
+        raise ValueError(no_slack_generator(asked))
+
     # 3. Fix dispatch from the LP solution into *_t.p_set.
     #    Snapshot the prior p_set first so we can revert in finally — otherwise
     #    these values survive autosave and PyPSA's create_model() adds
@@ -543,6 +582,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
 
     # 4. Resolve slack bus.
     slack_bus = _pick_ac_pf_slack_bus(network, config)
+    if asked and not known:
+        phase(f"Stage 2: The slack bus setting names '{asked}', which is not in the network; it is ignored.")
     phase(f"Stage 2: Slack bus = '{slack_bus}'")
 
     # 5. Run AC PF per snapshot. PyPSA's pf() returns a structure containing
@@ -555,6 +596,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         try:
             from services.solver.pf_seed import run_pf
 
+            if known:
+                _make_slack(network, asked)
             pf_result, seeded_by = run_pf(
                 network,
                 phase,

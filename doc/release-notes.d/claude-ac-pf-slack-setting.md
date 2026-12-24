@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The slack bus chosen for the AC power flow is now the one the flow uses. A chosen bus without a generator in service is refused before the solve; left on automatic, the flow is as before, and the page now says which bus that is.

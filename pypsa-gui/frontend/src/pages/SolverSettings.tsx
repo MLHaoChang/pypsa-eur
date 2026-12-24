@@ -2082,7 +2082,7 @@ export function Stage2Panel({
   const currentProject = useUIStore(s => s.currentProject)
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
-  // Slack-bus options. Empty value ⇒ backend auto-picks (largest gen).
+  // Slack-bus options. Empty value ⇒ the generator marked Slack, or else the first in service.
   const busOptions = useMemo(
     () => (buses as Array<{ name: string }>).map(b => b.name).sort(),
     [buses],
@@ -2122,11 +2122,11 @@ export function Stage2Panel({
             onChange={e => patch({ ac_pf_slack_bus: e.target.value })}
             className="px-2 py-1 border border-border rounded text-xs bg-bg"
           >
-            <option value="">— Auto (largest gen) —</option>
+            <option value="">— Auto —</option>
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest total capacity.
+            Empty: the generator marked Slack, or else the first one in service. A bus you choose needs a generator in service.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">

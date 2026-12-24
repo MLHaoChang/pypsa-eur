@@ -207,6 +207,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "stage2_multi_period": "scenarios",
     "stage2_multi_slack": "scenarios",
     "stage2_no_explicit_slack": "scenarios",
+    "stage2_slack_bus_no_generator": "scenarios",
     "stage2_zero_impedance": "scenarios",
 }
 

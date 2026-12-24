@@ -531,6 +531,10 @@
       "surface": "inline",
       "why": "run_ac_pf_stage was refused: multi_investment_periods is on, and PyPSA's power flow takes a flat snapshot index only. The detail says to use a single investment period; there is no conversation-wide recovery action."
     },
+    "stage2_slack_bus_no_generator": {
+      "surface": "inline",
+      "why": "run_ac_pf_stage was refused: the slack bus setting names a bus without a generator in service. The detail says to choose a bus with a generator or leave the setting empty; there is no conversation-wide recovery action."
+    },
     "stage2_zero_impedance": {
       "surface": "inline",
       "why": "run_ac_pf_stage was refused: a line has r=0 and x=0 (an edit after the solve), which makes the admittance matrix singular. The detail names the fix (a non-zero reactance); there is no conversation-wide recovery action."

@@ -1958,6 +1958,7 @@ def ac_pf_refusal(n, config) -> tuple[str, str] | None:
 _AC_PF_KIND_DETAIL = {
     "ac_pf_already_run": {"error_kind": "ac_pf_already_run"},
     "stage2_multi_period": {"error_kind": "stage2_multi_period"},
+    "stage2_slack_bus_no_generator": {"error_kind": "stage2_slack_bus_no_generator"},
     "stage2_zero_impedance": {"error_kind": "stage2_zero_impedance"},
 }
 

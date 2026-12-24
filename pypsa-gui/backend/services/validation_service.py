@@ -1208,6 +1208,7 @@ def _check_myopic_capacity_lock(n, periods) -> list[Issue]:
 # code here.
 STAGE2_CODES = frozenset({
     "stage2_multi_period", "stage2_zero_impedance", "stage2_no_explicit_slack",
+    "stage2_slack_bus_no_generator",
     "stage2_multi_slack", "rolling_with_ac_pf", "myopic_with_ac_pf"})
 
 
@@ -1224,8 +1225,10 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         PyPSA's `n.pf()` doesn't accept a `pd.MultiIndex` snapshot index.
       • Hard error if any Line has both `r=0` AND `x=0` — produces a
         singular admittance matrix; Newton-Raphson cannot start.
+      • Hard error if `ac_pf_slack_bus` names a bus without a generator in
+        service: the flow's slack is a generator.
       • Warn if no generator has `control='Slack'` AND the user didn't set
-        an explicit `ac_pf_slack_bus` — `_pick_ac_pf_slack_bus` will pick
+        an explicit `ac_pf_slack_bus` — PyPSA will pick
         one, but flag it so users understand the auto-pick is happening.
       • Warn if more than one Slack-controlled generator exists in the same
         sub-network — PyPSA needs exactly one slack per island.
@@ -1255,6 +1258,12 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     # is acceptable. Only warn when none of those are in place AND the user
     # might be expecting their network to "just work".
     user_bus = (getattr(cfg, "ac_pf_slack_bus", "") or "").strip()
+    if user_bus in n.buses.index:
+        from services.ac_pf_service import no_slack_generator, slack_candidates
+
+        if slack_candidates(n, user_bus).empty:
+            out.append(_err("stage2_slack_bus_no_generator", "Bus", user_bus,
+                no_slack_generator(user_bus)))
     if not user_bus:
         gen_slack_count = 0
         bus_slack_count = 0
@@ -1265,8 +1274,8 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
-                "blank. Stage 2 will auto-pick the bus with the largest "
-                "generation. Set a Slack generator (right panel → Control) "
+                "blank. Stage 2 will use the first generator in service of each "
+                "electrical island. Set a Slack generator (right panel → Control) "
                 "to take control of the choice."))
 
         # Multi-slack within one sub-network — only a warning since PyPSA's
