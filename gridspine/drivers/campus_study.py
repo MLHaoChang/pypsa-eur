@@ -234,6 +234,14 @@ from gridspine.static.campus_ratings import (
 )
 from gridspine.static.campus_sc import NO_SUPPLY_ANYWHERE, campus_fault_levels, position_fault_levels
 from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
+from gridspine.static.fault_level_assumed import (  # noqa: F401  (ASSUMED_FAULT_RULE: the backend's seam)
+    ASSUMED_FAULT_RULE,
+    annotate_ratings,
+    annotate_short_circuit,
+    assumed_sk_max,
+    fault_tables,
+    mark_compliance,
+)
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
 from gridspine.templates.campus_assets import load_asset_library
@@ -1203,6 +1211,12 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                          "supply": Supply(cases, at_connection_point(campus), tuple(switched_over(campus)))}
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
+    switch_table = with_switches.get("switch_faults")
+    if assumed_sk_max(campus):
+        requirement["assumed_fault_rule"] = ASSUMED_FAULT_RULE
+        short_circuit = annotate_short_circuit(campus, _installed(hourly), short_circuit)
+        if switch_table is not None:
+            switch_table = annotate_short_circuit(campus, _installed(hourly), switch_table, "switch")
     if campus.tie_normally_open:
         requirement["tie_open"] = True
     net = campus.net
@@ -1256,7 +1270,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     for name, table in {
         LF_SWITCH_CSV: lambda: tables[LF_SWITCH_CSV][1],
         SC_POSITIONS_CSV: lambda: pd.concat(by_position, ignore_index=True),
-        SC_SWITCH_CSV: lambda: with_switches["switch_faults"],
+        SC_SWITCH_CSV: lambda: switch_table,
     }.items():
         if campus.switches:
             _write_text_atomic(run_dir / name, table().to_csv(index=False))
@@ -1267,7 +1281,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
-    compliance = _compliance_not_judged(run_dir, compliance)
+    compliance = mark_compliance(_compliance_not_judged(run_dir, compliance), short_circuit, switch_table)
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1288,6 +1302,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
+def _installed(hourly) -> dict:
+    """``{period: unit ids}`` of the units that exist in each period, as the short-circuit study takes them."""
+    return {period: set(block.loc[block["status"] == 1, "unit_id"]) for period, block in hourly.groupby("period")}
+
+
 def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(),
                 switchgear: SwitchgearAssumptions = SwitchgearAssumptions(),
                 cables: CableAssumptions = CableAssumptions()) -> dict:
@@ -1306,6 +1325,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
+    if assumed_sk_max(campus):
+        sg = annotate_ratings(campus, _installed(campus_tables(run_dir)[0]), sg, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
     ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
     for r in short_circuit.itertuples(index=False):
@@ -1426,7 +1447,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
+    out["compliance"] = _mark_invested(
+        hourly, spec, out["spec"], withhold_leading(out["compliance"], _load_demands(run_dir)))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -1436,6 +1458,27 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
         _write_text_atomic(run_dir / MILP_HISTORY_CSV, out["milp_history"].to_csv(index=False))
         _write_text_atomic(run_dir / MILP_COMPARISON_CSV, out["comparison"].to_csv(index=False))
     return out
+
+
+def _mark_invested(hourly, spec, bought_spec, table) -> pd.DataFrame:
+    """The invest step's scorecard with each side's switchgear passes carrying their condition (E6-24): the file as
+    described, and the invested file with its own ratings."""
+    described = build_campus(spec)
+    if not assumed_sk_max(described):
+        return table
+    installed = _installed(hourly)
+    for campus, columns in ((described, ("status_as_is", "detail", "on_assumed")),
+                            (build_campus(bought_spec),
+                             ("status_with_measures", "detail_with_measures", "on_assumed_with_measures"))):
+        statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
+        units = {p: u | statcoms for p, u in installed.items()}
+        found = {p: fault_tables(campus, u) for p, u in units.items()}
+        buses = pd.concat([b.assign(period=p) for p, (b, _) in found.items()], ignore_index=True)
+        switches = pd.concat([s for _, s in found.values()], ignore_index=True) if campus.switches else None
+        table = mark_compliance(
+            table, annotate_short_circuit(campus, units, buses),
+            None if switches is None else annotate_short_circuit(campus, units, switches, "switch"), *columns)
+    return table
 
 
 # --- the verdicts at another load power factor (LOAD-PF-1) --------------------

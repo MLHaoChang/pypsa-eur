@@ -123,6 +123,7 @@ try:
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.ingest.load_pf import stated_demands
     from gridspine.producers.campus import state_default_load_pf
+    from gridspine.schema.sources import is_stated
     from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
@@ -143,7 +144,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = out_of_date = clip = load_yaml = RUNNING_RULE = None
-    SWITCH_BLOCKS = UNSOLVED = None
+    SWITCH_BLOCKS = UNSOLVED = is_stated = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1588,6 +1589,7 @@ RUN_INPUTS_CHANGED = "inputs"
 RUN_CHOSEN_HOURS = "chosen_hours"
 RUN_LINKS_UNCHECKED = "links_unchecked"
 RUN_UNIT_NOT_BUILT = "unit_not_built"
+RUN_ASSUMED_LEVEL = "assumed_level_unsaid"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
@@ -1623,12 +1625,27 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _assumed_level_unsaid(run: Path) -> bool:
+    """The run judged switchgear on an assumed highest fault level and is from before its results said so (E6-24):
+    its campus file's level is not stated and its record names no ``cs.ASSUMED_FAULT_RULE``."""
+    record, campus = run / cs.REQUIREMENT_JSON, run / cs.CAMPUS_YAML
+    if not (record.is_file() and campus.is_file() and (run / cs.COMPLIANCE_CSV).is_file()):
+        return False
+    try:
+        if json.loads(record.read_text()).get("assumed_fault_rule") == cs.ASSUMED_FAULT_RULE:
+            return False
+        return not is_stated(load_yaml(campus.read_bytes())["campus"]["pcc"]["sk_max_mva"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+        return False                        # a file that does not read is refused where the results are read
+
+
 def _older_checks(d: Path) -> list[str]:
     """What the app calculates now and the run does not, though none of its inputs moved."""
     run = d / "run"
     return [name for name, applies in ((RUN_CHOSEN_HOURS, _judged_chosen_hours_only(d)),
                                        (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
-                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run))) if applies]
+                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
+                                       (RUN_ASSUMED_LEVEL, _assumed_level_unsaid(run))) if applies]
 
 
 def _stale(project, d: Path) -> bool:

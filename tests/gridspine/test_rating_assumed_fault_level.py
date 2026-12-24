@@ -144,3 +144,65 @@ def test_the_scorecard_leaves_a_fail_and_not_rated_alone(status):
     sc = fla.annotate_short_circuit(campus, NONE, _levels(campus, NONE))
     table = _scorecard(status)
     pd.testing.assert_frame_equal(fla.mark_compliance(table, sc), table)
+
+
+def _study(tmp_path, source=None):
+    """A drafted hub run through sizing, rating and the purchase; ``source`` states its highest level."""
+    import json
+
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_campus_built_limit import draft_campus, hub
+
+    n = hub(5.0)
+    n.links.loc["electrolyser", ["marginal_cost"]] = 0.0
+    n.buses.drop(columns="eh_sk_mva", errors="ignore", inplace=True)  # no fault level in the project
+    spec = draft_campus(n).spec
+    if source:
+        spec["campus"]["pcc"]["sk_max_mva"]["source"] = source
+    else:
+        assert spec["campus"]["pcc"]["sk_max_mva"]["source"] == "assumed"
+    path, run = tmp_path / "network.nc", tmp_path / "run"
+    n.export_to_netcdf(str(path))
+    cs.prepare_campus(run, spec, path)
+    cs.rank_campus(run)
+    cs.size_campus(run)
+    out = cs.rate_campus(run)
+    cs.invest_campus(run)
+    requirement = json.loads((run / cs.REQUIREMENT_JSON).read_text())
+    return cs, run, out, requirement
+
+
+def test_a_study_on_an_assumed_level_says_so_on_every_table(tmp_path):
+    cs, run, out, requirement = _study(tmp_path)
+    assert requirement["assumed_fault_rule"] == cs.ASSUMED_FAULT_RULE
+    sg = out["switchgear"]
+    assert sg["on_assumed"].str.startswith("The highest grid fault level is assumed").all()
+    assert (sg["holds_to_mva"].isna() | (sg["holds_to_mva"] > 0)).all()
+    # the purchase rated its buses: the scorecard with measures passes, and says on what
+    invested = pd.read_csv(run / cs.COMPLIANCE_INVESTED_CSV).set_index("check").loc["switchgear"]
+    assert invested.status_with_measures == "pass"
+    assert invested.on_assumed_with_measures in invested.detail_with_measures
+
+
+def test_a_stated_level_leaves_the_study_files_without_the_new_words(tmp_path):
+    cs, run, _, requirement = _study(tmp_path, "datasheet")
+    assert "assumed_fault_rule" not in requirement
+    for name in (cs.SHORT_CIRCUIT_CSV, cs.COMPLIANCE_CSV, cs.SWITCHGEAR_RATING_CSV, cs.COMPLIANCE_INVESTED_CSV):
+        assert not [c for c in pd.read_csv(run / name).columns if "assumed" in c or "holds" in c], name
+
+
+def test_a_campus_with_switches_says_so_for_its_buses_and_its_switches(tmp_path):
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_switches_study import mill, rated, study
+
+    spec = rated(mill("A"))
+    spec["campus"]["pcc"]["sk_max_mva"]["source"] = "assumed"
+    run, _, rows = study(tmp_path, spec, {0: {}})
+    for check in ("switchgear", "switch_fault_level"):
+        row = rows.loc[check]
+        assert row.status_as_is == "pass" and row.on_assumed in row.detail, check
+    for name, key in ((cs.SHORT_CIRCUIT_CSV, "bus"), (cs.SC_SWITCH_CSV, "switch")):
+        table = pd.read_csv(run / name)
+        said = table[table["on_assumed"].notna()]
+        assert len(said), name
+        assert said["on_assumed"].str.contains("holds").all(), name

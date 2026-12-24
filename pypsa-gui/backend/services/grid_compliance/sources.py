@@ -61,6 +61,8 @@ OLDER_THAN = {
     "links_unchecked": "Out of date: this campus run is from before the app checked whether two links are one "
     "connection.",
     "unit_not_built": "Out of date: this campus run counts a unit that the solve did not build.",
+    "assumed_level_unsaid": "Out of date: this campus run does not say that its switchgear passes rest on an assumed "
+    "highest fault level.",
 }
 
 

@@ -8,7 +8,9 @@ The short-circuit study needs a highest level at the PCC, so the draft writes a 
 typical for the voltage, and marks it assumed. A rating that passes there passes for that level only. Each such
 rating keeps its pass and carries the condition in words (owner decision INPUT-ASSUMED-1), with the level up to
 which its own check still passes: ``campus_fault_levels`` is run again with only that level raised, every period
-must pass, and the level where the check turns to fail is bisected. Stated levels leave every table as it was.
+must pass, and the level where the check turns to fail is bisected. A campus with switches is taken over every
+position (``position_fault_levels``), for its buses and for its switches' own ratings. Stated levels leave every
+table as it was.
 
 Allowed to import pandapower (``static/``).
 """
@@ -23,7 +25,7 @@ import pandas as pd
 
 from gridspine.schema.sources import is_stated
 from gridspine.static.campus_ratings import SwitchgearAssumptions, switchgear_duty
-from gridspine.static.campus_sc import campus_fault_levels, judge
+from gridspine.static.campus_sc import campus_fault_levels, judge, position_fault_levels
 
 #: The rule a campus run records when its highest level was assumed; a run without it reads out of date.
 ASSUMED_FAULT_RULE = "assumed-fault-level-1"
@@ -57,8 +59,16 @@ class _Unsettled(Exception):
     pass
 
 
+def fault_tables(campus, installed) -> tuple:
+    """``(buses, switches)`` of one period as the study judges them; ``switches`` is None without switches."""
+    if not campus.switches:
+        return campus_fault_levels(campus, installed), None
+    found = position_fault_levels(campus, installed)
+    return found.buses, found.switches
+
+
 class _Levels:
-    """``{bus: [(ikss, ip) per period]}`` at a highest grid level, each level calculated once."""
+    """``{(kind, name): [(ikss, ip) per period]}`` at a highest grid level, each level calculated once."""
 
     def __init__(self, campus, installed: dict):
         self.campus, self.installed, self.seen = campus, installed, {}
@@ -71,29 +81,29 @@ class _Levels:
             out: dict = {}
             try:
                 for _, units in sorted(self.installed.items()):
-                    for r in campus_fault_levels(at, units).itertuples(index=False):
-                        duty = (float(r.ikss_max_ka), float(r.ip_max_ka))
-                        if not all(map(math.isfinite, duty)):
-                            raise _Unsettled
-                        out.setdefault(str(r.bus), []).append(duty)
-            except _Unsettled:
-                raise
+                    for kind, table in zip(("bus", "switch"), fault_tables(at, units)):
+                        for r in [] if table is None else table.itertuples(index=False):
+                            duty = (float(r.ikss_max_ka), float(r.ip_max_ka))
+                            if all(map(math.isfinite, duty)):  # a dead bus is not evaluated, as in the rating
+                                out.setdefault((kind, str(getattr(r, kind))), []).append(duty)
             except Exception as e:  # any solver failure: no figure, never a guessed one
                 raise _Unsettled from e
             self.seen[mva] = out
         return self.seen[mva]
 
-    def highest(self, bus: str, start: float, passes) -> float:
-        """The highest level at which every period of ``bus`` passes: ``inf`` at any level, ``nan`` when it does
-        not pass at ``start``."""
+    def highest(self, key: tuple, start: float, passes) -> float:
+        """The highest level at which every period of ``key`` passes: ``inf`` at any level."""
 
         def ok(mva):
-            return all(passes(ik, ip) for ik, ip in self(mva)[bus])
+            duties = self(mva).get(key)
+            if not duties:
+                raise _Unsettled
+            return all(passes(ik, ip) for ik, ip in duties)
 
         if ok(IDEAL_MVA):
             return math.inf
         if not ok(start):
-            return math.nan
+            raise _Unsettled
         lo, hi = start, IDEAL_MVA
         while hi / lo > 1 + RTOL:
             mid = math.sqrt(lo * hi)
@@ -110,27 +120,29 @@ def _shown(level: float) -> float:
     return float(math.floor(level)) if math.isfinite(level) else math.nan
 
 
-def annotate_short_circuit(campus, installed: dict, short_circuit: pd.DataFrame) -> pd.DataFrame:
-    """``campus_fault_levels`` rows with ``on_assumed`` (the sentence) and ``holds_to_mva`` on every declared
-    rating that passes; unchanged when the highest level is stated. ``installed``: ``{period: unit ids}``."""
+def annotate_short_circuit(campus, installed: dict, short_circuit: pd.DataFrame, kind: str = "bus") -> pd.DataFrame:
+    """The fault table (``kind`` "bus" or "switch") with ``on_assumed`` (the sentence) and ``holds_to_mva`` on
+    every declared rating that passes; unchanged when the highest level is stated. ``installed``:
+    ``{period: unit ids}``."""
     a = assumed_sk_max(campus)
     if a is None:
         return short_circuit
     f_hz = int(round(float(campus.net.f_hz)))
     passing = short_circuit["rated_ka"].notna() & (short_circuit["adequate"].astype(str) == "True")
-    failing = set(short_circuit.loc[short_circuit["rated_ka"].notna() & ~passing, "bus"])
+    failing = set(short_circuit.loc[short_circuit["adequate"].astype(str) == "False", kind])
     levels, said = _Levels(campus, installed), {}
     for r in short_circuit[passing].itertuples(index=False):
-        if r.bus in said or r.bus in failing:  # a fail in any period stays a fail, with no condition
+        name = getattr(r, kind)
+        if name in said or name in failing:  # a fail in any period stays a fail, with no condition
             continue
         try:
-            level = levels.highest(str(r.bus), a["mva"], lambda ik, ip: judge(ik, ip, r.rated_ka, f_hz)[0])
-            said[r.bus] = (f"{_assumption(a)} {_holds(level)}", _shown(level))
+            level = levels.highest((kind, str(name)), a["mva"], lambda ik, ip: judge(ik, ip, r.rated_ka, f_hz)[0])
+            said[name] = (f"{_assumption(a)} {_holds(level)}", _shown(level))
         except _Unsettled:
-            said[r.bus] = (f"{_assumption(a)} {UNSETTLED}", math.nan)
+            said[name] = (f"{_assumption(a)} {UNSETTLED}", math.nan)
     out = short_circuit.copy()
-    out["on_assumed"] = out["bus"].map(lambda b: said.get(b, (None, None))[0])
-    out["holds_to_mva"] = out["bus"].map(lambda b: said.get(b, (None, math.nan))[1]).astype(float)
+    out["on_assumed"] = out[kind].map(lambda n: said.get(n, (None, None))[0])
+    out["holds_to_mva"] = out[kind].map(lambda n: said.get(n, (None, math.nan))[1]).astype(float)
     return out
 
 
@@ -154,10 +166,10 @@ def annotate_ratings(campus, installed: dict, switchgear: pd.DataFrame, margin: 
                 return judge(short * (1 + m), d["ip"] * (1 + m), rated, f_hz)[0]
 
             try:
-                level = levels.highest(str(r.bus), a["mva"], lambda ik, ip: passes(ik, ip, 0.0))
+                level = levels.highest(("bus", str(r.bus)), a["mva"], lambda ik, ip: passes(ik, ip, 0.0))
                 text = f"{_assumption(a)} {_holds(level)}"
                 if margin > 0 and math.isfinite(level):
-                    with_margin = levels.highest(str(r.bus), a["mva"], lambda ik, ip: passes(ik, ip, margin))
+                    with_margin = levels.highest(("bus", str(r.bus)), a["mva"], lambda ik, ip: passes(ik, ip, margin))
                     if math.isfinite(with_margin):
                         text += f" It is chosen with the {margin * 100:.0f} % margin up to {math.floor(with_margin)} MVA."
             except _Unsettled:
@@ -168,29 +180,32 @@ def annotate_ratings(campus, installed: dict, switchgear: pd.DataFrame, margin: 
     return switchgear.assign(on_assumed=said, holds_to_mva=holds, chosen_to_mva=chosen)
 
 
-def condition_of(short_circuit: pd.DataFrame) -> str | None:
-    """The one sentence a scorecard row over every declared rating carries: the bus that holds least."""
-    if "on_assumed" not in short_circuit:
+def condition_of(table: pd.DataFrame, kind: str = "bus") -> str | None:
+    """The one sentence a scorecard row over every declared rating carries: that of the one that holds least."""
+    if "on_assumed" not in table:
         return None
-    rows = short_circuit[short_circuit["on_assumed"].notna()].drop_duplicates("bus")
+    rows = table[table["on_assumed"].notna()].drop_duplicates(kind)
     if rows.empty:
         return None
     worst = rows.loc[rows["holds_to_mva"].fillna(math.inf).idxmin()]
-    return f"{worst['on_assumed']} (Lowest figure of the declared ratings: {worst['bus']}.)"
+    return f"{worst['on_assumed']} (Lowest figure of the declared ratings: {worst[kind]}.)"
 
 
-def mark_compliance(table: pd.DataFrame, short_circuit: pd.DataFrame, status: str = "status_as_is",
-                    detail: str = "detail", column: str = "on_assumed") -> pd.DataFrame:
-    """``table`` with the switchgear pass in ``status`` carrying its condition in ``column`` and first in
+def mark_compliance(table: pd.DataFrame, buses: pd.DataFrame, switches: pd.DataFrame | None = None,
+                    status: str = "status_as_is", detail: str = "detail",
+                    column: str = "on_assumed") -> pd.DataFrame:
+    """``table`` with each switchgear pass in ``status`` carrying its condition in ``column`` and first in
     ``detail``. The status stays ``pass``; a fail and ``not_rated`` are left alone. In a run that did not invest,
     "with measures" is the as-is row, and takes the same condition."""
-    said = condition_of(short_circuit)
-    hit = (table["check"] == "switchgear") & (table[status] == "pass")
-    if said is None or not hit.any():
-        return table
-    out = table.copy()
-    out.loc[hit, column] = said
-    out.loc[hit, detail] = out.loc[hit, detail].map(lambda d: f"{said} {d}" if isinstance(d, str) and d else said)
-    if column == "on_assumed" and "detail_with_measures" not in out:
-        out.loc[hit, "on_assumed_with_measures"] = said
+    out = table
+    for check, ratings, kind in (("switchgear", buses, "bus"), ("switch_fault_level", switches, "switch")):
+        said = None if ratings is None else condition_of(ratings, kind)
+        hit = (out["check"] == check) & (out[status] == "pass")
+        if said is None or not hit.any():
+            continue
+        out = out.copy()
+        out.loc[hit, column] = said
+        out.loc[hit, detail] = out.loc[hit, detail].map(lambda d: f"{said} {d}" if isinstance(d, str) and d else said)
+        if column == "on_assumed" and "detail_with_measures" not in out:
+            out.loc[hit, "on_assumed_with_measures"] = said
     return out
