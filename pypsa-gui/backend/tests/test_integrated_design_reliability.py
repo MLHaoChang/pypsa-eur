@@ -232,7 +232,9 @@ def dc():
     n = T.BUILDERS["eh_datacenter"]()
     cfg = SolverConfig()
     got = offer(n, cfg)
-    return got, R.fleet_of(got.network, cfg, got.members, demand_mwh=438_000)
+    return got, R.fleet_of(
+        got.network, cfg, got.members, demand_mwh=438_000, batteries_fail=True
+    )
 
 
 def test_a_transformer_that_alone_feeds_a_bus_is_drawn_and_a_second_one_relieves_it(dc):
@@ -250,7 +252,9 @@ def test_every_offered_unit_is_known_to_the_simulation(dc):
     offered, f = dc
     n = offered.network
     with pytest.raises(R.NotSupported, match="does not know what ghost adds"):
-        R.fleet_of(n, SolverConfig(), {"x": ("ghost",)}, demand_mwh=1.0)
+        R.fleet_of(
+            n, SolverConfig(), {"x": ("ghost",)}, demand_mwh=1.0, batteries_fail=True
+        )
     assert {len(v) for v in f.members.values()} == {
         c.max_units for c in offered.candidates
     }
@@ -259,7 +263,7 @@ def test_every_offered_unit_is_known_to_the_simulation(dc):
 def test_a_site_in_stages_is_refused_by_name():
     n = T.BUILDERS["eh_microgrid_staged"]()
     with pytest.raises(R.NotSupported, match="in stages"):
-        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0)
+        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0, batteries_fail=True)
 
 
 def test_a_feeder_without_failure_data_is_refused_by_name():
@@ -269,4 +273,12 @@ def test_a_feeder_without_failure_data_is_refused_by_name():
         n.links.loc[name, column] = np.nan
     n.links.loc[name, "carrier"] = "unknown"
     with pytest.raises(R.NotSupported, match=f"{name} has no failure data"):
-        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0)
+        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0, batteries_fail=True)
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_the_best_help_is_that_of_batteries_that_never_fail(fail):
+    got = offer(T.BUILDERS["eh_datacenter"](), SolverConfig())
+    kw = dict(demand_mwh=1.0, batteries_fail=fail)
+    f = R.fleet_of(got.network, SolverConfig(), got.members, **kw)
+    assert f.inputs.storage and any(s.q > 0 for s in f.inputs.storage) is fail

@@ -421,6 +421,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             cfg,
             offered.members,
             demand_mwh=math.fsum(loads.values()),
+            batteries_fail=facts.grid == C.GRID_ABSENT,
             stopped=run.stopped,
         )
     except reliability.NotSupported as exc:
@@ -454,7 +455,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         no_data=no_data,
         held_back=tuple(held_back),
         assumed=_assumed(fleet, offered),
-        left_out=_left_out(offered, fleet, scope),
+        left_out=_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
         counted=tuple(counted),
     )
@@ -554,15 +555,22 @@ def _assumed(fleet: reliability.Fleet, offered: offers.Offered) -> tuple[str, ..
     )
 
 
-def _left_out(offered, fleet, scope) -> tuple[C.LeftOut, ...]:
+def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
     out = [
         C.LeftOut(C.OUTAGE_LOAD_FLOW, "No load flow of the outage states was made", C.WORSE),
         C.LeftOut(C.COVERAGE, "Which share of the outage states the site can serve by its network is not worked out", C.EITHER),
         C.LeftOut("cooling", "A failure of the cooling is not counted: the network does not show which load stops without it", C.WORSE),
-        C.LeftOut("full_stores", "Every modelled period starts with full batteries, so their help at its start is too good", C.WORSE),
         C.LeftOut("grid_behind", "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own", C.EITHER),
         *offered.left_out,
     ]  # fmt: skip
+    if fleet.inputs.storage:
+        text = "Every modelled period starts with full batteries, so their help at its start is too good"
+        out.append(C.LeftOut("full_stores", text, C.WORSE))
+        if off_grid:
+            text = (
+                "A battery that can fail is simulated as a smaller one that never fails"
+            )
+            out.append(C.LeftOut("battery_failures", text, C.EITHER))
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)

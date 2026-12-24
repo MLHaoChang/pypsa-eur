@@ -232,10 +232,18 @@ def _without(p: mc.PocketSpec, out: frozenset[str]) -> mc.PocketSpec:
 
 
 def fleet_of(
-    n, cfg, members: Mapping[str, tuple[str, ...]], *, demand_mwh: float, **options
+    n,
+    cfg,
+    members: Mapping[str, tuple[str, ...]],
+    *,
+    demand_mwh: float,
+    batteries_fail: bool,
+    **options,
 ) -> Fleet:
     """``n`` with every offered unit in it (``members``: the component names per candidate, in the order they are
-    added), frozen. ``demand_mwh``: its electrical demand a year. Raises ``NotSupported`` for what this engine cannot
+    added), frozen. ``demand_mwh``: its electrical demand a year. ``batteries_fail``: the simulation makes a battery
+    smaller by the share of the time it is out and never takes it away. That is no best case, so where the help of the
+    batteries only stands beside the figure they do not fail. Raises ``NotSupported`` for what this engine cannot
     judge."""
     from services.adequacy.copt import must_take_generators
 
@@ -248,6 +256,9 @@ def fleet_of(
     inputs = assemble_fleet(n, scope, side=side, vre_assets=parks, cfg=cfg)
     if not inputs.nyears > 0:
         raise NotSupported("The modelled hours have no length, so there is no year.")
+    if not batteries_fail:
+        whole = tuple(dataclasses.replace(s, q=0.0) for s in inputs.storage)
+        inputs = dataclasses.replace(inputs, storage=whole)
     inputs = dataclasses.replace(inputs, pockets=_pockets(n, scope, inputs, cfg))
     fleet = Fleet(inputs, members, demand_mwh=demand_mwh, **options)
     feeders = {f[0] for p in inputs.pockets for f in p.feeders}

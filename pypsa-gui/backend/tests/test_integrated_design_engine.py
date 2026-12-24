@@ -163,7 +163,8 @@ def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
 def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     r = plain[0].result
     there = {x.id for x in r.left_out}
-    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "cooling", "full_stores", "grid_behind"} <= there  # fmt: skip
+    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "cooling", "grid_behind"} <= there
+    assert "full_stores" not in there
     assert r.time.scaled_to_year and r.time.hours == 24
     assert r.money_year == 2030
 
@@ -241,6 +242,7 @@ def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     base = r.baseline.result
     (use,) = base.batteries
     assert (use.battery, use.use) == ("pack", C.BATTERY_HELD)
+    assert {"full_stores"} <= {x.id for x in r.left_out}
     i = figure(base)
     assert i.battery_matters and i.beside[0].value < i.value
     assert i.low == pytest.approx(i.beside[0].low) and i.value == pytest.approx(876, rel=0.05)  # fmt: skip
@@ -260,6 +262,22 @@ def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
     up = design(tmp_path, site()).result.upgrade
     assert (up.count, up.of) == (2, 3)
     assert "at most 8 hours and 2 sets" in up.limit.reason
+
+
+def test_a_site_without_a_grid_counts_its_battery(tmp_path):
+    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h: under 876 h, and no second figure."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", ["p_nom", "p_max_pu"]] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
+    pack = dict(p_nom=20.0, max_hours=2, outage_rate_value=0.0, mttr_hours=1.0)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", **pack)
+    r = design(tmp_path, n).result
+    base, i = r.baseline.result, figure(r.baseline.result)
+    assert r.site.grid == C.GRID_ABSENT
+    assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
+    assert 400 < i.value < 800 and i.beside == () and not i.battery_matters
+    assert "battery_failures" in {x.id for x in r.left_out}
 
 
 # --- refused by name ------------------------------------------------------------------------------------------------
