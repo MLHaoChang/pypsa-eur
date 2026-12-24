@@ -181,11 +181,12 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
 
 @pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
 @pytest.mark.parametrize(
-    "made_with, old", [(None, True), (3, True), (5, True), (8, True), (9, False)]
+    "made_with, old", [(None, True), (3, True), (5, True), (10, True), (11, False)]
 )
 def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
     # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
     # Revision 6: on the average of several periods. Revision 9 (E4-29): on Links inside the hub that carry too little.
+    # Revision 11 (E4-39): on several outages that hardly came together.
     def rec(verdict):
         payload = {"verdict": verdict, "by_period": by_period}
         sections = {"certification": {"payload": payload}}
@@ -514,18 +515,15 @@ def test_every_revision_has_its_rule(monkeypatch):
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
-        9: (passed("ALL"), _net()),
+        9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
+        11: (passed("ALL"), _net()),
     }
-    # 9 marks every "pass" and every study with must-stay-on feeders, so 3, 4
+    # 11 marks every "pass" and 9 every study with must-stay-on feeders, so 3, 4
     # and 6 mark no study alone any more; 8 comes with another change.
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 8}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
-    for made_with, old in ((8, True), (9, False)):
-        rec = _record(report={"mc_lole_h": 1.0, "sections": fed})
-        rec[R.ENGINE_KEY] = made_with
-        assert R.outdated(rec, _net()) is old
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})

@@ -667,7 +667,7 @@ def _mc_point(
         return None, f"MC failed: {exc}"
     try:
         rec = _mc_record(res, cov_target)
-        from services.adequacy.rare_outages import left_out
+        from services.adequacy.rare_outages import joint_line, left_out
 
         zonal = frozen.zonal_inputs
         hub, areas = (
@@ -675,7 +675,7 @@ def _mc_point(
         )
         if left_out(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
-        ):
+        ) or joint_line(res, hub, areas):
             rec["rare_outages_left_out"] = True
         from services.adequacy.range_certificate import fleet_ranges
 

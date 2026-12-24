@@ -618,11 +618,24 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
     pockets = list(frozen.critical_pockets or [])
-    verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=float(res["lole_ci"][1]), pockets=pockets,
-        rows=feeders, weights=weights, target_h=target_h, years=years,
-        short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets,
-                          weights, years))
+    short = cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets,
+                        weights, years)
+
+    def bounded(verdict, note, ci):
+        return cf.bounded_verdict(
+            verdict, note, hi=float(ci[1]), pockets=pockets, rows=feeders,
+            weights=weights, target_h=target_h, years=years, short=short)
+
+    if rare_held:
+        # What would withhold the pass without those lines is said first: more
+        # runs would not bring it back.
+        feeder_bound = None
+        _, also, bound = bounded("pass", None, res["drawn_lole_ci"])
+        if bound:
+            note = f"{also} {note}"
+            rare_held["text"] = note
+    else:
+        verdict, note, feeder_bound = bounded(verdict, note, res["lole_ci"])
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
             "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)

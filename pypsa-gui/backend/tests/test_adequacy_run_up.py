@@ -980,6 +980,17 @@ def test_without_its_stores_a_result_has_no_run_up():
     assert "run_up" not in off
 
 
+def test_a_run_without_one_of_two_batteries_has_a_plan_of_its_own():
+    """Asked for one after the other on the same inputs, as the capacity credit does."""
+    unit = _unit("a", 12.0, 0.03)
+    small, large = _store(10.0, 10.0, "small"), _store(10.0, 200.0, "large")
+    week = _week([unit], [small, large])
+    both, without = (mc.run_up_plan(week, exclude_storage=x) for x in ((), {1}))
+    assert len(both.start["ALL"][0]) == 2 and len(without.start["ALL"][0]) == 1
+    alone = mc.run_up_plan(_week([unit], [small]))
+    assert without.repeats == alone.repeats
+
+
 def test_the_line_joins_the_notes_there_are():
     plan = run_up.Plan(53, {}, False, 8.0)
     out = run_up.disclosure(plan, {"clock": {"step_h": 3, "notes": ["Steps of 3 h."]}})

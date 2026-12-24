@@ -52,6 +52,9 @@ The same studies are marked as for revisions 3 and 4.
 Revision 10 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
+
+Revision 11 (E4-39): outages that rarely come together count in the range. It can
+only take a "pass" away, as revision 3.
 """
 
 from __future__ import annotations
@@ -60,7 +63,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 10
+ENGINE_REVISION = 11
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -128,7 +131,8 @@ def _calculation_corrected(record: dict, n) -> bool:
     return (
         (made < 2 and not _proved(_unaffected, n))
         or (made < 5 and n is not None and _loads_read_differently(n))
-        or (made < 9 and (_may_have_passed(report) or _has_critical_feeders(report)))
+        or (made < 11 and _may_have_passed(report))
+        or (made < 9 and _has_critical_feeders(report))
         # After ``_may_have_passed``: the report is readable from here on.
         or (made < 5 and _firm_grid_may_bind(report, n))
         or (made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)))
