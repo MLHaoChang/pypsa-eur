@@ -38,6 +38,7 @@ import pandas as pd
 from gridspine.schema.switches import refuse_built
 from gridspine.static.island_sc import machine_net
 from gridspine.static.series_caps import PROTECTION, series_caps
+from gridspine.static.switches import dead_buses
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
 PEAK_FACTOR = {50: 2.5, 60: 2.6}
@@ -75,8 +76,10 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
 def campus_fault_levels(campus, installed, *, island=False) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
-    ``detail``. ``island`` takes the grid out (GC-08b)."""
+    ``detail``. ``island`` takes the grid out (GC-08b). A bus that no branch in
+    service joins to the grid in this period has no row: it has no fault level."""
     refuse_built(campus)
+    unfed = dead_buses(campus.net) if campus.period is not None else set()
     net = machine_net(campus, installed, island=island)
     sc.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()
@@ -93,6 +96,8 @@ def campus_fault_levels(campus, installed, *, island=False) -> pd.DataFrame:
                 if bypassed else "")
     rows = []
     for i in net.bus.index:
+        if i in unfed:
+            continue
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),

@@ -9,6 +9,7 @@ import pandapower.topology as top
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import OPEN, contacts, interlocks_hold
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import years_text
 
 
 def joined(net) -> dict:
@@ -60,6 +61,15 @@ def never_supplied(kind, names) -> str:
     return f"Not judged: {kind}{ending} {_named(names)} {have} no supply in any hour."
 
 
+def nothing_drawn(period, buses) -> str:
+    """What a period says of its ``buses`` without supply, where no unit draws or feeds in."""
+    many = len(buses) > 1
+    return (
+        f"in {period} nothing to judge at bus{'es' if many else ''} {_named(buses)}: "
+        "no supply, and nothing draws there"
+    )
+
+
 def hours_without_result(count, total, first, why) -> str:
     """
     How many hours have units without supply, and ``why`` for the ``first``
@@ -72,12 +82,25 @@ def hours_without_result(count, total, first, why) -> str:
     )
 
 
-def no_supply(net, tol_mw) -> str:
+def _absent_beside(net, dead, absent) -> list:
+    """The branches among ``absent`` with an end on a ``dead`` bus, each with its years."""
+    ends = (("trafo", "hv_bus", "lv_bus"), ("line", "from_bus", "to_bus"))
+    beside = {
+        str(name)
+        for table, a, b in ends
+        for name, x, y in zip(net[table]["name"], net[table][a], net[table][b])
+        if str(name) in absent and {int(x), int(y)} & dead
+    }
+    return [f"{b} ({years_text(absent[b])})" for b in sorted(beside)]
+
+
+def no_supply(net, tol_mw, absent=None) -> str:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
     ``tol_mw``) stand on buses without supply. Names the buses, the units and
     the open switches beside them. A load that draws nothing in this hour has
-    no power in this hour only.
+    no power in this hour only. ``absent`` (``branch_years.not_there``) are the
+    branches the period leaves out; those beside the buses are named.
     """
     dead = dead_buses(net)
     if not dead:
@@ -102,7 +125,10 @@ def no_supply(net, tol_mw) -> str:
         f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
         "through closed switches."
     )
-    return f"{text} Open: {_named(opened)}." if opened else text
+    if opened:
+        text = f"{text} Open: {_named(opened)}."
+    missing = _absent_beside(net, dead, absent or {})
+    return f"{text} Not in service in this period: {_named(missing)}." if missing else text
 
 
 def with_position(campus, position, out=()):

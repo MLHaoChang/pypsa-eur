@@ -216,6 +216,7 @@ from gridspine.static.campus_invest import (
     select_assets, study_from, study_open_limits, taps_dispatch, with_measures,
 )
 from gridspine.static.campus_reactive import _SUPPLIERS, ALWAYS_ON, ReactiveResult, compensation_bus
+from gridspine.static.branch_years import per_period
 from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
 from gridspine.static.campus_taps import Taps, tap_table
 from gridspine.templates.campus_assets import value
@@ -459,7 +460,7 @@ class _Problem:
         self.profile = state.profile
         base = build_campus(campus_spec)
         self.f_hz = int(round(float(base.net.f_hz)))
-        self.comp_bus = compensation_bus(base)
+        self.comp_bus = compensation_bus(base, sorted(state.installed))
         self.skip = state.skip_buses
         self.needs = [n for n in state.needs if n.kind in ("transformer", "reactive", "cable", "switchgear")]
         self.groups = {f"{n.target['hv_bus']}/{n.target['lv_bus']}" for n in self.needs if n.kind == "transformer"}
@@ -557,13 +558,14 @@ class _Problem:
         sens, flows, reactive, taps = {}, {}, {}, []
         rows_of = self.st.rows_of
         tapper = Taps(campus, self.profile, self.tap_control)
+        at = per_period(campus, {p for p, _ in self.hours})
         for key in self.hours:
             def inspect(case, net, key=key):
                 if linearise:
                     sens[(key, case)] = sensitivities(net, self.ctrl_buses)
             log = {}
-            retap = tapper.hook(True, log) if tapper.data else None
-            flows[key] = solve_cases(campus, rows_of[key], setpoints=sp[key], inspect=inspect, retap=retap)
+            retap = tapper.of(key[0]).hook(True, log) if tapper.data else None
+            flows[key] = solve_cases(at[key[0]], rows_of[key], setpoints=sp[key], inspect=inspect, retap=retap)
             reactive[key] = self._reactive(campus, flows[key]["intact"], sp[key], point, key)
             reactive[key].taps = {m: p for m, p in log.get("intact", {}).items() if p != tapper.file_pos.get(m)}
             taps += tapper.rows(key, log)
@@ -592,9 +594,11 @@ class _Problem:
         are set by C8's rule (plan C15, ``campus_invest.taps_dispatch``)."""
         flows, rs, ok = {}, {}, True
         tapper = Taps(campus, self.profile, self.tap_control)
-        for key in hours or self.hours:
+        hours = hours or self.hours
+        at = per_period(campus, {p for p, _ in hours})
+        for key in hours:
             rows = self.st.rows_of[key]
-            r, flows[key], _log, _hunted = taps_dispatch(campus, rows, self.req, tapper)
+            r, flows[key], _log, _hunted = taps_dispatch(at[key[0]], rows, self.req, tapper.of(key[0]))
             rs[key] = r
             ok &= r.converged and all(f.converged for f in flows[key].values())
         self._ref_r = rs
@@ -661,7 +665,8 @@ class _Problem:
         def vm_cb(hour, case):
             if (hour, case) not in vm2:
                 b = study.flows[hour][case].bus
-                vm2[(hour, case)] = float(b.loc[b["bus"] == self.comp_bus, "vm_pu"].iloc[0]) ** 2
+                at_bus = b.loc[b["bus"] == self.comp_bus, "vm_pu"]     # none: the bus has no supply in this period
+                vm2[(hour, case)] = float(at_bus.iloc[0]) ** 2 if len(at_bus) else 0.0
             return vm2[(hour, case)]
 
         def put(key, val, lim, hour=None, case=None, d=None, scale=None):
@@ -697,9 +702,13 @@ class _Problem:
                             sc_q)
                     for t, load in zip(f.trafo["trafo"], f.trafo["loading_pct"]):
                         gk, r = group_of[t], rating[t]
+                        if math.isnan(load):                    # without supply in this period: it carries nothing
+                            continue
                         put(("tl", key, cls, gk, 1), (float(load) / 100.0 - 1.0) * r, 0.0, key, case,
                             [(("trafo_load", t), 1.0)], 0.01 * smallest[gk])
                     for cb, ika in zip(f.line["cable"], f.line["i_ka"]):
+                        if math.isnan(ika):
+                            continue
                         put(("cl", key, cls, cb, 1), float(ika) - cap[cb], 0.0, key, case, [(("line_i", cb), 1.0)],
                             0.01 * cap[cb])
         g.update(self.ts_values(campus, ref))
@@ -764,8 +773,9 @@ class _Problem:
         statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
         pf = PEAK_FACTOR[self.f_hz]
         out = {}
+        at = per_period(campus, sorted(self.st.installed))
         for p in sorted(self.st.installed):
-            sc = campus_fault_levels(campus, self.st.installed[p] | statcoms)
+            sc = campus_fault_levels(at[p], self.st.installed[p] | statcoms)
             for r in sc.itertuples(index=False):
                 for chk, val, lim in (("ik", r.ikss_max_ka, r.rated_ka), ("ip", r.ip_max_ka, pf * r.rated_ka)):
                     key = (chk, (int(p), None), "sc", str(r.bus), 1)

@@ -1,0 +1,283 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+Transformers and cables with build years: each period is studied with the
+branches that stand in it.
+
+The oracle is the campus file without the branch: a period that does not have
+it gives what that file gives.
+"""
+
+import copy
+import math
+
+import pandas as pd
+import pypsa
+import pytest
+from pandas.testing import assert_frame_equal
+
+from gridspine.ingest.campus import build_campus
+from gridspine.schema.contracts import ContractError
+from gridspine.static import branch_years as BY
+from gridspine.static.campus_flow import (
+    SizingCriteria,
+    apply_hour,
+    size_transformers,
+    solve_cases,
+    trafo_groups,
+)
+from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
+from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.campus_taps import Taps
+from gridspine.templates.grid_codes import load_grid_code
+from tests.gridspine.test_campus import campus_spec, t
+from tests.gridspine.test_campus_flow import rows
+
+PROFILE = load_grid_code("eu_rfg_dcc_ce")
+REQ = ReactiveRequirement(5.0, "test clause", "assumed", 20.0)
+HOUR = {"DC_LOAD": -30.0, "BESS1": 0.0, "PV1": 5.0, "GEN1": 0.0}
+
+
+def years(spec, name, build, life=None):
+    c = spec["campus"]
+    branch = c["transformers"].get(name) or c["cables"][name]
+    branch["build_year"] = t(build)
+    if life is not None:
+        branch["lifetime"] = t(life)
+    return spec
+
+
+def without(spec, name):
+    spec = copy.deepcopy(spec)
+    for block in ("transformers", "cables"):
+        spec["campus"][block].pop(name, None)
+    return spec
+
+
+def with_second_cable():
+    spec = campus_spec()
+    c = spec["campus"]
+    c["cables"]["CB2"] = copy.deepcopy(c["cables"]["CB1"])
+    for tr in c["transformers"].values():
+        tr["tap"] = {
+            "changer": "on_load",
+            "side": "hv",
+            "neutral": 0,
+            "min": -9,
+            "max": 9,
+            "step_percent": t(1.5),
+            "pos": 0,
+        }
+    c["relays"] = {}
+    del c["relays"]
+    return spec
+
+
+def flows_of(campus, period):
+    return {(period, 0): solve_cases(campus, rows(hour=HOUR, period=period))}
+
+
+# -- when a branch is in service ------------------------------------------------
+
+
+@pytest.mark.parametrize("build", [0, 2029, 2030, 2031, 2040, 2041])
+@pytest.mark.parametrize("life", [None, 1, 9.5, 10, 10.5, 25])
+def test_a_branch_stands_in_the_periods_that_pypsa_counts_for_it(build, life):
+    n = pypsa.Network()
+    n.set_snapshots([0])
+    n.set_investment_periods([2030, 2040])
+    n.add("Bus", ["a", "b"])
+    n.add(
+        "Line",
+        "TR2",
+        bus0="a",
+        bus1="b",
+        build_year=build,
+        lifetime=math.inf if life is None else life,
+    )
+    campus = build_campus(years(campus_spec(), "TR2", build, life))
+    for period in (2030, 2040):
+        here = "TR2" not in BY.outside(campus, period)
+        assert here == bool(n.get_active_assets("Line", period)["TR2"])
+
+
+@pytest.mark.parametrize(
+    "field, value, words",
+    [
+        ("build_year", t(2030.5), "whole year"),
+        ("build_year", t(-1), "non-negative"),
+        ("build_year", 2030, "'value' and 'source'"),
+        ("lifetime", t(0), "positive"),
+        ("lifetime", t(math.inf), "finite"),
+    ],
+)
+@pytest.mark.parametrize("name", ["TR2", "CB1"])
+def test_wrong_years_are_refused_by_name(name, field, value, words):
+    spec = years(campus_spec(), name, 2030, 20)
+    c = spec["campus"]
+    (c["transformers"].get(name) or c["cables"][name])[field] = value
+    with pytest.raises(ContractError, match=rf"{name}.{field}.*{words}"):
+        build_campus(spec)
+
+
+def test_a_lifetime_needs_a_build_year():
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["lifetime"] = t(20)
+    with pytest.raises(ContractError, match="CB1: lifetime needs a build_year"):
+        build_campus(spec)
+
+
+def test_a_campus_with_years_is_not_calculated_without_its_period():
+    campus = build_campus(years(campus_spec(), "TR2", 2040))
+    hour = rows(hour=HOUR)
+    for call in (
+        lambda: apply_hour(campus, hour),
+        lambda: solve_cases(campus, hour),
+        lambda: reactive_need(campus, hour, REQ),
+        lambda: campus_fault_levels(campus, set()),
+    ):
+        with pytest.raises(ContractError, match="needs the period"):
+            call()
+
+
+# -- a branch outside its years is like one that is not there ---------------------
+
+CASES = {
+    "transformer": ("TR2", campus_spec),
+    "cable beside another": ("CB2", with_second_cable),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_branch_outside_its_years_is_like_one_the_file_does_not_have(case):
+    name, spec = CASES[case]
+    spec = spec()
+    campus = build_campus(years(copy.deepcopy(spec), name, 2040))
+    for period, alone in ((2030, without(spec, name)), (2040, spec)):
+        at, other = BY.at_period(campus, period), build_campus(alone)
+        assert trafo_groups(at) == trafo_groups(other)
+        a, b = (flows_of(c, period)[(period, 0)] for c in (at, other))
+        assert list(a) == list(b)
+        for c in a:
+            for table in ("trafo", "bus", "line"):
+                assert_frame_equal(
+                    getattr(a[c], table).reset_index(drop=True),
+                    getattr(b[c], table).reset_index(drop=True),
+                    rtol=1e-9,
+                )
+            assert a[c].pcc_q_mvar == pytest.approx(b[c].pcc_q_mvar, abs=1e-9)
+        got, want = (reactive_need(c, rows(hour=HOUR), REQ) for c in (at, other))
+        assert got.q0_mvar == pytest.approx(want.q0_mvar, abs=1e-9)
+        assert got.dispatch == want.dispatch
+        assert_frame_equal(
+            campus_fault_levels(at, {"GEN1", "BESS1"}),
+            campus_fault_levels(other, {"GEN1", "BESS1"}),
+            rtol=1e-9,
+        )
+        assert_groups_alike(Taps(at, PROFILE), Taps(other, PROFILE))
+    assert campus.net.line["in_service"].all() and campus.net.trafo["in_service"].all()
+
+
+def assert_groups_alike(a, b):
+    assert [(g.name, g.members, g.fed, g.depth) for g in a.groups] == [
+        (g.name, g.members, g.fed, g.depth) for g in b.groups
+    ]
+
+
+def test_the_taps_of_a_campus_follow_the_period():
+    spec = years(with_second_cable(), "TR2", 2040)
+    taps = Taps(build_campus(spec), PROFILE)
+    assert [g.members for g in taps.of(2030).groups] == [("TR1",)]
+    assert [g.members for g in taps.of(2040).groups] == [("TR1", "TR2")]
+    assert taps.of(2040).of(2030) is taps.of(2040)
+
+
+# -- the size of a group ---------------------------------------------------------
+
+
+def test_each_period_sizes_the_units_that_stand_in_it():
+    """One unit alone in 2030 carries what two share in 2040."""
+    campus = build_campus(years(campus_spec(), "TR2", 2040))
+    flows = {}
+    for period in (2030, 2040):
+        flows |= flows_of(BY.at_period(campus, period), period)
+    alone = {}
+    for period, spec in ((2030, without(campus_spec(), "TR2")), (2040, campus_spec())):
+        other = build_campus(spec)
+        alone[period] = size_transformers(flows_of(other, period), other).iloc[0]
+        part = {k: v for k, v in flows.items() if k[0] == period}
+        mine = size_transformers(part, campus).iloc[0]
+        for col in ("required_unit_mva", "utilisation", "max_s_n1_mva", "worst_unit"):
+            assert mine[col] == alone[period][col]
+    both = size_transformers(flows, campus).iloc[0]
+    assert both["required_unit_mva"] == max(
+        r["required_unit_mva"] for r in alone.values()
+    )
+    assert (both["group"], both["units"]) == ("TR1+TR2", 2)
+    assert alone[2030]["max_s_n1_mva"] == 0 < alone[2040]["max_s_n1_mva"]
+
+
+def test_a_group_in_no_studied_period_is_not_judged():
+    spec = years(years(campus_spec(), "TR1", 2050), "TR2", 2050)
+    spec["campus"]["transformers"]["TR3"] = copy.deepcopy(
+        campus_spec()["campus"]["transformers"]["TR1"]
+    )
+    spec["campus"]["buses"]["MV3"] = {"vn_kv": 20.0}
+    spec["campus"]["transformers"]["TR3"]["lv_bus"] = "MV3"
+    spec["campus"]["cables"]["CB3"] = copy.deepcopy(spec["campus"]["cables"]["CB1"])
+    spec["campus"]["cables"]["CB3"]["from_bus"] = "MV3"
+    campus = build_campus(spec)
+    out = size_transformers(flows_of(BY.at_period(campus, 2030), 2030), campus)
+    out = out.set_index("group")
+    assert not out.at["TR1+TR2", "adequate"]
+    assert out.at["TR1+TR2", "not_judged"] == (
+        "Not judged: TR1+TR2 is in service in no studied period."
+    )
+    assert out.at["TR3", "adequate"] and out.at["TR3", "not_judged"] == ""
+
+
+def test_no_new_column_where_every_branch_stands_in_every_period():
+    campus = build_campus(years(campus_spec(), "TR2", 2030, 30))
+    out = size_transformers(flows_of(BY.at_period(campus, 2030), 2030), campus)
+    plain = build_campus(campus_spec())
+    assert_frame_equal(out, size_transformers(flows_of(plain, 2030), plain))
+
+
+# -- a bus that a later branch feeds ---------------------------------------------
+
+
+def later_board(p_mw=10.0):
+    """MV3 with a load hangs on TR3, which stands from 2040."""
+    spec = campus_spec()
+    c = spec["campus"]
+    c["buses"]["MV3"] = {"vn_kv": 20.0}
+    c["transformers"]["TR3"] = {
+        **copy.deepcopy(c["transformers"]["TR1"]),
+        "lv_bus": "MV3",
+    }
+    c["units"]["DC_3"] = {"kind": "load", "bus": "MV3", "p_mw": t(p_mw), "pf": t(0.98)}
+    return years(spec, "TR3", 2040)
+
+
+def test_a_load_that_draws_before_its_feeder_is_built_has_no_supply():
+    campus = build_campus(later_board())
+    hour = rows(hour={**HOUR, "DC_3": -10.0})
+    f = solve_cases(BY.at_period(campus, 2030), hour)["intact"]
+    assert not f.converged
+    assert f.no_supply == (
+        "No supply: “DC_3” at bus “MV3” has no way to the grid connection "
+        "through closed switches. Not in service in this period: “TR3 (from 2040)”."
+    )
+    r = reactive_need(BY.at_period(campus, 2030), hour, REQ)
+    assert not r.converged and r.no_supply == f.no_supply
+    assert solve_cases(BY.at_period(campus, 2040), hour)["intact"].converged
+
+
+def test_a_bus_where_nothing_draws_has_no_voltage_and_no_fault_level():
+    campus = BY.at_period(build_campus(later_board()), 2030)
+    f = solve_cases(campus, rows(hour={**HOUR, "DC_3": 0.0}))["intact"]
+    assert f.converged and f.not_supplied == ("MV3",)
+    assert "MV3" not in set(f.bus["bus"])
+    levels = campus_fault_levels(campus, {"GEN1"})
+    assert set(levels["bus"]) == {"PCC", "MV1", "MV2"}

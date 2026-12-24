@@ -192,12 +192,13 @@ import math
 
 import pandas as pd
 
-from gridspine.ingest.campus import build_campus
+from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, build_campus
 from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.switches import refuse_built
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
+from gridspine.static.branch_years import differs, outside, per_period
 from gridspine.static.campus_compliance import (
     ADDED,
     CHECKS,
@@ -207,6 +208,7 @@ from gridspine.static.campus_compliance import (
     hours_outside_curve,
     no_pass_without_limit,
     open_reactive_limits,
+    supply_of,
     unsolved_cases,
     withdraw_unsolved,
 )
@@ -426,16 +428,17 @@ class HourRun:
 
 def _hour_context(campus, rows_of, req, recheck, profile, pcc_tap_control):
     tapper = Taps(campus, profile, pcc_tap_control) if recheck and profile is not None else None
-    return campus, rows_of, req, recheck, tapper
+    return per_period(campus, {p for p, _ in rows_of}), rows_of, req, recheck, tapper
 
 
 def _study_hour(context, key):
     """One hour of ``_study``: ``(ReactiveResult, flows, tap log, hunted)``. An error names the hour."""
-    campus, rows_of, req, recheck, tapper = context
+    campuses, rows_of, req, recheck, tapper = context
+    campus = campuses[key[0]]
     refuse_built(campus)
     try:
         if recheck:
-            return taps_dispatch(campus, rows_of[key], req, tapper)
+            return taps_dispatch(campus, rows_of[key], req, tapper and tapper.of(key[0]))
         return reactive_need(campus, rows_of[key], req, residual=True), solve_cases(campus, rows_of[key]), {}, False
     except ContractError as exc:
         raise ContractError(f"investment, period {key[0]} hour {key[1]}: {exc}") from exc
@@ -488,7 +491,8 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
                   "q_inverters_mvar": r.q_inverters_mvar, "q_comp_mvar": r.q_comp_mvar,
                   "compliant_without": ok if recheck else r.compliant_without})
     statcoms = {str(n) for n, c in campus.compensation.iterrows() if c["kind"] == "statcom"}
-    sc = pd.concat([campus_fault_levels(campus, installed[p] | statcoms).assign(period=p) for p in sorted(installed)],
+    at = per_period(campus, sorted(installed))
+    sc = pd.concat([campus_fault_levels(at[p], installed[p] | statcoms).assign(period=p) for p in sorted(installed)],
                    ignore_index=True)
     cols = {"trafo": ["period", "hour", "case", "trafo", "s_mva", "loading_pct"],
             "bus": ["period", "hour", "case", "bus", "vm_pu"],
@@ -509,7 +513,7 @@ def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(study.campus), pcc=_pcc_table(study),
-        rating=supplier_rating(study.campus), trial=trial)
+        rating=supplier_rating(study.campus), trial=trial, supply=supply_of(study.campus, study.flows))
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
@@ -806,9 +810,51 @@ def _too_small(r, members, flows, criteria) -> bool:
     return lost or not r.unconverged_hours or r.utilisation > 1.0 or bool(getattr(r, SIZING_REASON, ""))
 
 
+def _here(campus, members, periods) -> dict:
+    """``{period: the units of the group in service then}``, for the periods that have one."""
+    here = {p: [m for m in members if m not in outside(campus, p)] for p in periods}
+    return {p: units for p, units in here.items() if units}
+
+
+def _with_one_out(study, group, here, criteria) -> float:
+    """The largest total the group's survivors carry with a unit out, each
+    period with the units in service then. 0 where no period has two."""
+    most = 0.0
+    for p, units in here.items():
+        flows = {k: v for k, v in study.flows.items() if k[0] == p}
+        if len(units) >= 2 and flows:
+            row = size_transformers(flows, study.campus, criteria).set_index("group").loc[group]
+            most = max(most, float(row["max_s_n1_mva"]) * (len(units) - 1))
+    return most
+
+
+def _group_years(campus, members):
+    """The years of the group as one, for a unit bought for it: from the first
+    of its units to the last end. None where a unit states none."""
+    years = [campus.branch_years.get(m) for m in members]
+    if None in years:
+        return None
+    return min(b for b, _ in years), max(b + life for b, life in years)
+
+
+def _bought_years(target) -> dict:
+    """The years a bought unit stands, as campus-file fields; none where the group states none."""
+    if not target.get("years"):
+        return {}
+    start, end = target["years"]
+    out = {BUILD_YEAR: _calculated(start)}
+    return out if math.isinf(end) else {**out, LIFETIME: _calculated(end - start)}
+
+
+def _calculated(v):
+    return {"value": v, "source": "calculated"}
+
+
 def _fail_period(group, members, study, criteria, periods):
     """The first period in which the group as described fails (part one's
-    per-unit adequacy, or a loading over 100 %), or the first period."""
+    per-unit adequacy, or a loading over 100 %), or the first period that has
+    a unit of it."""
+    periods = list(_here(study.campus, members, periods)) or periods
     for p in periods:
         flows = {k: v for k, v in study.flows.items() if k[0] == p}
         if not flows:
@@ -830,16 +876,20 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
     trafos = c.get("transformers") or {}
     for r in study.sizing.itertuples(index=False):
         members = trafo_groups(camp)[r.group]
+        here = _here(camp, members, periods)
+        if not here:                                # in service in no studied period: nothing to buy for
+            continue
+        most = max(map(len, here.values()))         # the units that stand side by side
         hv, lv = buses[r.group]
         s_tot = float(r.max_s_intact_mva)
-        s_n1 = float(r.max_s_n1_mva) * (r.units - 1) if r.units >= 2 else s_tot
+        s_n1 = _with_one_out(study, r.group, here, criteria) if most >= 2 else s_tot
         ratings = [float(trafos[m]["sn_mva"]["value"]) for m in members]
         if r.unconverged_hours:        # the hours with a result are no reason to buy less than there is
             has = sum(ratings)
             firm = has - max(ratings) if r.units >= 2 else has
             s_tot, s_n1 = max(s_tot, has / (1 + criteria.margin)), max(s_n1, firm / (1 + criteria.margin))
         existing = {m: copy.deepcopy(trafos[m]) for m in members if trafos[m].get("existing")}
-        cands = _rank(_trafo_candidates(library, kv[hv], kv[lv], s_tot, s_n1, int(r.units), criteria)
+        cands = _rank(_trafo_candidates(library, kv[hv], kv[lv], s_tot, s_n1, most, criteria)
                       + _add_candidates(library, kv[hv], kv[lv], existing, s_tot, _outage_total(study, members),
                                         criteria, parallel))
         peak = study.trafo.loc[study.trafo["trafo"].isin(members), "loading_pct"].astype(float).max()
@@ -862,14 +912,14 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
             failed = "keeping it failed the AC re-check with the other assets (see the escalation history)"
         needs.append(Need(f"transformer {r.group}", "transformer",
                           {"members": members, "hv_bus": hv, "lv_bus": lv, "s_tot": s_tot, "s_n1": s_n1,
-                           "n_old": int(r.units), "kv": (kv[hv], kv[lv]), "existing": existing, "parallel": parallel,
+                           "n_old": most, "years": _group_years(camp, members), "kv": (kv[hv], kv[lv]), "existing": existing, "parallel": parallel,
                            "replaced": [_in_service(m, u) for m, u in existing.items()], "failed": failed},
-                          cands, _fail_period(r.group, members, study, criteria, periods) if whole else first))
+                          cands, _fail_period(r.group, members, study, criteria, periods) if whole else min(here)))
     comp = study.compensation.set_index("direction")
     # no margin: the operator's limits at every hour decide, in the re-check (owner, CAP-RESERVE-1)
     cap_need = float(comp.at["capacitive", "required_mvar"])
     ind_need = float(comp.at["inductive", "required_mvar"])
-    cbus = compensation_bus(camp)
+    cbus = compensation_bus(camp, periods)
     sized = math.isfinite(cap_need) and math.isfinite(ind_need)   # not without one hour that has a result
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
                       _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id) if sized else [], first))
@@ -976,7 +1026,7 @@ def _apply(spec, needs, lib_by_id):
                     del old[m]                                   # a planned unit, dropped
             _why, _flags, offset = parallel_check(e, {m: old[m] for m in cand.keep}, t["parallel"])
             for name in _names(cand.keep[0], n, _taken(c)):
-                old[name] = _from_library(e, t["hv_bus"], t["lv_bus"], offset)
+                old[name] = _from_library(e, t["hv_bus"], t["lv_bus"], offset) | _bought_years(t)
         elif need.kind == "transformer":
             (_, lid, n), = cand.items
             e = lib_by_id[lid]
@@ -987,7 +1037,7 @@ def _apply(spec, needs, lib_by_id):
             names = t["members"][:n]
             names += _names(t["members"][0], n - len(names), _taken(c) | set(t["members"]))
             for i, name in enumerate(names):
-                tr = _from_library(e, t["hv_bus"], t["lv_bus"])
+                tr = _from_library(e, t["hv_bus"], t["lv_bus"]) | _bought_years(t)
                 if i == 0 and first.get("pypsa_name"):
                     tr["pypsa_name"] = first["pypsa_name"]
                 old[name] = tr
@@ -1273,6 +1323,12 @@ def _priced_item(entry, library, kind, units, length):
             "lifetime_a": value(entry["lifetime_a"])}
 
 
+def _last_year(spec) -> float:
+    """The year the campus file takes a branch out of service; inf for none."""
+    build, life = spec.get(BUILD_YEAR), spec.get(LIFETIME)
+    return math.inf if build is None or life is None else build["value"] + life["value"]
+
+
 def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kept", renew=True):
     """The keep rows of existing assets ``members`` (``[(name, spec)]``) of
     ``need`` and their renewals (plan C14): one keep row per library entry
@@ -1285,16 +1341,17 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     for name, spec in members:
         lid = spec.get("library_id")
         e = lib_by_id.get(lid) if lid else None
-        given = spec.get("commissioning_year")
-        if given is not None:
+        given = spec.get("commissioning_year") or spec.get(BUILD_YEAR)
+        if given is not None and given["value"]:
             year, src = int(given["value"]), given["source"]
         elif e is not None:
             year, src = assumed_commissioning(first, value(e["lifetime_a"])), MID_LIFE
         else:
             year, src = None, ""
-        groups.setdefault((lid, year, src), []).append((name, spec))
+        end = _last_year(spec)
+        groups.setdefault((lid, year, src, end), []).append((name, spec))
     out = []
-    for (lid, year, src), group in groups.items():
+    for (lid, year, src, last), group in groups.items():
         names = [n for n, _ in group]
         lineage = f"{need}|{','.join(names)}"
         spec0 = group[0][1]
@@ -1317,13 +1374,14 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
         life = value(e["lifetime_a"])
         if src == MID_LIFE:
             hz.notes.append(f"{who} ({need}): no commissioning year; {MID_LIFE} (commissioned {year})")
-        years, overdue = renewal_years(year, life, first, hz.end)
-        keep["service_to"] = min(first if overdue else _next_year(year, life, 1), hz.end)
+        stands = min(hz.end, last)                         # nothing is bought again for the years after its last
+        years, overdue = renewal_years(year, life, first, stands)
+        keep["service_to"] = min(first if overdue else _next_year(year, life, 1), stands)
         out.append(keep)
         if not renew:
             continue
         anchor = years[0] if overdue else year
-        spans = _lineage(anchor, life, hz.end)
+        spans = _lineage(anchor, life, stands)
         spans = spans if overdue else spans[1:]
         head = {**keep, **_priced_item(e, library, item_kind, units, length), "reason": ""}
         if overdue:
@@ -1398,7 +1456,8 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, spans=No
                 period = min(used) if used else periods[0]
             lineage = f"{need.key}|{lid}"
             life = value(e["lifetime_a"])
-            (year, end), *later = _lineage(int(period), life, hz.end)
+            last = t["years"][1] if t.get("years") else math.inf
+            (year, end), *later = _lineage(int(period), life, min(hz.end, last))
             head = {**base, **_priced_item(e, library, kind, n, length), "invest_period": int(period),
                     "purchase": 1, "build_year": year, "service_to": end, "lineage": lineage, "replaces": None,
                     "commissioned": None, "commissioned_source": ""}

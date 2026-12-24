@@ -85,6 +85,12 @@ compensation entry may carry ``commissioning_year`` (plan C14), tagged, a
 whole year: when it was put in service, so that the investment study can
 replace it at the end of its life. It changes nothing in the net.
 
+A transformer or cable may state the years it is in service, both tagged:
+``build_year`` (a whole year, 0 for "from the start") and ``lifetime`` (years,
+none for no end). It is in service in a period from ``build_year`` until
+``build_year + lifetime``, PyPSA's own rule, and out of service in every other
+(``static/branch_years``). One without a ``build_year`` is in service always.
+
 ``compensation`` (optional)
     A list of reactive compensation, each ``{name, bus, kind, q_mvar}`` with
     ``kind`` one of ``COMP_KINDS``, an optional ``library_id`` and
@@ -149,6 +155,8 @@ Refused at load, each with a message naming the field:
   whole number of at least 1;
 * an ``existing`` that is not true or false;
 * a ``commissioning_year`` that is untagged, not positive or not a whole year;
+* a ``build_year`` that is untagged, negative or not a whole year, or a
+  ``lifetime`` without one, untagged or not positive;
 * a compensation entry of unknown kind, at an unknown bus, with an unknown
   field, a non-positive ``q_mvar`` or (a capacitor bank) ``steps`` that is
   not a whole number of at least 1;
@@ -333,6 +341,8 @@ PYPSA_SHARE = "pypsa_share"
 SHARE_TOL = 1e-9
 #: When an asset was put in service (plan C14): tagged, optional, a whole year.
 _COMMISSIONED = "commissioning_year"
+#: The years a transformer or cable is in service (``static/branch_years``).
+BUILD_YEAR, LIFETIME = "build_year", "lifetime"
 _COMP_STRUCTURAL = ("name", "bus", "kind", "library_id", "pypsa_name")
 #: A series capacitor (GC-01b): exactly one of ``xc_ohm`` and ``k`` + ``line``.
 _SERIES_CAP_VALUES = ("xc_ohm", "k")
@@ -342,7 +352,7 @@ _SERIES_CAP_STRUCTURAL = ("from_bus", "to_bus", "line", "protection", "pypsa_nam
 SERIES_CAP_PROTECTIONS = ("bypassed", "none")
 _SERIES_CAP_COLUMNS = ["name", "from_bus", "to_bus", "xc_ohm", "source", "protection", "pypsa_name"]
 #: Fields that may be zero. Every other tagged field must be strictly positive.
-_MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
+_MAY_BE_ZERO = frozenset({"build_year", "pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
                           "r0x0_max", "r0x0_min"})
 
 CAMPUS_LEDGER = (
@@ -429,6 +439,11 @@ class Campus:
     #: ``schema/switches.check_switching`` gives them; empty when there are none.
     switches: dict = dataclasses.field(default_factory=dict)
     interlocks: dict = dataclasses.field(default_factory=dict)
+    #: ``{transformer or cable: (build year, years of life)}`` for those that
+    #: state them, and the period this copy stands in, None before
+    #: ``static/branch_years.at_period`` chose one.
+    branch_years: dict = dataclasses.field(default_factory=dict)
+    period: int | None = None
     #: The names of the transformers and cables, which an interlock or an
     #: outage may name.
     branches: frozenset = frozenset()
@@ -701,6 +716,18 @@ def _commissioned(where, spec, rows):
             raise ContractError(f"{where}.{_COMMISSIONED} must be a whole year, got {year}")
 
 
+def _service_years(where, spec, rows):
+    """``(build year, years of life or inf)`` of a branch, or None when the file states none."""
+    if BUILD_YEAR not in spec:
+        if LIFETIME in spec:
+            raise ContractError(f"{where}: {LIFETIME} needs a {BUILD_YEAR}")
+        return None
+    year = _tagged(where, BUILD_YEAR, spec, rows)
+    if not float(year).is_integer():
+        raise ContractError(f"{where}.{BUILD_YEAR} must be a whole year, got {year}")
+    return int(year), _tagged(where, LIFETIME, spec, rows) if LIFETIME in spec else math.inf
+
+
 def _whole(where, field, v):
     if not is_finite_number(v) or not isinstance(v, int) or v < 1:
         raise ContractError(f"{where}.{field} must be a whole number of at least 1, got {short(v)}")
@@ -833,14 +860,15 @@ def build_campus(spec, reader=None) -> Campus:
                        s_sc_min_mva=pv["sk_min_mva"], rx_max=pv["rx_max"], rx_min=pv["rx_min"],
                        name=GRID_NAME)
 
-    edges, earthing, windings, assumptions, taps = [], {}, {}, [], {}
+    edges, earthing, windings, assumptions, taps, branch_years = [], {}, {}, [], {}, {}
     for tname, ts in trafos.items():
         where = f"transformers.{tname}"
         _fields(where, ts, _TRAFO_FIELDS,
-                ("hv_bus", "lv_bus", "pypsa_name", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED,
+                ("hv_bus", "lv_bus", "pypsa_name", "vector_group", "tap", *_ASSET_FLAGS, _COMMISSIONED, BUILD_YEAR, LIFETIME,
                  *(f for pair in _TRAFO_EARTHING.values() for f in pair)))
         _flags(where, ts)
         _commissioned(where, ts, rows)
+        branch_years[str(tname)] = _service_years(where, ts, rows)
         hv, lv = (text_name(where, f, ts.get(f)) for f in ("hv_bus", "lv_bus"))
         if hv == lv:
             raise ContractError(f"{where}: hv_bus and lv_bus are the same bus {hv!r}")
@@ -887,9 +915,10 @@ def build_campus(spec, reader=None) -> Campus:
     for cname, cs in cables.items():
         where = f"cables.{cname}"
         _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "parallel", *_CABLE_ZERO, *_ASSET_FLAGS,
-                                           _COMMISSIONED, "r_basis", R_OPERATING))
+                                           _COMMISSIONED, BUILD_YEAR, LIFETIME, "r_basis", R_OPERATING))
         _flags(where, cs)
         _commissioned(where, cs, rows)
+        branch_years[str(cname)] = _service_years(where, cs, rows)
         parallel = _whole(where, "parallel", cs["parallel"]) if "parallel" in cs else 1
         a, b = (text_name(where, f, cs.get(f)) for f in ("from_bus", "to_bus"))
         if a == b:
@@ -1036,7 +1065,8 @@ def build_campus(spec, reader=None) -> Campus:
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources, load_kinds=load_kinds, switches=switching.switches,
-                  interlocks=switching.interlocks, branches=switching.branches, load_interruption=load_interruption)
+                  interlocks=switching.interlocks, branches=switching.branches, load_interruption=load_interruption,
+                  branch_years={b: y for b, y in branch_years.items() if y})
     if "plant" in pcc:
         campus.plant = _plant(campus, pcc["plant"], pcc_bus)
     return campus

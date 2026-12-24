@@ -70,6 +70,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.sources import ASSUMED, is_assumed
+from gridspine.static.branch_years import at_period, not_there
 from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
 from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
@@ -348,13 +349,16 @@ def ibr_q_curve(campus, profile: dict):
     return pd.DataFrame(rows, columns=list(IBR_CURVE_COLUMNS))
 
 
-def compensation_bus(campus) -> str:
+def compensation_bus(campus, periods=()) -> str:
     """Where compensation goes: the low-voltage side of the transformers
-    connected to the PCC, else the PCC bus itself. Never a bus without supply."""
+    connected to the PCC, else the PCC bus itself. Never a bus without supply;
+    for a campus with build years the first such bus of the earliest of ``periods``."""
+    if campus.branch_years and campus.period is None and periods:
+        campus = at_period(campus, min(periods))
     net = campus.net
     pcc = int(net.ext_grid["bus"].iloc[0])
     node, dead = joined(net), dead_buses(net)
-    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index
+    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index[net.trafo["in_service"].astype(bool)]
           if node[int(net.trafo.at[i, "hv_bus"])] == node[pcc] and int(net.trafo.at[i, "lv_bus"]) not in dead]
     return str(net.bus.at[lv[0] if lv else pcc, "name"])
 
@@ -385,7 +389,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         pp.create_shunt(net, names[str(bus)], q_mvar=-float(q), p_mw=0.0, name=f"_FIXED{k}")
     sgen_idx = dict(zip(net.sgen["name"].astype(str), net.sgen.index))
     shunt_idx = dict(zip(net.shunt["name"].astype(str), net.shunt.index))
-    missing = no_supply(net, P_TOL_MW)
+    missing = no_supply(net, P_TOL_MW, not_there(work))
     if missing:
         return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False, no_supply=missing)
     dead = dead_buses(net)                      # what stands there gives the connection point nothing
