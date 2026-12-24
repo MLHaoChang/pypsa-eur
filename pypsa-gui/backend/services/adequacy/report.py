@@ -461,16 +461,35 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
     return out
 
 
+def old_shortfall_capture(n, captured: dict | None) -> bool:
+    """Whether an older solve over several periods kept its lost-load cost by the years only (E1-28):
+    the objective may hold it discounted, so what was left without it is not known."""
+    captured = captured or {}
+    return bool("lost_load_objective_eur" not in captured and captured.get("lost_load_cost_eur")
+                and isinstance(getattr(n, "snapshots", None), pd.MultiIndex))
+
+
 def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
     the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
-    (template-e2e 58). None when the objective is not a finite number."""
-    shed_cost = float((captured or {}).get("lost_load_cost_eur", 0.0) or 0.0)
+    (template-e2e 58). None when the objective is not a finite number, or
+    of an older solve (`old_shortfall_capture`)."""
+    if old_shortfall_capture(n, captured):
+        return None
+    captured = captured or {}
+    shed_cost = float(captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur")) or 0.0)
     try:
         objective = float(n.objective)
     except (TypeError, ValueError, AttributeError):
         return None
     return objective - shed_cost if math.isfinite(objective) else None
+
+
+def battery_wear_eur(n) -> float | None:
+    """The part of `cost_before_shortfall` that is the wear of battery cells, which nobody pays; None without any."""
+    from services.solver.battery_wear import charged
+
+    return sum(w["objective_eur"] for w in charged(n)) or None
 
 
 def build_adequacy_report(n, cfg, targets: dict, captured: dict,
@@ -609,6 +628,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
         cost=CostBlock(
             total_system_cost_eur=total_system_cost,
             total_system_cost_reason=total_system_cost_reason,
+            battery_wear_eur=None if total_system_cost is None else battery_wear_eur(n),
             period_basis="npv_multi_period" if multi else "single_period",
             valued_to_year=_valued_to_year(n) if multi else None,
         ),

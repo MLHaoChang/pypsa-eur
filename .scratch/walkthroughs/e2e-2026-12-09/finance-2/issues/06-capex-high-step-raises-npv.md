@@ -1,6 +1,6 @@
 # Tornado: Capex +15 % raises the NPV (both capex bars are green)
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there; cause found, see e2e-2026-12-22/ipp-finance 01)
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

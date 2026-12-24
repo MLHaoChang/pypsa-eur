@@ -535,7 +535,7 @@ def _prices(run) -> ViewData | None:
 # ── Economics ────────────────────────────────────────────────────────────
 
 _ASSET_VALUES = ("p_nom_opt_mw", "energy_mwh", "capacity_factor", "revenue_eur",
-                 "vom_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
+                 "vom_cost_eur", "wear_cost_eur", "fixed_cost_eur", "fom_cost_eur", "net_profit_eur",
                  "lcoe_eur_per_mwh", "avg_price_eur_per_mwh")
 
 
@@ -580,7 +580,8 @@ def _emissions(run) -> ViewData | None:
     e = compute_emissions(n, "lopf", result_df=run.result_df)
     if e is None:
         return None
-    d = ViewData(notes=["Emissions as the Emissions tab reads them."])
+    notes = ["Emissions as the Emissions tab reads them.", e.get("efficiency_note")]
+    d = ViewData(notes=[x for x in notes if x])
     per = {b["period"]: b.get("total_tCO2") for b in e.get("by_period") or []}
     d.keys.append(Key("Total emissions", "tCO2", _by(n, per, e.get("total_tCO2"))))
     for c in e.get("by_carrier") or []:

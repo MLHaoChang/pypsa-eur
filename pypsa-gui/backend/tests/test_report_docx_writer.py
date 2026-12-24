@@ -406,6 +406,32 @@ def test_tables_have_the_right_row_counts_and_a_caption():
     assert "Ranked modes" in text          # the block's caption wins when given
 
 
+def test_a_table_over_several_pages_repeats_its_header_and_keeps_its_rows_whole():
+    doc = Document(io.BytesIO(render_document_docx(_document(), figure_bytes={})))
+    assert doc.tables
+    for table in doc.tables:
+        marks = [
+            [child.tag.split("}")[1] for child in row._tr.trPr] for row in table.rows
+        ]
+        assert marks == [["cantSplit", "tblHeader"], *[["cantSplit"]] * (len(marks) - 1)]
+        kept = [
+            [c.paragraphs[0].paragraph_format.keep_with_next for c in row.cells]
+            for row in table.rows
+        ]
+        assert all(kept[0]) and not any(any(x) for x in kept[1:])
+
+
+def test_a_paragraph_that_is_a_heading_stays_with_what_follows():
+    from models.report import Paragraph
+    from services.reports.docx_writer import _render_paragraph
+
+    doc = Document()
+    for md in ("**A heading**", "**Bold** in a sentence", "**One** and **two**"):
+        _render_paragraph(doc, Paragraph(md=md))
+    kept = [p.paragraph_format.keep_with_next for p in doc.paragraphs]
+    assert kept == [True, None, None]
+
+
 def test_one_picture_per_figure_ref_with_bytes_else_a_sentence():
     with_png = render_document_docx(_document(), figure_bytes={"fmea_pareto": _PNG_1x1})
     assert _pictures(with_png) == 1
@@ -662,6 +688,19 @@ def test_a_wide_table_keeps_every_word_whole():
         need = int(Inches(scaled * (len(text) + 1) + _PAD_INCHES))      # the longest word, one char spare
         assert table.rows[1].cells[col].width >= need - 15000, text
     assert sum(c.width for c in table.rows[1].cells) <= 5486400 + 7000       # within the page text width
+
+
+def test_figures_never_take_the_width_of_a_word_in_a_narrow_table():
+    """Five columns are not set small; the word beside four figures still gets its width."""
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES
+
+    word, figure = "Photovoltaikanlage", "1,234 MW"
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top", columns=["Unit", "A", "B", "C", "D"],
+        rows=[[word, *[figure] * 4]], right_columns=[1, 2, 3, 4])
+    w = _widths(render_document_docx(doc, figure_bytes={}), 1)
+    assert w[0] >= int(Inches(_CHAR_INCHES * (len(word) + 1) + _PAD_INCHES)) - 1000
 
 
 def _fitted(columns: list[str], cells: list[str], figure_columns: tuple[int, ...]):

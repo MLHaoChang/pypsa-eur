@@ -3,6 +3,7 @@
  * `_outcome` (an independent, identity-checked read of the job). The mark
  * follows that outcome, never a blanket ✓.
  */
+import type { ExportedSnapshot } from '../api/io'
 import {
   ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_DENIED_DETAIL_WORDS, TOOL_OUTCOME_DENIED_REASON_WORDS, TOOL_OUTCOME_FAILED_REASON_WORDS, TOOL_OUTCOME_PARTIAL_REASON_WORDS, TOOL_OUTCOME_STOPPING_REASON_WORDS, TOOL_OUTCOME_REASON_WORDS,
 } from './activityWords'
@@ -74,17 +75,39 @@ export function notCarriedWords(block: ToolOutcomeBlock): string | null {
 
 /** The export pages' sentence about the same rows. Null when nothing is left out. */
 export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
-  const { Load: loads, ...rest } = rows
-  const others = listed(Object.entries(rest).map(([cls, n]) => `${n} ${classNoun(cls, n)}`))
-  const said = [
-    loads && `The demand of ${loads} ${classNoun('Load', loads)} is missing, because this file can't hold loads given by the hour.`,
-    others && `${loads ? 'Also not' : 'Not'} in the file: ${others}.`,
-  ].filter(Boolean)
-  return said.length ? said.join(' ') : null
+  const items = Object.entries(rows).filter(([, n]) => n > 0).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
+  if (!items.length) return null
+  return `Not in the file: ${items.length < 2 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`}.`
 }
 
-function listed(items: string[]): string {
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+/** Which snapshot the MATPOWER case holds, when the network has more than one, and what in it is no result. */
+export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
+  if (!at) return null
+  return [hourSentence(at),
+    at.assumed_output && 'Generators without a fixed output are set to half of what they can deliver in that hour; this is not a result.',
+    at.extendable && 'Sizes are the entered ones, not those a solve chose.'].filter(Boolean).join(' ') || null
+}
+
+/** The loads with a gap in the hour of the MATPOWER case. Null when there is none. */
+export function matpowerGapSentence(at: ExportedSnapshot | null): string | null {
+  const gaps = at?.loads_without_figure
+  return gaps ? `${gaps} ${gaps === 1 ? 'load has' : 'loads have'} no figure for that hour; what is missing counts as 0.` : null
+}
+
+/** The branches that the MATPOWER case does not limit, though the network has a number for them. Null when there is none. */
+export function matpowerNoLimitSentence(at: ExportedSnapshot | null): string | null {
+  const [assumed, zero] = [at?.assumed_ratings ?? 0, at?.unrated ?? 0]
+  const branches = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
+  return [assumed && `${branches(assumed, 'branch has', 'branches have')} only an assumed rating; the file gives ${assumed === 1 ? 'it' : 'them'} no limit.`,
+    zero && `${branches(zero, 'line has', 'lines have')} a rating of 0, which in this format is no limit; the file names ${zero === 1 ? 'it' : zero > 5 ? 'the first five' : 'them'}.`]
+    .filter(Boolean).join(' ') || null
+}
+
+function hourSentence(at: ExportedSnapshot): string | null {
+  if (at.snapshots < 2) return null
+  const period = at.period == null ? '' : ` of period ${at.period}`
+  const hour = `${at.snapshot.replace('T', ' ').replace(/:00$/, '')}${period}`
+  return `The file holds one of ${at.snapshots} time steps: ${hour}, with ${at.highest ? 'the highest demand,' : 'a demand of'} ${+at.demand_mw.toFixed(2)} MW.`
 }
 
 function rowsInWords(rows: Record<string, number>): string {

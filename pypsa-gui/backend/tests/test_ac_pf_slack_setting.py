@@ -112,6 +112,39 @@ def test_the_choice_leaves_other_islands_and_the_model_alone():
     assert n.generators.control.to_dict() == before.to_dict()
 
 
+def test_a_part_that_only_a_link_feeds_is_balanced_as_without_the_choice():
+    """The choice moves the slack of its own part; a part without a generator is balanced at its own bus."""
+
+    def fed():
+        n = _net()
+        n.add("Bus", ["d", "e"], v_nom=110.0)
+        n.add("Link", "tie", bus0="b", bus1="d", p_nom=20.0)
+        n.add("Line", "de", bus0="d", bus1="e", x=10.0, r=1.0, s_nom=100.0)
+        n.add("Load", "site", bus="e", p_set=10.0, q_set=2.0)
+        return n
+
+    slack, volts = {}, {}
+    for bus in ("", "b"):
+        n = fed()
+        _, volts[bus], _ = _flow(n, bus)
+        slack[bus] = n.sub_networks.slack_bus.tolist()
+    assert slack == {"": ["a", "c", "d"], "b": ["b", "c", "d"]}
+    assert volts["b"][["d", "e"]].to_dict() == volts[""][["d", "e"]].to_dict()
+    assert volts["b"]["e"] < 1.0
+
+
+def test_a_part_keeps_the_slack_marked_in_it():
+    n = _net()
+    n.add(
+        "Generator", "gc2", bus="mid2", p_nom=10.0, marginal_cost=9.0, control="Slack"
+    )
+    n.add("Bus", "mid2", v_nom=110.0)
+    n.add("Line", "cm", bus0="c", bus1="mid2", x=10.0, r=1.0, s_nom=100.0)
+    n.generators.loc["ga", "control"] = "Slack"
+    _flow(n, "b")
+    assert n.sub_networks.slack_bus.tolist() == ["b", "mid2"]
+
+
 def test_a_bus_that_is_gone_is_said_and_ignored():
     n = _net()
     _, state, lines = _run(n, "gone")

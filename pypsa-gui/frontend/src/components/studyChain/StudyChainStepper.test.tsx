@@ -156,6 +156,7 @@ describe('StudyChainStepper', () => {
   it('words every kind of stale cause', () => {
     const l = (s: string) => s
     expect(becauseWords('network', l)).toBe('the network changed since it ran')
+    expect(becauseWords('solve_rules', l)).toBe('the app now solves this project more accurately')
     expect(becauseWords('basis:thd', l)).toContain('study-basis')
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
   })
@@ -185,6 +186,15 @@ describe('StudyChainStepper', () => {
   it('Guided Dynamics follows the Control chapter data, not the solve', async () => {
     // A solved project whose Control chapter has no island report: no link, the line instead.
     mount(chain({ dynamics: 'done' }), 'guided', true, false)
+    expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('Guided Dynamics is not done when the island study checked no scenario', async () => {
+    mount(chain({ dynamics: 'done' }), 'guided', true, false)
+    vi.spyOn(campusApi, 'islandReport').mockResolvedValue({ caveat: '', missing: [], tables: [
+      { id: 'costs', group: 'study', columns: ['scenario', 'status', 'cost of island capability'],
+        rows: [['base', 'ok', 0], ['seamless', 'Not checked', null]] }] } as never)
     expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
     expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
   })
