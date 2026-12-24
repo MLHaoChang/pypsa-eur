@@ -811,6 +811,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             def solve():
+                ensure_link_port_frames(n)
                 if kw.get("transmission_losses"):
                     kw["transmission_losses"] = _compute_loss_atol(n)  # it follows the sizes
                     forget_loss_prices(n)

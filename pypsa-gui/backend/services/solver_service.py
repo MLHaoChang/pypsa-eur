@@ -1596,6 +1596,7 @@ def run_simulation(
 
                             def _solve_once() -> tuple[str, str]:
                                 _check_stop(stop_event, phase, "before the next solve")
+                                ensure_link_port_frames(network)
                                 losses = False
                                 if config.transmission_losses:
                                     losses = _compute_loss_atol(network)  # it follows the sizes

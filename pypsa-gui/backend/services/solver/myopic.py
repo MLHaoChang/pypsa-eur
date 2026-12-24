@@ -33,6 +33,7 @@ from services.solver.diagnostics import (
     _log_cost_decomposition_post_solve,
     _log_sclopf_post_solve,
 )
+from services.solver.link_ports import ensure_link_port_frames
 from services.solver.objective import (
     _a_broken_budget_is_a_failure,
     _no_solution_is_a_failure,
@@ -976,6 +977,7 @@ def _run_myopic_foresight(
             else:
                 def _solve_once(sns=sns) -> tuple[str, str]:
                     _check_stop(stop_event, phase, "before the next solve")
+                    ensure_link_port_frames(network)
                     losses = False
                     if cfg.transmission_losses:
                         losses = _compute_loss_atol(network)  # it follows the sizes
