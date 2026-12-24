@@ -41,6 +41,8 @@ def test_auto_plans_with_real_starts_and_has_prices(reset_backend):
         state["last_process_uc_check"] is None
     )  # nothing left to check: the plan is exact
     assert any("real starts and stops" in ln for ln in lines)
+    # one plan, near enough: not compared with a second one, and its prices need no warning
+    assert not any("for its sizes" in ln or "prices are not" in ln for ln in lines)
 
 
 @pytest.mark.live_solve
@@ -122,6 +124,34 @@ def test_no_plan_at_all_falls_back_to_the_relaxed_one_and_checks_it(
     assert n.buses_t.marginal_price.round(4).equals(prices.round(4))
     assert state["last_process_uc_check"]["flagged"] is True
     assert any("no plan with real starts was found" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_solve_the_user_stopped_starts_no_other(reset_backend, monkeypatch):
+    _first_solve(monkeypatch, ("aborted", "user_interrupt"))
+    _, (status, _), _, lines = _run(_process_net())
+    assert status not in ("ok", "optimal")
+    assert not any("for its sizes" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("ok", [True, False])
+def test_the_price_solve_sets_the_final_gap_only_when_it_fits(
+    reset_backend, monkeypatch, ok
+):
+    """It solves the same plan again, a little cheaper: that cost is the plan's. A failed one changes nothing."""
+    gap = RS.Gap(1000.0, 990.0)
+    monkeypatch.setattr(RS, "solved_gap", lambda n: gap)
+    monkeypatch.setattr(
+        RS,
+        "price_with_fixed_starts",
+        lambda n, **kw: RS.FixedStarts(ok, 1000.0, 990.0, gap, None if ok else "x"),
+    )
+    n, (status, _), _, lines = _run(_process_net())
+    assert status == "ok"
+    assert _record(n)["reached_gap"] == pytest.approx(0.0 if ok else gap.relative)
+    assert (_record(n).get("prices") == V.FIXED_STARTS) is ok
+    assert any("prices are not available" in ln for ln in lines) is not ok
 
 
 @pytest.mark.live_solve
