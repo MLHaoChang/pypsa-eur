@@ -354,13 +354,7 @@ class Search:
         if self.last[0] not in ("ok", "optimal") or self.last[1] in IMPOSSIBLE:
             return None
         sizes = {b: float(n.c[b[0]].static.at[b[1], "s_nom_opt"]) for b in self.names}
-        flows = {
-            (cls, name): n.c[cls]
-            .dynamic["p0"]
-            .loc[self.sns, name]
-            .to_numpy(dtype=float)
-            for cls, name in self.names
-        }
+        flows = {(cls, name): _flow(n, cls, name, self.sns) for cls, name in self.names}
         margin = {}
         for name, (nets, columns) in n._margin_nets.items():
             x = n.model.variables[name].solution.to_numpy()[:columns]
@@ -887,6 +881,12 @@ def changes_a_plan(n, cfg) -> bool:
     )
 
 
+def _flow(n, cls: str, name: str, sns: pd.Index) -> np.ndarray:
+    """The solved flow. With line losses on, PyPSA adds half the loss to ``p0`` and to ``p1``."""
+    ends = n.c[cls].dynamic
+    return (ends["p0"].loc[sns, name] - ends["p1"].loc[sns, name]).to_numpy(float) / 2
+
+
 def misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
     """The branches whose solved flow isn't the one that the impedances at ``sizes`` give, checked without the
     rings: each part of the network needs one voltage angle per bus that explains all its flows."""
@@ -920,12 +920,7 @@ def _misses(n, sns: pd.Index, sizes: dict[Branch, float]) -> list[Branch]:
         k[range(len(rows)), buses.get_indexer([r[2] for r in rows])] -= 1.0
         z = np.array([r[3] for r in rows])
         size = np.array([r[4] for r in rows])
-        flow = np.column_stack(
-            [
-                n.c[c].dynamic["p0"].loc[sns, name].to_numpy(dtype=float)[at]
-                for (c, name), *_ in rows
-            ]
-        )
+        flow = np.column_stack([_flow(n, c, name, sns)[at] for (c, name), *_ in rows])
         dead = np.column_stack(
             [nothing[c][name].to_numpy()[at] for (c, name), *_ in rows]
         )
