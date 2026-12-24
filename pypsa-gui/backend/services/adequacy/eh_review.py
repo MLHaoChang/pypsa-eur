@@ -319,13 +319,14 @@ def review_report(report: dict, record: dict | None = None,
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
     elif verdict == "inconclusive" and _stored_text(cert.get("undecided"), 1000):
-        draws = int(cert.get("draws") or 500)
+        # The runs made, which can be more than the number asked for.
+        draws = int(cert.get("n_samples") or cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, draws * 2)
         add("certification_inconclusive", "medium",
             "Certification not decided", ev,
             "Not a failure. " + _stored_text(cert.get("undecided"), 1000),
             [_action("run_eh_study", rerun.with_(mc={"draws": more}),
-                     f"set simulation runs per check to {more} (was {draws})")]
+                     f"set simulation runs per check to {more} (this study made {draws})")]
             if more > draws else [])
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can

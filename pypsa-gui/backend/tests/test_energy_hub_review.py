@@ -91,7 +91,7 @@ def test_an_undecided_study_says_why_and_offers_only_runs_it_can_make():
             "undecided": "Not decided: the goal lies in the range. Plan more supply."}
     for draws, offered in ((2000, []), (1500, [{"draws": 2000}])):
         out = review_report(_report(sections={"certification": {
-            "status": "ok", "payload": {**cert, "draws": draws}}}), RECORD)
+            "status": "ok", "payload": {**cert, "draws": 500, "n_samples": draws}}}), RECORD)
         f = _by_id(out, "certification_inconclusive")
         assert f["recommendation"] == "Not a failure. " + cert["undecided"]
         assert [a["args"]["mc"] for a in f["actions"]] == offered
