@@ -42,11 +42,14 @@ from services.adequacy.slack import (
 )
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import line_losses as _line_losses
 from services.solver import lost_production as _lost_production
 from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
+
+_line_losses.install()
 
 
 # ── Load carrier canonicalisation ────────────────────────────────────────────

@@ -77,6 +77,13 @@ def _sized_line_gets_its_impedance(n, cfg) -> bool:
     return changes_a_plan(n, cfg)
 
 
+def _line_losses_leave_the_rating(n, cfg) -> bool:
+    """E1-50: with line losses a line stopped at about 95 % of its rating."""
+    from services.solver.line_losses import touches
+
+    return touches(n, cfg)
+
+
 def _margin_counts_reach(n, cfg) -> bool:
     """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
     from services.solver.adequacy import reach_changes_the_margin
@@ -116,6 +123,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),

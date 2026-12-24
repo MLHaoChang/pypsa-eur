@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): With line losses switched on, a line or transformer can be loaded up to its rating again. Before, it stopped at about 95 % of it, so plans built lines a little too large and could miss load at a full line. Stored plans with line losses read as out of date.
