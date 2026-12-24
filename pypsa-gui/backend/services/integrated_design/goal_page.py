@@ -74,7 +74,9 @@ NO_RELIABILITY = (
 )
 NO_PROPOSAL = "No proposal. Tick it to type your own value."
 NO_VALUE = "has no value yet"
-STRICTER = " It is stricter than your own value for all load, so the app does not tick it."
+STRICTER = (
+    " It is stricter than your own value for all load, so the app does not tick it."
+)
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
 PLACES = {
@@ -630,7 +632,9 @@ def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
         "on": r.on,
         "source": _source(r.source, r.confirmed),
         "can_confirm": r.on and _assumed(r) and not r.confirmed,
-        "off_note": "" if r.on else _off_note(r, amount) + (STRICTER if _beside_own(r, rows) else ""),
+        "off_note": ""
+        if r.on
+        else _off_note(r, amount) + (STRICTER if _beside_own(r, rows) else ""),
         "within": _within(r, rows, told, wrong),
         "problem": wrong[r.id][1] if r.id in wrong else "",
     }

@@ -571,7 +571,9 @@ def test_the_contract_of_each_period_is_shown():
 
 
 def test_a_product_left_out_says_why():
-    offer = dataclasses.replace(LOAD, left_out=(("H\ud8002", "it has no amount in 2030"),))
+    offer = dataclasses.replace(
+        LOAD, left_out=(("H\ud8002", "it has no amount in 2030"),)
+    )
     assert page(offer=offer)["notes"] == ["“H2” cannot have a goal: it has no amount in 2030."]  # fmt: skip
 
 
