@@ -1735,11 +1735,26 @@ def su_vom(ctx: Ctx):
     return vom_of(ctx, series_for(ctx, "p"))
 
 
+def su_wear(ctx: Ctx):
+    """The cells' wear the sizing charged by use, over the selected window (`solver.battery_wear.by_asset`)."""
+    from services.period_utils import snapshot_weights
+    from services.solver.battery_wear import by_asset
+
+    window, whole = cost_weights(ctx), snapshot_weights(ctx.n, "objective", None)
+    total = 0.0
+    for period, eur in by_asset(ctx.n).get(ctx.name, {}).items():
+        w, h = window, whole
+        if period is not None:
+            w, h = (x[x.index.get_level_values(0) == period] for x in (window, whole))
+        total += eur * float(w.sum()) / float(h.sum()) if float(h.sum()) > 0 else 0.0
+    return total
+
+
 def su_net_profit(ctx: Ctx):
     rev = su_revenue(ctx)
     if rev is None:
         return None
-    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return rev - ((su_charging_cost(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
                   + (capex_over_horizon(ctx) or 0.0))
 
 
@@ -1748,7 +1763,7 @@ def su_lcos(ctx: Ctx):
     out = su_energy_discharged(ctx)
     if not out:
         return None
-    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0)
+    return ((capex_over_horizon(ctx) or 0.0) + (su_vom(ctx) or 0.0) + su_wear(ctx)
             + (su_charging_cost(ctx) or 0.0)) / out
 
 

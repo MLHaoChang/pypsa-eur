@@ -855,6 +855,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['achieved_shed_hours', r.achieved_shed_hours],
     ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
     ['cost_at_target_eur', r.cost_at_target_eur],
+    ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1686,6 +1687,13 @@ export function EhReferenceDesignPanel() {
                     {report.excludes_shed_cost !== false && (
                       <span className="text-muted"> excl. shed</span>
                     )}
+                    {/* Beside a cost in millions, a wear that would read €0.00m says nothing. */}
+                    {report.battery_wear_eur && (report.cost_at_target_eur < 1e6 || report.battery_wear_eur >= 5e3) ? (
+                      <span className="text-muted" data-testid="eh-report-wear">
+                        , incl. {report.cost_at_target_eur >= 1e6
+                          ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment
+                      </span>
+                    ) : null}
                   </span>
                 )}
                 {report.cost_note && (
@@ -1729,11 +1737,12 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh') + (report.battery_wear_eur ? ' Battery wear is part of it and is not a payment.' : '')}>
                     <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
                       €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
+                    {report.battery_wear_eur ? <span className="text-muted"> incl. wear</span> : null}
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (
