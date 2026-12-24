@@ -199,7 +199,7 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert set(cut["hour"]) == {2, 3} and not cut["converged"].any()
 
 
-def test_a_study_whose_every_hour_leaves_a_unit_without_supply_still_gives_its_answer(tmp_path):
+def test_a_study_without_supply_in_any_hour_still_answers(tmp_path):
     """No case has a bus or a transformer row then."""
     run, _, rows = study(tmp_path, rated(mill("open")), {0: {}, 1: {"PUMPS": 0.5}})
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
