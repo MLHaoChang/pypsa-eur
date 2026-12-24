@@ -86,6 +86,12 @@ def _faults():
         {"committable": True, "min_up_time": -1},
         "gen_uc_param_invalid",
     )
+    # a unit with a size to choose and no modules
+    yield (
+        "Generator",
+        {"committable": True, "p_nom_extendable": True, "p_nom_max": 50.0},
+        "gen_committable_extendable",
+    )
 
 
 FAULTS = list(_faults())
