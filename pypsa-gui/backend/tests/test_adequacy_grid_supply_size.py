@@ -117,7 +117,7 @@ def test_a_grid_that_almost_never_fails_reads_the_same():
     never, hardly = (f.copt_metrics["import_exact"] for f in (firm, drawn))
     assert never["lole_hours"] == pytest.approx(hardly["lole_hours"], rel=1e-4)
     (area,) = drawn.scope["grid_areas"]
-    assert (area["sampled"], area["limited"]) == (True, False)
+    assert area["sampled"] is True and "limited" not in area
 
 
 def test_what_is_left_is_measured_behind_the_links_losses():

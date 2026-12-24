@@ -771,7 +771,7 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
         note += (f"; {len(sampled)} of {len(scope.grid_areas)} grid area(s) "
                  f"sampled ({sum(a['n_units'] for a in sampled)} unit(s)): the "
                  "hub receives Σ min(Link availability, area surplus) each hour")
-        if firm := [lk for a in scope.grid_areas if a["limited"] for lk in a["links"]]:
+        if firm := [lk for a in scope.grid_areas if a.get("limited") for lk in a["links"]]:
             note += (f". Behind {', '.join(firm)} no generator has outage data: "
                      "none fails, but the Links bring no more than they have left")
     if extra:
@@ -946,9 +946,9 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             stream=k))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None and bool(grid.units), "reason": why,
-                 # Without outage data, held to what it has left (E4-51).
-                 "limited": grid is not None and not grid.units,
                  "copt_surplus_fraction_min": None}
+        if grid is not None and not grid.units:
+            entry["limited"] = True  # no outage data: held to what it has left (E4-51)
         if grid is not None:
             try:
                 f = expected_surplus_fraction(
