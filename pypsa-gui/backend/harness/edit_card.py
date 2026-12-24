@@ -1260,7 +1260,7 @@ def _goal_rows(old: dict | None, new: dict | None) -> list[dict]:
             continue
         cell = now or was
         row = _solver_row(f"{_DESIGN_GOAL}.{key}", was and was.value, now and now.value)
-        text = isinstance(cell.value, str)
+        text = isinstance(cell.shown, str)
         row.update(old=was and (was.shown if text else was.value), new=now and (now.shown if text else now.value),
                    unit=cell.unit,
                    label=f"Integrated design goal \u00b7 {cell.label}")
@@ -1345,8 +1345,8 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
             from services.integrated_design import goal_card
 
             cell, asked = goal_card.cells(value).get(sub), goal_card.cells(args["partial"][key]).get(sub)
-            shown = cell and (cell.shown if isinstance(cell.value, str) else cell.value)
-            # A text is compared as it is stored, not as the card shows it.
+            shown = cell and (cell.shown if isinstance(cell.shown, str) else cell.value)
+            # Compared as it is stored: the card can show two texts alike.
             if cell and asked and cell.value != asked.value and shown == row["new"]:
                 shown = cell.value
             out.append(shown)

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 /**
  * Screenshot harness of the integrated design's goal page, as a component-level page (no app chrome, no backend): the
- * real component on the backend's own pages (`src/pages/hubDesign/__fixtures__/integratedGoal.json`).
+ * real component on the backend's own pages (`src/pages/hubDesign/__fixtures__/integratedGoal.json`),
+ * and the assistant's approval card of a changed target (`integratedGoalCard.json`).
  * Writes goal-<theme>-<mode>-<state>.png under outDir; commit only the `.small` copies (scripts/coord/shots.sh). The
  * temporary page and entry are removed in `finally` (UX-RULES-1107).
  *
@@ -28,13 +29,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import { IntegratedGoal } from './pages/hubDesign/IntegratedGoal'
 import { useUIStore } from './store/uiStore'
+import { EditCardTable } from './components/EditCard'
+import card from './pages/hubDesign/__fixtures__/integratedGoalCard.json'
 const q = new URLSearchParams(location.search)
 useUIStore.setState({ currentProject: 'p', uiMode: q.get('mode') })
 document.documentElement.dataset.theme = q.get('theme')
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={new QueryClient()}>
     <div data-testid="harness" style={{ padding: 16, background: 'var(--color-bg)', color: 'var(--color-text)', width: Number(q.get('w')) }}>
-      <IntegratedGoal />
+      {q.get('card') ? <EditCardTable card={card} guided={q.get('mode') === 'guided'} /> : <IntegratedGoal />}
     </div>
   </QueryClientProvider>)
 `
@@ -51,6 +54,7 @@ const SHOTS = [
   ['light', 'guided', 'eh_microgrid', 340, 'Reliability'],
   ['light', 'expert', 'eh_concentrator_staged', 1080, ''], ['light', 'expert', 'too_much', 1080, ''],
   ['dark', 'expert', 'every_row', 1080, ''], ['dark', 'guided', 'nothing_more', 560, 'Reliability'], ['light', 'guided', 'typed', 560, 'Reliability'],
+  ['light', 'guided', 'too_much', 560, 'Cost'], ['light', 'guided', 'card', 480, ''],
 ]
 const assumed = (section, card, message) => ({ code: 'assumed_x', severity: 'warning', section, card, message, acknowledged: false, target: { section, entity: message } })
 const FLOW = { sections: [{ section: 'assets', items: [
@@ -70,8 +74,8 @@ try {
     const p = await ctx.newPage()
     p.on('pageerror', e => problems.push(`${theme}/${mode}/${st}: ${e.message}`))
     await p.route('**/api/projects/p/**', r => r.fulfill({ json: r.request().url().endsWith('/flow') ? FLOW : r.request().url().includes('/goal') ? examples[st] : { state: 'none', answer: null } }))
-    await p.goto(`${url}?theme=${theme}&mode=${mode}&w=${w}`)
-    await p.getByTestId('integrated-goal').waitFor()
+    await p.goto(`${url}?theme=${theme}&mode=${mode}&w=${w}${st === 'card' ? '&card=1' : ''}`)
+    await p.getByTestId(st === 'card' ? 'chat-edit-card' : 'integrated-goal').waitFor()
     if (part) await p.getByRole('button', { name: new RegExp(`${part}$`) }).first().click()
     await p.waitForTimeout(400)
     const at = part && w < 500 ? '-narrow' : part ? `-${part.toLowerCase().replace(' ', '-')}` : ''

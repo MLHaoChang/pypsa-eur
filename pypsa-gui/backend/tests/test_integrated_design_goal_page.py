@@ -101,7 +101,7 @@ def test_a_site_is_asked_only_for_what_it_can_be_judged_on():
     assert [g["part"] for g in v["groups"]] == ["reliability"] * 5 + ["sustainability"]
     references = [g["reference"] for g in v["groups"]]
     assert references[3] == "Contract: 9,000 t a year."
-    assert "first dimensioned" in references[4] and not any(references[:3])
+    assert "first sized" in references[4] and not any(references[:3])
     assert [g["make_up"] is not None for g in v["groups"]] == [False] * 3 + [True] + [False] * 2  # fmt: skip
     assert v["not_yet"] == [P.INTERRUPTIONS]
     assert page(offer=G.Offer(frozenset({C.WHOLE_SITE})))["not_yet"] == []
@@ -114,7 +114,7 @@ def test_an_assumed_value_is_edited_confirmed_or_left():
     v = page(WEAK, LOAD)
     r = row(v, HOURS)
     assert (r["value"], r["unit"], r["word"], r["on"]) == ("3", "h a year", "at most", True)  # fmt: skip
-    assert r["source"] == {"text": "site type default", "typed": False, "confirmed": False}  # fmt: skip
+    assert r["source"] == {"text": "site type default", "typed": False, "confirmed": False, "site_type": True}  # fmt: skip
 
     typed = page(WEAK, LOAD, hours=dict(value="5"))
     r = row(typed, HOURS)
@@ -163,8 +163,9 @@ def test_a_share_is_typed_in_percent():
 def test_a_wrong_value_is_named_and_nothing_can_be_stored(text, why):
     v = page(WEAK, share=dict(value=text))
     assert v["problem"] == {"id": SHARE, "text": f"“Hydrogen delivered” {why}."}
+    todo = "" if text.strip() else " Type one, or untick it."
     assert (row(v, SHARE)["problem"], row(v, SHARE)["value"]) == (
-        f"This {why}.",
+        f"This {why}.{todo}",
         text.strip(),
     )
     assert v["changed"] and v["patch"] is None
@@ -235,8 +236,11 @@ def test_a_limit_that_is_unticked_keeps_its_value_and_is_named():
     assert row(v, CO2)["off_note"] == "Your value: 4,000 t a year."
     assert "co2_limit_t_per_yr" not in v["patch"]
     assert v["notes"] == [
-        "The CO₂ limit set in the project is not part of the goal: it is switched off in the goal."
+        "The CO₂ limit of 4,000 t a year is not part of the goal, but it still limits the cost optimisation. "
+        "To remove it, tick it, empty its field and untick it again."
     ]
+    # And that is how.
+    assert page(config, LOAD, co2=dict(on=False, value=""))["patch"]["co2_limit_t_per_yr"] is None  # fmt: skip
     assert page(after(config, v), LOAD)["notes"] == v["notes"]
 
 
@@ -573,6 +577,26 @@ def test_a_wrong_number_in_a_row_that_is_off_keeps_the_stored_target():
     kept = after(config, page(config, share=dict(on=False, value="-5")))
     again = row(page(kept, share=dict(on=True)), SHARE)
     assert (again["value"], again["problem"]) == ("95", "")
+
+
+def test_a_limit_the_goal_leaves_out_says_what_it_still_does():
+    listed = {"design_goal": {"targets": []}, "co2_limit_t_per_yr": 7.0, "target_lole_h": 5.0}  # fmt: skip
+    hours, co2 = page(listed, LOAD)["notes"]
+    assert co2.startswith("The CO₂ limit of 7 t a year is not part of the goal, but it still limits")  # fmt: skip
+    assert hours.startswith("The allowed shortfall of 5 h a year is not part of the goal, but the project’s other")  # fmt: skip
+    # Without a load there is no field to empty.
+    no_load = page(listed, G.Offer(frozenset({C.WHOLE_SITE})))["notes"][0]
+    assert no_load.endswith("because this site has no load.")
+
+
+def test_a_goal_counts_as_stored_once_it_is_saved():
+    assert [page(x)["stored"] for x in ({}, {"design_goal": {}}, {"design_goal": 3})] == [False, True, False]  # fmt: skip
+
+
+def test_only_what_the_site_type_decides_says_so():
+    said = {r["id"]: (r["source"] or {}).get("site_type") for g in page(WEAK)["groups"] for r in g["rows"]}  # fmt: skip
+    assert (said[HOURS], said[SHARE]) == (True, False)
+    assert not row(page(WEAK, hours=dict(value="5")), HOURS)["source"]["site_type"]
 
 
 def test_minus_zero_is_zero():

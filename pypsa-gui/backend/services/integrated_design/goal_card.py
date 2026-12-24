@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from . import contracts as C
 from . import words as W
-
+from .goal_page import MINIMISE
 
 #: Marks that turn the direction of a text around, so that it reads as something else.
 _TURNS = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))  # fmt: skip
@@ -23,13 +23,13 @@ _TURNS = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0
 class Cell(NamedTuple):
     label: str
     value: Any
-    #: What the card shows of the stored value: a share in percent, a text without line breaks and invisible marks.
+    #: What the card shows of the stored value: a share in percent, all but numbers in the words of the page.
     shown: Any
     unit: str
 
 
 _FIELDS = {
-    "share_of": "share of",
+    "share_of": "share",
     "unit": "unit",
     "make_up_days": "made up within",
     "make_up_confirmed": "make-up days confirmed",
@@ -38,11 +38,40 @@ _FIELDS = {
 _SOURCES = {"source": "source", "make_up_source": "source of the make-up days"}
 
 
+_SHARES = {
+    C.OF_CONTRACT: "of the contract",
+    C.OF_NO_FAILURES: "of the failure-free amount",
+}
+#: Before the text of a source, by its kind.
+_KINDS = {
+    C.ASSUMED: "assumed",
+    "library": "from the library",
+    "user": "entered by hand",
+    "imported": "from a file",
+    "measured": "measured",
+}
+
+
+def _words(key: str, value: Any) -> Any:
+    """A value that is no number, as the page says it; a text without line breaks and invisible marks."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if not isinstance(value, str):
+        return value
+    if key == "share_of":
+        return _SHARES[value]
+    if key == "unit":
+        return W._UNITS.get(value, W._clean(value))
+    kind, _, text = value.partition(": ")  # one of _SOURCES
+    return f"{_KINDS[kind]}: {W._clean(text.translate(_TURNS), len(text) + 1)}"
+
+
 def cells(goal: Mapping | None) -> dict[str, Cell]:
     """Every value of a stored goal (as ``goal.validate`` gives it) by a name of its own; none without a goal."""
     if goal is None:
         return {}
-    out = {"minimise": Cell("minimise", goal["minimise"], goal["minimise"], "")}
+    least = goal["minimise"]
+    out = {"minimise": Cell("as low as possible", least, MINIMISE[least][0], "")}
     if "targets" not in goal:
         return out
     # With a list the goal is the list; without one the project's limits and the proposals count.
@@ -69,11 +98,7 @@ def cells(goal: Mapping | None) -> dict[str, Cell]:
             if key in t:
                 values[key] = (word, f"{t[key]['kind']}: {t[key]['text']}", "")
         for key, (word, value, unit) in values.items():
-            shown = value
-            if key == "limit":
-                shown = round(value * of.scale, 9)
-            elif isinstance(value, str):
-                shown = W._clean(value.translate(_TURNS), len(value) + 1)
+            shown = round(value * of.scale, 9) if key == "limit" else _words(key, value)  # fmt: skip
             out[f"{id_}.{key}"] = Cell(f"{name} · {word}", value, shown, unit)
     return out
 

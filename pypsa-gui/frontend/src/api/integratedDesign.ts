@@ -159,7 +159,13 @@ export interface IntegratedDesign {
 
 /** The page where the goal is set (`backend/services/integrated_design/goal_page.py`). Rows, sentence, errors and the
  *  change to store are all made there, for Guided and Expert alike. */
-export interface GoalSource { text: string; typed: boolean; confirmed: boolean }
+export interface GoalSource {
+  text: string
+  typed: boolean
+  confirmed: boolean
+  /** The site type decides it. */
+  site_type: boolean
+}
 export interface GoalTarget {
   id: string
   name: string
@@ -198,6 +204,8 @@ export interface GoalGroup {
 export type GoalPlaceId = 'solver' | 'cfe' | 'connection'
 export interface GoalPage {
   sentence: string
+  /** False while the proposals count: nobody has saved a goal yet. */
+  stored: boolean
   changed: boolean
   /** Why it cannot be saved; null when it can. */
   problem: { id: string | null; text: string } | null

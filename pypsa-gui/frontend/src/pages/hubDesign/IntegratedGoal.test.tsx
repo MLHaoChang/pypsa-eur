@@ -16,7 +16,7 @@ const nav = vi.hoisted(() => ({
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
+import { GOAL_BACK, GOAL_CHECK_FAILED, GOAL_CHECKING, GOAL_PROPOSED, GOAL_READ_FAILED, GOAL_SAVE_FAILED, IntegratedGoal, IntegratedGoalView } from './IntegratedGoal'
 
 const all = examples as unknown as Record<string, GoalPage>
 const TEMPLATES = Object.keys(all).filter(k => k.startsWith('eh_'))
@@ -37,7 +37,7 @@ const sentence = () => screen.getByTestId('integrated-goal-sentence').textConten
 beforeEach(() => {
   vi.clearAllMocks()
   useUIStore.setState({ currentProject: 'My site', uiMode: 'expert', readOnly: false })
-  stored = { ...all.confirmed, changed: false, patch: null }
+  stored = { ...all.confirmed, stored: true, changed: false, patch: null }
   design = { state: 'none', answer: null }
   http.get.mockImplementation(async (url: string) => ({
     data: url.endsWith('/goal') ? stored : url.endsWith('/flow') ? { sections: [] } : design,
@@ -122,6 +122,29 @@ describe('IntegratedGoalView', () => {
     expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('scenarios')
   })
 
+  it('Guided says that a link leads to Expert', () => {
+    view('every_row', 'guided')
+    fireEvent.click(screen.getByRole('button', { name: /Sustainability$/ }))
+    expect(screen.getAllByRole('button', { name: 'Set in Expert, Solver settings ›' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Set in Scenarios & optimisation ›' })).toBeTruthy()
+  })
+
+  it('names the site type only beside a value that it decides', () => {
+    const said = /The site type decides the value marked “site type default”/
+    view('every_row')
+    expect(screen.getByText(said)).toBeTruthy()
+    cleanup()
+    // The hybrid plant's proposals come from the template.
+    view('eh_ipp_hybrid')
+    expect(screen.queryByText(said)).toBeNull()
+  })
+
+  it('marks the part with an error, also for a screen reader', () => {
+    view('too_much', 'guided')
+    expect(screen.getByRole('button', { name: /Reliability, has an error$/ })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /has an error/ })).toHaveLength(1)
+  })
+
   it('knows no limit and no site type', () => {
     expect(source).not.toMatch(/lole|eens|h2|hydrogen|datacenter|data cent|microgrid|ammonia|concentrat|target_lole_h|co2_limit/i)
   })
@@ -182,6 +205,17 @@ describe('IntegratedGoal', () => {
     expect(status()).toBe(GOAL_CHECKING)
   })
 
+  it('the error leads to the part that has it', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    stored = { ...all.too_much }
+    render(ui())
+    fireEvent.click(await screen.findByRole('button', { name: `Cannot be saved: ${all.too_much.problem!.text}` }))
+    expect(document.activeElement?.textContent).toBe('How reliable must the site be?')
+    // The part is on screen already: the link still leads to its heading.
+    fireEvent.click(screen.getByRole('button', { name: /^Cannot be saved/ }))
+    expect(document.activeElement?.textContent).toBe('How reliable must the site be?')
+  })
+
   it('a wrong field names its reason to a screen reader', () => {
     view('too_much')
     const bad = screen.getAllByRole('spinbutton').filter(x => x.getAttribute('aria-invalid'))
@@ -200,6 +234,23 @@ describe('IntegratedGoal', () => {
       rows: Object.fromEntries(open.map(id => [id, { confirmed: true }])), make_up: { h2: { confirmed: true } } }))
     // The button goes away, the focus does not.
     expect(document.activeElement?.textContent).toBe('How reliable must the site be?')
+  })
+
+  it('confirms one value alone and keeps the focus in its row', async () => {
+    http.post.mockResolvedValue({ data: all.every_row })
+    stored = all.every_row
+    render(ui())
+    fireEvent.click(await screen.findByRole('button', { name: `Confirm: ${NAME.split(',')[0]}` }))
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: NAME.split(',')[0] }))
+    await waitFor(() => expect(http.post.mock.calls[0]?.[1]).toEqual({ rows: { [HOURS]: { confirmed: true } }, make_up: {} }))
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm: .*made up within/ }))
+    await waitFor(() => expect(http.post.mock.lastCall![1].make_up).toEqual({ h2: { confirmed: true } }))
+  })
+
+  it('a goal nobody has saved counts as proposed', async () => {
+    stored = all.eh_datacenter
+    render(ui())
+    await screen.findByText(GOAL_PROPOSED)
   })
 
   it('ticks, picks and changes the days, and undoes all of it', async () => {

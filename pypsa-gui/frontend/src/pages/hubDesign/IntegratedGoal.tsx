@@ -23,6 +23,7 @@ export const GOAL_BACK = 'Goal'
 export const GOAL_READ_FAILED = 'The goal could not be read.'
 export const GOAL_CHECK_FAILED = 'The change could not be checked, so it cannot be saved yet.'
 export const GOAL_CHECKING = 'Checking what you typed…'
+export const GOAL_PROPOSED = 'Nothing new to save: the proposed goal counts as it stands.'
 export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
 /** How long the page waits after a key before it asks the backend. */
 export const CHECK_AFTER_MS = 250
@@ -38,6 +39,12 @@ const PARTS: { id: Part; short: string; title: string; intro: string }[] = [
 
 const link = 'text-[11px] text-link underline underline-offset-2'
 const note = 'text-[11.5px] leading-snug text-muted'
+
+/** The part that shows the row or the days with this id. */
+const partOf = (page: GoalPage, id: string | null) =>
+  page.groups.find(g => g.make_up?.id === id || g.rows.some(r => r.id === id))?.part
+const wrongIn = (page: GoalPage, part: Part) =>
+  page.groups.some(g => g.part === part && (!!g.make_up?.problem || g.rows.some(r => r.on && r.problem)))
 
 /** Only the settings themselves have a CO₂ price, a renewable share or a budget, and those are in Expert. */
 const OPEN: Record<GoalPlaceId, () => void> = {
@@ -94,7 +101,7 @@ function GoalOf({ project }: { project: string }) {
     mutationFn: (patch: Record<string, unknown>) => simulationApi.updateSolverConfig(patch as Partial<SolverConfig>),
     onSuccess: () => {
       // The page as it was saved, until it is read again.
-      qc.setQueryData(key, (old: GoalPage | undefined) => (page ? { ...page, changed: false, patch: null } : old))
+      qc.setQueryData(key, (old: GoalPage | undefined) => (page ? { ...page, stored: true, changed: false, patch: null } : old))
       clear()
       invalidateReliabilityGoal(qc, project)
     },
@@ -117,26 +124,31 @@ function GoalOf({ project }: { project: string }) {
     )
   }
   const failed = !clean && asked === edits && checked.isError
+  const wrong = settled && !readOnly && !save.isError && page.problem
+  const counts = page.groups.some(g => g.rows.some(r => r.on))
   const why = readOnly ? 'This project is read-only.'
     : save.isError ? GOAL_SAVE_FAILED
       : failed ? GOAL_CHECK_FAILED
         : !settled ? GOAL_CHECKING : page.problem ? `Cannot be saved: ${page.problem.text}`
-          : !page.changed ? (save.isSuccess ? 'Saved.' : 'Nothing new to save.')
+          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !counts ? 'Nothing new to save.' : GOAL_PROPOSED)
             : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
   return (
     <IntegratedGoalView page={page} mode={mode} edits={edits} edit={edit} disabled={readOnly || save.isPending}
-      foot={
-        <div className="flex flex-wrap items-center gap-3">
+      foot={show => {
+        const part = wrong && partOf(page, wrong.id)
+        return <div className="flex flex-wrap items-center gap-3">
           <Btn variant="primary" aria-describedby="integrated-goal-why"
             disabled={readOnly || !settled || !page.patch || save.isPending} onClick={() => page.patch && save.mutate(page.patch)}>
             {save.isPending ? 'Saving…' : 'Save goal'}
           </Btn>
           {!clean && !readOnly && <Btn disabled={save.isPending} onClick={() => { save.reset(); clear(); focusOn('sentence') }}>Undo changes</Btn>}
-          <span role="status" id="integrated-goal-why" className={`min-w-0 flex-1 text-[12px] ${(settled && page.problem) || failed || save.isError ? 'text-warn' : 'text-muted'}`}>{why}</span>
+          <span role="status" id="integrated-goal-why" className={`min-w-0 flex-1 text-[12px] ${(settled && page.problem) || failed || save.isError ? 'text-warn' : 'text-muted'}`}>
+            {part ? <button type="button" className="text-left underline underline-offset-2" onClick={() => show(part)}>{why}</button> : why}
+          </span>
           {failed && <Btn onClick={() => void checked.refetch()}>Check again</Btn>}
           <button type="button" className={link} onClick={() => openSection('readiness', GOAL_BACK)}>Go to Readiness and run ›</button>
         </div>
-      } />
+      }} />
   )
 }
 
@@ -147,14 +159,20 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
   edits?: DesignGoalEdits
   edit?: Edit
   disabled?: boolean
-  foot?: ReactNode
+  /** What stands below, with a way to bring a part on screen. */
+  foot?: (show: (part: Part) => void) => ReactNode
 }) {
   const [at, setAt] = useState(0)
   const moved = useRef(false)
   const go = (to: number) => { moved.current = true; setAt(to) }
   useEffect(() => { if (moved.current) focusOn(PARTS[at].id) }, [at])
+  const show = (part: Part) => {
+    const to = PARTS.findIndex(p => p.id === part)
+    if (mode === 'guided' && to !== at) go(to)
+    else focusOn(part)
+  }
   const body = (part: Part) => (part === 'minimise' ? <Minimise page={page} edits={edits} edit={edit} />
-    : part === 'missing' ? <Assumed /> : <Targets part={part} page={page} edits={edits} edit={edit} />)
+    : part === 'missing' ? <Assumed /> : <Targets part={part} page={page} edits={edits} edit={edit} guided={mode === 'guided'} />)
   const sentence = (
     <div className="rounded-card border border-border-2 bg-panel px-4 py-3">
       <h3 id="integrated-goal-sentence" tabIndex={-1} className="text-[11px] font-normal text-muted focus:outline-none">Your goal in one sentence</h3>
@@ -172,7 +190,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
           <div className="flex min-w-0 flex-col gap-3">{sustainability}{limits}</div>
         </div>
         {missing}
-        {foot}
+        {foot?.(show)}
       </div></Locked.Provider>
     )
   }
@@ -186,6 +204,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
             <button type="button" aria-current={i === at ? 'step' : undefined} onClick={() => setAt(i)}
               className={`rounded-control border px-2.5 py-1 text-[12px] ${i === at ? 'border-accent font-semibold text-text' : 'border-border text-muted hover:border-border-3'}`}>
               <span className="mr-1.5 font-mono text-[11px]">{i + 1}</span>{p.short}
+              {wrongIn(page, p.id) && <><span aria-hidden className="ml-1.5 font-semibold text-warn">!</span><span className="sr-only">, has an error</span></>}
             </button>
           </li>
         ))}
@@ -198,7 +217,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
         </div>
       </Section>
       {sentence}
-      {foot}
+      {foot?.(show)}
     </div></Locked.Provider>
   )
 }
@@ -214,11 +233,12 @@ function Section({ part, children }: { part: typeof PARTS[number]; children: Rea
   )
 }
 
-function Targets({ part, page, edits, edit }: { part: GoalPart; page: GoalPage; edits: DesignGoalEdits; edit: Edit }) {
+function Targets({ part, page, edits, edit, guided }: { part: GoalPart; page: GoalPage; edits: DesignGoalEdits; edit: Edit; guided: boolean }) {
   const groups = page.groups.filter(g => g.part === part)
   const locked = useContext(Locked)
   const open = groups.flatMap(g => g.rows).filter(r => r.can_confirm)
   const days = groups.flatMap(g => g.make_up ?? []).filter(m => m.can_confirm)
+  const bySiteType = groups.flatMap(g => g.rows).find(r => r.on && r.source?.site_type)?.source
   const yes = (all: { id: string }[]) => Object.fromEntries(all.map(x => [x.id, { confirmed: true }]))
   return (
     <div className="flex flex-col gap-3">
@@ -231,7 +251,9 @@ function Targets({ part, page, edits, edit }: { part: GoalPart; page: GoalPage; 
               <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="font-semibold text-text">{x.name}</span>
                 {x.value && <span className="text-muted">{x.value}</span>}
-                <button type="button" className={link} onClick={OPEN[x.place.id]}>Set in {x.place.name} ›</button>
+                <button type="button" className={link} onClick={OPEN[x.place.id]}>
+                  Set in {guided && x.place.id === 'solver' ? `Expert, ${x.place.name}` : x.place.name} ›
+                </button>
               </p>
               <p className={`mt-0.5 ${note}`}>{x.hint}</p>
             </li>
@@ -240,16 +262,16 @@ function Targets({ part, page, edits, edit }: { part: GoalPart; page: GoalPage; 
       )}
       {part === 'reliability' && page.not_yet.length > 0 && (
         <div className="rounded-control border border-dashed border-border-2 px-3 py-2">
-          <p className="text-[12px] font-semibold text-text">Not yet available</p>
+          <p className="text-[12px] font-semibold text-text">Not available yet</p>
           <ul className={`mt-1 ${note}`}>{page.not_yet.map(x => <li key={x.name}><span className="text-text">{x.name}.</span> {x.why}</li>)}</ul>
         </div>
       )}
       {part === 'reliability' && page.no_reliability && <p role="status" className="text-[12px] text-warn">{page.no_reliability}</p>}
-      {open.length + days.length > 0 && (
-        <p className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${note}`}>
-          <Btn disabled={locked} onClick={() => { edit({ rows: yes(open), make_up: yes(days) }); focusOn(part) }}>Confirm all proposed values</Btn>
-          <span>The site type decides them. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></span>
-        </p>
+      {open.length + days.length > 1 && (
+        <p><Btn disabled={locked} onClick={() => { edit({ rows: yes(open), make_up: yes(days) }); focusOn(part) }}>Confirm all proposed values</Btn></p>
+      )}
+      {bySiteType && (
+        <p className={note}>The site type decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
       )}
       {groups.some(g => g.make_up || g.rows.some(r => r.on && r.source)) && <div className="text-[10.5px]"><AssumedKey /></div>}
     </div>
@@ -290,7 +312,7 @@ function Group({ group: g, titled, edits, edit }: { group: GoalGroup; titled: bo
                 onChange={v => edit({ make_up: { [m.id]: { value: v } } })} />
             </div>
             <p className={`mt-0.5 ${note}`}>{m.hint}</p>
-            <Source source={m.source} />
+            <Source source={m.source} name={m.name} confirm={m.can_confirm ? () => edit({ make_up: { [m.id]: { confirmed: true } } }) : undefined} />
           </li>
         )}
       </ul>
@@ -301,7 +323,7 @@ function Group({ group: g, titled, edits, edit }: { group: GoalGroup; titled: bo
 function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boolean; value?: string }; edit: Edit }) {
   const locked = useContext(Locked)
   const on = typed?.on ?? r.on
-  const set = (x: { on?: boolean; value?: string }) => edit({ rows: { [r.id]: x } })
+  const set = (x: { on?: boolean; value?: string; confirmed?: boolean }) => edit({ rows: { [r.id]: x } })
   return (
     <li className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -314,7 +336,7 @@ function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boole
         {r.hint && <p className={`mt-0.5 ${note}`}>{r.hint}</p>}
         {r.off_note && !on && <p className={`mt-0.5 ${note}`}>{r.off_note}</p>}
         {r.within && <p className="mt-0.5 text-[11.5px] leading-snug text-text">{r.within}</p>}
-        {on && r.source && <Source source={r.source} />}
+        {on && r.source && <Source source={r.source} name={r.name} confirm={r.can_confirm ? () => set({ confirmed: true }) : undefined} />}
       </div>
     </li>
   )
@@ -337,14 +359,24 @@ function Value({ name, word, unit, value, problem, onChange }: {
   </>)
 }
 
-const Source = ({ source: s }: { source: GoalSource }) => (
-  <p className="mt-1 text-[10.5px]"><AssumedChip source={s.text} typed={s.typed} confirmed={s.confirmed} /></p>
-)
+/** Where a value comes from, with the button that confirms this one. The button goes away, so the focus stays in the row. */
+function Source({ source: s, name, confirm }: { source: GoalSource; name: string; confirm?: () => void }) {
+  const locked = useContext(Locked)
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px]">
+      <AssumedChip source={s.text} typed={s.typed} confirmed={s.confirmed} />
+      {confirm && (
+        <button type="button" className={`${link} disabled:cursor-not-allowed disabled:opacity-40`} disabled={locked} aria-label={`Confirm: ${name}`}
+          onClick={e => { confirm(); e.currentTarget.closest('li')?.querySelector('input')?.focus() }}>Confirm</button>
+      )}
+    </p>
+  )
+}
 
 /** The defaults the project still assumes: the list and the "Keep" of the other sections, for all of them at once. */
 function Assumed() {
   const { flow } = useProjectFlow()
   const items = useMemo(() => assumedItems((flow?.sections ?? []).flatMap(s => s.items)), [flow])
   if (!flow) return <p role="status" className={note}>Reading the project’s values…</p>
-  return items.length ? <AssumptionsCard items={items} /> : <p className="text-[12px] text-text">No assumed value is left to confirm.</p>
+  return items.length ? <><p className={`mb-2 ${note}`}>Kept at once, without “Save goal”.</p><AssumptionsCard items={items} /></> : <p className="text-[12px] text-text">No assumed value is left to confirm.</p>
 }

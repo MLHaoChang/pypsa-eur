@@ -66,12 +66,13 @@ MINIMISE = {
 NOT_YET_MINIMISED = {C.LIFETIME_COST: "Not available yet: the run can only search for the lowest investment."}  # fmt: skip
 INTERRUPTIONS = {
     "name": "Interruptions",
-    "why": "The outage simulation does not count single outages yet.",
+    "why": "The outage simulation does not count single interruptions yet.",
 }
 NO_RELIABILITY = (
     "No reliability goal is ticked, so the cheapest design adds nothing for outages."
 )
-NO_PROPOSAL = "No proposal: type your own value."
+NO_PROPOSAL = "No proposal. Tick it to type your own value."
+NO_VALUE = "has no value yet"
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
 PLACES = {
@@ -147,7 +148,7 @@ def _parsed(
 ) -> tuple[float | None, str]:
     """The limit a typed text stands for, or None with what is wrong. ``hours``: hours of a year."""
     if not text.strip():
-        return None, "has no value yet"
+        return None, NO_VALUE
     try:
         value = float(text)
     except ValueError:
@@ -339,6 +340,24 @@ def _removed(rows: list[_Row], before: list[_Row]) -> list[str]:
     return [f"Saving removes the {x} from the project." for x in names]
 
 
+#: What a limit still does that is not part of the goal.
+STILL = {
+    "lole": "the project’s other reliability studies still use it",
+    "co2": "it still limits the cost optimisation",
+}
+
+
+def _left_out(name: str, why: str, config: Mapping) -> str:
+    """A limit of the project that the goal does not count: what it still does, and how to remove it. A row the site
+    cannot have is not on the page, so its limit cannot be emptied there."""
+    index, field = next((k[0], f) for k, (f, n) in G.SETTINGS.items() if n == name)
+    amount = f"{W._plain(config[field], 12)} {W._UNITS[C.INDICES[index].unit]}"
+    said = f"The {_setting_name(name)} of {amount} is not part of the goal, but {STILL[index]}."  # fmt: skip
+    if why.startswith("this site has no"):
+        return f"{said} The goal leaves it out because {why}."
+    return f"{said} To remove it, tick it, empty its field and untick it again."
+
+
 def _setting_name(name: str) -> str:
     return name.replace("CO2", "CO₂")
 
@@ -429,7 +448,7 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
             sentence += f" Not counted yet: {W._and(told[x].inside for x in wrong)}."
         # One with a wrong number is left out for now only, and that is said already.
         said = {G.SETTINGS[r.scope[:2]][1] for r in rows if r.held and r.id in wrong}
-        notes += [f"The {_setting_name(name)} set in the project is not part of the goal: {why}." for name, why in found.left_out if name not in said]  # fmt: skip
+        notes += [_left_out(name, why, now) for name, why in found.left_out if name not in said]  # fmt: skip
         if patch is not None:
             patch[G.FIELD] = G.validate(patch[G.FIELD])
     except G.GoalError as e:
@@ -438,6 +457,7 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
     counted = any(r.on for r in rows if r.scope[1] != C.WHOLE_SITE)
     return {
         "sentence": sentence,
+        "stored": raw is not None and not damaged,
         "changed": changed,
         "problem": {"id": problems[0][0], "text": problems[0][1]} if problems else None,
         "patch": None if problems else patch,
@@ -477,7 +497,7 @@ def _wrong(row: _Row, offer: G.Offer) -> tuple[str, str] | None:
     """Why a ticked row cannot stand: after its name, and as the sentence beside it. None when it can."""
     limit, why = _value(row, row.text)
     if limit is None:
-        return why, f"This {why}."
+        return why, f"This {why}." + (" Type one, or untick it." if why == NO_VALUE else "")  # fmt: skip
     settings = {row.scope[:2]: (row.limit, row.source)} if row.held else {}
     try:
         G.counted(_stored_form(row), settings, offer)
@@ -505,7 +525,8 @@ def _make_up_rows(rows: list[_Row], edits: Edits) -> dict[str, dict]:
             "can_confirm": r.make_up.source.kind == C.ASSUMED
             and not r.make_up_confirmed,
             "why": why,
-            "problem": why and f"This {why}.",
+            "problem": why
+            and f"This {why}." + (" Type one." if why == NO_VALUE else ""),  # fmt: skip
         }
     return out
 
@@ -513,7 +534,12 @@ def _make_up_rows(rows: list[_Row], edits: Edits) -> dict[str, dict]:
 def _source(s: C.Source | None, confirmed: bool) -> dict | None:
     if s is None:
         return None
-    return {"text": W._clean(s.text), "typed": s.kind == "user", "confirmed": confirmed}
+    return {
+        "text": W._clean(s.text),
+        "typed": s.kind == "user",
+        "confirmed": confirmed,
+        "site_type": s == G.SITE_TYPE,
+    }
 
 
 def _every_period(periods: tuple[str, ...]) -> str:
@@ -534,7 +560,7 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
                 unit = W._UNITS.get(p.contract_unit, W._clean(p.contract_unit, 20))
                 reference = f"Contract: {W._plain(p.contract)} {unit}."
             elif subject == C.EXPORT:
-                reference = "A share is counted against what the plant as first dimensioned would export without failures, on the same weather."
+                reference = "A share is counted against what the plant as first sized would export without failures, on the same weather."
             out[subject, product] = {
                 "id": f"{subject}/{product or ''}",
                 "title": W._clean(p.label if p else product or TITLES[subject]),

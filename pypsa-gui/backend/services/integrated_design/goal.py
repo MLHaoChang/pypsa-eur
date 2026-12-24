@@ -39,6 +39,8 @@ from services.integrated_design import contracts as C
 from services.study_chain.record import PROVENANCES
 
 FIELD = "design_goal"
+#: The source of a limit that the site type decides.
+SITE_TYPE = C.Source(C.ASSUMED, "site type default")
 #: The targets whose limit is a setting of its own, by index and subject, with that setting and its name in the app.
 SETTINGS = {
     ("lole", C.ALL_LOAD): ("target_lole_h", "allowed shortfall"),
@@ -230,7 +232,7 @@ def settings_of(config: Mapping, template: Mapping | None, offer: Offer) -> dict
         if lole["value"] is not None:
             out[hours] = lole["value"], C.Source(C.ASSUMED, "template value")
         elif lole["assumed"] is not None:
-            out[hours] = lole["assumed"], C.Source(C.ASSUMED, "site type default")
+            out[hours] = lole["assumed"], SITE_TYPE
     for t in offer.proposed:
         if t.duration == C.ANY_LENGTH and (t.index, t.subject) in SETTINGS:
             out.setdefault((t.index, t.subject), (t.limit, t.source))
