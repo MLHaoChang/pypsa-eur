@@ -294,7 +294,10 @@ class _Inputs:
             self.island_raw = None
         from services.solver.island import settled_study
         # A study stored before the "checked nothing" rule reads as one run today (GK A M1).
-        self.island_study = settled_study(_read_json(self.dir / "campus_electrical" / "island_study.json"))
+        from services.campus_electrical_service import island_study_outdated
+
+        study = _read_json(self.dir / "campus_electrical" / "island_study.json")
+        self.island_study = settled_study(study, refused=island_study_outdated(self.dir, study))
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
         self.study_corrected = study_corrected

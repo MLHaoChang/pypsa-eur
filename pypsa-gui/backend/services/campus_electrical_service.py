@@ -2523,6 +2523,46 @@ def island_study_refusal(project) -> dict | None:
     return _study_refusal(IslandMultiPeriodRefusal(years)) if years else None
 
 
+@functools.lru_cache(maxsize=32)
+def _loses_power(key: tuple) -> bool:
+    """Whether the saved network ``_file_key`` names has a line or transformer with a loss (``line_losses.touches``).
+    PyPSA leaves a column out where every value is the default."""
+    import xarray as xr
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        return any(
+            (f"{cls}_r" in ds.variables and bool((ds[f"{cls}_r"] > 0).any()))
+            or (f"{cls}_type" in ds.variables and bool((ds[f"{cls}_type"].astype(str) != "").any()))
+            for cls in ("lines", "transformers")
+        )
+
+
+ISLAND_LOSSES_CHANGED = (
+    "this study was run {then} line losses, and the project now solves {now} them; run it again"
+)
+
+
+def island_study_outdated(d: Path, study) -> str | None:
+    """Why the stored island study is not the one that the project in ``d`` runs today, else None: its solves
+    count line losses when the project's does (E1-58), and before they never did."""
+    from routers.projects import _solver_config_from_dict
+    from services.solver import line_losses
+
+    if not isinstance(study, dict):
+        return None
+    try:
+        path = d / SOLVER_CONFIG_FILE
+        cfg = _solver_config_from_dict(json.loads(path.read_text()) if path.is_file() else {})
+        now = bool(line_losses.solve_kwargs(cfg)) and _loses_power(_file_key(d / "network.nc"))
+    except Exception as exc:  # noqa: BLE001 - what can't be read says nothing about the study
+        logger.info("island: whether the study counts line losses could not be read: %s", exc)
+        return None
+    then = study.get("line_losses") is True
+    if then == now:
+        return None
+    return ISLAND_LOSSES_CHANGED.format(then="with" if then else "without", now="with" if now else "without")
+
+
 def _study_refusal(exc) -> dict:
     return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
 
@@ -2568,12 +2608,13 @@ def get_island(project) -> dict:
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
             unit_controls = _unit_controls(config, valid)
+    stored = json.loads(study.read_text()) if study.is_file() else None
+    refused = multi_period_reason(refusal["years"]) if refusal else island_study_outdated(sidecar.parent, stored)
     return {"config": config,
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": settled_study(json.loads(study.read_text()), refused=multi_period_reason(refusal["years"])
-                                   if refusal else None) if study.is_file() else None,
+            "study": settled_study(stored, refused=refused),
             "study_refusal": refusal,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
@@ -2887,14 +2928,14 @@ def run_island_study(project, scenarios=None) -> dict:
     per scenario, the cost of seamless islanding and the binding rows with
     their duals. ``scenarios`` defaults to the sidecar's. The solves are the
     plain LOPF with HiGHS and the island rows, not the project's own solver
-    settings (ledgered). Stored beside the campus run and returned."""
+    settings (ledgered), except that they count line losses when it does. Stored beside the campus run and returned."""
     import dataclasses
 
     import pypsa
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver import battery_wear
+    from services.solver import battery_wear, line_losses
     from services.solver.island import (
         IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
     )
@@ -2926,14 +2967,15 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
         out = island_study(n, island, scenarios=scenarios, solve=lambda net, rows, **kw: _default_solve(
-            net, battery_wear.wrap_lp(net, rows, real), **kw))
+            net, battery_wear.wrap_lp(net, rows, real), **line_losses.solve_kwargs(cfg), **kw))
     except IslandMultiPeriodRefusal as exc:
         raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))
     out["model"] = ("hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment "
-                    "where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve")
+                    "where the sidecar asks for it; the wear of battery cells is charged and line losses are counted as in the project's own solve")
+    out["line_losses"] = bool(line_losses.solve_kwargs(cfg)) and line_losses.touches(n, cfg)
     out["scenarios"] = list(scenarios or island["requirements"]["scenarios"])
     atomic_write_text(study_path, json.dumps(out, indent=2))
     return out

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The island studies (cost of island capability, and the check that the plan survives as an island) count line losses when the project has them switched on. A stored cost study that was run without them reads as not checked.
