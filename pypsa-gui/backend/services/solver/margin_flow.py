@@ -664,7 +664,9 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         lower=0.0, upper=upper, name=f"{name}_flow"
     ).labels.to_numpy()
 
-    def add(rows: list[dict[int, float]], sign: str, rhs, what: str, sizes=None, more=None):
+    def add(
+        rows: list[dict[int, float]], sign: str, rhs, what: str, sizes=None, more=None
+    ):
         """All ``rows`` as one constraint: adding them one by one takes minutes for a year of hours. ``sizes``: per
         row, a size that bounds it. ``more``: per row, further ``(label, factor)`` terms."""
         if not rows:
