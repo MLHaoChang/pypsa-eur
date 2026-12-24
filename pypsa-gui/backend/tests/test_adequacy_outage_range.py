@@ -8,6 +8,8 @@ against a goal (integrated design, issue 04, part 3).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pypsa
@@ -137,6 +139,28 @@ def test_interruptions_by_feeders_raise_both_ends():
     short = bare["hours_per_year"] / 8760
     both = bare["range"][0] * 0.98 + more * (1 - short)
     assert row["range"][0] == pytest.approx(both)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"periods": ((2030, 0, 4), (2035, 4, 8))},
+        {"periods": (("ALL", 0, 8),), "stretches": (4,)},
+    ],
+)
+def test_the_hour_before_modelled_hours_is_their_own_last_one(kw):
+    """One feeder, out with the chance 0.02 and repaired in 1 hour of 50. Its load is
+    off in the last of the first four hours alone, so only the first of those begins
+    with a load that comes on: 0.02. Every other hour on begins one where the feeder
+    was in: 0.02 / 50."""
+    weights = np.repeat([1000.0, 2000.0], 4)
+    x = replace(_inputs([], hours=8, **kw), weights=weights)
+    load = np.array([5.0, 5.0, 5.0, 0.0, 5.0, 5.0, 5.0, 5.0])
+    got = fi.per_period(x, [fi.Feeders("it", (("f", 0.02, 50.0, None),), load)])
+    first, second = 1000 * (0.02 + 2 * 0.02 / 50), 2000 * 4 * 0.02 / 50
+    counts = [p[of.ALL_LOAD][0] for p in got.values()]
+    want = [first, second] if len(got) == 2 else [first + second]
+    assert counts == pytest.approx(want)
 
 
 # -- the batches of the study --
