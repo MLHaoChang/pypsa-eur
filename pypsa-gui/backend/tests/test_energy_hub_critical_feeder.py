@@ -1194,6 +1194,29 @@ def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
     assert pay["lole_ci"][1] >= worst["lole_hours"]
 
 
+@pytest.mark.parametrize(
+    "goal, verdict", [(14.7, "fail"), (19.0, "inconclusive"), (23.0, "pass")]
+)
+def test_a_goal_between_the_usual_and_the_worst_starts_is_not_decided(goal, verdict):
+    """Four hours of load each evening on one set: 14.9 h a year, 14.6 of them the feeder's, and 21.4 at the worst
+    chance of a failed start, 6.8 without the feeder. So 19 h was a pass when the feeder was left out there."""
+    n = _hub_with_one_critical_feeder()
+    n.generators["start_failure_rate"] = float("nan")
+    n.generators["p_nom"] = [70.0, 1.0]
+    evening = (np.arange(HOURS) % 24 >= 16) & (np.arange(HOURS) % 24 < 20)
+    for load, mw in (("town", 50.0), ("hospital", 10.0)):
+        n.loads_t.p_set[load] = np.where(evening, mw, 0.0)
+    sec = _run(n, _pack(goal)).sections["certification"]
+    pay = sec.payload
+    assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(14.6)
+    assert (
+        pay["lole_h_per_year"] < 15.5 and pay["worst_starts"]["lole_h_per_year"] > 19.5
+    )
+    assert pay["verdict"] == verdict
+    if verdict == "inconclusive":
+        assert "not with the worst one measured" in sec.note
+
+
 def test_the_generic_site_without_its_second_feeder_still_fails_certification():
     # DC COH 29 (GK A F2), the negative control for the certifying test above:
     # the same site on ONE feeder (0.005 unavailability, 72 h repair) is out

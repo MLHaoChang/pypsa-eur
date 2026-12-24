@@ -368,17 +368,33 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
         # Before what is too rare for the draws goes on top.
         "range_h": out["lole_ci"],
         "text": worst_text(
-            float(other["lole_hours"]) / years, float(res["lole_hours"]) / years
+            float(other["lole_hours"]) / years,
+            float(res["lole_hours"]) / years,
+            apart=_below(other, res),
         ),
     }
     return out
 
 
-def worst_text(per_year: float, usual: float) -> str:
-    """``usual``: the hours a year at the assumed chance. More failures never help, so fewer hours are chance."""
+def _below(other: dict, res: dict) -> bool:
+    """Whether the whole range of ``other`` lies below that of ``res``."""
+    if other.get("lole_ci") is None or res.get("lole_ci") is None:
+        return False
+    return float(other["lole_ci"][1]) < float(res["lole_ci"][0])
+
+
+def worst_text(per_year: float, usual: float, *, apart: bool = False) -> str:
+    """``usual``: the hours a year at the assumed chance. More failures never help, so fewer hours are chance, unless
+    the two ranges lie ``apart``: then no reader should trust them."""
     from services.adequacy.start_failures import START_FAILURE_HIGH
 
     often = f"({100 * START_FAILURE_HIGH:.3g} % of the starts)"
+    if per_year < usual and apart:
+        return (
+            f"The simulation with generators that fail to start as often as the worst ones measured {often} gave fewer "
+            f"hours than this one ({per_year:.3g} h/yr), by more than chance explains. That can't be right: don't rely "
+            "on this result, and run the study again with another random seed."
+        )
     if per_year < usual:
         return (
             f"Generators that fail to start as often as the worst ones measured {often} make no difference that this "

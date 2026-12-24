@@ -296,6 +296,23 @@ def test_fewer_hours_at_the_worst_values_are_called_chance():
     )
 
 
+@pytest.mark.parametrize(
+    "low, says", [(2.9, "make no difference"), (3.1, "That can't be right")]
+)
+def test_only_ranges_that_meet_are_called_chance(low, says):
+    site = sampled_fleet(_net())
+
+    def run(hours, ci):
+        block = {"lole_hours": hours, "lole_ci": ci, "eue_ci": ci}
+        return {
+            **block,
+            "by_period": {lab: dict(block) for lab, _s, _e in site.periods},
+        }
+
+    out = start_range.raised_by(run(3.5, [low, 4.0]), run(2.8, [2.6, 3.0]), site)
+    assert says in out["worst_starts"]["text"]
+
+
 def test_without_sets_nothing_changes_with_or_without_the_module():
     fleet = sampled_fleet(_net(carrier="solar"))
     own = _run(fleet, (), 300, 7)
