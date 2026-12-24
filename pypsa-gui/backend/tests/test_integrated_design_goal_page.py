@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
+from services import network_lengths
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
 from services.integrated_design import goal_page as P
@@ -500,6 +501,39 @@ def test_the_page_of_an_open_project_is_changed_stored_and_read_back(client, api
 )
 def test_a_body_nobody_can_mean_is_refused(client, api_project, body):
     assert client.post(_url(api_project("goal"), "check"), json=body).status_code == 422
+
+
+ODD = (True, "3", [], {}, [1], {"a": [1]}, float("nan"), float("inf"), -1, 10**400, 1e15, "\ud800")  # fmt: skip
+
+
+@pytest.mark.parametrize("odd", ODD, ids=lambda x: ascii(x)[:20])
+def test_a_saved_setting_of_the_wrong_kind_is_not_set(client, api_project, project_storage_dir, monkeypatch, odd):  # fmt: skip
+    """A project that is not open is read from its file, which can come from elsewhere."""
+    name = api_project("goal")
+    d = project_storage_dir(name)
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: None)
+    (d / "eh_template.json").write_text("{}")
+    usual = client.get(_url(name)).json()
+    keys = ("target_lole_h", "co2_limit_t_per_yr", "min_cfe_share", "min_renewable_fraction", "co2_price",
+            "co2_price_per_period", "capex_budget_per_period", "investment_periods", "site_archetype")  # fmt: skip
+    for key in keys:
+        for value in (odd, {"2030": odd}):
+            config = {key: value, "multi_investment_periods": True}
+            (d / "solver_config.json").write_text(json.dumps(config))
+            for r in (client.get(_url(name)), client.post(_url(name, "check"), json={})):  # fmt: skip
+                assert r.status_code == 200, (key, value)
+                if key not in ("site_archetype", "co2_price_per_period", "investment_periods"):  # fmt: skip
+                    assert r.json()["elsewhere"] == usual["elsewhere"], (key, value)
+                    assert r.json()["groups"] == usual["groups"], (key, value)
+    (d / "solver_config.json").write_text("{}")
+    for block in ({"pack_overrides": odd}, {"pack_overrides": {"target_lole_h": odd}}, {"recommended_archetype": odd}):  # fmt: skip
+        (d / "eh_template.json").write_text(json.dumps(block))
+        assert client.get(_url(name)).status_code == 200, block
+
+
+def test_the_largest_number_of_days_is_refused():
+    v = page(make_up={"h2": "1e15"})
+    assert v["problem"]["text"] == f"“{P.MAKE_UP}” is too large."
 
 
 def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_user, other_org_client):  # fmt: skip

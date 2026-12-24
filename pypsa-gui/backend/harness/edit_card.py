@@ -1260,9 +1260,11 @@ def _goal_rows(old: dict | None, new: dict | None) -> list[dict]:
             continue
         cell = now or was
         row = _solver_row(f"{_DESIGN_GOAL}.{key}", was and was.value, now and now.value)
-        row.update(old=was and was.value, new=now and now.value, unit=cell.unit,
+        text = isinstance(cell.value, str)
+        row.update(old=was and (was.shown if text else was.value), new=now and (now.shown if text else now.value),
+                   unit=cell.unit,
                    label=f"Integrated design goal \u00b7 {cell.label}")
-        if cell.shown != cell.value:
+        if not text and cell.shown != cell.value:
             row["display"] = {"old": was and was.shown, "new": now and now.shown, "unit": cell.unit}
         rows.append(row)
     return rows
@@ -1342,8 +1344,12 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
         if key == _DESIGN_GOAL:
             from services.integrated_design import goal_card
 
-            cell = goal_card.cells(value).get(sub)
-            out.append(cell and cell.value)
+            cell, asked = goal_card.cells(value).get(sub), goal_card.cells(args["partial"][key]).get(sub)
+            shown = cell and (cell.shown if isinstance(cell.value, str) else cell.value)
+            # A text is compared as it is stored, not as the card shows it.
+            if cell and asked and cell.value != asked.value and shown == row["new"]:
+                shown = cell.value
+            out.append(shown)
             continue
         out.append(_setting((value or {}).get(sub) if sub else value))
     return out

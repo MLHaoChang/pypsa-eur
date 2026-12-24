@@ -98,6 +98,27 @@ def test_what_is_stored_is_read_back_value_by_value(grid):  # noqa: F811
     assert edit_card._solver_readback(args, before) == [r["new"] for r in before]
 
 
+def test_a_text_is_shown_without_marks_and_compared_as_it_is_stored(grid):  # noqa: F811
+    new = {"minimise": "capex", "targets": [share("h2", source={"kind": "library", "text": "a\n\u202econtract"})]}  # fmt: skip
+    args, rows = {"partial": {"design_goal": new}}, card(new)["rows"]
+    at = [r["field"].endswith(".source") for r in rows].index(True)
+    assert rows[at]["new"] == "library: a contract"
+    store(new)
+    assert edit_card._solver_readback(args, rows) == [r["new"] for r in rows]
+    other = copy.deepcopy(new)
+    other["targets"][0]["source"]["text"] = "a contract"
+    # Stored is not what was asked, though it looks the same: not verified.
+    args = {"partial": {"design_goal": other}}
+    assert edit_card._solver_readback(args, rows)[at] != rows[at]["new"]
+
+
+def test_two_products_with_names_cut_to_the_same_one_are_told_apart():
+    long = [share("p" * 150 + x) for x in "ab"]
+    cells = goal_card.cells({"minimise": "capex", "targets": long})
+    limits = [c.label for k, c in cells.items() if k.endswith(".limit")]
+    assert len(set(limits)) == 2 and limits[1].replace(" (2)", "") == limits[0]
+
+
 def test_a_missed_amount_has_the_unit_it_was_set_in():
     missing = {"index": "not_delivered", "subject": "product", "product": "h2", "limit": 5.0, "unit": "t/yr"}  # fmt: skip
     cells = goal_card.cells({"minimise": "capex", "targets": [missing, {**missing, "subject": "export", "product": None, "unit": "MWh/yr"}]})  # fmt: skip

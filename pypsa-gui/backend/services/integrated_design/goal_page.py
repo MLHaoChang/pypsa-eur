@@ -151,7 +151,7 @@ def _parsed(
         value = math.nan
     if not math.isfinite(value) or value < 0:
         return None, "needs a number of 0 or more"
-    if value > C.LARGEST:
+    if value >= C.LARGEST:
         return None, "is too large"
     if share_of == C.OF_CONTRACT and value > 100:
         return None, "cannot be more than 100 %"
@@ -338,8 +338,26 @@ def _setting_name(name: str) -> str:
 # ── the page ─────────────────────────────────────────────────────────────────
 
 
+def _usable(config: Mapping) -> dict:
+    """The settings without a value of the wrong kind, which a saved file can hold: such a one is not set. The goal
+    itself has a check of its own (``goal.validate``)."""
+
+    def number(x: Any) -> bool:
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < C.LARGEST  # fmt: skip
+
+    out = dict(config)
+    for key in ("target_lole_h", "co2_limit_t_per_yr", "min_cfe_share", "min_renewable_fraction", "co2_price"):  # fmt: skip
+        if not number(out.get(key)):
+            out[key] = None
+    for key in ("capex_budget_per_period", "co2_price_per_period"):
+        x = out.get(key)
+        out[key] = {k: v for k, v in x.items() if number(v)} if isinstance(x, Mapping) else None  # fmt: skip
+    return out
+
+
 def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tuple[str, ...] = (), edits: Edits = Edits()) -> dict:  # fmt: skip
     """The page for the solver settings ``config``, with ``edits`` on top."""
+    config = _usable(config)
     raw, notes, damaged = config.get(G.FIELD), [], False
     try:
         stored = {"minimise": C.CAPEX} if raw is None else G.validate(raw)

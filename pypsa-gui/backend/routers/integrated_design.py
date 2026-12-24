@@ -114,14 +114,13 @@ def _goal_page(
 ) -> dict:
     config = reliability_goal.stored_config(proj.directory) or {}
     template = flow_service.read_template(proj.directory)
-    staged = (
-        config.get("multi_investment_periods")
-        and config.get("investment_periods")
-        or ()
-    )
-    return goal_page.view(
-        config, template, _offer(proj, template), tuple(str(x) for x in staged), edits
-    )
+    if template and not isinstance(template.get("pack_overrides") or {}, dict):
+        template = {**template, "pack_overrides": None}
+    staged = config.get("investment_periods")
+    if not config.get("multi_investment_periods") or not isinstance(staged, list):
+        staged = []
+    periods = tuple(str(x) for x in staged if type(x) is int and abs(x) < 10**9)
+    return goal_page.view(config, template, _offer(proj, template), periods, edits)
 
 
 @router.get("/{name}/integrated-design/goal")

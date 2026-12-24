@@ -16,10 +16,14 @@ from . import contracts as C
 from . import words as W
 
 
+#: Marks that turn the direction of a text around, so that it reads as something else.
+_TURNS = dict.fromkeys((0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))  # fmt: skip
+
+
 class Cell(NamedTuple):
     label: str
     value: Any
-    #: What the card shows instead of the stored value: a share in percent.
+    #: What the card shows of the stored value: a share in percent, a text without line breaks and invisible marks.
     shown: Any
     unit: str
 
@@ -42,11 +46,15 @@ def cells(goal: Mapping | None) -> dict[str, Cell]:
     if "targets" not in goal:
         return out
     # With a list the goal is the list; without one the project's limits and the proposals count.
+    names: dict[str, int] = {}
     count = len(goal["targets"])
     out["targets"] = Cell("number of targets", count, count, "")
     for t in goal["targets"]:
         scope = (t["index"], t["subject"], t.get("product"), t.get("duration", C.ANY_LENGTH))  # fmt: skip
         id_, of = "/".join(x or "" for x in scope), _of(t)
+        # Long names can be cut to the same one.
+        names[of.name] = nth = names.get(of.name, 0) + 1
+        name = of.name if nth == 1 else f"{of.name} ({nth})"
         values = {"counts": ("counts", not t.get("off", False), "")}
         if "limit" in t:
             values["limit"] = (
@@ -61,8 +69,12 @@ def cells(goal: Mapping | None) -> dict[str, Cell]:
             if key in t:
                 values[key] = (word, f"{t[key]['kind']}: {t[key]['text']}", "")
         for key, (word, value, unit) in values.items():
-            shown = round(value * of.scale, 9) if key == "limit" else value
-            out[f"{id_}.{key}"] = Cell(f"{of.name} · {word}", value, shown, unit)
+            shown = value
+            if key == "limit":
+                shown = round(value * of.scale, 9)
+            elif isinstance(value, str):
+                shown = W._clean(value.translate(_TURNS), len(value) + 1)
+            out[f"{id_}.{key}"] = Cell(f"{name} · {word}", value, shown, unit)
     return out
 
 
