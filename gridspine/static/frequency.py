@@ -56,6 +56,7 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 
 #: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
@@ -699,7 +700,8 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     ``cold`` gensets join at ``start_s`` + ``sync_s`` from P = 0. A UPS
     carries the hour's draw of its ``it_load``; its stored energy is
     ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``."""
-    from gridspine.static.island_flow import IslandSettings, _build
+    refuse_built(campus)
+    from gridspine.static.island_flow import IslandSettings, _build, p_range
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
     soc = soc or {}
@@ -718,7 +720,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
             continue
         if r["kind"] == "genset":
             join = (v["start_s"] + v["sync_s"]) if uid in cold else 0.0
-            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, 0.0, p_n,
+            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, *p_range("genset", p_n, p0),
                             r=v["droop_pct"] / 100.0 if "droop_pct" in v else math.nan, h=v["H_s"], t_g=v["T_g_s"],
                             isochronous=r["block"]["governor"] == "isochronous",
                             step_mw=v["load_step_max_pct"] / 100.0 * p_n, ramp_mw_per_s=v["ramp_pu_per_s"] * p_n,
@@ -726,8 +728,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
                             unit_mw=v.get("unit_mw", math.nan)))
             continue
         control = r["block"].get("control")
-        lo = -p_n if r["kind"] == "bess" else 0.0
-        hi = p_n if r["kind"] == "bess" else p0
+        lo, hi = p_range(r["kind"], p_n, p0)
         if control in ("gfm_droop", "gfm_vsm"):
             out.append(Unit(uid, control, p0, p_n, s_n, lo, hi,
                             r=v["droop_pct"] / 100.0, h=v.get("H_v_s", 0.0), tau_f=v.get("tau_f_s", 0.0),
@@ -1168,6 +1169,7 @@ def emt_inputs(campus, rows):
     weakest converter bus over the converter MVA). The online sources are
     those built in the hour's period (``status`` 1), running or not: a
     genset with island data starts on islanding."""
+    refuse_built(campus)
     from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
     from gridspine.static.island_sc import island_fault_levels
 
@@ -1412,6 +1414,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
     not run. ``unclear``: the requirements with two values (``two_values``)."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -1848,6 +1851,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     that breaks no other limit then has ``ok`` None and says so in
     ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
     sets, are not judged at all."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -2237,6 +2241,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     an event has no cut. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly

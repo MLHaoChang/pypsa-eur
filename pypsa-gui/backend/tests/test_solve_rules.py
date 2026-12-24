@@ -1,6 +1,7 @@
 """A stored plan reads out of date when a solve rule reaches its project and the solve did not record it."""
 
 import copy
+import dataclasses
 import types
 
 import pypsa
@@ -87,6 +88,11 @@ def test_the_optimisation_verdict_and_the_figures_guard_follow_the_record(
         R, "RULES", {"battery": (1, lambda net, _cfg: len(net.storage_units) > 0)}
     )
     assert state() == "stale" and not solve_matches_inputs(ctx)
+    solved = dataclasses.replace(runs.read(ctx), dispatch="fresh")
+    for current, only in ((solved.current, True), (("edited", None), False)):
+        read = dataclasses.replace(solved, current=current)
+        monkeypatch.setattr(runs, "read_runs", lambda _ctx=None, read=read: read)
+        assert runs.only_rules_changed(ctx) is only
     assert {k: v for k, v in n.meta.items() if k != R.META_KEY} == {
         k: v for k, v in before.items() if k != R.META_KEY
     }

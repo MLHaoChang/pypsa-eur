@@ -36,6 +36,7 @@ import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
 import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
+import { RULES_CHANGED_SENTENCE, useOnlyRulesChanged } from '../hooks/useOnlyRulesChanged'
 import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
 import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
 import { componentLabel } from '../utils/componentLabels'
@@ -508,7 +509,7 @@ export default function AppHeader() {
         : result.downloadMode === 'download' ? ' — downloaded'
         : result.downloadMode === 'reused' ? ' — updated saved file'
         : '' // 'picker' — first save / location chosen
-      toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
+      if (!result.side_files_warning) toast.success(`Saved · ${result.saved}${suffix}${result.layoutHint}`)
       setSavedFlash(true)
       // Cancel any in-flight flash timer before scheduling a new one so
       // back-to-back saves don't queue multiple deferred resets.
@@ -673,10 +674,11 @@ export default function AppHeader() {
   // Held until the kind is known, so a study's header never flashes Run LOPF.
   const kindPending = useOpenProjectKindPending()
   const staleKinds = useStaleRunKinds()
+  const rulesOnly = useOnlyRulesChanged() && !staleKinds.includes('Study')
   const uncheckedKinds = useUncheckedRunKinds()
   // "Out of date" and "unchecked" are separate words: an unchecked kind is never read as current (PG-04b).
   const staleText = [
-    staleKinds.length ? staleKindsSentence(staleKinds) : '',
+    staleKinds.length ? (rulesOnly ? RULES_CHANGED_SENTENCE : staleKindsSentence(staleKinds)) : '',
     uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds) : '',
   ].filter(Boolean).join(' ')
 

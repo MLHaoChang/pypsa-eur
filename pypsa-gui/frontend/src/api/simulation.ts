@@ -774,8 +774,14 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
-  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  /** Electrolysers built but never run: their fixed cost is in the cost of hydrogen. */
+  idle_electrolysers?: string[] | null
+  /** A cost above is withheld: an older rule worked it out, and its note says which. */
   unit_costs_out_of_date?: boolean
+  /** Why there is no cost per MWh. */
+  lcoe_note?: string | null
+  /** A study from before E1-28: its cost per MWh is withheld. */
+  lcoe_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -1031,6 +1037,8 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
+  /** Why the cost at target is withheld: an older rule worked it out. */
+  cost_note?: string | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1673,6 +1681,8 @@ export const resultsApi = {
       by_period?: Array<LcohPeriodEntry>
     }
     currency: string
+    /** Links left out because the carriers of their buses don't say what they make. Only when there are any. */
+    unsure_links?: string[]
   }>('/results/lcoh').then(r => r.status === 204 ? null : r.data),
   // The cost per tonne of ammonia (guided-results 10): the Energy Hub report's figure
   // (`eh_report._fill_lcoa`), read from the served run. `total.buses` names the product bus it
