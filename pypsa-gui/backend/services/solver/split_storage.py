@@ -245,6 +245,10 @@ def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None =
         if bess_roles.COLUMN not in n.stores.columns:
             n.stores[bess_roles.COLUMN] = pd.Series("", index=n.stores.index, dtype=object)
         n.stores.loc[name, bess_roles.COLUMN] = role
+    from services.solver.envelope_floors import tag_store
+
+    if "smoothing_tier" in su.index and pd.to_numeric(su["smoothing_tier"], errors="coerce") > 0:
+        tag_store(n, name, smoothing_tier=True)      # a smoothing battery stays one in either layout
 
 
 def _migration_blockers(n, name, su) -> list[str]:

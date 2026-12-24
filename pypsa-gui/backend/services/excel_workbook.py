@@ -24,6 +24,8 @@ import shutil
 import tempfile
 from dataclasses import asdict, dataclass
 
+import numpy as np
+import pandas as pd
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
@@ -91,7 +93,7 @@ _NOT_WRITTEN = {
 
 
 def _own_custom_columns(cls: str) -> list[str]:
-    """The custom columns with their own reading: investment parts, eh_* tags and the outage flag."""
+    """The custom columns with their own reading: investment parts, eh_* tags, the outage flag and the storage marks."""
     from services.adequacy.eh_columns import eh_columns_for
     from services.adequacy.occurrence import FLAG_COL
     from services.asset_schema.schema import part_columns
@@ -99,9 +101,22 @@ def _own_custom_columns(cls: str) -> list[str]:
     flag = [FLAG_COL] if cls == "Generator" else []
     return list(
         dict.fromkeys(
-            [*part_columns(cls), *eh_columns_for(cls), *flag, *_technology_column(cls)]
+            [
+                *part_columns(cls),
+                *eh_columns_for(cls),
+                *flag,
+                *_technology_column(cls),
+                *_storage_marks(cls),
+            ]
         )
     )
+
+
+def _storage_marks(cls: str) -> tuple[str, ...]:
+    """The marks of a smoothing battery and of the backup reserve, which the sizing's floors read."""
+    from services.solver.envelope_floors import STORE_COLUMNS, UNIT_COLUMNS
+
+    return {"Store": STORE_COLUMNS, "StorageUnit": UNIT_COLUMNS}.get(cls, ())
 
 
 def _technology_column(cls: str) -> list[str]:
@@ -135,6 +150,26 @@ def refuse_bad_technology(n, unchanged: str = "") -> None:
                     },
                 )
         frame[M.TECHNOLOGY] = col.astype(object)
+
+
+def refuse_bad_storage_marks(n, unchanged: str = "") -> None:
+    """A mark that is no number and no TRUE or FALSE refuses the import: the floors would read it as not marked."""
+    L = _gs()[0]
+    for cls in ("Store", "StorageUnit"):
+        frame = n.static(cls)
+        for col in _storage_marks(cls):
+            if col not in frame.columns:
+                continue
+            for name, v in frame[col].items():
+                if not (pd.isna(v) or isinstance(v, (bool, int, float, np.number))):
+                    raise HTTPException(
+                        422,
+                        {
+                            "error_kind": "invalid_edit_value",
+                            "message": f"{L.SHEET_OF[cls]} · {col}: “{name}”: “{v}” is not a mark. Enter 1 for yes, "
+                            f"or 0 or nothing for no.{unchanged or ' Nothing was imported.'}",
+                        },
+                    )
 
 
 def form_columns() -> dict[str, list[str]]:
@@ -468,6 +503,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     _refuse_invalid_names(n)
     refuse_bad_form_values(n, unchanged)
     refuse_bad_technology(n, unchanged)
+    refuse_bad_storage_marks(n, unchanged)
     res.report.warnings.extend(refuse_bad_fuel_curves(n, unchanged))
     # A new project's sidecars are checked here, before any row exists (all or nothing).
     checked = _new_project_sidecars(res.sidecars) if new_project else (None, "", 0)
