@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import CampusFileForm from './CampusFileForm'
+import type { SiteValues } from '../api/campusElectrical'
 import { defaultLoadPf } from './loadKinds'
 import { campusLabel, itemLabel, parseEdit } from './campusFileForm'
 
@@ -334,4 +335,71 @@ it('an edit keeps the comment on its line and removes the keys the new value lac
   expect(String(doc)).toMatch(/sk_max_mva: \{ ?value: 1600, source: user ?\} # operator letter, March/)
   setInDocument(doc, ['campus', 'pcc'], { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' })
   expect(doc.toJS()).toEqual({ campus: { pcc: { sk_max_mva: { value: 1600, source: 'user' }, name: 'B' } } })
+})
+
+describe('the years a transformer or cable is in service', () => {
+  const cable = { from_bus: 'A', to_bus: 'B', pypsa_name: 'feeder' }
+  const project = {
+    build_year: { value: 2040, source: 'project' as const }, lifetime: { value: 50, source: 'project' as const },
+  }
+  const form = (branch: Record<string, unknown>, now: SiteValues, onSet = vi.fn()) => {
+    render(<CampusFileForm tree={{ campus: { cables: { NEW: branch } } }} siteValues={now} onSet={onSet} onRemove={() => {}} />)
+    return onSet
+  }
+  const YEAR = 'Build year (0: from the first period)'
+
+  it('can be entered in a file that has none, in a project over several periods', () => {
+    const onSet = form(cable, { cables: { feeder: project } })
+    expect(screen.getByTestId('campus-years-NEW').textContent).toContain('In the project it is in service from 2040 until 2090.')
+    expect(screen.queryByLabelText('Lifetime (years)')).toBeNull()  // the file takes none without a build year
+    fireEvent.change(screen.getByLabelText(YEAR), { target: { value: '2035' } })
+    expect(onSet).toHaveBeenLastCalledWith(['campus', 'cables', 'NEW', 'build_year'], { value: 2035, source: 'user' })
+  })
+
+  it('keeps the cursor while the year is typed into a file that had none', () => {
+    let text = 'campus:\n  cables:\n    NEW:\n      from_bus: A\n      to_bus: B\n      pypsa_name: feeder\n'  // read again at each edit, as the page does
+    const view = () => (
+      <CampusFileForm tree={parseDocument(text).toJS()} siteValues={{ cables: { feeder: project } }} onRemove={() => {}}
+        onSet={(path, value) => {
+          const doc = parseDocument(text)
+          setInDocument(doc, path, value)
+          text = String(doc)
+          again()
+        }} />
+    )
+    const { rerender } = render(view())
+    const again = () => rerender(view())
+    const input = screen.getByLabelText(YEAR)
+    for (const text of ['2', '20', '203', '2035']) fireEvent.change(input, { target: { value: text } })
+    expect(screen.getByLabelText(YEAR)).toBe(input)
+    expect(parseDocument(text).toJS().campus.cables.NEW.build_year).toEqual({ value: 2035, source: 'user' })
+  })
+
+  it('can be taken over from the project, and nothing else in the file changes', () => {
+    const doc = parseDocument('campus:\n  cables:\n    NEW: # the user\'s remark\n      from_bus: A\n      to_bus: B\n      pypsa_name: feeder\n')
+    const onSet = form(doc.toJS().campus.cables.NEW, { cables: { feeder: project } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use the project’s years for NEW' }))
+    const [path, value] = onSet.mock.lastCall!
+    setInDocument(doc, path, value)
+    expect(doc.toJS().campus.cables.NEW).toEqual({ ...cable, ...project })
+    expect(String(doc)).toContain('# the user\'s remark')
+  })
+
+  it('show as entered, with a lifetime to add', () => {
+    const onSet = form({ ...cable, build_year: { value: 2030, source: 'user' } }, { cables: { feeder: project } })
+    expect((screen.getByLabelText(YEAR) as HTMLInputElement).value).toBe('2030')
+    expect(screen.queryByTestId('campus-years-NEW')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Lifetime (years)'), { target: { value: '30' } })
+    expect(onSet).toHaveBeenLastCalledWith(['campus', 'cables', 'NEW', 'lifetime'], { value: 30, source: 'user' })
+  })
+
+  it('are not asked for in a project of one period', () => {
+    form(cable, { cables: { feeder: {} } })
+    expect(screen.queryByLabelText(YEAR)).toBeNull()
+  })
+
+  it('say where a branch stands from the first period', () => {
+    form(cable, { cables: { feeder: { build_year: { value: 0, source: 'project' } } } })
+    expect(screen.getByTestId('campus-years-NEW').textContent).toContain('In the project it is in service from the first period.')
+  })
 })

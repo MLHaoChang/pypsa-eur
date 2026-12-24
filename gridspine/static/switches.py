@@ -10,6 +10,7 @@ from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import OPEN, contacts, interlocks_hold
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import named as _named
 from gridspine.static.branch_years import years_text
 
 
@@ -41,14 +42,6 @@ def dead_buses(net) -> set:
     in service and closed switches. From the topology, never from a voltage.
     """
     return {int(b) for b in top.unsupplied_buses(net)}
-
-
-def _named(names, most=5) -> str:
-    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
-    shown = [f"“{n}”" for n in names[:most]]
-    if len(names) > most:
-        return f"{', '.join(shown)} and {len(names) - most} more"
-    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
 
 
 def never_supplied(kind, names) -> str:

@@ -14,8 +14,9 @@ import pypsa
 import pytest
 
 from gridspine.drivers import campus_study as D
-from gridspine.producers.campus import draft_campus
+from gridspine.producers.campus import branch_year_differences, draft_campus
 from gridspine.schema.contracts import ContractError
+from gridspine.static.branch_years import withhold
 
 #: The loading (%) of each line in service at a load of 40 MW, by period: three lines
 #: share it at 45.4 %, two at 68.2 %.
@@ -184,14 +185,14 @@ def test_the_harmonic_scan_holds_the_lines_of_each_period(run):
 @pytest.mark.parametrize(
     ("study", "what"),
     [
-        (D.harmonic_filter_campus, "the harmonic filter design"),
-        (D.ssti_screens_campus, "the screen for sub-synchronous resonance"),
+        (D.harmonic_filter_campus, "The harmonic filter design"),
+        (D.ssti_screens_campus, "The screen for sub-synchronous resonance"),
     ],
 )
 def test_a_study_of_one_network_says_that_it_changes(run, study, what):
     with pytest.raises(
         ContractError,
-        match=f"{what} is not made for a campus whose transformers or cables change",
+        match=f"{what} needs the same transformers and cables in every period",
     ):
         study(run)
 
@@ -232,7 +233,10 @@ def test_the_chart_of_the_connection_point_is_the_worst_of_the_periods():
     assert worst_chart([("", one)]) is one
 
 
-NOT_BUILT = "Not judged in 2030: enter its build year in the campus file."
+NOT_BUILT = (
+    "Until its build year is in the campus file, no check of this study reads as passed. "
+    "Enter the year there and run the study again."
+)
 
 
 def test_a_file_without_the_build_year_is_not_a_full_pass(tmp_path):
@@ -240,20 +244,39 @@ def test_a_file_without_the_build_year_is_not_a_full_pass(tmp_path):
     found = D.branch_differences(run)
     assert found["later"] == {"NEW": [2030]}
     assert found["notes"] == [
-        "NEW: in service 2040 to 2090 in the project. The campus file gives it no build year, "
-        "so the study has it in every period. " + NOT_BUILT
+        "In service in some periods only in the project: “NEW” (from 2040 until 2090). The campus file gives it "
+        "no build year, so the study counts it in every period. " + NOT_BUILT
     ]
     D.size_campus(run)
     table = pd.read_csv(run / D.COMPLIANCE_CSV)
     assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
     loading = table.set_index("check").loc["campus_voltage"]
     assert loading["status_as_is"] == "unknown"
-    assert (
-        "gives no build year" in loading["detail"]
-        and "NEW in 2030" in loading["detail"]
-    )
+    assert "gives no build year" in loading["detail"] and "“NEW”" in loading["detail"]
     planning = D.planning_campus(run)
     assert planning["verdict"] != "pass" and found["notes"][0] in planning["notes"]
+
+
+def test_many_branches_of_one_case_are_one_sentence(tmp_path):
+    n = staged_lines()
+    spec = draft_campus(n).spec
+    cables = spec["campus"]["cables"]
+    new = {
+        k: v for k, v in cables["NEW"].items() if k not in ("build_year", "lifetime")
+    }
+    for i in range(7):
+        cables[f"C{i}"] = dict(new)
+    cables["NEW"] = new
+    found = branch_year_differences(n, spec)
+    (note,) = found["notes"]
+    assert len(found["later"]) == 8
+    assert (
+        note.count("“") == 5
+        and " and 3 more. The campus file gives them no build year" in note
+    )
+    table = pd.DataFrame({"status": ["pass"], "detail": [""]})
+    (detail,) = withhold(table, found, ("status",))["detail"]
+    assert detail.count("“") == 5 and "and 3 more, which the project has" in detail
 
 
 def test_the_exports_say_what_the_file_does_not(tmp_path):
@@ -269,8 +292,8 @@ def test_a_file_that_states_another_year_counts_and_the_study_says_so(tmp_path):
     assert D.branch_differences(run) == {
         "later": {},
         "notes": [
-            "NEW: in service 2030 to 2080 in the campus file, 2040 to 2090 in the project. "
-            "The study follows the campus file."
+            "In service in other periods in the campus file than in the project: “NEW” (from 2030 until 2080 in the "
+            "campus file, from 2040 until 2090 in the project). The study follows the campus file."
         ],
     }
     D.size_campus(run)

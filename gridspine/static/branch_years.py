@@ -37,13 +37,21 @@ def not_there(campus) -> dict:
     return {b: campus.branch_years[b] for b in sorted(outside(campus, campus.period))}
 
 
+def named(names, most=5) -> str:
+    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
+    shown = [f"“{n}”" for n in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(shown)} and {len(names) - most} more"
+    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+
+
 def years_text(years) -> str:
-    """``from 2040``, ``until 2035`` or ``2030 to 2035``: the years a branch is in service, the end not included."""
+    """``from 2040``, ``until 2035`` or ``from 2030 until 2035``: the years a branch is in service, the end not included."""
     build, life = years
     end = "" if life == float("inf") else f"{build + life:g}"
     if not build:
         return f"until {end}" if end else "always"
-    return f"{build:g} to {end}" if end else f"from {build:g}"
+    return f"from {build:g} until {end}" if end else f"from {build:g}"
 
 
 def at_period(campus, period):
@@ -88,10 +96,10 @@ def withhold(table, differences, columns=("status_as_is", "status_with_measures"
     if not differences.get("later"):
         return table
     out = table.copy()
-    said = "; ".join(
-        f"{b} in {', '.join(map(str, p))}" for b, p in differences["later"].items()
+    note = (
+        f"Not judged: the campus file gives no build year for {named(list(differences['later']))}, "
+        "which the project has in some periods only."
     )
-    note = f"Not judged, because the campus file gives no build year for a branch the project does not have yet or any more: {said}."
     for col in columns:
         hit = out[col] == "pass"
         out.loc[hit, col] = "unknown"
@@ -135,12 +143,14 @@ def states(campus, periods) -> list:
 
 
 def one_state(campus, periods, what):
-    """The campus of ``periods`` for ``what``, which needs one network; refused where the periods differ."""
+    """The campus of ``periods`` for ``what`` (a sentence's start), which needs one network; refused where the
+    periods differ."""
     found = states(campus, periods)
     if len(found) > 1:
         raise ContractError(
-            f"{what} is not made for a campus whose transformers or cables change between the periods "
-            f"({'; '.join(t for t, _ in found)})"
+            f"{what} needs the same transformers and cables in every period, and here they change "
+            f"({'; '.join(t for t, _ in found)}). It isn't possible yet for all periods together. To get it for one "
+            "period, make a copy of the project with that period alone and run its campus study."
         )
     return found[0][1]
 

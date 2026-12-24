@@ -82,8 +82,8 @@ def test_a_drafted_campus_takes_the_build_years_and_says_nothing(project):
     assert res["branch_years"] == []
     assert {c["status_as_is"] for c in res["compliance"]} & {"pass"}
     # the studies of one network say that this one changes; the scan covers both states
-    assert "change between the periods" in res["harmonic_filter"]["error"]
-    assert "change between the periods" in res["ssti_screens"]["error"]
+    assert "in every period, and here they change" in res["harmonic_filter"]["error"]
+    assert "in every period, and here they change" in res["ssti_screens"]["error"]
     assert "error" not in res["harmonic_scan"]
     assert not ce.get_state(row)["stale"]
 
@@ -93,8 +93,8 @@ def test_a_file_without_the_build_year_says_so_and_is_not_a_full_pass(project):
     without_years(row)
     res = ce.run(row, {"k": 1})["results"]
     (note,) = res["branch_years"]
-    assert note.startswith("NEW: in service 2040 to 2090 in the project.")
-    assert note.endswith("Not judged in 2030: enter its build year in the campus file.")
+    assert "“NEW” (from 2040 until 2090)" in note
+    assert note.endswith("Enter the year there and run the study again.")
     assert "pass" not in {c["status_as_is"] for c in res["compliance"]}
     assert "pass" not in {c["status_with_measures"] for c in res["compliance_invested"]}
 

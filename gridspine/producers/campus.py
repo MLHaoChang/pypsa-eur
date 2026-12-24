@@ -95,7 +95,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
-from gridspine.static.branch_years import in_service, years_text
+from gridspine.static.branch_years import in_service, named, years_text
 from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
@@ -796,9 +796,9 @@ def branch_year_differences(n, campus) -> dict:
     """Where the campus file ``campus`` and the project ``n`` have a transformer or cable in different periods:
     ``{"later": {branch: [periods]}, "notes": [text]}``, {} where there is none. ``later``: the file gives no
     build year, so the study has the branch in every period, the project not in these. A file that states
-    years counts, and a note says what the project has."""
+    years counts, and a note says what the project has. One note for each of the two cases."""
     c, periods = campus["campus"], _periods(n)
-    later, notes = {}, []
+    later, missing, other = {}, [], []
     for block in ("transformers", "cables"):
         for name, spec in (c.get(block) or {}).items():
             table = next((t for t in (n.links, n.lines) if spec.get("pypsa_name") in t.index), None)
@@ -810,14 +810,32 @@ def branch_year_differences(n, campus) -> dict:
             if not differ:
                 continue
             if BUILD_YEAR in spec:
-                notes.append(f"{name}: in service {years_text(here)} in the campus file, {years_text(there)} in the "
-                             "project. The study follows the campus file.")
+                other.append((name, f"{years_text(here)} in the campus file, {years_text(there)} in the project"))
             else:
                 later[name] = differ
-                notes.append(f"{name}: in service {years_text(there)} in the project. The campus file gives it no "
-                             f"build year, so the study has it in every period. Not judged in "
-                             f"{', '.join(map(str, differ))}: enter its build year in the campus file.")
+                missing.append((name, years_text(there)))
+    notes = []
+    if missing:
+        one = len(missing) == 1
+        it = "it" if one else "them"
+        notes.append(f"In service in some periods only in the project: {_first(missing)}. The campus file gives {it} no "
+                     f"build year, so the study counts {it} in every period. Until "
+                     f"{'its build year is' if one else 'their build years are'} in the campus file, no check of this "
+                     f"study reads as passed. Enter {'the year' if one else 'the years'} there and run the study again.")
+    if other:
+        notes.append(f"In service in other periods in the campus file than in the project: {_first(other)}. The study "
+                     "follows the campus file.")
     return {"later": later, "notes": notes} if notes else {}
+
+
+def _first(pairs, most=5) -> str:
+    """The first ``most`` names of ``pairs`` ``(name, its years)``, those with the same years together, and how many
+    more there are."""
+    same = {}
+    for name, years in pairs[:most]:
+        same.setdefault(years, []).append(name)
+    shown = "; ".join(f"{named(names)} ({years})" for years, names in same.items())
+    return shown + (f" and {len(pairs) - most} more" if len(pairs) > most else "")
 
 
 def _year_pair(spec) -> tuple:

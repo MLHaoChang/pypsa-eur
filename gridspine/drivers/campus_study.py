@@ -1761,7 +1761,7 @@ def _filter_site(run_dir, profile, profile_dirs):
     spec, n, code = _screen_inputs(run_dir, profile, profile_dirs)
     campus = load_run_campus(run_dir)
     if campus.branch_years:
-        campus = one_state(campus, _run_periods(run_dir), "the harmonic filter design")
+        campus = one_state(campus, _run_periods(run_dir), "The harmonic filter design")
     net = campus.net
     bus, cases, notes = hs.campus_cases(campus)
     poc = str(net.bus.at[bus, "name"])
@@ -2004,7 +2004,7 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
     if campus.branch_years:
-        campus = one_state(campus, _run_periods(run_dir), "the screen for sub-synchronous resonance")
+        campus = one_state(campus, _run_periods(run_dir), "The screen for sub-synchronous resonance")
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     threshold, t_cited = su.threshold_from_profile(code)
     uif = su.campus_uif(campus, threshold, assumed=bool(t_cited) and t_cited[0]["source"] != "code")

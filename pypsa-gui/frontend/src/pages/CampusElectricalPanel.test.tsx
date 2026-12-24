@@ -682,7 +682,7 @@ describe('CampusElectricalPanel', () => {
   })
 
   it('says which transformers and cables the campus file and the project have in different years', async () => {
-    const note = 'NEW: in service 2030 to 2080 in the campus file, 2040 to 2090 in the project. The study follows the campus file.'
+    const note = 'In service in other periods in the campus file than in the project: “NEW” (from 2030 until 2080 in the campus file, from 2040 until 2090 in the project). The study follows the campus file.'
     const run = sized()
     api.state.mockResolvedValue({ ...run, results: { ...run.results!, branch_years: [note] } })
     renderPanel()

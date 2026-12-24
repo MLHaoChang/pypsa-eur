@@ -30,6 +30,8 @@ const LABELS: Record<string, string> = {
   from_bus: 'From bus',
   to_bus: 'To bus',
   f_hz: 'Frequency (Hz)',
+  build_year: 'Build year (0: from the first period)',
+  lifetime: 'Lifetime (years)',
 }
 
 /** One row of a list in words ("Bus 1"): the singular of the list's key, else "Item 1". */
