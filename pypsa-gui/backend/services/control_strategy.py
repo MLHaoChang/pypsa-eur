@@ -193,7 +193,9 @@ def _without_grid(project) -> str | None:
     from services.adequacy.archetypes import select_import_links
 
     try:
-        n = pypsa.Network(str(ce._network(project)))
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
         marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
         poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
         if not poc:
@@ -560,7 +562,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out

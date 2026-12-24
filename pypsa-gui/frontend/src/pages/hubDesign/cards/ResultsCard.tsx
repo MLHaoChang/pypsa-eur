@@ -158,6 +158,8 @@ export function ResultsCard() {
     r.zero_reason === 'no_shortfall' && !r.criticality_eur_per_year
   const risks = rows.filter(r => !isNoShortfall(r)).slice(0, 3)
   const coped = rows.filter(isNoShortfall).map(r => riskName(r.name || r.mode_id))
+  // Machines the ranking left out because the study had too few calculation steps for all of them.
+  const unexamined = (report?.sections?.fmea_top?.payload as { not_examined?: string[] } | null | undefined)?.not_examined ?? []
   const gaps = report ? notEstablishedNotes(report) : []
   // A cheaper battery duration the study's levers already found (WALK-IMPROVE-1).
   const levers = useHubLevers(!running && leversFinding(review?.findings) != null)
@@ -405,6 +407,11 @@ export function ResultsCard() {
           {coped.length > 0 && (
             <span className="text-muted" data-testid="hub-results-no-shortfall">
               Also checked: {coped.join(', ')}: no shortfall, the site copes without {coped.length > 1 ? 'them' : 'it'}.
+            </span>
+          )}
+          {unexamined.length > 0 && (
+            <span className="text-muted" data-testid="hub-results-unexamined">
+              Not checked, for lack of calculation steps: {[...new Set(unexamined.map(riskName))].join(', ')}. To check {unexamined.length > 1 ? 'them' : 'it'}, raise Calculation steps before you run the study.
             </span>
           )}
         </div>
