@@ -251,6 +251,7 @@ def test_a_run_of_an_earlier_judging_rule_reads_stale(out, screen):
     for old in (
         {k: v for k, v in record.items() if k != "rules"},
         {**record, "rules": 1},
+        {**record, "rules": 2},
     ):
         path.write_text(json.dumps(old))
         assert _judge(out, cfg) == ("stale", ["rules"], None)

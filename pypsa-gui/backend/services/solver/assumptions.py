@@ -43,6 +43,7 @@ from services.adequacy.slack import (
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import lost_production as _lost_production
+from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
@@ -766,6 +767,9 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     # fail the solve, it just must not fail it with a corrupted network.
     try:
 
+        # E1-38: an on/off unit that is not built yet starts from standstill.
+        undo_actions.extend(not_running(n))
+
         # 2) CO2 price. Adds emissions × price / efficiency to fossil generators.
         #    We index by carrier so any generator on a non-zero-CO2 carrier gets
         #    the bump; efficiency=0 is a model error elsewhere — skip silently.
@@ -1050,7 +1054,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         except Exception as exc:
             phase(f"Auto-discount setup failed: {exc}. Periods stay at original weights.")
 
-        # 5) Per-period × per-carrier load scaling. For each load column, look up
+        # 5) Per-period × per-carrier load scaling. For each load, look up
         #    its (canonical carrier, period) and multiply by the resolved factor.
         #    Resolution priority:
         #      1. cfg.load_scalers_by_carrier[carrier][period_str] — per-carrier
@@ -1063,31 +1067,20 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # SHARED with every adequacy engine and the Results/Compare tabs, so the
         # demand the LP is built on and the demand the engines evaluate cannot
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
-        # column) rule are that module's, applied here in place with the same
-        # snapshot-and-restore as before.
-        from services.adequacy.demand import load_scale_factors
+        # load) rule are that module's; the scaled copy stands in for the frame
+        # until the restore.
+        from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:
-            p_set = n.loads_t.p_set
-            period_level = p_set.index.get_level_values(0)
-            applied: list[str] = []
-            original_p_set = p_set.copy(deep=True)
-            _masks = {period: period_level == period for period, *_ in _factors}
-            for period, col, carrier_key, factor in _factors:
-                p_set.loc[_masks[period], col] = p_set.loc[_masks[period], col] * factor
-                applied.append(f"{period}/{carrier_key}/{col}×{factor:g}")
-            if original_p_set is not None:
-                def _restore_p_set(orig=original_p_set):
-                    n.loads_t["p_set"] = orig
-                undo_actions.append(("call", _restore_p_set))
-                # Summarise — listing every (period, carrier, col) explosion in the
-                # log would be noisy on networks with many loads; collapse to
-                # unique (period, carrier) factor combos.
-                unique_combos = sorted(set(
-                    f"{a.split('/')[0]}/{a.split('/')[1]}×{a.split('×')[-1]}"
-                    for a in applied
-                ))
-                phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
+            def _restore_p_set(orig=n.loads_t.p_set):
+                n.loads_t["p_set"] = orig
+            n.loads_t["p_set"] = lp_demand_frame(n, cfg)
+            undo_actions.append(("call", _restore_p_set))
+            # Summarise — listing every (period, carrier, col) explosion in the
+            # log would be noisy on networks with many loads; collapse to
+            # unique (period, carrier) factor combos.
+            unique_combos = sorted({f"{period}/{carrier_key}×{factor:g}" for period, _col, carrier_key, factor in _factors})
+            phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
 
         # 5b) VOLL (post-scaling sizing). Relocated from step 3 so the slack
         #    `p_nom` sees the loads AFTER step 5's per-period × per-carrier
@@ -1227,6 +1220,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                                 captured["lost_load_t"] = sub
                                 captured["lost_load_total_mwh"] = totals["total_mwh"]
                                 captured["lost_load_cost_eur"] = totals["cost_eur"]
+                                # The same cost as the objective holds it: by the period weights in force
+                                # here (discounted when the solve discounts), not by the years.
+                                from services.solver.process_uc import objective_weight
+                                captured["lost_load_objective_eur"] = lost_load_totals(
+                                    sub, energy_weights=w_energy,
+                                    cost_weights=objective_weight(n, sub.index), voll=float(voll))["cost_eur"]
                                 # Solve-time achieved values for the adequacy
                                 # report: per-Load and per-bus per-period weighted
                                 # MWh, and electrical shed-hours (spec §5.1).
@@ -1513,6 +1512,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 apply_vintage_bounds(n, undo_actions, phase)
             except Exception as exc:
                 phase(f"Vintage expansion failed: {exc}. Continuing without per-period bounds.")
+            # E1-38: a stage is not built yet either, though it copied the state of a plant that stands.
+            undo_actions.extend(not_running(n))
 
         # 8) CO2 limit goal (DC template review 02): one PyPSA CO2 cap row per
         #    period, written last so its constant reads the final snapshots and

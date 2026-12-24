@@ -88,6 +88,8 @@ FIGURE_CAPTIONS: dict[str, str] = {
 EXECUTIVE_SUMMARY_ID = "executive_summary"
 # The charts the user pinned from Results (`chart_snapshots`): code-built, never drafted.
 CHARTS_SECTION_ID = "charts_from_results"
+#: Sections that no model writes: their text is the code's own and stays as it is.
+CODE_ONLY = (CHARTS_SECTION_ID, "integrated_design")
 
 #: The report follows the four categories the screens use (UX review N9, owner decision E):
 #: Investment, Grid plan, Reliability, Operation. A section's category is fixed here, by id; the
@@ -100,7 +102,7 @@ _CATEGORY_OF_SECTION = {
     "target": "reliability", "certification": "reliability", "frontier": "reliability",
     "dtc": "reliability", "fmea_top": "reliability", "multi_energy": "reliability",
     "gates": "operation", "island": "operation", "grid_readiness": "grid_plan",
-    "grid_risk": "reliability",
+    "grid_risk": "reliability", "integrated_design": "reliability",
     # The network-study chapters (LC-21, ``network_chapters``).
     "headline_results": "investment", "capacity": "investment", "prices_costs": "investment",
     "model_summary": "operation", "dispatch": "operation", "emissions": "operation",
@@ -294,8 +296,8 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
 
 
 # The app's cause sentence (`NO_VERDICT_STATEMENT`, `flow_scope._NO_LOAD`), then what it means here.
-NO_RELIABILITY_CHAPTERS = ("No reliability verdict for this site type, so this report has no "
-                           "reliability chapters.")
+NO_RELIABILITY_VERDICT = "No reliability verdict for this site type"
+NO_RELIABILITY_CHAPTERS = f"{NO_RELIABILITY_VERDICT}, so this report has no reliability chapters."
 
 
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
@@ -312,8 +314,11 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
         blocks.append(Callout(kind="disclosure", text=line))
     # Chapters left out are said, not dropped silently (UX 2 (1) e); a summary with nothing
     # else to say stays out, as before (template-e2e 27).
-    if evidence.no_reliability and blocks:
-        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS))
+    # A stored integrated design has a chapter under "Reliability", and a current one gives a verdict.
+    design = evidence.sections.get("integrated_design")
+    if evidence.no_reliability and blocks and (design is None or design.status != "ok"):
+        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS if design is None
+                              else f"{NO_RELIABILITY_VERDICT}."))
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
@@ -540,8 +545,8 @@ def _right_columns(table_id: str, columns: list[str]) -> list[int]:
 
 
 def _for_display(evidence: Evidence) -> Evidence:
-    """The evidence as a reader sees it: the no-study note in its current wording
-    and the headline figures table. Both are applied here and not at collection,
+    """The evidence as a reader sees it: the no-study note and the payback in their current
+    wording and the headline figures table. All are applied here and not at collection,
     so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
     old = NO_DATA_HINTS["eh_reference_design"]
     sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
@@ -550,6 +555,10 @@ def _for_display(evidence: Evidence) -> Evidence:
     tables = dict(evidence.tables)
     if (figs := summary_figures_table(sections)) is not None:
         tables[SUMMARY_FIGURES] = figs
+    from services.reports import chapters as C
+
+    if C.INVESTMENT in tables:
+        tables[C.INVESTMENT] = C.investment_table_for_display(tables[C.INVESTMENT])
     return evidence.model_copy(update={
         "sections": sections, "tables": tables,
         "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
@@ -570,7 +579,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
-    from services.reports import chapters as C
+    from services.reports import chapters as C, integrated_design_chapter as D
 
     # D8's order: the summary, the investment case, the reliability case, then
     # the island and its control, and the pipeline last.
@@ -583,6 +592,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         sections.append(inv)
     if option_ranking is not None:
         sections.append(_option_ranking_section(option_ranking, extra_tables))
+    if (design := D.section(evidence, figure_pngs, figures)) is not None:
+        sections.append(design)
     if reliability:
         for name in REPORT_SECTIONS:
             sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
@@ -619,7 +630,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
                         source_path=t.source_path,
-                        right_columns=_right_columns(table_id, t.columns))
+                        right_columns=_right_columns(table_id, t.columns)
+                        or D.right_columns(evidence, table_id))
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)

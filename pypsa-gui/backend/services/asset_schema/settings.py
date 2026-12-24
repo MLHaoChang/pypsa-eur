@@ -979,6 +979,7 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} firm_power_availability_target": "not offered yet: the firm-power availability target gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_bess_duration_h": "not offered yet: the battery duration firm power credits gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_unit_mw": "not offered yet: the per-asset unit ratings for firm power get their control with the DC chain 20 results follow-up.",
+    f"{SOLVER_CONFIG} design_goal": "not offered yet: the goal of the integrated design, a list of targets, gets its page with the integrated design.",
     # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
     # DC chain 12 slice 12b: matched by the `POST .../island` prefix, but not a project setting.

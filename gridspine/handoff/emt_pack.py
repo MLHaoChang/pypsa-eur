@@ -106,6 +106,7 @@ from gridspine.handoff.test_battery import (
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import R20_WRITTEN, export_note
 
 #: 2 (GC-27): every file written as UTF-8 and hashed from its bytes on disk, so
@@ -202,6 +203,7 @@ class EmtPack:
 
 def pcc_data(campus) -> tuple:
     """``(bus, vn_kv, {param: (value, source)})`` of the PCC from the campus."""
+    refuse_built(campus)
     bus = str(campus.registry.at["GRID", "bus"])
     vn_kv = float(campus.net.bus.loc[campus.net.bus["name"] == bus, "vn_kv"].iloc[0])
     p = campus.params[campus.params["element"] == bus]
@@ -323,6 +325,7 @@ def battery_from_campus(campus, overrides=None) -> tuple:
     (``assumed: from max``, module docstring). Without the max case's zero
     sequence the battery is refused.
     """
+    refuse_built(campus)
     _, _, pcc = pcc_data(campus)
     sources, _ = study_sources(pcc)
     by = {g.label: g for g, _ in sources}
@@ -452,6 +455,7 @@ def stage_reference(campus, stages) -> list:
     Per stage, IEC 60909 at the PoC bus with ``installed`` energised
     (reference, not the EMT source).
     """
+    refuse_built(campus)
     from gridspine.static.campus_sc import campus_fault_levels
 
     bus, vn_kv, _ = pcc_data(campus)
@@ -631,6 +635,7 @@ def write_emt_pack(
     standalone writer keeps its bytes. ``chain_fingerprint`` is cited in the
     manifest only when given, as ``model_set_id`` is.
     """
+    refuse_built(campus)
     if ratings is not None:
         check_plant_ratings(ratings, campus)
     out = Path(outdir)
@@ -775,6 +780,7 @@ def bundle_emt_pack(
     (GC-28) and ``chain_fingerprint`` (DC 50) are passed to
     :func:`write_emt_pack`, which also writes the network at this hour.
     """
+    refuse_built(campus)
     installed = set(rows.loc[rows["status"] == 1, "unit_id"])
     target = Path(bundle_dir) / BUNDLE_DIR
     shutil.rmtree(target, ignore_errors=True)  # no stale pack from an earlier export
