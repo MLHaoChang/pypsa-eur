@@ -503,3 +503,8 @@ def test_acknowledge_many_keeps_the_two_outage_notes_apart(tmp_path):
     S.acknowledge_many(tmp_path, items, [(assets["code"], None)])
     S._apply_acks(items, S.read_acks(tmp_path))
     assert conn["acknowledged"] is True and assets["acknowledged"] is True
+
+
+def test_a_running_cost_files_with_the_prices_not_with_its_asset():
+    assert S.ledger_section("diesel running cost") == "commercial"
+    assert S.ledger_section("existing diesel") == "assets"

@@ -79,6 +79,7 @@ generator.minimum_up_time
 generator.must_start_and_stop_unit_commitment
 generator.name
 generator.no_load_fuel
+generator.o_and_m_per_mwh
 generator.o_and_m_per_running_hour
 generator.outage_rate_basis
 generator.overnight_cost
