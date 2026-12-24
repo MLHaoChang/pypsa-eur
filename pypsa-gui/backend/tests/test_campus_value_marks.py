@@ -229,3 +229,21 @@ def test_a_size_an_island_trial_solves_anew_is_not_left_as_the_users(hub):  # no
         "p_mw"
     ]
     assert after == want
+
+
+def test_a_poll_reads_an_unchanged_campus_file_once(hub, monkeypatch):  # noqa: F811
+    ce.draft(hub)
+    first, read = ce.get_state(hub), []
+    real = ce.load_yaml
+    monkeypatch.setattr(ce, "load_yaml", lambda raw: read.append(1) or real(raw))
+    assert (
+        ce._stated_f_hz(hub) == 50.0
+        and ce._site_missing_or_none(hub, ce.campus_dir(hub) / ce.CAMPUS_FILE) == {}
+    )
+    assert read == []
+    spec = yaml.safe_load(first["campus_yaml"])
+    spec["campus"]["f_hz"] = 60.0
+    next(iter(spec["campus"]["units"].values()))["pypsa_name"] = "gone"
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
+    assert ce._stated_f_hz(hub) == 60.0
+    assert "gone" in ce.get_state(hub)["site_missing"]
