@@ -1,2 +1,1 @@
-# affected-tests 2026-12-24 13:14:39 1536 files, 4 jobs
-tests/test_aa06_displayed_adapters.py  PASS  31p 0f  34s
+# affected-tests 2026-12-24 14:23:59 155 files, 2 jobs
