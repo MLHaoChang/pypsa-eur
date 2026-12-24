@@ -699,6 +699,9 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   - `mg.critical.tagged`: `tagged`, `none` or `mismatch` (M12).
   - `mg.fuel.autonomy`: no evidence while the fuel tank's size is assumed, as in
     the templates (`not_checked`), or not entered; an entered size passes or fails (FUEL-TANK-1).
+  - `adequacy.loop.converged`: a loop that met its goal is no evidence
+    (`fuel_not_checked`) while the simulation takes the fuel of a tank as
+    endless, because its size or the time to a delivery is not entered (E4-43).
 
 ### The microgrid profiles (study harness 12c)
 

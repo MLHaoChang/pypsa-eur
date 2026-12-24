@@ -415,13 +415,13 @@ def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, o
     assert R.outdated(rec, net(1095.0)) is old
     assert R.outdated(rec, net(1095.0, store=False)) is False
     assert R.outdated(rec, net(1.0)) is False
-    # Without its network nothing is proved, of the tank (revision 15) either.
+    # Without its network nothing is proved, of the tank (revision 16) either.
     assert R.outdated(rec, None) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (14, True), (15, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (15, True), (16, False)])
 def test_an_older_study_with_a_generator_on_a_tank_is_old(made_with, old):
-    # Revision 15 (E4-43): its fuel can run out.
+    # Revision 16 (E4-43): its fuel can run out.
     rec = _record(**{R.ENGINE_KEY: made_with})
     for carrier, on_tank in (("diesel", True), ("gas", False)):
         n = _net()
