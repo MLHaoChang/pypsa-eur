@@ -174,9 +174,11 @@ def outdated(ctx, state: dict) -> str | None:
 
 
 def _counted(rows: list[dict]) -> str:
-    """"5 loads", or "6 loads and links that draw power"."""
+    """ "5 loads", or "6 loads and links that draw power"."""
     if any(_is_link(r) for r in rows):
-        return f"{len(rows)} load{'' if len(rows) == 1 else 's'} and links that draw power"
+        return (
+            f"{len(rows)} load{'' if len(rows) == 1 else 's'} and links that draw power"
+        )
     return f"{len(rows)} load{'' if len(rows) == 1 else 's'}"
 
 
@@ -260,15 +262,18 @@ def applied(n, ctx, phase):
     for them on a Link, so `pf_parts.solve` puts them on the copy it solves."""
     if gl is None:
         phase(f"Stage 2: {NO_RULE}.")
-        yield {
-            RESULT_KEY: {
-                "rows": [],
-                "error": NO_RULE,
-                "campus_file": False,
-                "links": [],
+        yield (
+            {
+                RESULT_KEY: {
+                    "rows": [],
+                    "error": NO_RULE,
+                    "campus_file": False,
+                    "links": [],
+                },
+                CAMPUS_KEY: None,
             },
-            CAMPUS_KEY: None,
-        }, None
+            None,
+        )
         return
     folder, error = _folder(ctx), None
     try:
@@ -300,16 +305,19 @@ def applied(n, ctx, phase):
         n.loads_t["q_set"] = pd.concat(
             [before.drop(columns=q.columns, errors="ignore"), q], axis=1
         )
-        yield {
-            RESULT_KEY: {
-                "rows": rows,
-                "error": error,
-                "campus_file": campus is not None,
-                "links": [],
-                "links_counted": True,
+        yield (
+            {
+                RESULT_KEY: {
+                    "rows": rows,
+                    "error": error,
+                    "campus_file": campus is not None,
+                    "links": [],
+                    "links_counted": True,
+                },
+                CAMPUS_KEY: {"readable": error is None, "without": without},
             },
-            CAMPUS_KEY: {"readable": error is None, "without": without},
-        }, drawn
+            drawn,
+        )
     finally:
         n.loads_t["q_set"] = before
 
