@@ -403,6 +403,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
@@ -501,6 +503,8 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -609,6 +613,8 @@ export interface MarginLoopPayload {
   clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -772,6 +778,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -1010,6 +1018,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
   pack_hash: string
@@ -1188,6 +1198,8 @@ export type EhReview =
       /** P33b: the network was edited since the study started (independent
        *  of `stale`); null when the record cannot say (Unavailable). */
       edited_since_study?: boolean | null
+      /** The server's reason when it is out of date with no edit; absent otherwise. */
+      out_of_date_note?: string | null
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
@@ -1265,6 +1277,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
@@ -1641,6 +1655,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1652,6 +1668,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number

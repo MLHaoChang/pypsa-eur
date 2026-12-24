@@ -464,6 +464,7 @@ def test_a_run_stores_the_report_and_it_reads_stale_on_its_own_inputs(
     assert "thread" not in body and "stop_event" not in body
     rep = body["report"]
     assert rep["basis"]["label"] == "the project on its own"
+    assert rep["study_rules"] == ["staged_links_and_stores"]
     assert rep["ic_case_hash"] == "case-hash-for-test"
     assert set(rep["kpis"]) >= {
         "ebitda_margin_gross",

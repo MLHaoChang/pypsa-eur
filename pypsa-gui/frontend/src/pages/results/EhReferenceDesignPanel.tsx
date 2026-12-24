@@ -1742,7 +1742,8 @@ export function EhReferenceDesignPanel() {
                     title={lcoh.note ?? undefined}
                   >
                     <span className="text-muted">LCOH </span>
-                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)' : 'not established'}
+                    {lcoh.status === 'skipped' ? 'n/a (no electrolyser)'
+                      : report.tea?.unit_costs_out_of_date ? 'out of date: run the study again' : 'not established'}
                   </span>
                 )}
               </div>
@@ -1783,6 +1784,7 @@ export function EhReferenceDesignPanel() {
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
                       ? CORRECTED_EXPORT_TEXT
+                      : exportMeta.out_of_date_note ? `Out of date. ${exportMeta.out_of_date_note}`
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}

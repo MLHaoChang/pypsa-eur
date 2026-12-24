@@ -362,9 +362,9 @@ def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
         compare, "_saved_results_state", lambda _d: {"eh_study_record": rec}
     )
     monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
-    assert compare._saved_study(tmp_path, {}).state == "out_of_date"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "out_of_date"
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
-    assert compare._saved_study(tmp_path, {}).state == "current"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "current"
 
 
 # ── The step note on every result that shows a Monte Carlo figure ──────────

@@ -88,6 +88,8 @@ describe('frontModel', () => {
       text: 'The network changed while you were choosing, so nothing was applied.', retry: true,
     })
     expect(applyRefusal(err(409, 'the network has changed since the front study started; rerun it')).retry).toBe(false)
+    expect(applyRefusal(err(409, 'Links and stores built in stages are now counted from their own build year. Run the study again.'))).toEqual({
+      text: 'Links and stores built in stages are now counted from their own build year. Run the study again. Nothing was applied.', retry: false })
     expect(applyRefusal(err(422, 'the point does not match ... generators:gas')).text).not.toContain('generators:')
   })
 

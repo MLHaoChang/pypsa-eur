@@ -270,6 +270,13 @@ describe('the run', () => {
       .toContain('Out of date: the business-case lines and the investment case changed')
   })
 
+  it('names an app update as the cause when nothing in the project changed', () => {
+    mount({ ...DONE, staleness: { stale: true, changed: ['app_update'] } })
+    const text = screen.getByTestId('bc-out-of-date').textContent
+    expect(text).toContain('Out of date: an app update now counts links built in stages from their own build year')
+    expect(text).toContain('Run the business case again')
+  })
+
   it('the break-even select stores through the caller', () => {
     const { onBreakEvenLine } = mount(DONE)
     fireEvent.change(screen.getByLabelText('Break-even on'), { target: { value: 'H2 sales' } })

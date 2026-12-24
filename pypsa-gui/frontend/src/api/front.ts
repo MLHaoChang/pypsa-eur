@@ -93,6 +93,8 @@ export interface FrontRecord {
   result: FrontResult | null
   error?: string | null
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
   corrected_since_study?: boolean
   finished_at?: number | null

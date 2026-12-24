@@ -38,6 +38,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
+import { hasSolvedDispatch } from '../utils/solvedDispatch'
 import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '../api/simulation'
 import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
@@ -91,7 +92,7 @@ function solveLine(status: SimulationStatus | undefined, guided = false,
       // a study's closing re-solve (FMEA sweep) leaves fresh dispatch on the
       // network but records no foreground solve, so "Solved" there would
       // contradict "Run a simulation to enable" next to it.
-      if (status.condition != null && status.solve_time != null) {
+      if (hasSolvedDispatch(status)) {
         return 'Solved — the results match the network as it stands.'
       }
       // Guided hides the header Run (P24-FE gate). With no hub study this is
@@ -185,11 +186,13 @@ export default function ChatLaunchGreeting() {
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
     ?.edited_since_study === true
+  // An app update, not an edit, made the study out of date: a correction of the Monte Carlo, or the server's own reason.
+  const corrected = studyCorrected(hubStudy as EhStudyPayload | null | undefined)
+    || !!(hubStudy as EhStudyPayload | null | undefined)?.out_of_date_note
   // Re-read the record and the review when the polled edit counter moves, so
   // the sentence follows an edit without a reload. Guided only.
   useNetworkRevisionInvalidation(guided && !!currentProject)
-  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince,
-    studyCorrected(hubStudy as EhStudyPayload | null | undefined))
+  const solve = solveLine(status, guided, hubStatus, reviewStale, editedSince, corrected)
   const needsKey = keySettings?.configured === false && !effectiveReady
 
   return (

@@ -25,6 +25,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
@@ -271,6 +272,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     assert "thread" not in body
     assert body["error"] is None
     assert isinstance(body.get("started_at"), float)
+    assert body[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
 
     res = body["result"]
     assert res["engine"] == "mc"

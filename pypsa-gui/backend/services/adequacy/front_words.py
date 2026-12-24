@@ -210,6 +210,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     words, with the revision an apply must quote."""
     res = record.get("result") or {}
     applied = record.get("applied")
+    note = record.get("out_of_date_note")
     out = {
         "status": record.get("status"),
         "source": source,
@@ -217,6 +218,8 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "applicable": source == "front" and record.get("applicable", True) is not False,
         "out_of_date": CORRECTED_FRONT_TEXT
         if record.get("corrected_since_study") is True
+        else f"Out of date: {note}"
+        if note
         else OUT_OF_DATE_TEXT
         if record.get("edited_since_study") is True
         else None,

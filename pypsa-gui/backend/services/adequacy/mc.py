@@ -113,6 +113,11 @@ class StorageSpec:
     # power fraction block by block. None is the scalar path.
     capacity_series: np.ndarray | None = field(default=None, compare=False,
                                                hash=False, repr=False)
+    # MWh per modelled hour, ``(H,)``, where the energy does not follow the
+    # power fraction: a split storage whose Store or Links have a size of
+    # their own in each period. Comes with a ``capacity_series``.
+    energy_series: np.ndarray | None = field(default=None, compare=False,
+                                             hash=False, repr=False)
     # Whole-branch review, M6: ONE storage-outage rule across surfaces. The
     # reserve margin derates a store by its resolved outage rate (the
     # carrier default for a battery is 0.02) while the sampler dispatched it
@@ -397,18 +402,21 @@ def _su_availability(n, ctx, name: str, row, p_nom: float, series):
 
 
 def _split_capacity(n, ctx, e):
-    """``(p_nom_mw, capacity_series, p_activity_max)`` of a split storage.
+    """``(p_nom_mw, capacity_series, p_activity_max, energy_series)`` of a split storage.
     Per block, P is the charger's size and the discharger's size × its
     efficiency, each × its Link's lowest ``p_max_pu`` in the block (GK A,
     AS-11a), combined by ``ac_power`` (the smaller, unless they agree).
     ``p_activity_max`` is the same without ``p_max_pu``: the E scale. A
     block where availability is below the maximum carries proportionally
-    less energy (``block_store_arrays``' rule)."""
-    from services.adequacy.activity import _CONST_TOL, ActivityContext, split_power_by_period
+    less energy (``block_store_arrays``' rule). ``energy_series`` is None
+    unless a row of it has a size per period: then each block has the
+    Store's own MWh of that period, times the same availability share."""
+    from services.adequacy.activity import _CONST_TOL, ActivityContext, split_power_by_period, vintage_breakdown
     from services.solver.storage_inventory import ac_power
 
     # GK A (AS-11 slice 2): in service only while all three rows are.
-    power = split_power_by_period(n, e, ctx, ActivityContext(n, "stores", ctx.blocks))
+    store_ctx = ActivityContext(n, "stores", ctx.blocks)
+    power = split_power_by_period(n, e, ctx, store_ctx)
     act: list[float] = []
     caps: list[float] = []
     for (_label, start, end), (c, d_ac) in zip(ctx.blocks, power):
@@ -418,13 +426,24 @@ def _split_capacity(n, ctx, e):
     p_act = max(act) if act else 0.0
     cap_max = max(caps) if caps else 0.0
     if cap_max <= 0.0:
-        return 0.0, None, p_act
+        return 0.0, None, p_act, None
+
+    def hourly(values):
+        series = np.empty(ctx.H, dtype=np.float64)
+        for (_label, start, end), v in zip(ctx.blocks, values):
+            series[start:end] = v
+        return series
+
+    staged = [vintage_breakdown(n, comp, r, getattr(n, comp).loc[r])
+              for comp, r in (("links", e.charger), ("links", e.discharger), ("stores", e.name))]
+    if any(staged):
+        share = [c / a if a > 0 else 0.0 for c, a in zip(caps, act)]
+        top = max(share)
+        mwh = [m * s / top for m, s in zip(store_ctx.capacity_by_period(e.name, n.stores.loc[e.name]), share)]
+        return cap_max, hourly(caps), p_act, hourly(mwh)
     if all(abs(c - cap_max) <= _CONST_TOL * cap_max for c in caps):
-        return cap_max, None, p_act
-    series = np.empty(ctx.H, dtype=np.float64)
-    for (_label, start, end), c in zip(ctx.blocks, caps):
-        series[start:end] = c
-    return cap_max, series, p_act
+        return cap_max, None, p_act, None
+    return cap_max, hourly(caps), p_act, None
 
 
 def step_clock(snapshots, stores_weights, blocks) -> tuple:
@@ -581,7 +600,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             # same activity context the generator walk uses; `p_nom_mw` is
             # the maximum over the blocks and the series carries the rest.
             if e.layout == SPLIT:
-                p_nom, su_series, p_act = _split_capacity(
+                p_nom, su_series, p_act, mwh_series = _split_capacity(
                     n, ctxs[e.power_component], e)
                 if p_nom <= 0 and p_act > 0:
                     # GK A (AS-11a): built, but a Link's availability is 0
@@ -595,6 +614,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                         notes.append(f"{e.name}: no block has both {e.charger} and {e.discharger} "
                                      "available (p_max_pu above 0) with its Store active; not counted")
             else:
+                mwh_series = None
                 p_nom, su_series = ctxs[e.power_component].capacity_series(e.power_row, row)
                 p_nom, su_series, p_act = _su_availability(
                     n, ctxs[e.power_component], e.power_row, row, p_nom, su_series)
@@ -608,6 +628,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 # The SU rule: E follows P's max-over-blocks ratio (activity
                 # and vintages; E/P is the Store's solved ratio).
                 e_nom = (e.e_nom_mwh * (p_act / e.p_nom_mw)) if e.p_nom_mw > 0 else 0.0
+                if mwh_series is not None:
+                    e_nom = float(mwh_series.max())
                 occ_comp = "stores"
             else:
                 try:
@@ -642,6 +664,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 eff_store=e.eff_store,
                 eff_dispatch=e.eff_dispatch,
                 capacity_series=su_series,
+                energy_series=mwh_series,
                 q=q_s,
                 basis=str(occ["basis"] or ""),
                 source=str(occ["source"]),
@@ -1474,6 +1497,9 @@ def block_store_arrays(stores, start: int, end: int, *, any_series: bool):
                 continue
             kept.append(s)
             p_l.append(c * _avail(s))
+            if s.energy_series is not None:
+                e_l.append(block_capacity(s.e_nom_mwh, s.energy_series, start, end) * _avail(s))
+                continue
             e_l.append((s.e_nom_mwh * (c / s.p_nom_mw) if s.p_nom_mw > 0 else 0.0)
                        * _avail(s))
         p = np.array(p_l, dtype=np.float64)
