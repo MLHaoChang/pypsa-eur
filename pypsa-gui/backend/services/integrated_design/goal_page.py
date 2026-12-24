@@ -250,6 +250,9 @@ def _value(row: _Row, text: str) -> tuple[float | None, str]:
 
 
 def _edited(row: _Row, e: RowEdit) -> _Row:
+    """The row as edited. A wrong number in one that is off changes nothing: what is stored stays, since nothing on the
+    page says otherwise."""
+    before = row
     text = row.text if e.value is None else e.value.strip()
     limit = _value(row, text)[0]
     # “3.0” is no other value than “3”: an assumed one stays assumed.
@@ -267,6 +270,8 @@ def _edited(row: _Row, e: RowEdit) -> _Row:
         row = dataclasses.replace(row, confirmed=e.confirmed)
     if e.on is not None:
         row = dataclasses.replace(row, on=e.on)
+    if row.text and row.limit is None and not row.on:
+        return dataclasses.replace(before, on=False)
     return row
 
 

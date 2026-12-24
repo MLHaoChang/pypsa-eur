@@ -559,6 +559,22 @@ def test_a_change_to_a_row_that_is_gone_is_said():
     assert P.view({}, None, offer)["notes"] == []
 
 
+@pytest.mark.parametrize("name, field", [("co2", "co2_limit_t_per_yr"), ("hours", "target_lole_h")])  # fmt: skip
+def test_a_wrong_number_in_a_row_that_is_off_keeps_the_limit(name, field):
+    config = {field: 7.0}
+    v = page(config, **{name: dict(on=False, value="-5")})
+    assert after(config, v)[field] == 7.0
+    assert (v["problem"], v["notes"]) == (None, page(config, **{name: dict(on=False)})["notes"])  # fmt: skip
+    assert "7" in row(v, globals()[name.upper()])["off_note"]
+
+
+def test_a_wrong_number_in_a_row_that_is_off_keeps_the_stored_target():
+    config = after({}, page(share=dict(value="95")))
+    kept = after(config, page(config, share=dict(on=False, value="-5")))
+    again = row(page(kept, share=dict(on=True)), SHARE)
+    assert (again["value"], again["problem"]) == ("95", "")
+
+
 def test_minus_zero_is_zero():
     assert str(P._parsed("-0")[0]) == "0.0"
 
