@@ -13,6 +13,8 @@ under test (L2, L4, L7).
 
 from __future__ import annotations
 
+import math
+import numpy as np
 import pandas as pd
 import pydantic
 import pypsa
@@ -172,6 +174,9 @@ def test_lg13_02_components_accept_no_planned_or_maintenance_rate(schema_cls):
     expected = {"outage_rate_value", "outage_rate_basis", "mttr_hours"}
     if schema_cls is schemas.GeneratorCreate:
         expected |= {"p_max_pu_includes_outages"}
+    if schema_cls is not schemas.LineCreate:
+        # The kind of machine whose assumed forced outages stand in for a rate.
+        expected |= {"outage_range"}
     assert fields == expected
 
 
@@ -280,12 +285,16 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
 
     assert _defaults_as_tuples() == SHIPPED_DEFAULTS
     before = O.resolve_outage_params(n, "generators").loc["other_oil"].to_dict()
+    assert math.isnan(before["machine_mw"])  # no class, so no machine size
+    before["machine_mw"] = None
     assert before == {
         "rate": 0.08,
         "basis": "EFORd",
         "mttr_hours": 50.0,
         "source": "carrier_default",
         "outages_in_availability": False,
+        "range": None,
+        "machine_mw": None,
     }
 
     asset_health.save_asset_health(
@@ -320,13 +329,15 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
 
     assert _defaults_as_tuples() == SHIPPED_DEFAULTS
     after = O.resolve_outage_params(n, "generators")
-    assert after.loc["other_oil"].to_dict() == before
-    assert after.loc["site_genset"].to_dict() == {
+    assert after.loc["other_oil"].replace({np.nan: None}).to_dict() == before
+    assert after.loc["site_genset"].replace({np.nan: None}).to_dict() == {
         "rate": 0.3,
         "basis": "FOR",
         "mttr_hours": 12.0,
         "source": "asset",
         "outages_in_availability": False,
+        "range": None,
+        "machine_mw": None,
     }
 
 

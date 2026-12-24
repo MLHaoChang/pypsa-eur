@@ -296,6 +296,9 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         cs = getattr(u, "capacity_series", None)
         h.update(f"{u.name}\x1f{float(u.capacity_mw)!r}\x1f{float(u.q)!r}\x1f"
                  f"{float(u.mttr_hours)!r}\x1e".encode())
+        if (k := getattr(u, "machines", 1)) > 1:
+            by_step = getattr(u, "machines_by_step", None)
+            h.update(f"machines={k}\x1e".encode() + (b"" if by_step is None else by_step.tobytes()))
         h.update(b"" if prof is None else np.asarray(prof, dtype=np.float64).tobytes())
         h.update(b"\x1e")
         # Phase 12d: the sampler reads the capacity series too (plan v1

@@ -24,6 +24,8 @@ import math
 import re
 from typing import Any
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
+
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
 CARD = "reliability"
@@ -125,7 +127,45 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
+def _range_row(component: str, names: list[str], choice: str, found) -> dict:
+    """The units of one kind on one assumed range (ASSUMED-RANGE-1): both cases of it. ``choice``: their class, or
+    "own" where the cases are typed on the asset."""
+    from services.adequacy.assumed_ranges import CLASSES, OWN
+
+    own = choice == OWN
+    who = ", ".join(f"“{x}”" for x in names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else ""
+    )
+    kind = CLASSES[choice].label if choice in CLASSES else None
+
+    def case(end) -> str:
+        return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
+
+    if found is None:
+        shown = "the good and bad case cannot be read"
+    else:
+        bad = "no bad case" if found.bad is None else f"bad case {case(found.bad)}"
+        shown = f"good case {case(found.good)}; {bad}"
+    return _row(
+        f"outage_range:{component}:{names[0]}",
+        f"Failure data, {kind[:1].lower()}{kind[1:]} ({who})"
+        if kind
+        else f"Failure data of {who}",
+        None if found is None or found.bad is None else found.bad.out,
+        shown,
+        RANGE_SOURCE,
+        f"a good and a bad case are entered on {'it' if len(names) == 1 else 'them'}, and both are simulated"
+        if own
+        else "no failure data was entered, so both cases are simulated",
+        ASSET_SECTION,
+        component=component,
+        entity=", ".join(names),
+        field="outage_range",
+    )
+
+
 def _outage_rows(n) -> list[dict]:
+    from services.adequacy.assumed_ranges import OWN
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
         _is_set,
@@ -146,13 +186,21 @@ def _outage_rows(n) -> list[dict]:
         carriers = df["carrier"].astype(str).str.strip().str.lower()
         groups: dict[tuple[str, str], list[str]] = {}
         no_basis: list[str] = []
+        # One row per kind and pair of cases: units with other values have a row of their own.
+        ranged: dict[tuple, list[str]] = {}
         for name in df.index:
             src = params.at[name, "source"]
             # "Outages already in availability" zeroes the rate the run uses,
             # so nothing about that unit's outages is assumed.
             if params.at[name, "outages_in_availability"]:
                 continue
-            if src == "carrier_default":
+            if src == RANGE_SOURCE:
+                choice = str(df.at[name, "outage_range"]).strip()
+                same = (choice, carriers[name] if choice == OWN else "")
+                ranged.setdefault((*same, params.at[name, "range"]), []).append(
+                    str(name)
+                )
+            elif src == "carrier_default":
                 groups.setdefault(("rate", carriers[name]), []).append(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
@@ -169,6 +217,8 @@ def _outage_rows(n) -> list[dict]:
                 else None
             ):
                 no_basis.append(str(name))
+        for (choice, _carrier, found), names in ranged.items():
+            out.append(_range_row(component, names, choice, found))
         for (kind, carrier), names in groups.items():
             d = CARRIER_DEFAULTS[carrier]
             what = _carrier_label(n, carrier)
@@ -324,12 +374,36 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def loads_off_rows(n) -> list[dict]:
+    """One row naming the loads that are switched off: they draw nothing, so
+    no figure counts them (``demand.loads_in_service``)."""
+    from services.adequacy.demand import loads_off, off_words
+
+    off = loads_off(n)
+    if not off:
+        return []
+    return [
+        _row(
+            "loads_off",
+            "Loads switched off",
+            off,
+            off_words(off),
+            "user",
+            "they draw nothing, so no shortfall, peak or energy counts them",
+            ASSET_SECTION,
+            component="Load",
+            entity=off[0] if len(off) == 1 else "",
+            field="active",
+        )
+    ]
+
+
 def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n)
+        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
     return rows
 
 

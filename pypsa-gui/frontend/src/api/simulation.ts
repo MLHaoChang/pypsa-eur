@@ -309,6 +309,10 @@ export interface McResult {
   metrics: McMetrics
   /** Walkthrough asset-investment 01. Absent on older payloads. */
   goal?: McGoalVerdict | null
+  assumed_ranges?: EhAssumedRanges | null
+  no_failure_data?: NoFailureData | null
+  /** What the hours leave out whatever the verdict: ready sentences. */
+  not_counted?: string[]
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -467,8 +471,9 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number
@@ -496,6 +501,18 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
+  draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
+  limit_draws: number
+  seconds_left: number | null
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -508,7 +525,12 @@ export interface CouplingLoopPayload {
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -521,7 +543,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
@@ -535,6 +557,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -624,7 +648,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */
@@ -665,6 +694,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -879,6 +910,23 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** What a verdict says of assumed failure data (`services/adequacy/range_text.py`): the sentences are the server's. */
+export interface EhAssumedRanges {
+  /** The verdict and what it rests on; null without a goal and when more runs settle it. */
+  text: string | null
+  figure: string
+  notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
+}
+/** Supply without failure data, counted as never failing. */
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
+}
+
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
 
@@ -1021,6 +1069,7 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1203,6 +1252,12 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        assumed_ranges?: EhAssumedRanges | null
+        no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
+        /** What the hours leave out whatever the verdict: ready sentences. */
+        not_counted?: string[]
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
@@ -1276,6 +1331,7 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1947,8 +2003,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —

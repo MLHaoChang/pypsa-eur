@@ -3,6 +3,8 @@
 // establish — from GET /results/eh_review and the report the Expert panel
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
+import { AssumedDataLines } from '../../results/AssumedDataLines'
+import { assumedCases } from '../../results/assumedData'
 import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
@@ -46,7 +48,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
-import { correctedBannerText, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
+import { CORRECTED_REASON, correctedBannerText, forStudy, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
@@ -205,10 +207,12 @@ export function ResultsCard() {
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
-    corrected: studyCorrected(study),
+    corrected: studyCorrected(study) ? forStudy(study, CORRECTED_REASON) : null,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
+    noFailureData: summary.no_failure_data_holds === true,
+    assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
 
@@ -259,7 +263,7 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study) : EDITED_TEXT}
+          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.edited_since_study)) : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (
@@ -293,6 +297,9 @@ export function ResultsCard() {
             <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
               {headline(review, report)}
             </p>
+            {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
+              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data}
+              notCounted={review.summary?.not_counted} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />

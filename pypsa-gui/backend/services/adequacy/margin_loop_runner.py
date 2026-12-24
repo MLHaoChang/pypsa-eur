@@ -18,10 +18,12 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
-from services.adequacy.rare_outages import against_goal
+from services.adequacy.lole_verdict import goal_fields, met_range_text, not_confident_copy
+from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
+from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -185,8 +187,8 @@ def start_margin_loop(
     if draws > MAX_DRAWS:
         raise HTTPException(
             422,
-            f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "evaluation — and the loop pays that cost once per iterate")
+            f"draws={draws} is above {MAX_DRAWS}, the most for the first look at "
+            "a plan. The loop draws further by itself until the plan is decided")
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
 
@@ -249,6 +251,8 @@ def start_margin_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -257,19 +261,20 @@ def start_margin_loop(
 
     # The up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
-    # LOLE these draws can resolve is `min positive weight / draws`. A target
+    # LOLE a loop can resolve is `min positive weight / MAX_LOOP_DRAWS`. A target
     # under it is undecidable.
     _w = inputs.weights[inputs.weights > 0]
-    floor_h = (float(_w.min()) / draws) if _w.size else None
+    floor_h = (float(_w.min()) / MAX_LOOP_DRAWS) if _w.size else None
     if floor_h is not None and target < floor_h:
         need = int(math.ceil(float(_w.min()) / target))
         raise HTTPException(
             422,
             f"target_lole_h={target:g} h is below this study's resolution "
-            f"floor of {floor_h:g} h at {draws} draws: a single shortfall "
+            f"floor of {floor_h:g} h at {MAX_LOOP_DRAWS} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
-            "could distinguish a compliant plan from a lucky sample. About "
-            f"{need} draws would resolve it.")
+            "could distinguish a compliant plan from a lucky sample. It would "
+            f"take about {need} draws, and a loop makes at most "
+            f"{MAX_LOOP_DRAWS} for one plan. Allow more shortfall.")
 
     base_cfg = cfg
     basis = resolve_time_basis(nyears)
@@ -437,6 +442,15 @@ def start_margin_loop(
     # translates exactly as before.
     _solved_margin: dict[float, float] = {}
 
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _snapshot().storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
+
     def solve_at(x: float) -> dict:
         _last_at_ceiling[0] = False
         """One capacity-expansion solve at the margin ``x`` stands for, read
@@ -447,20 +461,6 @@ def start_margin_loop(
         out = {"status": None, "condition": None, "cost_eur": None,
                "ens_mwh": None, "cap_mwh": None, "binding": None,
                "report": None}
-
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            # The controller's blind step multiplies the margin by ~4 per
-            # iterate, so it can walk past the schema's own bound in two
-            # steps. Solving there would build a plan against a margin the
-            # config schema refuses — and `restore="final"` would then persist
-            # a value the next PUT rejects. Stopping is honest and free.
-            out.update(
-                status="error",
-                condition=(
-                    f"infeasible: a reserve margin of {m:.1%} is beyond the "
-                    f"configured maximum of {MAX_MARGIN:.0%} — the search has "
-                    "run out of lever, not out of budget"))
-            return out
 
         # THE CLAMP, and it is the difference between a verdict and a guess.
         # The controller's blind step multiplies the margin ~4x per iterate, so
@@ -473,8 +473,18 @@ def start_margin_loop(
         # "unreachable" — with a plan that meets the target sitting between
         # them. Clamping makes the strictest REACHABLE margin the thing that
         # gets evaluated, so an `unreachable` verdict is one this study
-        # actually verified.
+        # actually verified. The ceiling is never above `MAX_MARGIN`, the
+        # largest margin the config schema takes, so a step past that bound is
+        # clamped too: from a start of 25 % or more the first step can be.
         if m > m_ceiling:
+            if _ceiling_missed[0] and m_max > MAX_MARGIN:
+                out.update(
+                    status="error",
+                    condition=(
+                        f"infeasible: a reserve margin of {m:.1%} is beyond the "
+                        f"configured maximum of {MAX_MARGIN:.0%} — the search has "
+                        "run out of lever, not out of budget"))
+                return out
             if _ceiling_missed[0]:
                 # Already evaluated AT the ceiling and it missed, or was not
                 # confidently met. Nothing stricter exists to try, so this is
@@ -566,6 +576,7 @@ def start_margin_loop(
             cap_mwh=None,
             binding=binding,
         )
+        _note_missing(x)
         return out
 
     def _solved_margin_at(x: float) -> float | None:
@@ -593,8 +604,6 @@ def start_margin_loop(
             m = float(to_margin(x))
         except ValueError:
             return None
-        if m > MAX_MARGIN * (1.0 + 1e-9):
-            return None                       # refused: out of lever
         if m > m_ceiling:
             if _ceiling_missed[0]:
                 return None                   # refused: the ceiling missed
@@ -606,25 +615,19 @@ def start_margin_loop(
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():
-        """IDENTICAL to the coupling loop's (§2.1): the same snapshot with
-        `keep_zero_capacity=True`, the same pinned
-        `mc_adequacy(inputs, draws=N, seed=S, max_draws=N)` call — merely
-        ignoring `cov_target` would leave the adaptive cap in play and
-        `n_samples` would drift between iterates, breaking the common random
-        numbers the plateau reuse rests on — and the same plan hash."""
+        """As the coupling loop's (§2.1): the snapshot with
+        `keep_zero_capacity=True`, drawn until the plan is decided on the same
+        random numbers for every plan (E4-27), and the same plan hash."""
         mc_inputs = _snapshot()
-        # `stop_event` is NEVER passed here: this is a REPLAY of one batch
-        # sequence (see `mc_adequacy`'s note), and the loop's own abort is
-        # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(mc_inputs, draws=draws, seed=seed,
-                              max_draws=draws, stop_event=None)
+        metrics = draw_plan(
+            lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
+            mc_inputs, target, first=draws, seed=seed, stop_event=stop_event,
+            progress=on_drawing)  # fmt: skip
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
-        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target,
-                                              seed=seed, stop_event=stop_event)
+        return _hash(mc_inputs), metrics
 
     def _plan_hash():
         return _hash(_snapshot())
@@ -716,6 +719,7 @@ def start_margin_loop(
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
@@ -729,6 +733,9 @@ def start_margin_loop(
         "basis": basis,
         "horizon_years": nyears,
         "draws": draws,
+        "draws_limit": MAX_LOOP_DRAWS,
+        # Where the plan being priced stands (`enough_draws.PlanDraws.drew`).
+        "drawing": None,
         "seed": seed,
         "margin0": None,
         "margin_tight": None,
@@ -763,7 +770,7 @@ def start_margin_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -775,6 +782,9 @@ def start_margin_loop(
     }
     from services import dirty_state
     study_ctx = PyPSAService.get_active_context()
+
+    def on_drawing(at: dict) -> None:
+        write_if_current(study_ctx, KEY, record, drawing=at)
 
     def on_iteration(row: dict) -> None:
         """Grow the record by REBINDING, never by appending in place.
@@ -796,7 +806,7 @@ def start_margin_loop(
             _ceiling_missed[0] = verdict
         translated = _translate(row)
         write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
-            iterations=r["iterations"] + [translated]))
+            iterations=r["iterations"] + [translated], drawing=None))
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
@@ -883,7 +893,7 @@ def start_margin_loop(
             return not_confident_copy(
                 nearest["mc"], target,
                 f"a reserve margin of {nearest['lever_value']:.1%}",
-                base_restored=base_restored)
+                base_restored=base_restored, years=nyears)
         if status == "met" and m_star is not None:
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
@@ -953,7 +963,7 @@ def start_margin_loop(
                 "by_period rows, then consider raising a p_nom_max, adding "
                 "candidate capacity, or lowering the target.")
         if status == "aborted":
-            return ("The study was aborted between iterates. Any iterates "
+            return ("The study was stopped. Any iterates "
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
         if status == "budget_exhausted":
@@ -1031,7 +1041,10 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
+            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
@@ -1042,6 +1055,7 @@ def start_margin_loop(
             write_if_current(
                 study_ctx, KEY, record,
                 status=status,
+                drawing=None,
                 iterations=rows_out,
                 final=final_out,
                 nearest=nearest_out,
@@ -1056,7 +1070,10 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + met_condition(status, missing)
+                + met_range_text(final_out, nyears),
+                no_failure_data=missing,
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

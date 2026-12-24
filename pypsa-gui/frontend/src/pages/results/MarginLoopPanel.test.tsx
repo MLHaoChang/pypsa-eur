@@ -774,6 +774,38 @@ describe('MarginLoopPanel run controls', () => {
     await waitFor(() => expect(resultsApi.abortMarginLoop).toHaveBeenCalled())
   })
 
+  it('says where the draws for the plan in work stand, and what a stop does', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...RUNNING_1, drawing: {
+      draws: 4000, expected_draws: 16_000, limit_draws: 256_000, seconds_left: 30, seconds_left_at_most: 600,
+    } })
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-drawing')).textContent).toContain('4,000 draws so far')
+    expect(screen.getByTestId('margin-loop-abort').title).toContain('while outages are drawn, the plan in work is dropped')
+  })
+
+  it('shows the estimate with the range that decides, and calls only an old loop\'s range 95 %', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, draws_limit: 256_000 })
+    await openPanel()
+    const table = await screen.findByTestId('margin-loop-iterations')
+    expect(table.textContent).toContain('(almost surely)')
+    expect(table.textContent).not.toContain('95% CI')
+    expect(screen.getByTestId('margin-loop-final-lole').textContent).toMatch(/^[\d.]+ \([\d.]+–[\d.]+\) h/)
+  })
+
+  it('says "Not decided", and nothing about the goal\'s side, for a plan drawn up to the limit', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, status: 'not_confident', final: null, draws_limit: 256_000 })
+    await openPanel()
+    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(screen.queryByTestId('margin-loop-not-confident-key')).toBeNull()
+  })
+
+  it('claims no failed re-solve while the loop runs', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...RUNNING_1, base_restored: false })
+    await openPanel()
+    await screen.findByTestId('margin-loop-abort')
+    expect(screen.queryByTestId('margin-loop-restored')).toBeNull()
+  })
+
   it('hides the abort once the study has finished', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(MET)
     await openPanel()
@@ -846,18 +878,28 @@ describe('adequacy loops 04: a not-confident finish', () => {
   const NOT_CONFIDENT: MarginLoopPayload = {
     ...UNREACHABLE,
     status: 'not_confident',
-    verdict: 'Not confident: no plan was confirmed to meet 2 h.',
+    verdict: 'Not decided: no plan was confirmed to meet 2 h.',
   }
 
-  it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
+  it('says "Not decided" in words with a key, never met, and shows no final plan', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
     await openPanel()
     const chip = await screen.findByTestId('margin-loop-status')
-    expect(chip.textContent).toBe('Not confident')
+    expect(chip.textContent).toBe('Not decided')
     expect(chip.className).toMatch(/text-warn/)
     expect((await screen.findByTestId('margin-loop-not-confident-key')).textContent)
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
     expect(chip.textContent).not.toMatch(/met/i)
+  })
+
+  it('does not call a target plainly met while supply without failure data helps to meet it', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.className).toMatch(/text-warn/)
+    expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
   })
 })

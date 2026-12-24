@@ -119,6 +119,12 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   const lole = num(s.mc_lole_h_per_year) ?? num(report?.mc_lole_h)
   const target = num(s.target_lole_h)
 
+  // Supply without failure data holds back a reached goal: the study's own sentence, before every other cause.
+  if (s.no_failure_data_holds === true && s.no_failure_data) return s.no_failure_data
+  // Assumed failure data: the study's own sentence names the case that decides, and what it rests on.
+  const assumed = s.assumed_ranges
+  if (assumed?.text) return `${assumed.text} Shortfall: ${assumed.figure}${target != null ? `, for a goal of ${g(target)} h a year` : ''}.`
+
   if (verdict === 'fail' && lole != null && target != null) {
     return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
   }

@@ -34,7 +34,10 @@ ran or the solve set no target: report the missing precondition from its
 modes by contingency; run_mc_study measures LOLE/EUE and ELCC credit;
 run_frontier_study prices reliability (one full expansion solve per target);
 run_coupling_loop (energy lever) and run_margin_loop (firm-capacity lever)
-drive a plan TO a target; run_eh_study applies an Energy Hub archetype pack
+drive a plan TO a target (an iterate's `lole_ci` is the range that decided
+that plan, not a 95% interval: say "almost surely between A and B", or "almost
+surely above A" where it has no upper end; its `eue_ci` can be too narrow, so
+quote the EUE as an estimate); run_eh_study applies an Energy Hub archetype pack
 and assembles a ReferenceDesignReport (poll eh_study / eh_reference_design).
 All six are mutually exclusive with each other and with a foreground solve —
 a 409 means something is already running, so poll it rather than retrying.

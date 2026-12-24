@@ -169,6 +169,9 @@ def test_eh_h2_hub_names_its_firm_grid_import():
 
     n = T.BUILDERS["eh_h2_hub"]()
     n.links.loc["grid_import", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.links.loc["grid_import", "outage_range"] = ""
+    # Without classes the wind and solar parks have no data either, so nothing is sampled.
+    n.generators["outage_range"] = ""
     b = sampled_fleet(n, keep_zero_capacity=True)
     assert (
         "grid import taken as never failing: no outage data for grid_import"
@@ -817,6 +820,22 @@ def test_a_fuel_generator_with_its_own_outage_data_withholds_the_credit():
         "firm Link fuel_cell: not credited (0 MW) — bus0 gas fuel Generator "
         "gas_supply has its own outage data, which the Link's outage does not carry"
     ) in b.fleet_notes
+
+
+def test_a_fuel_generator_on_an_assumed_range_withholds_the_credit_too():
+    n = _fuel_cell(_net())
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas_supply", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["gas_supply", col] = v
+    b = sampled_fleet(n)
+    assert "link:fuel_cell" not in _names(b)
+    assert any("gas_supply has its own outage data" in s for s in b.fleet_notes)
 
 
 def test_a_carrier_default_on_the_fuel_generator_is_not_outage_data():

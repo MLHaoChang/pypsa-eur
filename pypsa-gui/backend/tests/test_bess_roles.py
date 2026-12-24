@@ -526,8 +526,8 @@ def test_a_load_side_battery_holds_no_reserve_margin_firm_capacity(role, firm):
 
 
 def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
-    """ups_battery (fixed, 2.45 MW firm) and bess_smoothing_new (extendable, derate 0.245 x 30 MW) are
-    load-side on the template; read as generation-side they would add 2.45 MW firm and 9.8 MW achievable."""
+    """ups_battery (10 MW fixed) and bess_smoothing_new (30 MW, extendable) are load-side on the template; read as
+    generation-side they would add a quarter (1 h of 4) of the battery's availability each."""
     import types
 
     from services.solver.adequacy import reserve_margin_facts
@@ -537,8 +537,14 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
     facts = reserve_margin_facts(n, cfg)
     period = facts["stash"]["periods"]["ALL"]
     assert [m["name"] for m, _d in facts["terms"]["ALL"]] == ["genset_new", "bess_new"]
-    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776, abs=1e-6)
-    assert period["max_achievable_mw"] == pytest.approx(149.4533845786776, abs=1e-6)
+    # One less the bad case's hours out: failures a year x hours each.
+    engine, battery = 1 - 2.26 * 478 / 8760, 1 - 1008 / 8760
+    connection = (1 - 7.506e-6) * (1 - (0.0283 * 3311 + 95 / 24) / 8760)
+    roof = 2.7332827 * (1 - 0.61 * 776 / 8760)  # 4 MW at the peak hours' sun
+    firm = 39.8 * connection + 40 * engine + roof
+    achievable = firm + 40 * engine + 30 * battery
+    assert period["firm_fixed_mw"] == pytest.approx(firm, abs=1e-6)
+    assert period["max_achievable_mw"] == pytest.approx(achievable, abs=1e-6)
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = (
         "generation_side"
     )
@@ -546,11 +552,11 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
     period = facts["stash"]["periods"]["ALL"]
     assert [(m["name"], d) for m, d in facts["terms"]["ALL"]][-1] == (
         "bess_smoothing_new",
-        pytest.approx(0.245, abs=1e-12),
+        pytest.approx(battery / 4, abs=1e-12),
     )
-    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776 + 2.45, abs=1e-6)
+    assert period["firm_fixed_mw"] == pytest.approx(firm + 10 * battery / 4, abs=1e-6)
     assert period["max_achievable_mw"] == pytest.approx(
-        149.4533845786776 + 9.8, abs=1e-6
+        achievable + (10 + 30) * battery / 4, abs=1e-6
     )
 
 

@@ -12,10 +12,16 @@ failure rate per year and a mean time to repair, each with its own source.
 Every row is a generic class value marked ``assumed`` (the study's
 provenance for a default nobody measured): a public class value (IEEE Std
 493, EGIG, Billinton & Allan) or, where no public survey value exists,
-engineering judgement, said in so many words. Users override per study.
+"assumed, no source", said in so many words. Users override per study.
 The library lives here, beside ``occurrence.CARRIER_DEFAULTS`` (the
 generation-shaped outage library), not in the costs defaults pack, whose rows
 carry a currency and a money year.
+
+**The bad end** of a row (``bad``) is for the upper end of a range and for
+"reached" only; the block diagram keeps the normal values. The rule that chose
+it and what was read are in ``.scratch/assumed-ranges/other-lines.md`` and
+``.scratch/integrated-design/issues/07-p4-network-in-outages.md``. A row
+without one was never looked up: nothing that rests on it reads as reached.
 
 **Units.** λ is in failures per year of 8760 h (``metrics.HOURS_PER_YEAR``;
 the hour-year convention of the whole adequacy package), r in hours. A row
@@ -52,6 +58,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, replace
 
+from services.adequacy.assumed_ranges import End, Range
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.rbd import (
     Component,
@@ -69,10 +76,11 @@ from services.adequacy.rbd import (
 class BopDefault:
     """One library row. ``failure_rate_per_year`` is λ (per year, see Units) and
     ``mttr_hours`` the mean time to repair or restore; ``rate_source`` and
-    ``repair_source`` cite each one's public class value or say it is
-    engineering judgement; ``provenance`` is the assumptions ledger's.
+    ``repair_source`` cite each one's public class value or say it has no
+    source; ``provenance`` is the assumptions ledger's.
     ``replace_hours`` is the time to swap in a spare held on site, with its
-    own ``replace_source``; None when the row has none."""
+    own ``replace_source``; None when the row has none. ``bad`` is the row's bad
+    end with its ``bad_source``; ``note`` what a result that uses it has to say."""
 
     label: str
     failure_rate_per_year: float
@@ -82,13 +90,24 @@ class BopDefault:
     provenance: str = "assumed"
     replace_hours: float | None = None
     replace_source: str = ""
+    bad: End | None = None
+    bad_source: str = ""
+    note: str = ""
+
+    def __post_init__(self):
+        _ = self.range  # refuses a bad end better than the row itself
 
     @property
     def source(self) -> str:
         return f"λ: {self.rate_source}; repair: {self.repair_source}"
 
+    @property
+    def range(self) -> Range:
+        """The row itself and its bad end."""
+        return Range(End(self.failure_rate_per_year, self.mttr_hours), self.bad)
 
-_JUDGEMENT = "assumed, engineering judgement (no public survey value)"
+
+_NO_SOURCE = "assumed, no source"
 
 # The document that was read (OUTAGE-DATA-1): the surveys it quotes, and IEEE
 # Std 493, were not opened. https://pure.tue.nl/ws/files/4315803/9312415.pdf
@@ -124,6 +143,12 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         f"IEEE Gold Book 1991, one failure in 49.4 years per km, {_BOLLEN}, "
         "Table 42, p. 94",
         f"IEEE Gold Book 1991, 95.5 h per failure, {_BOLLEN}, Table 42, p. 94",
+        bad=End(1.0 / 33.4, 168.0),
+        bad_source="1972 IEEE survey and Gold Book 1991, 600 V to 15 kV: the "
+        "highest rate of a type (paper, one failure in 33.4 years per km) with "
+        f"the longest hours (thermosetting, 168 h), {_BOLLEN}, Tables 42 and "
+        "44, pp. 94 and 98",
+        note="Joints are not counted: about 0.05 h a year for each 500 m beyond 2 km.",
     ),
     "mv_cable_termination": BopDefault(
         "MV cable termination (in duct or conduit below ground)",
@@ -131,6 +156,10 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         25.0,
         f"1972 IEEE survey, one failure in 3300 years, {_BOLLEN}, Table 46, p. 99",
         f"1972 IEEE survey, 25 h per failure, {_BOLLEN}, Table 46, p. 99",
+        bad=End(1.0 / 1130.0, 451.0),
+        bad_source="1972 IEEE survey, all terminations of 600 V to 15 kV, one "
+        "failure in 1130 years, with the longest hours, those of the "
+        f"thermosetting ones, {_BOLLEN}, Table 46, p. 99",
     ),
     "mv_switchgear": BopDefault(
         "MV switchgear (metal-clad drawout breaker)",
@@ -138,60 +167,113 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         83.0,
         "IEEE Std 493-1980 Table 24, metal-clad drawout circuit breaker",
         "IEEE Std 493-1980 Table 24, repair ≈ 83 h per failure",
+        bad=End(1.0 / 210.0, 168.0),
+        bad_source="1972 IEEE survey, metal-clad drawout breaker above 600 V, "
+        "one failure in 210 years (the worst of 210 to 430) and 168 h without "
+        f"a spare breaker, {_BOLLEN}, Table 14, p. 23",
+        note="A breaker that opens without a fault is in this rate, so it is "
+        "never added again.",
+    ),
+    "mv_board_per_connection": BopDefault(
+        "MV switchgear board, insulated bus, per connected breaker",
+        1.0 / 890.0,
+        87.0,
+        "O'Donnell 1979, insulated bus above 600 V, one failure in 890 years "
+        f"per connected breaker or switch, {_BOLLEN}, p. 121",
+        f"O'Donnell 1979, 87 h with repair around the clock, {_BOLLEN}, p. 121",
+        bad=End(1.0 / 650.0, 87.0),
+        bad_source="O'Donnell 1979, the bad end of its own range (650 to 1450 "
+        f"years), the same 87 h, {_BOLLEN}, p. 121",
+        note="Holds for repair around the clock; in normal working hours the "
+        "same source gives 430 h.",
+    ),
+    "mv_breaker_short_circuit": BopDefault(
+        "Short circuit in a breaker of an MV board, per connected breaker",
+        1.0 / 1000.0,
+        5.2,
+        "one short circuit in 1000 years, the highest of 1000 to 5000, "
+        f"{_BOLLEN}, p. 43",
+        f"1972 IEEE survey, 5.2 h with a spare breaker, {_BOLLEN}, Table 14, p. 23",
+        bad=End(1.0 / 1000.0, 5.2),
+        bad_source="the row's own values are the highest rate read",
     ),
     "gas_supply_line": BopDefault(
         "Gas supply line (site lateral)",
-        0.0014,
-        72.0,
-        "EGIG gas transmission pipeline incident frequency, five-year moving "
-        "average ≈ 0.14 per 1000 km·yr, × an assumed 10 km site lateral "
-        "(every incident taken as an interruption)",
-        "assumed 72 h: " + _JUDGEMENT,
+        0.0064 + 1.0 / 32.0,
+        (0.0064 * 176.1 + 4.0) / 60.0 / (0.0064 + 1.0 / 32.0),
+        "0.0064 interruptions a year per customer, Netherlands, mean of 2020 "
+        "to 2024 (Netbeheer Nederland, reliability of the gas networks, "
+        "results 2025, PDF p. 3), plus the site's pressure station, one "
+        "failure in 32 years (Gerbec, Reliability Engineering and System "
+        "Safety 95, 2010, abstract). A bad case for Germany is nine times as "
+        "many hours a year",
+        "176.1 min per interruption and 4 min a year for the pressure "
+        "station, the same two sources. Extreme cold, a gas shortage and "
+        "contracts that let the supplier cut the gas are not counted",
     ),
     "fuel_storage_onsite": BopDefault(
         "On-site fuel storage and transfer",
         0.05,
         24.0,
-        _JUDGEMENT + ": tank, transfer pumps and day tank as one system",
-        _JUDGEMENT,
+        _NO_SOURCE + ": tank, transfer pumps and day tank as one system",
+        _NO_SOURCE,
     ),
     "cooling_unit": BopDefault(
         "Cooling unit (one chiller train)",
         1.0,
         24.0,
-        _JUDGEMENT + ": one chiller train with its pumps",
-        _JUDGEMENT,
+        _NO_SOURCE + ": one chiller train with its pumps",
+        _NO_SOURCE,
+        bad=End(1.0, 24.0),
+        bad_source="the row's own values: every survey read is better, the worst "
+        "0.19 failures a year of 10.35 h (US Army TM 5-698-5, item H10-331, "
+        "p. B-4)",
+        note="A fault that stops all chillers at once is not counted.",
     ),
     "controls_scada": BopDefault(
         "Plant controller / SCADA server",
         0.1,
         8.0,
-        _JUDGEMENT + ": MTBF 10 years",
-        _JUDGEMENT + ": restore from spares within a shift",
+        _NO_SOURCE + ": MTBF 10 years",
+        _NO_SOURCE + ": restore from spares within a shift",
     ),
     "protection_spurious_trip": BopDefault(
         "Protection spurious trip (source bus)",
         0.05,
         2.0,
-        _JUDGEMENT,
-        _JUDGEMENT + ": re-close after investigation "
+        _NO_SOURCE,
+        _NO_SOURCE + ": re-close after investigation "
         "(Billinton & Allan ch. 11 switching-time model)",
+        bad=End(1.0 / 15.0, 4.0),
+        bad_source="Hong Kong grid 1981 to 1987, breakers that opened without a "
+        "fault, one in 15 years in the worst year (Chan 1988), and 4 h, the "
+        f"longest seen (Fransen 1989, a chemical plant), {_BOLLEN}, pp. 51 and 55",
     ),
     "protection_restore": BopDefault(
         "Backup-clearing restore (protection failure to trip)",
         0.0,
         4.0,
         "not used: the rate is p · Σλ over the protected zones",
-        _JUDGEMENT + ": isolate the faulted zone and re-energise the bus "
+        _NO_SOURCE + ": isolate the faulted zone and re-energise the bus "
         "(Billinton & Allan ch. 11 stuck-breaker model)",
+        bad=End(0.0, 4.0),
+        bad_source="the row's own 4 h, no source, with the higher chance per fault "
+        "of ``PROTECTION_FAIL_TO_TRIP_PROB_BAD``",
     ),
 }
 
 # Probability per demand that a zone's protection fails to clear its fault.
 PROTECTION_FAIL_TO_TRIP_PROB = 0.01
 PROTECTION_FAIL_TO_TRIP_SOURCE = (
-    "assumed 0.01 per demand, engineering judgement for one relay and breaker "
+    "assumed 0.01 per demand, no source, for one relay and breaker "
     "chain (Billinton & Allan ch. 11 stuck-breaker probability)"
+)
+# Its bad end, with the 4 h of ``protection_restore``.
+PROTECTION_FAIL_TO_TRIP_PROB_BAD = 0.06
+PROTECTION_FAIL_TO_TRIP_BAD_SOURCE = (
+    "Hong Kong grid 1981 to 1987: 94 to 96 % of the faults were cleared "
+    "correctly, so up to 6 % were not, faults cleared by the wrong breaker "
+    f"included (Chan 1988, {_BOLLEN}, p. 51)"
 )
 
 # Default redundancy of the site's cooling plant and controls (assumed).
@@ -257,6 +339,25 @@ def cable_feeder(length_km: float) -> tuple[float, float]:
             (km * cable.failure_rate_per_year, cable.mttr_hours),
             (2.0 * end.failure_rate_per_year, end.mttr_hours),
         ]
+    )
+
+
+def bad_end(
+    kind: str,
+    *,
+    failure_rate_per_year: float | None = None,
+    mttr_hours: float | None = None,
+) -> End | None:
+    """The bad end of a library row, None when it has none. A value the user
+    gives stands for both ends, as measured on the site."""
+    bad = _row(kind).bad
+    if bad is None and None in (failure_rate_per_year, mttr_hours):
+        return None
+    return End(
+        bad.failures_per_year
+        if failure_rate_per_year is None
+        else float(failure_rate_per_year),
+        bad.hours_to_repair if mttr_hours is None else float(mttr_hours),
     )
 
 

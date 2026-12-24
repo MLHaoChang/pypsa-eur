@@ -1,0 +1,455 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""ASSUMED-RANGE-1: units without published failure data run at a good and a bad end (``assumed_ranges``)."""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+import pypsa
+import pytest
+
+from services.adequacy import assumed_ranges as A
+from services.adequacy.mc import transition_probs
+from services.adequacy.occurrence import resolve_outage_params
+
+LOW, HIGH = A.End(1.0, 10.0), A.End(4.0, 100.0)
+
+
+def _rng(good=LOW, bad=HIGH):
+    return A.Range(good=good, bad=bad)
+
+
+def _hours(ends):
+    """Hours a year with every unit out, for units that stand in for each other."""
+    return 8760.0 * math.prod(0.0 if e is None else e.out for e in ends.values())
+
+
+def _series(ends):
+    """Hours a year with any unit out, for units that all have to run."""
+    return 8760.0 * (
+        1.0 - math.prod(1.0 if e is None else 1.0 - e.out for e in ends.values())
+    )
+
+
+def _run(model, spread=0.0):
+    def run(ends):
+        h = model(ends)
+        return {"lole_ci": [h - spread, h + spread], "eue_ci": [2 * h, 3 * h], "h": h}
+
+    return run
+
+
+def _judge(goal):
+    def judge(r):
+        lo, hi = r["lole_ci"]
+        return "pass" if hi <= goal else "fail" if lo > goal else "inconclusive"
+
+    return judge
+
+
+def _bracket(model, units, goal, *, spread=0.0, harms=None, **kw):
+    seen = []
+
+    def run(ends):
+        seen.append(dict(ends))
+        return _run(model, spread)(ends)
+
+    out = A.bracket(
+        run,
+        units,
+        judge=_judge(goal),
+        failing_helps=dict.fromkeys(units, False) if harms is None else harms,
+        **kw,
+    )
+    return out, seen
+
+
+def test_an_end_is_the_share_of_the_year_out():
+    assert HIGH.out == pytest.approx(400.0 / 8760.0)
+    assert A.End(0.0, 0.0).out == 0.0
+
+
+def test_a_rate_per_running_hour_leaves_room_for_the_repairs():
+    # 6.2 failures in 8,760 h of running with 1,687 h each would be more than a year out.
+    end = A.End.per_running_hours(1417.0, 1687.0)
+    assert end.out == pytest.approx(1687.0 / (1417.0 + 1687.0))
+    assert end.hours_to_repair == 1687.0
+    for wrong in (0.0, -1.0, math.inf):
+        with pytest.raises(A.AssumedRangeError):
+            A.End.per_running_hours(wrong, 10.0)
+
+
+@pytest.mark.parametrize(
+    "rate, hours",
+    [(-1.0, 5.0), (1.0, -5.0), (math.nan, 5.0), (100.0, 100.0), (1.0, 0.0)],
+)
+def test_an_end_that_cannot_be_is_refused(rate, hours):
+    with pytest.raises(A.AssumedRangeError):
+        A.End(rate, hours)
+
+
+@pytest.mark.parametrize("bad", [A.End(0.5, 15.0), A.End(4.0, 5.0)])
+def test_a_bad_end_better_than_the_good_end_is_refused_with_the_reason(bad):
+    with pytest.raises(A.AssumedRangeError, match="at least as bad as the good"):
+        _rng(bad=bad)
+
+
+def test_the_range_runs_from_all_good_to_all_bad():
+    units = {"a": _rng(), "b": _rng(good=A.End(2.0, 20.0))}
+    out, seen = _bracket(_series, units, 1e4, spread=1.0)
+    assert seen == [{"a": HIGH, "b": HIGH}, {"a": LOW, "b": A.End(2.0, 20.0)}]
+    good, bad = _series(seen[1]), _series(seen[0])
+    assert out.verdict == "pass" and out.cause is None and out.deciding == ()
+    assert out.result["h"] == bad  # the bad end is the result shown
+    assert out.result["lole_ci"] == pytest.approx([good - 1.0, bad + 1.0])
+    assert out.result["eue_ci"] == pytest.approx([2 * good, 3 * bad])
+    assert _bracket(_series, units, 1.0)[0].verdict == "fail"
+
+
+def test_a_goal_between_the_ends_names_the_unit_that_decides():
+    units = {"mill": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
+    out, seen = _bracket(_series, units, 100.0)
+    assert (out.verdict, out.cause) == ("inconclusive", "units")
+    assert out.deciding == (("mill",),)
+    assert len(seen) == 6  # two ends, and each unit turned both ways
+    assert out.settles and out.matter_too == ()
+
+
+def _hub(ends):
+    """A feeder of 2 or 6 h; two diesels that are short only when both are at their bad end; a mill of 0 or 0.5 h."""
+    diesels = 7.0 if ends["diesel 1"] == ends["diesel 2"] == HIGH else 0.0
+    feeder = 6.0 if ends["feeder"] == HIGH else 2.0
+    return feeder + diesels + (0.5 if ends["mill"] == HIGH else 0.0)
+
+
+def test_a_unit_whose_own_data_cannot_settle_it_names_the_others_that_matter():
+    units = {x: _rng() for x in ("feeder", "diesel 1", "diesel 2", "mill")}
+    out, seen = _bracket(_hub, units, 3.0, alike=lambda name: name.split()[0])
+    # The feeder alone misses 3 h in its bad case; with the feeder good and the rest bad it is 2 + 7 + 0.5.
+    assert out.deciding == (("feeder",),)
+    assert not out.settles
+    # Feeder and diesels good: 2 + 0.5, reached. Feeder and mill good: 2 + 7, missed.
+    assert out.matter_too == ("diesel 1", "diesel 2")
+
+
+def test_where_no_single_other_unit_completes_it_all_others_are_named():
+    units = {x: _rng() for x in ("feeder", "a", "b")}
+
+    def model(ends):
+        hours = {"feeder": (2.0, 6.0), "a": (0.0, 5.0), "b": (0.0, 5.0)}
+        bad = [u for u in ends if ends[u] == HIGH]
+        short = sum(hours[u][u in bad] for u in ends)
+        # Either of the two alone at its bad end still fits.
+        return short - 5.0 if bad in (["a"], ["b"]) else short
+
+    out, _ = _bracket(model, units, 3.0)
+    assert out.deciding == (("feeder",),) and not out.settles
+    assert out.matter_too == ("a", "b")
+
+
+def test_two_units_that_only_change_it_together_are_several():
+    # Short as soon as two of the three are at their bad end.
+    units = {x: _rng() for x in "abc"}
+
+    def model(ends):
+        return 100.0 if sum(e == HIGH for e in ends.values()) >= 2 else 0.0
+
+    out, _ = _bracket(model, units, 50.0, alike=lambda name: name)
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "several", ())
+
+
+def test_alike_units_are_turned_once_and_named_together():
+    units = {"mill 1": _rng(), "mill 2": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
+    out, seen = _bracket(_series, units, 500.0, alike=lambda name: name.split()[0])
+    # Two ends, each kind turned both ways, and both mills good together.
+    assert len(seen) == 2 + 2 * 2 + 1
+    assert out.deciding == (("mill 1", "mill 2"),)
+
+
+def test_too_few_draws_is_the_cause_and_no_unit_is_named():
+    # The bad end is not decided by itself: its range holds the goal.
+    units = {"mill": _rng()}
+    out, seen = _bracket(_series, units, 399.0, spread=5.0)
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "draws", ())
+    assert len(seen) == 2
+
+
+def test_a_turn_that_is_not_decided_by_itself_blames_nobody():
+    units = {"a": _rng(), "b": _rng(bad=A.End(1.0, 11.0))}
+
+    def judge(r):
+        return {4: "fail", 3: "inconclusive", 2: "inconclusive", 1: "pass"}[r["rank"]]
+
+    def run(ends):
+        a, b = ends["a"] == HIGH, ends["b"] != LOW
+        rank = 4 if a and b else 1 if not (a or b) else 3
+        return {"lole_ci": [rank, rank], "rank": rank}
+
+    out = A.bracket(run, units, judge=judge, failing_helps={"a": False, "b": False})
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+
+
+def test_turns_that_do_not_fit_the_time_name_nobody():
+    units = {"mill": _rng(), "pump": _rng(bad=A.End(1.0, 11.0))}
+    left = itertools.chain([True, True], itertools.repeat(False))
+    out, seen = _bracket(_series, units, 100.0, time_left=lambda: next(left))
+    assert len(seen) == 4
+    assert (out.verdict, out.cause, out.deciding) == ("inconclusive", "not_looked", ())
+
+
+def test_a_unit_without_a_bad_end_is_not_decided_however_good_the_rest():
+    units = {"mill": _rng(), "tank": _rng(bad=None)}
+    out, seen = _bracket(_series, units, 1e9)
+    assert (out.verdict, out.cause, out.deciding) == (
+        "inconclusive",
+        "no_bad_end",
+        (("tank",),),
+    )
+    # The figure at the good end is still shown, and says it is no upper end.
+    assert seen == [{"mill": HIGH, "tank": LOW}, {"mill": LOW, "tank": LOW}]
+    # A goal missed even so is missed.
+    assert _bracket(_series, units, 1.0)[0].verdict == "fail"
+
+
+def test_failing_that_helps_the_goal_has_never_failing_as_its_bad_end():
+    # A mill that fails uses less power: more failures, fewer hours short.
+    units = {"mill": _rng(), "genset": _rng()}
+
+    def model(ends):
+        mill = 0.0 if ends["mill"] is None else ends["mill"].out
+        return 8760.0 * ends["genset"].out * (1.0 - mill)
+
+    out, seen = _bracket(model, units, 1e4, harms={"mill": True, "genset": False})
+    assert seen == [{"mill": None, "genset": HIGH}, {"mill": HIGH, "genset": LOW}]
+    assert out.result["lole_ci"] == pytest.approx([10.0 * (1 - HIGH.out), 400.0])
+
+
+def test_the_direction_has_no_default():
+    with pytest.raises(A.AssumedRangeError, match="mill"):
+        A.bracket(_run(_series), {"mill": _rng()}, judge=_judge(1.0), failing_helps={})
+
+
+def test_unlike_stores_turn_every_unit_and_the_range_takes_all_runs():
+    # A made-up fleet that is worst with a good and b bad: no order between the ends.
+    units = {"a": _rng(), "b": _rng(good=A.End(2.0, 20.0))}
+
+    def model(ends):
+        return 300.0 if ends["a"] == LOW and ends["b"] == HIGH else 100.0
+
+    out, seen = _bracket(model, units, 200.0, turn_all=True)
+    # Two ends, each unit turned both ways, and both of them good together: both decide.
+    assert len(seen) == 7
+    assert out.result["lole_ci"] == [100.0, 300.0]
+    assert (out.verdict, out.cause) == ("inconclusive", "units")
+    out, _ = _bracket(model, units, 500.0, turn_all=True)
+    assert out.verdict == "pass" and out.proven is False
+    assert _bracket(model, units, 500.0)[0].proven is True
+    # Without all the turns there is no answer at all.
+    out, _ = _bracket(model, units, 500.0, turn_all=True, time_left=lambda: False)
+    assert (out.verdict, out.cause) == ("inconclusive", "not_looked")
+
+
+# ── what a component row asks for ─────────────────────────────────────────
+
+
+@pytest.fixture
+def mill(monkeypatch):
+    classes = {
+        "ball_mill": A.MachineClass("Ball mill", _rng(), "p. 1", "p. 2"),
+        "tank": A.MachineClass("Ammonia tank", _rng(bad=None), "p. 3"),
+    }
+    monkeypatch.setattr(A, "CLASSES", classes)
+
+
+def _resolved(carrier="wind", **columns):
+    n = pypsa.Network()
+    n.add("Bus", "site")
+    n.add("Generator", "u", bus="site", p_nom=10.0, carrier=carrier)
+    for col, value in columns.items():
+        n.generators[col] = [value]
+    return resolve_outage_params(n, "generators").loc["u"]
+
+
+OWN = {
+    "outage_range": "own",
+    "failures_per_year_good": 1.0,
+    "repair_hours_good": 10.0,
+    "failures_per_year_bad": 4.0,
+    "repair_hours_bad": 100.0,
+}
+
+
+@pytest.mark.parametrize("columns", [{"outage_range": " ball_mill "}, OWN])
+def test_a_unit_with_a_range_resolves_to_its_bad_end(mill, columns):
+    row = _resolved(**columns)
+    assert row["source"] == A.SOURCE and row["basis"] == "FOR"
+    assert (row["rate"], row["mttr_hours"]) == (HIGH.out, 100.0)
+    assert row["range"] == _rng()
+
+
+def test_a_typed_rate_wins_and_the_range_wins_over_the_library(mill):
+    row = _resolved(outage_range="ball_mill", outage_rate_value=0.02, mttr_hours=5.0)
+    assert (row["source"], row["rate"], row["range"]) == ("asset", 0.02, None)
+    assert _resolved("ocgt", outage_range="ball_mill")["source"] == A.SOURCE
+    assert _resolved("ocgt", outage_range="")["source"] == "carrier_default"
+    for blank in ("", None, float("nan"), "nan"):
+        assert _resolved(outage_range=blank)["source"] == "missing"
+
+
+def test_a_class_without_a_bad_end_resolves_to_its_good_end(mill):
+    row = _resolved(outage_range="tank")
+    assert row["rate"] == LOW.out and row["range"].bad is None
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"outage_range": "no such class"},
+        {**OWN, "failures_per_year_good": float("nan")},
+        {**OWN, "repair_hours_bad": float("nan")},
+        {**OWN, "failures_per_year_bad": 0.05},
+        {**OWN, "failures_per_year_bad": "many"},
+        {**OWN, "repair_hours_bad": 1e9},
+    ],
+)
+def test_a_range_that_cannot_be_read_is_never_taken_as_no_failures(mill, columns):
+    row = _resolved(**columns)
+    assert (
+        row["source"] == A.SOURCE and math.isnan(row["rate"]) and row["range"] is None
+    )
+    with pytest.raises(A.AssumedRangeError):
+        A.range_of(columns)
+
+
+def test_own_numbers_may_leave_the_bad_case_open():
+    own = {k: v for k, v in OWN.items() if not k.endswith("_bad")}
+    assert A.range_of(own) == A.Range(LOW, None)
+
+
+# ── the classes the app knows ─────────────────────────────────────────────
+
+#: Hours out in a year at the good and the bad end, as chosen from the sources (GK A2, 23 December 2026).
+HOURS_OUT = {
+    "primary_crusher": (76.63, 2255.0),
+    "grinding_mill": (33.6, 644.1),
+    "flotation_line": (34.02, 290.55),
+    "stockpile_with_feeders_and_belts": (13.2, 471.75),
+    "fuel_cell": (8760 * 67 / 2763, 8760 * 1687 / 3104),
+    "battery": (10.0, 1008.0),
+    "ammonia_synthesis": (43.04, 143.915),
+    "electrolyser": (350.4, 2920.0),
+    "hydrogen_store": (103.6, 2116.8),
+    "wind_farm": (26.6, 237.0),
+    "solar_park": (2.97, 473.36),
+    "diesel_engine": (0.5827 * 25.74, 1080.28),
+    "gas_engine": (50.245, 1080.28),
+    "gas_turbine": (47.402, 1339.6725),
+    "combined_cycle": (72.93, 792.765),
+    # 1/65 x 1,178.5 + 1/48 x 15, and 0.0283 x 3,311 + 1/24 x 95.
+    "grid_connection": (1178.5 / 65 + 15 / 48, 93.7013 + 95 / 24),
+    # The example its note names, 192 h.
+    "grid_connection_with_spare_transformer": (192 / 65 + 15 / 48, 5.4336 + 95 / 24),
+    "grid_connection_without_transformer": (15 / 48, 95 / 24),
+}
+
+
+def test_every_class_has_both_ends_and_says_what_they_rest_on():
+    assert set(A.CLASSES) == set(HOURS_OUT)
+    for key, c in A.CLASSES.items():
+        assert c.label and c.good_source and c.bad_source, key
+    # Two surveys of this very machine; the others lean on a comparable machine, one site or numbers worked out.
+    assert [k for k, c in A.CLASSES.items() if c.published] == ["wind_farm"]
+
+
+@pytest.mark.parametrize("key", HOURS_OUT)
+@pytest.mark.parametrize("which", [0, 1])
+def test_the_chain_an_engine_builds_is_out_for_the_share_of_the_table(key, which):
+    """The survey of fuel cells counts running hours, the logs count the calendar: the share out is what holds."""
+    end = (A.CLASSES[key].range.good, A.CLASSES[key].range.bad)[which]
+    t = transition_probs(end.out, end.hours_to_repair)
+    out = t.p_fail / (t.p_fail + t.p_repair)
+    assert out == pytest.approx(HOURS_OUT[key][which] / 8760, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("key", "typical"),
+    [
+        ("diesel_engine", "6.5 %"),
+        ("gas_engine", "6.5 %"),
+        ("gas_turbine", "10.6 %"),
+        ("combined_cycle", "5.0 %"),
+    ],
+)
+def test_an_engine_says_where_typical_fleets_lie_and_which_records_to_enter(
+    key, typical
+):
+    said = {r["key"]: r["note"] for r in A.class_rows()}[key]
+    assert typical in said and "failures a year and the mean repair time" in said
+    r = A.CLASSES[key].range
+    assert r.good.out < float(typical.split()[0]) / 100 < r.bad.out
+
+
+SPARE = "grid_connection_with_spare_transformer"
+
+
+@pytest.mark.parametrize(
+    ("hours", "good", "bad"),
+    [
+        (24.0, 24 / 65 + 15 / 48, 0.0283 * 24 + 95 / 24),
+        # Twelve months until delivery: the good case keeps the survey's repair of 1,178.5 h.
+        (8760.0, 1178.5 / 65 + 15 / 48, 0.0283 * 8760 + 95 / 24),
+    ],
+)
+def test_the_users_replacement_time_sets_both_cases(hours, good, bad):
+    r = A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+    assert r.good.out * 8760 == pytest.approx(good)
+    assert r.bad.out * 8760 == pytest.approx(bad)
+
+
+@pytest.mark.parametrize("hours", [None, "", float("nan"), 0.0, -5.0])
+def test_a_connection_with_a_spare_needs_the_users_hours(hours):
+    with pytest.raises(A.AssumedRangeError, match="hours until the transformer"):
+        A.range_of({A.CLASS_COL: SPARE, A.REPLACEMENT_COL: hours})
+
+
+def test_a_connection_without_a_stated_spare_says_what_a_new_one_takes():
+    rows = {r["key"]: r for r in A.class_rows()}
+    said = rows["grid_connection"]["note"]
+    assert (
+        "12 to 24 months" in said
+        and "line or cable" in said
+        and A.CLASSES[SPARE].label in said
+    )
+    # No hours of the app's own: the example is words, not a case.
+    assert rows[SPARE]["good"] is None and rows[SPARE]["bad"] is None
+    assert rows[SPARE]["asks_replacement_hours"] and "192 h" in rows[SPARE]["note"]
+    # With the user's hours: 1/65 x 48 and 1/48 x 15; 0.0283 x 48 and 1/24 x 95 h a year.
+    row = {r["key"]: r for r in A.class_rows(48.0)}[SPARE]
+    good, bad = (
+        row[k]["failures_per_year"] * row[k]["repair_hours"] for k in ("good", "bad")
+    )
+    assert good == pytest.approx(48 / 65 + 15 / 48, rel=1e-3)
+    assert bad == pytest.approx(0.0283 * 48 + 95 / 24, rel=1e-3)
+    assert "table 3, p. 7" in row["good"]["source"] and "FNN" in row["bad"]["source"]
+    # Hours that make no case show none.
+    assert {r["key"]: r for r in A.class_rows(-1.0)}[SPARE]["good"] is None
+
+
+def test_long_repairs_do_not_make_a_bad_end_look_better():
+    """2.8 failures a year against 3.2, but out for 54 % of the year against 2.4 %."""
+    r = A.CLASSES["fuel_cell"].range
+    assert r.bad.failures_per_year < r.good.failures_per_year
+    assert r.bad.out > r.good.out
+
+
+def test_fewer_failures_do_not_make_an_end_better():
+    """An electrolyser seen in operation: 2 long stops a year against 7 short ones."""
+    assert _rng(good=A.End(7.3, 48.0), bad=A.End(2.0, 1460.0)).bad.out > 0.3
+
+
+def test_a_class_reads_as_its_key_does():
+    """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
+    for key, c in A.CLASSES.items():
+        assert c.label == key.replace("_", " ").capitalize()

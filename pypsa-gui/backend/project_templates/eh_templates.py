@@ -110,6 +110,15 @@ def _outage(n, component: str, name: str, rate: float, mttr_h: float) -> None:
     df.at[name, "mttr_hours"] = mttr_h
 
 
+def _assume(n, component: str, names, machine_class: str) -> None:
+    """The good and bad case of a kind of machine on assets without failure data (``assumed_ranges.CLASSES``)."""
+    df = getattr(n, component)
+    if "outage_range" not in df.columns:
+        df["outage_range"] = ""
+    df["outage_range"] = df["outage_range"].fillna("")
+    df.loc[[names] if isinstance(names, str) else list(names), "outage_range"] = machine_class
+
+
 # ── The upstream grid's outage data, assumed (DC 01, DC01-OUTAGE-1) ─────────
 #
 # Generic public data for the transmission grid behind the data-centre PoC, so
@@ -177,50 +186,73 @@ def grid_supply_outage_ledger() -> list[dict]:
 
 # ── The failure data of the site's own links (OUTAGE-DATA-1 to -3) ──────────
 #
-#: The grid connection's failure rate and repair time (h), in every template that has one. No source
-#: was found: the ledger says so until published data replaces them (OUTAGE-DATA-3).
-GRID_CONNECTION_FOR = 0.002
-GRID_CONNECTION_MTTR_H = 12.0
+#: What stands for a grid connection without a record of its own (``assumed_ranges.CLASSES``): one transformer without a
+#: spare and its breaker, or the breaker alone where the plant is connected at its own voltage (OUTAGE-DATA-4).
+GRID_CONNECTION = "grid_connection"
+GRID_CONNECTION_WITHOUT_TRANSFORMER = "grid_connection_without_transformer"
 #: The hospital feeder's length (km). Assumed: the template has no drawing to read it from.
 HOSPITAL_FEEDER_KM = 1.0
 
 
-def site_transformer_outage() -> tuple[float, float]:
-    """The data centre's transformer (80 MW, above 10 MVA), repaired with no spare on site:
-    its unavailability and repair time (h), from the balance-of-plant library."""
-    from services.adequacy.bop import bop_component
+def site_transformer_range():
+    """The data centre's transformer (80 MW, above 10 MVA) with no spare on site: its good and its bad case, those of
+    the transformer in the grid connection (``assumed_ranges``)."""
+    from services.adequacy.assumed_ranges import TRANSFORMER, Range
 
-    c = bop_component("power_transformer_above_10mva", "site_transformer")
-    return round(c.q, 9), c.mttr_hours
-
-
-def hospital_feeder_outage(length_km: float = HOSPITAL_FEEDER_KM) -> tuple[float, float]:
-    """The hospital feeder, a buried cable and its two terminations: its unavailability and
-    repair time (h), from the balance-of-plant library."""
-    from services.adequacy.bop import cable_feeder, unavailability
-
-    rate, repair = cable_feeder(length_km)
-    return round(unavailability(rate, repair), 9), round(repair, 4)
+    return Range(*TRANSFORMER)
 
 
-def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, float], section: str,
-                      note: str) -> list[dict]:
-    """The two `assumed` ledger rows of one link's failure data."""
-    def row(item, what, value, unit, field):
-        return {"item": f"{link}_{item}", "label": f"{name} {what} ({mark})", "value": value, "unit": unit,
-                "source": "assumed", "note": note, "section": section, "panel": None, "component": "Link",
-                "entity": link, "field": field}
-    return [row("outage_rate", "outage rate", outage[0], "p.u. (FOR)", "outage_rate_value"),
-            row("mttr", "mean time to repair", outage[1], "h", "mttr_hours")]
+#: The feeder's bad case, as (failures a year, hours): cable per km and one termination
+#: (``.scratch/assumed-ranges/other-lines.md``, chosen by GK A2).
+_FEEDER_CABLE_BAD, _FEEDER_TERMINATION_BAD = (1 / 33.4, 168.0), (1 / 1130, 451.0)
+
+
+def hospital_feeder_range(length_km: float = HOSPITAL_FEEDER_KM):
+    """The hospital feeder, a buried cable and its two terminations: its good case from the balance-of-plant library
+    and its bad case."""
+    from services.adequacy.assumed_ranges import End, Range, together
+    from services.adequacy.bop import cable_feeder
+
+    per_year, hours = _FEEDER_CABLE_BAD
+    end = End(*_FEEDER_TERMINATION_BAD)
+    return Range(End(*cable_feeder(length_km)), together(End(per_year * length_km, hours), end, end))
+
+
+def _enter_range(n, component: str, name: str, found) -> None:
+    """Both cases typed on one asset, so that each of the four numbers can be edited."""
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS, OWN
+
+    _assume(n, component, name, OWN)
+    df = getattr(n, component)
+    for cols, end in ((GOOD_COLS, found.good), (BAD_COLS, found.bad)):
+        for col, value in zip(cols, (end.failures_per_year, end.hours_to_repair)):
+            if col not in df.columns:
+                df[col] = float("nan")
+            df.at[name, col] = round(value, 9)
+
+
+def _link_range_row(link: str, name: str, mark: str, found, section: str, note: str) -> list[dict]:
+    """The `assumed` ledger row of one link whose good and bad case are typed on it."""
+    good, bad = (f"{e.failures_per_year * e.hours_to_repair:.1f}" for e in (found.good, found.bad))
+    return [{"item": f"{link}_failure_data", "label": f"{name} failure data ({mark})",
+             "value": f"out {good} h/yr in the good case, {bad} h/yr in the bad case", "unit": "", "source": "assumed",
+             "note": note, "section": section, "panel": None, "component": "Link", "entity": link,
+             "field": "outage_range"}]
 
 
 def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connection",
-                           section: str = "connection") -> list[dict]:
-    """The rows that say the grid connection's failure data have no source."""
-    return _link_outage_rows(
-        link, name, "assumed, no source", (GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H), section,
-        f"Assumed, no source. The connection is out {GRID_CONNECTION_FOR * 100:g} % of the time, which is "
-        f"{GRID_CONNECTION_FOR * 8760:.1f} h/yr. Ask the network operator for the connection's outage record.")
+                           section: str = "connection", machine_class: str = GRID_CONNECTION) -> list[dict]:
+    """The row that says what the grid connection's good and bad case assume."""
+    from services.adequacy.assumed_ranges import CLASSES
+
+    c = CLASSES[machine_class]
+    good, bad = (f"{e.failures_per_year * e.hours_to_repair:.1f}" for e in (c.range.good, c.range.bad))
+    return [{
+        "item": f"{link}_failure_data", "label": f"{name} failure data (assumed)", "value": c.label, "unit": "",
+        "source": "assumed", "section": section, "panel": None, "component": "Link", "entity": link,
+        "field": "outage_range",
+        "note": f"Out {good} h/yr in the good case and {bad} h/yr in the bad case. Good case: {c.good_source}. Bad case: "
+                f"{c.bad_source}. {c.note} Ask the network operator for the connection's outage record."}]
 
 
 #: What the simulation's weekly restart does to the staged campus's figure (GK A O2): measured on 4,000 and
@@ -233,37 +265,42 @@ _FULL_STORE_NOTE = (
 
 
 def _site_transformer_ledger(template_id: str) -> list[dict]:
-    rate, repair = site_transformer_outage()
-    return _link_outage_rows(
-        "site_transformer", "Site transformer", "survey average, no spare", (rate, repair), "assets",
-        "Assumed for this site from a survey average, not its own record: one failure in 65 years for a "
-        f"transformer above 10 MVA, repaired in {repair:,.1f} h with no spare on site, so "
-        f"{rate * 8760:.1f} h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The "
-        f"{repair:,.1f} h is the survey's estimate for work around the clock, not a measured time; replacing with a "
-        "spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report "
-        "93-E-276 (1993), Table 3, p. 7."
+    from services.adequacy.assumed_ranges import CLASSES
+
+    found = site_transformer_range()
+    repair = found.good.hours_to_repair
+    return _link_range_row(
+        "site_transformer", "Site transformer", "survey averages, no spare", found, "assets",
+        "Assumed for this site from surveys, not its own record. Good case: one failure in 65 years for a transformer "
+        f"above 10 MVA, repaired in {repair:,.1f} h with no spare on site. The survey's range of 35 to 400 years gives "
+        f"about 33.5 to 2.9 h/yr. The {repair:,.1f} h is the survey's estimate for work around the clock, not a measured "
+        "time; replacing with a spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU "
+        "Eindhoven report 93-E-276 (1993), Table 3, p. 7. Bad case: "
+        f"{CLASSES[GRID_CONNECTION].bad_source.split(' Breaker of')[0].removeprefix('One transformer without a spare: ')}"
         + (_FULL_STORE_NOTE if template_id == "eh_datacenter_staged" else ""))
 
 
 def _hospital_feeder_ledger() -> list[dict]:
-    rate, repair = hospital_feeder_outage()
-    return _link_outage_rows(
-        "hospital_feeder", "Hospital feeder", f"{HOSPITAL_FEEDER_KM:g} km of buried cable assumed", (rate, repair),
-        "assets",
-        f"Assumed from survey averages: {HOSPITAL_FEEDER_KM:g} km of buried cable (one failure in 49.4 years per km, "
-        "95.5 h each) and two terminations (one in 3,300 years each, 25 h), together "
-        f"{rate * 8760:.2f} h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal "
-        "of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about "
-        "0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
-        "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
+    return _link_range_row(
+        "hospital_feeder", "Hospital feeder", f"{HOSPITAL_FEEDER_KM:g} km of buried cable assumed",
+        hospital_feeder_range(), "assets",
+        f"Assumed from surveys, not its own record: {HOSPITAL_FEEDER_KM:g} km of buried cable and two terminations. Good "
+        "case: one failure in 49.4 years per km, 95.5 h each, and one in 3,300 years per termination, 25 h. For another "
+        "length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations, so a goal of 3 h/yr is missed above about "
+        "1.5 km. Bad case: one failure in 33.4 years per km, 168 h, and one in 1,130 years per termination, 451 h; for "
+        "another length 5.03 h/yr per km, plus 0.80 h/yr, so 3 h/yr is missed above about 0.4 km. The feeder's breakers "
+        "are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU "
+        "Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 and 1972 IEEE survey for the cable, Tables 42 and 44, "
+        "pp. 94 and 98; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
 
-#: The templates' links to the grid with failure data: template → (link, its name, its section).
+#: The templates' links to the grid with failure data: template → (link, its name, its section[, its class]).
 _GRID_CONNECTION_LINKS = {
     **{tid: (("grid_import", "Grid connection", "connection"),) for tid in (
         "eh_datacenter", "eh_datacenter_staged", "eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged",
         "eh_concentrator_staged")},
-    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection"), ("grid_export", "Grid export", "assets")),
+    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection", GRID_CONNECTION_WITHOUT_TRANSFORMER),
+                      ("grid_export", "Grid export", "assets", GRID_CONNECTION_WITHOUT_TRANSFORMER)),
 }
 
 
@@ -414,7 +451,7 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
         gens.at[name, col] = val
     fuel_curve.apply(n, [name], stamp=False)
     _price(n, "generators", name, CCGT_TECH)
-    _outage(n, "generators", name, 0.03, 24.0)
+    _assume(n, "generators", name, "combined_cycle")
 
 
 def _ccgt_offered(load_spec) -> bool:
@@ -545,7 +582,7 @@ def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
         gens.at[name, col] = val
     fuel_curve.apply(n, [name], stamp=False)
     _price(n, "generators", name, SCGT_TECH)
-    _outage(n, "generators", name, 0.03, 24.0)
+    _assume(n, "generators", name, "gas_turbine")
 
 
 def _scgt_offered(load_spec) -> bool:
@@ -616,10 +653,6 @@ FUEL_CELL_MAX_MW = 20.0
 #: Delivered hydrogen, EUR per MWh of H2 (lower heating value). Assumed: about 5 EUR/kg at 33.3 kWh/kg; the
 #: template has no hydrogen supply of its own.
 DC_H2_PRICE_EUR_PER_MWH = 150.0
-#: Forced-outage rate (FOR basis) and mean time to repair, h. Assumed: the gensets' generic 3 % and one day; the
-#: cited sheets give none for the SOFC (the PEM sheet's 0.1 % is a single stack module's, not a site plant's).
-FUEL_CELL_FOR = 0.03
-FUEL_CELL_MTTR_H = 24.0
 
 
 def _fuel_cell_kind(load_spec) -> str | None:
@@ -665,7 +698,7 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
           p_nom_max=FUEL_CELL_MAX_MW, efficiency=eta, marginal_cost=fuel_cell_fuel_price(kind) / eta,
           p_min_pu=_fc_row(kind, "min_load") if kind == "sofc" else 0.0, **kw)
     _price(n, "generators", name, FUEL_CELLS[kind]["technology"])
-    _outage(n, "generators", name, FUEL_CELL_FOR, FUEL_CELL_MTTR_H)
+    _assume(n, "generators", name, "fuel_cell")
 
 
 def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
@@ -694,10 +727,8 @@ def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
             f"illustrative in the {pack} (about 40,000 operating hours at a data centre's capacity factor); the LP "
             "charges the stack's annuity over this life and the finance case re-buys the stack on it, the "
             f"balance of plant on the plant's {_fc_row(kind, 'lifetime', 'bop'):g} years"),
-        row("forced_outage", "forced-outage rate", FUEL_CELL_FOR, "p.u. (FOR)", "outage_rate_value",
-            "generic, as the gensets: the cited sheets give none for a site plant. The adequacy, reliability and "
-            "reserve-margin engines read it, so the unit is never credited as never failing"),
-        row("mttr", "mean time to repair", FUEL_CELL_MTTR_H, "h", "mttr_hours", "generic, as the gensets: one day"),
+        row("failure_data", "failure data", "good and bad case of a fuel cell", "", "outage_range",
+            "the cited sheets give no failure data for a site plant; the asset card shows both cases with their sources"),
     ]
     if kind == "sofc":
         loss = _fc_row(kind, "efficiency_degradation")
@@ -776,11 +807,12 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
               marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
-        _outage(n, "generators", g, 0.03, 24.0)
+        _assume(n, "generators", g, "gas_engine")
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
     n.generators_t.p_max_pu = pd.DataFrame(
         {"rooftop_pv": _solar()}, index=snaps)
+    _assume(n, "generators", "rooftop_pv", "solar_park")
     # The UPS carries the IT load it protects (about 36 MW) for a realistic
     # 15 minutes: 40 MW / 10 MWh, enough for the island plan's 600 s bridge
     # (owner decision, plan 2026-10-07 campus island, S0).
@@ -793,7 +825,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
-    _outage(n, "generators", "genset_new", 0.03, 24.0)
+    _assume(n, "generators", "genset_new", "gas_engine")
     if _ccgt_offered(load_spec):
         _add_ccgt(n, "ccgt_new")
     if _scgt_offered(load_spec):
@@ -814,6 +846,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_smoothing_new", "battery")
+    _assume(n, "storage_units", ["ups_battery", "bess_new", "bess_smoothing_new"], "battery")
 
     _tag_columns(n)
     # Battery roles (DC chain 04): the UPS rides through outages and the
@@ -834,10 +867,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["it_bus", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
+    _assume(n, "links", "grid_import", GRID_CONNECTION)
     # Site transformer failure islands the IT bus onto its UPS: a Class-B
     # mode fmea_top should rank.
-    _outage(n, "links", "site_transformer", *site_transformer_outage())
+    _enter_range(n, "links", "site_transformer", site_transformer_range())
     if phases is not None:
         n = _staged_datacenter(n, phases, load_spec)
         _dc_backup(n, "eh_datacenter_staged", load_spec, phases.planning)
@@ -1216,7 +1249,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
-        _outage(n, "generators", g, 0.03, 24.0)
+        _assume(n, "generators", g, "gas_engine")
         if _ccgt_offered(load_spec):
             _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
         if _scgt_offered(load_spec):
@@ -1227,6 +1260,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
         _price(n, "storage_units", b, "battery")
+        _assume(n, "storage_units", b, "battery")
         n.storage_units.at[b, "eh_bess_role"] = "generation_side"
     # Storage cycles within each period: each period's week stands for 3-10
     # years, so no state of charge is carried into the next period
@@ -1750,9 +1784,13 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["electrolyser", "eh_role"] = "electrolyser"
     n.links.at["fuel_cell", "eh_role"] = "fuel_cell"
     # Link outage data → Class-B contingencies for fmea_top.
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
-    _outage(n, "links", "electrolyser", 0.04, 48.0)
-    _outage(n, "links", "fuel_cell", 0.05, 36.0)
+    _assume(n, "links", "grid_import", GRID_CONNECTION)
+    _assume(n, "links", "electrolyser", "electrolyser")
+    _assume(n, "links", "fuel_cell", "fuel_cell")
+    _assume(n, "stores", "h2_storage", "hydrogen_store")
+    _assume(n, "generators", ["wind_farm", "wind_new"], "wind_farm")
+    _assume(n, "generators", ["solar_park", "solar_new"], "solar_park")
+    _assume(n, "storage_units", ["site_battery", "bess_new"], "battery")
     # The hub as it stands is in service and sunk, as the island's below:
     # the investment case's site today. None is extendable, so the LP is
     # unchanged; the fuel cell is a candidate (its 10 MW floor included).
@@ -1847,19 +1885,22 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
         g = f"diesel_{i}"
         n.add("Generator", g, bus="island", carrier="diesel", p_nom=3.0,
               marginal_cost=260.0)
-        _outage(n, "generators", g, 0.05, 48.0)
+        _assume(n, "generators", g, "diesel_engine")
     n.add("StorageUnit", "island_battery", bus="island", carrier="battery",
           p_nom=6.0, max_hours=4.0, efficiency_store=0.94,
           efficiency_dispatch=0.94, cyclic_state_of_charge=True)
     n.add("Generator", "diesel_new", bus="island", carrier="diesel", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=12.0, marginal_cost=260.0)
     _price(n, "generators", "diesel_new", "diesel-genset")
-    _outage(n, "generators", "diesel_new", 0.05, 48.0)
+    _assume(n, "generators", "diesel_new", "diesel_engine")
     n.add("StorageUnit", "bess_new", bus="island", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=15.0, max_hours=4.0,
           efficiency_store=0.94, efficiency_dispatch=0.94,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_new", "battery")
+    _assume(n, "generators", "pv_plant", "solar_park")
+    _assume(n, "generators", "wind_turbines", "wind_farm")
+    _assume(n, "storage_units", ["island_battery", "bess_new"], "battery")
 
     n.add("Load", "residential", bus="island", carrier="AC")
     n.add("Load", "hospital_load", bus="hospital", carrier="AC")
@@ -1876,7 +1917,7 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["subsea_tie", "eh_role"] = "grid_import"
     # Feeder outage data → a Class-B contingency for fmea_top once the tie
     # is islanded (the tie itself is closed by the pack).
-    _outage(n, "links", "hospital_feeder", *hospital_feeder_outage())
+    _enter_range(n, "links", "hospital_feeder", hospital_feeder_range())
     # The existing island is in service and sunk: a typed overnight cost of 0
     # is an established 0 for the investment case (no capex), and an infinite
     # lifetime keeps it active. Neither row is extendable and 0 annuitises to
@@ -2961,11 +3002,18 @@ def _gr_row(item, label, value, unit, note, section, component=None, entity=None
             "field": field or item}
 
 
-def lole_goal_row(lole: float) -> dict:
+#: The templates whose backup engines burn pipeline gas.
+GAS_ENGINE_SITES = ("eh_datacenter", "eh_datacenter_staged")
+#: A failure of the gas supply line stops every gas engine at once; the draws do not model it yet.
+_GAS_LINE_NOTE = (". The study's figure leaves out failures of the gas supply line, which would stop all gas gensets "
+                  "at once")
+
+
+def lole_goal_row(lole: float, extra: str = "") -> dict:
     """The assumed reliability-goal row: the recommended pack's target_lole_h."""
     return _gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
                    f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
-                   "reliability study certifies the site against it", "scenarios",
+                   f"reliability study certifies the site against it{extra}", "scenarios",
                    None, None, "target_lole_h", panel="simparams")
 
 
@@ -3011,7 +3059,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
                             "rapid-voltage-change screenings read it", "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
-        rows.append(lole_goal_row(lole))
+        rows.append(lole_goal_row(lole, _GAS_LINE_NOTE if template_id in GAS_ENGINE_SITES else ""))
     return rows
 
 
@@ -3029,7 +3077,7 @@ if "eh_concentrator_staged" in TEMPLATE_META:
     if _lole is not None:
         _meta["ledger"] = [*_meta["ledger"], lole_goal_row(_lole)]
 
-for _tid in ("eh_datacenter", "eh_datacenter_staged"):
+for _tid in GAS_ENGINE_SITES:
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
                                          *grid_supply_outage_ledger(),
