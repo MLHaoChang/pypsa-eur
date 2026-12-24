@@ -448,6 +448,24 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
                      resonance=pd.DataFrame(res, columns=list(RESONANCE_COLUMNS)), notes=notes)
 
 
+def merge_states(studies: list, f0: float, h_max: float = H_MAX) -> ScanStudy:
+    """One study from ``[(state of the network, its ScanStudy)]``: the state stands in front of each row's
+    capacitor state, and the envelope holds every state."""
+    if len(studies) == 1 and not studies[0][0]:
+        return studies[0][1]
+
+    def named(df, text):
+        caps = df["cap_state"].astype(str)
+        return df.assign(cap_state=(f"{text};" + caps).where(caps != "none", text))
+
+    notes = list(dict.fromkeys(x for _, s in studies for x in s.notes))
+    scan = pd.concat([named(s.scan, t) for t, s in studies], ignore_index=True)
+    env = envelope(scan, f0, h_max)
+    env["note"], env["label"] = "; ".join(notes), LABEL
+    return ScanStudy(scan=scan, envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
+                     resonance=pd.concat([named(s.resonance, t) for t, s in studies], ignore_index=True), notes=notes)
+
+
 def campus_cases(campus) -> tuple[int, dict, list]:
     """``(PoC bus index, {case: (s_sc_mva, rx)}, notes)`` of a built campus: max and min from its
     grid, normal from the optional ``pcc.sk_normal_mva`` / ``rx_normal`` (not scanned without it)."""

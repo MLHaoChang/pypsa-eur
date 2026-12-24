@@ -1,0 +1,196 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+A project over 2030 and 2040 whose third line is built in 2040: its load flow
+and its files for PSS/E and PowerFactory have two lines in 2030 and three in 2040.
+"""
+
+import json
+import math
+
+import pandas as pd
+import pypsa
+import pytest
+
+from gridspine.drivers import campus_study as D
+from gridspine.producers.campus import draft_campus
+from gridspine.schema.contracts import ContractError
+
+#: The loading (%) of each line in service at a load of 40 MW, by period: three lines
+#: share it at 45.4 %, two at 68.2 %.
+LOADING = {
+    2030: {"OLD": 68.2, "OLD2": 68.2},
+    2040: {"OLD": 45.4, "OLD2": 45.4, "NEW": 45.4},
+}
+
+
+def staged_lines():
+    n = pypsa.Network()
+    n.set_snapshots([0])
+    n.set_investment_periods([2030, 2040])
+    n.add("Bus", ["a", "b"], v_nom=110.0)
+    n.buses["eh_poc"] = [True, False]
+    n.add("Generator", "g", bus="a", carrier="grid", p_nom=100.0)
+    n.add("Load", "l", bus="b", p_set=40.0)
+    for name, build in (("old", 2030), ("old2", 2030), ("new", 2040)):
+        n.add(
+            "Line",
+            name,
+            bus0="a",
+            bus1="b",
+            x=5.0,
+            r=0.5,
+            s_nom=30.0,
+            build_year=build,
+            lifetime=50,
+        )
+    n.generators_t.p = pd.DataFrame({"g": 40.0}, index=n.snapshots)
+    n.loads_t.p = pd.DataFrame({"l": 40.0}, index=n.snapshots)
+    return n
+
+
+@pytest.fixture
+def run(tmp_path):
+    path = tmp_path / "network.nc"
+    staged_lines().export_to_netcdf(str(path))
+    run = tmp_path / "run"
+    spec = D.draft_from_project(path).spec
+    spec["campus"]["units"]["L"]["pf"] = {"value": 0.98, "source": "user"}
+    D.prepare_campus(run, spec, path)
+    D.rank_campus(run)
+    return run
+
+
+def rounded(table, name, value):
+    return {r[name]: round(float(r[value]), 1) for r in table.to_dict("records")}
+
+
+def test_the_draft_takes_the_years_of_the_project():
+    cables = draft_campus(staged_lines()).spec["campus"]["cables"]
+    assert {
+        k: (c["build_year"]["value"], c["lifetime"]["value"]) for k, c in cables.items()
+    } == {
+        "OLD": (2030, 50.0),
+        "OLD2": (2030, 50.0),
+        "NEW": (2040, 50.0),
+    }
+    assert cables["NEW"]["build_year"]["source"] == "project"
+
+
+@pytest.mark.parametrize(
+    ("life", "want"), [(math.inf, {"build_year": 0}), (25.0, {"build_year": 2030, "lifetime": 25.0})]
+)
+def test_a_line_without_a_build_year_stands_from_the_first_period(life, want):
+    n = staged_lines()
+    n.lines.loc["old", ["build_year", "lifetime"]] = [0, life]
+    old = draft_campus(n).spec["campus"]["cables"]["OLD"]
+    assert {
+        k: old[k]["value"] for k in ("build_year", "lifetime") if k in old
+    } == want
+
+
+def test_a_project_of_one_period_states_no_years():
+    n = staged_lines()
+    one = pypsa.Network()
+    one.set_snapshots([0])
+    for c, table in (("Bus", n.buses), ("Generator", n.generators), ("Load", n.loads), ("Line", n.lines)):
+        for name, row in table.iterrows():
+            one.add(c, name, **{k: v for k, v in row.items() if k not in ("sub_network", "x_pu_eff", "r_pu_eff")})
+    for cable in draft_campus(one).spec["campus"]["cables"].values():
+        assert not {"build_year", "lifetime"} & set(cable)
+
+
+def test_the_load_flow_has_the_lines_of_the_period(run):
+    D.size_campus(run)
+    lines = pd.read_csv(run / D.LF_LINE_CSV)
+    limit = 30.0 / (math.sqrt(3) * 110.0)
+    lines["loading"] = lines["i_ka"] / limit * 100.0
+    for period, want in LOADING.items():
+        here = lines[(lines["period"] == period) & (lines["case"] == "intact")]
+        assert rounded(here[here["i_ka"] > 0], "cable", "loading") == want
+
+
+def test_the_psse_file_has_the_lines_of_the_period(run):
+    bundles = D.psse_campus(run, hours=[(2030, 0), (2040, 0)])
+    status = {}
+    for period, bundle in zip(LOADING, bundles):
+        raw = next(bundle.path.rglob("*.raw")).read_text()
+        block = raw.split("BEGIN BRANCH DATA\n")[1].split("0 / END OF BRANCH DATA")[0]
+        # the status is field 14 of a branch record (version 33); the ids 1, 2, 3 are OLD, OLD2, NEW
+        status[period] = [line.split(",")[13] for line in block.splitlines()]
+    assert status == {2030: ["1", "1", "0"], 2040: ["1", "1", "1"]}
+
+
+def test_the_powerfactory_file_has_the_lines_of_the_period(run):
+    loads, out_of_service = {}, {}
+    for out in D.powerfactory_campus(run, hours=[(2030, 0), (2040, 0)]):
+        period = json.loads((out / "manifest.json").read_text())["period"]
+        flows = pd.read_csv(out / "lf_branch_flow.csv")
+        loads[period] = [round(x, 1) for x in flows["loading_percent"]]
+        rows = [x.split(";") for x in next(out.glob("*.dgs")).read_text().splitlines()]
+        out_of_service[period] = {
+            r[1]: r[-1] for r in rows if len(r) == 7 and r[1] in LOADING[2040]
+        }
+    assert loads == {2030: [68.2, 68.2, 0.0], 2040: [45.4, 45.4, 45.4]}
+    assert out_of_service == {
+        2030: {"OLD": "0", "OLD2": "0", "NEW": "1"},
+        2040: {"OLD": "0", "OLD2": "0", "NEW": "0"},
+    }
+
+
+def test_a_campus_in_a_period_refuses_another():
+    from gridspine.ingest.campus import build_campus
+    from gridspine.static.branch_years import at_period
+
+    camp = at_period(build_campus(draft_campus(staged_lines()).spec), 2030)
+    with pytest.raises(ContractError, match="is in period 2030, not 2040"):
+        at_period(camp, 2040)
+
+
+def test_the_harmonic_scan_holds_the_lines_of_each_period(run):
+    D.harmonic_scan_campus(run)
+    scan = pd.read_csv(run / D.HARMONIC_SCAN_CSV)
+    assert set(scan["cap_state"]) == {
+        "in 2030, without NEW",
+        "in 2040, all branches in service",
+    }
+    envelope = pd.read_csv(run / D.HARMONIC_ENVELOPE_CSV)
+    assert (envelope["points"] > 0).all()
+
+
+@pytest.mark.parametrize(
+    ("study", "what"),
+    [
+        (D.harmonic_filter_campus, "the harmonic filter design"),
+        (D.ssti_screens_campus, "the screen for sub-synchronous resonance"),
+    ],
+)
+def test_a_study_of_one_network_says_that_it_changes(run, study, what):
+    with pytest.raises(
+        ContractError,
+        match=f"{what} is not made for a campus whose transformers or cables change",
+    ):
+        study(run)
+
+
+def test_the_chart_of_the_connection_point_is_the_worst_of_the_periods():
+    from gridspine.static.voltage_control import CHART_COLUMNS, worst_chart
+
+    def chart(*rows):
+        blank = dict.fromkeys(CHART_COLUMNS, math.nan)
+        return pd.DataFrame(
+            [
+                {**blank, "v_poc_pu": 1.0, "p_frac": p, "status": s, "shortfall_mvar": gap,
+                 "q_max_mvar": q, "q_min_mvar": -q, "detail": "d"}
+                for p, s, gap, q in rows
+            ],
+            columns=list(CHART_COLUMNS),
+        )
+
+    one = chart((0.0, "pass", 0.0, 9.0), (0.5, "fail", 1.0, 5.0), (1.0, "not converged", math.nan, math.nan))
+    two = chart((0.0, "pass", 0.0, 8.0), (0.5, "fail", 3.0, 3.0), (1.0, "pass", 0.0, 9.0))
+    out = worst_chart([("in 2030", one), ("in 2040", two)])
+    assert list(out["status"]) == ["pass", "fail", "not converged"]
+    assert list(out["detail"]) == ["in 2040: d", "in 2040: d", "in 2030: d"]
+    assert worst_chart([("", one)]) is one

@@ -521,6 +521,31 @@ def poc_pq_chart(
     return pd.DataFrame(rows, columns=list(CHART_COLUMNS))
 
 
+def worst_chart(charts: list) -> pd.DataFrame:
+    """
+    One chart from ``[(state of the network, its chart)]``: per V_PoC and P
+    step the state with the worst verdict, then the smallest Q range; its
+    ``detail`` names the state.
+    """
+    if len(charts) == 1:
+        return charts[0][1]
+    rows = pd.concat(
+        [c.assign(detail=f"{state}: " + c["detail"].astype(str)) for state, c in charts],
+        ignore_index=True,
+    )
+    worst = {"not converged": 0, "fail": 1}
+    order = pd.DataFrame(
+        {
+            "status": rows["status"].map(lambda s: worst.get(s, 2)),
+            "short": -rows["shortfall_mvar"].astype(float).fillna(0.0),
+            "range": (rows["q_max_mvar"] - rows["q_min_mvar"]).astype(float),
+        }
+    ).sort_values(["status", "short", "range"], kind="stable")
+    keep = rows.loc[order.index].drop_duplicates(["v_poc_pu", "p_frac"]).index
+    first = charts[0][1][["v_poc_pu", "p_frac"]]
+    return first.merge(rows.loc[keep], on=["v_poc_pu", "p_frac"])[list(CHART_COLUMNS)]
+
+
 def _judge(lim, v_range, p_ref, v, frac, p, q_max, q_min, cap, ind) -> dict:
     row = {
         "v_poc_pu": v,

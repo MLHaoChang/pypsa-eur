@@ -206,7 +206,7 @@ from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
-from gridspine.static.branch_years import at_period, per_period
+from gridspine.static.branch_years import at_period, one_state, per_period, states
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
     SizingCriteria,
@@ -873,7 +873,7 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)][["unit_id", "p_mw", "status"]]
             if rows.empty:
                 raise ContractError(f"the run has no hour {hour} in period {period}")
-            bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
+            bundles.append(export_campus_bundle(stage, at_period(campus, int(period)), rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
                                                 load_kinds=load_kinds))
@@ -1295,6 +1295,11 @@ def _sk_source(campus: dict, n) -> tuple[str, bool]:
     return SK_CAMPUS, False
 
 
+def _run_periods(run_dir) -> list:
+    """The periods of a prepared run."""
+    return sorted({int(p) for p in campus_tables(run_dir)[0]["period"]})
+
+
 def _unchanged_project(run_dir: Path):
     """The project network a run was prepared from, refused when it changed
     since (its sha256 is in the manifest)."""
@@ -1651,8 +1656,10 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     not_code = bool(cited) and cited[0]["source"] != "code"
     if not_code:
         notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
-    study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
-                              limit_h=limit, limit_assumed=not_code, notes=notes)
+    study = hs.merge_states([
+        (state, hs.impedance_scan(here.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
+                                  limit_h=limit, limit_assumed=not_code, notes=notes))
+        for state, here in states(campus, _run_periods(run_dir))], float(campus.net.f_hz))
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
                      (HARMONIC_RESONANCE_CSV, study.resonance)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -1729,6 +1736,8 @@ def _filter_site(run_dir, profile, profile_dirs):
     run_dir = Path(run_dir)
     spec, n, code = _screen_inputs(run_dir, profile, profile_dirs)
     campus = load_run_campus(run_dir)
+    if campus.branch_years:
+        campus = one_state(campus, _run_periods(run_dir), "the harmonic filter design")
     net = campus.net
     bus, cases, notes = hs.campus_cases(campus)
     poc = str(net.bus.at[bus, "name"])
@@ -1970,6 +1979,8 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
+    if campus.branch_years:
+        campus = one_state(campus, _run_periods(run_dir), "the screen for sub-synchronous resonance")
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     threshold, t_cited = su.threshold_from_profile(code)
     uif = su.campus_uif(campus, threshold, assumed=bool(t_cited) and t_cited[0]["source"] != "code")
@@ -2243,6 +2254,7 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
         outcome_rows,
         poc_pq_chart,
         scorecard_rows,
+        worst_chart,
     )
 
     run_dir = Path(run_dir)
@@ -2250,7 +2262,8 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     hourly, pcc = campus_tables(run_dir)
     campus = load_run_campus(run_dir)
     p_ref = _p_ref(campus, pcc)[0]
-    chart = poc_pq_chart(campus, code, p_ref)
+    chart = worst_chart([(state, poc_pq_chart(here, code, p_ref))
+                         for state, here in states(campus, {int(p) for p in hourly["period"]})])
     control, why = droop_from(code, campus)
     if control is not None and campus.tie_normally_open:
         control, why = None, "the tie to the grid is normally open: no grid voltage to droop against"

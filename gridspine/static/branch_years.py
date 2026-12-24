@@ -79,6 +79,35 @@ def differs(campus, periods) -> bool:
     return any(outside(campus, p) for p in periods)
 
 
+def states(campus, periods) -> list:
+    """
+    ``[(text, campus)]``: one entry for each different set of branches that
+    ``periods`` have in service, the campus in the first period with it. The
+    text says from which period and which branches are out; it is "" where all
+    periods have the same.
+    """
+    first = {}
+    for p in sorted(periods):
+        first.setdefault(outside(campus, p), p)
+    if len(first) < 2:
+        return [("", at_period(campus, next(iter(first.values()), None)))]
+    return [
+        (f"in {p}, " + (f"without {', '.join(sorted(out))}" if out else "all branches in service"), at_period(campus, p))
+        for out, p in first.items()
+    ]
+
+
+def one_state(campus, periods, what):
+    """The campus of ``periods`` for ``what``, which needs one network; refused where the periods differ."""
+    found = states(campus, periods)
+    if len(found) > 1:
+        raise ContractError(
+            f"{what} is not made for a campus whose transformers or cables change between the periods "
+            f"({'; '.join(t for t, _ in found)})"
+        )
+    return found[0][1]
+
+
 def needs_period(campus) -> None:
     """Refuse a campus whose branches have years and that is in no period."""
     if campus.branch_years and campus.period is None:

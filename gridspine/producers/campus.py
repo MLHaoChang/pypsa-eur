@@ -775,6 +775,21 @@ def _source_unit(links, lname, bus, p, carrier_in):
     return u
 
 
+def _years(n, table, name) -> dict:
+    """``build_year`` and ``lifetime`` of the ``links`` or ``lines`` row ``name`` as a branch's fields, {} for a
+    project of one period. One without a build year stands from the first period, 0 in the file; its life counts from there."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return {}
+    build, life = (float(table.at[name, c]) if c in table.columns else d
+                   for c, d in (("build_year", 0.0), ("lifetime", math.inf)))
+    if not build > 0:
+        build = min(int(p) for p in n.investment_periods) if math.isfinite(life) else 0
+    out = {"build_year": _t(int(build), PROJECT)}
+    if math.isfinite(life) and life > 0:
+        out["lifetime"] = _t(life, PROJECT)
+    return out
+
+
 def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     """The campus description for a solved hub network ``n`` (see the module
     docstring for what becomes what). ``island`` is the hub sidecar as
@@ -853,7 +868,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 spec["cables"][eid] = {"from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
                                        "length_km": _t(TIE_KM), "r_ohm_per_km": _t(TIE_R),
                                        "x_ohm_per_km": _t(TIE_X), "c_nf_per_km": _t(TIE_C),
-                                       "max_i_ka": _t(i_ka, CALCULATED)}
+                                       "max_i_ka": _t(i_ka, CALCULATED), **_years(n, links, lname)}
                 continue
             hv, lv = (b0, b1) if kv0 > kv1 else (b1, b0)
             sn = _standard_mva(p / SIZING_PF)
@@ -863,6 +878,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 "sn_mva": _t(sn, CALCULATED), "vn_hv_kv": _t(max(kv0, kv1)), "vn_lv_kv": _t(min(kv0, kv1)),
                 "vk_percent": _t(vk), "vkr_percent": _t(vkr),
                 "pfe_kw": _t(PFE_KW_PER_MVA * sn), "i0_percent": _t(I0_PERCENT),
+                **_years(n, links, lname),
             }
         elif in0:
             (eid,) = ids([lname])
@@ -896,6 +912,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
             "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
             "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
+            **_years(n, ln, lname),
         }
 
     gens = n.generators
