@@ -562,7 +562,7 @@ def proposal(project) -> dict:
     if stale:
         out.update(
             state="stale",
-            reason="The campus file, the network, the library or the grid-code profile "
+            reason="The campus file, the island settings, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out
