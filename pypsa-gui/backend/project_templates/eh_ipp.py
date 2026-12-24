@@ -45,9 +45,6 @@ BESS_MAX_MW = 50.0
 BESS_HOURS = 2.0
 #: One-way efficiency (≈ 0.88 round trip).
 BESS_EFF = 0.938
-#: Battery throughput cost per MWh discharged (StorageUnit `marginal_cost` prices p_dispatch
-#: only); against unrealistic cycling, illustrative.
-BESS_THROUGHPUT_EUR_PER_MWH = 2.0
 #: The grid slack's size: well above both meter Links, so only they bind.
 GRID_SLACK_MW = 500.0
 
@@ -203,7 +200,7 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
     n.add("StorageUnit", "bess", bus="poi", carrier="battery", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=BESS_MAX_MW, max_hours=BESS_HOURS,
           efficiency_store=BESS_EFF, efficiency_dispatch=BESS_EFF,
-          cyclic_state_of_charge=True, marginal_cost=BESS_THROUGHPUT_EUR_PER_MWH)
+          cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess", "battery")
     _tag(n)
     return n
@@ -464,8 +461,8 @@ def _ledger(planning=None) -> list[dict]:
          "note": f"solar-utility costs from defaults pack {PACK_VERSION}"},
         {"item": "battery", "value": f"candidate 0–{BESS_MAX_MW:g} MW at {BESS_HOURS:g} h, "
                                      f"round trip {BESS_EFF ** 2:.2f}", "source": "pack",
-         "note": f"battery power and energy parts from defaults pack {PACK_VERSION}; throughput "
-                 f"cost {BESS_THROUGHPUT_EUR_PER_MWH:g} EUR per MWh discharged (illustrative)"},
+         "note": f"battery power and energy parts from defaults pack {PACK_VERSION}; the sizing "
+                 "charges the wear of the cells by their use"},
         {"item": "wind and PV profiles", "value": "synthetic, deterministic", "source": "generated",
          "note": "services.profile_gen synthetic source; replace with ERA5 or measured data"},
         {"item": "day-ahead price (base)",

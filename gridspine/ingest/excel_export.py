@@ -35,7 +35,7 @@ def _defaults(n, list_name: str) -> pd.DataFrame:
 
 def _input_attrs(n, list_name: str) -> pd.DataFrame:
     d = _defaults(n, list_name)
-    return d[d["status"].astype(str).str.startswith("Input")]
+    return d[L.is_input(d["status"])]
 
 
 def _is_default(series: pd.Series, default: Any) -> bool:

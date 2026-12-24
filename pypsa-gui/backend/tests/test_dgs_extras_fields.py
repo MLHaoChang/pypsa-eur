@@ -52,8 +52,8 @@ PRE_DGS_EXTRAS_SHA256 = {
     "Line": "98710bd35eb4e67b15f636b507158403be5eca799015f19cd046b45696c41ed1",
     "Link": "632c649586e04ca481b8bc66b25c728c5cd7658996c20acf7f6bc003d56b1fee",
     "ShuntImpedance": "cfe3cac8aa4bd4593c2b65fd4c0583e8c2524fa5663d21f6f9016a008d033097",
-    "StorageUnit": "b1c244222129e35e87f29e25e36e487161bcf8018acf88de0d70767b96a040ba",
-    "Store": "52f631a4f0341c8c625463fcdd807cb64f0f038cd80a8ac9992f04c2904e3e09",
+    "StorageUnit": "b14cf6d30189d3f4da2fe521a8ad3e9d4e98432e66775b77dfcf0e6debddfbfb",
+    "Store": "27e342befb7123e18f5c3e7db63d98ba6ebfdaa40310f49aeafc9e8a2a0b6f6d",
     "Transformer": "e4186f48694c4411ca4d01589e07b569bae28cfe1f59baa51a394e066d448f29",
 }
 
@@ -302,7 +302,7 @@ def test_x2_a_float_input_refuses_a_tick(client, install_network):
 def test_x3_the_new_inputs_make_no_process_unit():
     from services.solver.process_uc import process_mask
 
-    from gridspine.drivers.campus_study import harmonic_units
+    from gridspine.ingest.harmonic_sources import harmonic_units, process_units
 
     n = _plain_net()
     n.add("Bus", "b2", carrier="AC")
@@ -313,7 +313,13 @@ def test_x3_the_new_inputs_make_no_process_unit():
         n.loads.loc["l", k] = v
     mask = process_mask(n.links)
     assert list(mask.index) == ["k"] and not mask.any()
-    assert harmonic_units(n, "b").empty
+    # they are harmonic sources though (E6-03), and still no process unit
+    assert process_units(n, harmonic_units(n, "b")).empty
+    units = harmonic_units(n, "b")
+    assert list(zip(units["component"], units["unit"])) == [
+        ("Load", "l"),
+        ("Generator", "g"),
+    ]
 
 
 def test_x4_untouched_loads_and_generators_gain_no_column(tmp_path):
@@ -450,12 +456,25 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
     import json
     import pathlib
 
+    from services.adequacy.assumed_ranges import BAD_COLS, GOOD_COLS
+
     fixture = (
         pathlib.Path(__file__).parent
         / "fixtures"
         / "asset_schema_payload_pre_catalogue.json"
     )
     recorded = json.loads(fixture.read_text("utf-8"))
+    # ASSUMED-RANGE-1 added these to every supply class since; without them each class is as it was.
+    added = {"outage_range", *GOOD_COLS, *BAD_COLS}
+    for payload in recorded.values():
+        for group in payload["groups"]:
+            group["fields"] = [f for f in group["fields"] if f["key"] not in added]
+    # E6-03 added the harmonic screen's three inputs to the StorageUnit, and nothing else.
+    added = {"rated_mva", "harmonic_source", "harmonic_spectrum"}
+    groups = recorded["StorageUnit"]["groups"]
+    assert added <= {f["key"] for g in groups for f in g["fields"]}
+    for g in groups:
+        g["fields"] = [f for f in g["fields"] if f["key"] not in added]
     now = {
         c: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
         for c, v in recorded.items()

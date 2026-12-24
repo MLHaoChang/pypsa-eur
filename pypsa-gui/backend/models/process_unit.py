@@ -7,7 +7,7 @@ Not PyPSA attributes and not Energy Hub tags, so they have their own registry be
 the same lazy-column machinery (`services/adequacy/eh_columns.py`): a project that never writes one never gets the
 column. Kinds are those of `eh_columns`: "bool", "float_nonneg", "tier" (one of CRITICALITY_TIERS or ""),
 "process_role" (one of PROCESS_GENERATOR_ROLES or ""), "text", "harmonic_source" (one of HARMONIC_SOURCES or "")
-"harmonic_spectrum" (order:% pairs, checked by gridspine's harmonic screen), "fraction" (0..1), "start_method"
+"harmonic_spectrum" (order:% pairs, checked by gridspine's harmonic screen), "fraction" (0..1), "power_factor" (above 0, up to 1), "start_method"
 (one of START_METHODS or ""), "ride_through_curve" (pairs of dip depth % and duration s, written
 depth:duration, checked by gridspine's ride-through screen), "float_signed" (finite, any sign) and "dc_ac_ratio"
 (a PV generator's DC module rating / its AC `p_nom`, within (0, DC_AC_RATIO_MAX]; typed-cost-units issue 02). Heat and steam levels (issue 15): a Bus's `temperature_c`
@@ -41,6 +41,17 @@ START_METHODS: tuple[str, ...] = ("dol", "soft", "vfd")
 # (NaN) is never assumed 1. Above the bound reads as a typed percentage (125 % is 1.25).
 DC_AC_RATIO_MAX = 3.0
 
+# A battery's stated automatic control at the grid connection (BATTERY-RELIEF-2, `services.adequacy.grid_connection`),
+# on a StorageUnit or on a split storage's Store.
+RELIEF_COLUMNS: dict[str, str] = {
+    "relief_control": "relief_control", "relief_protects": "relief_protects", "relief_response_s": "relief_response",
+    "relief_failure_on_demand": "relief_failure", "relief_source": "relief_source",
+}
+RELIEF_CONTROLS: tuple[str, ...] = ("none", "automatic")
+# The app's limit for "within seconds", not a standard.
+RELIEF_RESPONSE_MAX_S = 60.0
+RELIEF_SOURCE_MAX_CHARS = 500
+
 PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
     "Bus": {"mwh_per_t": "float_nonneg", "product_value": "float_nonneg",
             "lost_production_value": "float_nonneg", "temperature_c": "float_signed", "pressure_bar": "float_nonneg"},
@@ -49,9 +60,12 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
                   "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
                   "harmonic_spectrum": "harmonic_spectrum", "sk_max_mva": "float_nonneg",
                   "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
-    "Load": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+    # LOAD-PF-3: the power factor typed on a load (`gridspine.ingest.load_pf.CARD_PF`), not the billing one.
+    "Load": {"load_pf": "power_factor", "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
              "harmonic_spectrum": "harmonic_spectrum"},
-    "Store": {"delivery_interval_h": "float_nonneg"},
+    "StorageUnit": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+                    "harmonic_spectrum": "harmonic_spectrum", **RELIEF_COLUMNS},
+    "Store": {"delivery_interval_h": "float_nonneg", **RELIEF_COLUMNS},
     "Link": {"eh_process": "bool", "criticality_tier": "tier", "throughput_unit": "text",
              "specific_energy_kwh_per_t": "float_nonneg", "rated_mva": "float_nonneg",
              "harmonic_source": "harmonic_source", "harmonic_spectrum": "harmonic_spectrum",

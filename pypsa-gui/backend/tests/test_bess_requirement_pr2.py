@@ -1721,6 +1721,8 @@ MASTER_CHOSEN = {
         "transformer_mva": 100.0,
         # Added after master's literal, by the transformer-cost fix (E8-01).
         "cost_rule": "transformer_included",
+        # And by LOAD-PF-2: the loads' reactive demand is counted.
+        "load_rule": "power_factor",
         "loop_warnings": [],
         "loop_notes": [],
         "grid_code_warnings": [],

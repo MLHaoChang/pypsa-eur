@@ -207,9 +207,11 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
     (whole,) = set(held["no_result"])  # the same in each row
     assert rows.at["campus_voltage", "detail"].startswith(
-        "Fails: “PUMP_BOARD” has units in operation but no supply in 1 of the 2 studied hours, "
+        "Fails: “PUMP_BOARD” has units in operation but no supply in 2 of the 4 studied hours, "
         f"so its voltage is outside the limits. {whole}"
     )
+    # hours 0 and 1 have a voltage, 2 and 3 have none where units run: each is judged, two of them fail
+    assert tuple(rows.loc["campus_voltage", ["hours_judged", "hours_failing", "hours_unsolved"]]) == (4, 2, 0)
     rest = held.drop("campus_voltage")["detail"]
     assert rest.str.startswith(whole).all()
     after = [d.removeprefix(whole).strip() for d in rest]
@@ -220,7 +222,38 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert "in any hour" not in rows.at["campus_voltage", "detail"]
     pcc = pd.read_csv(run / cs.LF_PCC_CSV)
     cut = pcc[pcc["no_supply"].notna()]
-    assert set(cut["hour"]) == {2} and not cut["converged"].any()
+    # the sizing solves every hour, the ones nobody chose too
+    assert set(cut["hour"]) == {2, 3} and not cut["converged"].any()
+
+
+def test_a_study_without_supply_in_any_hour_still_answers(tmp_path):
+    """No case has a bus or a transformer row then."""
+    run, _, rows = study(tmp_path, rated(mill("open")), {0: {}, 1: {"PUMPS": 0.5}})
+    assert rows.at["campus_voltage", "status_as_is"] == "fail"
+    assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
+    held = rows.drop(["switchgear", "switch_fault_level"])  # these read no hour
+    assert "pass" not in set(held["status_as_is"]) | set(held["status_with_measures"])
+    assert tuple(rows.loc["campus_voltage", ["hours_judged", "hours_failing"]]) == (2, 2)
+    for name in (cs.LF_BUS_CSV, cs.LF_TRAFO_CSV):
+        table = pd.read_csv(run / name)
+        assert table.empty and {"period", "hour", "case"} <= set(table)
+
+
+def test_a_switch_is_judged_at_the_hour_of_its_own_highest_current(tmp_path):
+    """The load behind it peaks while the site is low, in an hour nobody chose."""
+    spec = rated(mill("A"))
+    spec["campus"]["switches"]["TS-PUMPS"]["i_rated_ka"] = t(0.05)
+    low = {"PRESS": 0.4, "DRYER": 0.4, "PUMPS": 0.1}
+    hours = {0: {"PUMPS": 0.2}, 1: {**low, "PUMPS": 0.8}, 2: low}
+    run, selection, rows = study(tmp_path, spec, hours)
+    assert selection["hour"].tolist() == [0]
+    row = rows.loc["switch_loading"]
+    assert (row["status_as_is"], row["worst_hour"]) == ("fail", 1)
+    assert (row["hours_judged"], row["hours_failing"]) == (3, 1)
+    current = pd.read_csv(run / cs.LF_SWITCH_CSV)
+    assert row["value"] == pytest.approx(current["loading_pct"].max())
+    after = pd.read_csv(run / cs.STUDY_HOURS_CSV).set_index("hour")["reasons"]
+    assert "largest switch current" in after[1]
 
 
 def test_a_reason_in_front_leaves_a_name_as_it_is_written():
@@ -311,6 +344,17 @@ def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
         together
     )
     assert ratings["assumptions"][-1]["name"] == "switch_position"
+
+
+def test_the_minimum_with_hot_cables_is_not_calculated_with_switches(tmp_path):
+    """The sequence networks behind it know none. The column is there, so the run does not read as an older one."""
+    spec = rated(mill("A"))
+    levels = pd.read_csv(study(tmp_path, spec, {0: {}})[0] / cs.SHORT_CIRCUIT_CSV)
+    assert levels["ikss_min_end_ka"].isna().all()
+    assert levels["ikss_min_ka"].notna().any()
+    campus = build_campus(spec, SIZE)
+    with pytest.raises(ContractError, match="does not support switches yet"):
+        campus_sc.campus_fault_levels(campus, set(), end_of_fault=True)
 
 
 def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
@@ -430,11 +474,15 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
         if isinstance(f, ast.FunctionDef) and f.name != "load_run_campus"
         for call in ast.walk(f)
         if isinstance(call, ast.Call)
-        and getattr(call.func, "id", None) in ("_run_campus_spec", "load_run_campus")
+        and getattr(call.func, "id", None)
+        in ("_run_campus_spec", "load_run_campus", "_built")
         and len(call.args) + len(call.keywords) > 1
     }
     own = ("rank_campus", "size_campus", "rate_campus", "run_unstated", "counted_unbuilt")  # fmt: skip
-    assert named == {(n, n) for n in own} | {("_compliance_not_judged", "run_unstated")}
+    assert named == {(n, n) for n in own} | {
+        ("_compliance_not_judged", "run_unstated"),
+        ("_size_context", "size_campus"),  # its worker processes
+    }
     mine = f"{cs.__name__}."
     assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {
         *(n for _, n in named),

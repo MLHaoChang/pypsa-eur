@@ -37,6 +37,8 @@ component names (Generator, StorageUnit or Link). Empty means the automatic list
 - the largest responding battery StorageUnit (carrier names a battery or BESS) by the same size rule;
 - every grid-import Link (``eh_role == "grid_import"``).
 
+A part that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
+
 A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
 number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
 ``n.meta["scuc"]["builds"]`` (one per LP build: one per rolling window; the rolling run's reference solve works on a copy and is not recorded) with its row count, build time
@@ -112,18 +114,25 @@ def _largest(df, names) -> list[str]:
     return sorted(x for x in names if sizes[x] == top and top > 0)
 
 
+def _in_service(n, comp: str) -> pd.DataFrame:
+    """The rows of ``comp`` that are not switched off."""
+    c = n.c[comp]
+    return c.static[~c.static.index.isin(c.inactive_assets)]
+
+
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
-    gens = n.generators
+    gens = _in_service(n, "Generator")
     committable = [str(g) for g in gens.index[gens["committable"].astype(bool)]]
     out = [("Generator", g) for g in _largest(gens, committable)]
+    units = _in_service(n, "StorageUnit")
     batteries = [
         s
         for s in assets(n)["storage_units"]
-        if is_battery(n.storage_units.at[s, "carrier"])
+        if s in units.index and is_battery(units.at[s, "carrier"])
     ]
-    out += [("StorageUnit", s) for s in _largest(n.storage_units, batteries)]
-    links = n.links
+    out += [("StorageUnit", s) for s in _largest(units, batteries)]
+    links = _in_service(n, "Link")
     if "eh_role" in links.columns:
         out += [
             ("Link", str(i))
@@ -166,6 +175,13 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
             words = [_WORDS[c] for c in hits]
             both = ", ".join(words[:-1]) + " and " + words[-1]
             msg = f"Losses to cover: \u201c{name}\u201d names both {both}. Rename one of them."
+        elif str(name) not in _in_service(n, hits[0]).index:
+            msg = (
+                f"Losses to cover: \u201c{name}\u201d is switched off, so the run doesn't cover its loss. "
+                "Switch it on or remove it from the list."
+            )
+            out.append(("warning", "scuc_contingency_switched_off", str(name), msg))
+            continue
         else:
             continue
         out.append(("error", "scuc_contingency_unknown", str(name), msg))
@@ -190,7 +206,8 @@ def contingencies(n, cfg) -> list[tuple[str, str]]:
         if name in gone:
             continue
         comp = next(c for c, attr in _COMPONENTS if name in getattr(n, attr).index)
-        out.append((comp, name))
+        if name in _in_service(n, comp).index:
+            out.append((comp, name))
     return out
 
 
@@ -221,7 +238,8 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         if isinstance(network.meta, dict):
             network.meta.pop(META_KEY, None)  # no stale record from an earlier run
         return user_fn
-    bad = issues(network, cfg)
+    found = issues(network, cfg)
+    bad = [i for i in found if i[0] == "error"]
     if bad:
         from services.solver.runtime import ValidationRefused
         from services.validation_service import Issue
@@ -233,6 +251,8 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
                 for s, c, nm, msg in bad
             ],
         )
+    for *_, msg in found:
+        _safe_log(log_queue, f"{LABEL}: WARNING {msg}")
     t = response_min(cfg)
     listed = contingencies(network, cfg)
     unbuilt = [

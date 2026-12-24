@@ -142,8 +142,12 @@ from services.solver import linked_periods as _linked_periods
 from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
+from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
+from services.solver import open_branches as _open_branches
 from services.solver import process_uc as _process_uc
+from services.solver import inactive_parts as _inactive_parts
+from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -569,6 +573,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
@@ -799,6 +806,13 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Connection schedule in MW on a link the solve sizes (E8-12). No-op without a schedule.
+    from services.adequacy import energization
+
+    extra_fn = energization.wrap_lp(network, extra_fn)
+    # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
+    # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
+    extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.
@@ -934,6 +948,7 @@ def run_simulation(
             )
 
             _check_stop(stop_event, phase, "before validation")
+            controls = network.generators["control"].copy()  # the solve marks a slack in each island
             phase("Running pre-flight validation...")
             issues = validate_for_run(network, config)
             if issues:
@@ -1212,7 +1227,8 @@ def run_simulation(
                     status, condition = "error", "commercial_binding_failed"
                     return status, condition
                 # A connection energized in steps (absolute MW, E2E slice 8):
-                # p_max_pu = min(own, E / p_nom) for this solve, after the
+                # p_max_pu = min(own, E / p_nom) on a fixed link for this solve
+                # (a sized one gets rows in `build_lp_chain`), after the
                 # agreement so its cap composes; undone before it.
                 from services.adequacy.energization import apply_energization
 
@@ -1434,6 +1450,8 @@ def run_simulation(
                 # After modelling assumptions so VOLL slacks / vintage rows are
                 # included; before the solve so the user sees it up front.
                 _log_objective_conditioning(network, log_queue)
+                if opening := _open_branches.opening_text(network, network.snapshots):
+                    phase(opening)
                 _check_stop(stop_event, phase, "before LP solve")
                 _abort_watcher.arm()
                 _heartbeat.begin("Optimising")
@@ -1506,7 +1524,7 @@ def run_simulation(
                             except _operational.OperationalWindowFailed as _wexc:
                                 _windows, _failed = None, _wexc
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _failed is not None:
                             phase(f"{_failed} [{_failed.kind}]")
                             status = _failed.window["status"]
@@ -1548,7 +1566,7 @@ def run_simulation(
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _roll_catcher.failures:
                             _fst, _fcond = _roll_catcher.failures[0]
                             phase(
@@ -1591,8 +1609,12 @@ def run_simulation(
                                 assign_all_duals=True,
                                 **uc_kwargs,
                             )
+                            # Here, where an island's gensets are still marked as switched on and off.
+                            status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
+                        if status in ("ok", "optimal"):
+                            _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
                         # so the post-solve diagnostics below (and every
@@ -1610,6 +1632,10 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
+                    if use_myopic or use_rolling:
+                        status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                    if status in ("ok", "optimal"):
+                        _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time
@@ -1643,6 +1669,7 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
                         # Inside the finally: a failure here is reported, never hides the solve's own error
                         # or skips the restores below.
@@ -1993,7 +2020,7 @@ def run_simulation(
                     from services.workflow_tools import hold_solve_inputs
                     release_ac_pf = hold_solve_inputs(network, lock)
                     try:
-                        ac_pf_out = run_ac_pf_stage(network, config, log_queue)
+                        ac_pf_out = run_ac_pf_stage(network, config, log_queue, controls)
                     finally:
                         release_ac_pf()
                     try:
