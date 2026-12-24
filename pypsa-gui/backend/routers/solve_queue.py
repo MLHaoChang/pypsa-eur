@@ -25,7 +25,6 @@ different boundaries they use and why they differ.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 
@@ -37,10 +36,11 @@ from sqlalchemy.orm import Session as DBSession
 import local_mode
 from db.models import User
 from db.session import get_db
-from deps import optional_user
-from services import project_acl, project_write_gate
+from deps import optional_user, resolve_request_session
+from services import project_acl, project_write_gate, stream_access
+from services.log_stream import log_events
 from services.pypsa_service import PyPSAService
-from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_SOLVE, _row_epoch, solve_queue
+from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_SOLVE, _row_epoch, solve_queue
 
 router = APIRouter()
 
@@ -418,11 +418,15 @@ def _visible_job_or_404(db: DBSession, user: User, job_id: str) -> dict:
     job = solve_queue.get_job(parsed) or _persisted_public_or_none(parsed)
     if job is None:
         raise not_found
-    prefix = _org_prefix(db, user)
-    allowed = project_acl.accessible_project_ids(db, user, [_project_uuid(job, prefix)])
-    if not _may_see(job, prefix, allowed):
+    if not _job_visible(db, user, job):
         raise not_found
     return job
+
+
+def _job_visible(db: DBSession, user: User, job: dict) -> bool:
+    prefix = _org_prefix(db, user)
+    allowed = project_acl.accessible_project_ids(db, user, [_project_uuid(job, prefix)])
+    return _may_see(job, prefix, allowed)
 
 
 def _persisted_public_or_none(parsed: uuid.UUID) -> dict | None:
@@ -439,12 +443,6 @@ def _persisted_public_or_none(parsed: uuid.UUID) -> dict | None:
 
     row = solve_job_store.load_job(parsed)
     return _persisted_job_public(row) if row is not None else None
-
-
-def _sse_line(text: object) -> str:
-    """One SSE `data:` frame. Newlines would terminate the frame early."""
-    safe = str(text).replace("\n", " ").replace("\r", "")
-    return f"data: {safe}\n\n"
 
 
 def _done_event(job_id: uuid.UUID) -> str:
@@ -514,43 +512,25 @@ async def job_log_stream(
     user: User | None = Depends(optional_user),
 ):
     """
-    Server-Sent Events for ONE job's log.
+    Server-Sent Events for ONE job's log (`services.log_stream.log_events`).
 
-    Reads through `BufferedLogQueue.subscribe()`, not `get()`. The legacy `get()`
-    consumer is DESTRUCTIVE — it pops — so draining the same queue here would
-    race `/api/simulation/log_stream` for the foreground's lines and each would
-    see half of them. The fanout deque is exactly the side channel that exists
-    for a second consumer, and it never observes the `None` close sentinel.
-
-    SUBSCRIBE BEFORE REPLAY. `history()` snapshots under a lock and returns a
-    copy; `subscribe()` only sees lines `put()` AFTER it runs. A line landing
-    in the gap between the two belongs to neither and is silently lost — and
-    that gap is not microseconds: every `yield` in the replay loop suspends
-    this generator while Starlette writes the frame to the socket, so with a
-    full 5000-line history and a slow consumer the gap is the wall-clock time
-    to write 5000 frames. Subscribing first trades that gap for an occasional
-    DUPLICATE at the seam (a line already in `history()` may also arrive again
-    via the live deque) — the correct direction: the legacy
-    `/api/simulation/log_stream` documents the same choice already
-    (`routers/simulation.py:912-914`, duplicate-prone rather than gap-prone).
-    That duplicate window is tiny by comparison — `subscribe()` and
-    `history()` are adjacent statements with no I/O between them, so at most
-    one line can land in it — and harmless regardless of size: every consumer
-    (`SolveQueuePanel.tsx`'s `JobLogPanel`) renders lines as plain strings
-    into a `<pre>`, not React-keyed and not de-duplicated, so a repeated line
-    is just a repeated row.
-
-    Termination is therefore the job's own status, not a sentinel: stop once
-    the job is terminal AND the deque has drained, then emit `done`. A job
-    cleared out of the queue entirely (`clear_finished` ran mid-stream) reads
-    back as `get_job() is None` — also treated as terminal, or the loop would
-    poll forever for a status that can no longer arrive.
+    The end is the job's own status. A job cleared out of the queue
+    (`clear_finished` ran mid-stream) has ended too. The reader's access is
+    checked while the stream runs, by the rule that opened it.
     """
     from services import project_registry
 
     project_registry.require_user(user)
-    _visible_job_or_404(db, user, job_id)
+    job = _visible_job_or_404(db, user, job_id)
     parsed = _parse_job_id(job_id)
+    gate = stream_access.AccessGate(
+        stream_access.reader_of(resolve_request_session(request, db), user)
+    )
+    db.close()  # no connection is held while the stream is open
+
+    def has_ended() -> bool:
+        snapshot = solve_queue.get_job(parsed)
+        return not snapshot or snapshot.get("status") in _TERMINAL
 
     async def generate():
         q = solve_queue.get_log_queue(parsed)
@@ -564,42 +544,14 @@ async def job_log_stream(
             yield "data: No log for this job\n\n"
             yield _done_event(parsed)
             return
-
-        sub_id, dq = q.subscribe()
-        try:
-            for line in q.history():
-                if await request.is_disconnected():
-                    return
-                yield _sse_line(line)
-
-            while True:
-                if await request.is_disconnected():
-                    return
-                drained = False
-                while dq:
-                    drained = True
-                    yield _sse_line(dq.popleft())
-                if drained:
-                    continue
-                snapshot = solve_queue.get_job(parsed) or {}
-                if not snapshot or snapshot.get("status") in _TERMINAL:
-                    # The producer's guarantee is "put lines, then flip status":
-                    # by the time `status` reads as terminal, every line the
-                    # solve emitted has already been queued. But there is a GIL
-                    # switch point between the `while dq` drain above and this
-                    # status read, wide enough for that final `put()` to land
-                    # in it — so drain once more before stopping, or the tail
-                    # (often the `[PHASE] Failed: ...` / `TRACEBACK: ...` lines)
-                    # is silently dropped.
-                    while dq:
-                        yield _sse_line(dq.popleft())
-                    break
-                await asyncio.sleep(0.25)
-        finally:
-            # A closed browser tab would otherwise leak the deque + dict entry.
-            q.unsubscribe(sub_id)
-
-        yield _done_event(parsed)
+        async for frame in log_events(
+            request,
+            q,
+            may_send=lambda: gate.holds(lambda db, user: _job_visible(db, user, job)),
+            has_ended=has_ended,
+            done=lambda: _done_event(parsed),
+        ):
+            yield frame
 
     return StreamingResponse(
         generate(),
@@ -1016,6 +968,14 @@ def requeue_job(
             f"Job {job_id} is {old['status']}, not finished. Only a finished job "
             "can be requeued; abort it first if you want to start over.",
         )
+    if old.get("kind") == KIND_CHAIN_FEEDBACK:
+        # Its settings are the loop's own request, never a solver config: a copy
+        # of the job would run a plain solve and save over the project.
+        raise HTTPException(409, {
+            "error_kind": "chain_feedback_requeue",
+            "message": "The chain feedback loop is not run again from the queue. "
+                       "Start it again from the study chain.",
+        })
 
     parsed = _parse_job_id(job_id)
     with solve_queue._lock:

@@ -344,7 +344,11 @@ def test_tea_lcoe_is_cost_over_served_energy():
 def test_served_energy_subtracts_ens_from_demand():
     n = _ens_network()
     # Demand = 100 MW × 4 h × weight 3 = 1200 MWh; ENS 120 → served 1080.
-    served = R.served_energy_mwh_from_network(n, ens_mwh=120.0)
+    lost = pd.DataFrame({"load": 10.0}, index=n.snapshots)
+    served, why = R.served_electricity_mwh(
+        n, SolverConfig(), captured={"lost_load_t": lost}
+    )
+    assert why is None
     assert served == pytest.approx(1080.0)
     tea = R.compute_tea(cost_eur=61_200.0, served_energy_mwh=served)
     assert tea.lcoe_eur_per_mwh == pytest.approx(61_200.0 / 1080.0)

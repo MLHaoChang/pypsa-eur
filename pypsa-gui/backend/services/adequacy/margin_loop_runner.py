@@ -18,10 +18,17 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
+from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.lole_verdict import goal_fields, met_range_text, not_confident_copy
 from services.adequacy.enough_draws import MAX_LOOP_DRAWS, draw_plan
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    met_range_text,
+    not_confident_copy,
+)
+from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -128,10 +135,12 @@ def start_margin_loop(
         to_margin,
         to_x,
     )
+    from services.adequacy.grid_connection import battery_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -249,6 +258,8 @@ def start_margin_loop(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
+        sized_on = sizing_note(n, inputs)
+        no_data = without_data(n, storage=inputs.storage)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -438,6 +449,15 @@ def start_margin_loop(
     # translates exactly as before.
     _solved_margin: dict[float, float] = {}
 
+    # What the plan of each solve has without failure data, by the controller's
+    # coordinate: the loop itself can build such a machine.
+    plan_no_data: dict[float, dict | None] = {}
+
+    def _note_missing(x: float) -> None:
+        storage = _snapshot().storage
+        with lock:
+            plan_no_data[float(x)] = without_data(n, storage=storage)
+
     def solve_at(x: float) -> dict:
         _last_at_ceiling[0] = False
         """One capacity-expansion solve at the margin ``x`` stands for, read
@@ -567,6 +587,7 @@ def start_margin_loop(
             cap_mwh=None,
             binding=binding,
         )
+        _note_missing(x)
         return out
 
     def _solved_margin_at(x: float) -> float | None:
@@ -710,9 +731,10 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -761,7 +783,7 @@ def start_margin_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -939,7 +961,8 @@ def start_margin_loop(
                 "No reserve margin this search could reach produced a plan "
                 f"that met {target:g} h on the MC's own LOLE. The search is "
                 f"bounded above by {ceiling} — {reason} — and beyond it no "
-                "plan exists at all: the margin is refused by the same "
+                "plan exists with the supply and connections you allow: the "
+                "margin is refused by the same "
                 "blocking preflight the solver runs, rather than by an "
                 "infeasible LP. Under that ceiling, three mechanisms produce "
                 "a miss and they call for different responses: (a) the added "
@@ -1032,10 +1055,13 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
-            if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in rows_out):
-                warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
+            # The plan the study reports, not the one it started from.
+            told = (res or {}).get("final") or (res or {}).get("nearest")
+            missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
+            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
+            staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -1059,8 +1085,11 @@ def start_margin_loop(
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
                                       base_restored=bool(base_restored))
-                + met_range_text(final_out, nyears),
+                + met_range_text(final_out, nyears)
+                + met_condition(status, missing),
+                no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )

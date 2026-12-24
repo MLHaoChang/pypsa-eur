@@ -1,0 +1,318 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+
+"""
+What the COPT screening's figure counts, in the sentences every surface shows
+beside it: the tab, the FMEA worksheet, the report, the workbook and the
+assistant (E7-02; words by UX).
+
+A statement is ``{"id", "text", "names"}``: ``id`` says which one it is and
+``names`` are the links it quotes, so a surface never reads the text.
+"""
+
+from __future__ import annotations
+
+#: Links named one by one beside the figure; the rest are counted.
+_LINKS_NAMED = 5
+
+
+def _statement(sid: str, text: str, *names: str) -> dict:
+    return {"id": sid, "text": text, "names": list(names)}
+
+
+def _unmarked_grid_links(n, marked) -> list[str]:
+    """Links that look like the site's grid connection by their carrier alone:
+    all that joins demand to a side with supply and no demand. The site is not
+    split at them (AL-2: only a marked Link is a boundary)."""
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.eh_stages import _branch_edges, _components
+
+    carriers = set(ImportOverlaySpec().import_carriers)
+    links = [
+        str(lk)
+        for lk in n.links.index
+        if str(n.links.at[lk, "carrier"]) in carriers and str(lk) not in marked
+    ]
+    if not links:
+        return []
+    cut = {*links, *marked}
+    side = _components([str(b) for b in n.buses.index], _branch_edges(n, cut))
+    demand = {side[str(b)] for b in n.loads.bus}
+    supply = {side[str(b)] for b in n.generators.bus} - demand
+    # What a marked link already splits off is the grid's own side.
+    supply -= {
+        side[str(n.links.at[lk, end])] for lk in marked for end in ("bus0", "bus1")
+    }
+    ends = {
+        lk: (side[str(n.links.at[lk, "bus0"])], side[str(n.links.at[lk, "bus1"])])
+        for lk in links
+    }
+    return [
+        lk
+        for lk, (a, b) in ends.items()
+        if (a in supply and b in demand) or (b in supply and a in demand)
+    ]
+
+
+def _named(links, say) -> list[dict]:
+    """``say(link)`` for the first links, and how many more there are."""
+    out = [st for lk in links[:_LINKS_NAMED] if (st := say(lk))]
+    if (k := len(links) - _LINKS_NAMED) > 0:
+        out.append(_statement("link_more", f"And {k} more link{'s' * (k > 1)}."))
+    return out
+
+
+def _import_link(m, alone: bool) -> dict | None:
+    """``alone``: no other link brings power from the grid."""
+    from services.adequacy.eh_stages import SENDS_AWAY
+
+    through = f"The grid counts {'only ' * alone}through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
+    if m.model == "sampled_unit":
+        return _statement(
+            "link_counted", f"{through} and with the link's own outages.", m.name
+        )
+    if m.model == "firm_block":
+        why, enter = (
+            ("it has no outage data", "outage data")
+            if m.source == "missing"
+            else ("its outage data has no usable repair time", "repair time")
+        )
+        return _statement(
+            "link_never_fails",
+            f"{through}. The link is taken as never failing, "
+            f"because {why}. Enter its {enter} to count its failures.",
+            m.name,
+        )
+    if m.model == "islanded":
+        why = (
+            "can only send power away from the site"
+            if m.reason == SENDS_AWAY
+            else "has no capacity in any hour"
+        )
+        return _statement(
+            "link_open",
+            f"“{m.name}” {why}, so the grid behind it is not counted.",
+            m.name,
+        )
+    return None
+
+
+_IN_FULL = "so the supply behind it is counted in full."
+
+
+def _bypassed(lk: str) -> dict:
+    return _statement(
+        "link_bypassed",
+        f"“{lk}” is marked as the grid connection, but it is not "
+        f"the only way from the grid to the site, {_IN_FULL} Check the other lines "
+        "and links between the two.",
+        lk,
+    )
+
+
+def _unmarked(lk: str) -> dict:
+    return _statement(
+        "link_unmarked",
+        f"“{lk}” looks like the grid connection but is not marked "
+        f"as one, {_IN_FULL} If it is the grid connection, set its role to “Grid "
+        "import”.",
+        lk,
+    )
+
+
+def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
+    """What a screening of ``n`` on ``scope`` counts: warnings first, then how
+    the grid counts, storage, the Monte Carlo run and the ranking. Reads the
+    network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
+    else None. ``left_out``: ``critical_feeders.left_out_feeders``."""
+    from services.adequacy.eh_stages import site_assumed_note
+
+    split = scope.mode == "hub_side"
+    # A feeder of a load that must stay on is no grid connection.
+    fed = {f for e in left_out for f in e["feeders"]}
+    links = _unmarked_grid_links(n, set(scope.import_links))
+    unmarked = [lk for lk in links if lk not in fed]
+    out = _feeders(left_out) + _named(unmarked, _unmarked)
+    if split:  # which side was taken as the site (E4-14)
+        out += [
+            _statement("site_assumed", site_assumed_note(row), row["link"])
+            for row in scope.site_assumed or ()
+        ]
+    else:
+        out += _named(scope.import_links, _bypassed)
+    open_links = [m for m in scope.link_models if m.model != "islanded"]
+    alone = not links and len(open_links) <= 1
+    out += _named(scope.link_models, lambda m: _import_link(m, alone=alone))
+    if not split:
+        out.append(
+            _statement(
+                "no_limits",
+                "The limits of lines and links are not counted, so the "
+                "shortfall can be too low.",
+            )
+        )
+    out.append(
+        _statement(
+            "storage",
+            "Batteries and other storage are not counted. The Monte Carlo "
+            "run and the energy hub study count them.",
+        )
+    )
+    if zonal is not None:
+        firm = any(a.grid is not None and not a.grid.units for a in zonal.areas)
+        if firm:
+            out.append(
+                _statement(
+                    "grid_limited",
+                    "The grid gives no more than its generators have left after its own "
+                    "loads. They are taken as never failing, because they have no outage "
+                    "data.",
+                )
+            )
+        if any(a.grid is not None and a.grid.units for a in zonal.areas):
+            out.append(
+                _statement(
+                    "mc_differs",
+                    "The outages of the grid's own units are counted "
+                    "here, but not in the Monte Carlo run on this tab, so the two "
+                    "can differ.",
+                )
+            )
+        elif firm:
+            out.append(
+                _statement(
+                    "mc_differs",
+                    "The Monte Carlo run on this tab counts the link at its full size, "
+                    "so its shortfall can be too low.",
+                )
+            )
+        out.append(
+            _statement(
+                "ranking",
+                "The failure modes are ranked with the grid's average "
+                "surplus, so they need not add up to the total.",
+            )
+        )
+        out += _left_out_events(zonal)
+    return out
+
+
+def _listed(parts: list[str]) -> str:
+    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+
+
+def quoted(names) -> str:
+    """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
+    parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
+    if (k := len(names) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    return _listed(parts)
+
+
+_HOURS = {
+    "exact": "{:,.3g} h/yr",
+    "at_most": "at most {:,.3g} h/yr",
+    "no": "hours not known here",
+}
+
+
+def _study(known: set[str]) -> str:
+    """What the hub study does with feeders whose hours are ``known`` this way."""
+    if "no" in known:
+        hours = "they" if known == {"no"} else "some of these hours"
+        return f" does not certify the goal while {hours} are not known"
+    return (
+        " counts them" if known == {"exact"} else "'s verdict takes them into account"
+    )
+
+
+def _feeders(left_out: list[dict]) -> list[dict]:
+    """The feeders of loads that must stay on, with the hours the study adds for
+    them (``critical_feeders.left_out_feeders``)."""
+    if not left_out:
+        return []
+    parts, names = [], []
+    for e in left_out[:_LINKS_NAMED]:
+        # Of a group without hours, one may lie behind another.
+        many = len(e["feeders"]) > 1 and e["known"] != "no"
+        hours = _HOURS[e["known"]].format(e["h_per_year"])
+        parts.append(f"{quoted(e['feeders'])}{' at the same time' * many} ({hours})")
+        names += e["feeders"][:_LINKS_NAMED]
+    if (k := len(left_out) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    feed = (
+        "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
+    )
+    # Hours that are a limit, or not known, may be none; exact ones never are.
+    known = {e["known"] for e in left_out}
+    is_ = "is" if "exact" in known else "can be"
+    real = f"The real shortfall {is_} higher. The energy hub study{_study(known)}."
+    return [
+        _statement(
+            "feeder_not_counted",
+            f"Outages of {_listed(parts)} are not counted here, although {feed} loads "
+            f"that must stay on. {real}",
+            *names,
+        )
+    ]
+
+
+def _left_out_events(zonal) -> list[dict]:
+    """The grid connections whose shared outages the ranking leaves out."""
+    from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
+    from services.adequacy.mc_zonal import _area_common_mode_q
+
+    areas = [a for a in zonal.areas if _area_common_mode_q(a) > 0.0]
+    links = [c.link for a in areas[MAX_SCREENED_CM_AREAS:] for c in a.common_mode]
+    if not links:
+        return []
+    return [
+        _statement(
+            "ranking_events",
+            "The ranking covers the shared outages of six grid "
+            f"connections. Those of {quoted(links)} are left out.",
+            *links[:_LINKS_NAMED],
+        )
+    ]
+
+
+def with_rounding(statements: list[dict], exact: dict) -> list[dict]:
+    """``statements`` of a figure from ``mc_zonal.exact_import_metrics``, with
+    the step its import is counted in after the one on storage."""
+    step = exact.get("rounded_mw")
+    if step is None:
+        return statements
+    at = [s["id"] for s in statements].index("storage") + 1
+    said = _statement(
+        "import_rounded",
+        f"The power from the grid is counted in whole steps of {step:,.3g} MW, "
+        "rounded down, so the shortfall can be too high.",
+    )
+    return [*statements[:at], said, *statements[at:]]
+
+
+# The sentences that say a figure can be wrong by more than a rounding matter.
+WARNINGS = ("feeder_not_counted", "link_unmarked", "link_bypassed", "site_assumed")
+
+
+def warning_texts(scope: dict | None) -> list[str]:
+    """The warnings of a screening's scope, to stand right beside its figure, each
+    with how many more links it is about."""
+    out, more = [], False
+    for s in (scope or {}).get("statements", ()):
+        more = s["id"] in WARNINGS or (more and s["id"] == "link_more")
+        if more:
+            out.append(s["text"])
+    return out
+
+
+def statement_texts(scope: dict | None, but=()) -> list[str]:
+    """The sentences of a payload's ``scope`` block, for the surfaces that
+    print them; the one about the tab's own Monte Carlo row stays on the tab.
+    ``but``: ids the surface already says in its own words."""
+    return [
+        s["text"]
+        for s in (scope or {}).get("statements", ())
+        if s["id"] not in ("mc_differs", *but)
+    ]

@@ -92,6 +92,7 @@ def test_the_issue_rows_are_declared():
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
         'ammonia_cost_per_tonne': ('unbuilt', None),  # guided-results 10 (not_via_chat.d/)
         'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
+        'chain_feedback': ('unbuilt', None),  # DC 32 PR2 (not_via_chat.d/); the chat tool is PR3
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
@@ -116,6 +117,8 @@ def test_the_issue_rows_are_declared():
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)
         'dc_power_quality_record': ('unbuilt', None),  # DC chain 46c (not_via_chat.d/)
         'library_update_available': ('unbuilt', None),  # SCU 05 PR2 (not_via_chat.d/)
+        'integrated_design_result': ('unbuilt', None),  # integrated design, words (not_via_chat.d/)
+        'integrated_design_goal': ('unbuilt', None),  # integrated design, goal page (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

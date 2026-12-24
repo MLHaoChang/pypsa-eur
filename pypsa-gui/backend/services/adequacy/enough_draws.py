@@ -12,6 +12,7 @@ A sizing loop draws outages for one plan until its expected hours short are clea
   and each set of parallel feeders of a load that must stay on. Few of them make the mean and its error too small
   together.
 * What can't be drawn that often within ``MAX_LOOP_DRAWS`` goes on the upper end instead (``rare_outages``).
+* So do the hours that the level the stores start from can still change (``run_up``).
 * Undecided at the last look is ``not_confident``, with the draws it would still need.
 
 Not covered: other failures that matter only together, such as two transformers of the hub, each drawn often enough.
@@ -26,6 +27,7 @@ import numpy as np
 
 from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
+from services.adequacy import run_up
 
 __all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
 
@@ -88,6 +90,9 @@ class PlanDraws:
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit]
+        plan = run_up.plan_of(inputs, areas, stop_event=stop_event)
+        #: Hours that the stores' level at the start may add: no draw lowers them.
+        self.start_h = sum(h for h, _ in plan.left.values()) if plan else 0.0
         self.verdict: str | None = None
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
@@ -101,8 +106,8 @@ class PlanDraws:
 
     @property
     def line_h(self) -> float:
-        """Hours that the outages too rare to draw may add."""
-        return sum(sum(r.hours) for r in self.lines)
+        """Hours that the outages too rare to draw, and the stores' level at the start, may add."""
+        return self.start_h + sum(sum(r.hours) for r in self.lines)
 
     @property
     def lines(self) -> list[ro.RareOutage]:
@@ -119,7 +124,7 @@ class PlanDraws:
         sem = float(np.std(lole, ddof=1)) / math.sqrt(n)
         event = lv.event_hours(self._weights, n, lole)
         self._at = (n, float(np.mean(lole)), sem, event)
-        if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
+        if self._decide(self.line_h) is None and self._decide(self.start_h) == "pass":
             self._sharpen()
         self.verdict = self._decide(self.line_h)
         return self.verdict is not None
@@ -135,7 +140,7 @@ class PlanDraws:
 
         def passes(res):
             hours = sum(r["upper_h"] for r in res.get("rare_outages") or ())
-            return self._decide(hours + feeders) == "pass"
+            return self._decide(self.start_h + hours + feeders) == "pass"
 
         _n, mean, sem, _event = self._at
         stub = {
@@ -171,10 +176,13 @@ class PlanDraws:
         return [low, max(mean, min(high, self._horizon_h))]
 
     def _held_by(self) -> list[str]:
-        """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
+        """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit. None
+        where the plan does not pass without them."""
+        if self._decide(self.start_h) != "pass":
+            return []
         lines = sorted(self.lines, key=lambda r: -sum(r.hours))
         out = []
-        while lines and self._decide(sum(sum(r.hours) for r in lines)) != "pass":
+        while lines and self._decide(self.start_h + sum(sum(r.hours) for r in lines)) != "pass":
             out.append(lines.pop(0).name.removeprefix("link:"))
         return out
 
@@ -192,10 +200,12 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                out["held_by"] = self._held_by() if self._decide(0.0) == "pass" else []
+                out["held_by"] = self._held_by()
                 out["settle_reason"] = (
                     "an outage too rare to draw decides"
                     if out["held_by"]
+                    else lv.START_DECIDES
+                    if self._decide(0.0) == "pass"
                     else "the estimate lies on the goal itself"
                 )
         return out

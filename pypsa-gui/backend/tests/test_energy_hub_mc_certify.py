@@ -10,6 +10,7 @@ import queue
 import threading
 import time
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -237,6 +238,49 @@ def test_a_horizon_shorter_than_the_largest_mttr_is_refused():
     assert sec.status == "not_established"
     assert "MTTR" in (sec.note or "")
     assert report.certified is None and report.mc_lole_h is None
+
+
+@pytest.mark.live_solve
+def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
+    """A week that stands for the year passes the check above on its weights; its repairs are still cut off."""
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    p = _cert(_run(n, _pack())).payload
+    assert "repair_note" not in p
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    n.generators["mttr_hours"] = 1000.0
+    n.generators["outage_rate_value"] = 0.05
+    sec = _cert(_run(n, _pack()))
+    assert sec.status == "ok"
+    assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
+    from services.reports.evidence import _t_certification
+    assert "1,000 h" in str(_t_certification(sec.payload))
+
+
+def test_a_long_repair_beside_a_battery_is_right_on_average_too():
+    """E4-35: the battery enters the week as the week before left it."""
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    n.generators["mttr_hours"] = 1000.0
+    n.generators["outage_rate_value"] = 0.05
+    n.add("StorageUnit", "bat", bus=n.generators.bus.iloc[0], p_nom=1.0, max_hours=2.0)
+    payload = _cert(_run(n, _pack())).payload
+    assert payload["repair_note"].endswith("The yearly hours stay right on average.")
+    assert payload["run_up"]["repeats"] >= 5 * 1000 / 168
+
+
+def test_the_repair_note_goes_by_the_hours_modelled_at_a_time():
+    from types import SimpleNamespace
+    inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, periods=(("a", 0, 168), ("b", 168, 336)))
+    assert S.repair_note(inputs, 168.0) is None
+    assert "right on average" in S.repair_note(inputs, 169.0)  # one period, not both
+    inputs.step_h = np.full(336, 3.0)
+    assert S.repair_note(inputs, 504.0) is None and S.repair_note(inputs, 505.0)
+    inputs.periods, inputs.step_h = (), None  # one block over the whole horizon, as the simulation reads it
+    assert S.repair_note(inputs, 336.0) is None and S.repair_note(inputs, 337.0)
+    inputs.residual = np.zeros(8760)  # a year starts with full batteries
+    assert "on average" not in S.repair_note(inputs, 9000.0)
 
 
 @pytest.mark.live_solve

@@ -555,6 +555,49 @@ def test_only_the_outages_that_hold_a_plan_back_are_named():
     assert plan._held_by() == ["u0"]
 
 
+def _start_adds(monkeypatch, hours):
+    """As if the level the stores start from could still add ``hours`` (E4-35)."""
+    from services.adequacy import run_up
+
+    plan = run_up.Plan(1, {}, True, 24.0, {"ALL": (hours, 5 * hours)})
+    monkeypatch.setattr(run_up, "plan_of", lambda *_a, **_kw: plan)
+
+
+def test_what_the_stores_level_at_the_start_can_add_counts_on_the_upper_end(
+    monkeypatch,
+):
+    inputs = _plan(feeders=())
+    lole = np.array([0.9, 1.1] * 250)
+    assert E.PlanDraws(inputs, 1.5, limit=500)(lole)
+    _start_adds(monkeypatch, 2.0)
+    plan = E.PlanDraws(inputs, 1.5, limit=500, run=lambda *_: pytest.fail("no use"))
+    assert plan(lole) is False
+    goal = plan.goal({"lole_ci": (0.9, 1.1), "event_h": 0.001})
+    assert goal["range_h"][1] > 3.0  # 1 h drawn and 2 h of the start
+    # More draws do not lower it, and it is no fault of an outage.
+    assert goal["settle_draws"] is None and goal["held_by"] == []
+    assert goal["settle_reason"] == "how full the storage is at the start decides"
+    text = lv.not_confident_copy(
+        {"lole_hours": 1.0, "lole_ci": (0.9, 1.1), "n_samples": 500, "goal": goal},
+        1.5,
+        "a margin of 5%",
+    )
+    assert "How full the storage is at the start of the modelled time" in text
+
+
+def test_an_outage_is_named_only_for_what_it_adds_to_the_start(monkeypatch):
+    _start_adds(monkeypatch, 0.004)
+    units = ((10.0, 1e-4), (10.0, 1e-6), (10.0, 0.0))
+    inputs = _plan(units=units, load=25.0, feeders=())
+    # The larger line is 0.0168 h, the smaller 0.000168 h.
+    plan = E.PlanDraws(inputs, 0.0041, limit=500)
+    assert plan.line_h == pytest.approx(0.004 + 0.0168 + 0.000168, rel=1e-3)
+    plan._at = (500, 0.0, 0.0, 0.0)
+    assert plan._held_by() == ["u0", "u1"]
+    plan.target = 0.0045
+    assert plan._held_by() == ["u0"]
+
+
 # ── How often the rule is wrong ───────────────────────────────────────────
 
 

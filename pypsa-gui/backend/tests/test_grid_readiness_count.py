@@ -269,6 +269,19 @@ def test_a_missing_file_or_a_corrupt_manifest_is_unreadable_never_fresh(
     assert G._campus_after_run("p") == (None, False, True)
 
 
+@pytest.mark.parametrize("content", [b"campus: [", b"a: \xff"])
+def test_a_campus_file_that_cannot_be_read_is_unreadable_not_stale(
+    run_dir, monkeypatch, content
+):
+    from services import campus_electrical_service as ce
+
+    run, cs = run_dir
+    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\na,pass,\n")
+    (run.parent / ce.CAMPUS_FILE).write_bytes(content)
+    monkeypatch.setattr(ce, "_stale", lambda project, d_: True)
+    assert G._campus_after_run("p") == (None, False, True)
+
+
 def test_a_header_only_table_is_not_run_even_with_no_manifest(run_dir):
     run, cs = run_dir
     (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\n")

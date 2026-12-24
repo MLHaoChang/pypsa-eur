@@ -224,6 +224,14 @@ def test_the_event_takes_every_link_of_its_area_down():
     assert frozen.copt_metrics["lole_hours"] == pytest.approx(exact, rel=1e-9)
 
 
+def test_the_study_names_the_links_without_outage_data_per_grid_area():
+    """The battery rule reads from these names when such a link is in service."""
+    area = Z.single_area(_freeze(_two_firm_links_one_event()).zonal_inputs)
+    assert (sorted(area.firm_links), area.import_idx) == (["import_poc", "poc_2"], ())
+    sampled = Z.single_area(_freeze(_weak(rate=0.05, mttr=24.0)).zonal_inputs)
+    assert sampled.firm_links == () and len(sampled.import_idx) == 1
+
+
 @pytest.mark.parametrize("kw", [
     {"rate": 0.05, "mttr": 24.0},
     {"rate": 0.05, "mttr": 24.0, "grid_sampled": False},
@@ -298,11 +306,12 @@ def test_the_grid_does_not_charge_during_an_event():
               outage_rate_basis="FOR", mttr_hours=24.0)
         return _freeze(n)
 
+    # One pass over the hours from an empty battery, no run-up (E4-35).
     t_cm, t_no = {}, {}
-    Z.simulate_zonal_blocks(net(0.3).zonal_inputs, draws=DRAWS, seed=SEED,
-                            initial_soc_frac=0.0, trace=t_cm)
-    Z.simulate_zonal_blocks(net(None).zonal_inputs, draws=DRAWS, seed=SEED,
-                            initial_soc_frac=0.0, trace=t_no)
+    Z._run_zonal(net(0.3).zonal_inputs, draws=DRAWS, seed=SEED,
+                 initial_soc_frac=0.0, trace=t_cm)
+    Z._run_zonal(net(None).zonal_inputs, draws=DRAWS, seed=SEED,
+                 initial_soc_frac=0.0, trace=t_no)
     assert t_cm["areas"][0]["charge_mwh"] < t_no["areas"][0]["charge_mwh"]
 
 

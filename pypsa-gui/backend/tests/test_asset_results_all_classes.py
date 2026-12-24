@@ -436,9 +436,12 @@ def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(
     install_network(n)
 
     lopf = _snapshot_result_state(n)
-    n.pf()
+    converged = n.pf()["converged"].all(axis=1)
+    assert converged.all()
     _state["lopf_results"] = lopf
     _state["ac_pf_results"] = _snapshot_result_state(n)
+    _state["ac_pf_convergence_list"] = [
+        {"snapshot": s.isoformat(), "period": None, "ok": bool(ok)} for s, ok in converged.items()]
     try:
         body = _get(client, "Bus", "B", category="loadflow", source="ac_pf")
         lf = next(c for c in body["categories"] if c["id"] == "loadflow")
@@ -453,3 +456,4 @@ def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(
     finally:
         _state["lopf_results"] = None
         _state["ac_pf_results"] = None
+        _state["ac_pf_convergence_list"] = None

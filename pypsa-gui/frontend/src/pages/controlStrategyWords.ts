@@ -156,6 +156,8 @@ export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | n
 /** Why the last run has no grid-strength result, by the server's `cause`: its `NO_STRENGTH` sentences
  *  (services/control_strategy.py; a parity test holds the two together). */
 export const NO_STRENGTH_WORDS: Record<NonNullable<ControlStrategyState['cause']>, string> = {
+  no_connection: 'Does not apply: this project has no connection to the grid, so there is no grid strength to base this control on.',
+  unmarked_connection: 'Not yet available: no bus is marked as the point of connection to the grid. Mark it, then run the campus study.',
   open_connection: 'Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.',
   no_converter: 'Nothing to propose: the campus file has no converter.',
   failed: 'Not available: the grid-strength study failed in the last campus run. The reason is in the grid readiness list.',
@@ -173,10 +175,10 @@ const NOT_SHOWN = 'Not available: the state of this proposal could not be read.'
 
 /** The one sentence a non-ready state shows: the precondition or the next action (UX (aa), (ag)). */
 export function controlStrategyStateWords(
-  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause'>, guided = false,
+  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause' | 'not_judged'>, guided = false,
 ): string | null {
   switch (s.state) {
-    case 'not_run': return 'Not yet available: run the campus study first.'
+    case 'not_run': return s.cause && s.cause in NO_STRENGTH_WORDS ? NO_STRENGTH_WORDS[s.cause] : 'Not yet available: run the campus study first.'
     case 'stale': return 'Out of date: the inputs changed after the last run. Run again to see the figures.'
     case 'unknown':
       return guided ? guidedAction(NO_RECORD) : NO_RECORD
@@ -184,6 +186,7 @@ export function controlStrategyStateWords(
       if (!s.cause || !(s.cause in NO_STRENGTH_WORDS)) return NOT_SHOWN
       return guided ? guidedAction(NO_STRENGTH_WORDS[s.cause]) : NO_STRENGTH_WORDS[s.cause]
     case 'incomplete':
+      if (s.not_judged) return `Not judged: ${s.not_judged}`
       return s.missing.length
         ? `Not yet available: the grid-strength study gave no fault level at ${busList(s.missing)}, so their control cannot be proposed.`
         : 'Not yet available: the grid-strength study left some buses without a fault level, so their control cannot be proposed.'

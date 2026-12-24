@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The records of an integrated design now keep the assumed values behind every grid check, or say that they are not known, and the machines whose failure data are an assumed range, with what leaves a figure undecided because of it. No run produces these records yet.
