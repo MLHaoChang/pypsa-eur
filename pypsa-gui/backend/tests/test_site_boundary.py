@@ -12,8 +12,10 @@ import pytest
 
 from services.commercial import lp_bindings as lp
 from services.commercial.participants import classify_buses
+from services.results.billing import settlement_lines
 from services.results.cfe_score import compute_cfe_score
 from services.results.finance_case import _site_generation, network_rules
+from services.results.value_flows import _export_split
 from services.solver import solve_rules
 from services.solver_service import SolverConfig
 from tests.test_cfe_constraint import COMMERCIAL, HOURS, LOAD_MW, PV_PU, _site, _solve
@@ -129,6 +131,71 @@ def test_a_plant_that_burns_fuel_there_counts_from_that_period_on():
         2030: 0.0,
         2035: 10.0 * HOURS,
     }
+
+
+def _ran():
+    """The staged site with a result: 10 MW from the site's and 10 MW from the far solar plant, 6 MW exported."""
+    n = _staged()
+    n.generators_t.p = pd.DataFrame(
+        {"pv": 10.0, "gas": 0.0, "far_gas": 0.0, "far_pv": 10.0}, index=n.snapshots
+    )
+    return n
+
+
+def test_the_export_revenue_is_shared_among_the_plants_of_the_period():
+    n = _ran()
+    paid = {"2030": np.full(HOURS, 6.0), "2035": np.full(HOURS, 6.0)}
+    split = _export_split(n, PARSED, None, None, paid, [])
+    pv, far = ("Generator", "pv"), ("Generator", "far_pv")
+    assert split["2030"]["export_price"] == pytest.approx({pv: 6.0 * HOURS})
+    assert split["2035"]["export_price"] == pytest.approx(
+        {pv: 3.0 * HOURS, far: 3.0 * HOURS}
+    )
+
+
+def test_a_ppa_on_what_the_site_uses_pays_for_a_plant_from_the_period_it_is_behind_the_meter():
+    n = _ran()
+    ppa = {
+        "type": "ppa",
+        "kind": "as_consumed_btm",
+        "price": 20.0,
+        "tenor_years": 10,
+        "buyer": "site",
+        "seller": "epc",
+    }
+    cfg = lp._parse(
+        {
+            **COMMERCIAL,
+            "contracts": [
+                {**ppa, "id": "near", "asset_ids": ["pv"]},
+                {**ppa, "id": "far", "asset_ids": ["far_pv"]},
+                {
+                    **ppa,
+                    "id": "all",
+                    "kind": "pay_as_produced",
+                    "asset_ids": ["far_pv"],
+                },
+            ],
+        }
+    )
+    pq = {
+        "intervals": {"loads": None},
+        "commercial_meter": {"export_mw": pd.Series(6.0, index=n.snapshots)},
+        "result_df": lambda n, frame, attr, _stage: getattr(n, frame).get(attr),
+    }
+    lines, flags = settlement_lines(n, cfg, pq)
+    assert flags == []
+    got = {(x.contract_id, x.period): x.quantity_mwh for x in lines}
+    assert got == pytest.approx(
+        {
+            ("near", 2030): 4.0 * HOURS,
+            ("far", 2030): 0.0,
+            ("all", 2030): 10.0 * HOURS,
+            ("near", 2035): 7.0 * HOURS,
+            ("far", 2035): 7.0 * HOURS,
+            ("all", 2035): 10.0 * HOURS,
+        }
+    )
 
 
 @pytest.mark.parametrize(
