@@ -691,7 +691,7 @@ def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
     load = np.concatenate([np.ones(24), np.zeros(24), np.r_[1.0, np.zeros(23)]])
     steps = np.tile([1.0, 2.0], 36)
     inputs = SimpleNamespace(
-        pockets=(SimpleNamespace(name="p", feeders=feeders, load=load),),
+        pockets=(SimpleNamespace(name="p", feeders=feeders, needs=load),),
         periods=((0, 0, 24), (1, 24, 48), (2, 48, 72)),
         step_h=steps,
     )
@@ -751,7 +751,7 @@ def test_the_draws_that_would_settle_it(own_hi, needed, settle):
 def test_a_pocket_with_many_feeders_counts_as_too_rarely_drawn_at_once():
     def expected(feeders, load, draws=2000):
         inputs = SimpleNamespace(
-            pockets=(SimpleNamespace(name="p", feeders=feeders, load=load),),
+            pockets=(SimpleNamespace(name="p", feeders=feeders, needs=load),),
             periods=((0, 0, 8760),),
             step_h=None,
         )

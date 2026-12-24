@@ -436,7 +436,9 @@ def extend(inputs, repeats: int, *, earlier=None):
             replace(
                 p,
                 load=_series(p.load, index),
-                lossy_load=None if p.lossy_load is None else _series(p.lossy_load, index),
+                lossy_load=None
+                if p.lossy_load is None
+                else _series(p.lossy_load, index),
                 **{
                     x: tuple(_series(mw, index) for mw in getattr(p, x))
                     for x in ("feeder_mw", "back_mw", "back_eff")
