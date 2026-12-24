@@ -22,7 +22,7 @@ import yaml
 
 from gridspine.ingest.campus import build_campus, load_campus
 from gridspine.static.campus_flow import SizingCriteria
-from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, parallel_check, select_assets
+from gridspine.static.campus_invest import INVEST_CHECKS, ParallelRules, drawn_as, parallel_check, select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement
 from gridspine.templates.campus_assets import load_asset_library
 from gridspine.templates.grid_codes import load_grid_code
@@ -1422,3 +1422,20 @@ def test_the_horizon_notes_speak_plain_words():
     """The ranking note reaches the panel: no plan step names in it."""
     from gridspine.static.campus_invest import RANKING_NOTE
     assert "plan C" not in RANKING_NOTE and RANKING_NOTE.startswith("Replacements are reported, not ranked")
+
+
+def test_a_need_names_the_project_elements_it_was_drawn_from():
+    """E6-13: transformers in parallel are one need, whichever way round they are drawn."""
+    campus = {
+        "transformers": {
+            "T2": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link b"},
+            "T1": {"hv_bus": "PCC", "lv_bus": "MV", "pypsa_name": "link a"},
+            "T3": {"hv_bus": "MV", "lv_bus": "LV"},
+        },
+        "cables": {"C1": {"from_bus": "MV", "to_bus": "MV2", "pypsa_name": "line 1"}},
+    }
+    assert drawn_as({"campus": campus}) == {
+        "transformer T1+T2": ["link a", "link b"],
+        "transformer T3": [],
+        "cable C1": ["line 1"],
+    }

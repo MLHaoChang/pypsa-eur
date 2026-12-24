@@ -23,6 +23,7 @@ from typing import Any
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.campus_cost import cost_marks
+from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -128,6 +129,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
         # Only when there is a reason, so a report stored without one keeps its evidence hash.
         **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
+        **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
@@ -198,6 +200,9 @@ def investment_disclosures(payload: dict) -> list[str]:
         out.append(f"Investment case — {payload['no_counterfactual']}.")
     if payload.get("lcoe_not_established"):
         out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
+    for series, when in (("project_pre_tax", "before"), ("project_post_tax", "after")):
+        if text := note_of(payload, series):
+            out.append(f"Investment case, project IRR {when} tax: {text}")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
@@ -248,7 +253,9 @@ def island_tables(payload: dict, source_path: str) -> dict:
         t = payload["tables"].get(tid)
         if not t:
             continue
-        rows = [[_g(v) if _num(v) is not None else F.fmt_text(v) for v in r] for r in t["rows"]]
+        # The costs table says in its status and reason why a cell is empty, so it stays empty.
+        rows = [["" if v is None and tid == "costs" else _g(v) if _num(v) is not None else F.fmt_text(v)
+                 for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
             caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],

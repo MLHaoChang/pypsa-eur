@@ -315,7 +315,18 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       && Math.abs(lc.value - eq.value) < 0.5) {
     lc.aside = SAME_AS_EQUITY_NPV
   }
-  return out
+  // An IRR that hangs on its early income (IRR-NOTE-1) stands with its note below the other figures, never as the headline.
+  const marked = out.filter(h => h.value !== null && irrNote(report, h.id) !== null)
+  for (const h of marked) h.aside = irrNote(report, h.id)!
+  return [...out.filter(h => !marked.includes(h)), ...marked]
+}
+
+/** The note beside an IRR that hangs on the income after a very small first payment (`irr_note.py`), else null. */
+export function irrNote(report: InvestmentCaseReportPayload, id: string): string | null {
+  const key = HEADLINES.find(h => h.id === id)?.keys?.[0]
+  const notes = payloadOf(report, 'project').irr_notes
+  const note = key?.endsWith('_irr') && isObj(notes) ? notes[key.slice(0, -'_irr'.length)] : null
+  return typeof note === 'string' ? note : null
 }
 
 export const SAME_AS_EQUITY_NPV = 'Same as equity NPV: there is no counterfactual.'
@@ -1001,6 +1012,10 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const split = v.lastIndexOf(':')
     return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
+  extra_asset_same_as_network_asset: v => {
+    const [asset, element] = sameEquipment(v)
+    return sameEquipmentWords([asset], element)
+  },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
@@ -1096,7 +1111,8 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
  *    (a backend contract test pins it);
- *  - `lcoe_not_established:*`, when its reason stands beside the LCOE. */
+ *  - `lcoe_not_established:*`, when its reason stands beside the LCOE;
+ *  - `*:irr_hangs_on_early_income:*`, when its note stands beside the IRR. */
 export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<string> {
   const cf = counterfactualBasis(report)
   const project = payloadOf(report, 'project')
@@ -1104,6 +1120,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
   const flags = Array.isArray(project.flags) ? project.flags as string[] : []
   return new Set([
     ...(typeof project.lcoe_not_established === 'string' ? flags.filter(f => f.startsWith('lcoe_not_established:')) : []),
+    ...(isObj(project.irr_notes) ? flags.filter(f => f.includes(':irr_hangs_on_early_income:')) : []),
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
@@ -1119,6 +1136,22 @@ export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = 
   return projectFlagLines(flags, stated).map(line => line.text)
 }
 
+const SAME_EQUIPMENT = 'extra_asset_same_as_network_asset:'
+
+/** `<study asset>#<k>:<network element>` as its two names; the element's name may hold a colon itself. */
+function sameEquipment(v: string): [string, string] {
+  const split = v.search(/#\d+:/)
+  const cut = split < 0 ? v.lastIndexOf(':') : v.indexOf(':', split)
+  return [assetLabel(v.slice(0, cut)), v.slice(cut + 1)]
+}
+
+function sameEquipmentWords(assets: string[], element: string): string {
+  const named = assets.slice(0, 5).map(a => `“${a}”`)
+  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
+    + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
+}
+
 /** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
 export function writeOffLines(flags: unknown): string[] {
   return (Array.isArray(flags) ? flags as string[] : [])
@@ -1131,6 +1164,12 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
+  const drawnFrom = new Map<string, string[]>()      // network element -> the study's units drawn from it
+  for (const f of flags) {
+    if (!f.startsWith(SAME_EQUIPMENT)) continue
+    const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+    drawnFrom.set(element, [...(drawnFrom.get(element) ?? []), asset])
+  }
   const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
   let lifetimeSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
@@ -1149,6 +1188,12 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(SAME_EQUIPMENT)) {
+      // One line for a network element, where its first unit stood: N-1 buys two or more units for one.
+      const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+      const assets = drawnFrom.get(element) ?? []
+      return asset === assets[0] ? [line(sameEquipmentWords(assets, element), f)] : []
     }
     if (f.startsWith(DECLINING_BALANCE)) {
       if (decliningSaid) return []

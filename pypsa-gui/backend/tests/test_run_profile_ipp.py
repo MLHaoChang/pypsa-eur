@@ -901,10 +901,33 @@ def test_the_returns_are_read_only_from_a_current_established_case(monkeypatch):
         fact["returns"]["irr"] == pytest.approx(0.05)
         and fact["returns"]["currency"] == "EUR"
     )
+    assert "irr_note" not in fact["returns"]
     stale = _read(monkeypatch, ic.read_returns, report=_report(), current=False)
     assert stale["returns"] is None and stale["state"] != ic.ESTABLISHED
     changed = _read(monkeypatch, ic.read_returns, report=_report(hash_="other"))
     assert changed["returns"] is None and changed["reasons"] == ["report_changed"]
+
+
+def test_an_irr_that_hangs_on_its_early_income_keeps_its_note(monkeypatch):
+    """IRR-NOTE-1: each read says its own IRR's note, and the gate's fact keeps it."""
+    from services import run_gates
+
+    report = _report()
+    report["sections"]["project"]["payload"]["irr_notes"] = {
+        "project_post_tax": "after",
+        "project_pre_tax": "before",
+    }
+    assert (
+        _read(monkeypatch, ic.read_returns, report=report)["returns"]["irr_note"]
+        == "after"
+    )
+    pre = _read(monkeypatch, ic.read_pre_tax_irr, report=report)
+    assert pre["irr_note"] == "before"
+    monkeypatch.setattr(ic, "read_pre_tax_irr", lambda ctx, on: pre)
+    env = type("Env", (), {"ctx": None})()
+    assert run_gates._ic_pre_tax_irr(env) == {"irr": pre["irr"], "irr_note": "before"}
+    monkeypatch.setattr(ic, "read_pre_tax_irr", lambda ctx, on: {**pre, "irr": None})
+    assert isinstance(run_gates._ic_pre_tax_irr(env), run_gates.NoEvidence)
 
 
 def test_an_empty_service_list_is_no_debt_service_whatever_the_cover_list_holds(

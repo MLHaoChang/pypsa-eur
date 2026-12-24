@@ -349,6 +349,7 @@ def test_the_milp_is_stale_when_its_basis_settings_or_copied_inputs_differ(
     basis = {
         "settings": {"a": 1},
         "inputs": {"inv.csv": ce._file_digest(d / "run" / "inv.csv")},
+        "solve_rules": ce._milp_solve_rules(),
     }
     (d / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE).write_text(json.dumps(basis))
     summary = d / ce.MILP_SUBDIR / ce.MILP_SUMMARY_FILE
