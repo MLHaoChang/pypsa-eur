@@ -45,6 +45,7 @@ from services.atomic_io import (
     atomic_write_text,
     atomic_write_with,
 )
+from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
 from services.project_context import RESULT_STATE_KEYS
 from services.pypsa_service import PyPSAService
@@ -5470,6 +5471,8 @@ def get_results_bundle(
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")
+                ac_pf_snap = ac_pf_snap and {
+                    key: solved_hours.mask(df, key, data, temp_n.snapshots) for key, df in ac_pf_snap.items()}
         except Exception:  # noqa: BLE001 — corrupt pkl ⇒ treat AC-PF as absent
             ac_pf_snap = None
 

@@ -115,6 +115,7 @@ from services.results.curtailment import compute_curtailment
 from services.results.unit_commitment import compute_unit_commitment
 from services.results.statistics import compute_statistics
 from services.results.loads import compute_load_results
+from services.results import solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results.process_view import compute_process_view
@@ -468,7 +469,8 @@ def _result_df(n, accessor_name: str, attr: str, source: str = "lopf", *, state=
 
     Lookup order:
       1. `source='ac_pf'` AND `_state['ac_pf_results']` has the key
-         → return the AC PF snapshot.
+         → return the AC PF snapshot, without the hours that have no
+         solution (`solved_hours`).
       2. `source='lopf'` AND `_state['lopf_results']` has the key
          → return the LOPF snapshot.
       3. Fallback → read live from the network (`getattr(n.<accessor>, attr)`).
@@ -486,6 +488,8 @@ def _result_df(n, accessor_name: str, attr: str, source: str = "lopf", *, state=
     src = source if source in ("lopf", "ac_pf") else "lopf"
     snap = (_state if state is None else state).get(f"{src}_results")
     if isinstance(snap, dict) and key in snap:
+        if src == "ac_pf":
+            return solved_hours.mask(snap[key], key, _state if state is None else state, n.snapshots)
         return snap[key]
     if src == "ac_pf" and isinstance(snap, dict):
         # PF-SAVE-1: the live network holds the LP's tables, never the
@@ -897,6 +901,8 @@ def get_ac_pf_status():
 
     `available=False` ⇒ Stage 2 hasn't run since the last `/run` or
     `/run_ac_pf` invocation, so the frontend hides the result-source toggle.
+    ``failed`` then says why, when the last flow raised;
+    ``failed_internally``: the reason names no cause.
     `available=True` ⇒ both `_state['lopf_results']` and `_state['ac_pf_results']`
     are populated; the toggle is enabled and the canvas can switch between
     them.
@@ -915,8 +921,14 @@ def get_ac_pf_status():
     s = _state_snapshot()
     available = (s.get("ac_pf_results") is not None
                  and s.get("ac_pf_convergence") is not None)
+    rows = stored_flow.rows(s.get("ac_pf_convergence_list"))
     if not available:
-        return {"available": False}
+        from services.run_grid_pf import INTERNAL_ERROR, failure_reason
+
+        why = failure_reason(s)
+        if why is None:
+            return {"available": False}
+        return {"available": False, "failed": why, "failed_internally": why == INTERNAL_ERROR}
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -924,14 +936,16 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # Null for a flow run before these notes existed, and for stored notes that can't be read.
+        "notes": stored_flow.notes(s.get("ac_pf_notes")),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
         # `[{snapshot, period?, ok}, ...]` — which is parallel to n.snapshots
         # and disambiguates each entry. Both fields are emitted for
         # backward compatibility.
-        "converged_per_snapshot": s.get("ac_pf_convergence") or {},
-        "converged_list": s.get("ac_pf_convergence_list") or [],
+        "converged_per_snapshot": stored_flow.convergence_map(s.get("ac_pf_convergence")),
+        "converged_list": rows,
         # `converged_count` is null while any snapshot's convergence is
         # unknown (AA-12): never `or 0`, which would read "0 of n converged".
         # `known_converged_count` is for display only ("k / n · u unknown");
@@ -939,8 +953,7 @@ def get_ac_pf_status():
         # before AA-12 has no `ac_pf_unknown_count` and every row known.
         "converged_count": s.get("ac_pf_converged_count"),
         "known_converged_count": sum(
-            1 for row in (s.get("ac_pf_convergence_list") or [])
-            if isinstance(row, dict) and row.get("ok") is True),
+            1 for row in rows if row["ok"] is True),
         "unknown_count": s.get("ac_pf_unknown_count") or 0,
         "total_snapshots": s.get("ac_pf_total_snapshots") or 0,
     }
@@ -975,6 +988,7 @@ def get_losses_summary(source: str = "lopf"):
     n = run.network
     payload = compute_losses_summary(
         n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
+        hours=solved_hours.summary(run.state, n.snapshots),
     )
     return _not_solved() if payload is None else payload
 
@@ -1092,6 +1106,11 @@ def get_emissions(source: str = "lopf"):
     n = run.network
     payload = compute_emissions(n, source, result_df=run.result_df,
                                 goal_cap=run.state.get("last_co2_cap") if source == "lopf" else None)
+    if payload is not None and source == "ac_pf" and run.state.get("ac_pf_results") is not None:
+        # The tonnes cover only these hours of the flow.
+        payload["hours"] = solved_hours.summary(run.state, n.snapshots)
+        if not payload["hours"]["solved"]:
+            payload["total_tCO2"] = None
     return _not_solved() if payload is None else payload
 
 
