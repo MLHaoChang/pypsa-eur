@@ -12,6 +12,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
@@ -412,6 +413,7 @@ export function MarginLoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
+              <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
               {payload.status === 'not_confident' && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">

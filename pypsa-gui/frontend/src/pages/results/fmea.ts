@@ -12,6 +12,8 @@ export interface ModesPayload {
   // modes cannot be priced" — the worksheet says which.
   voll_eur_per_mwh?: number | null
   sweep_status?: string | null
+  /** How the sweep counts the batteries, where that differs from the reliability simulation. */
+  battery_note?: string | null
   sweep_error?: string | null
   /** template-e2e 59: the sweep solves a private copy and never touches the
    *  user's network, so there is no closing re-solve; the backend reports

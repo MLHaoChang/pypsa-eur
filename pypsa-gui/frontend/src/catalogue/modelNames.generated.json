@@ -226,6 +226,11 @@
     "p_nom_extendable": "Let the optimiser size it",
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
+    "relief_control": "Automatic overload control",
+    "relief_failure_on_demand": "Fails to start",
+    "relief_protects": "Connections it watches",
+    "relief_response_s": "Starts within",
+    "relief_source": "Source",
     "standing_loss": "Standing loss",
     "state_of_charge_initial": "Initial state of charge"
   },
@@ -251,6 +256,11 @@
     "outage_rate_basis": "Outage-rate basis",
     "outage_rate_value": "Forced-outage rate",
     "overnight_cost": "Overnight cost",
+    "relief_control": "Automatic overload control",
+    "relief_failure_on_demand": "Fails to start",
+    "relief_protects": "Connections it watches",
+    "relief_response_s": "Starts within",
+    "relief_source": "Source",
     "standing_loss": "Standing loss"
   },
   "Transformer": {

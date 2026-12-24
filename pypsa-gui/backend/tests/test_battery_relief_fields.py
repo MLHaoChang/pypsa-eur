@@ -401,3 +401,26 @@ def test_the_stored_columns_take_an_empty_and_a_full_length_entry():
         assert coerce_eh_value("StorageUnit", "relief_control", empty) == ""
         assert coerce_eh_value("StorageUnit", "relief_protects", empty) == ""
         assert math.isnan(coerce_eh_value("StorageUnit", "relief_response_s", empty))
+
+
+def test_the_form_offers_the_statement_and_only_the_connections_that_can_be_saved(n):
+    from services.adequacy.grid_connection import check_protected
+    from services.flow_service import import_capacity
+    from services.asset_schema import fields as F
+
+    for component in ("StorageUnit", "Store"):
+        specs = {f.key: f for f in F.fields_for(component) if f.key.startswith("relief_")}
+        assert set(specs) == set(RELIEF_COLUMNS)
+        assert specs["relief_control"].reveal_when is None
+        assert all(
+            f.reveal_when == {"relief_control": "automatic"}
+            for k, f in specs.items()
+            if k != "relief_control"
+        )
+        assert not any(f.required for f in specs.values())
+    # The form's list is the flow's connection row.
+    names = list(import_capacity(n, {}).links)
+    assert names == ["grid_import", "grid_import_2"]
+    check_protected(n, names)
+    with pytest.raises(ValueError, match="is no grid connection"):
+        check_protected(n, ["feeder"])

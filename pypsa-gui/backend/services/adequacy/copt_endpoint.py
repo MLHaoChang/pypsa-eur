@@ -286,6 +286,8 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             # user reading contingency rows with no sign that the network is
             # still on the last contingency.
             "sweep_base_restored": (sweep or {}).get("base_restored"),
+            # BATTERY-RELIEF-2: the sweep counts the batteries another way.
+            **({"battery_note": sweep["battery_note"]} if (sweep or {}).get("battery_note") else {}),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
@@ -318,6 +320,8 @@ def _sweep_fields(sweep: dict | None) -> dict:
     """The last sweep's status fields as both paths serve them."""
     return {"sweep_status": (sweep or {}).get("status"),
             "sweep_base_restored": (sweep or {}).get("base_restored"),
+            # BATTERY-RELIEF-2: the sweep counts the batteries another way.
+            **({"battery_note": sweep["battery_note"]} if (sweep or {}).get("battery_note") else {}),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),

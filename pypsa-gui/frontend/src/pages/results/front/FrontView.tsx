@@ -402,6 +402,11 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               onUse={i => apply.mutate({ index: i, fresh: false })}
               useDisabled={edited} pendingIndex={apply.isPending ? (apply.variables?.index ?? null) : null} />
           </div>
+          {record.result?.points?.some(p => p.mc?.batteries?.uses?.some(b => b.use === 'held')) && (
+            <p className={muted} data-testid={`${testId}-batteries`}>
+              Batteries without a stated automatic control are not counted while a grid connection is still in use.
+            </p>
+          )}
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,

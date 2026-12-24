@@ -20,6 +20,7 @@ import {
 } from '../layout/properties/cardKit'
 import { displayValue, visibleUnit } from '../utils/assetForm'
 import type { CatalogueDepth, CatalogueEntry } from './api'
+import { ConnectionsInput } from './ConnectionsInput'
 import { openGuide } from './guideStore'
 import { depthRank, isBlankValue } from './panelPlan'
 
@@ -91,8 +92,10 @@ const WIDE_OPTION_CHARS = 12
  * what the list shows. A stored value that is not an option reads as itself, flagged,
  * never blank or coerced (GK B T3).
  */
-function EnumInput({ spec, label, help, plain, fs, set, badge }: {
+function EnumInput({ spec, label, help, plain, fs, set, badge, empty = 'unset' }: {
   spec: AssetFieldSpec; label: string; help?: string; plain?: string[]; fs: FS; set: SetFS; badge?: ReactNode
+  /** What no choice reads as. */
+  empty?: string
 }) {
   const nameOf = (o: string) => plain?.[spec.options.indexOf(o)] || o
   const wide = spec.options.some(o => nameOf(o).length > WIDE_OPTION_CHARS)
@@ -105,7 +108,7 @@ function EnumInput({ spec, label, help, plain, fs, set, badge }: {
       </FieldLabel>
       <select value={value} onChange={e => set(p => ({ ...p, [spec.key]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent w-full">
-        <option value="">unset</option>
+        <option value="">{empty}</option>
         {unknown && <option value={value}>{value}</option>}
         {spec.options.map(o => <option key={o} value={o}>{nameOf(o)}</option>)}
       </select>
@@ -165,6 +168,9 @@ function GuideButton({ entry }: { entry: CatalogueEntry }) {
   )
 }
 
+/** What a battery's automatic control must state before the battery counts (`grid_connection._statement`). */
+const RELIEF_NEEDED: ReadonlySet<string> = new Set(['relief_protects', 'relief_response_s', 'relief_failure_on_demand'])
+
 /** Kinds whose chip sits on a row of its own when the field has no catalogue entry (as before). */
 const LABEL_ONLY_KINDS: ReadonlySet<string> = new Set(['text', 'bus', 'carrier'])
 
@@ -218,8 +224,10 @@ export function CatalogueField({
     : spec.kind === 'bus' ? <BusSelect k={k} fs={fs} set={set} buses={buses} tip={help} label={label} badge={entry ? badge : undefined} />
     : spec.kind === 'carrier' ? <CarrierGroupSelect k={k} fs={fs} set={set} carriers={carriers} tip={help}
         label={entry?.plain_name} badge={entry ? badge : undefined} />
+    : k === 'relief_protects' ? <ConnectionsInput label={label} k={k} fs={fs} set={set} badge={badge} />
     : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} suggest={suggest} />
-    : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge} />
+    : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge}
+        empty={k === 'relief_control' ? 'Not stated' : undefined} />
     : <NumInput label={s ? `Constant ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} k={k} fs={fs} set={set}
         unit={visibleUnit(spec.unit_display)}
         tip={s ? `${help ?? ''} The constant the ${s.editor} editor starts from; a series set there replaces it.`.trim() : help}
@@ -235,6 +243,10 @@ export function CatalogueField({
           role={range.tone === 'refuse' ? 'alert' : 'note'} data-testid={`param-${entry?.id}-range`}>
           {range.text}
         </div>
+      )}
+      {RELIEF_NEEDED.has(k) && (fs[k] ?? '').trim() === '' && (
+        <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-relief-needed-${k}`}>
+          Needed before the battery counts at the grid connection.</div>
       )}
       {builtIn !== null && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-built-in`}>

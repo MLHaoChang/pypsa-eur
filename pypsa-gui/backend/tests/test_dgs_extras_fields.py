@@ -52,8 +52,8 @@ PRE_DGS_EXTRAS_SHA256 = {
     "Line": "98710bd35eb4e67b15f636b507158403be5eca799015f19cd046b45696c41ed1",
     "Link": "632c649586e04ca481b8bc66b25c728c5cd7658996c20acf7f6bc003d56b1fee",
     "ShuntImpedance": "cfe3cac8aa4bd4593c2b65fd4c0583e8c2524fa5663d21f6f9016a008d033097",
-    "StorageUnit": "b1c244222129e35e87f29e25e36e487161bcf8018acf88de0d70767b96a040ba",
-    "Store": "52f631a4f0341c8c625463fcdd807cb64f0f038cd80a8ac9992f04c2904e3e09",
+    "StorageUnit": "b14cf6d30189d3f4da2fe521a8ad3e9d4e98432e66775b77dfcf0e6debddfbfb",
+    "Store": "27e342befb7123e18f5c3e7db63d98ba6ebfdaa40310f49aeafc9e8a2a0b6f6d",
     "Transformer": "e4186f48694c4411ca4d01589e07b569bae28cfe1f59baa51a394e066d448f29",
 }
 

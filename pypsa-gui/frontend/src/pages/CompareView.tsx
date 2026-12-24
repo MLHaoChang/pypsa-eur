@@ -3122,6 +3122,12 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           </tr>
         </tbody>
       </table>
+      {[a, b].map((p, i) => !!p.eh_study?.battery_notes?.length && (
+        <details key={`battery-${i}`} className="text-[11px] text-muted" data-testid="compare-study-batteries">
+          <summary className="cursor-pointer hover:text-accent">“{p.name}”: how the study counts the batteries</summary>
+          {p.eh_study.battery_notes.map(note => <p key={note} className="mt-1">{note}</p>)}
+        </details>
+      ))}
       {[a, b].map((p, i) => p.eh_study?.cost_out_of_date && (
         <p key={i} className="text-[11px] text-muted" data-testid="compare-study-cost-old">
           “{p.name}”: the cost comes from an older rule. Run the study again.

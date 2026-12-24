@@ -8,6 +8,7 @@ import type {
 import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { BatteryLine } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
@@ -499,6 +500,7 @@ export function ReserveMarginPanel() {
                   </span>
                 ))}
               </div>
+              <BatteryLine text={payload.battery_note} />
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
+import { BatteryNote } from './BatteryNote'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
@@ -1776,6 +1777,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}

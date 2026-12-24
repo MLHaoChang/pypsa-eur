@@ -14,6 +14,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
 import {
@@ -726,6 +727,7 @@ export function McPanel() {
               )}
             </div>
           )}
+          {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
           <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
           <div className="flex flex-col gap-1">

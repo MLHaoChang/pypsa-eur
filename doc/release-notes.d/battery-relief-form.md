@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): A battery's automatic overload control is now a set of fields in its form, under Reliability: whether it starts automatically, the connections it watches (ticked from the site's own grid connections), how fast it starts, how often it fails to start and the source. A field that is still needed says so.
+
+* Feat(pypsa-gui): The reliability results say how the batteries count: the expected shortfall the other way where it differs, why a battery is not counted, and a link to the field that settles it. The Guided Results card, the Energy Hub reference design, the simulation and both reliability loops show it. The cost curve, the reserve margin, the failure check and the project comparison say in one sentence how they count the batteries.

@@ -15,6 +15,7 @@ import math
 import pypsa
 import pytest
 
+from models.process_unit import RELIEF_COLUMNS
 from services.asset_schema import fields as F
 from services.asset_schema.schema import part_columns
 from tests.conftest import build_network
@@ -41,6 +42,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
                                  "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
                    "Load": {"rated_mva", "harmonic_source", "harmonic_spectrum"},
+                   # BATTERY-RELIEF-2: a battery's stated automatic control.
+                   "StorageUnit": set(RELIEF_COLUMNS), "Store": set(RELIEF_COLUMNS),
                    "GlobalConstraint": {"carrier"},
                    # Grid-to-process ticket 02: the process-unit columns (models/energy_hub.py EH_CUSTOM_COLUMNS).
                    "Link": {"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",

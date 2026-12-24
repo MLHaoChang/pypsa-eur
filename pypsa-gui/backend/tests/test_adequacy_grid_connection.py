@@ -269,7 +269,8 @@ def test_the_result_says_which_links_count_as_separate_connections():
     """Without the text that joins two Links, the user has to see that each one counts by itself."""
     note = (
         "The study counts “a” and “b” as separate connections, so one can fail while the other still works. If they "
-        "are one cable or transformer, the supply is less reliable than this result says."
+        "are one cable or transformer, the supply is less reliable than this result says. Enter the same text as "
+        "“Physical connection” on each of them, then run the study again."
     )
     n = _site()
     assert _words(_fleet(n)).count(note) == 1

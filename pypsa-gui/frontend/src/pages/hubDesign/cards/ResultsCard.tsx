@@ -8,6 +8,7 @@ import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
+import { BatteryNote } from '../../results/BatteryNote'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -295,6 +296,7 @@ export function ResultsCard() {
               {headline(review, report)}
             </p>
             <WhyThisNumber figure="verdict" />
+            <BatteryNote batteries={summary.batteries} unit="h/yr" perYear />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />
           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />

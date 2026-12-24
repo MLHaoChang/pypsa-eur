@@ -231,9 +231,31 @@ export interface LcohPeriodEntry {
 // `services/adequacy/mc.py`'s metrics dict and `services/adequacy/elcc.py`'s
 // nine-key row VERBATIM. Renaming anything here would fork the contract.
 
+/** How a reliability run treats one battery (`grid_connection.BatteryUse`). */
+export interface BatteryUse {
+  battery: string
+  use: 'held' | 'controlled' | 'off_grid' | 'connection_unknown' | 'not_counted'
+  code: string | null
+  reason: string | null
+  /** The control's fields that an incomplete statement lacks. */
+  missing: string[]
+  component?: 'StorageUnit' | 'Store' | null
+}
+
+/** BATTERY-RELIEF-2: how the batteries count, in the engine's words, and the figure the other way where it differs. */
+export interface BatteryResult {
+  uses: BatteryUse[]
+  notes: string[]
+  /** How many of the first `notes` explain the rule itself. */
+  rule_notes?: number
+  connection_unknown?: { cause: string; names: string[] }[]
+  beside?: { id: 'battery_help' | 'without_control'; lole_hours: number; lole_h_per_year?: number }
+}
+
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
   lole_ci: [number, number] | null
@@ -526,6 +548,7 @@ export interface CouplingLoopPayload {
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -637,6 +660,7 @@ export interface MarginLoopPayload {
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -955,6 +979,7 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  batteries?: BatteryResult | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
@@ -1234,6 +1259,7 @@ export type EhReview =
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
+        batteries?: BatteryResult | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
@@ -1524,6 +1550,8 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
+  /** How the margin counts the batteries, where that differs from the reliability simulation. */
+  battery_note?: string
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */

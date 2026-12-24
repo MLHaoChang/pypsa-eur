@@ -230,3 +230,51 @@ def test_a_damaged_second_figure_is_left_out_and_the_notes_stay(beside):
     rows = dict(_t_certification({"batteries": batteries}).rows)
     assert rows["Batteries after a failure"] == "“bess” is held."
     assert not [k for k in rows if "the control" in k or "batteries' help" in k]
+
+
+# ── owed from the second pass on #3126 ──────────────────────────────────────
+
+
+def test_an_area_holds_every_link_of_its_own_and_names_the_ones_without_data():
+    from tests.test_energy_hub_zonal_areas import _freeze, two_grid_hub
+
+    n = two_grid_hub(a2=True)
+    z = _freeze(n).zonal_inputs
+    names = [u.name for u in z.hub.units]
+    assert [{names[i] for i in a.import_idx} for a in z.areas] == [
+        {"link:poc_a", "link:poc_a2"},
+        {"link:poc_b"},
+    ]
+    assert [a.firm_links for a in z.areas] == [(), ()]
+    n = two_grid_hub(a2=True)
+    n.links.loc["poc_a2", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    z = _freeze(n).zonal_inputs
+    names = [u.name for u in z.hub.units]
+    assert [names[i] for i in z.areas[0].import_idx] == ["link:poc_a"]
+    assert [a.firm_links for a in z.areas] == [("poc_a2",), ()]
+
+
+def test_the_figure_beside_holds_the_critical_feeder_too():
+    # The site's critical bus hangs on one feeder that is out 2 % of the year, whatever the battery does.
+    n = _hub(True, 30.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Load", "it", bus="hall", p_set=1.0)
+    n.add("Link", "feeder", bus0="site", bus1="hall", carrier="AC", p_nom=5.0, outage_rate_value=0.02,
+          outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.buses["eh_critical"] = n.buses.index == "hall"
+    _r, cert = _certificate(n, 3.0)
+    own = 0.02 * 8760.0
+    beside = cert["batteries"]["beside"]
+    assert beside["id"] == "battery_help"
+    assert own * 0.99 < beside["lole_h_per_year"] < cert["mc_lole_h"]
+
+
+def test_the_simulations_goal_names_the_second_figure():
+    from services.adequacy.mc_loop_runner import _goal_block
+    from tests.test_adequacy_grid_connection import _hidden
+
+    goal = {"value": 2.0, "source": "project"}
+    out = _goal_block(_hidden(3.0, [2.8, 3.2], 1.0, [0.9, 1.1]), goal, 2.0)
+    assert out["verdict"] == "not_confident"
+    assert "met by only one of the two results" in out["settle_reason"]
+    assert out["settle_draws"] is None

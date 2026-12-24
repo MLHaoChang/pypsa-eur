@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from models.process_unit import RELIEF_COLUMNS
 from services.asset_schema.fields import FieldSpec
 from services.asset_schema.functions import Function
 
@@ -101,6 +102,7 @@ _RELIABILITY = frozenset(
         "p_max_pu_includes_outages",
         "criticality_tier",
         "restart_time_h",
+        *RELIEF_COLUMNS,
     }
 )
 _INVESTMENT_SIZING = re.compile(r"^(p|e|s)_nom_(extendable|min|max)$")
@@ -228,6 +230,10 @@ OPTIONS_PLAIN: dict[str, dict[str, str]] = {
         "burst": "Burst-fire control",
         "thyristor-stack": "Thyristor stack",
     },
+    "relief_control": {
+        "none": "No automatic control",
+        "automatic": "Starts automatically",
+    },
     "start_method": {
         "dol": "Direct on line",
         "soft": "Soft starter",
@@ -350,7 +356,13 @@ _NEEDS: dict[str, dict[str, str]] = {
     },
     "harmonic_spectrum": {_F.GRID_COMPLIANCE: "needs"},
     "flicker_step_mva": {_F.GRID_COMPLIANCE: "needs"},
-    "physical_connection": {_F.LOAD_FLOW: "uses", _F.GRID_COMPLIANCE: "uses"},
+    "physical_connection": {
+        _F.LOAD_FLOW: "uses",
+        _F.ADEQUACY: "uses",
+        _F.GRID_COMPLIANCE: "uses",
+    },
+    # A study runs without them: the battery is then not counted at the grid connection.
+    **{k: {_F.ADEQUACY: "uses"} for k in RELIEF_COLUMNS},
 }
 
 
@@ -400,6 +412,11 @@ SHORT_HELP: dict[Any, str] = {
         "Link",
         "physical_connection",
     ): "Links with the same text are one cable or transformer: an outage takes them all.",
+    **{
+        (c, "relief_control"): "Whether a control starts the battery by itself within seconds "
+        "when a grid connection is overloaded."
+        for c in ("StorageUnit", "Store")
+    },
     ("Link", "p_nom"): "Rating on the input side.",
     (
         "Link",

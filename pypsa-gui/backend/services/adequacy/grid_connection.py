@@ -34,7 +34,8 @@ UNKNOWN, NOT_COUNTED = "connection_unknown", "not_counted"
 @dataclass(frozen=True)
 class BatteryUse:
     """One battery's treatment, with the code and the words for why where it does not count for sure. ``missing``: the
-    fields an incomplete statement lacks. ``failure_on_demand`` and ``source`` are the counted control's."""
+    fields an incomplete statement lacks. ``failure_on_demand`` and ``source`` are the counted control's.
+    ``component``: its class, so the page can open its form."""
 
     battery: str
     use: str
@@ -43,6 +44,7 @@ class BatteryUse:
     missing: tuple[str, ...] = ()
     failure_on_demand: float | None = None
     source: str | None = None
+    component: str | None = None  # "StorageUnit" | "Store": where its form is
 
     def as_payload(self) -> dict:
         return {
@@ -363,7 +365,11 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
                 else None
             )
             use = BatteryUse(e.name, OFF_GRID, reason=tie)
-        uses.append(use)
+        uses.append(
+            dataclasses.replace(
+                use, component="Store" if e.layout == SPLIT else "StorageUnit"
+            )
+        )
     specs = tuple(
         dataclasses.replace(s, control=controls[s.name]) if controls.get(s.name) else s
         for s in storage
@@ -405,6 +411,8 @@ def _cause_text(cause: str, names, beside: str) -> str:
 
 #: How many batteries get a sentence of their own, and how many the assistant's list holds; the rest are counted.
 NOTES_MAX, USES_MAX = 10, 25
+#: The first sentences of ``_notes`` that explain the rule itself; the page folds them.
+RULE_NOTES = 2
 
 
 def _notes(uses, causes) -> list[str]:
@@ -431,7 +439,7 @@ def _notes(uses, causes) -> list[str]:
             "If the site has a grid connection, add it."
         ]
     controlled = [u for u in counted if u.use == CONTROLLED]
-    notes = [
+    notes = [  # RULE_NOTES of them
         "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an "
         "automatic control starts it within seconds. It always counts for planned use, such as peak shaving or "
         "planned maintenance, and when no grid connection is left.",
@@ -493,7 +501,8 @@ def _separate_note(inputs, uses) -> list[str]:
         first = "one can fail while the others still work. If some of them are"
     return [
         f"The study counts {_quoted(names)} as separate connections, so {first} one cable or transformer, the supply "
-        "is less reliable than this result says."
+        "is less reliable than this result says. Enter the same text as “Physical connection” on each of them, then "
+        "run the study again."
     ]
 
 
@@ -511,6 +520,9 @@ def battery_field(inputs) -> dict:
                 for c, names, b in causes
             ],
             "notes": _notes(uses, causes) + _separate_note(inputs, uses),
+            "rule_notes": RULE_NOTES
+            if not causes and any(u.use in (HELD, CONTROLLED) for u in uses)
+            else 0,
         }
     }
 
