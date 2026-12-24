@@ -70,7 +70,7 @@ STRICTER = (
     "it is stricter than your own value for all load, so the app does not tick it"
 )
 #: The indices of a proposal that ``beside_own`` can leave out.
-_OF_CRITICAL = {"lole": "expected shortfall", "eens": "energy not supplied", "outage_frequency": "interruptions"}  # fmt: skip
+_OF_CRITICAL = {"lole": "expected shortfall", "eens": "energy not supplied", "eens_share": "share of energy not supplied", "outage_frequency": "interruptions"}  # fmt: skip
 
 
 class GoalError(ValueError):

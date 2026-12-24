@@ -114,6 +114,7 @@ _SUBJECTS = {
 _INDICES = {
     "lole": "Expected shortfall{of}",
     "eens": "Energy not supplied{of}",
+    "eens_share": "Energy not supplied{of}",
     "outage_frequency": "Interruptions{of}{length}",
     "outage_hours": "Hours without supply{of}{length}",
     "hours_below_contract": "{what} below its contract",
@@ -122,7 +123,7 @@ _INDICES = {
     "co2": "CO₂ emissions",
 }
 #: Digits after the point; one for every other index.
-_DIGITS = {"outage_frequency": 2, "co2": 0}
+_DIGITS = {"outage_frequency": 2, "eens_share": 3, "co2": 0}
 _UNITS = {
     "h/yr": "h a year",
     "1/yr": "a year",
@@ -284,7 +285,10 @@ class _Of:
             if t.product in products and "{what}" in _INDICES[t.index]
             else _lower(self.name)
         )
-        if share:
+        if t.share_of == C.OF_DEMAND:
+            self.unit = "%"
+            self.short = self.long = "% of the demand"
+        elif share:
             export = "export" if t.subject == C.EXPORT else "amount"
             of = (
                 "the contract"
@@ -303,7 +307,7 @@ class _Of:
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"
-            if share
+            if share and t.share_of != C.OF_DEMAND
             else f"{self.inside} of {self.limit} {self.long}"
         )
 

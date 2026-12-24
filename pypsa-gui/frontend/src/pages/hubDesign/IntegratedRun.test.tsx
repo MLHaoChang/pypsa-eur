@@ -1,6 +1,6 @@
 // The Run of an integrated design: start, steps and stop on what the backend answers.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { DesignRun } from '../../api/integratedDesign'
 import { useUIStore } from '../../store/uiStore'
@@ -220,6 +220,9 @@ describe('IntegratedRun', () => {
     useUIStore.setState({ readOnly: true })
     show()
     await screen.findByText('This project is read-only.')
+    // Also when the run and the goal are read.
+    await screen.findByText('Lowest investment with 3 h.', { exact: false })
+    await act(async () => {})
     expect(start().disabled).toBe(true)
     cleanup()
     run = at(0)
