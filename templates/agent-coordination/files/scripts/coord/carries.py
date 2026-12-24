@@ -92,7 +92,9 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
     since = git(cwd, "merge-base", base, head).strip()
     gate = any(GATE.match(p) for p in changed(cwd, since, head))
     kinds, broke, previous = [], [], ok
-    walk = git(cwd, "rev-list", "--first-parent", "--reverse", "--parents", f"{ok}..{head}")
+    walk = git(
+        cwd, "rev-list", "--first-parent", "--reverse", "--parents", f"{ok}..{head}"
+    )
     for row in walk.splitlines():
         commit, *parents = row.split()
         why, kind = [], None

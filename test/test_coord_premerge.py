@@ -540,9 +540,7 @@ def test_a_stale_ok_with_many_changed_files_is_reported_not_a_crash(repos):
     )
     res = run(clone, comments=[f"GK OK @{old}: checked"])
     assert res.returncode != 141, res.stdout + res.stderr
-    assert f"GK OK @{old}: stale: review only:" in res.stdout, (
-        res.stdout + res.stderr
-    )
+    assert f"GK OK @{old}: stale: review only:" in res.stdout, res.stdout + res.stderr
 
 
 def test_a_queued_main_workflow_blocks_even_with_green_checks(repos):
@@ -881,10 +879,14 @@ def test_any_other_commit_is_named(repos, files):
     assert f"{sha[:7]} the breaking one" in refused(clone, old)
 
 
-@pytest.mark.parametrize("source, target", [
-    (".scratch/x/notes.md", "notes.md"),
-    ("notes.md", ".scratch/x/notes.md"),
-], ids=["out", "in"])
+@pytest.mark.parametrize(
+    "source, target",
+    [
+        (".scratch/x/notes.md", "notes.md"),
+        ("notes.md", ".scratch/x/notes.md"),
+    ],
+    ids=["out", "in"],
+)
 def test_a_rename_across_scratch_counts_both_sides(repos, source, target):
     remote, clone = repos
     old = publish_pr(remote, {source: "n\n", "gridspine/x.py": "x\n"})
