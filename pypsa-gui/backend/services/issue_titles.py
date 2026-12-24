@@ -107,7 +107,7 @@ ISSUE_TITLES: dict[str, str] = {
     "stage2_multi_period": "AC power flow does not support investment periods",
     "stage2_zero_impedance": "Line with zero impedance",
     "stage2_no_explicit_slack": "No slack chosen for AC power flow",
-    "stage2_slack_bus_no_generator": "The slack bus has no generator",
+    "stage2_slack_bus_no_generator": "The chosen slack bus has no generator in service",
     "stage2_slack_bus_gone": "The chosen slack bus is not in the network",
     "stage2_multi_slack": "Several slack generators",
 

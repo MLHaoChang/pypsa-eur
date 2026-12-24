@@ -245,14 +245,14 @@ def slack_candidates(n, bus: str) -> pd.Index:
 
 def no_slack_generator(bus: str) -> str:
     """What to say when the chosen slack bus has no generator to balance the flow."""
-    return (f"The slack bus setting names bus '{bus}', which has no generator in service "
-            "(a link or a storage cannot balance the flow). Choose a bus with a generator, or leave the setting empty.")
+    return (f"The chosen slack bus “{bus}” has no generator in service, and a link or a storage unit cannot balance "
+            "the flow. Choose a bus with a generator in service, or set it to Auto.")
 
 
 def slack_bus_gone(bus: str) -> str:
     """What to say when the chosen slack bus was renamed or deleted."""
-    return (f"The slack bus setting names '{bus}', which is not in the network; it is ignored and the slack is "
-            "picked as when the setting is empty.")
+    return (f"The chosen slack bus “{bus}” is not in the network, so the run uses the automatic choice. Choose another "
+            "bus, or set it to Auto.")
 
 
 def _make_slack(n, bus: str, before_solve: pd.Series | None, phase) -> None:

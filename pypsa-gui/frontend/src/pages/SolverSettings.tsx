@@ -2115,7 +2115,6 @@ export function Stage2Panel({
         <div className="flex flex-col gap-0.5">
           <label className="text-[11px] text-muted">
             Slack bus
-            <span className="ml-1 text-[10px] text-muted/70">(auto-pick if blank)</span>
           </label>
           <select
             value={draft.ac_pf_slack_bus ?? ''}
@@ -2126,7 +2125,8 @@ export function Stage2Panel({
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty: the generator marked Slack, or else the first one in service. A bus you choose needs a generator in service.
+            Auto: each electrical island uses its generator marked Slack, or else its first one in service. A bus you
+            choose needs a generator in service.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">

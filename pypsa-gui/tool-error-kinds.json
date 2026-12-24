@@ -533,7 +533,7 @@
     },
     "stage2_slack_bus_no_generator": {
       "surface": "inline",
-      "why": "run_ac_pf_stage was refused: the slack bus setting names a bus without a generator in service. The detail says to choose a bus with a generator or leave the setting empty; there is no conversation-wide recovery action."
+      "why": "run_ac_pf_stage was refused: the slack bus setting names a bus without a generator in service. The detail says to choose a bus with a generator in service or set it to Auto; there is no conversation-wide recovery action."
     },
     "stage2_zero_impedance": {
       "surface": "inline",
