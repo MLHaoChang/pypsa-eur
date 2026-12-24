@@ -369,6 +369,26 @@ def test_the_largest_size_so_far_is_held_only_while_it_stands():
     assert ps._held_record(n, readings)["statcom"] == [[EARLY, 7.0], [LATE, 0.0]]
 
 
+@pytest.mark.parametrize("flag, recorded", [(False, True), (True, False)])
+def test_no_record_per_period_without_the_flag_or_the_period_of_each_solve(
+    flag, recorded
+):
+    """Windows rolled over period hours without the flag, or solves the wrap did not see: one size, one year."""
+    n = _site({EARLY: [100.0]})
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=flat._then(n, None),
+        multi_investment_periods=flag,
+    )
+    if not recorded:
+        ps._wrap_with_pcs_statcom(n, None)
+    ps.persist_solution(n, basis=ps.MAX_BASIS)
+    assert ps.STANDING_KEY not in n.meta
+    assert ps.cost_terms(n)["STATCOM"] == pytest.approx(
+        100 * NEED * flat.C_STATCOM, rel=1e-6
+    )
+
+
 def test_a_period_by_period_plan_from_before_reads_out_of_date():
     from services.solver import solve_rules
     from services.solver_service import SolverConfig
