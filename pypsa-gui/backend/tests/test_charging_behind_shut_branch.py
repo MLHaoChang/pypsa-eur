@@ -245,6 +245,9 @@ def _by_the_study(
     weak=False,
     by_time=False,
     second=None,
+    event=None,
+    shut=(),
+    beside=0.0,
 ):
     """MWh short per draw when an import from ``grid_mw`` of supply, there in the middle only, charges the battery."""
     import threading
@@ -263,6 +266,16 @@ def _by_the_study(
     if store:
         n.add("StorageUnit", "grid battery", bus="grid", p_nom=store, max_hours=12.0, carrier="battery", **RATED)  # fmt: skip
     n.add("Link", "poc", bus0="grid", bus1="next door", p_nom=30.0, efficiency=0.5 if weak else 1.0, carrier="AC")  # fmt: skip
+    if len(shut) or beside:  # what the Link carries, and the supply outside the middle
+        n.links_t.p_max_pu["poc"] = np.where(np.isin(np.arange(H), shut), 0.0, 1.0)
+        n.generators_t.p_max_pu["supply"] = np.where(MIDDLE, 1.0, beside)
+    if event is not None:
+        n.generators.loc["supply", ["carrier", "outage_rate_value"]] = [
+            "bought",
+            np.nan,
+        ]
+        n.links["common_mode_rate"] = pd.Series({"poc": event})
+        n.links["common_mode_mttr_hours"] = pd.Series({"poc": 24.0})
     if second:
         n.add("Link", "poc 2", bus0="grid", bus1=second, p_nom=30.0, carrier="AC")
     imports = [x for x in n.links.index if x.startswith("poc")]
@@ -309,6 +322,21 @@ def test_a_grid_that_is_out_half_the_time_charges_half_the_time():
     assert lacks.min() == pytest.approx(0.0, abs=1e-6) and lacks.max() == pytest.approx(
         116.52
     )
+
+
+@pytest.mark.parametrize("beside", [0.0, 0.03])
+def test_an_event_on_an_import_that_only_charges_counts(beside):
+    """Supply without outage data, and an event that takes the import down: also where the Link brings the loads
+    nothing in any hour."""
+    kw = dict(event=1e-9, beside=beside)
+    assert _by_the_study(30.0, **kw) == pytest.approx(0.0, abs=1e-6)
+    middle = np.flatnonzero(MIDDLE)
+    # Shut for the last 3 h of the middle: 21 h fill the battery all the same.
+    assert _by_the_study(30.0, shut=middle[-3:], **kw) == pytest.approx(0.0, abs=1e-6)
+    kw["event"] = 0.5
+    for shut in ((), middle[-3:]):
+        lacks = _by_the_study(30.0, shut=shut, **kw)
+        assert np.isfinite(lacks).all() and 0.0 < lacks.mean() < 116.52
 
 
 def test_an_outage_that_only_stops_the_charging_is_no_rare_one_to_leave_out():

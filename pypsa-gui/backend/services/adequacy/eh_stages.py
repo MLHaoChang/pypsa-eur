@@ -567,7 +567,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         cap_max = float(delivered.max()) if H else 0.0
         occ = params.loc[lk]
         src = str(occ["source"])
-        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0)
+        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0 and aside is None)
         if cm is not None:
             why = cm.pop("_bad", None)
             if why:
