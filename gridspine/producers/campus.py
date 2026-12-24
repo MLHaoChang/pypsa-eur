@@ -643,7 +643,7 @@ def _peak_load(n, lname, skipped) -> float:
     except (TypeError, ValueError):
         p_set = n.loads_t.p_set
         peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
-        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
         return peak
 
 
@@ -915,9 +915,11 @@ def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -933,14 +935,23 @@ def _branches(n, campus) -> dict:
         if x not in named:
             between.setdefault(frozenset(ends), []).append(x)
     between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
             if ends <= set(n.buses.index):
                 out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(pair, []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW
@@ -1233,20 +1244,25 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         given = float(ln.at[lname, "length"]) > 0
         length = float(ln.at[lname, "length"]) if given else 1.0
 
-        def per_km(col, ln=ln, lname=lname, given=given):
-            """0 is PyPSA's default for "not given"."""
-            return ASSUMED if not float(ln.at[lname, col]) else PROJECT if given else CALCULATED
-
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
+        # The project's r, x and b belong to the size it is entered with. The solve gives the size it chose its own.
+        entered = float(ln.at[lname, "s_nom"])
+        times = s_nom / entered if _solved_size(ln, lname, "s_nom") and entered > 0 and s_nom > 0 else 1.0
+
+        def per_km(col, ln=ln, lname=lname, given=given, times=times):
+            """0 is PyPSA's default for "not given"."""
+            own = PROJECT if times == 1.0 else RESULT
+            return ASSUMED if not float(ln.at[lname, col]) else own if given else CALCULATED
+
         if s_nom <= P_TOL_MW:
             raise ContractError(f"line {lname} has no rating (s_nom); a cable needs one")
         (eid,) = ids([lname])
         spec["cables"][eid] = {
             "from_bus": bus_ids[b0], "to_bus": bus_ids[b1], "pypsa_name": lname,
             "length_km": _t(length, PROJECT if given else ASSUMED),
-            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / length, per_km("r")),
-            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
-            "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
+            "r_ohm_per_km": _t(float(ln.at[lname, "r"]) / times / length, per_km("r")),
+            "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / times / length, per_km("x")),
+            "c_nf_per_km": _t(float(ln.at[lname, "b"]) * times / (2 * math.pi * f0) / length * 1e9, per_km("b")),
             "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
         }
 
