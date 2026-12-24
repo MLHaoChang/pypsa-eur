@@ -90,6 +90,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 5 Assets & sizing: units, their sizing, UC and outage data.
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
+    "assumed_range_unreadable": "assets",
     "availability_may_include_outages": "assets",
     "curtailment_cost_on_thermal": "assets",
     "curtailment_cost_negative_prices": "assets",
@@ -97,6 +98,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "gen_control_invalid": "assets",
     "gen_uc_param_invalid": "assets",
     "gen_zero_costs": "assets",
+    "generator_fuel_no_efficiency": "assets",
     "multi_period_no_extendable": "assets",
     "outage_params_implausible": "assets",
     "outages_folded_into_availability": "assets",
@@ -111,6 +113,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_max_hours_invalid": "assets",
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
+    "split_storage_stages": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.

@@ -39,6 +39,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from services.adequacy.assumed_ranges import CLASS_COL, AssumedRangeError, range_of
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
+
 VALID_BASES = ("FOR", "EFORd")
 
 # Phase 12h. The flag column, its reader and its normaliser.
@@ -139,13 +142,17 @@ def provenance_entry(
     name: str,
     rate_source: str,
     citation: str | None = None,
+    mttr_source: str | None = None,
 ) -> dict:
-    """Wire shape for COPT/MC rate-source disclosure (P7)."""
+    """Wire shape for COPT/MC rate-source disclosure (P7). ``mttr_source`` only
+    where the repair time is the asset's own beside the library's rate."""
     entry = {"name": str(name), "rate_source": str(rate_source)}
     if rate_source == "carrier_default":
         cite = citation or None
         if cite:
             entry["library_citation"] = cite
+        if mttr_source == "asset":
+            entry["mttr_source"] = mttr_source
     return entry
 
 
@@ -211,51 +218,94 @@ def _as_float(v: object) -> float:
         return float("nan")
 
 
+#: Why a typed repair time is not used, for every text that says so.
+NOT_A_REPAIR_TIME = "it is not a length of time above 0 h"
+#: The components whose repair time no engine reads: a storage's outage rate is taken as a loss.
+STORAGES = ("storage_units", "stores")
+
+
+def is_entered(v: object) -> bool:
+    """Whether something stands in the field, also an infinity, which ``_is_set`` reads as blank."""
+    return _is_set(v) or (isinstance(v, float) and math.isinf(v))
+
+
+def is_repair_time(v: object) -> bool:
+    """Whether ``v`` is a positive, finite number of hours."""
+    hours = _as_float(v)
+    return math.isfinite(hours) and hours > 0.0
+
+
 def resolve_outage_params(n, component: str) -> pd.DataFrame:
     """
     Effective per-asset occurrence params for ``getattr(n, component)``
     (e.g. ``"generators"``). Returns a DataFrame indexed like the component
-    frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source``:
+    frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source`` (of
+    the rate) / ``mttr_source``:
 
     * asset ``outage_rate_value`` set → ``source="asset"`` (basis defaults to
       "FOR" when unset; a basis outside ``VALID_BASES`` is kept as
       given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
       rate-basis property);
-    * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
+    * unset, but the asset asks for an assumed range (``assumed_ranges``) →
+      ``source="assumed_range"`` with the bad end (the good one where no bad
+      end is known) and the ``Range`` itself in ``range``; a range that cannot
+      be read has a NaN rate, which every engine refuses by name;
+    * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``: the
+      library's rate with its basis, and the asset's own MTTR when set (E4-30:
+      the rate is the share of time out, the MTTR how long one outage lasts).
+      0 h or less there is not used, and preflight says so.
+      A basis alone is not used: it cannot change what the library's rate means;
     * otherwise → ``source="missing"`` with NaN values — excluded from
       occurrence-based analysis, never guessed.
     """
     df = getattr(n, component)
     out = pd.DataFrame(
         {"rate": float("nan"), "basis": "", "mttr_hours": float("nan"),
-         "source": "missing", "outages_in_availability": False},
+         "source": "missing", "mttr_source": "missing",
+         "outages_in_availability": False, "range": None},
         index=df.index,
     )
     has_carrier = "carrier" in df.columns
     # Phase 12h: the flag is Generator-only and needs the availability to be
     # sub-1 for there to be anything to fold — see `_availability_is_sub_one`.
     has_flag = FLAG_COL in df.columns
+    has_range = CLASS_COL in df.columns
     for name in df.index:
         row = df.loc[name]
         carrier = str(row["carrier"]).strip().lower() if has_carrier else ""
         default = CARRIER_DEFAULTS.get(carrier)
         rate = row.get("outage_rate_value")
+        mttr = row.get("mttr_hours")
+        # Beside the library's rate only a length of time: from 0 h the sampler
+        # makes one-hour outages, which a battery bridges (1 h of shortfall for 56).
+        if _is_set(mttr) and (_is_set(rate) or is_repair_time(mttr)):
+            repair = (_as_float(mttr), "asset")
+        elif default is not None:
+            repair = (default.mttr_hours, "carrier_default")
+        else:
+            repair = (float("nan"), "missing")
         if _is_set(rate):
             basis = row.get("outage_rate_basis")
-            mttr = row.get("mttr_hours")
-            out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
-                _as_float(rate),
-                str(basis) if _is_set(basis) else "FOR",
-                _as_float(mttr) if _is_set(mttr)
-                else (default.mttr_hours if default else float("nan")),
-                "asset",
-            ]
+            out.loc[name, ["rate", "basis", "source"]] = [
+                _as_float(rate), str(basis) if _is_set(basis) else "FOR", "asset"]
+        elif has_range and _is_set(row.get(CLASS_COL)):
+            # The range brings its own hours: a typed repair time is not read.
+            try:
+                ends = range_of(row)
+            except AssumedRangeError:
+                ends = None
+            end = ends and (ends.bad or ends.good)
+            out.loc[name, ["rate", "basis", "source"]] = [
+                end.out if end else float("nan"), "FOR", RANGE_SOURCE]
+            repair = (end.hours_to_repair if end else float("nan"), RANGE_SOURCE)
+            out.at[name, "range"] = ends
         elif default is not None:
-            out.loc[name, ["rate", "basis", "mttr_hours", "source"]] = [
-                default.rate, default.basis, default.mttr_hours,
-                "carrier_default",
-            ]
+            out.loc[name, ["rate", "basis", "source"]] = [
+                default.rate, default.basis, "carrier_default"]
+        else:
+            continue
+        out.loc[name, ["mttr_hours", "mttr_source"]] = repair
         # Phase 12h. The flag zeroes the rate at this one place, so every
         # consumer — both engines, the margin's derate, the net-load window,
         # the worksheet, the disclosures — stops applying it together, by
@@ -409,7 +459,7 @@ def validate_outage_params(params: pd.DataFrame) -> list[str]:
                 "probability-like unavailability, not a percentage or count."
             )
             continue
-        if not (math.isfinite(mttr) and mttr > 0):
+        if not is_repair_time(mttr):
             warnings.append(
                 f"'{name}': MTTR must be a positive number of hours "
                 f"(got {mttr:g})."
@@ -428,9 +478,12 @@ def validate_outage_params(params: pd.DataFrame) -> list[str]:
                 warnings.append(
                     f"'{name}': rate {rate:g} with MTTR {mttr:g} h implies "
                     f"{events_per_year:.1f} outage events/yr "
-                    f"(MTTF ≈ {implied_mttf:.0f} h) — the rate and MTTR are "
-                    "over-determined and this pair is implausible; check "
-                    "whether the rate is EFORd on an annual basis while the "
-                    "MTTR describes single events."
+                    f"(MTTF ≈ {implied_mttf:.0f} h) — "
+                    + ("the rate is the library's, so check the repair time."
+                       if row["source"] == "carrier_default" else
+                       "the rate and MTTR are "
+                       "over-determined and this pair is implausible; check "
+                       "whether the rate is EFORd on an annual basis while the "
+                       "MTTR describes single events.")
                 )
     return warnings

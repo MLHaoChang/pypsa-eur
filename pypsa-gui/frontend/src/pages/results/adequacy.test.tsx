@@ -302,9 +302,9 @@ describe('CoptChips — P7 RAM provenance', () => {
     })} proxyEnsMwh={null} />)
     const chip = screen.getByTestId('copt-ram-note')
     expect(chip.textContent).toBe('1 library · 1 asset')
-    expect(chip.getAttribute('title')).toMatch(/lib_gas: carrier_default/)
+    expect(chip.getAttribute('title')).toMatch(/lib_gas: from the library \(NERC/)
     expect(chip.getAttribute('title')).toMatch(/NERC/)
-    expect(chip.getAttribute('title')).toMatch(/typed_gas: asset/)
+    expect(chip.getAttribute('title')).toMatch(/typed_gas: from the asset/)
     expect(chip.getAttribute('title')).toMatch(/not full RAM\/CMMS/)
   })
 
@@ -328,6 +328,19 @@ describe('ramChipText / ramChipTitle', () => {
     expect(ramChipText(p)).toBe('1 library · storage 1 library · 1 asset')
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/Storage rate provenance/)
     expect(ramChipTitle(p, 'not full RAM/CMMS')).toMatch(/not full RAM\/CMMS/)
+  })
+
+  it('says when the repair time beside a library rate is your own', () => {
+    const p = { units_provenance: [
+      { name: 'g', rate_source: 'carrier_default', library_citation: 'NERC', mttr_source: 'asset' },
+      { name: 'h', rate_source: 'carrier_default' },
+      { name: 'i', rate_source: 'asset' },
+      { name: 'j', rate_source: 'missing' },
+      { name: 'k', rate_source: 'assumed_range' },
+    ] }
+    expect(ramChipTitle(p)).toBe(
+      'Outage-rate provenance: g: rate from the library (NERC), repair time from the asset; '
+      + 'h: from the library; i: from the asset; j: no outage rate; k: from the assumed range')
   })
 
   it('is empty without provenance lists', () => {

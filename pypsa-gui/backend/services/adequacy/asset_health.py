@@ -41,10 +41,15 @@ import math
 import pathlib
 import re
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 from services.adequacy.occurrence import (
     VALID_BASES,
     _as_float,
     _is_set,
+    NOT_A_REPAIR_TIME,
+    STORAGES,
+    is_entered,
+    is_repair_time,
     resolve_outage_params,
 )
 from services.atomic_io import atomic_write_text
@@ -292,9 +297,14 @@ def _close(a: float | None, b: float | None) -> bool:
 def _typed(row, field: str) -> float | str | None:
     """What stands on the asset itself in ``field``; None when nothing does."""
     value = row.get(field)
-    if not _is_set(value):
+    if not (is_entered if field == "mttr_hours" else _is_set)(value):
         return None
     return str(value) if field == "outage_rate_basis" else _as_float(value)
+
+
+def _json_value(value):
+    """None for text or infinity in a number field: NaN is not valid JSON."""
+    return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 def _engine_values(resolved) -> dict:
@@ -317,19 +327,53 @@ def _differs_sentence(differs: list[dict]) -> str:
     return f"The recorded {recorded} {verb} the study uses ({used})."
 
 
-def _unused(typed: dict, read: dict) -> str | None:
-    """The sentence on values that stand on the asset and that no engine
-    reads: ``resolve_outage_params`` takes the library's rate, basis and
-    repair time together where the asset has no rate of its own."""
-    names = [f for f, v in typed.items() if v is not None]
-    if not names or "outage_rate_value" in names:
-        return None
-    several = len(names) > 1
-    instead = ("the library has none for it either" if read["outage_rate_value"] is None
-               else "the library's values are used instead")
-    return (f"The asset's own {_names(names)} {'are' if several else 'is'} not used, "
-            f"because the asset has no outage rate of its own; {instead}. "
-            f"To use {'them' if several else 'it'}, enter an outage rate too.")
+def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
+    """``{field: why}`` for the values that stand on the asset and that no
+    engine reads. Without a rate of its own the asset runs on the library's
+    rate and basis, and on its own repair time only beside a library rate. No
+    engine samples outages of a storage: they take its rate as a loss."""
+    own_rate = typed["outage_rate_value"] is not None
+    out = {}
+    for f, value in typed.items():
+        if value is None:
+            continue
+        if f == "mttr_hours" and component in STORAGES:
+            out[f] = "storage"
+        elif not own_rate and resolved["source"] == RANGE_SOURCE:
+            out[f] = "range"
+        elif f == "mttr_hours" and not own_rate and not is_repair_time(value):
+            out[f] = "no_time"
+        elif not own_rate and (f != "mttr_hours" or resolved["mttr_source"] != "asset"):
+            out[f] = "no_rate"
+    return out
+
+
+def _unused_sentence(unused: dict[str, str], resolved) -> str:
+    missing = resolved["source"] == "missing"
+    parts = []
+    if no_rate := [f for f, why in unused.items() if why == "no_rate"]:
+        several = len(no_rate) > 1
+        verb = "are" if several else "is"
+        instead = ("the library has none for it either" if missing
+                   else f"the library's {_names(no_rate)} {verb} used instead")
+        parts.append(
+            f"The asset's own {_names(no_rate)} {verb} not used, because the asset has no "
+            f"outage rate of its own; {instead}. To use {'them' if several else 'it'}, enter "
+            "an outage rate too.")
+    if on_range := [f for f, why in unused.items() if why == "range"]:
+        several = len(on_range) > 1
+        parts.append(
+            f"The asset's own {_names(on_range)} {'are' if several else 'is'} not used, because "
+            "the asset takes an assumed range, which brings its own. To use "
+            f"{'them' if several else 'it'}, enter an outage rate too.")
+    if why := unused.get("mttr_hours"):
+        if why == "no_time":
+            parts.append(
+                f"The asset's own repair time is not used, because {NOT_A_REPAIR_TIME}"
+                + ("." if missing else "; the library's repair time is used instead."))
+        elif why == "storage":
+            parts.append("The studies do not use the repair time of a storage, only its outage rate.")
+    return _sentences(*parts)
 
 
 def provenance_report(n, entries: list[dict]) -> dict:
@@ -378,19 +422,20 @@ def provenance_report(n, entries: list[dict]) -> dict:
             recorded = {f: (entry or {}).get(f) for f in _WORDS}
             typed = {f: _typed(row, f) for f in _WORDS}
             read = _engine_values(resolved.loc[name])
-            unused = _unused(typed, read)
+            unused = _unused(component, typed, resolved.loc[name])
+            why_unused = _unused_sentence(unused, resolved.loc[name])
 
             unrecorded = {f: v for f, v in typed.items()
                           if v is not None and recorded[f] is None}
             if unrecorded:
                 unsourced.append({
                     **asset,
-                    "outage_rate_value": unrecorded.get("outage_rate_value"),
-                    "values": unrecorded,
-                    "used": unused is None,
+                    "outage_rate_value": _json_value(unrecorded.get("outage_rate_value")),
+                    "values": {f: _json_value(v) for f, v in unrecorded.items()},
+                    "used": not set(unrecorded) <= set(unused),
                     "reason": _sentences(
                         f"There is no recorded source for the asset's own {_names(unrecorded)}.",
-                        unused),
+                        why_unused),
                 })
 
             differs = [{"field": f, "recorded": recorded[f], "on_network": read[f]}
@@ -406,7 +451,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     "differs": differs,
                     "reason": _sentences(
                         _differs_sentence(differs),
-                        unused),
+                        why_unused),
                 })
             elif entry is not None and not unrecorded:
                 sourced.append({
@@ -415,7 +460,7 @@ def provenance_report(n, entries: list[dict]) -> dict:
                     "method": entry["method"],
                     "measured_at": entry["measured_at"],
                     "confidence": entry["confidence"],
-                    **({"note": unused} if unused else {}),
+                    **({"note": why_unused} if unused else {}),
                 })
 
     for key, entry in by_key.items():

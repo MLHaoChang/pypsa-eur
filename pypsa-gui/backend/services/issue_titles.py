@@ -55,6 +55,7 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "split_storage_stages": "Split storage with size limits per period",
     "storage_initial_ignored": "Initial state of charge is ignored (cyclic storage)",
 
     # Links, lines and transformers
@@ -66,6 +67,7 @@ ISSUE_TITLES: dict[str, str] = {
 
     # Carriers and emissions
     "carrier_zero_co2": "Fossil carrier has zero CO₂ emissions",
+    "generator_fuel_no_efficiency": "Fuel unit without an efficiency",
     "carrier_co2_nan": "Carrier CO₂ emissions missing under a CO₂ limit",
     "co2_price_no_fossil": "CO₂ price set, but no carrier emits CO₂",
 
@@ -171,6 +173,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
 
     # Outages and availability
+    "assumed_range_unreadable": "Assumed failure data cannot be used",
     "outage_params_implausible": "Outage data looks implausible",
     "profile_and_outage_modelled": "Outages may be counted twice (profile and sampled outages)",
     "availability_may_include_outages": "Availability may already include outages",

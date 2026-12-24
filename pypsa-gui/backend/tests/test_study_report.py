@@ -302,7 +302,7 @@ def test_an_unsourced_value_no_engine_reads_carries_no_number():
     from services.adequacy.asset_health import provenance_report
 
     n = _network()
-    n.generators["mttr_hours"] = 500.0  # no outage rate beside it
+    n.generators["outage_rate_basis"] = "FOR"  # no outage rate beside it
     health = provenance_report(n, [])
     count = health["counts"]["unsourced"]
     assert count == len(n.generators)
@@ -335,9 +335,9 @@ def test_the_outage_data_gaps_read_as_sentences(count):
     assert said == [
         f"{who} an outage rate, rate basis or repair time of {own} own with no recorded "
         "source: every reliability number here rests on them",
-        f"{who} a repair time or a rate basis of {own} own but no outage rate: the "
-        f"library's values, if it has any, are used instead. To use {own} own, enter an "
-        "outage rate too.",
+        f"{who} a rate basis or a repair time of {own} own that {'is' if count == 1 else 'are'} not "
+        f"used. To use {'it' if count == 1 else 'them'}, enter an outage rate too, and a repair time "
+        "above 0 h. The studies never use the repair time of a storage.",
         f"{who} a recorded outage rate, rate basis or repair time that is not the value "
         "the study uses",
     ]

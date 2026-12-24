@@ -906,10 +906,15 @@ export interface CompareStudy {
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
-  // True on a pass, false on a fail, null when no goal was set.
+  // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
+  verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -1025,6 +1030,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1442,6 +1449,8 @@ export interface InvestmentCaseReport {
   case_id: string
   reference_design_id?: string | null
   assumptions_hash: string
+  /** When the run stored this report (epoch seconds); absent on one stored before the field. */
+  created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
   excludes_shed_cost?: true

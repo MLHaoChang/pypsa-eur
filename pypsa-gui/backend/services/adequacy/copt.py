@@ -89,6 +89,8 @@ class CoptUnit:
     # P7: citation from CARRIER_DEFAULTS when ``source == "carrier_default"``.
     # Empty for asset overrides / missing — never invent a library line.
     library_citation: str = ""
+    #: Where the repair time comes from: "asset", "carrier_default" or "missing" (E4-30).
+    mttr_source: str = ""
     # Availability fraction per modelled hour, ``(H,)``, or None for a plain
     # two-state unit. Excluded from equality and hashing: an ndarray has no
     # scalar truth value, and the identity of a unit is its name and numbers.
@@ -826,6 +828,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 q=float(row["rate"]),
                 basis=str(row["basis"]), mttr_hours=float(row["mttr_hours"]),
                 source=str(row["source"]),
+                mttr_source=str(row["mttr_source"]),
                 library_citation=cite,
                 profile=_occurrence_profile(p_max_pu_t, g, snapshots),
                 capacity_series=(series if cf is None or series is None
@@ -870,10 +873,10 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             "engine on this network.")
     demand = pd.Series(0.0, index=snapshots)
     if loads is not None and not loads.empty and "bus" in loads.columns:
-        from services.adequacy.demand import demand_frame_for
+        from services.adequacy.demand import demand_frame_for, loads_in_service
         p_set_t = demand_frame_for(
             n, cfg, demand_scaled_in_place=demand_scaled_in_place)
-        for l in loads.index:
+        for l in loads_in_service(n):
             if str(loads.at[l, "bus"]) not in elec_buses:
                 continue
             if p_set_t is not None and l in getattr(p_set_t, "columns", []):
@@ -1218,6 +1221,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         }
         if u.source == "carrier_default" and u.library_citation:
             fm["library_citation"] = u.library_citation
+        if u.source == "carrier_default" and u.mttr_source == "asset":
+            fm["mttr_source"] = u.mttr_source  # the occurrence rests on it
         # P29 (B3): why a €0 row is €0 — additive, no number changes.
         fm["zero_reason"] = zero_reason(
             severity_eur=severity, delta_eue_mwh=delta_eue,

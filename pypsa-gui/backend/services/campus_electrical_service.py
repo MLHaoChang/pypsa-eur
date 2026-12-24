@@ -74,6 +74,7 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import functools
 import io
 import hashlib
 import json
@@ -94,7 +95,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import campus_island_sync, grid_code_setting, project_registry
+from services import campus_island_sync, grid_code_setting, project_registry, site_facts
 from services.provenance_graph import Pin, pin_broken, pin_stale
 # DC 14 S3: the layout pin's records (beside the campus file, in the run).
 from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
@@ -110,10 +111,12 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
+    from gridspine.schema.refusal import clip, load_yaml
     from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
-    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
+    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
     from gridspine.handoff import harmonic_filter_export as hfe
+    from gridspine.static.campus_invest import drawn_as
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
@@ -130,10 +133,11 @@ try:
     CAMPUS_AVAILABLE = True
     CAMPUS_IMPORT_ERROR = None
 except ImportError as exc:                      # pragma: no cover - build-shape branch
+    drawn_as = None
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = SWITCH_BLOCKS = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1111,7 +1115,7 @@ def _netcdf_lock():
 
 
 def _unprocessable(exc: ContractError) -> HTTPException:
-    return HTTPException(status_code=422, detail=str(exc))
+    return HTTPException(status_code=422, detail=clip(exc))
 
 
 def _records(df: pd.DataFrame) -> list:
@@ -1358,7 +1362,7 @@ def _engine_library(project, d: Path) -> tuple:
     overridden = cfg is not None and _states_discount_rate(project)
     if overridden:
         rate, rate_from = _project_rate(cfg), FROM_SOLVER_CONFIG
-        data = yaml.safe_load(text)
+        data = load_yaml(text)
         data["discount_rate"] = {"value": rate, "source": "assumed", "note": "the project's solver config discount rate"}
         text = yaml.safe_dump(data, sort_keys=False)
     year = _money_year(cfg) if cfg is not None else None
@@ -1438,7 +1442,10 @@ def _stale(project, d: Path) -> bool:
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
-    text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
+    try:
+        text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
+    except yaml.YAMLError:
+        return True                             # a file that cannot be read is not the one the run took
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
@@ -1593,7 +1600,9 @@ def get_state(project) -> dict:
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
         "owner_assets_method": method if owner_assets else None,
-        "campus_yaml": campus.read_text() if campus.is_file() else None,
+        "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
+        # {element name: kind}: what a load of the file is when the file does not state its load_kind.
+        "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -1828,7 +1837,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
          "source_hash": str,  # campus_study_hash(project): the same for every entry
          "meta": {"need", "library_id", "units", "length_km", "currency", "price_year",
                   "provenance", "illustrative", "study_method", "action",
-                  "purchase", "lineage", "replaces", "service_to", "commissioned_source"}}
+                  "purchase", "lineage", "replaces", "service_to", "commissioned_source",
+                  "stands_for"}}
 
     ``quantity x upfront_per_unit`` is the item's total overnight cost in the
     library's currency, in the library's price year (no escalation).
@@ -1851,7 +1861,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     study horizon's end) and ``commissioned_source`` (for an existing asset's
     replacement, how its commissioning year is known: a source tag, or
     ``assumed: mid-life at the first period``); a table from before C14 gives
-    ``purchase`` 1 and None for the others. An engine kind that ``IC_KIND``
+    ``purchase`` 1 and None for the others. ``stands_for`` lists the project's
+    elements a transformer or cable was drawn from (E6-13). An engine kind that ``IC_KIND``
     does not list is refused with 422 naming it.
 
     Read from that run directory: ``campus_investment.csv`` (the items, their
@@ -1881,6 +1892,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
     rows += [r for r, again in zip(bought, renewal) if again and replacements]
     names: dict = {}
+    drawn = drawn_as(cs._run_campus_spec(run_dir)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
         if r["library_id"] not in priced:
             raise HTTPException(status_code=422, detail=f"{r['need']}: {r['library_id']} is not in the library the run used")
@@ -1928,7 +1940,8 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
                      "action": _str_or_none(r.get("action")),
                      "purchase": purchase, "lineage": lineage,
                      "replaces": _str_or_none(r.get("replaces")), "service_to": service_to,
-                     "commissioned_source": _str_or_none(r.get("commissioned_source"))},
+                     "commissioned_source": _str_or_none(r.get("commissioned_source")),
+                     "stands_for": drawn.get(r["need"], [])},
         })
     for a in out:                     # the row it replaces, as that row's entry name (None when it is no entry)
         a["meta"]["replaces"] = names.get(a["meta"]["replaces"])
@@ -1983,6 +1996,12 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def state_load_kinds(project, units: dict) -> None:
+    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``). Kinds that cannot be read never
+    cost the draft: it then states none, and the log says why."""
+    site_facts.state_kinds(_site_kinds_or_none(project), units)
+
+
 def _refuse_dropping_switches(path: Path) -> None:
     """Refuse a new draft over a campus file with switches or interlocks: the
     draft writes neither, so they would be lost without a word. A file that
@@ -1991,14 +2010,15 @@ def _refuse_dropping_switches(path: Path) -> None:
         return
     raw = path.read_bytes()
     try:
-        spec = yaml.safe_load(raw)
+        spec = load_yaml(raw)
     except (yaml.YAMLError, ValueError):
         spec = None
     campus = spec.get("campus") if isinstance(spec, dict) else None
     if isinstance(campus, dict):
         found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
     else:
-        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
+        text = raw.replace(b"\0", b"")  # UTF-16 too
+        found = [key for key in SWITCH_BLOCKS if key.encode() in text]
     if found:
         raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
                             "delete. Copy them if you need them later, take them out of the file and save it, "
@@ -2023,7 +2043,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
             f_hz = None
             if (d / CAMPUS_FILE).is_file():
                 try:
-                    stated = yaml.safe_load((d / CAMPUS_FILE).read_text())["campus"]["f_hz"]
+                    stated = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
                     f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
                 except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
                     pass                      # no stated frequency: draft as a first draft
@@ -2031,6 +2051,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
             result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
+    state_load_kinds(project, result.spec["campus"]["units"])
     return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
@@ -2065,6 +2086,14 @@ def save_campus(project, text: str) -> dict:
     return {"campus_yaml": text}
 
 
+def stored_campus(path: Path):
+    """The stored campus file at ``path``, as read; one that cannot be read is refused (422)."""
+    try:
+        return load_yaml(path.read_bytes())
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=clip(f"the campus file cannot be read: {exc}")) from exc
+
+
 def campus_file_lock(project):
     """Held by every writer of the campus file: an edit of the island settings writes it too, and reads it
     first. Not re-entrant."""
@@ -2077,13 +2106,12 @@ def check_campus_text(text: str) -> dict:
     if len(text.encode()) > MAX_CAMPUS_BYTES:
         raise HTTPException(status_code=413, detail=f"the campus file is larger than {MAX_CAMPUS_BYTES} bytes")
     try:
-        spec = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise HTTPException(status_code=422, detail=f"the campus file is not valid YAML: {exc}")
-    try:
+        spec = load_yaml(text)
         cs.check_campus(spec)
     except ContractError as exc:
         raise _unprocessable(exc)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=clip(f"the campus file is not valid YAML: {exc}"))
     return spec
 
 
@@ -2111,7 +2139,7 @@ def _write_campus(project, text: str) -> None:
 def _library_text(d: Path) -> tuple:
     own = d / LIBRARY_FILE
     if own.is_file():
-        return own.read_text(), False
+        return own.read_text(encoding="utf-8", errors="replace"), False
     return Path(cs.ASSET_LIBRARY_PATH).read_text(), True
 
 
@@ -2133,10 +2161,10 @@ def _load_library_file(path) -> dict:
     """The engine's loader on a file, its refusals as the route's 422."""
     try:
         return cs.load_asset_library(path)
-    except yaml.YAMLError as exc:
-        raise HTTPException(status_code=422, detail=f"the asset library is not valid YAML: {exc}")
     except ContractError as exc:
         raise _unprocessable(exc)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=clip(f"the asset library is not valid YAML: {exc}"))
 
 
 def checked_library(project, text: str) -> dict:
@@ -2738,9 +2766,49 @@ def _run_cuts(run_dir: Path, should_stop=None) -> None:
 
 PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
+#: Never the exception's own text, which can hold a path on the server.
+LOAD_KINDS_UNREADABLE = "the load kinds of the project cannot be read; the log has the details"
 
 
-def _psse_bundles(run_dir: Path, project) -> None:
+def site_kinds(project, nc=None) -> dict:
+    """``{element name: kind}`` for the loads whose kind the site's facts know (``site_facts.kinds_by_name``), in the
+    network the campus reads (or ``nc``, a run's own)."""
+    from services.template_marker import read_marker
+
+    marker = read_marker(project_registry.project_dir(project))
+    if marker is None:
+        return {}
+    return dict(_read_site_kinds(_file_key(nc or _network(project)), json.dumps(marker, sort_keys=True)))
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_kinds(nc_key: tuple, marker: str) -> dict:
+    """``get_state`` is polled, so one version of a network (``_file_key``) is read once per marker."""
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return site_facts.kinds_by_name(json.loads(marker), n)
+
+
+def _site_kinds_or_none(project) -> dict:
+    """``site_kinds`` for the state and a draft: it must never fail them, so kinds that cannot be read are none."""
+    try:
+        return site_kinds(project)
+    except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
+        logger.warning("campus load kinds not read for %s", project.name, exc_info=True)
+        return {}
+
+
+def _run_load_kinds(project, nc, units: dict) -> dict | ContractError:
+    """What ``_psse_bundles`` takes as ``load_kinds``: the site's kinds of a run's ``units``, or, when they cannot be
+    read, the error, so that only the PSS/E case is lost and never the study."""
+    try:
+        return site_facts.kinds_of_units(site_kinds(project, nc), units)
+    except Exception:                                          # noqa: BLE001 - recorded in the PSS/E status
+        logger.warning("campus load kinds not read for a run of %s", project.name, exc_info=True)
+        return ContractError(LOAD_KINDS_UNREADABLE)
+
+
+def _psse_bundles(run_dir: Path, project, load_kinds: dict | ContractError | None = None) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
@@ -2754,26 +2822,32 @@ def _psse_bundles(run_dir: Path, project) -> None:
     the psspy scripts and the model-set citation. Its status adds ``"plant"``
     (its unit) and ``"model_set"`` (the id cited, or None with
     ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
-    that declares none is passed as before, and its status is too."""
+    that declares none is passed as before, and its status is too.
+
+    ``load_kinds`` (``{unit id: kind}``) gives the kind of a load whose
+    campus file does not state it; an error in its place
+    (``_run_load_kinds``) is recorded as this stage's own."""
     path = run_dir / PSSE_STATUS_FILE
     status = {}
     try:
         hours = cs.island_hours(run_dir)
         if not hours:
             status = {"skipped": PSSE_NO_HOURS}
+        elif isinstance(load_kinds, ContractError):
+            raise load_kinds
         else:
             plant = cs.load_run_campus(run_dir).plant
             branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
             if plant is None:
-                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours,
-                                                                          filter_branches=branches)]}
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours, filter_branches=branches,
+                                                                          load_kinds=load_kinds)]}
             else:
                 ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
                 if note is not None:
                     status["model_set_note"] = note
                 bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant,
-                                         filter_branches=branches)
+                                         filter_branches=branches, load_kinds=load_kinds)
                 status = {"bundles": [b.path.name for b in bundles], **status}
             status.update(_filter_status(branches, record))
     except (ContractError, OSError) as exc:
@@ -2901,7 +2975,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
     with _lock(_island_paths(project)[0]):     # an edit of the island settings writes both files under it
-        spec = yaml.safe_load(campus.read_text())
+        spec = stored_campus(campus)
         island_settings = _island_settings(project)
         # Read with the campus file: the layout this campus was drafted from.
         drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
@@ -2928,6 +3002,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                     cs.prepare_campus(work, spec, nc)
                     differences = _write_island_tables(project, work, spec, nc, island_settings,
                                                        project_layout(project))
+                load_kinds = _run_load_kinds(project, nc, spec["campus"]["units"])  # of the network just prepared
                 if drafted != "none":
                     (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
@@ -2951,7 +3026,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _harmonic_scan(work, s["profile"], profile_dirs)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
-                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e
+                _psse_bundles(work, project, load_kinds)  # grid-compliance 23 / GC-04e
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05)
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
@@ -3400,18 +3475,90 @@ def psse_bundles(project) -> dict:
     than the last edit, and ``skipped``/``error`` when the run wrote none;
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
-    `control_settings_sheet`."""
+    `control_settings_sheet`. Per case, ``incomplete``: the gensets without a governor or without any dynamic model
+    (its manifest's words), None when no genset lacks one;
+    ``shunts``: whether it holds the campus's capacitor banks and shunt reactors
+    (`_shunts_of`)."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS,
                        filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
+    banks = _run_has_banks(root.parent)
     for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
-        b["assignment"] = _model_assignment(root / b["name"], root)
+        manifest = _bundle_manifest(root / b["name"], root)
+        b["assignment"] = _with_load_kinds(_model_assignment(root / b["name"], root), manifest)
+        b["load_kinds_known"] = _load_kinds_known(manifest)
+        b["incomplete"] = (manifest or {}).get("incomplete")
+        b["shunts"] = _shunts_of(manifest, banks)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
         logger.warning("control-settings sheet not listed", exc_info=True)
         listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
     return listing
+
+
+def _bundle_manifest(bundle: Path, root: Path) -> dict | None:
+    """The bundle's own manifest; None when it is absent, a symlink, outside ``root`` or does not parse."""
+    f = bundle / "manifest.json"
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()):
+        return None
+    try:
+        manifest = json.loads(f.read_text())
+    except (OSError, ValueError):
+        logger.warning("campus %s unreadable", f, exc_info=True)
+        return None
+    return manifest if isinstance(manifest, dict) else None
+
+
+def _shunts_of(manifest: dict | None, banks: bool | None) -> str:
+    """``written``: the case holds the campus's banks and reactors. ``left_out``: the campus has some, and the case was
+    written before it could hold them (E2-21). ``none``: the campus has none. ``unknown``: the case's manifest, or the
+    run's campus where the manifest does not name them, cannot be read. ``banks``: `_run_has_banks`."""
+    if manifest is None:
+        return "unknown"
+    if "shunts" in manifest:
+        return "written"
+    return {None: "unknown", True: "left_out", False: "none"}[banks]
+
+
+def _run_has_banks(run: Path) -> bool | None:
+    """Whether the run's campus has a capacitor bank or a shunt reactor; None when its file cannot be read."""
+    try:
+        entries = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"].get("compensation") or []
+        return any(e["kind"] in ("capacitor_bank", "shunt_reactor") for e in entries)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+        logger.warning("campus of run %s unreadable", run, exc_info=True)
+        return None
+
+
+def _load_kinds_known(manifest: dict | None) -> bool | None:
+    """Whether the bundle's loads were modelled by their kind (its manifest's ``load_models``). False: written before
+    load kinds, so every load has data-centre load parameters. None: no load, or no manifest to read."""
+    if manifest is None:
+        return None
+    if "load_models" in manifest:
+        return True
+    return False if DC_LOAD_CSV in (manifest.get("files") or []) else None
+
+
+#: The ``kind_source`` of a load in a case written before the manifest held it.
+NOT_RECORDED = "not_recorded"
+_LOAD_FIELDS = ("load_kind", "kind_source", "contradicts", "assumed_fel")
+
+
+def _with_load_kinds(rows: list | None, manifest: dict | None) -> list | None:
+    """The assignment ``rows`` with each load's ``load_kind``, ``kind_source``, ``contradicts`` and ``assumed_fel`` from the manifest's
+    ``load_models``, so the screen reads fields and never the note. What an older manifest does not hold is said:
+    ``kind_source`` is then ``NOT_RECORDED``, and a kind it lacks gets no field, never None, which would read as not
+    stated. Other rows are as written."""
+    models = (manifest or {}).get("load_models")
+    for r in rows or []:
+        if r["kind"] != "load":
+            continue
+        m = models.get(r["unit_id"]) if isinstance(models, dict) else None
+        r.update({"kind_source": NOT_RECORDED,
+                  **{k: m[k] for k in _LOAD_FIELDS if isinstance(m, dict) and k in m}})
+    return rows
 
 
 def _model_assignment(bundle: Path, root: Path) -> list | None:
@@ -3753,7 +3900,7 @@ def _background_stored(d: Path) -> tuple:
 
 
 def _pcc_bus(campus_file: Path) -> str:
-    return str(yaml.safe_load(campus_file.read_text())["campus"]["pcc"]["bus"])
+    return str(load_yaml(campus_file.read_bytes())["campus"]["pcc"]["bus"])
 
 
 def _campus_poc(project) -> str:
@@ -4221,7 +4368,7 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     if not campus_file.is_file():
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches.", "field": "file"})
     try:
-        net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
+        net = cs.build_campus(load_yaml(campus_file.read_bytes())).net
     except (ContractError, yaml.YAMLError) as exc:
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "The saved campus does not load: open the campus, correct it and save it, "
                                    "then upload the list again.", "field": "file"}) from exc

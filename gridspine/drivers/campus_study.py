@@ -194,6 +194,7 @@ from gridspine.ranking.campus import campus_metrics, island_metrics, select_camp
 from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import load_yaml
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -308,8 +309,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule",
-                     "not_viable_hours", "keep_running")
+                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "governor_notes",
+                     "running_rule", "not_viable_hours", "keep_running")
 #: Two more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
 FREQ_TWO_VALUES_KEYS = ("not_judged", "not_judged_hours")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
@@ -418,7 +419,7 @@ def campus_tables(run_dir):
 def _run_campus_spec(run_dir):
     """The campus description a prepared run stores (``campus.yaml``), as read;
     refused when it has switches (``schema/switches.refuse_switches``)."""
-    spec = yaml.safe_load(_require(Path(run_dir), CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(Path(run_dir), CAMPUS_YAML).read_bytes())
     refuse_switches(spec, __name__)
     return spec
 
@@ -554,6 +555,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     then). Returns the summary it writes."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
+    from gridspine.static.governor import frequency_notes
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
@@ -607,6 +609,9 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
+        "governor_notes": frequency_notes(
+            campus, None if "frequency_limits.transition.f_min_hz" in unclear
+            else F._limits(campus)[0]["transition"]["f_min_hz"]),
         "running_rule": F.RUNNING_RULE,
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
@@ -803,7 +808,7 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
-def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=()) -> list:
+def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(), load_kinds=None) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
     critical hour (``island_hours``), or per ``hours`` given, under
     ``psse/``, each named ``p<period>_h<hour>``. Returns the bundles.
@@ -818,7 +823,9 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     leaves no partial one, and a new call never mixes with an older one.
     No hours: no ``psse/`` is written and an earlier one is left as it is.
     ``filter_branches`` (the chosen harmonic filter set,
-    ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW."""
+    ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW.
+    ``load_kinds`` (``{load unit: kind}``) states the kind of a load whose
+    campus does not (``campus_bundle.kinds_of_loads``)."""
     from gridspine.handoff.campus_bundle import export_campus_bundle
     from gridspine.static.frequency import LEDGER
 
@@ -845,7 +852,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
                 raise ContractError(f"the run has no hour {hour} in period {period}")
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
-                                                ratings=ratings, filter_branches=filter_branches))
+                                                ratings=ratings, filter_branches=filter_branches,
+                                                load_kinds=load_kinds))
         if bundles:
             _swap_in(stage, out)
     finally:

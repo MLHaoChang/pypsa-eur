@@ -366,6 +366,19 @@ def size_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
     return out
 
 
+def staged_members(n: "pypsa.Network") -> list[str]:
+    """The split storages of a project with investment periods whose charger, discharger or cells have saved
+    limits per period. The solve then sizes one asset per period, while ``_add_rows`` ties the parent rows,
+    fixed at 0: nothing holds the stages together. Refused before the solve until the rows are per period (E1-21)."""
+    tagged = _tagged(n)
+    limits = (getattr(n, "meta", None) or {}).get("vintage_bounds") or {}
+    if tagged is None or not limits or not len(n.investment_periods):
+        return []
+    links, stores = limits.get("Link") or {}, limits.get("Store") or {}
+    return [name for name, s in tagged.iterrows()
+            if name in stores or s["charger"] in links or s["discharger"] in links]
+
+
 def _wrap_with_split_storage(network: "pypsa.Network", user_fn, log_queue=None):
     """Chain the split-storage rows after `user_fn`. Returns `user_fn` unchanged when no Store is tagged."""
     if _tagged(network) is None:

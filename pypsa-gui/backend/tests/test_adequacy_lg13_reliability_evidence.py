@@ -172,6 +172,9 @@ def test_lg13_02_components_accept_no_planned_or_maintenance_rate(schema_cls):
     expected = {"outage_rate_value", "outage_rate_basis", "mttr_hours"}
     if schema_cls is schemas.GeneratorCreate:
         expected |= {"p_max_pu_includes_outages"}
+    if schema_cls is not schemas.LineCreate:
+        # The kind of machine whose assumed forced outages stand in for a rate.
+        expected |= {"outage_range"}
     assert fields == expected
 
 
@@ -284,8 +287,10 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
         "rate": 0.08,
         "basis": "EFORd",
         "mttr_hours": 50.0,
+        "mttr_source": "carrier_default",
         "source": "carrier_default",
         "outages_in_availability": False,
+        "range": None,
     }
 
     asset_health.save_asset_health(
@@ -325,8 +330,10 @@ def test_lg13_05_a_private_record_stays_on_its_asset(tmp_path):
         "rate": 0.3,
         "basis": "FOR",
         "mttr_hours": 12.0,
+        "mttr_source": "asset",
         "source": "asset",
         "outages_in_availability": False,
+        "range": None,
     }
 
 

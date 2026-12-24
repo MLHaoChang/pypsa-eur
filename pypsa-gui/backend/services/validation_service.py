@@ -29,7 +29,7 @@ import pandas as pd
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts
-from services.solver.split_storage import size_conflicts, tied_unpriced_members
+from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
 
 inactive_parts.install()
 
@@ -240,6 +240,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
             f"Carrier '{carrier}' looks like a fossil fuel but has co2_emissions = 0, "
             f"so every emissions figure for it is zero.{hint}"))
     return out
+
+
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
 
 
 def _check_bus_v_nom(n) -> list[Issue]:
@@ -2066,6 +2074,11 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += [_err("split_storage_sizes", "Store", name,
                  f"Split storage {name}: {why}; change its sizes, bounds or hours.")
             for name, why in size_conflicts(n)]
+    out += [_err("split_storage_stages", "Store", name,
+                 f"Split storage “{name}” has size limits per period, and the solve cannot yet keep its power and "
+                 "its energy together in each period. Remove the limits per period from its charger, discharger "
+                 "and cells, or use one battery per stage, each with its build year.")
+            for name in staged_members(n)]
 
     # Links — Link.efficiency is a generic conversion coefficient (not
     # bounded by thermodynamics like Generator.efficiency). Heat pumps
@@ -2810,6 +2823,25 @@ def _check_fuel_curves(n) -> list[Issue]:
     return issues
 
 
+def _check_assumed_ranges(df, cls: str) -> list[Issue]:
+    """A range that cannot be read, on a unit without a rate of its own: the reliability studies refuse the unit."""
+    from services.adequacy import assumed_ranges as ranges
+
+    if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+        return []
+    out = []
+    typed = df["outage_rate_value"] if "outage_rate_value" in df.columns else None
+    for name in df.index:
+        if typed is not None and typed.notna()[name]:
+            continue
+        try:
+            ranges.range_of(df.loc[name])
+        except ranges.AssumedRangeError as exc:
+            out.append(_warn("assumed_range_unreadable", cls, str(name),
+                             f"The good and bad case of its failures cannot be used: {exc}"))
+    return out
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2820,6 +2852,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2830,15 +2865,26 @@ def _check_outage_params(n) -> list[Issue]:
         ("stores", "Store"), ("links", "Link"), ("lines", "Line"),
     ):
         df = getattr(n, component, None)
-        if df is None or df.empty or "outage_rate_value" not in df.columns:
+        issues += _check_assumed_ranges(df, cls)
+        if df is None or df.empty or not (
+                {"outage_rate_value", "mttr_hours"} & set(df.columns)):
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
             # already plausible by construction.
             continue
         try:
             all_params = resolve_outage_params(n, component)
-            params = all_params[all_params["source"] == "asset"]
-            for msg in validate_outage_params(params):
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
+            params = all_params[(all_params["source"] == "asset")
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
+            messages = validate_outage_params(params)
+            if own_time:
+                messages += [
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
+                    for name in df.index[all_params["mttr_source"] == "carrier_default"]
+                    if is_entered(df.at[name, "mttr_hours"])]
+            for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
             continue
@@ -2858,6 +2904,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)

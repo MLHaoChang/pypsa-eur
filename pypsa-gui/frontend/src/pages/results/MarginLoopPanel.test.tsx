@@ -860,4 +860,14 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
     expect(chip.textContent).not.toMatch(/met/i)
   })
+
+  it('does not call a target plainly met while supply without failure data helps to meet it', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.className).toMatch(/text-warn/)
+    expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
+  })
 })

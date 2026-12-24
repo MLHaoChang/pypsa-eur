@@ -121,6 +121,49 @@ def test_an_asset_rate_is_not_assumed_but_a_missing_repair_time_is():
     assert "mttr:Generator:gas" not in _keys(run_assumptions(n, {}, None))
 
 
+def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone():
+    n = _net()
+    n.generators.loc["gt", "mttr_hours"] = 500.0
+    rows = run_assumptions(n, {}, None)
+    assert "outage_rate:Generator:gas" not in _keys(rows)
+    row = _row(rows, "outage_rate:Generator:gas:own_repair_time")
+    assert row["shown"] == "5 % forced outage rate on demand"
+    assert row["reason"].endswith(". The repair time is the asset's own")
+    # An empty basis is none.
+    n.generators["outage_rate_basis"] = ""
+    assert run_assumptions(n, {}, None) == rows
+    # A basis on its own changes the reason, never the rows a stored study is
+    # compared by (``provenance_graph.eh_study``).
+    n.generators.loc["gt", "outage_rate_basis"] = "FOR"
+    with_basis = run_assumptions(n, {}, None)
+    assert [(r["key"], r["value"]) for r in with_basis] == [
+        (r["key"], r["value"]) for r in rows
+    ]
+    row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
+    assert row["reason"].endswith(
+        ". The repair time is the asset's own. The rate basis entered on “gt” is not used, "
+        "because it has no outage rate of its own. To use it, enter a rate too"
+    )
+
+
+def test_the_assets_whose_basis_is_not_used_are_named_up_to_five():
+    n = _net()
+    for i in range(6):
+        n.add(
+            "Generator",
+            f"b{i}",
+            bus=n.generators.at["gt", "bus"],
+            carrier="gas",
+            p_nom=1.0,
+        )
+    n.generators.loc[[f"b{i}" for i in range(6)], "outage_rate_basis"] = "FOR"
+    row = _row(run_assumptions(n, {}, None), "outage_rate:Generator:gas")
+    assert row["reason"].endswith(
+        ". The rate basis entered on “b0”, “b1”, “b2”, “b3”, “b4” and 1 more is not used, "
+        "because they have no outage rate of their own. To use it, enter a rate too"
+    )
+
+
 def test_an_asset_rate_without_a_basis_is_assumed_forced_outage():
     n = _net()
     n.generators.loc["gt", "outage_rate_value"] = 0.02
@@ -882,3 +925,27 @@ def test_unreadable_growth_settings_are_logged_and_said_in_the_report(
         "load growth settings could not be read" in r.message and r.exc_info
         for r in caplog.records
     )
+
+
+def test_an_assumed_range_is_one_row_with_both_cases():
+    n = _net()
+    g = n.generators.index[0]
+    for col in ("outage_rate_value", "mttr_hours"):
+        if col in n.generators.columns:
+            n.generators.loc[g, col] = np.nan
+    n.generators["outage_range"] = ""
+    n.generators.loc[g, "outage_range"] = "own"
+    n.generators.loc[g, ["failures_per_year_good", "repair_hours_good"]] = 1.0, 10.0
+    n.generators.loc[g, ["failures_per_year_bad", "repair_hours_bad"]] = 4.0, 100.0
+    rows = run_assumptions(n, {}, None)
+    row = _row(rows, f"outage_range:Generator:{g}")
+    assert row["shown"] == (
+        "good case 1 failures a year, 10 h to repair each; bad case 4 failures a year, 100 h to repair each"
+    )
+    # The carrier's typical rate and repair time are not used for it.
+    assert not [
+        r
+        for r in rows
+        if r["key"].startswith(("outage_rate:", "mttr:"))
+        and g in r["entity"].split(", ")
+    ]

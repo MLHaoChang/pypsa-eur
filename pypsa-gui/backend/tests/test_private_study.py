@@ -153,7 +153,12 @@ def test_the_hold_reads_the_common_cause_note_and_no_digest_of_it(project):
         record = {}
         live.solver_state["cc_probe"] = record
         mark_basis(record, live, p, "cc_probe")
-        assert set(record) == {"project_dir", "sidecar_digests", "freshness_basis"}
+        assert set(record) == {
+            "project_dir",
+            "sidecar_digests",
+            "freshness_basis",
+            "study_rules",
+        }
     assert (d / ram_inputs.CC_FILE).exists()
     with contextlib.ExitStack() as stack:
         p = enter_private_study(
@@ -204,7 +209,12 @@ def test_the_hold_reads_the_maintenance_note_and_no_digest_of_it(project):
         record = {}
         live.solver_state["mw_probe"] = record
         mark_basis(record, live, p, "mw_probe")
-        assert set(record) == {"project_dir", "sidecar_digests", "freshness_basis"}
+        assert set(record) == {
+            "project_dir",
+            "sidecar_digests",
+            "freshness_basis",
+            "study_rules",
+        }
     with contextlib.ExitStack() as stack:
         p = enter_private_study(
             n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
@@ -221,6 +231,7 @@ def test_the_hold_reads_the_maintenance_note_and_no_digest_of_it(project):
             "project_dir",
             "sidecar_digests",
             "freshness_basis",
+            "study_rules",
             "maintenance_note",
         }
     live.solver_state.pop("mw_probe", None)

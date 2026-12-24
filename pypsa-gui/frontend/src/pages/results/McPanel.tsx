@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { StageGoalList } from '../../components/StageGoalList'
+import { stagesNote } from './assumedData'
+import { AssumedDataLines } from './AssumedDataLines'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import type {
-  ElccCandidate, ElccInstalled, ElccRow, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
+  ElccCandidate, ElccInstalled, ElccRow, EhStage, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
 } from '../../api/simulation'
 import { blockerMessage } from '../../utils/blockerMessage'
 import { NATIVE_OUTCOME_WORDS } from '../../components/activityWords'
@@ -113,10 +116,30 @@ export function loleStatement(m: McMetrics): string {
   return `${trim(m.lole_hours)} ${unit}`
 }
 
+/** E4-11: the same for a staged plan, which reaches its goal in every period (UX (68)). */
+function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
+  const goal = `The goal is ${trim(g.target_lole_h)} h/yr in every period.`
+  const hours = `${trim(worst.lole_h_per_year)} h/yr`
+  if (g.verdict === 'pass') {
+    return `${NATIVE_OUTCOME_WORDS.met} in every period. The highest is ${worst.period}: ${hours}. ${goal}`
+  }
+  if (g.verdict === 'miss') {
+    const missed = (g.stages ?? []).filter(s => s.verdict === 'miss').map(s => s.period)
+    const more = missed.length - 5
+    const years = more > 0 ? `${missed.slice(0, 5).join(', ')} and ${more} more`
+      : missed.length > 1 ? `${missed.slice(0, -1).join(', ')} and ${missed[missed.length - 1]}` : worst.period
+    return `Goal missed in ${years}${missed.length > 1 ? `, worst in ${worst.period}` : ''}: ${hours}. ${goal}`
+  }
+  const settle = g.settle_draws != null
+    ? ` About ${g.settle_draws.toLocaleString('en-GB')} draws would settle it.` : ''
+  return `${NATIVE_OUTCOME_WORDS.not_confident} in ${worst.period}: ${hours}, but not by enough to call it a pass. ${goal}${settle}`
+}
+
 /** The run against the project's goal in words (walkthrough asset-investment
  *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
+  if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
@@ -493,7 +516,7 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note} testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -701,12 +724,15 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
-                  {mcGoalText(result.goal)}
+                  {result.assumed_ranges?.text
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : mcGoalText(result.goal)}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
                 </span>
               )}
+              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal note={stagesNote(result)} />
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
@@ -717,6 +743,11 @@ export function McPanel() {
                   {result.maintenance.summary}.
                 </span>
               )}
+              {result?.assumed_ranges && (
+                <span data-testid="mc-assumed-figure" className="text-[10px] text-muted self-end">
+                  Shortfall: {result.assumed_ranges.figure}.
+                </span>
+              )}
               {m.converged === false && (
                 <span className="text-[10px] text-warn self-end">
                   draw cap reached before the target coefficient of variation
@@ -724,6 +755,8 @@ export function McPanel() {
               )}
             </div>
           )}
+
+          <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

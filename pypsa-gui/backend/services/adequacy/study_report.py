@@ -354,10 +354,10 @@ def _evidence_gaps(n, health: dict | None) -> list[dict]:
                 "kind": "provenance", "code": "outage_data_not_used",
                 "subject": _assets(unused),
                 "detail": (
-                    f"{'has' if unused == 1 else 'have'} a repair time or a rate basis "
-                    f"of {'its' if unused == 1 else 'their'} own but no outage rate: the "
-                    "library's values, if it has any, are used instead. To use "
-                    f"{'its' if unused == 1 else 'their'} own, enter an outage rate too."),
+                    f"{'has' if unused == 1 else 'have'} a rate basis or a repair time "
+                    f"of {'its own that is' if unused == 1 else 'their own that are'} not used. "
+                    f"To use {'it' if unused == 1 else 'them'}, enter an outage rate too, and a "
+                    "repair time above 0 h. The studies never use the repair time of a storage."),
             })
         if drifted := counts.get("drifted", 0):
             gaps.append({

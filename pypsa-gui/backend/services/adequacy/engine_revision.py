@@ -21,13 +21,28 @@ whatever its network, and any other verdict stands.
 Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
+
+Revision 5: a "pass" that rests on supply without failure data is not decided.
+Like revision 3 it can only take a "pass" away. Also (E4-51): a grid whose units
+have no outage data gives no more than they have left after its own loads. The
+hours themselves change, so an older study is marked, whatever it says, unless
+its report or its network shows that no such grid stood behind its Links.
+
+Beside the revisions: a study made with an assumed range (``assumed_ranges``)
+is marked when an update changed one of the ends it used, and only then.
+
+Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
+average year. An older "pass" is marked when its study has more than one stage,
+or does not say how many.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+from services.adequacy.assumed_ranges import ends_changed
+
+ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -39,6 +54,11 @@ REASON = "reliability_engine"
 CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
 )
+#: The same for a study that only a changed end of an assumed range marks.
+RANGE_TEXT = "An app update changed the assumed failure data that this study used."
+
+#: Added to it where the average of several periods may have passed.
+STAGES_TEXT = "The goal now has to be met in every period."
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -50,14 +70,41 @@ def outdated(record, n=None) -> bool:
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
+    if not _has_mc_figures(record.get("report")):
+        return False
+    return ends_changed(record) or _calculation_corrected(record, n)
+
+
+def cause_text(record, n=None) -> str:
+    """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
+    ``n`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n):
+        return RANGE_TEXT
+    report = record.get("report") if isinstance(record, dict) else None
+    if (
+        isinstance(report, dict)
+        and _may_have_passed(report)
+        and _stage_count(report) != 1
+    ):
+        return f"{CORRECTED_TEXT} {STAGES_TEXT}"
+    return CORRECTED_TEXT
+
+
+def _calculation_corrected(record: dict, n) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if not _has_mc_figures(record.get("report")):
-        return False
-    if _may_have_passed(record["report"]) or _has_critical_feeders(record["report"]):
+    made = made_with if isinstance(made_with, int) else 0
+    # A single period's "pass" stands since revision 5, that of several since 6.
+    if _may_have_passed(record["report"]) and (
+        made < 5 or _stage_count(record["report"]) != 1
+    ):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    if made < 4 and _has_critical_feeders(record["report"]):
+        return True
+    if made < 5 and _firm_grid_may_bind(record["report"], n):
+        return True
+    return made < 2 and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -100,6 +147,15 @@ def _may_have_passed(report) -> bool:
     return part == "pass"
 
 
+def _stage_count(report: dict) -> int | None:
+    """How many stages the certification lists; None when it does not say, or is damaged."""
+    part = report
+    for key in ("sections", "certification", "payload", "by_period"):
+        part = part.get(key) if isinstance(part, dict) else None
+    by_period = part
+    return len(by_period) if isinstance(by_period, dict) and by_period else None
+
+
 def _has_critical_feeders(report) -> bool:
     """Whether the certification lists feeders of a must-stay-on bus; only
     asked where its payload was readable (``_may_have_passed``)."""
@@ -107,6 +163,66 @@ def _has_critical_feeders(report) -> bool:
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
     return bool((part or {}).get("critical_feeders"))
+
+
+def _firm_grid_may_bind(report, n) -> bool:
+    """Whether the study's Links may have brought more than a grid without outage data has. False only when the report, or
+    the open network beside it, proves otherwise. Only asked where the certification's payload was readable
+    (``_may_have_passed``). It reads no solved size from the network: a study solves a copy of its own."""
+    part = report
+    for key in ("sections", "certification", "payload", "fleet_scope"):
+        part = (part or {}).get(key)
+    try:
+        if part is None:  # an exploration alone stores no scope
+            return n is None or len(n.links) > 0
+        if part["mode"] != "hub_side":
+            return False
+        own = {
+            lk
+            for a in part.get("grid_areas") or ()
+            if a["sampled"]
+            for lk in a["links"]
+        }
+        caps = {m["name"]: float(m["cap_mw_max"]) for m in part["import_link_models"]
+                if m["model"] not in ("islanded", "excluded") and m["name"] not in own}  # fmt: skip
+        return bool(caps) and not (
+            n is not None
+            and _grid_has_enough(n, caps, {str(b) for b in part["excluded_buses"]})
+        )
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
+def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
+    """Whether fixed generators on each grid side give, in every hour, at least what all its import Links bring
+    together (``caps``, MW at the site). A load there proves nothing: the study may have scaled it."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.eh_stages import _branch_edges, _components
+    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.slack import slack_generator_mask
+
+    if set(n.loads["bus"].astype(str)) & grid_buses:
+        return False
+    side = _components([str(b) for b in n.buses.index], _branch_edges(n, set(caps)))
+    need: dict[int, float] = {}
+    eff = n.get_switchable_as_dense("Link", "efficiency")
+    for lk, cap in caps.items():
+        (end,) = {str(n.links.at[lk, c]) for c in ("bus0", "bus1")} & grid_buses
+        need[side[end]] = need.get(side[end], 0.0) + cap / min(
+            float(eff[lk].min()), 1.0
+        )
+    gens = n.generators
+    gens = gens[~slack_generator_mask(gens) & ~gens["p_nom_extendable"].astype(bool)]
+    electric = set(electrical_columns(n, list(n.buses.index)))
+    ctx = ActivityContext(n, "generators", period_blocks(n.snapshots))
+    pu = n.get_switchable_as_dense("Generator", "p_max_pu")
+    have = dict.fromkeys(need, 0.0)
+    for g, bus in gens["bus"].astype(str).items():
+        if bus in electric and side[bus] in have:
+            size, series = ctx.capacity_series(g, gens.loc[g])
+            mw = pu[g].to_numpy(dtype=float) * (size if series is None else series)
+            have[side[bus]] = have[side[bus]] + np.maximum(mw, 0.0)
+    return all(bool(np.all(have[c] >= need[c] - 1e-9)) for c in need)
 
 
 def _unaffected(n) -> bool:

@@ -47,6 +47,12 @@
       "value": "subsea_tie, normally open (p_max_pu 0), no tariff"
     },
     {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
+    },
+    {
       "item": "diesel running cost",
       "note": "the single-year template's marginal cost, in base-year (2027) money, escalating 2 %/yr as fuel; replace with the island's fuel contract",
       "source": "synthetic",
@@ -181,6 +187,20 @@
   ],
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is the same representative week, with the period's load.",
