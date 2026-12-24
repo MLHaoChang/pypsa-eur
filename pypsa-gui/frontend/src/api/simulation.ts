@@ -319,6 +319,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Only one of the results with and without the batteries' help meets the goal: `settle_reason` says so, no draw count settles it. */
+  undecided_by_battery?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -543,6 +545,9 @@ export interface CouplingLoopPayload {
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   status: CouplingLoopStatus
+  /** Set only where the loop's nearest plan meets the goal by one of the two battery results (`McGoalVerdict`). */
+  undecided_by_battery?: boolean
+  settle_reason?: string | null
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
   /** What that edit was, where the study can tell. */
@@ -670,6 +675,9 @@ export interface MarginLoopPayload {
   /** The badge/column suffix — "%" here, "‱" on the cap loop. */
   lever_unit: string
   status: MarginLoopStatus
+  /** Set only where the loop's nearest plan meets the goal by one of the two battery results (`McGoalVerdict`). */
+  undecided_by_battery?: boolean
+  settle_reason?: string | null
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   basis: string
@@ -1263,6 +1271,7 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        undecided_by_battery?: boolean
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

@@ -117,6 +117,7 @@ def lole_verdict(
             "settle_draws": None,
             "settle_reason": "the goal is met by only one of the two results, "
             "with and without the batteries' help",
+            "undecided_by_battery": True,
             "verdict": "not_confident",
         }
     if other_h is not None:
@@ -220,4 +221,5 @@ def goal_fields(nearest, final) -> dict:
     not confident, else the final iterate's, else all None."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
-    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")}
+    held = {"undecided_by_battery": True} if goal.get("undecided_by_battery") else {}
+    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")} | held

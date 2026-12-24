@@ -495,6 +495,7 @@ def test_a_stopped_run_without_the_other_result_decides_no_goal():
     del run["batteries"]["beside"]
     got = _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)
     assert got["verdict"] == "not_confident" and "stopped" in got["settle_reason"]
+    assert got["undecided_by_battery"] is True
     run["batteries"]["matters"] = False
     assert (
         _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"

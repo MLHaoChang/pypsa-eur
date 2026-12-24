@@ -642,6 +642,7 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
         "mc_lole_h_per_year": lole,
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the
         # figure the other way; None without a battery.

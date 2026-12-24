@@ -591,6 +591,7 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
     if undecided(metrics):
         return {**goal, "confident": False, "event_h": metrics.get("event_h"),
                 "settle_draws": None, "verdict": "not_confident",
+                "undecided_by_battery": True,
                 "settle_reason": "the run was stopped before the result with "
                 "the batteries' help was ready"}
     return {**goal,

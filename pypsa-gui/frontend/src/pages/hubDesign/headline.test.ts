@@ -261,6 +261,15 @@ describe('headline (§5.5)', () => {
   })
 })
 
+describe('headline: only one of the two battery results meets the goal', () => {
+  const over = { verdict: 'inconclusive', mc_lole_h_per_year: 475.7, target_lole_h: 350, undecided_by_battery: true }
+  it('names both results and never offers more runs', () => {
+    const said = headline(review({ ...over, batteries: { uses: [], notes: [], beside: { id: 'battery_help', lole_hours: 9, lole_h_per_year: 249 } } }), report())
+    expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More simulation runs would not settle it.")
+    expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More simulation runs would not settle it\.$/)
+  })
+})
+
 describe('riskName (UX S6, G1)', () => {
   it('a component id in plain words', () => {
     expect(riskName('grid_import')).toBe('Grid import')

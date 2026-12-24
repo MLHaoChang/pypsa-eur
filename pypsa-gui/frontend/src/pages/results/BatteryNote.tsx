@@ -17,6 +17,11 @@ function besideName(b: BatteryResult): string {
   return b.uses.filter(u => u.use !== 'not_counted').length > 1 ? "With the batteries' help" : "With the battery's help"
 }
 
+/** A goal that only one of the results with and without the batteries' help meets, or whose other result is missing. */
+export function batteryUndecidedText(goal: { settle_reason?: string | null }): string {
+  return `Not confident: ${goal.settle_reason ?? "the goal is met by only one of the two results, with and without the batteries' help"}.`
+}
+
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
 /** One muted line about how a result counts the batteries, for results that keep their help without a control. */

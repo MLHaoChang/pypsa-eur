@@ -100,6 +100,8 @@ def test_the_review_asks_for_the_data_not_for_draws(unknown):
         if f["id"] == "certification_inconclusive"
     ]
     assert "met by only one of the two results" in finding["title"]
+    summary = review_report(report.model_dump(mode="json"))["summary"]
+    assert summary["undecided_by_battery"] is True
     assert (
         "Enter the outage data of “grid_import”: it has none."
         in finding["recommendation"]
@@ -270,6 +272,7 @@ def test_the_figure_beside_holds_the_critical_feeder_too():
 
 
 def test_the_simulations_goal_names_the_second_figure():
+    from services.adequacy.lole_verdict import goal_fields
     from services.adequacy.mc_loop_runner import _goal_block
     from tests.test_adequacy_grid_connection import _hidden
 
@@ -278,3 +281,9 @@ def test_the_simulations_goal_names_the_second_figure():
     assert out["verdict"] == "not_confident"
     assert "met by only one of the two results" in out["settle_reason"]
     assert out["settle_draws"] is None
+    assert out["undecided_by_battery"] is True
+    # The loops' records carry it to their page; a goal without it adds no key.
+    assert goal_fields({"mc": {"goal": out}}, None)["undecided_by_battery"] is True
+    plain = _goal_block(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), goal, 2.0)
+    assert plain["verdict"] == "miss" and "undecided_by_battery" not in plain
+    assert "undecided_by_battery" not in goal_fields({"mc": {"goal": plain}}, None)
