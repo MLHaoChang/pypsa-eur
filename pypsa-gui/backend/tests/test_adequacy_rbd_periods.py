@@ -86,7 +86,7 @@ def hours(model) -> float:
 
 @pytest.mark.parametrize(
     ("period", "peak", "h_per_year"),
-    [(2027, 12.5, 46.3), (2030, 25.0, 62.0), (2035, 37.5, 325.4)],
+    [(2027, 12.5, 20.55), (2030, 25.0, 36.29), (2035, 37.5, 300.55)],
 )
 def test_a_period_counts_its_own_assets_and_peak(period, peak, h_per_year):
     m = rbd.template_rbd(staged(), period=period)
@@ -165,7 +165,7 @@ def test_a_period_holds_only_what_is_in_service_in_every_class(comp):
 def test_every_period_has_its_own_diagram():
     got = rbd.period_rbds(staged())
     assert tuple(got) == PERIODS
-    assert [round(hours(m), 1) for m in got.values()] == [46.3, 62.0, 325.4]
+    assert [round(hours(m), 2) for m in got.values()] == [20.55, 36.29, 300.55]
 
 
 # ── what leaves the diagram ───────────────────────────────────────────────
@@ -283,11 +283,11 @@ def flat():
 def test_the_headline_is_the_worst_period_and_lists_every_one():
     m = AV.period_metric(rbd.period_rbds(staged()), target=0.99)
     assert m["period"] == 2035 and not m["meets_target"]
-    assert m["lole_hours_per_year"] == pytest.approx(325.4, abs=0.05)
+    assert m["lole_hours_per_year"] == pytest.approx(300.55, abs=0.05)
     assert [
-        (p["period"], round(p["lole_hours_per_year"], 1), p["meets_target"])
+        (p["period"], round(p["lole_hours_per_year"], 2), p["meets_target"])
         for p in m["periods"]
-    ] == [(2027, 46.3, True), (2030, 62.0, True), (2035, 325.4, False)]
+    ] == [(2027, 20.55, True), (2030, 36.29, True), (2035, 300.55, False)]
     for p in m["periods"]:
         assert p["eue_mwh_per_year"] == pytest.approx(
             p["lole_hours_per_year"] * p["critical_load_mw"]
@@ -304,7 +304,7 @@ def test_a_tie_goes_to_the_earliest_period():
 def test_the_mix_verdict_is_the_worst_periods():
     # All periods' assets in one diagram gave 0.9861, which met 98 %.
     fig = M._availability(staged(), 0.98)
-    assert fig["value"] == pytest.approx(0.962848, abs=1e-6)
+    assert fig["value"] == pytest.approx(0.965691, abs=1e-6)
     assert fig["meets_target"] is False
     assert fig["period"] == 2035 and len(fig["periods"]) == 3
 
@@ -374,9 +374,9 @@ def test_a_flat_import_counts_no_more_than_it_is_energized_for(read):
     def available(n):
         return rbd.availability(read(n).root)
 
-    assert available(_flat_import()) == pytest.approx(0.994487, abs=1e-6)
+    assert available(_flat_import()) == pytest.approx(0.997423, abs=1e-6)
     small = available(_flat_import(p_nom=1.0))
-    assert small == pytest.approx(0.879769, abs=1e-6)
+    assert small == pytest.approx(0.882366, abs=1e-6)
     assert available(_flat_import(1.0)) == small
     # The least hour of the schedule is what is firm; an hour without a value is free.
     hours = [float("nan"), 1.0] + [40.0] * (len(flat().snapshots) - 2)
@@ -627,7 +627,7 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
     assert g["co2_t_per_yr"]["value"] == 5.0
     assert g["availability"] == {"value": None, "reason": M.SCHEDULE_FIGURE}
     assert not g["meets_target"]
-    assert h["availability"]["value"] == pytest.approx(0.879769, abs=1e-6)
+    assert h["availability"]["value"] == pytest.approx(0.882366, abs=1e-6)
     assert i["availability"]["reason"] == "no diagram"
     assert not a["meets_target"] and not a["judged_availability"]
     assert b["availability"]["value"] == 0.9628
