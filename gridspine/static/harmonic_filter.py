@@ -520,8 +520,9 @@ class Site:
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
-    the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``not_judged``: why no
+    filter can be designed on this network, else empty. ``generation``: the site's generation that is
+    no harmonic source (``tdd_table``'s ``generation_by_poc``).
 
     ``sk_max_mva``: the highest fault level, None when nobody stated it. ``sk_min_stated``: whether
     somebody stated ``sk_mva``, else it is only assumed. ``limits``: the grid code's harmonic
@@ -548,6 +549,7 @@ class Site:
     sk_min_stated: bool = True
     limits: object = None
     background_pct: dict = dataclasses.field(default_factory=dict)
+    not_judged: str = ""
 
 
 @dataclasses.dataclass
@@ -853,6 +855,25 @@ def design(site: Site) -> Design:
             return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
         return table.iloc[0].to_dict()
 
+    empty = Design(
+        pd.DataFrame(columns=list(COLUMNS)),
+        pd.DataFrame(columns=list(BRANCH_COLUMNS)),
+        pd.DataFrame(columns=list(SCAN_COLUMNS)),
+        pd.DataFrame(columns=list(hs.ENVELOPE_COLUMNS)),
+        None,
+    )
+
+    def status(verdict, note, tdd_before=None):
+        return dataclasses.replace(
+            empty,
+            rows=pd.DataFrame(
+                [_status(verdict, note, tdd_before)], columns=list(COLUMNS)
+            ),
+        )
+
+    if site.not_judged:
+        return status(NOT_EVALUATED, site.not_judged)
+
     site = _at_known_levels(site)
     known_level = site.sk_min_stated or _positive(site.sk_max_mva)
     i_h, demo = _sources(site)
@@ -904,22 +925,6 @@ def design(site: Site) -> Design:
         )
         if u_before[key]
     ]
-    empty = Design(
-        pd.DataFrame(columns=list(COLUMNS)),
-        pd.DataFrame(columns=list(BRANCH_COLUMNS)),
-        pd.DataFrame(columns=list(SCAN_COLUMNS)),
-        pd.DataFrame(columns=list(hs.ENVELOPE_COLUMNS)),
-        None,
-    )
-
-    def status(verdict, note, tdd_before=None):
-        return dataclasses.replace(
-            empty,
-            rows=pd.DataFrame(
-                [_status(verdict, note, tdd_before)], columns=list(COLUMNS)
-            ),
-        )
-
     partial = list(before.get("no_input_units") or [])
     # With some sources known and a limit to hold them to, a set is judged on those: it can fail, never pass.
     tdd_unknown = before["verdict"] == "unknown" and not (
