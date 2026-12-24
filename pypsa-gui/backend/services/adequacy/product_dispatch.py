@@ -66,6 +66,8 @@ _SPREAD = 1e4
 _EXACT, _HELD = 1e-9, 5e-7
 #: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
 _DECIMALS = 6
+#: The most a unit's limits give way to that rounding, as a share of its size.
+_MOST_DUST = 1e-4
 #: HiGHS' simplex strategies, and what is tried in turn when it finds no plan: option, value, usual value.
 _DUAL, _PRIMAL = 1, 4
 _OTHER_WAYS = (
@@ -427,7 +429,7 @@ class Dispatch:
         for f in system.flows:
             c = column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
             if f.unit is not None:
-                run_on_off.append((f, c, self.unit[c]))
+                run_on_off.append((f, c, self.unit[c], self._dust(f, self.unit[c])))
         self.stores = [
             _StoreColumns(
                 s,
@@ -487,6 +489,18 @@ class Dispatch:
                 ),
             ]
             self.order += [x for x in steps[:: 1 if fewest_trips else -1] if x[0]]
+
+    def _dust(self, flow, unit: float) -> float:
+        """How far a unit may fall below its minimum load or its ramp, in the plan's units. Levels are rounded down from
+        plan to plan: a unit that a store feeds to its last drop would else miss its limit, and trip, by the rounding
+        alone. Its scarcest input decides how much power a rounded level takes; never above ``_MOST_DUST`` of its size."""
+        takes = [
+            float((-k).max()) * float(self.value[b]) / unit
+            for b, k in flow.ports
+            if k.max() < 0.0
+        ]
+        rounded = (1 + len(self.system.stores)) * 10.0**-_DECIMALS
+        return min(rounded / min(takes), _MOST_DUST * flow.unit.size * unit)
 
     def _after(self, unit) -> np.ndarray:
         """What a stop in each hour of the window costs past its end: the hours its restart still takes then, at the
@@ -564,7 +578,14 @@ class Dispatch:
                 )
         self.units.enter(states, m.units, high, at, to)
         m.begin(low, high, at, to)
-        whole = self._in_steps(m, any(still))
+        try:
+            whole = self._in_steps(m, any(still))
+        except _NoPlan as fault:
+            if not self.units.of:
+                raise
+            raise NotDecided(
+                str(fault)
+            ) from fault  # one period without a figure, not a study without a result
         runs = self.units.runs(whole)
         held_back = self._held_back(m, whole, runs, states)
         plan = whole[: self.step].copy(), runs, held_back[: self.step]

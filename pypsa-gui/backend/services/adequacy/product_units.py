@@ -53,15 +53,16 @@ class _Columns:
     size: float  # in the plan's units
     load: float
     rank: int  # of the first load it works for
+    dust: float  # what its minimum load and its first ramp give way to rounding
 
 
 class Units:
-    """The units of one system. ``flows``: ``[(flow, its column, value of its unit)]``; ``first``: a free column."""
+    """The units of one system. ``flows``: ``[(flow, its column, value of its unit, dust)]``; ``first``: a free column."""
 
     def __init__(self, system: ProductSystem, flows: Sequence, first: int):
         self.columns = first
         self.of: list[_Columns] = []
-        for flow, power, value in flows:
+        for flow, power, value, dust in flows:
             u, c = flow.unit, self.columns
             self.of.append(
                 _Columns(
@@ -72,6 +73,7 @@ class Units:
                     u.size * value,
                     u.load * value,
                     _rank(system, flow),
+                    dust,
                 )
             )
             self.columns += 4
@@ -96,7 +98,7 @@ class Units:
             for t in range(hours):
                 full = [(t, u.power, 1.0), (t, u.on, -size), (t, u.start, size - start)]
                 row(-math.inf, 0.0, full)
-                row(0.0, math.inf, [(t, u.power, 1.0), (t, u.on, -least)])
+                row(-u.dust, math.inf, [(t, u.power, 1.0), (t, u.on, -least)])
                 change = [(t, u.on, 1.0), (t, u.start, -1.0), (t, u.stop, 1.0)]
                 up = [(t, u.power, 1.0), (t, u.on, -rise), (t, u.start, rise - start)]
                 down = [
@@ -144,7 +146,7 @@ class Units:
                 continue
             at[mine["change"]] = to[mine["change"]] = float(s.on)
             to[mine["up"]] = s.power - u.load * s.on
-            at[mine["down"]] = s.power - (u.load + u.of.down * u.size) * s.on
+            at[mine["down"]] = s.power - (u.load + u.of.down * u.size) * s.on - u.dust
             if s.on:
                 at[mine["still"][: s.left]] = 1.0
             else:

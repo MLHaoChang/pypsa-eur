@@ -340,6 +340,21 @@ def test_no_plan_is_used_that_the_solver_did_not_finish(monkeypatch):
 # ── the end of the window, ranks, and units held back ─────────────────────
 
 
+@pytest.mark.parametrize("missing, trips", [(8e-7, 0), (3e-3, 1)])
+def test_a_unit_does_not_trip_over_the_rounding_of_a_store(missing, trips):
+    """A battery holds what the unit takes at its minimum load in the three hours it still has to run, but for what
+    rounding takes from plan to plan (MWh). A thousand times as much is no rounding."""
+    n = _site([(0, 480)])
+    n.remove("Generator", "spare")
+    n.add("StorageUnit", "battery", bus="hub", p_nom=60.0, max_hours=2.0)
+    d = P.Dispatch(read_system(n))
+    (unit,), (battery,) = d.units.of, d.stores
+    level = (3 * 0.4 * 60.0 - missing) * d.unit[battery.level]
+    state = State(True, 3, power=unit.load)
+    _, on, _ = d._plan(np.arange(48), (), (level,), (0.0,), ((),), (state,))
+    assert on[:, 0].sum() == 3 - trips
+
+
 def test_a_restart_that_outlasts_the_window_is_charged():
     """The feed ends in the last hour of the window. The tank could serve a few hours before in full, or keep the unit
     at its minimum load in that one, for the same loss in the window. A stop would cost 7 more hours after it."""
