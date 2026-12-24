@@ -13,7 +13,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: full test nearly done; all approvals in; waits for master's run |
+| 27 | 70 | 4a891adb | #3144 #3322 #3300 #3318 #3329 #3303 #3356 | #3364: all green, all approvals in; waits for master's run |
 | 28 | 71 | 876567d1 | #3313 #3332 #3220 | #3370: full test |
 | 29 | 73 | 8f27a5d9 | #3325 #3298 #3321 | nothing |
 | 30 | 74 | 9c3882aa | #3213 #3340 #3341 #3348 #3257 | Security's renewal on #3213 |
@@ -24,12 +24,14 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
 
 1. Batch 32 = claude/batch-1222-77 @2f2e09a4 (join-a: #3185 #3211)
-2. Batch 33 = claude/batch-1222-76 @e2f65988 (join-b: #3264 #3326 #3164 #3337)
-3. Batch 34 = claude/batch-1222-78 @4e47fdca (#3198 #3064)
-4. Batch 35 = claude/batch-1222-79 @28de44e6 (#3108 #3187)
-4. Batch 36 = claude/batch-1222-80 @1faac543 (#3280 #3308 #3319)
-4. Batch 37 = claude/batch-1222-81 @a66b60e9 (#3126 #3305)
-4. Batch 38 = claude/batch-1222-82 @9281346b (#3361 #3248 #3346)
+2. Batch 33 = claude/batch-1222-76 @6695452e (join-b: #3264 #3326 #3164 #3337)
+3. Batch 34 = claude/batch-1222-78 @d73c8636 (#3198 #3064)
+4. Batch 35 = claude/batch-1222-79 @942752f8 (#3108 #3187)
+4. Batch 36 = claude/batch-1222-80 @5a4dedb8 (#3280 #3308 #3319)
+4. Batch 37 = claude/batch-1222-81 @5b13b9d2 (#3126 #3305)
+4. Batch 38 = claude/batch-1222-82 @ae65172e (#3361 #3248 #3346)
+4. Batch 39 = claude/batch-1222-83 @ae761980, being built (#3345 #3333; next #3372 #3362 #3358 #3309 when approved)
+4. Island chain #3215 (#3197 #3199 #3212 #3204 #3142), then #3219
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
 5. #3177 → #3294 → #3310 → #3312 → #3320; #3344 → #3353 → #3359; #3334; #3230
 6. Join-c (#3305) → #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343; form PR of #3126, E4-56, #3304
