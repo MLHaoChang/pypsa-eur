@@ -24,6 +24,8 @@ import math
 import re
 from typing import Any
 
+from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
+
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
 CARD = "reliability"
@@ -36,6 +38,16 @@ _COMPONENTS = (
     # does (mc.py, eh_readiness); other Stores have none.
     ("stores", "Store", "storage units"),
 )
+
+
+#: The shared fuel supplies of ``bop.fuel_kind`` in words: what it is, what goes wrong.
+_FUEL_SUPPLY = {
+    "fuel_storage_onsite": (
+        "Shared fuel store",
+        "A failure of the fuel store on site",
+    ),
+    "gas_supply_line": ("Shared gas supply line", "A failure of the gas supply line"),
+}
 
 
 def _row(
@@ -125,6 +137,31 @@ def _carrier_label(n, carrier: str) -> str:
     return _plain(carrier) if carrier else "Unnamed carrier"
 
 
+def _range_row(component: str, name: str, found) -> dict:
+    """One unit on an assumed range (ASSUMED-RANGE-1): both cases of it."""
+
+    def case(end) -> str:
+        return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
+
+    if found is None:
+        shown = "the good and bad case cannot be read"
+    else:
+        bad = "no bad case" if found.bad is None else f"bad case {case(found.bad)}"
+        shown = f"good case {case(found.good)}; {bad}"
+    return _row(
+        f"outage_range:{component}:{name}",
+        f"Failure data of {name}",
+        None if found is None or found.bad is None else found.bad.out,
+        shown,
+        RANGE_SOURCE,
+        "no failure data was entered, so both cases are simulated",
+        ASSET_SECTION,
+        component=component,
+        entity=name,
+        field="outage_range",
+    )
+
+
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
@@ -152,7 +189,9 @@ def _outage_rows(n) -> list[dict]:
             # so nothing about that unit's outages is assumed.
             if params.at[name, "outages_in_availability"]:
                 continue
-            if src == "carrier_default":
+            if src == RANGE_SOURCE:
+                out.append(_range_row(component, str(name), params.at[name, "range"]))
+            elif src == "carrier_default":
                 groups.setdefault(("rate", carriers[name]), []).append(str(name))
             # Otherwise the unit has its own rate (source "asset") or none at
             # all, and then its carrier has no default either.
@@ -324,12 +363,86 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def loads_off_rows(n) -> list[dict]:
+    """One row naming the loads that are switched off: they draw nothing, so
+    no figure counts them (``demand.loads_in_service``)."""
+    from services.adequacy.demand import loads_off, off_words
+
+    off = loads_off(n)
+    if not off:
+        return []
+    return [
+        _row(
+            "loads_off",
+            "Loads switched off",
+            off,
+            off_words(off),
+            "user",
+            "they draw nothing, so no shortfall, peak or energy counts them",
+            ASSET_SECTION,
+            component="Load",
+            entity=off[0] if len(off) == 1 else "",
+            field="active",
+        )
+    ]
+
+
+def _quoted(names: list[str], most: int = 5) -> str:
+    said = [f"“{x}”" for x in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(said)} and {len(names) - most} more"
+    return " and ".join([", ".join(said[:-1]), said[-1]]) if len(said) > 1 else said[0]
+
+
+def fuel_supply_rows(n) -> list[dict]:
+    """What the study's simulation leaves out and the reliability diagram counts:
+    the supply that the units of one kind of fuel share (``bop.fuel_kind``), the
+    store on site or the gas line, at the diagram's own values. Only the units
+    the study samples on the site's side of the grid connection share it. For the
+    study's record only: there is no field to set, so readiness does not ask for
+    one."""
+    from services.adequacy import bop
+    from services.adequacy.link_supply import grid_side_assets, loop_scope
+    from services.adequacy.slack import is_slack_name
+
+    gens = n.generators
+    beyond = grid_side_assets(n, loop_scope(n), ("generators",))
+    units: dict[str, list[str]] = {}
+    for name in gens.index:
+        built = bool(gens.at[name, "active"]) and (
+            bool(gens.at[name, "p_nom_extendable"]) or gens.at[name, "p_nom"] > 0
+        )
+        kind = bop.fuel_kind(gens.at[name, "carrier"])
+        if kind and built and str(name) not in beyond and not is_slack_name(str(name)):
+            units.setdefault(kind, []).append(str(name))
+    out = []
+    for kind, names in sorted(units.items()):
+        label, does = _FUEL_SUPPLY[kind]
+        row = bop.BOP_LIBRARY[kind]
+        stops = "this unit" if len(names) == 1 else "all these units at once"
+        out.append(
+            _row(
+                kind,
+                f"{label} of {_quoted(names)}",
+                None,
+                "not counted",
+                "not_modelled",
+                f"{does} would stop {stops}. The reliability diagram counts it, "
+                f"with {row.failure_rate_per_year:g} failures a year of "
+                f"{row.mttr_hours:g} h each (assumed). This study does not, so its "
+                "shortfall can be too low.",
+                "",
+            )
+        )
+    return out
+
+
 def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""
     rows = _goal_rows(cfg, template)
     if n is not None:
-        rows += _outage_rows(n) + _efficiency_rows(n)
+        rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
     return rows
 
 
