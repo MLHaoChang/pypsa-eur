@@ -11,7 +11,8 @@ def _functions(module) -> dict[str, tuple[str, str]]:
     return {
         name: (inspect.getdoc(f), inspect.getsource(f).replace(f.__doc__ or "", ""))
         for name, f in vars(module).items()
-        if (inspect.isfunction(f) or inspect.isclass(f)) and f.__module__ == module.__name__
+        if (inspect.isfunction(f) or inspect.isclass(f))
+        and f.__module__ == module.__name__
     }
 
 
