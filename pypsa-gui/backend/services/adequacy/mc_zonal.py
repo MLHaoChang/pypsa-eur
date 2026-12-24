@@ -564,7 +564,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     seen = {"states": states} if states else {}
     pockets = tuple(getattr(hub, "pockets", ()) or ())
     behind = _behind(hub, H, draws, tuple(a.aside for a in z.areas))
-    if not pockets:
+    parts = tuple(getattr(hub, "parts", ()) or ())
+    if parts:
+        seen["parts"] = parts
+    if not pockets and not parts:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
             periods=hub.periods, **_step_kw(hub), **seen, **_sinks(behind)).T)

@@ -55,6 +55,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -241,6 +242,9 @@ class MCInputs:
     # E4-35: the steps inside a period that do not follow the one before them:
     # there another sampled day or week begins (``run_up.stretch_starts``).
     stretches: tuple = ()
+    # E4-41: the parts of the site behind a feeder that loses power
+    # (``lossy_run.LossyPart``). Empty: exactly as before, bit for bit.
+    parts: tuple = ()
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -1849,13 +1853,16 @@ class _PocketRun:
     @classmethod
     def sample(cls, pockets, units, H, draws, seed, *,  # noqa: N803
                exclude=frozenset(), periods=None, step_h=None, run_up=(),
-               **shared) -> tuple:
+               parts=(), **shared) -> tuple:
         """``(cap_t, run)``: the fleet's hour-major capacity, from the same
         unit paths ``sample_capacity`` draws, and the run with each pocket's
-        own-unit part of it and its cut-off path."""
+        own-unit part of it and its cut-off path. ``parts``: ``MCInputs.parts``."""
+        if parts:
+            from services.adequacy.lossy_run import PartRun
+            cls = partial(PartRun, parts)
         pos = {u.name: i for i, u in enumerate(units)}
         groups = tuple(frozenset(pos[x] for x in p.units if x in pos)
-                       for p in pockets)
+                       for p in (*pockets, *parts))
         cap_t, own_t = _sample_capacity(units, H, draws, seed, exclude=exclude,
                                         periods=periods, groups=groups,
                                         step_h=step_h, run_up=run_up, **shared)
@@ -1880,8 +1887,9 @@ class _PocketRun:
                                by_time=by_time)
         # Which row of the charging room and of what may be given back each
         # store shares; the last: no limit.
-        self.room_of = np.where(self.in_pocket.any(axis=0),
-                                self.in_pocket.argmax(axis=0), len(self.pockets))
+        self.room_of = (np.where(self.in_pocket.any(axis=0), self.in_pocket.argmax(axis=0),
+                                 len(self.pockets)) if self.pockets
+                        else np.zeros(len(names), dtype=np.intp))
 
     def _carried(self, k: int, h: int):
         """MW the pocket's feeders deliver this hour, per draw; without sizes
@@ -1911,6 +1919,7 @@ class _PocketRun:
 
     def split(self, h: int, deficit):
         self.own_def, self.alone, self.room, self.give = [], [], [], []
+        self.net: list = []  # MW each pocket draws from the hub, less what it sends
         self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
@@ -1925,6 +1934,7 @@ class _PocketRun:
             self.own_def.append(np.where(short, gap - carried, -lost))
             self.alone.append(alone)
             drawn = np.where(short, carried, np.maximum(gap, 0.0))
+            self.net.append(drawn - sent * arrives)
             self.room.append(np.maximum(carried - drawn, 0.0) + sent)
             whole = arrives >= 1.0
             self.give.append(drawn + np.where(whole, back - sent, 0.0))
@@ -1942,9 +1952,9 @@ class _PocketRun:
         return [self.in_pocket[k][:, None] & self.alone[k][None, :]
                 for k in range(len(self.pockets))]
 
-    def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
-                 order):
-        left = np.repeat(p_nom[:, None], deficit.size, axis=1)
+    def _alone_first(self, h: int, soc, left, p_nom, e_nom, eff_s, eff_d, order):
+        """The stores of the pockets on their own serve those; takes the power
+        they use off ``left``."""
         for k, m in enumerate(self._mine()):
             if not m.any():
                 continue
@@ -1954,6 +1964,11 @@ class _PocketRun:
                                                   self.own_def[k], soc),
                                         e_nom, eff_s, eff_d, order)
             left -= np.abs(_store_mw(soc - before, eff_s, eff_d))
+
+    def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
+                 order):
+        left = np.repeat(p_nom[:, None], deficit.size, axis=1)
+        self._alone_first(h, soc, left, p_nom, e_nom, eff_s, eff_d, order)
         room = give = None
         if self.in_pocket.any():
             free = np.full(deficit.shape, np.inf)
@@ -1986,11 +2001,9 @@ class _PocketRun:
                 rest = rest - (need - serve(need, inside[:, None])) * arrives
         return rest
 
-    def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
-             busy=None) -> tuple:
-        """``dispatch`` for ``_follow_step``: ``(rest, slope, unserved,
-        short)``, the hub's deficit after its stores, the stores' slope, and
-        the pockets' own unserved MW and whether one of them is short."""
+    def _alone_flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
+                    busy=None) -> tuple:
+        """``_alone_first`` for ``flow``: ``(power left, slope, unserved, short)``."""
         power = np.repeat(p_nom[:, None], deficit.size, axis=1)
         own_slope = np.zeros(soc.shape)
         unserved = np.zeros(deficit.shape)
@@ -2004,6 +2017,15 @@ class _PocketRun:
             short |= own > SHORTFALL_TOL
         power = np.maximum(
             power - np.abs(_store_mw(own_slope, eff_s, eff_d)), 0.0)
+        return power, own_slope, unserved, short
+
+    def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
+             busy=None) -> tuple:
+        """``dispatch`` for ``_follow_step``: ``(rest, slope, unserved,
+        short)``, the hub's deficit after its stores, the stores' slope, and
+        the pockets' own unserved MW and whether one of them is short."""
+        power, own_slope, unserved, short = self._alone_flow(
+            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy)
         power = self.gate(h, power, deficit, soc)
         rest, slope = _fullest_first(deficit, soc, power, e_nom, eff_s, eff_d,
                                      busy)
@@ -2284,7 +2306,10 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     if behind is not None:
         shared["aside"] = behind.sinks
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
-    if not pockets:
+    parts = tuple(getattr(inputs, "parts", ()) or ())
+    if parts:
+        shared["parts"] = parts
+    if not pockets and not parts:
         capacity = sample_capacity(inputs.units, H, draws, seed,
                                    exclude=exclude, periods=inputs.periods,
                                    **shared)
