@@ -1255,9 +1255,18 @@ def _state(design: S.Design) -> str:
     return design.state if design.state in STATE_WORDS else S.UNREADABLE
 
 
-def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
+#: Its units are the project's own now, so the result is of the project before that, and nothing else has run since.
+TAKEN = (
+    "The units of this design are in the project now. This result was calculated before that. The other studies have to "
+    "run again to include them."
+)
+
+
+def view(
+    design: S.Design, most_inputs: int = MOST_ROWS, taken_at: str | None = None
+) -> dict:
     """What the page, the report and the assistant show of a stored design (module docstring).
-    The report lists more of the assumed inputs."""
+    The report lists more of the assumed inputs. ``taken_at``: since when the project holds exactly this design."""
     state = _state(design)
     shown = design.result if state in (S.CURRENT, S.OUT_OF_DATE, S.UNKNOWN) else None
     changed: Iterable[Mapping] = (
@@ -1271,10 +1280,13 @@ def view(design: S.Design, most_inputs: int = MOST_ROWS) -> dict:
     )
     return {
         "state": state,
-        "text": APP_CHANGED
+        "text": TAKEN
+        if taken_at
+        else APP_CHANGED
         if state == S.OUT_OF_DATE and set(design.because) == {f"pin:{I.RULES}"}
         else STATE_WORDS[state],
         "stored_at": _time(design.stored_at) if shown else None,
+        "taken_at": _time(taken_at),
         "because": _because(design.because) if shown else [],
         "changed": _rows(changed if shown else ()),
         "answer": _answer(shown, most_inputs) if shown else None,

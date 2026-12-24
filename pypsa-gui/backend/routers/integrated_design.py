@@ -18,6 +18,10 @@ the same page with what the user changed on it. Neither stores anything: the ans
 ``GET`` on the same path says where it is (``services.integrated_design.run.view``), and ``POST .../run/abort`` stops it.
 A refusal has an ``error_kind``: ``integrated_design_busy``, ``_unsaved`` or ``_not_running`` (409), or
 ``integrated_design_refused`` (422: the project or its goal cannot be designed).
+
+``GET /{name}/integrated-design/take`` lists what "Use this design" changes in the project, or says why it cannot
+(``services.integrated_design.take``). The click is ``POST /api/network/integrated-design/take``: an edit of the open
+network like any other, behind the same gates of ``main.py``, which also clears the results. It makes its own undo step.
 """
 
 from __future__ import annotations
@@ -52,6 +56,7 @@ from services.integrated_design import (
     inputs,
     run,
     store,
+    take,
     words,
 )
 from services.network_read import ctx_read
@@ -59,9 +64,17 @@ from services.network_read import ctx_read
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+#: Mounted under ``/api/network``.
+network_router = APIRouter()
 
 #: A larger ``metadata.json`` is not read here. The stored result is at most ``store.MOST_BYTES`` of it.
 MOST_FILE_BYTES = 20_000_000
+
+
+def _now(ctx, directory) -> store.Now:
+    return dataclasses.replace(
+        inputs.now(directory, ctx), inputs=input_values.now(ctx, directory)
+    )
 
 
 def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -> dict:
@@ -72,11 +85,9 @@ def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -
             logger.warning("integrated design: the project's metadata is too large")
             return words.CANNOT_BE_READ
         ctx = study_chain._resident(proj.name, proj.registry_key)
-        now = dataclasses.replace(
-            inputs.now(proj.directory, ctx),
-            inputs=input_values.now(ctx, proj.directory),
-        )
-        out = words.view(store.read(proj.directory, now), most_inputs)
+        design = store.read(proj.directory, _now(ctx, proj.directory))
+        since = take.note_of(ctx, proj.directory, design)
+        out = words.view(design, most_inputs, since)
         # What cannot be written as JSON would fail after this function, where nothing catches it.
         json.dumps(out, allow_nan=False, ensure_ascii=False).encode()
         return out
@@ -228,3 +239,47 @@ def abort_integrated_design_run(
             "No design is running for this project, or its result is being stored.",
         )
     return run.view(proj.directory, proj.registry_key)
+
+
+def _no_job(project_key: str | None) -> None:
+    """409 while a job of the project waits or runs: its result would be about the project as it was."""
+    from services import solve_queue as sq
+
+    for job in sq.solve_queue.list_jobs():
+        if job.get("project_key") == project_key and job.get("status") in (run.QUEUED, run.RUNNING):  # fmt: skip
+            raise _refused(run.BUSY, "A run of this project is waiting or under way. Use the design when it has ended.")  # fmt: skip
+
+
+@router.get("/{name}/integrated-design/take")
+def get_what_the_design_changes(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if ctx is None:
+        raise HTTPException(status_code=409, detail="The project is not open. Open it to use its design.")  # fmt: skip
+    _no_solve(ctx)
+    try:
+        return take.listed(ctx, proj.directory, lambda: _now(ctx, proj.directory))
+    finally:
+        _no_solve(ctx)
+
+
+class TakeRequest(_Strict):
+    """The project the user looks at, and the ``seen`` of the list they agreed to."""
+
+    project: str = Field(max_length=500)
+    seen: str = Field(max_length=200)
+
+
+@network_router.post("/integrated-design/take")
+def use_the_design(body: TakeRequest) -> dict:
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != body.project or not ctx.storage_dir:
+        raise _refused(run.BUSY, "Another project is open now. Go back to this one, and start again.")  # fmt: skip
+    PyPSAService.refuse_if_study_running("use the design", swap=False)
+    _no_job(ctx.registry_key)
+    folder = ctx.storage_dir
+    try:
+        return take.put(ctx, folder, lambda: _now(ctx, folder), body.seen)
+    except take.Refused as exc:
+        raise _refused(run.REFUSED, str(exc)) from exc

@@ -10160,7 +10160,7 @@ DISPATCHERS.update({
 # `tests/test_chat_undo_snapshot.py`, which compares them against main's, so
 # this comment is not the only thing holding them together.
 _UNDO_PREFIXES = ("/api/network/", "/api/io/")
-_UNDO_EXCLUDE = frozenset({"/api/network/undo", "/api/network/undo/info"})
+_UNDO_EXCLUDE = frozenset({"/api/network/undo", "/api/network/undo/info", "/api/network/integrated-design/take"})
 
 
 def _undo_captured_tool_names() -> frozenset[str]:

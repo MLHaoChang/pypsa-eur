@@ -30,9 +30,10 @@ from services.user_timeseries import (
 )
 
 
-def push_undo_snapshot():
+def push_undo_snapshot(taken: dict | None = None):
     """
     Capture current network + user-ts state and push onto the undo stack.
+    ``taken``: see ``undo_service.push``.
     Returns the entry's ``undo_service.discard`` token, or None when skipped.
 
     Called by the HTTP middleware in main.py before every mutating request so
@@ -74,7 +75,7 @@ def push_undo_snapshot():
             candidate_config = dc_candidates.snapshot_config(
                 PyPSAService.get_active_context())
         return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
-                                 profile_cutouts, candidate_config)
+                                 profile_cutouts, candidate_config, taken)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
@@ -137,7 +138,7 @@ def apply_undo():
         candidate_plan = dc_candidates.undo_plan(result)
     except dc_candidates.UndoRefused as exc:
         undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
-                          result["profile_cutouts"], result["candidate_config"])
+                          result["profile_cutouts"], result["candidate_config"], result["taken"])
         raise HTTPException(500, str(exc)) from exc
     # PyPSA ≥ 1.0 import_from_netcdf also requires a path — round-trip via tempfile.
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
@@ -214,6 +215,11 @@ def apply_undo():
         # The candidates' finance entries go back with their marker rows (DC COH 12b).
         if candidate_plan is not None:
             candidate_plan.finish(PyPSAService.get_active_context())
+        if result["taken"] is not None:
+            from services.integrated_design import take
+
+            ctx = PyPSAService.get_active_context()
+            take.taken_back(ctx, ctx.storage_dir, result["taken"])
     change_log_service.log("undo", "Network", "", "Undone last action")
     out = {"undone": True, "remaining": undo_service.depth()}
     if not_restored:

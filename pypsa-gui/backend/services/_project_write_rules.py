@@ -177,6 +177,7 @@ PUT    /api/network/generators/{name}  write active
 POST   /api/network/global_constraints  write active
 DELETE /api/network/global_constraints/{name}  write active
 PUT    /api/network/global_constraints/{name}  write active
+POST   /api/network/integrated-design/take  write active
 PATCH  /api/network/investment_period_weightings  write active
 POST   /api/network/investment_periods  write active
 POST   /api/network/lengths/from_geometry  write active

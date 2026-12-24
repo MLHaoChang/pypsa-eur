@@ -489,7 +489,18 @@ def _second_transformers(
                 },
             )
         )
-        row = link.to_dict() | {"p_nom_extendable": False}
+        row = link.to_dict() | {
+            "p_nom_extendable": False,
+            # Its own price: the one of the first is what the project paid for that, often nothing.
+            "overnight_cost": value(pick["capex_eur"]) * scale / mw,
+            "fom_cost": value(pick["capex_eur"])
+            * scale
+            * value(pick["opex_frac"])
+            / mw,
+            "lifetime": value(pick["lifetime_a"]),
+            "discount_rate": value(library["discount_rate"]),
+            "capital_cost": 0.0,
+        }
         if q is None:
             row |= {
                 "outage_rate_value": unavailability(

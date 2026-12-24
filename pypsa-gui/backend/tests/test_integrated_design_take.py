@@ -1,0 +1,445 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The button "Use this design": the units of a stored design become the project's own (issue 45)."""
+
+# ruff: noqa: F811 -- imported shared fixtures.
+from __future__ import annotations
+
+import dataclasses
+import json
+import pathlib
+import types
+
+import pandas as pd
+import pytest
+
+from services.integrated_design import candidates as offers
+from services.integrated_design import contracts as C
+from services.integrated_design import store, take
+from services.pypsa_service import PyPSAService
+from tests.test_integrated_design_store import RESULT
+
+TEMPLATES = {
+    # What a design could add, by unit on offer. Between them: an engine, batteries, a second transformer, purchase
+    # years, and units with an hourly profile.
+    "eh_datacenter": {"genset_new": 2, "bess_new": 1, "site_transformer (2)": 1},
+    "eh_datacenter_staged": {"genset_new_2030": 2, "bess_new_2027": 1},
+    "eh_h2_hub": {"wind_new": 3, "bess_new": 2},
+}
+#: A design can also add engines and no battery, or nothing.
+CASES = [
+    *TEMPLATES.items(),
+    ("eh_datacenter", {"genset_new": 2}),
+    ("eh_datacenter", {}),
+]
+
+
+def project(name):
+    """The open project of that name: a request works on its session's, which is not the one of this process."""
+    (ctx,) = [x for x in PyPSAService._contexts.values() if x.loaded_project == name]
+    return ctx
+
+
+@pytest.fixture
+def opened(client, monkeypatch):
+    """A project from a template, open and saved, with a design in it that adds ``counts``."""
+
+    def made(tid, counts):
+        r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
+        assert r.status_code == 200, r.text
+        ctx = project(tid)
+        found = offers.offer(
+            ctx.network,
+            ctx.solver_state["solver_config"],
+            take._island_settings(ctx.storage_dir),
+        )
+        units = C.UnitSet(counts)
+        assert set(units.counts) <= {c.id for c in found.candidates}
+        result = types.SimpleNamespace(
+            candidates=found.candidates,
+            baseline=types.SimpleNamespace(dimensioned=()),
+            currency="EUR",
+        )
+        design = store.Design(store.CURRENT, RESULT, "2026-12-24T10:00:00+00:00")
+        monkeypatch.setattr(take, "_chosen", lambda d: (result, units))
+        monkeypatch.setattr(take.store, "read", lambda *a: design)
+        monkeypatch.setattr(take, "_reached", lambda r: "Reliability goal reached")
+        return tid, ctx, found
+
+    return made
+
+
+def listed(client, name):
+    r = client.get(f"/api/projects/{name}/integrated-design/take")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def use(client, name, seen):
+    return client.post(
+        "/api/network/integrated-design/take", json={"project": name, "seen": seen}
+    )
+
+
+def everything(ctx) -> dict:
+    """The project as it is: every table, series and setting, and each file of its folder."""
+    n = ctx.network
+    out = {"meta": json.dumps(n.meta, sort_keys=True, default=str)}
+    for c in n.components.values():
+        out[c.name] = c.static.sort_index(axis=1)
+        for attr, frame in c.dynamic.items():
+            if len(frame.columns):
+                out[f"{c.name}.{attr}"] = frame
+    out["config"] = dataclasses.asdict(ctx.solver_state["solver_config"])
+    folder = pathlib.Path(ctx.storage_dir)
+    out["files"] = {
+        str(p.relative_to(folder)): p.read_bytes()
+        for p in folder.rglob("*")
+        if p.suffix in (".json", ".yaml", ".csv")
+    }
+    return out
+
+
+def same(a: dict, b: dict) -> list[str]:
+    """The names of what differs."""
+    out = [k for k in {*a, *b} if k not in a or k not in b]
+    for k in {*a} & {*b}:
+        if isinstance(a[k], pd.DataFrame):
+            x = a[k].dropna(axis=1, how="all")
+            y = b[k].dropna(axis=1, how="all")
+            try:
+                pd.testing.assert_frame_equal(
+                    x, y, check_like=True, check_dtype=False, check_names=False
+                )
+            except AssertionError as exc:
+                out.append(f"{k}: {exc}")
+        elif a[k] != b[k]:
+            out.append(k)
+    return out
+
+
+@pytest.mark.parametrize("tid, counts", CASES)
+def test_the_units_go_in_as_the_search_counted_them_and_undo_brings_all_back(
+    client, opened, tid, counts
+):
+    name, ctx, found = opened(tid, counts)
+    before = everything(ctx)
+    told = listed(client, name)
+    assert told["ready"], told
+    assert [x["units"] for x in told["adds"]["rows"]] == [
+        counts[c.id] for c in found.candidates if c.id in counts
+    ]
+    r = use(client, name, told["seen"])
+    assert r.status_code == 200, r.text
+
+    n = project(name).network
+    for c in found.candidates:
+        frame = getattr(n, take._TABLES[c.component])
+        names = found.members[c.id]
+        k = counts.get(c.id, 0)
+        assert [x in frame.index for x in names] == [i < k for i in range(len(names))]
+        if k:
+            assert (frame.loc[list(names[:k]), "p_nom"] == c.unit_size).all()
+            assert not frame.loc[list(names[:k]), "p_nom_extendable"].any()
+            of = getattr(found.network, take._TABLES[c.component])
+            for x in names[:k]:
+                pd.testing.assert_series_equal(
+                    frame.loc[x], of.loc[x][frame.columns], check_dtype=False
+                )
+    assert not any(
+        getattr(n, df)[f"{size}_extendable"].any() for df, size, _ in take._SIZED
+    )
+
+    assert client.post("/api/network/undo").status_code == 200
+    after = everything(project(name))
+    assert same(before, after) == []
+
+
+@pytest.mark.parametrize("tid", TEMPLATES)
+def test_a_new_unit_has_every_setting_of_the_one_on_offer(client, opened, tid):
+    name, ctx, found = opened(tid, TEMPLATES[tid])
+    before = ctx.solver_state["solver_config"]
+    take_before = (take._island_settings(ctx.storage_dir) or {}).get("units", {})
+    r = use(client, name, listed(client, name)["seen"])
+    new = r.json()["units"]
+    ctx = project(name)
+    config = ctx.solver_state["solver_config"]
+
+    def owner(cfg):
+        rows = cfg.commercial["value_flows"]["asset_owners"]
+        return {x["asset_id"]: (x["component"], x["owner"]) for x in rows}
+
+    for cid, k in TEMPLATES[tid].items():
+        source = cid.removesuffix(" (2)")
+        for x in found.members[cid][:k]:
+            assert x in new
+            assert owner(config)[x] == owner(before)[source]
+            for field, values in before.finance.items():
+                if field.endswith("_by_asset") and source in values:
+                    assert config.finance[field][x] == values[source], field
+            left = source in getattr(ctx.network, take._TABLES[next(c.component for c in found.candidates if c.id == cid)]).index  # fmt: skip
+            assert (source in owner(config)) == left
+    island = take._island_settings(ctx.storage_dir)
+    if island:
+        named = {
+            x
+            for cid, k in TEMPLATES[tid].items()
+            for x in found.members[cid][:k]
+            if cid in take_before
+        }
+        assert named and named <= set(island["units"])
+
+
+def test_the_design_solves_as_in_the_search(client, opened):
+    """Condition 7: the project's own dispatch costs what the design's did, and the old rows at 0 MW change nothing."""
+    from services.integrated_design import normal_operation as normal
+
+    counts = TEMPLATES["eh_datacenter"]
+    name, ctx, found = opened("eh_datacenter", counts)
+    config, folder = ctx.solver_state["solver_config"], ctx.storage_dir
+    searched = found.network.copy()
+    for c in found.candidates:
+        for x in found.members[c.id][counts.get(c.id, 0) :]:
+            searched.remove(c.component, x)
+    want = normal.dispatch(searched, config, folder)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    ctx = project(name)
+    got = normal.dispatch(ctx.network.copy(), ctx.solver_state["solver_config"], folder)
+    assert (got.state, want.state) == (C.SERVED, C.SERVED), (got.reason, want.reason)
+    assert got.running_eur == pytest.approx(want.running_eur, rel=1e-6)
+
+
+def test_the_reliability_study_draws_the_same_machines(client, opened):
+    from services.adequacy.link_supply import loop_scope
+    from services.integrated_design.reliability import assemble_fleet
+
+    counts = {"genset_new": 2}
+    name, ctx, found = opened("eh_datacenter", counts)
+    config = ctx.solver_state["solver_config"]
+    searched = found.network.copy()
+    for c in found.candidates:
+        for x in found.members[c.id][counts.get(c.id, 0) :]:
+            searched.remove(c.component, x)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    ctx = project(name)
+
+    def drawn(n, cfg):
+        units = assemble_fleet(n, loop_scope(n), cfg=cfg).units
+        return sorted((u.name, float(u.q), float(u.mttr_hours)) for u in units if u.q)
+
+    got = drawn(ctx.network, ctx.solver_state["solver_config"])
+    assert got == drawn(searched, config)
+    assert {x for x, *_ in got} >= set(found.members["genset_new"][:2])
+
+
+def test_the_list_says_what_comes_and_what_leaves(client, opened):
+    name, *_ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    told = listed(client, name)
+    assert told["headline"] == "The design adds 4 units for € 19 m."
+    assert [
+        (x["name"], x["units"], x["size"], x["together"], x["price"])
+        for x in told["adds"]["rows"]
+    ] == [
+        ("genset_new", 2, "10 MW", "20 MW", "€ 12 m"),
+        ("bess_new", 1, "5 MW", "5 MW", "€ 4.9 m"),
+        ("Second transformer beside site_transformer", 1, "80 MW", "80 MW", "€ 2.7 m (assumed)"),
+    ]  # fmt: skip
+    assert told["holds"]["rows"] == [
+        "genset_new leaves the project.",
+        "bess_new leaves the project.",
+        "bess_smoothing_new leaves the project.",
+    ]
+    assert told["notes"] == [take.UNDO]
+
+
+def test_a_purchase_year_and_a_budget_are_told(client, opened):
+    name, ctx, _ = opened("eh_datacenter_staged", TEMPLATES["eh_datacenter_staged"])
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(
+        cfg, capex_budget_per_period={"2027": 1e6, "2030": 5e7}
+    )
+    told = listed(client, name)
+    assert [(x["name"], x["year"]) for x in told["adds"]["rows"]] == [
+        ("genset_new_2030", "2030"),
+        ("bess_new_2027", "2027"),
+    ]
+    assert told["budget"] == (
+        "The design costs more than the project's budget: € 4.9 m in 2027 (budget € 1 m)."
+    )
+
+
+def edit(client, name, **fields):
+    body = {"component_class": "Generator", "names": [name], "updates": fields}
+    r = client.patch("/api/network/_bulk", json=body)
+    assert r.status_code == 200, r.text
+
+
+def refused(r) -> str:
+    assert r.status_code in (409, 422), r.text
+    return r.json()["detail"]["message"]
+
+
+def test_only_the_list_that_was_shown_goes_in(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen = listed(client, name)["seen"]
+    before = everything(ctx)
+    assert "has changed" in refused(use(client, name, "another list"))
+    # A price is on the list too, and one that changes between the list and the click is not what was agreed to.
+    edit(client, "genset_new", overnight_cost=6e5)
+    refused(use(client, name, seen))
+    assert client.post("/api/network/undo").status_code == 200
+    assert same(before, everything(project(name))) == []
+
+
+def test_a_change_during_the_click_is_not_overwritten(client, opened, monkeypatch):
+    """The plan is made before the lock is taken: what happens in between must not be lost."""
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen, of = listed(client, name)["seen"], take.of
+
+    def and_then_an_edit(*a):
+        plan = of(*a)
+        ctx.network.loads.loc[ctx.network.loads.index[0], "p_set"] = 1.0
+        return plan
+
+    monkeypatch.setattr(take, "of", and_then_an_edit)
+    assert "has changed" in refused(use(client, name, seen))
+    assert ctx.network.loads.p_set.iloc[0] == 1.0
+    assert "genset_new" in ctx.network.generators.index
+
+
+def test_no_undo_step_no_change(client, opened, monkeypatch):
+    from services import network_undo
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen, before = listed(client, name)["seen"], everything(ctx)
+    monkeypatch.setattr(network_undo, "push_undo_snapshot", lambda **k: None)
+    assert "undo" in refused(use(client, name, seen))
+    assert same(before, everything(project(name))) == []
+
+
+def test_a_write_that_fails_leaves_nothing_behind(client, opened, monkeypatch):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen, before = listed(client, name)["seen"], everything(ctx)
+    steps = len(ctx.undo.stack)
+
+    def full(*a):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(take, "_write_island", full)
+    with pytest.raises(OSError):
+        use(client, name, seen)
+    assert same(before, everything(project(name))) == []
+    assert len(project(name).undo.stack) == steps
+
+
+def test_the_project_says_that_it_holds_the_design_until_it_changes(client, opened):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1})
+    page = f"/api/projects/{name}/integrated-design"
+    assert client.get(page).json()["taken_at"] is None
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    now = client.get(page).json()
+    assert now["taken_at"] and now["text"] == take.W.TAKEN
+    # Saved and opened again it still does.
+    assert client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200  # fmt: skip
+    from services import ic_sensitivity
+
+    design = take.store.read()
+    ctx = project(name)
+    again = ic_sensitivity._load_saved(str(ctx.storage_dir), name)
+    assert take.note_of(again, ctx.storage_dir, design)
+    assert same_units(ctx.network, again.network)
+    other = dataclasses.replace(design, stored_at="2026-12-25T10:00:00+00:00")
+    assert take.note_of(ctx, ctx.storage_dir, other) is None
+    edit(client, "genset_new (unit 1)", mttr_hours=48.0)
+    assert client.get(page).json()["taken_at"] is None
+
+
+def same_units(a, b) -> bool:
+    return all(
+        list(getattr(a, df).index) == list(getattr(b, df).index)
+        and (getattr(a, df)["p_nom"] == getattr(b, df)["p_nom"]).all()
+        for df in take._TABLES.values()
+    )
+
+
+def test_a_taken_design_is_an_edit_like_any_other(client, opened):
+    """The results of the project as it was go, and the edit counter moves."""
+    from services import dirty_state
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    n = ctx.network
+    n.generators_t.p = pd.DataFrame(1.0, n.snapshots, n.generators.index)
+    seen, was = listed(client, name)["seen"], dirty_state.revision(ctx)
+    assert use(client, name, seen).status_code == 200
+    ctx = project(name)
+    assert ctx.network.generators_t.p.empty
+    assert dirty_state.revision(ctx) > was
+
+
+def test_a_waiting_run_or_another_project_refuses(client, opened, monkeypatch):
+    from services import solve_queue
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen = listed(client, name)["seen"]
+    assert "Another project" in refused(use(client, "other", seen))
+    jobs = [{"project_key": ctx.registry_key, "status": "queued"}]
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+    assert "waiting" in refused(use(client, name, seen))
+
+
+# ── settings that name a unit ────────────────────────────────────────────────
+
+NEW, GONE = {"a": ("a1", "a2")}, frozenset({"a", "b"})
+
+
+@pytest.mark.parametrize(
+    "value, after",
+    [
+        ({"x_by_asset": {"a": [1], "c": [2]}}, {"x_by_asset": {"a1": [1], "a2": [1], "c": [2]}}),
+        ({"x_by_asset": {"value": {"b": 1}}}, {"x_by_asset": {"value": {}}}),
+        ({"o": [{"asset_id": "a", "owner": "me"}, {"asset_id": "b"}]}, {"o": [{"asset_id": "a1", "owner": "me"}, {"asset_id": "a2", "owner": "me"}]}),
+        ({"c": [{"id": "k", "asset_ids": ["c", "a"]}]}, {"c": [{"id": "k", "asset_ids": ["c", "a1", "a2"]}]}),
+        ({"units": {"a": {"kind": "genset"}}, "n": 1}, {"units": {"a1": {"kind": "genset"}, "a2": {"kind": "genset"}}, "n": 1}),
+    ],
+)  # fmt: skip
+def test_a_setting_moves_to_the_new_units_and_back(value, after):
+    assert take.swapped(value, NEW, GONE, "settings") == after
+    assert take.put_back(after, value, frozenset({"a1", "a2"}), GONE) == value
+
+
+def test_a_unit_that_stays_keeps_its_own():
+    got = take.swapped({"x_by_asset": {"a": 1}}, NEW, frozenset(), "settings")
+    assert got == {"x_by_asset": {"a": 1, "a1": 1, "a2": 1}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"rule": "a"}, {"rule": ["b"]}, {"rule": {"a": 1}}, {"o": [{"asset_id": "a", "with": "b"}]}],
+)  # fmt: skip
+def test_a_place_nobody_knows_is_refused_by_its_name(value):
+    with pytest.raises(take.Refused, match="rule|o"):
+        take.swapped(value, NEW, GONE, "the settings")
+
+
+def test_undo_keeps_what_was_changed_since():
+    before = {"x_by_asset": {"a": 1, "c": 2}}
+    now = {"x_by_asset": {"a1": 7, "a2": 1, "c": 3, "d": 4}}
+    back = take.put_back(now, before, frozenset({"a1", "a2"}), GONE)
+    assert back == {"x_by_asset": {"a": 1, "c": 3, "d": 4}}
+
+
+# ── which design may go in ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "state, says",
+    [(store.NONE, "no design yet"), (store.OUT_OF_DATE, "has changed"), (store.UNKNOWN, "cannot tell"), (store.UNREADABLE, "cannot tell")],
+)  # fmt: skip
+def test_only_a_current_design(state, says):
+    with pytest.raises(take.Refused, match=says):
+        take._chosen(store.Design(state, RESULT, because=("network",)))
+
+
+def test_the_chosen_set_goes_in_whatever_its_verdict():
+    result, units = take._chosen(store.Design(store.CURRENT, RESULT))
+    assert units == RESULT.upgrade.simulated[RESULT.upgrade.chosen].units
