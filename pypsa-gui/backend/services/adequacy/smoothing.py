@@ -263,7 +263,8 @@ def _phase(ph: dict, reserve: dict, ramp: float | None, osc_limit_pct: float | N
     ck, osc = ph.get("checkpoint") or {}, ph.get("oscillation") or {}
     row = {"cod": ph.get("cod"), "it_mw": ph.get("it_mw"), "step_mw": s}
     if ramp is None or ramp <= 0:
-        return {**row, "verdict": "unknown", "note": "no connection ramp limit to smooth to"}
+        return {**row, "units": list(reserve["units"]), "verdict": "unknown",
+                "note": "no connection ramp limit to smooth to"}
     e_step = step_mwh(s, ramp)
     e_ck = checkpoint_mwh(float(ck.get("depth_mw", 0.0)), float(ck.get("duration_s", 0.0)), ramp)
     interval = float(ck.get("interval_s") or 0.0)
