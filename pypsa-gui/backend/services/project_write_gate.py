@@ -260,10 +260,9 @@ def _handler_routes(app) -> dict:
                 walk(effective())
                 continue
             endpoint = getattr(getattr(route, "original_route", route), "endpoint", None)
-            path = getattr(route, "path", None)
-            if endpoint is not None and path is not None:
-                methods = getattr(getattr(route, "original_route", route), "methods", None)
-                found.setdefault(endpoint, set()).update((m, path) for m in methods or ())
+            methods = getattr(getattr(route, "original_route", route), "methods", None)
+            for method in methods or ():
+                found.setdefault(endpoint, set()).add((method, route.path))
 
     walk(app.routes)
     return found

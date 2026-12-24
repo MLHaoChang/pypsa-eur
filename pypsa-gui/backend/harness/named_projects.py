@@ -143,15 +143,17 @@ ALL_WAITING_JOBS = frozenset({"solve_queue_cancel_queued"})
 
 
 def changed(
-    tool_name: str | None, args: Mapping[str, Any] | None
+    tool: str | None, args: Mapping[str, Any] | None
 ) -> tuple[tuple[str, str], ...]:
     """What this call reaches beside the open project: ("project", id or name),
     ("job", id) or ("waiting_jobs", "")."""
-    tool, args = tool_name or "", args or {}
+    args = args or {}
     if tool in ALL_WAITING_JOBS:
         return (("waiting_jobs", ""),)
     kind, keys = (
-        ("job", (JOBS[tool],)) if tool in JOBS else ("project", CHANGES.get(tool, ()))
+        ("job", (JOBS[tool],))
+        if tool in JOBS
+        else ("project", CHANGES.get(tool or "", ()))
     )
     found = ((kind, str(args[key])) for key in keys if args.get(key) is not None)
     return tuple(dict.fromkeys(found))

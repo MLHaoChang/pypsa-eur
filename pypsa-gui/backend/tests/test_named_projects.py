@@ -457,7 +457,7 @@ def test_each_tool_checks_its_own_project(named, open_project, monkeypatch):
 def test_a_handler_is_judged_by_the_rule_of_its_own_route(named, monkeypatch):
     import main
     from db.models import User
-    from routers import network, projects
+    from routers import network, projects, solve_queue
 
     with named["session_local"]() as db:
         viewer = db.get(User, named["viewer"])
@@ -479,9 +479,14 @@ def test_a_handler_is_judged_by_the_rule_of_its_own_route(named, monkeypatch):
         # A handler takes it resolved instead.
         resolved = chat_tools._authorized_project(viewed)
         assert judge(named["own"], projects.put_layout, proj=resolved) == KIND
-        # The open project.
+        # The open project, also when a path names none.
         assert judge(named["ctx"], network.reset_network) == KIND
         assert judge(named["own"], network.reset_network) is None
+        own_one = chat_tools._authorized_project(own)
+        assert judge(named["ctx"], network.reset_network, proj=own_one) == KIND
+        assert judge(named["ctx"], projects.put_layout) == KIND
+        # One that asks for itself.
+        assert judge(named["ctx"], solve_queue.enqueue_solve) is None
         # Opening, reading, and a handler that serves no route.
         assert judge(named["ctx"], projects.activate_project, project_id=viewed) is None
         assert judge(named["ctx"], projects.load_project, name=viewed) is None
