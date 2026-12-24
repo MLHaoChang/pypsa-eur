@@ -13,10 +13,12 @@ becomes two half-migrated ones.
 Modules here never import from `solver_service`. Dependencies run one way, and
 `tests/test_solver_facade_surface.py` enforces it.
 
-It does set one thing for every solve of the process: HiGHS leaves its presolve out where a model has
-whole-number decisions (`whole_numbers`, E1-39).
+It does set two things for every solve of the process: HiGHS leaves its presolve out where a model has
+whole-number decisions (`whole_numbers`, E1-39), and a plant whose modules must be planned one by one is planned in
+stages (`module_stages`, E1-40).
 """
 
-from services.solver import whole_numbers
+from services.solver import module_stages, whole_numbers
 
 whole_numbers.install()
+module_stages.install()

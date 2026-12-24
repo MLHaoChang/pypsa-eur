@@ -9,7 +9,7 @@ import pypsa
 import pytest
 
 from services.solver import committable_ramp as R
-from services.solver import module_units, solve_rules
+from services.solver import module_stages, module_units, solve_rules
 
 P = 10.0
 BUY = 100.0
@@ -361,17 +361,147 @@ def test_solved_in_windows_the_modules_go_on_from_the_window_before(seed):
     assert bought[0] == pytest.approx(bought[1])
 
 
-def test_a_plant_of_very_many_modules_is_planned_as_a_whole_and_named(caplog):
-    unit = {"ramp_limit_up": 0.1, "ramp_limit_down": 0.1}
-    many = module_units.MOST + 1
-    n = _net([8.0, 30.0], unit, modules=many, plant="built")
+# ── the stages of the solve (`module_stages`; the gatekeeper on #3333) ───────
+
+
+def _searches(monkeypatch) -> list:
+    """One entry for each search module by module (stage 3)."""
+    done, plain = [], module_stages._Stages._one_by_one
+
+    def search(self, counts):
+        done.append(1)
+        return plain(self, counts)
+
+    monkeypatch.setattr(module_stages._Stages, "_one_by_one", search)
+    return done
+
+
+#: The plan of the plant as a whole costs less than any its modules can run, and its starts do not suit them best.
+HARD = 6
+
+
+def test_the_modules_are_searched_only_where_the_first_plan_does_not_suit_them(
+    monkeypatch,
+):
+    searched = _searches(monkeypatch)
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2}
+    unit |= {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+    assert _solve(_net([12.0, 14.0, 16.0, 14.0], unit, plant="fixed"))[0] == 56.0
+    assert not searched
+    load, unit, how = _random_case(HARD)
+    cost, _ = _solve(_net(load, unit, plant="fixed", **how))
+    assert searched and cost == pytest.approx(560.0)
+
+
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+def test_out_of_time_the_modules_can_run_the_plan_and_the_user_reads_how_far_it_is(
+    monkeypatch, plant
+):
+    load, unit, how = _random_case(HARD)
+    best, _ = _solve(_net(load, unit, plant=plant, **how))
+    monkeypatch.setattr(module_stages, "LONGEST", 0.0)
+    n = _net(load, unit, plant=plant, **how)
+    cost, plan = _solve(n)
+    left = n.meta[module_stages.META_KEY]
+    assert left["plants"] == "u" and best < cost
+    assert cost * (1 - left["gap"]) <= best + 1e-6
+    assert f"up to {left['gap']:.1%} cheaper" in module_stages.plan_caveat(n)
+    # Units of their own can run it: the same output of all, the same cost.
+    apart = _net(load, unit, plant=_apart(plant), **how)
+
+    def as_planned(n, sns):
+        R.wrap_lp(n, None)(n, sns)
+        ours = [u for u in n.generators.index if u.startswith("u")]
+        total = n.model["Generator-p"].sel(name=ours).sum("name")
+        n.model.add_constraints(total == pd.Series(plan, index=n.snapshots))
+
+    status = apart.optimize(
+        solver_name="highs",
+        extra_functionality=as_planned,
+        solver_options={"output_flag": False, "mip_rel_gap": 0.0},
+    )
+    assert status[1] == "optimal" and apart.objective <= cost + 1e-3
+
+    monkeypatch.undo()
     _solve(n)
-    assert f"u may get more than {module_units.MOST} modules" in caplog.text
-    assert not [v for v in n.model.variables if v.startswith("module_units")]
-    caplog.clear()
-    n = _net([8.0, 30.0], unit, modules=module_units.MOST, plant="built")
+    assert module_stages.plan_caveat(n) is None
+
+
+@pytest.mark.parametrize("seed", [1, HARD])
+def test_a_plant_without_a_size_limit_costs_what_its_modules_cost_apart(seed):
+    """It counted as a plant of too many modules and was planned as a whole."""
+    load, unit, how = _random_case(seed)
+    n = _net(load, unit, plant="built", **how)
+    n.generators.loc["u", "p_nom_max"] = float("inf")
+    cost, _ = _solve(n)
+    how["modules"] = round(n.generators.p_nom_opt["u"] / P) + 1
+    apart = _solve(_net(load, unit, plant="apart, built", **how))[0]
+    assert cost == pytest.approx(apart, abs=1e-3)
+
+
+def test_a_plant_that_needs_more_modules_than_the_first_plan_gets_them(monkeypatch):
+    plain = module_stages._Stages._counts
+
+    def one(self, x):
+        found = plain(self, x)
+        found["number"][:] = 1
+        return found
+
+    monkeypatch.setattr(module_stages._Stages, "_counts", one)
+    load, unit = [20.0, 20.0, 20.0], {"ramp_limit_up": 0.2}
+    n = _net(load, {**unit, "p_min_pu": 1.0}, plant="built")
+    assert _solve(n) == (pytest.approx(60.0 + 40.0), load)
+
+
+def test_without_a_plan_for_the_given_starts_the_modules_are_searched(monkeypatch):
+    searched = _searches(monkeypatch)
+    plain = module_stages._Stages._with_the_starts_given
+
+    def none(self, whole, counts):
+        plain(self, whole, counts)
+        self.m.objective._value = float("nan")
+        return "warning", "infeasible"
+
+    monkeypatch.setattr(module_stages._Stages, "_with_the_starts_given", none)
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2}
+    n = _net([12.0, 14.0, 16.0, 14.0], unit, plant="fixed")
+    assert _solve(n)[0] == pytest.approx(56.0) and searched
+
+
+def test_a_start_without_its_stop_is_not_given_to_a_module():
+    """The plant as a whole may count more starts than its stops make room for."""
+    names = pd.Index(["u"], name="name")
+    table = {"on": [1, 1, 2, 1], "started": [1, 1, 1, 0], "stopped": [0, 0, 0, 1]}
+    counts = {k: pd.DataFrame({"u": v}) for k, v in table.items()}
+    counts |= {k: pd.Series(v, index=names) for k, v in (("before", 0), ("number", 2))}
+    counts["here"] = counts["on"] > 0
+    plants = module_stages._Plants(None, "Generator", counts["number"], names == "", {})
+    plants.sized = pd.Series(False, index=names)
+    on, begun = module_stages._by_module(counts, plants)
+    # The first stops: it ran longest. The one that runs most is the first.
+    assert on[:, 0].T.tolist() == [[1, 1, 1, 0], [0, 0, 1, 1]]
+    assert begun[:, 0].sum(axis=1).tolist() == [1, 0, 1, 0]
+
+
+def test_the_given_starts_leave_no_prices_behind():
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2}
+    n = _net([12.0, 14.0, 16.0, 14.0], unit, plant="fixed")
     _solve(n)
-    assert "may get more than" not in caplog.text
+    assert (n.buses_t.marginal_price == 0).all(axis=None)
+
+
+def test_the_log_says_once_that_minimum_times_end_at_a_window(caplog):
+    unit = {"ramp_limit_up": 0.1, "min_down_time": 3}
+    for times, said in ((unit, 1), ({"ramp_limit_up": 0.1}, 0)):
+        caplog.clear()
+        n = _net([12.0] * 9, times, plant="fixed")
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=3,
+            solver_name="highs",
+            extra_functionality=R.wrap_lp(n, None),
+            solver_options={"output_flag": False},
+        )
+        assert caplog.text.count("not carried over from the window before") == said
 
 
 SLOW = {"ramp_limit_up": 0.1}

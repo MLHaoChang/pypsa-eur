@@ -52,12 +52,13 @@ Chained in every solve path by ``solver_service.build_lp_chain`` (`wrap_lp`).
 from __future__ import annotations
 
 import logging
+import weakref
 
 import numpy as np
 import pandas as pd
 from xarray import DataArray
 
-from services.solver import module_units
+from services.solver import module_stages, module_units
 
 logger = logging.getLogger(__name__)
 
@@ -93,13 +94,13 @@ _UP_LIMITS, _DOWN_LIMITS = (
 RATE, START_H = "eh_ramp_pu_per_min", "eh_start_time_h"
 #: The warning a clamped start-up ramp logs (`limits`).
 START_CLAMPED = "ramp_start_up_clamped"
-
-
-#: The warning for a plant that keeps the rows of the plant as a whole (`_modules_apart`).
-MANY_MODULES = (
-    "%s may get more than %d modules, so they are planned together: where a ramp limit is slower than one time step, "
-    "the plan can come out cheaper than the modules could run it"
+#: The warning of a later window for plants of several modules with a minimum time.
+OVER_THE_BORDER = (
+    "%s: a module's minimum up and down time is not carried over from the window before, so a module may start or "
+    "stop again too early just after the border"
 )
+#: The networks whose run has `OVER_THE_BORDER` in its log. Not kept on the network: it would go into its file.
+_said: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
 class RampRowsMissing(RuntimeError):
@@ -429,6 +430,7 @@ def _component_rows(n, sns, comp: str) -> int:
         status_var,
         start_up,
         (p_init, s_init),
+        window,
     )
     ours = names[names.isin(relaxed)]
     if len(ours) and len(sns) > 1:
@@ -439,7 +441,7 @@ def _component_rows(n, sns, comp: str) -> int:
 
 
 def _modules_apart(
-    n, m, comp, names, limits, size, p, status, start_up, before
+    n, m, comp, names, limits, size, p, status, start_up, before, window
 ) -> None:
     """Plan the modules of ``names`` one by one where a limit makes it matter which one moves (`module_units`)."""
     if names.empty:
@@ -450,18 +452,19 @@ def _modules_apart(
     names = names[slow.sel(**at).values]
     g = n.c[comp].static.loc[names]
     number = module_units.counts(g, _modules(g))
-    many = number.index[number > module_units.MOST]
-    if len(many):
-        logger.warning(MANY_MODULES, ", ".join(many), module_units.MOST)
-    number = number.drop(many)
     if number.empty:
         return
-    module_units.add(
+    held = number.index[(g[["min_up_time", "min_down_time"]] > 1).any(axis=1)]
+    if window and len(held) and _said.get(id(n)) is not n:
+        _said[id(n)] = n  # once a run, not once a window
+        logger.warning(OVER_THE_BORDER, ", ".join(map(str, held)))
+    module_stages.later(
+        n,
         m,
         comp,
         number,
         _flag(g["p_nom_extendable"]),
-        size,
+        size=size,
         p=p,
         status=status,
         start_up=start_up,
@@ -622,6 +625,8 @@ def wrap_lp(network, user_fn, log_queue=None, *, island=False):
     """Chain `add_rows` after ``user_fn``; ``user_fn`` unchanged on a network without an on/off unit. ``island``:
     the solve commits an island's generators after this call, so the rows are chained whatever the network says
     now. A unit with a ramp limit on a network with scenarios raises `ScenariosNotCovered`."""
+    network.meta.pop(module_stages.META_KEY, None)
+    _said.pop(id(network), None)
     if not _refuse_scenarios(network) and not island:
         return user_fn
 

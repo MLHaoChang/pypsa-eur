@@ -12,11 +12,13 @@ help the solver.
 The modules are equal, so the solver would try each plan once per order of them. `_order` keeps one: of the modules
 that stood still before the solve, an earlier one is built first and runs at least as many hours.
 
-Not covered, and said in the solve log (`add` returns them): a plant that may get more than `MOST` modules. A relaxed
-plan runs parts of modules, so its modules have no meaning of their own; it keeps the plant's rows.
+`module_stages` adds these rows, and only as a second step of the solve. A relaxed plan runs parts of modules, so its
+modules have no meaning of their own; it keeps the plant's rows.
 """
 
 from __future__ import annotations
+
+import functools
 
 import numpy as np
 import pandas as pd
@@ -24,8 +26,6 @@ from xarray import DataArray
 
 #: The solve rule (`solve_rules`) that makes a plan from before E1-33, E1-40 and E1-44 read out of date.
 RULE, VERSION = "module_units", 1
-#: The most modules planned one by one: each adds a variable for on or off in every hour.
-MOST = 12
 
 
 def slow(least, most, up, down, start, shut) -> DataArray:
@@ -131,6 +131,21 @@ def _leave(m, key: str, names) -> DataArray | None:
     return had if bool(had.any()) else None
 
 
+def label(comp: str, what: str) -> str:
+    return f"module_units_{comp}_{what}"
+
+
+def remove(m, comp: str) -> None:
+    """Take out what `add` wrote."""
+    ours = label(comp, "")
+    for kind, drop in (
+        (m.constraints, m.remove_constraints),
+        (m.variables, m.remove_variables),
+    ):
+        for name in [k for k in kind if k.startswith(ours)]:
+            drop(name)
+
+
 def add(
     m, comp, number, sized, size, *, p, status, start_up, before, limits, times
 ) -> None:
@@ -151,17 +166,17 @@ def add(
     # Only while the plant is in service: with several investment periods it may be built later or retire.
     here = limits["active"].sel(**at)
     coords, each = [sns, names, module], (here & there).transpose(..., "name", "module")
-    label = f"module_units_{{}}_{comp}".format
-    out = m.add_variables(lower=0, coords=coords, mask=each, name=label("p"))
-    on = m.add_variables(binary=True, coords=coords, mask=each, name=label("status"))
+    name_of = functools.partial(label, comp)
+    out = m.add_variables(lower=0, coords=coords, mask=each, name=name_of("p"))
+    on = m.add_variables(binary=True, coords=coords, mask=each, name=name_of("status"))
     begun = m.add_variables(
-        lower=0, upper=1, coords=coords, mask=each, name=label("start_up")
+        lower=0, upper=1, coords=coords, mask=each, name=name_of("start_up")
     )
 
     def rows(name, row, mask=each):
         # A name that starts with the component has PyPSA read the row's shadow prices into its tables, which have
         # no place for a module: the solve then fails.
-        m.add_constraints(row, name=label(name), mask=mask)
+        m.add_constraints(row, name=name_of(name), mask=mask)
 
     rows("output", out.sum("module") - p.sel(**at) == 0, here)
     rows("on", on.sum("module") - status.sel(**at) == 0, here)
@@ -177,7 +192,7 @@ def add(
         upper=(size * ran).transpose("name", "module"),
         coords=[names, module],
         mask=there,
-        name=label("p_before"),
+        name=name_of("p_before"),
     )
     rows("output-before", held.sum("module") == p_before, None)
     was_on = on.shift(snapshot=1) + ran.astype(float) * first
@@ -209,7 +224,7 @@ def add(
             binary=True,
             coords=[chosen, module],
             mask=there.sel(name=chosen),
-            name=label("built"),
+            name=name_of("built"),
         )
         rows(
             "built",

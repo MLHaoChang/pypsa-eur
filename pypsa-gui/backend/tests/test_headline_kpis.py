@@ -1366,3 +1366,13 @@ def test_the_energy_hub_strip_lists_the_hydrogen_cards_after_the_co2_card():
     assert order.index("hydrogen_cost") == order.index("co2_annual") + 1
     assert order[order.index("hydrogen_cost") + 1] == "hydrogen_output"
     assert "hydrogen_cost" not in hk.ORDER["microgrid"]
+
+
+def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, client):
+    from services.solver import module_stages
+
+    solve(windy)
+    assert not cards(client)[1]["system_cost"].get("caveat")
+    windy.network.meta[module_stages.META_KEY] = {"plants": "chp", "gap": 0.034}
+    said = cards(client)[1]["system_cost"]["caveat"]
+    assert "up to 3.4% cheaper" in said and "chp" in said
