@@ -56,6 +56,37 @@ class Tank:
                 )
 
 
+#: What a result says while fuel is taken as endless, and which way it errs.
+ENDLESS = (
+    "It assumes the fuel lasts through every outage, so the shortfall can be too low."
+)
+
+
+def fuel_units(n, units) -> tuple:
+    """The generators that serve the site (its ``units`` and those that count as
+    never failing) and burn a fuel somebody has to supply: gas by a pipeline, oil
+    from a tank (``bop.fuel_kind``)."""
+    from services.adequacy.bop import fuel_kind
+    from services.adequacy.copt import must_take_generators
+
+    carrier = n.generators.carrier
+    names = dict.fromkeys(
+        [*(u.name for u in units), *map(str, must_take_generators(n))]
+    )
+    return tuple(x for x in names if x in carrier.index and fuel_kind(carrier[x]))
+
+
+def endless(inputs) -> list:
+    """The units of ``inputs`` whose fuel is taken as endless."""
+    held = {x for x, _ in inputs.tank.units} if inputs.tank else set()
+    return [x for x in inputs.fuel_units if x not in held]
+
+
+def with_endless(warning: str, inputs) -> str:
+    """A study's standing warning, with ``ENDLESS`` where it holds."""
+    return f"{warning} {ENDLESS}" if endless(inputs) else warning
+
+
 def check(tank: Tank | None, units) -> None:
     if tank is None:
         return
@@ -160,7 +191,9 @@ class TankRun:
             spare = spare - less
             full = self.power[k][h]
             out += np.divide(
-                (x - less) * self.burn[k][h], full, out=np.zeros_like(out),
+                (x - less) * self.burn[k][h],
+                full,
+                out=np.zeros_like(out),
                 where=full > 0.0,
             )
         return np.where(out > 1e-9, out, 0.0)
@@ -194,5 +227,7 @@ class TankRun:
             there[:] = False
             there[busy] = True
         self._order(there & (fuel > 0.0))
-        return (np.where(there, -fuel, 0.0)[None],
-                np.where(there & self.waiting, -1.0, 0.0)[None])
+        return (
+            np.where(there, -fuel, 0.0)[None],
+            np.where(there & self.waiting, -1.0, 0.0)[None],
+        )

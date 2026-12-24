@@ -195,6 +195,9 @@ class MCInputs:
     # E4-43: the fuel tank some units run on (``fuel_tank.Tank``). None: their
     # fuel never runs out, exactly as before, bit for bit.
     tank: fuel_tank.Tank | None = None
+    # E4-43: the units that burn a fuel (``fuel_tank.fuel_units``); a result says
+    # of those on no tank that their fuel is taken as endless.
+    fuel_units: tuple = ()
 
     def __post_init__(self):
         _check_step_h(self.step_h, np.asarray(self.residual).size)
@@ -802,6 +805,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         nyears=float(horizon_years(n)),
         vre_profiles=profiles,
         storage_notes=tuple(notes),
+        fuel_units=fuel_tank.fuel_units(n, units),
     )
 
 
@@ -2477,7 +2481,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
-        "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
+        "warning": with_loads_off(
+            fuel_tank.with_endless(MC_WARNING_V1, inputs), inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()

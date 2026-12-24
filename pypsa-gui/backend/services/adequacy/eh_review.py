@@ -634,6 +634,8 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # E4-43: a pass holds only if the fuel does.
+        **({"fuel_assumed": list(cert["fuel_assumed"])} if cert.get("fuel_assumed") else {}),
         "mc_lole_h_per_year": lole,
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

@@ -12,6 +12,7 @@ from typing import Any, Callable
 from services.adequacy.demand import refuse_no_load
 from services.adequacy.run_assumptions import (
     common_cause_row,
+    fuel_rows,
     loads_off_rows,
     maintenance_row,
     voll_is_set,
@@ -79,7 +80,7 @@ def build_copt_payload(
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
         activity = _activity_summary(n, _period_blocks(residual.index))
-        off_rows = loads_off_rows(n)
+        off_rows = loads_off_rows(n) + fuel_rows(n, units)
     if not units:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)

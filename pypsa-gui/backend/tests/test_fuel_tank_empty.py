@@ -199,12 +199,20 @@ def test_steps_and_hours_agree_on_random_outages():
         starts = np.sort(rng.choice(np.arange(5, 75), 4, replace=False)) * 3
         out = [(a, a + 3 * int(rng.integers(1, 15))) for a in starts]
         load = np.repeat(rng.integers(6, 12, H // 3), 3).astype(float)
-        kw = {"tank": _tank(float(rng.integers(100, 600)), delivery=48.0),
-              # 20 MW: whether it lasts an hour half without fuel is no question of power.
-              "storage": (dataclasses.replace(BATTERY, p_nom_mw=20.0, eff_store=0.9),)}
+        kw = {
+            "tank": _tank(float(rng.integers(100, 600)), delivery=48.0),
+            # 20 MW: whether it lasts an hour half without fuel is no question of power.
+            "storage": (dataclasses.replace(BATTERY, p_nom_mw=20.0, eff_store=0.9),),
+        }
         fine = _site(H=H, out=[(a, min(b, H)) for a, b in out], load=load, **kw)
-        long = _site(H=H // 3, out=[(a // 3, min(b, H) // 3) for a, b in out],
-                     load=load[::3], weights=3.0, step_h=np.full(H // 3, 3.0), **kw)
+        long = _site(
+            H=H // 3,
+            out=[(a // 3, min(b, H) // 3) for a, b in out],
+            load=load[::3],
+            weights=3.0,
+            step_h=np.full(H // 3, 3.0),
+            **kw,
+        )
         exact = dataclasses.replace(fine, step_h=np.ones(H))
         a, b, c = (_both(x)[1][0] for x in (exact, long, fine))
         assert a == pytest.approx(b, abs=1e-6)
@@ -362,7 +370,9 @@ ENUMERATED = {
     "battery": {"battery": (4.0, 8.0)},
     "battery, gensets charge": {"battery": (6.0, 9.0), "genset": 14.0},
     "battery, gensets don't charge": {
-        "battery": (6.0, 9.0), "genset": 14.0, "charges": False,
+        "battery": (6.0, 9.0),
+        "genset": 14.0,
+        "charges": False,
     },
     "large battery": {"battery": (10.0, 60.0), "genset": 14.0},
     "slow delivery": {"delivery": 30.0},
@@ -382,8 +392,11 @@ def test_the_figure_is_never_below_every_way_the_outages_can_go(name, monkeypatc
             _unit(GRID, 12.0, q=0.3, mttr=4.0),
             _unit(GENSET, c.get("genset", 12.0), q=c.get("q2", 0.0), mttr=3.0),
         ),
-        tank=_tank(c.get("fuel", 80.0), delivery=c.get("delivery", 5.0),
-                   charges=c.get("charges", True)),
+        tank=_tank(
+            c.get("fuel", 80.0),
+            delivery=c.get("delivery", 5.0),
+            charges=c.get("charges", True),
+        ),
         storage=storage,
     )
     exact, upper = _enumerated(inputs, monkeypatch), _upper(inputs)
@@ -401,11 +414,22 @@ def _zonal_seeded(inputs, *, draws, seed):
 def test_the_figure_with_a_bus_that_must_stay_on(battery, charges, sizes, monkeypatch):
     # 4 of 10 MW behind a feeder, a genset of 7 MW there and one of 4 at the hub.
     H = 7  # noqa: N806
-    limits = {"feeder_mw": (np.full(H, 5.0),), "back_mw": (np.full(H, 2.0),),
-              "back_eff": (np.full(H, 0.9),)} if sizes else {}
+    limits = (
+        {
+            "feeder_mw": (np.full(H, 5.0),),
+            "back_mw": (np.full(H, 2.0),),
+            "back_eff": (np.full(H, 0.9),),
+        }
+        if sizes
+        else {}
+    )
     pocket = mc.PocketSpec(
-        "critical", (("feeder", 0.2, 3.0),), np.full(H, 4.0), units=("b",),
-        stores=("s",) if battery == "critical" else (), **limits,
+        "critical",
+        (("feeder", 0.2, 3.0),),
+        np.full(H, 4.0),
+        units=("b",),
+        stores=("s",) if battery == "critical" else (),
+        **limits,
     )
     inputs = _site(
         H=H,
@@ -513,3 +537,36 @@ def test_outages_that_are_too_rare_are_weighed_as_with_a_battery():
     [plain], [with_tank] = (R.rare_outages(x, 500) for x in (inputs, tank))
     # Not only in the outage's own hours: a later one can find the tank empty.
     assert with_tank.hours[0] > 10 * plain.hours[0]
+
+
+# ── what a result says ──────────────────────────────────────────────────────
+
+
+def test_a_result_says_that_it_takes_the_fuel_as_endless():
+    from services.adequacy.fuel_tank import ENDLESS
+
+    inputs = _site(H=24, fuel_units=(GENSET,))
+
+    def said(x):
+        return ENDLESS in mc.mc_adequacy(x, draws=2, max_draws=2)["warning"]
+
+    assert said(inputs)
+    assert not said(dataclasses.replace(inputs, fuel_units=()))
+    assert not said(dataclasses.replace(inputs, tank=_tank()))
+
+
+def test_gas_and_oil_are_fuel_and_the_table_names_it():
+    import pypsa
+
+    from services.adequacy.run_assumptions import fuel_rows
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    for x, carrier in (("g", "gas"), ("d", "diesel"), ("pv", "solar"), ("grid", "AC")):
+        n.add("Generator", x, bus="b", carrier=carrier, p_nom=1.0)
+    n.add("Load", "l", bus="b", p_set=1.0)
+    assert set(mc.snapshot_inputs(n).fuel_units) == {"g", "d"}
+    [row] = fuel_rows(n, mc.snapshot_inputs(n).units)
+    assert "too low" in row["shown"]
+    n.remove("Generator", ["g", "d"])
+    assert fuel_rows(n, ()) == []

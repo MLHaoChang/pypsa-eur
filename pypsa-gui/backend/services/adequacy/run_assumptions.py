@@ -324,6 +324,27 @@ def maintenance_row(note: str) -> dict:
     )
 
 
+def fuel_rows(n, units) -> list[dict]:
+    """One row where generators of the site burn a fuel, for a view that does not
+    follow their tank (E4-43)."""
+    from services.adequacy.fuel_tank import ENDLESS, fuel_units
+
+    burning = fuel_units(n, units)
+    if not burning:
+        return []
+    return [
+        _row(
+            "fuel_supply",
+            "Fuel for the generators",
+            None,
+            ENDLESS,
+            "not_modelled",
+            "this view does not follow how much fuel is left",
+            ASSET_SECTION,
+        )
+    ]
+
+
 def loads_off_rows(n) -> list[dict]:
     """One row naming the loads that are switched off: they draw nothing, so
     no figure counts them (``demand.loads_in_service``)."""

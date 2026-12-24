@@ -47,9 +47,14 @@ def verdict_line(summary: dict | None) -> str | None:
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:
+        fuel = (
+            ", if the fuel lasts through every outage"
+            if summary.get("fuel_assumed")
+            else ""
+        )
         if lole < 0.05:
-            return f"{_word('pass')}: no shortfall expected, under the {_g(target)} h/yr goal."
-        return f"{_word('pass')}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal."
+            return f"{_word('pass')}: no shortfall expected, under the {_g(target)} h/yr goal{fuel}."
+        return f"{_word('pass')}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal{fuel}."
     if lole is not None and target is None:
         if lole < 0.05:
             return "No reliability goal was set: the study expects no shortfall. Set a goal to certify."
