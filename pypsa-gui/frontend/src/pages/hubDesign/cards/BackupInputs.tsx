@@ -14,7 +14,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import {
   dieselMwh, dieselWords, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL,
-  pipelineHoldsWords, type IslandRequirementNumber,
+  pipelineHoldsWords, tankIn, type IslandRequirementNumber,
 } from '../../islandWords'
 import { Btn } from '../../../components/PageKit'
 import { AssumedChip } from '../../../components/AssumedChip'
@@ -102,7 +102,9 @@ function BackupEditor({ name, config, revision, reload, embedded, tankUse }: {
     const r = backupFromText(ISLAND_REQUIREMENT_LABELS[f as IslandRequirementNumber], t ?? '', f)
     return [f, f === 'fuel_tank_mwh' && inM3 && 'value' in r && r.value !== null ? { value: dieselMwh(r.value) } : r] as const
   })
-  const tankText = text.fuel_tank_mwh?.trim() ?? ''
+  const stored = (f: IslandRequirementNumber) => (tagged(f)?.value != null ? String(tagged(f)!.value) : '')
+  const shown = (f: IslandRequirementNumber) => text[f] ?? stored(f)
+  const tankText = shown('fuel_tank_mwh').trim()
   const errors = parsed.flatMap(([, r]) => ('error' in r ? [r.error] : []))
   const changes: Record<string, unknown> = Object.fromEntries(parsed.flatMap(([f, r]) =>
     'value' in r && r.value !== (tagged(f as IslandRequirementNumber)?.value ?? null) ? [[f, r.value]] : []))
@@ -133,27 +135,39 @@ function BackupEditor({ name, config, revision, reload, embedded, tankUse }: {
       {open ? (
         <div data-testid="island-backup-editor" className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-3">
-            {NUMBER_FIELDS.map(([f, label]) => (
-              <label key={f} className="flex flex-col gap-1">
-                <span className="text-[10px] text-muted">
-                  {f === 'fuel_tank_mwh' && inM3 ? 'Fuel tank on site (m³ of diesel)' : label}
-                </span>
-                <input type="text" inputMode="decimal"
-                  value={text[f] ?? (f === 'fuel_tank_mwh' && inM3 ? '' : tagged(f)?.value != null ? String(tagged(f)!.value) : '')}
-                  onChange={e => setText(prev => ({ ...prev, [f]: e.target.value }))}
-                  className="w-28 px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent" />
-              </label>
-            ))}
+            {NUMBER_FIELDS.map(([f, label]) => {
+              const field = (
+                <label key={f} className="flex flex-col gap-1">
+                  <span className="text-[10px] text-muted">
+                    {f === 'fuel_tank_mwh' && inM3 ? 'Fuel tank on site (m³)' : label}
+                  </span>
+                  <input type="text" inputMode="decimal" value={shown(f)}
+                    onChange={e => setText(prev => ({ ...prev, [f]: e.target.value }))}
+                    className="w-28 px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent" />
+                </label>
+              )
+              return f !== 'fuel_tank_mwh' ? field : (
+                <div key={f} className="flex items-end gap-1">
+                  {field}
+                  <select aria-label="Unit of the fuel tank" value={inM3 ? 'm3' : 'mwh'}
+                    data-testid="island-backup-tank-unit"
+                    onChange={e => {
+                      const m3 = e.target.value === 'm3'
+                      setInM3(m3)
+                      setText(prev => ({ ...prev, fuel_tank_mwh: tankIn(m3, shown('fuel_tank_mwh')) }))
+                    }}
+                    className="px-1 py-1 border border-border rounded text-xs bg-bg focus:outline-none focus:border-accent">
+                    <option value="mwh">MWh</option>
+                    <option value="m3">m³ of diesel</option>
+                  </select>
+                </div>
+              )
+            })}
           </div>
-          <label className="flex gap-2 items-center text-[12px] text-text">
-            <input type="checkbox" checked={inM3} data-testid="island-backup-tank-m3"
-              onChange={e => { setInM3(e.target.checked); setText(({ fuel_tank_mwh: _, ...rest }) => rest) }} />
-            Enter the fuel tank in m³ of diesel
-          </label>
           {inM3 && tankText !== '' && Number(tankText) > 0 && (
             <p data-testid="island-backup-tank-converted" className="text-[11px] text-muted">{dieselWords(Number(tankText))}</p>
           )}
-          {tankUse && (tankText !== '' || tagged('fuel_tank_mwh') != null) && (
+          {tankUse && tankText !== '' && (
             <p data-testid="island-backup-tank-use-note" className="text-[11px] text-muted">Fuel tank on site: {tankUse}</p>
           )}
           <label className="flex gap-2 items-center text-[12px] text-text">

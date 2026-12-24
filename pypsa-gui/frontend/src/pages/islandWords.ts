@@ -34,6 +34,13 @@ export const DIESEL_MWH_PER_M3 = 10
 /** A tank typed in m³ of diesel as the MWh the server stores. */
 export const dieselMwh = (m3: number) => Number((m3 * DIESEL_MWH_PER_M3).toPrecision(12))
 
+/** The number in a tank field as the other unit shows it; a text that is no number stays as it is. */
+export const tankIn = (toM3: boolean, text: string) => {
+  const v = Number(text)
+  if (text.trim() === '' || !Number.isFinite(v)) return text
+  return String(toM3 ? Number((v / DIESEL_MWH_PER_M3).toPrecision(12)) : dieselMwh(v))
+}
+
 /** What the conversion says beside the field. */
 export const dieselWords = (m3: number) => `${m3} m³ of diesel = ${dieselMwh(m3)} MWh (${DIESEL_MWH_PER_M3} MWh per m³, `
   + 'the lower heating value; the generators’ efficiency has to be on the same basis). Enter only what can be used.'

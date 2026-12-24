@@ -1872,7 +1872,9 @@ def test_the_hand_off_run_on_each_template(
         "mg.ic.baseline_keeps": ("not_evaluated", "warn", "not_run"),
     }
     # FUEL-TANK-1: the template's tank has an assumed size, which is no evidence.
-    assert verdicts["mg.fuel.autonomy"]["reason"].startswith("Reached, if the tank holds ")
+    assert verdicts["mg.fuel.autonomy"]["reason"].startswith(
+        "Reached, if the tank holds "
+    )
     assert {
         rule: r["reason"]
         for rule, r in verdicts.items()

@@ -24,7 +24,7 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 ## Agreed with GK A2 (go, 2026-12-24)
 
 - Carrier first, per unit, as above. Biogas is "not known" here: it is often made on the site. `bop.fuel_kind` itself stays as it is.
-- A tank size is never dropped in silence. All gensets on gas: "Not used: your gensets run on gas, which counts as a supply line". Mixed: the text names the gensets the tank serves; Links on their own fuel store keep that store.
+- A tank size is never dropped in silence. All gensets on gas: "Not used. Your generators run on gas, which counts as a supply line". Mixed: the text names the gensets the tank serves; Links on their own fuel store keep that store.
 - An assumed size never gives a plain pass: "Reached, if the tank holds X MWh (assumed)". An assumed size that is too small is "not decided", never "missed".
 - An efficiency of 1.0 counts as not entered for units that burn a fuel. One reader for this check, E4-43 and E4-42; assumed, and named in the verdict's sentence when the answer rests on it.
 - m³ of diesel: the text states the heating value, that it is the lower one, and that the efficiency is on the same basis.
@@ -37,7 +37,13 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 - With a grid connection and diesel: what #3290's rule asks for the site's own 24 h (owner). No template is like that today.
 - Off grid (both microgrids): the energy the gensets must supply in the 72 hours of the template's year with the highest need, / efficiency. Source: BBK, Band 13, p. 17.
 - Written into the template as a number. It does not follow later edits, so a site that grows can run dry.
-- As long as the size is marked assumed, the result says: "The tank size is this template's assumption: enough for the site's highest 72 hours of need while all its other supply works. That it passes this check follows from that choice and says nothing about your own tank. Enter your tank's size to check it." It can still run empty in the outage simulation: when other supply fails, when gensets charge batteries, or when a delivery takes longer than 72 h.
+- As long as the size is marked assumed, the result says: "Reached, if the tank holds 570 MWh (assumed). A template works its size out for the load it comes with: enough for the hardest 72 hours while all other supply works. That says nothing about your own tank. Enter your tank's size to check it." It can still run empty in the outage simulation: when other supply fails, when gensets charge batteries, or when a delivery takes longer than 72 h.
+
+## Sizes that the plan chooses (second pass, GK A2)
+
+- Fuel that is only assumed (this tank's size, a pipeline nobody confirmed) counts as nothing wherever the site can do without it, with every store and generator the plan sizes at its largest. The plan then builds what is missing, and the pass is a real one.
+- Where the site can't do without it, the answer stays open and names what it rests on; both, where either one would do.
+- Generators the plan sizes are sized for the load, whatever their fuel: an assumed tank or a confirmed pipeline counts as unlimited there (an unconfirmed pipeline too, though the site stays "not checked"), so only the size of the tank stays open.
 
 ## Tests
 

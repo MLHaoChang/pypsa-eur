@@ -386,7 +386,7 @@ def test_get_says_which_gensets_the_fuel_tank_serves(island):
     import pypsa
 
     for carrier, said in (
-        ("gas", "Not used: your gensets run on gas, which counts as a supply line."),
+        ("gas", "Not used. Your generators run on gas, which counts as a supply line."),
         ("diesel", None),
     ):
         n = pypsa.Network(nc)

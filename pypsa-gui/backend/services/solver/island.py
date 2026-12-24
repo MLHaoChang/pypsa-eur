@@ -844,7 +844,7 @@ PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is
 
 
 #: The same for Generators on gas: the pipeline is assumed from their carrier (owner, DC-GAS-SOURCE-1).
-PIPELINE_GENSETS_WORDS = ("the gensets run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
+PIPELINE_GENSETS_WORDS = ("the generators run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
                           "grid outage, tick “The fuel pipeline holds during a grid outage” in the backup requirements.")
 
 
@@ -859,9 +859,9 @@ def fuel_if_assumed(facts) -> str | None:
     more = f" {capital(fuel['why'])}" if fuel.get("why") else ""
     size = _mwh(tank["mwh"])[0]
     if tank["holds"]:
-        return (f"Reached, if the tank holds {size} MWh (assumed). The tank size is this template's assumption: enough for "
-                "the site's highest 72 hours of need while all its other supply works. That it passes this check follows "
-                "from that choice and says nothing about your own tank. Enter your tank's size to check it." + also + more)
+        return (f"Reached, if the tank holds {size} MWh (assumed). A template works its size out for the load it comes "
+                "with: enough for the hardest 72 hours while all other supply works. That says nothing about your own "
+                "tank. Enter your tank's size to check it." + also + more)
     need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
     lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
              if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
@@ -2539,8 +2539,9 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     states, lasts, kept = set(), [], set()
     try:
         steps_of = [sns_p for _, sns_p in _periods(sns)]
-        IF.check_work(len({bus_of(g) for g in fed}), k, max(map(len, steps_of)), _step_hours(steps_of[0]),
-                      float(hours), len(steps_of))
+        fuel = {bus_of(g) for g in fed}
+        IF.check_work(len(fuel), k, max(map(len, steps_of)), _step_hours(steps_of[0]), float(hours), len(steps_of),
+                      len(fuel & set(n.stores.bus[list(_levels_modelled(n))])))
     except ValueError as exc:
         raise IslandRefusal(str(exc)) from None
 
@@ -2630,6 +2631,34 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         for b in {*piped, *held}:
             energy[b] = math.inf
 
+        # Fuel nobody stated: a pipeline that may not hold, a tank size that is only assumed. Where the site can do
+        # without it, with every tank and genset that this solve sizes at its largest, nothing below counts on it:
+        # the plan builds what is missing.
+        assumed_tank = SITE_TANK in buses and tank[1]
+        doubtful = {*(() if pipeline_holds else piped), *([SITE_TANK] if assumed_tank else [])}
+        found: set[str] = set()                        # what this period leaves open
+        if doubtful:
+            largest = {b: power[b] if free else sum(
+                out_mw[g] * float(getattr(n, _LIST_NAMES[comp(g)]).at[g, "p_nom" if sizable_mw[g] is None else "p_nom_max"])
+                for g in gens_of[b] if out_mw[g] > 0) for b in buses}
+            most = [{b: max(0.0, largest[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
+            counted = {b: energy[b] if b == SITE_TANK or b in {*piped, *held} else max(0.0, sum(
+                usable[s] if var is None else own[b][2][s] * float(n.stores.at[s, "e_nom_max"])
+                for s, var in var_of[b].items() if var is None or own[b][2][s] > 0) - burnt[b]) * eta[b] for b in buses}
+            lasts_without = lambda gone: all(          # noqa: E731
+                IF.holds(load, h, c, {**counted, **dict.fromkeys(gone, 0.0)}) for c in most)
+            if not any(burnt[b] for b in doubtful) and lasts_without(doubtful):
+                energy.update(dict.fromkeys(doubtful, 0.0))
+            else:
+                # What it rests on; both where either one would do.
+                pipes = doubtful - {SITE_TANK}
+                on_pipe, on_tank = (bool(gone) and (any(burnt[b] for b in gone) or not lasts_without(gone))
+                                    for gone in (pipes, doubtful - pipes))
+                either = not (on_pipe or on_tank)
+                found |= {w for w, on, here in (("pipeline", on_pipe, pipes), ("assumed", on_tank, assumed_tank))
+                          if here and (on or either)}
+                doubtful = set()                       # the rows hold what they can; the answer stays open
+
         def needs(b, **given):
             """MWh of fuel ``b`` has to hold beside the others."""
             return burnt[b] + max(IF.need_of(b, load, h, c, {**energy, **given}) for c in cases) / eta[b]
@@ -2662,24 +2691,32 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 keep(b, entry)
         if not fails and not all(IF.holds(load, h, c, energy) for c in cases):
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
-        assumed_tank = SITE_TANK in buses and tank[1]
         if fails:
             # An assumed tank that is too small decides nothing, unless the site fails with any tank there.
             any_tank = {**energy, SITE_TANK: math.inf}
-            states.add("undecided" if assumed_tank and all(own[b][1] >= burnt[b] - 1e-9 for b in buses if tanks[b])
-                       and all(IF.holds(load, h, c, any_tank) for c in cases) else "fail")
+            found = {"undecided"} if assumed_tank and all(own[b][1] >= burnt[b] - 1e-9 for b in buses if tanks[b]) \
+                and all(IF.holds(load, h, c, any_tank) for c in cases) else {"fail"}
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
+        elif "assumed" in found and not lasts_without(()):
+            # Too small beside the largest tanks the plan may build.
+            found = {"undecided"}
+            lasts.append(IF.lasts_h(on_site, step_h, float(hours), most, counted))
+            out["buses"][SITE_TANK]["need_mwh"] = max(
+                out["buses"][SITE_TANK]["need_mwh"],
+                *(IF.need_of(SITE_TANK, load, h, c, counted) / eta[SITE_TANK] for c in most))
+        states |= found
+        if "fail" in found:
             continue                                   # a row on it would only make the solve infeasible
-        if piped and not pipeline_holds and not all(
-                IF.holds(load, h, c, {**energy, **dict.fromkeys(piped, 0.0)}) for c in cases):
-            states.add("pipeline")
-        if assumed_tank and not all(IF.holds(load, h, c, {**energy, SITE_TANK: 0.0}) for c in cases):
-            states.add("assumed")
-        if not any(tanks.values()) and (SITE_TANK not in buses or assumed_tank):
-            continue                                   # nothing the solve could size or keep
-        _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}], buses=buses, gens_of=gens_of,
-                   out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free,
-                   needs=needs, comp=comp, site_mwh=float(tank[0]) if tank else 0.0)
+        if doubtful:
+            note(f"Not counted, because it is only assumed: {', '.join(sorted(map(fuel_name, doubtful)))}.")
+        # An assumed tank that is too small says nothing of the gensets: the plan still sizes those, with any tank.
+        open_tank = {SITE_TANK} if "undecided" in found else set()
+        energy.update(dict.fromkeys(open_tank, math.inf))
+        _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
+                   buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
+                   eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held, *open_tank},
+                   capped=not free, needs=needs, comp=comp,
+                   site_mwh=float(tank[0]) if tank else 0.0)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
     if kept:
         out["kept_every_hour"] = sorted(kept)
@@ -2691,7 +2728,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         note(f"No efficiency is entered for {_named(guessed)}: {100 * FS.default_efficiency():.0f} % is assumed "
              "(a usual diesel engine, on the lower heating value).")
     if tank_words:
-        note(f"The tank size entered: {tank_words[0].lower()}{tank_words[1:]}")
+        note(f"Fuel tank on site: {tank_words}")
     if "fail" in states:
         out["status"] = "fail"
     elif "pipeline" in states and any(b["status"] == "pipeline" for name, b in out["buses"].items()
@@ -2783,24 +2820,29 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
-    if any(not isinstance(r, float) for r in reserve.values()):
+    # Also with no tank to hold a reserve in: the gensets of a pipeline still need the power.
+    if any(not isinstance(r, float) for r in reserve.values()) or (
+            capped and any(var is not None for var, _ in sized_g.values())):
+        # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
-        for i, lost in enumerate(losses):
-            use = {b: m.add_variables(lower=0.0, coords=[steps], name=f"Island-fuel-use-{b}-{i}{tag}") for b in buses}
-            m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps, steps.name),
-                              name=f"Island-fuel-load-{i}{tag}")
-            for b in buses:
-                if capped:
-                    lhs, fixed = use[b].to_linexpr(), -lost.get(b, 0.0)
-                    for g in gens_of[b]:
-                        var, mw = sized_g[g]
-                        fixed += out_mw[g] * mw
-                        if var is not None:
-                            lhs = lhs - out_mw[g] * var
-                    m.add_constraints(lhs <= fixed, name=f"Island-fuel-gensets-{b}-{i}{tag}")
-                if b in reserve:
-                    drawn = (use[b] * xr_series(pd.Series(h, steps), steps, steps.name)).sum() / eta[b]
-                    m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}-{i}{tag}")
+        ways = pd.RangeIndex(len(losses), name="outage_way")
+        use = {b: m.add_variables(lower=0.0, coords=[ways, steps], name=f"Island-fuel-use-{b}{tag}") for b in buses}
+        m.add_constraints(sum(use.values()) >= xr_series(pd.Series(load, steps), steps, steps.name),
+                          name=f"Island-fuel-load{tag}")
+        hours = xr_series(pd.Series(h, steps), steps, steps.name)
+        for b in buses:
+            if capped:
+                lhs, fixed = use[b].to_linexpr(), 0.0
+                for g in gens_of[b]:
+                    var, mw = sized_g[g]
+                    fixed += out_mw[g] * mw
+                    if var is not None:
+                        lhs = lhs - out_mw[g] * var
+                left = pd.Series([fixed - lost.get(b, 0.0) for lost in losses], ways)
+                m.add_constraints(lhs <= xr_series(left, ways, ways.name), name=f"Island-fuel-gensets-{b}{tag}")
+            if b in reserve:
+                drawn = (use[b] * hours).sum(steps.name) / eta[b]
+                m.add_constraints(reserve[b] - drawn >= burnt[b], name=f"Island-fuel-energy-{b}{tag}")
     of_model = _levels_modelled(n)
     for b, held in reserve.items():
         known = isinstance(held, float)

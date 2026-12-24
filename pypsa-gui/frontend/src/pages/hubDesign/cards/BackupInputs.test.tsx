@@ -125,13 +125,24 @@ describe('BackupInputs (section 5)', () => {
 
   it('takes the fuel tank in MWh, or in m³ of diesel with the conversion shown', async () => {
     const user = userEvent.setup()
+    const withTank = state({ ...CONFIG, requirements: { ...CONFIG.requirements, fuel_tank_mwh: { value: 570, source: 'assumed' } } })
+    vi.mocked(campusApi.island).mockResolvedValue(withTank)
     mount()
     await user.click(await screen.findByTestId('island-backup-edit'))
-    await user.type(screen.getByLabelText('Fuel tank on site (MWh)'), '600')
-    await user.click(screen.getByLabelText('Enter the fuel tank in m³ of diesel'))
-    // 600 MWh never turns into 600 m³ by a click.
-    expect((screen.getByLabelText('Fuel tank on site (m³ of diesel)') as HTMLInputElement).value).toBe('')
-    await user.type(screen.getByLabelText('Fuel tank on site (m³ of diesel)'), '57.3')
+    const unit = screen.getByLabelText('Unit of the fuel tank')
+    const m3 = () => screen.getByLabelText('Fuel tank on site (m³)') as HTMLInputElement
+    const mwh = () => screen.getByLabelText('Fuel tank on site (MWh)') as HTMLInputElement
+    // The unit converts the number and changes nothing that is saved.
+    await user.selectOptions(unit, 'm³ of diesel')
+    expect(m3().value).toBe('57')
+    expect((screen.getByTestId('island-backup-save') as HTMLButtonElement).disabled).toBe(true)
+    await user.selectOptions(unit, 'MWh')
+    expect(mwh().value).toBe('570')
+    // A number just typed is converted too, and an empty field stays empty.
+    await user.clear(mwh())
+    await user.selectOptions(unit, 'm³ of diesel')
+    expect(m3().value).toBe('')
+    await user.type(m3(), '57.3')
     expect(screen.getByTestId('island-backup-tank-converted').textContent).toBe('57.3 m³ of diesel = 573 MWh '
       + '(10 MWh per m³, the lower heating value; the generators’ efficiency has to be on the same basis). '
       + 'Enter only what can be used.')
@@ -142,7 +153,7 @@ describe('BackupInputs (section 5)', () => {
 
   it('says which generators the tank serves, once a size is there', async () => {
     const user = userEvent.setup()
-    const USE = 'Not used: your gensets run on gas, which counts as a supply line.'
+    const USE = 'Not used. Your generators run on gas, which counts as a supply line.'
     const withUse = (requirements: object) => ({ ...(state({ ...CONFIG,
       requirements: { ...CONFIG.requirements, ...requirements } }) as object), fuel_tank_use: USE }) as never
     vi.mocked(campusApi.island).mockResolvedValue(withUse({}))

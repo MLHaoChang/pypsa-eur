@@ -45,6 +45,20 @@ def test_one_tank_lasts_its_energy_over_the_load(energy, hours):
     assert F.holds(*DAY, {"a": 12.0}, {"a": energy}) is (hours == 24.0)
 
 
+@pytest.mark.parametrize("worst", [0, 1])
+def test_the_lost_genset_that_leaves_least_decides_how_long_the_tanks_last(worst):
+    """10 MW. With b's genset out a's 240 MWh last the day; with a's out b's 60 MWh last 6 h."""
+    cases = [{"a": 0.0, "b": 10.0}, {"a": 10.0, "b": 0.0}]
+    lasts = F.lasts_h(
+        np.full(48, 10.0),
+        1.0,
+        24.0,
+        cases if worst == 0 else cases[::-1],
+        {"a": 240.0, "b": 60.0},
+    )
+    assert lasts == pytest.approx(6.0, abs=1e-6)
+
+
 @pytest.mark.parametrize(
     "a,b,short", [(240.0, 0.0, 120.0), (120.0, 120.0, 0.0), (240.0, 100.0, 20.0)]
 )
@@ -158,20 +172,79 @@ def test_the_gensets_that_can_be_out_on_every_bus():
     units = {"a": [5.0, 3.0], "b": [4.0]}
     assert F.lost_units(units, 0) == [{}]
     assert F.lost_units(units, 1) == [{"a": 5.0}, {"b": 4.0}]
-    assert F.lost_units(units, 2) == [{"a": 8.0}, {"a": 5.0, "b": 4.0}, {"b": 4.0}]
+    assert F.lost_units(units, 2) == [{"a": 8.0}, {"a": 5.0, "b": 4.0}]
+    assert F.lost_units(units, 3) == F.lost_units(units, 4) == [{"a": 8.0, "b": 4.0}]
+    assert F.lost_units({"a": [], "b": []}, 1) == F.lost_units({}, 0) == [{}]
 
 
 def test_a_check_of_minutes_is_refused_before_it_starts():
     F.check_work(12, 1, 8760, 1.0, 24.0, 5)
+    F.check_work(12, 2, 8760, 1.0, 24.0, 1)
+    F.check_work(12, 4, 168, 1.0, 24.0, 1)  # a week: one step, its peak
     F.check_work(2, 2, 8760, 1.0, 720.0, 5)
     with pytest.raises(ValueError, match="at most 12 fuel buses, this site has 13"):
         F.check_work(13, 0, 48, 1.0, 24.0, 1)
     with pytest.raises(
-        ValueError, match="1,365 ways for 4 spare gensets on 12 fuel buses"
+        ValueError, match=r"4 spare gensets on 12 fuel buses, for 24 h\. Lower “Genset"
     ):
         F.check_work(12, 4, 8760, 1.0, 24.0, 1)
-    with pytest.raises(ValueError, match="at most 50,000,000 are allowed"):
+    with pytest.raises(ValueError, match="too large for the fuel check"):
         F.check_work(12, 500, 8760, 1.0, 24.0, 1)
+    with pytest.raises(ValueError, match="1 spare genset on 1 fuel bus, for 8000 h"):
+        F.check_work(1, 1, 8760, 1.0, 8000.0, 1)  # the outages to look through
+    F.check_work(1, 1, 8760, 1.0, 24.0, 1, levels=1)
+
+
+@pytest.mark.parametrize(
+    "limit, under, over, said",
+    [
+        ("MOST_BUSES", (12, 0, 48, 1.0, 24.0, 1), (13, 0, 48, 1.0, 24.0, 1), "Join"),
+        # 1 way x 2 sets x 24 steps + 8,760 x 24 steps of outages
+        (
+            "MOST_WORK",
+            (1, 1, 8760, 1.0, 24.0, 1),
+            (1, 1, 8760, 1.0, 25.0, 1),
+            "Lower “Genset",
+        ),
+        # 3 ways x 3 buses x 24 steps
+        (
+            "MOST_ROWS",
+            (3, 1, 8760, 1.0, 24.0, 1),
+            (3, 1, 8760, 1.0, 25.0, 1),
+            "or join fuel",
+        ),
+        # 4 buses squared x 1,000 steps
+        (
+            "MOST_LEVELS",
+            (4, 0, 1000, 1.0, 24.0, 1, 4),
+            (4, 0, 1001, 1.0, 24.0, 1, 4),
+            "longer time steps",
+        ),
+    ],
+)
+def test_each_limit_holds_to_the_last_step(monkeypatch, limit, under, over, said):
+    at = {
+        "MOST_BUSES": 12,
+        "MOST_WORK": 210_288,
+        "MOST_ROWS": 216,
+        "MOST_LEVELS": 16_000,
+    }
+    monkeypatch.setattr(F, limit, at[limit])
+    F.check_work(*under)
+    with pytest.raises(ValueError, match=said):
+        F.check_work(*over)
+
+
+def test_the_refusal_names_only_what_helps():
+    with pytest.raises(ValueError) as no_spare:
+        F.check_work(1, 0, 8760, 1.0, 8000.0, 1)
+    assert "redundancy" not in str(no_spare.value) and "join" not in str(no_spare.value)
+    with pytest.raises(
+        ValueError, match="on 5 fuel buses, in 8,760 time steps"
+    ) as levels:
+        F.check_work(5, 1, 8760, 1.0, 24.0, 1, levels=5)
+    assert "Lower" not in str(levels.value)
+    F.check_work(4, 1, 8760, 1.0, 24.0, 1, levels=4)
 
 
 @pytest.mark.live_solve
@@ -189,6 +262,24 @@ def test_a_site_with_too_much_to_check_is_refused_in_words(buses, k, said):
 
 
 # ── the island check on a network (the table of issue E4-19) ───────────────
+
+
+@pytest.mark.live_solve
+def test_only_tanks_with_a_known_level_make_a_long_plan_too_large(monkeypatch):
+    monkeypatch.setattr(F, "MOST_LEVELS", 191)  # two buses, 48 steps: 4 x 48 = 192
+    for level, refused in (({}, True), ({"e_cyclic": False}, False)):
+        n = _net({"e_nom": 600.0, **level}, eta=(0.4, 0.4), supply=50.0)
+        n.add("Bus", "f1", carrier="diesel")
+        n.add("Store", "t1", bus="f1", e_nom=600.0, **{"e_cyclic": True, **level})
+        n.add("Generator", "d1", bus="f1", p_nom=50.0)
+        n.links.loc["g1", "bus0"] = "f1"
+        rows = []
+        real = I._fuel_rows
+        with monkeypatch.context() as m:
+            m.setattr(I, "_fuel_rows", lambda *a, **k: (rows.append(1), real(*a, **k)))
+            out = _survival(n, _island(n))
+        assert ("on 2 fuel buses" in str(out["reason"])) is refused, out
+        assert bool(rows) is not refused  # refused before a row is built
 
 
 def _net(*tanks, eta=(0.4,), mw=12.0, supply=None, load=10.0, hours=48):
@@ -581,6 +672,90 @@ def test_a_pipeline_is_neither_a_pass_nor_a_fail_until_the_user_says_it_holds():
         {"e_nom": 60.0}, supply=50.0
     )  # with a tank and a supply only the tank counts
     assert _survival(n, _island(n))["state"] == S.FAILS
+
+
+def _beside_a_pipeline(tank, **gensets):
+    """One genset on a drawn supply and one on a tank with a supply of its own, each able to carry the 10 MW."""
+    n = _net(eta=(0.4, 0.4), supply=50.0)
+    _second_bus(n, **tank)
+    n.add("Generator", "delivery2", bus="fuel2", p_nom=50.0)
+    for column, value in gensets.items():
+        n.links.loc["g1", column] = value
+    return n
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("holds, built", [(False, 600.0), (True, 0.0)])
+def test_a_tank_to_size_does_not_count_on_a_pipeline_nobody_said_would_hold(
+    holds, built
+):
+    n = _beside_a_pipeline(SIZED)
+    island = _island(n, fuel_pipeline_holds=holds)
+    fuel = _planned(n, island)
+    assert fuel["status"] == "row"
+    assert n.stores.at["t2", "e_nom_opt"] == pytest.approx(built, abs=1e-2)
+    # the plan it gives is judged the same
+    n.stores.loc["t2", ["e_nom", "e_nom_extendable"]] = [built, False]
+    assert _survival(n, island)["state"] == S.SURVIVES
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "tank, gensets",
+    [
+        ({**SIZED, "e_nom_max": 300.0}, {}),
+        (SIZED, {"p_nom": 5.0 / 0.4}),
+        (SIZED, {"p_nom_extendable": True, "p_nom_max": 5.0 / 0.4}),
+        ({**SIZED, "e_max_pu": 0.0}, {}),
+    ],
+)
+def test_a_site_that_needs_the_pipeline_is_solved_and_not_judged(tank, gensets):
+    """A tank or a genset that cannot be made large enough: no plan without the pipeline, so the question stays."""
+    n = _beside_a_pipeline(tank, **gensets)
+    island = _island(n)
+    if "p_nom_max" in gensets:
+        island["units"]["g1"]["values"]["unit_mw"] = 5.0
+    assert _planned(n, island)["status"] == "pipeline"
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("holds, status", [(True, "row"), (False, "pipeline")])
+@pytest.mark.parametrize("k, built", [(0, 10.0), (1, 15.0)])
+def test_a_genset_to_size_on_a_pipeline_gets_the_power_of_the_load(
+    holds, status, k, built
+):
+    """Only the fuel asks for it: the battery carries the hour until a genset has to run. Units of 5 MW."""
+    n = _net(eta=(0.4, 0.4), supply=50.0)
+    gensets = ["g0", "g1"]
+    n.links.loc[gensets, ["p_nom", "p_nom_extendable", "capital_cost"]] = 0.0, True, 1.0
+    island = _island(n, k=k, fuel_pipeline_holds=holds)
+    for g in gensets:
+        island["units"][g]["values"]["unit_mw"] = 5.0
+    assert _planned(n, island)["status"] == status
+    assert 0.4 * n.links.p_nom_opt[gensets].sum() == pytest.approx(built, abs=1e-2)
+
+
+@pytest.mark.live_solve
+def test_a_burner_on_a_pipeline_needs_the_pipeline():
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    assert _survival(n, _island(n))["state"] == S.SURVIVES
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    out = _survival(n, _burner(n, _island(n)))
+    assert out["state"] == S.NOT_EVALUATED and "comes by pipeline" in out["reason"]
+
+
+@pytest.mark.live_solve
+def test_a_level_kept_every_hour_does_not_lean_on_the_pipeline():
+    n = _beside_a_pipeline({"e_nom": 900.0})
+    n.generators.loc["delivery2", "marginal_cost"] = 90.0
+    n.links.loc["tie", "p_nom"] = 0.0
+    n.generators_t.p_max_pu["delivery2"] = [1.0] * 24 + [0.0] * 24
+    n.generators_t.p_max_pu["delivery"] = [1.0] * 40 + [
+        0.0
+    ] * 8  # the end of the day burns the tank
+    n.storage_units.loc["bess", ["p_nom_extendable", "capital_cost"]] = True, 1.0
+    _planned(n, _island(n))
+    assert n.stores_t.e["t2"].min() == pytest.approx(600.0, abs=1e-2)
 
 
 def test_hours_that_round_to_the_goal_are_shown_apart_from_it():
