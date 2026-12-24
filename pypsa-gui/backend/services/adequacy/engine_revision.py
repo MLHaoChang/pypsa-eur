@@ -35,13 +35,17 @@ a load, loads that nothing open joins hold a pass back, and stores that reach
 only some loads give no more than those need. An older study is marked when that
 is so for some supply or load of its network
 (``link_supply.reach_matters``), or when that network is not at hand.
+
+Revision 18 (E4-52): a load that no branch joins to the site or to the grid
+used to drop out of the certification. An older study is marked when its
+network has one (``archetypes.unconnected_loads``) or is not at hand.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 11
+ENGINE_REVISION = 18
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -77,7 +81,8 @@ def outdated(record, n=None) -> bool:
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         or (made_with < 8 and not _proved(_no_run_up, n))
-        or not _proved(_reach_does_not_matter, n)
+        or (made_with < 11 and not _proved(_reach_does_not_matter, n))
+        or not _proved(_every_load_is_connected, n)
     )
 
 
@@ -85,6 +90,12 @@ def _reach_does_not_matter(n) -> bool:
     from services.adequacy.link_supply import reach_matters
 
     return not reach_matters(n)
+
+
+def _every_load_is_connected(n) -> bool:
+    from services.adequacy.archetypes import unconnected_loads
+
+    return not unconnected_loads(n)[0]
 
 
 def corrected_fields(payload) -> dict:

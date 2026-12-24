@@ -605,6 +605,7 @@ def _stage_mc_certify(st: _Study) -> None:
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
         return _not_established(f"MC certification failed: {exc}")
+    st.pack_notes.extend(boundary.get("loads_left_out", ()))
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
     scope = frozen.scope or {}
