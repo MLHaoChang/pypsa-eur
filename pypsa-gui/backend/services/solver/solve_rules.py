@@ -18,7 +18,12 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import (
+    candidate_start,
+    committable_ramp,
+    island_site,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -138,6 +143,11 @@ def _margin_rings(n, cfg) -> bool:
     return ring_changes_the_margin(n, cfg)
 
 
+def _island_serves_over_its_own_network(n, cfg) -> bool:
+    """E1-60: the island rows compared sums, without the losses and ratings on the way to the critical loads."""
+    return bool(getattr(cfg, "island_constraints", False)) and island_site.reaches(n)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
 #: the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -164,6 +174,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
+    island_site.RULE: (island_site.VERSION, _island_serves_over_its_own_network),
 }
 
 

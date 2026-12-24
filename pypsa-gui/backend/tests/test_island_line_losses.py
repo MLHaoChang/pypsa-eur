@@ -64,7 +64,7 @@ def test_a_study_from_before_the_losses_reads_as_not_checked(project):
     ce.run_island_study(project)
     path = ce._island_paths(project)[1]
     stored = json.loads(path.read_text())
-    assert stored.pop("line_losses") is False
+    assert stored.pop("line_losses") is False and stored["site_balance"]
     path.write_text(json.dumps(stored))  # as an earlier version wrote it
     d = project_registry.project_dir(project)
 
@@ -128,3 +128,14 @@ def test_settings_that_cannot_be_read_give_no_losses(project):
     (d / "solver_config.json").write_text("{not json")
     assert run_actions._mg_options(d) == {}
     assert ce.island_study_outdated(d, {"variants": {}}) is None
+
+
+def test_a_study_from_before_the_site_balance_reads_as_not_checked(project):
+    ce.run_island_study(project)
+    path = ce._island_paths(project)[1]
+    stored = json.loads(path.read_text())
+    del stored["site_balance"]
+    path.write_text(json.dumps(stored))
+    variant = ce.get_island(project)["study"]["variants"]["seamless"]
+    assert variant["status"] == "not_checked"
+    assert variant["reason"] == ce.ISLAND_SITE_CHANGED

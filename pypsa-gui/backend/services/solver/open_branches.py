@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -204,36 +205,58 @@ def define_voltage_law(n, sns: pd.Index) -> None:
         and not renamed_rings(n, sns, multi)
     ):
         return own(n, sns)
+    flows = {
+        cls: n.model[f"{cls}-s"] for cls in LINES if f"{cls}-s" in n.model.variables
+    }
+    return _write(n, sns, flows, law, ROWS, topology=True)
+
+
+def ring_rows(n, sns: pd.Index, flows: dict[str, object], name: str) -> None:
+    """The same rows for other ``flows`` over some of the network's branches (`island_site`). A line that the solve
+    sizes splits them at the impedance it has in this solve, also while the search looks around a plan: the solve
+    with the sizes held decides."""
+    law = getattr(n, "_ring_law", None)
+    if law is not None and law.flows is not None:
+        law = replace(law, flows=None)
+    _write(n, sns, flows, law, name, topology=False)
+
+
+def _write(
+    n, sns: pd.Index, flows: dict, law, rows_name: str, *, topology: bool
+) -> None:
     from services.solver import built_rings
 
     import xarray as xr
     from linopy import LinearExpression
 
-    m = n.model
+    m, multi = n.model, bool(n._multi_invest)
     nothing = carries_nothing(n, sns)
     n.calculate_dependent_values()
-    column = {
-        cls: pd.Index(m[f"{cls}-s"].indexes["name"])
-        for cls in LINES
-        if f"{cls}-s" in m.variables
-    }
-    label = {cls: m[f"{cls}-s"].labels.to_numpy() for cls in column}
+    column = {cls: pd.Index(flow.indexes["name"]) for cls, flow in flows.items()}
+    label = {cls: flow.labels.to_numpy() for cls, flow in flows.items()}
     rows: list[tuple[np.ndarray, int, list[tuple[Branch, float]]]] = []
     for period, at in _periods(sns, multi):
         there = _there(n, period)
         ends = _ends(n, there)
+        if not topology:
+            ends = {
+                (c, x): e
+                for (c, x), e in ends.items()
+                if c in column and x in column[c]
+            }
         always = [b for b in ends if nothing[b[0]][b[1]].to_numpy()[at].all()]
         # N-1 reads the sub-networks for its outage factors, and the results their angles.
-        with without(n, always):
-            n.determine_network_topology(
-                investment_period=period, skip_isolated_buses=True
-            )
+        if topology:
+            with without(n, always):
+                n.determine_network_topology(
+                    investment_period=period, skip_isolated_buses=True
+                )
         reactance = by_reactance(n)
         z = {
-            (cls, name): x if reactance[ends[cls, name][0]] else r
+            (cls, name): x if reactance[bus0] else r
             for cls, names in there.items()
-            for name, x, r in n.c[cls]
-            .static.loc[names, ["x_pu_eff", "r_pu_eff"]]
+            for name, bus0, x, r in n.c[cls]
+            .static.loc[names, ["bus0", "x_pu_eff", "r_pu_eff"]]
             .itertuples()
         }
         # As PyPSA: a transformer without a size has no finite impedance, and closes no ring.
@@ -277,7 +300,7 @@ def define_voltage_law(n, sns: pd.Index) -> None:
                 right[hours, i] -= held
     some = next(iter(column))
     coords = {
-        "snapshot": m[f"{some}-s"].coords["snapshot"],
+        "snapshot": flows[some].coords["snapshot"],
         "cycle": np.arange(size[1]),
     }
     dims = ("snapshot", "cycle", "_term")
@@ -288,7 +311,7 @@ def define_voltage_law(n, sns: pd.Index) -> None:
         (names >= 0).any(axis=2), dims=("snapshot", "cycle"), coords=coords
     )
     rhs = xr.DataArray(right, dims=dims[:2], coords=coords) if tangent else 0.0
-    m.add_constraints(lhs, "=", rhs, name=ROWS, mask=mask)
+    m.add_constraints(lhs, "=", rhs, name=rows_name, mask=mask)
     return None
 
 

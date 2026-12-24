@@ -12,6 +12,8 @@ follow the resistance that PyPSA fills in for a line with a type only during its
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -25,14 +27,49 @@ FINE = 24
 
 def define_losses(n, sns, component: str, *args, **kwargs) -> None:
     """In place of PyPSA's rows, whose tolerances (``args``, ``kwargs``) say how many segments a line gets."""
-    from services.solver import built_rings
-
     c = n.components[component]
     if n.has_scenarios:
         define_losses.pypsa_original(n, sns, component, *args, **kwargs)
         return
     if c.static.empty or component not in n.passive_branch_components:
         return
+    flow, loss = (n.model[f"{component}-{of}"] for of in ("s", "loss"))
+    add_rows(n, sns, component, flow, loss)
+
+
+def add_rows(n, sns, component: str, flow, loss, prefix: str = "") -> None:
+    """The rows for these flows and losses, whose branches may be a part of the network's."""
+    c = n.components[component]
+    for kind, curve, size, ends in _curves(n, c):
+        names = curve.index.intersection(flow.indexes["name"])
+        if len(names):
+            size = None if size is None else size[names]
+            _rows(n, sns, c, kind, curve[names], size, ends, flow, loss, prefix)
+
+
+def at_today(n, component: str) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Per branch the segments of its loss, as slope and what comes off it, at the size it has or else at its largest."""
+    c = n.components[component]
+    out = {}
+    for _kind, curve, size, ends in _curves(n, c):
+        for name in curve.index:
+            row = c.static.loc[name]
+            today = [float(row["s_nom"]), float(row["s_nom_max"])]
+            if size is not None:
+                today.insert(0, float(size[name]))
+            mva = next((x for x in today if x > 0 and np.isfinite(x)), None)
+            if mva is None:
+                continue
+            low, high = ends[name].to_numpy()[:-1], ends[name].to_numpy()[1:]
+            out[name] = curve[name] * (low + high), curve[name] * low * high * mva
+    return out
+
+
+def _curves(n, c) -> Iterator[tuple[str, pd.Series, pd.Series | None, pd.DataFrame]]:
+    """For ``_rows``: the kind of branch, its curve, its size and its segments."""
+    from services.solver import built_rings
+
+    component = c.name
     df = c.static.loc[list(c.active_assets)]
     follows = built_rings.impedance_sizes(n, component)
     sized = [name for name in df.index if name in follows]
@@ -48,7 +85,7 @@ def define_losses(n, sns, component: str, *args, **kwargs) -> None:
             finally:
                 back()
                 n.calculate_dependent_values()
-        _rows(n, sns, c, "sized", per_mva, None, _shares(sized))
+        yield "sized", per_mva, None, _shares(sized)
     # The others have one resistance at every size.
     others = df.loc[df.index.difference(sized)]
     chosen = others["s_nom_extendable"].astype(bool)
@@ -56,7 +93,7 @@ def define_losses(n, sns, component: str, *args, **kwargs) -> None:
     if len(fixed):
         size = others.loc[fixed, "s_nom"]
         curve = _resistance(c, fixed) * size
-        _rows(n, sns, c, "fixed", curve, size, _shares(fixed))
+        yield "fixed", curve, size, _shares(fixed)
     if len(kept):
         if names := without_a_largest_size(n):
             raise ValueError(largest_size_message(names))
@@ -64,7 +101,7 @@ def define_losses(n, sns, component: str, *args, **kwargs) -> None:
         size = size.where(np.isfinite(size), 0.0)  # no resistance, so no loss
         resistance = _resistance(c, kept)
         curve, shares = resistance * size, _fine_shares(resistance, size)
-        _rows(n, sns, c, "kept", curve, size, shares)
+        yield "kept", curve, size, shares
 
 
 def _shares(names) -> pd.DataFrame:
@@ -116,7 +153,9 @@ def _resistance(c, names: list[str]) -> pd.Series:
     return resistance.where(np.isfinite(resistance) & (resistance > 0), 0.0)
 
 
-def _rows(n, sns, c, kind: str, curve: pd.Series, size, ends: pd.DataFrame) -> None:
+def _rows(
+    n, sns, c, kind: str, curve: pd.Series, size, ends: pd.DataFrame, flow, loss, prefix
+) -> None:
     """``curve``: loss times size over the square of the flow, the same at every size. ``size``: None where the solve
     chooses it. ``ends``: where the segments of each branch end, as shares of the size."""
     names = list(curve.index)
@@ -126,7 +165,7 @@ def _rows(n, sns, c, kind: str, curve: pd.Series, size, ends: pd.DataFrame) -> N
         return xr.DataArray(array, dims="name", coords={"name": names})
 
     m = n.model
-    loss, flow = (m[f"{c.name}-{of}"].sel(name=names) for of in ("loss", "s"))
+    loss, flow = (of.sel(name=names) for of in (loss, flow))
     curve = each(curve)
     pu = c.da.s_max_pu.sel(snapshot=sns, name=names)
     at = xr.DataArray(
@@ -139,7 +178,7 @@ def _rows(n, sns, c, kind: str, curve: pd.Series, size, ends: pd.DataFrame) -> N
 
     def add(name: str, left, share, sign: str, on) -> None:
         """``left`` against ``share`` of the size."""
-        name = f"losses_{name}_{kind}_{c.name}"
+        name = f"{prefix}losses_{name}_{kind}_{c.name}"
         if size is None:
             m.add_constraints(
                 left - share * m[f"{c.name}-s_nom"].sel(name=names),

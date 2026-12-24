@@ -1322,19 +1322,35 @@ def mg_skipped(project_dir) -> list:
     return [k for k in MG_SKIPPED if on.get(k)]
 
 
-def _mg_options(project_dir) -> dict:
-    """What the check's solve takes over from the project's saved solver settings: its line losses. Settings that
-    can't be read are named by `mg_skipped`."""
+def _mg_config(project_dir):
+    """The project's saved solver settings; None when they can't be read, which `mg_skipped` names."""
     from routers.projects import _solver_config_from_dict
     from services.campus_electrical_service import SOLVER_CONFIG_FILE
-    from services.solver import line_losses
 
     path = Path(project_dir) / SOLVER_CONFIG_FILE
     try:
         raw = json.loads(path.read_text()) if path.is_file() else {}
-        return line_losses.solve_kwargs(_solver_config_from_dict(raw))
+        return _solver_config_from_dict(raw)
     except Exception:  # noqa: BLE001 — as in `mg_skipped`
-        return {}
+        return None
+
+
+def _mg_options(project_dir) -> dict:
+    """What the check's solve takes over from the project's own: its line losses."""
+    from services.solver import line_losses
+
+    return line_losses.solve_kwargs(_mg_config(project_dir))
+
+
+def mg_counts(n, project_dir) -> dict:
+    """What the check counts on this network today: the solve rules that reach it and whether line losses are on.
+    An app update or a changed setting moves it, and then a stored verdict is no longer the project's."""
+    from services.solver import island_site, solve_rules
+
+    rules = solve_rules.touching(n, _mg_config(project_dir))
+    if island_site.reaches(n):  # the check has these rows also where the project's solve has not
+        rules[island_site.RULE] = island_site.VERSION
+    return {"solve_rules": rules, "line_losses": bool(_mg_options(project_dir))}
 
 
 def _locked(ctx, read):
@@ -1455,6 +1471,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                 copy_network(ctx.network),
                 mg_skipped(project_dir),
                 _mg_options(project_dir),
+                mg_counts(ctx.network, project_dir),
             )
 
         try:
@@ -1463,7 +1480,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             return stop("mg_" + exc.state, str(exc))
         if inputs is None:
             return stop("mg_busy", "the project is busy; run the check again")
-        revision, island, settings, n, skipped, options = inputs
+        revision, island, settings, n, skipped, options, counts = inputs
         if settings != frozen["settings_digest"]:
             return stop(
                 "mg_island_changed",
@@ -1496,6 +1513,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                     "network_revision": revision,
                     "solves": len(calls),
                     "skipped": skipped,
+                    "counts": counts,
                 },
                 default=str,
             )
@@ -2034,7 +2052,18 @@ def mg_shape_ok(result) -> bool:
     return True
 
 
-def mg_outcome(task, revision, settings) -> dict:
+def _counts_moved(held, now) -> bool:
+    """Whether `mg_counts` says more or something else today than a stored result's. A result from before it was
+    written counted no rule and no line losses, so it stands where none reaches the network."""
+    held = held if isinstance(held, dict) else {}
+    rules = held.get("solve_rules")
+    rules = rules if isinstance(rules, dict) else {}
+    return bool(held.get("line_losses")) != now["line_losses"] or any(
+        rules.get(name) != version for name, version in now["solve_rules"].items()
+    )
+
+
+def mg_outcome(task, revision, settings, counts=None) -> dict:
     """The gate's read of the run's latest island check (study harness 12b):
     `{"state", "result"}` for a current `survives` or `fails`, else
     `{"no_evidence": state, "reason": words}`. Current means the result's
@@ -2070,6 +2099,11 @@ def mg_outcome(task, revision, settings) -> dict:
             "reason": "the island settings changed after the island check ran",
         }
     if state in (island_survival.SURVIVES, island_survival.FAILS):
+        if counts is not None and _counts_moved(result.get("counts"), counts):
+            return {
+                "no_evidence": "counts_changed",
+                "reason": "an app update or a solver setting changed what the island check counts, after it ran",
+            }
         return {"state": state, "result": result}
     if state in (island_survival.NOT_SOLVED, island_survival.NOT_EVALUATED):
         return {

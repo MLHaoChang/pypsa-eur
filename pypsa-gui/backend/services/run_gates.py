@@ -1277,7 +1277,9 @@ def _mg_survival(env):
         return island
     if not hasattr(env.ctx, "network_revision"):
         return NoEvidence("edited", "the network's edit counter cannot be read")
-    out = run_actions.mg_outcome(env.task, dirty_state.revision(env.ctx), run_actions.settings_digest(island))
+    counts = run_actions.mg_counts(env.ctx.network, run_actions._project_dir(env.project))
+    out = run_actions.mg_outcome(
+        env.task, dirty_state.revision(env.ctx), run_actions.settings_digest(island), counts)
     if "no_evidence" in out:
         return NoEvidence(out["no_evidence"], out["reason"])
     skipped = [run_actions.MG_SKIPPED.get(k, str(k)) for k in out["result"]["skipped"]]
