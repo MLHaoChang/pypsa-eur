@@ -2230,12 +2230,11 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in all 10 island "
-            "hours it looks at: the largest load step in every one, and in some of them also the loss "
-            "of a unit or of the PV. A battery counts only with the energy it has stored, and in most "
-            "of these hours at least one battery is empty. The island rows are off, so the plan is "
-            "not sized for these events. Keeping DIESEL_1 running at 0.9 MW makes hours 45 and 69 "
-            "pass; in the other eight no single diesel is enough.",
+            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
+            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
+            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 55 of these hours a battery is empty or "
+            "full. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
