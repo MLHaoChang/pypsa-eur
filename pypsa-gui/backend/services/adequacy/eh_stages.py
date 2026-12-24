@@ -532,6 +532,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     from services.adequacy.connected import import_hours
     imports = import_hours(n, {lk: orient[lk] for lk in links})
     reach_notes: list[str] = []
+    from services.adequacy.rare_outages import quoted as _quoted
     for lk in links:
         g, h = orient[lk]
         cap_max_mw, cap_series = actx.capacity_series(lk, ldf.loc[lk])
@@ -550,13 +551,17 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             sending = delivered * eff
         # E4-38: it brings power only while something can feed it and an open
         # path leads on to a load.
-        counts, why_not, aside_h = imports[lk]
-        aside = delivered * aside_h if aside_h.any() else None
+        counts, why_not, fills = imports[lk]
+        aside_h = np.logical_or.reduce([np.zeros(H, dtype=bool), *fills.values()])
+        aside = delivered * aside_h if (delivered * aside_h).any() else None
         aside_sending = None if aside is None else sending * aside_h
         if why_not and float(delivered.max(initial=0.0)) > 0.0:
             delivered, sending = delivered * counts, sending * counts
             if counts.any() or aside is not None:
-                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}.")
+                reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}." + (
+                    "" if aside is None else
+                    f" In {int((aside > 0).sum())} of them it still charges {_quoted(sorted(fills))}, with what "
+                    "its grid has left. A grid that is not simulated is taken to have enough."))
         else:
             why_not = None
         cap_max = float(delivered.max()) if H else 0.0

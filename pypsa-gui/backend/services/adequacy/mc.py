@@ -863,7 +863,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         hidden=hidden,
         spare=spare,
         aside=aside,
-        stores_differ=stores_differ(n, seen, zip(storage, store_buses)),
+        stores_differ=stores_differ(n, seen, zip(storage, store_buses), aside),
         demand=None if seen is None or ports else sum(mw for _l, _b, mw in seen.wants),
     )
 

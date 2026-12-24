@@ -228,6 +228,11 @@ def test_an_import_that_lands_next_door_charges_the_battery_too(model):
     fleet = sampled_fleet(n)
     assert [a.units for a in fleet.aside] == ([("link:poc",)] if model == "sampled" else [()])  # fmt: skip
     assert _run(fleet)[1] == pytest.approx(0.0, abs=1e-6)
+    assert any(
+        "In 24 of them it still charges “battery”, with what its grid has left. A grid that is not simulated is taken to have enough."
+        in note
+        for note in fleet.fleet_notes
+    ), fleet.fleet_notes
 
 
 def _by_the_study(grid_mw, *, town=0.0, out=1e-9, store=0.0, model="sampled", weak=False, by_time=False, second=None):
@@ -351,20 +356,31 @@ def test_the_study_with_a_grid_area_and_with_pockets_charges_the_same(where, by_
     assert lacks(ZonalInputs(hub=without, areas=areas)) == pytest.approx(116.52)
 
 
-def _two_batteries(same=False):
+def _two_batteries(kind):
+    """A second battery beside the first, unlike it in one thing."""
     n = _site()
-    bus = n.storage_units["bus"].iloc[0]
-    other = next(b for b in n.loads["bus"] if b != bus)
-    n.add("StorageUnit", "second", bus=bus if same else other, p_nom=5.0, max_hours=2.0)
+    kw = dict(p_nom=5.0, max_hours=4.2, carrier="battery") | RATED | {"outage_rate_value": 0.02}  # fmt: skip
+    if kind == "charged in other hours":  # GK A2's case: behind a way that is open to the loads only
+        n = _net(H, ["site"])
+        n.add("Load", "load", bus="site", p_set=10.0)
+        n.add("Generator", "set", bus="site", p_nom=15.0, carrier="gas", **UP)
+        n.add("StorageUnit", "battery", bus="site", p_nom=5.0, max_hours=4.2, **{k: v for k, v in kw.items() if k not in ("p_nom", "max_hours")})  # fmt: skip
+        n.add("Bus", "yard", carrier="AC")
+        n.add("Link", "way", bus0="yard", bus1="site", p_nom=50.0, carrier="AC")
+        n.links["eh_role"] = ""
+    bus = {"other loads": "site", "charged in other hours": "yard"}.get(kind, "next door")  # fmt: skip
+    kw |= {"longer": {"max_hours": 8.0}, "less efficient": {"efficiency_dispatch": 0.8}}.get(kind, {})  # fmt: skip
+    n.add("StorageUnit", "second", bus=bus, **kw)
     return n
 
 
-@pytest.mark.parametrize("same", [False, True], ids=["unlike", "like"])
-def test_a_miss_with_unlike_batteries_names_their_order(same):
+@pytest.mark.parametrize("kind", ["alike", "other loads", "charged in other hours", "longer", "less efficient"])  # fmt: skip
+def test_a_miss_with_unlike_batteries_names_their_order(kind):
     from services.adequacy.connected import STORE_ORDER
     from services.adequacy.mc_loop_runner import _goal_block
 
-    fleet = sampled_fleet(_two_batteries(same))
+    fleet = sampled_fleet(_two_batteries(kind))
+    same = kind == "alike"
     assert fleet.stores_differ is not same
     metrics = {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 100}
     goal = {"value": 3.0, "source": "stored"}

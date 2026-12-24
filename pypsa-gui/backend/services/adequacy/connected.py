@@ -183,9 +183,9 @@ def _targets(wants) -> dict[str, np.ndarray]:
     return out
 
 
-def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, np.ndarray]]:
-    """``{Link: (hours it brings power in, why not in the others, those of them
-    in which it is fed and leads to a store, but to no load)}`` for the
+def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, dict]]:
+    """``{Link: (hours it brings power in, why not in the others, {store: those
+    of them in which it is fed and leads to it, but to no load})}`` for the
     import Links ``{name: (grid bus, site bus)}``: a supply must be able to
     feed it, and an open path must lead from it to a load, both without the
     import Links themselves."""
@@ -200,8 +200,8 @@ def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, np.ndarray
     reached = reach(n, _targets(wants), without=without) if wants else {}
     from services.solver.storage_inventory import list_storages
 
-    stores = {str(e.bus) for e in list_storages(n)}
-    charges = reach(n, stores, without=without)
+    stores = [(str(e.name), str(e.bus)) for e in list_storages(n)]
+    charges = {at: reach(n, [at], without=without) for at in {at for _s, at in stores}}
     out = {}
     for name, (grid, site) in links.items():
         fed, on = (
@@ -223,7 +223,11 @@ def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, np.ndarray
         out[name] = (
             fed & on,
             " and ".join(why) or None,
-            fed & ~on & charges[str(site)],
+            {
+                store: when
+                for store, at in stores
+                if (when := fed & ~on & charges[at][str(site)]).any()
+            },
         )
     return out
 
@@ -345,15 +349,30 @@ STORE_ORDER = (
 )
 
 
-def stores_differ(n, seen: Connected | None, stores) -> bool:
-    """Whether two of ``(name, bus)`` reach other loads, or the same ones in
-    other hours."""
-    buses = {str(bus) for _name, bus in stores}
-    if seen is None or len(buses) < 2:
+def stores_differ(n, seen: Connected | None, stores, aside=()) -> bool:
+    """Whether two of ``(StorageSpec, bus)`` are unlike in what the order they
+    give in turns on: the loads they reach and when, the hours they can charge
+    in (``aside``: also behind a shut connection), how long they last at full
+    power, or their efficiency."""
+    stores = [(s, str(bus)) for s, bus in stores if s.p_nom_mw > 0]
+    if seen is None or len(stores) < 2:
         return False
     opened = [_open(w) for _name, w in seen.ways]
     to = [reach_through(n, opened, [at]) for at in {at for _l, at, _mw in seen.wants}]
-    return len({b"".join(when[bus].tobytes() for when in to) for bus in buses}) > 1
+    always = np.ones(len(n.snapshots), dtype=bool)
+
+    def kind(s, bus) -> tuple:
+        charged = always if s.chargeable is None else s.chargeable
+        beside = [a.stores[s.name] for a in aside if s.name in a.stores]
+        return (
+            b"".join(when[bus].tobytes() for when in to),
+            np.logical_or.reduce([charged, *beside]).tobytes(),
+            round(s.e_nom_mwh / s.p_nom_mw, 6),
+            round(s.eff_store, 6),
+            round(s.eff_dispatch, 6),
+        )
+
+    return len({kind(s, bus) for s, bus in stores}) > 1
 
 
 def _open(branch: dict) -> dict:
