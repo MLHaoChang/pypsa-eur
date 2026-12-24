@@ -14,27 +14,20 @@ import pandas as pd
 from services.solver import process_uc, real_starts
 
 PRECISION = "plan_precision_eur"
+PRECISION_UNKNOWN = "plan_precision_unknown"
 RELAXED = "plan_without_real_starts"
 SITE_CHECK = "site_starts_check"
 IDLE_LOAD = "site_plant_below_minimum"
 IDLE_COST = "site_plant_not_run"
 
 
-def gap_eur(n) -> float | None:
-    """The gap the plan on ``n`` was stopped at, in EUR; None where it is not known."""
-    gap = real_starts.plan_record(n).get("reached_gap")
-    cost = getattr(n, "objective", None)
-    if gap is None or cost is None or not math.isfinite(float(cost)):
-        return None
-    return float(gap) * abs(float(cost))
-
-
 def _hours_on(n, unit: str) -> dict:
-    """{period: hours the unit runs}; one period 0 on a network without investment periods."""
-    status = n.links_t.status
-    if unit not in status.columns:
+    """{period: hours the unit runs}; one period 0 on a network without investment periods. Read off the flow: a
+    plan without real starts has no on and off."""
+    flow = n.links_t.p0
+    if unit not in flow.columns:
         return {}
-    on = status[unit] > 0.5
+    on = flow[unit].abs() > 1e-6 * max(1.0, float(n.links.at[unit, "p_nom"]))
     if isinstance(on.index, pd.MultiIndex):
         return on.groupby(level=0).sum().to_dict()
     return {0: int(on.sum())}
@@ -50,7 +43,9 @@ def _delivered(n, bus: str) -> dict:
 
 
 def idle_flags(site, plan) -> list[str]:
-    """A flag per plant the site as it stands has and never runs in a period in which the plan does."""
+    """A flag per process unit the site as it stands has and never runs in a period in which the plan does. Too small
+    a delivery is a reason only where both ran with real starts and stops."""
+    exact = not real_starts.is_relaxed(site)
     out = []
     for unit in process_uc.process_committable(site):
         if unit not in plan.links.index:
@@ -62,7 +57,7 @@ def idle_flags(site, plan) -> list[str]:
         for period, hours in here.items():
             if hours or not there.get(period):
                 continue
-            code = IDLE_LOAD if asked.get(period, math.inf) < least else IDLE_COST
+            code = IDLE_LOAD if exact and asked.get(period, math.inf) < least else IDLE_COST
             out.append(f"{code}:{unit}|{period}")
     return out
 
@@ -82,16 +77,7 @@ def flags(n, baseline) -> list[str]:
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
-        return [RELAXED, *check_flags(baseline.starts_check)]
-    gaps = [gap_eur(n), gap_eur(baseline.network)]
-    said = [] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
+        return [RELAXED, *check_flags(baseline.starts_check), *idle_flags(baseline.network, n)]
+    gaps = [real_starts.gap_eur(n), real_starts.gap_eur(baseline.network)]
+    said = [PRECISION_UNKNOWN] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
     return said + idle_flags(baseline.network, n)
-
-
-def precision_eur(case_flags) -> float | None:
-    """The possible error a case's flags name, in EUR."""
-    for flag in case_flags or ():
-        code, _sep, value = str(flag).partition(":")
-        if code == PRECISION:
-            return float(value)
-    return None

@@ -39,7 +39,7 @@ describe('Solver settings: the MIP gap', () => {
 
   it('says how process units are planned', () => {
     render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
-    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/real starts and stops, to 0\.01 % \(0\.1 % for the options a study ranks\)/)
-    expect(screen.getByText(/1 hour with process units/)).toBeTruthy()
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/are planned to 0\.01 %\s+\(0\.1 % for the options a study ranks\)/)
+    expect(screen.getByText(/1 hour for a plan with real starts and stops/)).toBeTruthy()
   })
 })

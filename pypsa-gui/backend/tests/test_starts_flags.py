@@ -22,18 +22,17 @@ def _solved(cost, gap=1e-4, mode="binary", on=1.0, **net):
     if gap is not None:
         rec["reached_gap"] = gap
     n.meta[V.APPLIED_KEY] = rec
-    n.links_t.status = n.links_t.status.reindex(n.snapshots).assign(hb=on)
+    n.links_t.p0 = n.links_t.p0.reindex(n.snapshots).assign(hb=on)
     return n
 
 
 def test_the_two_gaps_add_up_in_eur():
     flags = F.flags(_solved(100e6, 1e-4), _Site(_solved(200e6, 5e-5)))
     assert flags == ["plan_precision_eur:20000"]
-    assert F.precision_eur(["x", *flags]) == 20000
 
 
 def test_an_unknown_gap_is_never_a_figure():
-    assert F.flags(_solved(100e6, None), _Site(_solved(200e6))) == []
+    assert F.flags(_solved(100e6, None), _Site(_solved(200e6))) == [F.PRECISION_UNKNOWN]
 
 
 def test_a_relaxed_plan_says_so_and_names_no_figure():
@@ -61,7 +60,7 @@ def test_the_words():
     precise, plant = starts_notes(flags, 5e6, "EUR")
     assert "about 20,000 EUR" in precise and "at most" not in precise
     assert "does not decide" not in precise
-    assert plant.startswith("The site as it stands cannot run hb in 2027:")
+    assert plant.startswith("The site as it stands does not run hb in 2027: on average the delivery")
     for near_zero in (15000.0, -15000.0):
         assert "does not decide whether the project pays" in starts_notes(
             flags[:1], near_zero, "EUR"
@@ -83,3 +82,13 @@ def test_the_check_of_a_site_solved_without_real_starts_is_said(check, found, wo
     flags = F.flags(_solved(1e6, None, "linearised"), site)
     assert flags == [F.RELAXED, f"{F.SITE_CHECK}:{found}"]
     assert words in starts_notes(flags, 1.0, "EUR")[1]
+
+
+def test_an_idle_unit_is_named_beside_a_relaxed_plan_too_without_blaming_the_delivery():
+    """A plan without real starts could run it below its minimum load, so that is no reason there."""
+    site = _Site(_solved(1e6, None, "linearised", on=0.0, load=1.0))
+    assert F.flags(_solved(1e6, None, "linearised"), site) == [F.RELAXED, f"{F.IDLE_COST}:hb|0"]
+
+
+def test_an_unknown_precision_is_said():
+    assert "not known" in starts_notes([F.PRECISION_UNKNOWN], 1.0, "EUR")[0]

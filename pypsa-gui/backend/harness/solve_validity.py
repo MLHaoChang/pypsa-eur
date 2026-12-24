@@ -110,8 +110,9 @@ REDACTED = "<redacted>"
 FIXED_STARTS = "fixed_starts"
 #: What such a price is, wherever prices are shown.
 FIXED_STARTS_SENTENCE = (
-    "Price of one more MWh while the plants' on and off hours stay as planned. "
-    "It leaves out the cost of starting a plant."
+    "Price of one more MWh while the process units' on and off hours stay as planned. "
+    "It leaves out the cost of starting a process unit, and of building one more of a unit that is bought in whole "
+    "numbers."
 )
 
 

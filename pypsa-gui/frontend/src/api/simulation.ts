@@ -1005,6 +1005,8 @@ export interface EhFrontierPayload {
   knee_index?: number | null
   knee_status?: EhSectionStatus | null
   knee_note?: string | null
+  /** The plans do not decide where the knee is; `knee_note` says why in a full sentence. */
+  knee_open?: boolean
   period_basis?: string | null
   warning?: string | null
 }

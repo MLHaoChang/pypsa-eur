@@ -550,7 +550,16 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
         f"Cost of ammonia: fixed cost, VOM, electricity and H2 at their bus prices, divided by the NH3 made, over "
         f"{len(payload.get('rows') or [])} ammonia-synthesis Link(s), {total.get('nh3_t', 0.0):,.0f} t "
         f"({'; '.join(total.get('t_basis') or [])})")
+    block.lcoa_note += _price_basis(network)
     block.notes = f"{block.notes}; {block.lcoa_note}"
+
+
+def _price_basis(network) -> str:
+    """What the bus prices behind a unit cost are, where they come from a solve with fixed starts."""
+    from harness.solve_validity import FIXED_STARTS_SENTENCE, has_fixed_start_prices
+
+    return f". The bus prices: {FIXED_STARTS_SENTENCE[0].lower()}{FIXED_STARTS_SENTENCE[1:]}".rstrip(".") \
+        if has_fixed_start_prices(network) else ""
 
 
 def compute_tea(*, cost_eur: float | None,
@@ -642,6 +651,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
                             + ", ".join(block.idle_electrolysers))
     if payload.get("unsure_links"):
         block.lcoh_note += f". {UNSURE_ELECTROLYSERS}{', '.join(payload['unsure_links'])}"
+    block.lcoh_note += _price_basis(network)
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
 

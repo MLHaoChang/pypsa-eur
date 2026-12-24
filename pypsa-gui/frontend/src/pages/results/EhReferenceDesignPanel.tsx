@@ -1344,7 +1344,7 @@ export function EhReferenceDesignPanel() {
   // — a report stored before the rule may still carry one from two.
   const kneeTarget = okFr.length >= MIN_KNEE_POINTS && frPayload?.knee_index != null
     ? okFr[frPayload.knee_index]?.target_permyriad : undefined
-  const kneeNote = frPayload?.knee_note?.startsWith('no knee is read') ? frPayload.knee_note
+  const kneeNote = frPayload?.knee_open ? frPayload.knee_note
     : okFr.length > 0 && okFr.length < MIN_KNEE_POINTS ? (frPayload?.knee_note
       ?? `Knee not established: needs at least ${MIN_KNEE_POINTS} solved points (${okFr.length} solved).`)
     : null
@@ -2056,7 +2056,7 @@ export function EhReferenceDesignPanel() {
                   </div>
                   {kneeNote && (
                     <p className="text-[10px] text-muted" data-testid="eh-frontier-knee-note">
-                      {kneeNote.startsWith('Knee') ? kneeNote : `Knee not established: ${kneeNote}.`}
+                      {frPayload?.knee_open || kneeNote.startsWith('Knee') ? kneeNote : `Knee not established: ${kneeNote}.`}
                     </p>
                   )}
                   {typeof report.sections?.frontier?.payload?.warning === 'string' && (

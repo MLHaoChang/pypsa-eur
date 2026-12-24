@@ -2280,6 +2280,16 @@ describe("owner's Q3 rule: the knee needs three solved points", () => {
       .toMatch(/Knee not established: a knee needs at least 3 solved points; 2 solved/)
   })
 
+  it('says why the plans do not decide the knee, in the words of the study', async () => {
+    const note = 'No knee is read: between 10 ‱ and 5 ‱ the costs differ by less than the precision of the plans.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: frontier(3, { knee_index: null, knee_status: 'not_established', knee_note: note, knee_open: true }),
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-frontier-knee-note')).textContent).toBe(note)
+  })
+
   it('marks the knee from three solved points', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: frontier(3),

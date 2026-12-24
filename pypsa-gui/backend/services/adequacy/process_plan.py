@@ -31,10 +31,7 @@ def summary(n, check: dict | None) -> dict | None:
     if rec.get("process_uc_mode") == "binary" and not rec.get(
         "linearized_unit_commitment"
     ):
-        gap, cost = rec.get("reached_gap"), getattr(n, "objective", None)
-        eur = (
-            None if gap is None or cost is None else float(gap) * abs(float(cost))
-        )
+        gap, eur = rec.get("reached_gap"), real_starts.gap_eur(n)
         return {"state": REAL, "gap": gap, "gap_eur": eur, "text": _real(rec, gap, eur)}
     state, words = _checked(n, check)
     return {
@@ -51,7 +48,7 @@ def _real(rec: dict, gap: float | None, eur: float | None) -> str:
         text += " How far this plan is from the best one is not known."
     elif gap > 1e-6:
         text += f" The plan costs at most {_pct(gap)} ({_eur(eur)}) more than the best possible one."
-    if rec.get("plan_method") == real_starts.TODAYS_SIZES:
+    if rec.get("plan_method") == real_starts.RELAXED_SIZES:
         text += (
             " Its first sizes come from a plan without them, because that search was stopped before it "
             "found a better one."

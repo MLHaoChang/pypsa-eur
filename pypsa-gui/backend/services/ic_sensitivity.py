@@ -437,9 +437,11 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     if status not in ("ok", "optimal"):
-        why = f"the optimisation found no answer ({condition or status})"
+        why = "the optimisation found no answer"
         if getattr(cfg, "process_uc", None) == REAL_ONLY:
             why += f": {not_solved_reason(condition)}"
+        else:
+            why += f" ({condition or status})"
         raise S.StepRefused("not_solved", why)
     with PyPSAService.solving_context(side):
         case = R._ic_build_case(

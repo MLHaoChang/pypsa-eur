@@ -69,3 +69,9 @@ An old, separate finding: the report's frontier table marks the knee by its plac
 - `template_numbers.py against` (before = master 4f40cbb7 + 2c4bef92, after = 6d94af86): seven examples unchanged except a new empty field `report.process_plan`; ammonia moves (plan 124,500,486 -> 126,543,793 EUR, gap 0.0084 %, ammonia 400.3 -> 411.4 EUR/t, IRR before tax 16.5 -> 16.2 %, redundancy choice now undecided).
 - Running: NPV, IRR, both solver costs, yearly cash of all nine (8 % WACC); concentrator at full length with the 1 h limit.
 - Every stage switched on for ammonia: 24 solves of 70 to 80 s each on a busy machine.
+
+## 24 December, late (after the two internal reviews)
+- Wide backend run on the merge f201a263+: 14,076 passed, 2 failed (allowed settings list, updated; `test_a_failing_fork_leaves_the_others_records` once "stopped" instead of "failed", passes twice alone, code not touched here). All frontend tests: 13,992 passed, 1 failed because its file was being edited, passes since.
+- Fixed from the reviews: a stopped plan with an unknown gap is compared with the relaxed sizes and decides no ranking (`UNKNOWN_GAP`); the island's own relaxed plan counts as relaxed; one hour limit also beside other committable units; the case says when its precision is not known, names idle units after a relaxed plan, and no longer says "cannot run"; front, design map and supply systems respect the gaps (`undecided_with`, `knee_open`); price sentence covers whole-number units and stands in the hydrogen and ammonia cost notes; settings texts; assumptions of both examples.
+- Not done, say so in the PR: the tornado does not mark a swing smaller than the gaps; `flags` codes are retyped in `baseline_text` and `financeModel.ts`.
+- Concentrator at 0.01 %: 1 h limit, 0.102 % reached. Next: mutants, prepush, PR text; PR waits for #3213.

@@ -367,8 +367,8 @@ def open_knee_step(points: list[dict], voll: float) -> str | None:
         saved = pa["achieved_ens_mwh"] - pb["achieved_ens_mwh"]
         reach = (a.get("reached_gap") or 0.0) * abs(ca) + (b.get("reached_gap") or 0.0) * abs(cb)
         if saved > 0 and reach > 0 and abs(cb - ca - voll * saved) <= reach:
-            return (f"no knee is read: between {a['target_permyriad']:g} ‱ and {b['target_permyriad']:g} ‱ the costs "
-                    "differ by less than the precision of the plans")
+            return (f"No knee is read: between {a['target_permyriad']:g} ‱ and {b['target_permyriad']:g} ‱ the costs "
+                    "differ by less than the precision of the plans.")
     return None
 
 

@@ -143,7 +143,7 @@ def price_with_fixed_starts(
 # ── the plan: real starts, today's sizes with real starts, or the relaxed plan ──────────────────
 
 REAL = "real_starts"
-TODAYS_SIZES = "real_starts_on_relaxed_sizes"
+RELAXED_SIZES = "real_starts_on_relaxed_sizes"
 RELAXED = "relaxed"
 #: A plan stopped further than this from the best one is compared with today's sizes run with real starts.
 COMPARE_ABOVE = 0.02
@@ -210,14 +210,14 @@ def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
 
 
 #: What the user can do when no plan with real starts was found in time.
-MORE_TIME = "a longer time limit for whole-number solves can help"
+MORE_TIME = "A longer time limit for whole-number solves can help"
 
 
 def not_solved_reason(condition) -> str:
     """Why a solve that must have real starts has no result. Only a solver that proved it says no plan exists."""
     if "infeasible" in str(condition).lower():
         return "no operation with real starts and stops exists for it"
-    return f"no operation with real starts and stops was found in time; {MORE_TIME}"
+    return f"no operation with real starts and stops was found in time. {MORE_TIME}"
 
 
 def left_open(row: dict) -> bool:
@@ -239,7 +239,13 @@ def plan_record(n) -> dict:
 
 def is_relaxed(n) -> bool:
     """The plan on ``n`` lets process units run below their minimum load: a fallback, or a plan from before E1-30."""
-    return plan_record(n).get("process_uc_mode") in ("linearised", "plain")
+    return _planned_as(plan_record(n)) in ("linearised", "plain")
+
+
+def _planned_as(rec: dict) -> str | None:
+    """The mode a record's plan was made with; the island's own keyword relaxes a plan that asked for "binary"."""
+    mode = rec.get("process_uc_mode")
+    return "linearised" if mode == "binary" and rec.get("linearized_unit_commitment") else mode
 
 
 class MethodUnknown(ValueError):
@@ -269,7 +275,7 @@ def with_the_plans_method(n, cfg, *, ranked: bool = False):
 def is_exact(n, cfg) -> bool:
     """The plan on ``n`` ran its process units with real starts and stops: its record says so, or without one, the
     settings allowed nothing else. Under ``auto`` a plan can have fallen back, so there only the record counts."""
-    mode = plan_record(n).get("process_uc_mode")
+    mode = _planned_as(plan_record(n))
     if mode is not None:
         return mode == "binary"
     return process_uc.planning_uc_mode(n, cfg) == "binary" and not process_uc.may_fall_back(n, cfg)
@@ -285,13 +291,18 @@ def one_method(cfg):
     return out
 
 
+#: The whole cost, for a stopped plan whose distance to the best one is not known: no ranking decides on it.
+UNKNOWN_GAP = 1.0
+
+
 def reached_gap(n) -> float | None:
-    """The gap a plan with real starts on ``n`` was stopped at (the one asked of ranked options where the solver
-    reports none), or None for any other plan, whose cost is exact."""
+    """The gap a plan with real starts on ``n`` was stopped at, or None for any other plan, whose cost is exact.
+    Where the solver reports none: the one asked of ranked options for a finished plan, and `UNKNOWN_GAP` for a
+    stopped one."""
     rec = plan_record(n)
-    if rec.get("process_uc_mode") != "binary" or rec.get("plan_method") is None:
+    if _planned_as(rec) != "binary" or rec.get("plan_method") is None:
         return None
-    return float(rec.get("reached_gap", process_uc.RANKED_GAP))
+    return float(rec.get("reached_gap", process_uc.RANKED_GAP if rec.get("plan_why") is None else UNKNOWN_GAP))
 
 
 def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
@@ -299,6 +310,14 @@ def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
     which is cheaper is open."""
     reach = sum(float(r.get("reached_gap") or 0.0) * abs(float(r[cost])) for r in (a, b))
     return reach > 0 and abs(float(a[cost]) - float(b[cost])) <= reach
+
+
+def gap_eur(n) -> float | None:
+    """The gap the plan on ``n`` was stopped at, in EUR; None where it is not known."""
+    gap, cost = plan_record(n).get("reached_gap"), getattr(n, "objective", None)
+    if gap is None or cost is None or not math.isfinite(float(cost)):
+        return None
+    return float(gap) * abs(float(cost))
 
 
 def fell_back(n) -> str | None:
@@ -344,13 +363,14 @@ def solve_plan(
     gap = solved_gap(n) if found else None
     method = REAL
     why = None if found and condition == "optimal" else str(condition)
-    far = gap is not None and gap.relative > COMPARE_ABOVE
+    # A stopped plan without a bound may be anywhere: it is compared too.
+    far = found and (why is not None if gap is None else gap.relative > COMPARE_ABOVE)
     if relaxed_mode is not None and status != "aborted" and (not found or far):
         real, first = n.model, _solution(n) if found else None
         phase(
             "Process units: "
-            + (f"the plan is still {gap.relative:.1%} from the best one"
-               if far else f"no plan with real starts was found ({condition})")
+            + (f"the plan is still {gap.relative:.1%} from the best one" if far and gap is not None
+               else "how far the plan is from the best one is not known" if far else f"no plan with real starts was found ({condition})")
             + "; solving the plan without them for its sizes"
         )
         r_status, r_condition, r_kwargs = attempt(relaxed_mode)
@@ -372,7 +392,7 @@ def solve_plan(
                 _restore_solution(real, first)
                 gap = Gap(first[1], bound)
             elif second:
-                method, found, gap = TODAYS_SIZES, True, Gap(cost, bound)
+                method, found, gap = RELAXED_SIZES, True, Gap(cost, bound)
             elif not relaxed_is_a_plan:
                 phase("Process units: no plan with real starts was found")
                 return Plan("warning", why, REAL, "binary", kwargs, None, None, why)

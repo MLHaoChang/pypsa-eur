@@ -84,7 +84,7 @@ def test_no_plan_in_time_uses_the_relaxed_sizes_with_real_starts(
     rec = _record(n)
     assert (status, cond) == ("ok", "optimal")
     assert (rec["plan_method"], rec["plan_why"], rec["process_uc_mode"]) == (
-        RS.TODAYS_SIZES,
+        RS.RELAXED_SIZES,
         "time_limit",
         "binary",
     )
@@ -150,6 +150,26 @@ def test_a_plan_far_from_the_best_one_is_compared_with_todays_sizes(
         rec["reached_gap"] < 0.1
     )  # the relaxed plan's cost is the better lower limit
     assert any("still 10.0% from the best one" in ln for ln in lines)
+
+
+def test_a_stopped_plan_at_an_unknown_distance_is_compared_too(reset_backend, monkeypatch):
+    plain, solved = RS._found, []
+    monkeypatch.setattr(RS, "solved_gap", lambda n: None)
+    whole = RS.solve_plan
+
+    def stopped(n, attempt, **kw):
+        def once(mode):
+            status, condition, kwargs = attempt(mode)
+            solved.append(mode)
+            return (status, "time_limit", kwargs) if mode == "binary" else (status, condition, kwargs)
+
+        return whole(n, once, **kw)
+
+    monkeypatch.setattr(RS, "solve_plan", stopped)
+    n, (status, _), _, lines = _run(_process_net())
+    assert status == "ok" and solved == ["binary", "linearised"] and plain(n, status)
+    assert any("best one is not known" in ln for ln in lines)
+    assert _record(n)["reached_gap"] < 0.1  # the relaxed plan's cost gives the bound
 
 
 @pytest.mark.parametrize(
@@ -272,7 +292,7 @@ def test_a_compared_solve_may_still_run_the_relaxed_sizes_for_real(
 ):
     _first_solve(monkeypatch, ("ok", "time_limit"))
     n, (status, _), _, _ = _run(_process_net(), process_uc=PU.REAL_ONLY)
-    assert status == "ok" and _record(n)["plan_method"] == RS.TODAYS_SIZES
+    assert status == "ok" and _record(n)["plan_method"] == RS.RELAXED_SIZES
 
 
 _UNIT = [
@@ -302,7 +322,7 @@ def test_the_units_own_data_come_through_every_way_a_plan_is_made(
     n, (status, _), _, _ = _run(n)
     assert status == "ok"
     assert (
-        _record(n)["plan_method"] == (RS.REAL, RS.TODAYS_SIZES, RS.RELAXED)[fails]
+        _record(n)["plan_method"] == (RS.REAL, RS.RELAXED_SIZES, RS.RELAXED)[fails]
     )
     assert _record(n)["process_uc_mode"] == (
         "binary" if fails < 2 else "plain" if window else "linearised"

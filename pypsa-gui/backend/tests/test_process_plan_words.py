@@ -44,7 +44,7 @@ def test_an_unknown_precision_is_said_and_never_a_zero():
 
 
 def test_sizes_from_the_relaxed_plan_are_said():
-    assert "Its first sizes come from" in P.summary(_plan(gap=1e-3, method=RS.TODAYS_SIZES), None)["text"]
+    assert "Its first sizes come from" in P.summary(_plan(gap=1e-3, method=RS.RELAXED_SIZES), None)["text"]
 
 
 def test_a_flag_names_the_period_with_eur_and_tonnes_first():

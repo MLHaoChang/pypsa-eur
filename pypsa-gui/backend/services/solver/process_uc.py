@@ -251,10 +251,11 @@ RANKED_LIMIT_S = 1800.0
 
 
 def plan_time_limit(n, cfg) -> float:
-    """Seconds the MIP of a plan may take, 0 for no limit: the project's own, else `REAL_STARTS_LIMIT_S` where a
-    plan that finds nothing in time can fall back."""
+    """Seconds the MIP of a plan may take, 0 for no limit: the project's own, else `REAL_STARTS_LIMIT_S` where the
+    app chose real starts. Beside other units that start and stop such a plan cannot fall back, and is limited too:
+    its gap is the app's as well."""
     limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-    if limit > 0 or not may_fall_back(n, cfg):
+    if limit > 0 or _setting(cfg) not in _APPS_CHOICE or planning_uc_mode(n, cfg) != "binary":
         return limit
     return RANKED_LIMIT_S if _setting(cfg) == RANKED else REAL_STARTS_LIMIT_S
 

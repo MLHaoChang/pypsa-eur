@@ -73,6 +73,9 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
             if npv is not None and abs(npv) <= error:
                 text += " That reaches past zero, so this case does not decide whether the project pays."
             out.append(text)
+        elif code == "plan_precision_unknown":
+            out.append("How far the plan or the site as it stands is from its best possible operation is not known, so "
+                       "the precision of the NPV is not known either.")
         elif code == "plan_without_real_starts":
             out.append("The plan lets process units run below their minimum load, because no plan with real starts "
                        "and stops was found or asked for. The site as it stands is solved the same way. How far this "
@@ -80,11 +83,11 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
         elif code == "site_starts_check":
             out.append(_SITE_CHECK[rest])
         elif code == "site_plant_below_minimum":
-            out.append(f"The site as it stands cannot run {plant}{when}: the delivery is below what the plant makes "
-                       "at its minimum load. The savings of this case include that.")
+            out.append(f"The site as it stands does not run {plant}{when}: on average the delivery is below what the "
+                       "unit makes at its minimum load. The savings of this case include that.")
         elif code == "site_plant_not_run":
             out.append(f"The site as it stands does not run {plant}{when}: with what it has today, buying the product "
-                       "costs less or the plant cannot keep running. The savings of this case include that.")
+                       "costs less or the unit cannot keep running. The savings of this case include that.")
     return out
 
 

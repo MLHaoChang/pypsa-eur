@@ -130,9 +130,9 @@
     },
     {
       "item": "unit commitment in planning",
-      "note": "the relaxation understates restarts, so the binary operational check runs after the plan and reports its per-period gap. Measured on this plan (sized at the real rate, RE fleet 1.75x, 2026-12-22): in 2027 the loop runs in 130 of 168 h (stops of 28 h and 10 h), no grey NH3 is bought and the binary check equals the linearised one (0.39 M EUR); gaps 2027 / 2030 / 2035: 0.0 M / 3.49 M / 0.25 M EUR a year. The 2030 gap is about four times that period's small running cost (0.9 M EUR), the 2035 gap 0.4 %",
+      "note": "the plan runs the synthesis loop at or above its minimum load, or not at all. Measured on this plan (sized at the real rate, RE fleet 1.75x, 2026-12-24): it costs 126.55 M EUR, 2.05 M EUR more than a plan that lets the loop run below its minimum load",
       "source": "assumed",
-      "value": "linearised (process_uc auto), then one binary check per period"
+      "value": "real starts and stops (process_uc auto)"
     },
     {
       "item": "grey NH3 buy-in (__buy_nh3)",
@@ -312,7 +312,7 @@
   "study_notes": [
     "Each period is the same representative week, with the period's NH3 delivery.",
     "The Haber-Bosch loop is a fixed-size unit; the plan sizes the grid, storage, electrolysers and the two tanks.",
-    "Planning uses linearised unit commitment; the binary operational check after the solve reports what the relaxation understates (restarts and shortfall).",
+    "The plan runs the Haber-Bosch loop with real starts and stops: at or above its minimum load, or not at all.",
     "A stop costs the tonnes the NH3 tank cannot cover: they are bought in as grey ammonia or, beyond the contract's cover, paid at the shortfall penalty."
   ]
 }

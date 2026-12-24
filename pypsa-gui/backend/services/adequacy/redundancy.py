@@ -132,7 +132,7 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
     if open_ := [str(o.get("scenario_id")) for o in options if left_open(o)]:
         raise RedundancyScenarioError(
             f"no option is chosen, because {', '.join(open_)} could not be compared: "
-            f"no plan was found in time; {MORE_TIME}")
+            f"no plan was found in time. {MORE_TIME}.")
     feasible = [
         o for o in options
         if o.get("status") in ("ok", "optimal")

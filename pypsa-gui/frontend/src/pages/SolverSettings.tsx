@@ -1632,7 +1632,7 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             onChange={e => patch({ mip_time_limit_s: Math.max(0, parseFloat(e.target.value || '0') || 0) })}
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
-          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour with process units)</span>
+          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour for a plan with real starts and stops)</span>
         </div>
       </div>
       <label className="mt-2 flex items-center gap-2 text-[11px] text-text">
@@ -1646,15 +1646,17 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
       </label>
       {relaxedStarts && (
         <p className="text-[10px] text-warn mt-1" data-testid="process-units-relaxed">
-          Off: faster, but a plan can run a process unit below its minimum load, which no real plant can.
+          Off: faster, but a plan can run a process unit below its minimum load, which it cannot do in reality.
+          No effect beside other units that must start and stop, such as a genset.
         </p>
       )}
       <p className="text-[10px] text-muted mt-1.5" data-testid="process-units-precision">
-        Process units (ammonia synthesis, for example) are planned with real starts and stops, to 0.01 %
-        (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit, the result says so.
+        With this on, process units (ammonia synthesis, for example) are planned to 0.01 %
+        (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit,
+        the result says so. A plan over every hour of a year is always made without real starts.
       </p>
       <p className="text-[10px] text-muted mt-1.5">
-        Active only when at least one generator has a switch for “Must start and stop”.
+        The gap and the time limit count only with process units, or with a generator that has “Must start and stop” on.
         Tightening the gap can multiply solve time; loosening can leave dispatched
         units off that should be on. <code>0.01</code> is a sensible default.
       </p>

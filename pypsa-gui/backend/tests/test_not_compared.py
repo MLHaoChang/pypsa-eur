@@ -261,6 +261,52 @@ def test_no_knee_where_the_step_is_within_the_gaps():
     assert frontier.open_knee_step(points(1e-4), 100.0) is None
 
 
-@pytest.mark.parametrize("mode, method, gap", [("binary", RS.REAL, 1e-3), ("linearised", RS.RELAXED, None)])
-def test_a_plan_without_a_reported_gap_counts_as_the_one_asked_for(mode, method, gap):
-    assert RS.reached_gap(_sealed(method, "x", mode)) == gap
+@pytest.mark.parametrize("mode, method, why, gap", [
+    ("binary", RS.REAL, None, 1e-3),
+    ("binary", RS.REAL, "time_limit", RS.UNKNOWN_GAP),
+    ("linearised", RS.RELAXED, "time_limit", None),
+])
+def test_a_plan_without_a_reported_gap_counts_as_the_one_asked_for_only_when_it_finished(mode, method, why, gap):
+    assert RS.reached_gap(_sealed(method, why, mode)) == gap
+
+
+def test_a_stopped_plan_at_an_unknown_gap_decides_nothing():
+    stopped = _gap(_option("base", 100.0), RS.UNKNOWN_GAP)
+    assert RS.too_close(stopped, _gap(_option("n1", 150.0)))
+
+
+def test_the_islands_relaxed_plan_is_a_relaxed_plan_although_binary_was_asked():
+    n = _sealed(RS.RELAXED, None, "binary")
+    n.meta[V.APPLIED_KEY]["linearized_unit_commitment"] = True
+    assert RS.is_relaxed(n) and not RS.is_exact(n, SolverConfig()) and RS.reached_gap(n) is None
+    assert RS.with_the_plans_method(n, SolverConfig()).process_uc == U.RELAXED
+
+
+def test_a_process_unit_beside_another_committable_unit_has_the_time_limit_too():
+    n = _process_net()
+    n.add("Generator", "genset", bus=n.buses.index[0], p_nom=1.0, committable=True)
+    assert not U.may_fall_back(n, SolverConfig())
+    assert U.plan_time_limit(n, SolverConfig()) == 3600
+    assert U.plan_time_limit(n, SolverConfig(process_uc="binary")) == 0
+
+
+def test_a_cost_within_the_gaps_takes_no_point_off_the_front():
+    from services.adequacy import front
+
+    def points(gap):
+        return [{"status": "ok", "point": {"total_eur_per_yr": c, "lp_ens_mwh": 5.0, "co2_t_per_yr": 1.0,
+                                           "reached_gap": gap}} for c in (1e6, 1.001e6)]
+
+    for gap, on_front in ((1e-3, True), (1e-5, False), (None, False)):
+        front.mark_dominance(pts := points(gap), "lp_ens")
+        assert [p["on_front"] for p in pts] == [True, on_front]
+
+
+def test_a_cell_of_the_design_map_names_the_systems_too_close_to_its_winner():
+    from services.study.system_type_map import cell_of
+
+    rows = [{"architecture_id": k, "label": k, "status": "ok", "total_cost_eur_per_year": c}
+            for k, c in (("a", 100.0), ("b", 100.1))]
+    table = {"rows": rows, "best_architecture_id": "a"}
+    assert cell_of(0, 0, {**table, "undecided_with": ["b"]})["undecided_with"] == ["b"]
+    assert "undecided_with" not in cell_of(0, 0, table)

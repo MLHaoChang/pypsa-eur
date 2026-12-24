@@ -956,6 +956,7 @@ def _stage_frontier(st: _Study) -> None:
     # Owner's Q3 rule: the knee needs three solved points (merge review B2).
     voll = float(st.cfg.voll or 0.0)
     n_ok = len([pt for pt in ok_points if pt.get("point")])
+    knee_open = False
     if n_ok >= stages_mod.MIN_EH_FRONTIER_KNEE_POINTS:
         knee = fr.knee_index(points, voll)
         open_step = fr.open_knee_step(points, voll)
@@ -963,10 +964,11 @@ def _stage_frontier(st: _Study) -> None:
             "not_established",
             "no VOLL crossing inside the swept range — the knee lies outside it"))
         if open_step is not None:
-            knee_note = open_step
+            knee_open, knee_note = True, open_step
         if open_ := fr.left_open_targets(points):
-            knee_note = (f"no knee is read, because no plan was found in time for "
-                         f"{', '.join(f'{t:g} ‱' for t in open_)}; {MORE_TIME}")
+            knee_open = True
+            knee_note = (f"No knee is read: no plan was found in time for "
+                         f"{', '.join(f'{t:g} ‱' for t in open_)}. {MORE_TIME}.")
     else:
         knee, knee_status = None, "not_established"
         knee_note = (f"a knee needs at least "
@@ -980,6 +982,7 @@ def _stage_frontier(st: _Study) -> None:
         "knee_index": knee,
         "knee_status": knee_status,
         "knee_note": knee_note,
+        **({"knee_open": True} if knee_open else {}),  # the note says why: plans too close, or none in time
         "knee_index_basis": "ok_points",
         "warning": result.get("warning"),
         "aborted": bool(result.get("aborted")),
