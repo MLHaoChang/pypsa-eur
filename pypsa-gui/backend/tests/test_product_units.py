@@ -440,6 +440,70 @@ def test_a_plan_the_solver_wrongly_denies_is_looked_for_once_more(
     assert m.solver.getOptionValue("mip_feasibility_tolerance")[1] == 1e-9
 
 
+@pytest.mark.parametrize("unit, told", [(True, P.NotDecided), (False, P._NoPlan)])
+def test_a_plan_that_is_not_found_leaves_one_period_undecided(monkeypatch, unit, told):
+    """With units it can be the solver's rounding: the other periods keep their figures. Without, it is our fault."""
+    n = _site() if unit else _hub()
+
+    def none(*_args):
+        raise P._NoPlan("none found")
+
+    monkeypatch.setattr(P.Dispatch, "_in_steps", none)
+    with pytest.raises(told, match="none found"):
+        _run(n, {}, 48)
+
+
+def _in_a_calm(monkeypatch=None, choose=None) -> P.Account:
+    n = _site([(100, 170)], store=100.0)
+    if choose:
+        monkeypatch.setattr(P.Dispatch, "_choose", choose(P.Dispatch._choose))
+    return _run(n, {}, 240)
+
+
+def test_losses_are_found_again_for_the_hours_that_were_chosen(monkeypatch):
+    """The solver's states are whole up to its error only, and so is what it says that they lose."""
+    right = _in_a_calm().short["h2"]
+
+    def nearly(real):
+        def choose(self, m):
+            on, plan = real(self, m)
+            plan = plan.copy()
+            plan[:, self.units.on] = np.abs(on - 5e-7)
+            plan[:, [*self.short.values(), *self.units.trip]] = 0.0
+            return on, plan
+
+        return choose
+
+    again = _in_a_calm(monkeypatch, nearly).short["h2"]
+    assert right.sum() > 10 * CONTRACT
+    np.testing.assert_allclose(again, right, atol=1e-3)
+
+
+def test_the_last_step_may_stop_early_without_losing_more(monkeypatch):
+    right = _in_a_calm().short["h2"]
+    monkeypatch.setattr(P, "FEW_NODES", 0)
+    np.testing.assert_allclose(_in_a_calm().short["h2"], right, atol=1e-3)
+
+
+@pytest.mark.parametrize("better, most", [(1.0, False), (10.0, False), (1e6, True)])
+def test_what_a_unit_may_give_way_to_rounding(better, most):
+    """A millionth for every store and one more, at the input that needs most power for it; at most a ten thousandth
+    of its size. ``better``: how much more another machine makes of the power, which is worth more then."""
+    n = _site(store=100.0)
+    n.add("Bus", "gas", carrier="H2")
+    n.add("Generator", "well", bus="gas", p_nom=100.0)
+    n.add("Link", "other", bus0="hub", bus1="h2", p_nom=1.0, efficiency=0.68 * better)
+    n.links["bus2"], n.links["efficiency2"] = "", np.nan
+    n.links.loc["electrolyser", ["bus2", "efficiency2"]] = ["gas", -0.5]
+    d = P.Dispatch(read_system(n))
+    (unit,) = d.units.of
+    hub, gas = (d.value[d.system.buses.index(b)] for b in ("hub", "gas"))
+    assert 0.5 * gas / hub == pytest.approx(1.0 / better)
+    by_input, cap = 2e-6 * better, 1e-4 * unit.size
+    assert (by_input > cap) == most
+    assert unit.dust == pytest.approx(cap if most else by_input)
+
+
 # ── the end of the window, ranks, and units held back ─────────────────────
 
 
@@ -471,6 +535,10 @@ def test_a_restart_that_outlasts_the_window_is_charged():
     d = P.Dispatch(read_system(n))
     (u,) = d.units.of
     np.testing.assert_allclose(d._after(u)[40:], np.arange(8.0))
+    n.links.loc["electrolyser", "p_nom"] = 30.0  # gives less than the contract
+    small = P.Dispatch(read_system(n))
+    lost = np.arange(8.0) * 0.68 * 30.0 / CONTRACT
+    np.testing.assert_allclose(small._after(small.units.of[0])[40:], lost)
     levels = tuple(float(d.upper[s.level].max()) for s in d.stores)
     _plan, runs, _held = d._plan(
         np.arange(48), (), levels, (0.0,), ((),), (State(True, 0, power=0.0),)
@@ -505,3 +573,13 @@ def test_a_unit_is_held_back_when_it_would_have_to_stop_too_early():
     held = np.flatnonzero(account.held_back[UNIT])
     np.testing.assert_array_equal(held, np.arange(120, 125))
     assert not _run(_site([(100, 120)]), {}, 480).held_back[UNIT].any()
+
+
+def test_a_unit_that_works_for_no_load_disturbs_nothing():
+    n = _site([(100, 120), (125, 145)], min_down_time=0)
+    n.add("Bus", "vent", carrier="H2")
+    limits = {"p_nom": 60.0, "efficiency": 0.68, "eh_process": True}
+    n.add("Link", "idle", bus0="hub", bus1="vent", **limits, **_process())
+    account = _run(n, {}, 240)
+    assert _hours_lost(account) == pytest.approx(45, abs=1e-3)
+    assert account.held_back[UNIT].any() and not account.held_back["link:idle"].any()
