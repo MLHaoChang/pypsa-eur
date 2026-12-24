@@ -30,6 +30,9 @@ HALL = (
 )
 
 
+MARK = " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the grid's bus."
+
+
 def _with_camp(mw=5.0, **kw):
     n = _cert_network(units=6, **kw)
     n.add("Bus", "camp", carrier="AC")
@@ -129,18 +132,48 @@ def _with_hall(grid="grid", mw=5.0, reverse=False, **kw):
 def test_a_part_with_an_import_of_its_own_is_refused_and_named(grid, way):
     """It was taken for the grid side, and its load dropped out (GK A2's review of E4-52)."""
     n = _with_hall(grid, **way)
-    assert A.unconnected_refusal(n) == HALL
+    one_way = way in (dict(), dict(reverse=True, p_min_pu=-1.0, p_max_pu=0.0))
+    words = HALL if grid == "grid" or one_way else HALL + MARK
+    assert A.unconnected_refusal(n) == words
     with pytest.raises(A.HubBoundaryError, match="part of the site"):
         A.hub_boundary_copy(n, _pack())
     if way != dict(p_nom=0.0):  # the study's own validation stops at a Link of 0 MW
         got = _cert(_run(n, _pack()))
-        assert got.status == "not_established" and got.note == HALL
+        assert got.status == "not_established" and got.note == words
+
+
+def _with_village(**way):
+    """An idle hall with a grid of its own, and a village on that grid."""
+    n = _with_hall("grid 2", mw=0.0, **way)
+    n.add("Load", "village", bus="grid 2", p_set=5.0)
+    return n
 
 
 def test_the_customers_of_another_grid_are_not_part_of_the_site():
-    n = _with_hall("grid 2", mw=0.0)
-    n.add("Load", "village", bus="grid 2", p_set=5.0)
+    n = _with_village()
     assert A.unconnected_refusal(n) is None  # the Link only brings power to the hall
+    # The off-grid pack shuts the Link; the study still knows which way it went.
+    report = _run(n, _pack())
+    assert _cert(report).status == "ok"
+    assert any("village" in x and "on the grid side" in x for x in report.notes)
+
+
+def test_the_pack_leaves_no_trace_when_it_is_undone():
+    n = _with_village()
+    before = dict(n.meta)
+    undo = A.apply_archetype_pack(n, _pack())
+    assert A.unconnected_refusal(n) is None
+    undo()
+    assert dict(n.meta) == before
+
+
+def test_the_mark_of_the_grid_settles_a_connection_that_works_both_ways():
+    n = _with_village(p_min_pu=-1.0)
+    assert A.unconnected_refusal(n).endswith(MARK)
+    n.buses.loc["grid 2", "eh_poc"] = True
+    assert A.unconnected_refusal(n) is None
+    n.loads.loc["hall", "p_set"] = 5.0
+    assert A.unconnected_refusal(n) == HALL
 
 
 @pytest.mark.parametrize("p_max_pu", [1.0, 0.0], ids=["open", "shut"])

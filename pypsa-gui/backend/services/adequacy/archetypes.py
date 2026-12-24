@@ -486,6 +486,9 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
     }
     writes = _connection_writes(n, pack, selected,
                                 keep_connection=keep_connection)
+    drawn = {name: _brings_power(n, name) for name in selected}
+    before = n.meta.get(META_DRAWN)
+    n.meta[META_DRAWN] = drawn
     rows = _rows(n, pack, selected, writes, off_grid_chosen=True)
     for w in writes:
         name, attr = w["link"], w["attr"]
@@ -513,6 +516,9 @@ def apply_archetype_pack_detailed(n, pack: ArchetypePack, *,
                     "study may find no solution.")
 
     def undo() -> None:
+        n.meta.pop(META_DRAWN, None)
+        if before is not None:
+            n.meta[META_DRAWN] = before
         for name, vals in saved.items():
             if name in n.links.index:
                 _restore_link_power(n, name, vals)
@@ -672,6 +678,17 @@ def unconnected_loads(n) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     return out
 
 
+#: ``n.meta``: which ends of each import Link got power before the pack shut or
+#: capped it (``_brings_power``).
+META_DRAWN = "eh_import_ends_before_pack"
+
+
+def _brings_power(n, link: str) -> list[bool]:
+    """Whether an import Link can bring power to its ``bus0`` and to its ``bus1``."""
+    b0, b1 = str(n.links.at[link, "bus0"]), str(n.links.at[link, "bus1"])
+    return [_import_capacity_to_hub(n, link, {far}) > 0 for far in (b1, b0)]
+
+
 def _role_hub(n, comps: list[set[str]], crit: set[str]) -> set[str]:
     """The hub's component under the ``eh_role`` rule (``hub_boundary_copy``)."""
     crit_comps = [c for c in comps if c & crit]
@@ -695,42 +712,50 @@ def _critical_buses(n) -> set[str]:
     return {str(b) for b in n.buses.index if _truthy(n.buses.at[b, "eh_critical"])}
 
 
-def loads_on_other_parts(n) -> list[tuple[str, str]]:
-    """``(load, bus)`` of the electrical loads with demand on a part of the site that
-    has an import Link of its own and no connection to the hub. ``eh_role`` marks the
-    Links, and the boundary would take such a part for the grid side. Empty where the
-    hub itself can't be told (``hub_boundary_copy`` refuses that)."""
+def loads_on_other_parts(n) -> tuple[list[tuple[str, str]], bool]:
+    """``([(load, bus)], unsure)``: the electrical loads with demand on a part of the
+    site that has an import Link of its own and no connection to the hub, and whether
+    some of them may be the customers of a grid. ``eh_role`` marks the Links, and the
+    boundary would take such a part for the grid side. Empty where the hub itself
+    can't be told (``hub_boundary_copy`` refuses that)."""
     from services.adequacy.demand import loads_in_service
     from services.adequacy.metrics import electrical_columns
 
     if n.links.empty or "eh_role" not in n.links.columns or n.loads.empty:
-        return []
+        return [], False
     imports = [str(x) for x in n.links.index[n.links["eh_role"] == "grid_import"]]
     if not imports:
-        return []
+        return [], False
     buses = [str(b) for b in n.buses.index]
     comps = _components(buses, _branch_edges(n, exclude_links=set(imports)))
     comp_of = {b: i for i, c in enumerate(comps) for b in c}
     try:
         hub = comps.index(_role_hub(n, comps, _critical_buses(n)))
     except HubBoundaryError:
-        return []
+        return [], False
     ends = {x: (comp_of[str(n.links.at[x, "bus0"])], comp_of[str(n.links.at[x, "bus1"])]) for x in imports}
     grid = {c for pair in ends.values() if hub in pair for c in pair} - {hub}
     parts: set[int] = set()
+    either: set[int] = set()
+    marked, drawn = _poc_buses(n), n.meta.get(META_DRAWN) or {}
     for link, (a, b) in ends.items():
         if hub in (a, b) or a == b:
             continue
         if {a, b} & grid:  # on the hub's own grid: the other end is a site
             parts |= {a, b} - grid
             continue
-        # A grid of its own: the site is the end the Link can bring power to. Open
-        # both ways or shut (an off-grid pack shuts them all), it may be either.
-        to_a, to_b = (_import_capacity_to_hub(n, link, comps[far]) > 0 for far in (b, a))
+        # A grid of its own: the site is the end without the point of connection
+        # (``eh_poc``), else the end the Link can bring power to, as it was before
+        # the pack. Open both ways or shut, it may be either.
+        poc = [bool(comps[c] & marked) for c in (a, b)]
+        to_a, to_b = (not p for p in poc) if poc[0] != poc[1] else drawn.get(link) or _brings_power(n, link)
+        if to_a == to_b:
+            either |= {a, b}
         parts |= {a, b} if to_a == to_b else {a} if to_a else {b}
     power = set(electrical_columns(n, buses))
-    return [(str(x), bus) for x in loads_in_service(n)
-            if (bus := str(n.loads.at[x, "bus"])) in power and comp_of[bus] in parts and _draws(n, x)]
+    out = [(str(x), bus) for x in loads_in_service(n)
+           if (bus := str(n.loads.at[x, "bus"])) in power and comp_of[bus] in parts and _draws(n, x)]
+    return out, any(comp_of[bus] in either for _load, bus in out)
 
 
 def _draws(n, load) -> bool:
@@ -755,10 +780,13 @@ def unconnected_refusal(n) -> str | None:
         out.append(f"Load{'' if one else 's'} {named(apart)} {'has' if one else 'have'} no connection to the site or to "
                    "the grid. " + ("Connect it, switch it off or delete it" if one else
                                    "Connect them, switch them off or delete them") + ", then run the study again.")
-    if parts := loads_on_other_parts(n):
+    parts, unsure = loads_on_other_parts(n)
+    if parts:
         out.append(f"{f'Load {named(parts)} is' if len(parts) == 1 else f'Loads {named(parts)} are'} on a part of the "
                    "site that no connection joins to the rest. The study can only certify one connected site. Connect "
-                   "the parts, or study them as two projects.")
+                   "the parts, or study them as two projects." + (
+                       " If a load named here is a customer of the grid, tick “Grid point of connection (PoC)” on the "
+                       "grid's bus." if unsure else ""))
     return " ".join(out) or None
 
 
