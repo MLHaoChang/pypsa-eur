@@ -316,6 +316,16 @@ def reset_backend():
 
 
 @pytest.fixture
+def no_groups(monkeypatch):
+    """A simulation without draws of their own for rare outages (integrated design,
+    issue 34): for the line on the upper end that those without them keep, as parallel
+    feeders, parks and all but the twelve that cost most do."""
+    from services.adequacy import rare_groups
+
+    monkeypatch.setattr(rare_groups, "rare_chains", lambda inputs, areas=(), **_kw: ())
+
+
+@pytest.fixture
 def isolated_chat_events(tmp_path, monkeypatch):
     """Point the app-data dir at a tmp dir, for tests that damage chat-event logs.
 

@@ -422,3 +422,14 @@ def test_a_store_alone_is_storage_too():
     n.snapshot_weightings.loc[:] = 4.0
     n.add("Store", "tank", bus="b", e_nom=20.0)
     assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (22, True), (23, False)])
+def test_an_older_study_with_a_rare_outage_on_its_range_is_old(made_with, old):
+    def rec(**payload):
+        report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": payload}}}
+        return _record(report=report, **{R.ENGINE_KEY: made_with})
+
+    assert R.outdated(rec(rare_outages=[{"name": "grid import"}]), _net()) is old
+    # Without one the figures held their outages often enough.
+    assert R.outdated(rec(), _net()) is False

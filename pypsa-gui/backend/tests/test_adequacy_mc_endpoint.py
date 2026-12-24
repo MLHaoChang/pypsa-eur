@@ -890,6 +890,7 @@ def _undrawn_connection() -> pypsa.Network:
     return n
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
     client, install_network, monkeypatch
 ):

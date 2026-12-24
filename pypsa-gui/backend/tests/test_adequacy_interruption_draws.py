@@ -240,13 +240,17 @@ def test_the_draws_needed_settle_it_if_the_count_stays():
     r = np.random.default_rng(1)
     x = (r.random(2000) < 0.1).astype(float)
     goal = 1.05 * float(x.mean())
-    n = rng.draws_needed(x, 1.0, goal)
+    def needed(one, goal):
+        mean, spread, heaviest = rng._seen(x, one)
+        return rng.draws_needed((mean, spread / 2000, heaviest / 2000), 2000, goal)
+
+    n = needed(1.0, goal)
     assert n % 2000 == 0 and n > 2000
     again = np.tile(x, n // 2000)
     assert rng.weighted_range(again, 1.0)[1] <= goal
     assert rng.weighted_range(again[: n // 2], 1.0)[1] > goal
-    assert rng.draws_needed(x, 1.0, float(x.mean())) is None
-    assert rng.draws_needed(x, 1.0, 1.0) == rng.draws_needed(x, 1.0, 0.001) == 2000
+    assert needed(1.0, float(x.mean())) is None
+    assert needed(1.0, 1.0) == needed(1.0, 0.001) == 2000
 
 
 @pytest.mark.parametrize(

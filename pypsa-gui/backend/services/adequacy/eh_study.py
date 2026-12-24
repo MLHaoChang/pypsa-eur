@@ -632,7 +632,8 @@ def _stage_mc_certify(st: _Study) -> None:
             expected_states=expected_state_outages(
                 sampled_hub, res.get("pocket_states_drawn") or {}, n),
             # E4-37: outages with a line of their own (`rare_outages`).
-            lines=lines_of_pockets(sampled_hub, n, areas=areas))
+            lines=lines_of_pockets(sampled_hub, n, areas=areas,
+                                   has_groups=bool(res.get("rare_groups"))))
 
     def _stopped():
         st.aborted = True
@@ -751,6 +752,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # Issue 34: the rare outages with draws of their own, and how many.
+        **({"rare_groups": res["rare_groups"]} if "rare_groups" in res else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.
         **({"critical_parts": dict(scope["critical_parts"])}

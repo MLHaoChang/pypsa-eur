@@ -194,6 +194,7 @@ def test_a_combination_drawn_rarely_is_carried_and_said():
 
 
 @pytest.mark.parametrize("most", [500, 256_000])
+@pytest.mark.usefixtures("no_groups")
 def test_a_rare_outage_of_a_feeder_counts_for_the_hub_that_lives_on_the_bus(
     monkeypatch, most
 ):

@@ -37,13 +37,18 @@ Revision 10 (E4-32): the study draws until the whole range lies on one side of
 the goal. Older verdicts were taken after a fixed number of draws and with a
 narrower range, so every one of them is marked. Without a goal nothing was
 judged, and the study stays valid.
+
+Revision 23 (integrated design 34): rare outages have draws of their own
+(``rare_groups``), so their hours no longer hang on a handful of draws. A study
+that had to put such an outage on the upper end of its range is marked; the
+others held theirs often enough.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 10
+ENGINE_REVISION = 23
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -72,11 +77,12 @@ def outdated(record, n=None) -> bool:
     if made_with >= ENGINE_REVISION or not _has_mc_figures(record.get("report")):
         return False
     report = record["report"]
-    return (
+    return bool(
         (made_with < 10 and _has_verdict(report))
         or (made_with < 2 and not _proved(_unaffected, n))
         or (made_with < 7 and _has_critical_feeders(report))
         or (made_with < 8 and not _proved(_no_run_up, n))
+        or (made_with < 23 and _certified(report).get("rare_outages"))
     )
 
 
@@ -120,13 +126,18 @@ def _has_verdict(report) -> bool:
     return part is not None
 
 
-def _has_critical_feeders(report) -> bool:
-    """Whether the certification lists feeders of a must-stay-on bus; only
-    asked where its payload was readable (``_has_verdict``)."""
+def _certified(report) -> dict:
+    """The certification's payload; only asked where it was readable
+    (``_has_verdict``)."""
     part = report
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
-    return bool((part or {}).get("critical_feeders"))
+    return part or {}
+
+
+def _has_critical_feeders(report) -> bool:
+    """Whether the certification lists feeders of a must-stay-on bus."""
+    return bool(_certified(report).get("critical_feeders"))
 
 
 def _proved(claim, n) -> bool:

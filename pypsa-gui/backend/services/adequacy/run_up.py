@@ -400,19 +400,14 @@ def extend(inputs, repeats: int, *, earlier=None, alone: float = 0.0):
     counted = _counted(periods, before)
 
     def units(us):
-        from services.adequacy.mc import with_certain_outage
-
         out = []
         for u in us:
             if u.profile is not None or u.capacity_series is not None:
-                longer = replace(
+                u = replace(
                     u,
                     profile=_series(u.profile, index),
                     capacity_series=_series(u.capacity_series, index),
                 )
-                # The mark is no field, so ``replace`` leaves it behind.
-                certain = getattr(u, "certain_outage", False)
-                u = with_certain_outage(longer) if certain else longer
             out.append(u)
         return tuple(out)
 

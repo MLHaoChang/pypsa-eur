@@ -101,6 +101,7 @@ def test_the_range_stands_beside_the_simulated_count():
     assert "few_draws" not in row
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_few_draws_are_no_estimate_on_their_own():
     """1 in 650 years, 300 draws."""
     week = _inputs([_rare(20.0, 1 / 650, 48.0)])

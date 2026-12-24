@@ -45,7 +45,9 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+
+import numpy as np
 
 
 from services.adequacy import mc, rbd
@@ -83,6 +85,10 @@ class SharedEvent:
     q: float
     mttr_hours: float
     members: tuple
+    # Issue 34: "an outage in every draw", and per period and draw how the chain
+    # runs (``rare_groups``). Fields, so that ``dataclasses.replace`` keeps them.
+    certain_outage: bool = field(default=False, compare=False, repr=False)
+    modes: np.ndarray | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 def _rates(u) -> tuple[float, float]:

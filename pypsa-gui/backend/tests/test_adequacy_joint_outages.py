@@ -85,6 +85,7 @@ def test_the_line_names_them_and_what_settles_it():
     assert "rare_outages" not in _judged(site, 1, draws=9000)[1]
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_one_unit_out_reads_as_before():
     """``rare_outages`` has the exact figure of a single unit already."""
     site = _site([_unit("poc", 10.0, 1e-4)], hours=168, weight=8760 / 168)

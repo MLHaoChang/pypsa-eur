@@ -114,6 +114,10 @@ class CoptUnit:
     # branch review, M4/M5): the row note and `deterministic_units` claim
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
+    # Issue 34: "an outage in every draw", and per period and draw how the chain
+    # runs (``rare_groups``). Fields, so that ``dataclasses.replace`` keeps them.
+    certain_outage: bool = field(default=False, compare=False, repr=False)
+    modes: np.ndarray | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states

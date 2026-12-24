@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import numpy as np
@@ -107,6 +107,10 @@ class CommonMode:
     q: float
     mttr_hours: float
     stream: int                   # global index j → substream CM_STREAM_KEY − j
+    # Issue 34: "an outage in every draw", and per period and draw how the chain
+    # runs (``rare_groups``). Fields, so that ``dataclasses.replace`` keeps them.
+    certain_outage: bool = field(default=False, compare=False, repr=False)
+    modes: np.ndarray | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -262,12 +266,10 @@ class _AreaState:
             if float(cm.q) <= 0.0:
                 continue
             from services.adequacy.copt import CoptUnit
-            from services.adequacy.mc import with_certain_outage
 
             chain = CoptUnit(name=f"cm:{cm.link}", capacity_mw=1.0,
-                             q=float(cm.q), mttr_hours=float(cm.mttr_hours))
-            if getattr(cm, "certain_outage", False):
-                chain = with_certain_outage(chain)
+                             q=float(cm.q), mttr_hours=float(cm.mttr_hours),
+                             certain_outage=cm.certain_outage, modes=cm.modes)
             up = np.ascontiguousarray(sample_capacity(
                 (chain,), H, draws, _fresh(ss, (CM_STREAM_KEY - int(cm.stream),)),
                 periods=hub.periods, **_step_kw(hub)).T)
@@ -382,7 +384,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           initial_soc_frac: float | None = None,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
-                          stop_event=None, count=None) -> dict:
+                          stop_event=None, count=None, unmarked=None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -404,13 +406,15 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
     ``pocket_drawn`` (DC COH 29b), ``stop_event`` and ``count``: as
-    ``mc._simulate_blocks``'s, and so are the run-up and ``initial_soc_frac``.
+    ``mc._simulate_blocks``'s, and so are the run-up, ``initial_soc_frac`` and
+    ``unmarked``.
     """
     from services.adequacy import run_up
 
     kw = {"storage_enabled": storage_enabled,
           "grid_storage_enabled": grid_storage_enabled}
-    plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
+    plan = run_up_plan(z if unmarked is None else unmarked,
+                       from_level=initial_soc_frac, stop_event=stop_event, **kw)
 
     def run(repeats, alone=0.0, **more):
         x = z if not repeats else ZonalInputs(
@@ -640,10 +644,17 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
     kw = {} if max_draws is None else {"max_draws": max_draws}
 
-    def _blocks(_inputs, *, draws, seed, **kwargs):
-        return simulate_zonal_blocks(z, draws=draws, seed=seed, **kwargs)
+    def _blocks(hub, *, draws, seed, areas=None, **kwargs):
+        x = z
+        if areas is not None:
+            # Issue 34: the marks of ``rare_groups``, after the run-up of ``z``.
+            x, kwargs["unmarked"] = ZonalInputs(hub=hub, areas=areas), z
+        return simulate_zonal_blocks(x, draws=draws, seed=seed, **kwargs)
 
     _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
+    _blocks.areas = z.areas
+    _blocks.plan = lambda **kwargs: run_up_plan(z, **{
+        k: v for k, v in kwargs.items() if k not in ("exclude", "extra_firm_mw", "exclude_storage")})
 
     res = mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,

@@ -37,9 +37,11 @@ import time
 import numpy as np
 
 from services.adequacy import lole_verdict as lv
+from services.adequacy import rare_groups
 from services.adequacy import rare_outages as ro
 from services.adequacy.joint_outages import ERROR as JOINT_ERROR
 from services.adequacy.mc import SHORTFALL_TOL
+from services.adequacy.outage_range import draws_needed
 from services.adequacy.run_up import plan_of
 
 __all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
@@ -129,6 +131,9 @@ class PlanDraws:
         self.counts = lv.looks(first, limit)
         self.first, self.limit = self.counts[0], self.counts[-1]
         self.width = lv.look_width(len(self.counts))
+        #: what may lie above and below the range of one look
+        self.tail = lv.LOOKS_ERROR / (2.0 * len(self.counts))
+        self._drawn = None
         self._run, self._progress, self._stop = run, progress, stop_event
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
@@ -142,12 +147,18 @@ class PlanDraws:
         self._aim = None if self.target is None else self.target - self._fixed
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
-        pockets = _pocket_lines(inputs)
-        chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
+        # Issue 34: rare outages with draws of their own are no question of how many draws there are.
+        self.groups = rare_groups.grouped(inputs, areas, draws=self.first)
+        alone = set() if self.groups is None else {x.place for x in self.groups.chains}
+        own_pockets = {place[1] for place in alone if place[0] == "pockets"}
+        pockets = [p for p in _pocket_lines(inputs) if p.place[1] not in own_pockets]
+        chances = [*ro.draw_chances(inputs, areas, without=alone), *(p.chance for p in pockets)]
         self.need = max(
             (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
-        self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
+        if self.groups is not None:
+            self.need = max(self.need, next((c for c in self.counts if min(self.groups.sizes(c)) >= ro.DECIDE_DRAWN), self.limit))
+        self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN, has_groups=bool(alone))  # fmt: skip
         # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).
         own = {(r.place[1], frozenset(r.place[2][0])) for r in self.rare if r.place[0] == "pockets"}
         self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own]
@@ -161,6 +172,8 @@ class PlanDraws:
         self._short_seen = 0
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
+        #: with groups: mean, variance of the mean and heaviest draw of the last look
+        self._seen: tuple | None = None
         self._looked = 0
         self._started = self._told = time.monotonic()
 
@@ -182,14 +195,30 @@ class PlanDraws:
     def lines(self) -> list[ro.RareOutage]:
         return [*self.rare, *self.rare_pockets]
 
+    def _ends(self, line_h: float) -> tuple[float, float]:
+        """The range of the last look with ``line_h`` on its upper end."""
+        _n, mean, sem, event = self._at
+        if self._seen is None:
+            return lv.deciding_range(mean, sem, event, self._aim, self.width, line_h)
+        low, high = rare_groups.ends(self._seen, (self.tail, self.tail))
+        return low, high + line_h
+
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
+        if self._seen is not None:
+            # Fay and Feuer's range holds with few draws short as well, so it needs no least number of them.
+            low, high = self._ends(line_h)
+            if low > self._aim:
+                return "miss"
+            return "pass" if n >= self.need and high <= self._aim else None
         seen = n >= self.need and (self._short_seen >= self.short or n >= self.limit)
         return lv.decided(mean, sem, event, self._aim, self.width, line_h, seen)
 
-    def __call__(self, hours) -> bool:
-        """At a look: ``hours``, every draw's hours short per period. True when this look is the last."""
+    def __call__(self, hours, drawn=None) -> bool:
+        """At a look: ``hours``, every draw's hours short per period. True when this look is the last.
+        ``drawn``: the draws' groups (``rare_groups.Drawn``), None without any."""
         self._looked = len(hours[0])
+        self._drawn = drawn
         if self.also is None:
             return self._clear(hours)
         clear = self.verdict is not None or self.settled or self._clear(hours)
@@ -201,9 +230,16 @@ class PlanDraws:
         drawn = sum(x * left for x, left in zip(hours, self._left, strict=True))
         n = len(drawn)
         self._short_seen = int(np.count_nonzero(drawn))
-        mean = float(np.mean(drawn))
-        sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
-        self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
+        if self._drawn is None:
+            mean = float(np.mean(drawn))
+            sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
+            self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
+        else:
+            most = [float(np.sum(self.inputs.weights[s:e])) for _lab, s, e in self.inputs.periods]
+            own = [np.asarray(x) * left for x, left in zip(hours, self._left, strict=True)]
+            self._seen = self._drawn.seen(own, most, self._weights[0])
+            mean, sem = self._seen[0], math.sqrt(self._seen[1])
+            self._at = (n, mean, sem, self._seen[2])
         if self.target is None:
             # Without any shortfall drawn, nothing is known yet of how precise the figure is.
             self.settled = mean > 0.0 and sem <= self.cov_target * (mean + self._fixed)
@@ -224,21 +260,29 @@ class PlanDraws:
 
     def _joint(self, hours) -> float:
         """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
-        counts = [int(np.count_nonzero(x)) for x in hours]
+        groups = self._drawn
+        usual = hours if groups is None else [groups.usual(x) for x in hours]
+        counts = [int(np.count_nonzero(x)) for x in usual]
         if min(counts, default=ro.FADED) >= ro.FADED:
             return 0.0
         n, mean, sem, event = self._at
-        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)
+        low, high = self._ends(self.line_h)
         weights = np.asarray(self.inputs.weights, dtype=float)
         mwh = weights * np.clip(np.asarray(self.inputs.residual, dtype=float), 0.0, None)
         by_period = {}
         for k, (x, (lab, start, end)) in enumerate(zip(hours, self.inputs.periods)):
-            width = self.width * float(np.std(x, ddof=1)) / math.sqrt(n)
             line = sum(r.hours[k] for r in self.lines) + self._start[k]
+            if groups is not None:
+                one = groups.of_period(k).seen([x], [float(weights[start:end].sum())], self._weights[0])
+                end_h = rare_groups.ends(one, (self.tail, self.tail))[1]
+                by_period[lab] = {"lole_ci": [0.0, end_h + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
+                continue
+            width = self.width * float(np.std(x, ddof=1)) / math.sqrt(n)
             # MWh decide nothing here, so their end is the most there can be.
             by_period[lab] = {"lole_ci": [0.0, float(np.mean(x)) + width + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
         look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
-                "short_draws": {"per_period": counts, "looks": len(self.counts)}}  # fmt: skip
+                "short_draws": {"per_period": counts, "looks": len(self.counts),
+                                **({} if groups is None else {"years": int(groups.sizes[0])})}}  # fmt: skip
         raised = ro.with_joint_line(look, self.inputs, self.areas, error=self.joint_error)
         return float(raised["lole_ci"][1]) - high
 
@@ -266,9 +310,17 @@ class PlanDraws:
             passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
 
     def needed(self) -> int | None:
-        """Draws that would decide the plan if its mean and spread stay; None when no number would."""
+        """Draws that would decide the plan if its mean and spread stay; None when no number would, or without a
+        goal."""
+        if self._aim is None:
+            return None
         n, mean, sem, event = self._at
         gap = self._aim - mean
+        if self._seen is not None:
+            beside = self.line_h + self._joint_h
+            aim = self._aim - beside if self._aim - beside > mean else self._aim
+            more = draws_needed(self._seen, n, aim, (self.tail, self.tail))
+            return None if more is None else max(self.need, more)
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
         if gap == 0.0 or self._decide(0.0) == "pass":
@@ -283,8 +335,8 @@ class PlanDraws:
     def _range(self) -> list[float | None]:
         """No upper end for a miss: it is settled at an early look, before a rare, long outage was drawn often
         enough, and such an outage could add hours (GK A2 (14))."""
-        _n, mean, sem, event = self._at
-        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h + self._joint_h)  # fmt: skip
+        mean = self._at[1]
+        low, high = self._ends(self.line_h + self._joint_h)
         low, high, mean = (x + self._fixed for x in (low, high, mean))
         if self.verdict == "miss":
             return [low, None]

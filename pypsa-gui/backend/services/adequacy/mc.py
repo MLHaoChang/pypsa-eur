@@ -55,6 +55,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -238,6 +239,8 @@ class PocketSpec:
     #: Chains ``(names of feeders and outlets, q, mttr_hours)``: in every draw
     #: these Links are out together at some time, for ``rare_outages``.
     certain: tuple = ()
+    #: How the only feeder runs, per period and draw (``rare_groups``).
+    modes: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -327,6 +330,8 @@ def _check_pockets(inputs) -> None:
 _POCKET_STREAM_KEY = 0x0FEED28
 #: E4-35: the same for the stream a chain's run-up is drawn from.
 _RUN_UP_KEY = 0x0FEED35
+#: Issue 34: the same for the draws of a chain that hold an outage for certain.
+_GROUP_KEY = 0x0FEED34
 
 
 def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
@@ -339,7 +344,6 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
     sink, pocket name -> each feeder's own ``(H, draws)`` up path, then each
     outlet's."""
     import zlib
-    from types import SimpleNamespace
 
     base = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)
@@ -368,7 +372,8 @@ def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
                 up[:] = True
             else:
                 _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
-                                                    mttr_hours=float(mttr)),
+                                                    mttr_hours=float(mttr),
+                                                    modes=p.modes if i == 0 else None),
                             H, draws, blocks, up, step_h, **_with(run_up))
             for together, event in certain:
                 if name in together:
@@ -972,16 +977,38 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             entropy=seed.entropy, spawn_key=(*seed.spawn_key, _RUN_UP_KEY)))
         for first, start in run_up:
             _run_up_chain(rng, u, first, start, out, step_h)
+    if getattr(u, "modes", None) is not None:
+        _in_modes(stream, u, H, blocks, out, step_h)
+
+
+def _in_modes(stream, u, H, blocks, out, step_h=None) -> None:  # noqa: N803
+    """The draws of ``out`` that ``u.modes`` (``rare_groups``) asks for: without
+    an outage in the whole block, its run-up included, or with one for certain.
+    On random numbers of their own, so the other draws stay as they are."""
+    from services.adequacy.rare_groups import CERTAIN, NEVER_OUT
+
+    with_one = (u.modes == CERTAIN).any(axis=0)
+    if with_one.any():
+        seed = stream.bit_generator.seed_seq
+        rng = np.random.default_rng(np.random.SeedSequence(
+            entropy=seed.entropy, spawn_key=(*seed.spawn_key, _GROUP_KEY)))
+        own = np.empty((H, int(with_one.sum())), dtype=bool)
+        _certain_outage_chain(rng, u, H, own.shape[1], blocks, own, step_h)
+    for modes, (_label, start, end) in zip(u.modes, blocks, strict=True):
+        out[start:end, modes == NEVER_OUT] = True
+        here = modes == CERTAIN
+        if here.any():
+            out[start:end, here] = own[start:end, here[with_one]]
 
 
 def with_certain_outage(chain):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
     every draw holds an outage of it (``_certain_outage_chain``)."""
-    import copy
+    import dataclasses
 
-    marked = copy.copy(chain)
-    object.__setattr__(marked, "certain_outage", True)
-    return marked
+    if dataclasses.is_dataclass(chain):
+        return dataclasses.replace(chain, certain_outage=True)
+    return SimpleNamespace(**{**vars(chain), "certain_outage": True})
 
 
 def first_outage_chances(q, mttr_hours, steps: int, *, name: str = "",
@@ -1968,7 +1995,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude_storage=frozenset(),
                      initial_soc_frac: float | None = None,
                      pocket_drawn: dict | None = None,
-                     stop_event=None, count=None) -> dict:
+                     stop_event=None, count=None, unmarked=None) -> dict:
     """Per-period per-draw (lole_h, eue_mwh). ``simulate`` sums the blocks;
     ``mc_adequacy`` also needs them split, and computing them twice is the one
     place the total and the split could drift. ``pocket_drawn`` (DC COH
@@ -1977,13 +2004,15 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     in every step (``BatchStopped``). Where the hours stand for the year,
     each draw has a run-up (``run_up``); ``initial_soc_frac``: the share of
     their size the stores start with, None the level that repeats itself.
-    ``count``: an ``outage_frequency.Count``, which changes no figure here."""
+    ``count``: an ``outage_frequency.Count``, which changes no figure here.
+    ``unmarked``: ``inputs`` without the marks of ``rare_groups``, whose run-up
+    they have."""
     from services.adequacy import run_up
 
     kw = {"exclude": exclude, "extra_firm_mw": extra_firm_mw,
           "storage_enabled": storage_enabled, "exclude_storage": exclude_storage}
-    plan = run_up_plan(inputs, from_level=initial_soc_frac, stop_event=stop_event,
-                       **kw)
+    plan = run_up_plan(inputs if unmarked is None else unmarked,
+                       from_level=initial_soc_frac, stop_event=stop_event, **kw)
     kw |= {"start": None if plan is None else plan.start,
            "initial_soc_frac": 1.0 if initial_soc_frac is None else initial_soc_frac,
            "stop_event": stop_event, "draws": draws}
@@ -2357,6 +2386,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
+    from services.adequacy import rare_groups
     from services.adequacy.run_up import disclosure, raised
 
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
@@ -2378,14 +2408,47 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     takes = blocks_fn is None or getattr(blocks_fn, "counts_pockets", False)
     drawn: dict | None = ({} if takes and getattr(inputs, "pockets", ())
                           else None)
+    groups, group_parts, counter = None, [], sim_kwargs.get("count")
+    areas = getattr(simulate_blocks, "areas", None)
+    if blocks_fn is None or areas is not None:
+        # Issue 34. The run-up is that of the inputs without marks: what it
+        # leaves open is an average over all draws, whatever their group.
+        plan_of = (blocks_fn.plan if blocks_fn is not None
+                   else lambda **kw: run_up_plan(inputs, **kw))
+        groups = rare_groups.grouped(
+            inputs, areas or (), draws=size, plan=lambda: plan_of(
+                from_level=sim_kwargs.get("initial_soc_frac"), stop_event=stop_event,
+                **_storage_kw(sim_kwargs)))
     if stop_event is not None:
         sim_kwargs = {**sim_kwargs, "stop_event": stop_event}
+
+    if groups is not None:
+        load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
+        spans = [slice(a, b) for _lab, a, b in inputs.periods]
+        most_h = [float(inputs.weights[x].sum()) for x in spans]
+        most_mwh = [float((inputs.weights[x] * load[x]).sum()) for x in spans]
+        one_h = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
+        if counter is not None:
+            counter.groups = groups.of_count(inputs, stores=bool(
+                inputs.storage or any(a.grid is not None and a.grid.storage
+                                      for a in areas or ())))
+
+    def drawn_so_far():
+        return (None if groups is None else
+                rare_groups.Drawn(np.concatenate(group_parts), groups.weights))
+
     while True:
+        marked = inputs
+        if groups is not None:
+            group = groups.of_batch(n_total, size)
+            marked, sides = groups.marked(inputs, areas or (), group)
+            sim_kwargs = {**sim_kwargs, **({"unmarked": inputs} if areas is None
+                                           else {"areas": sides})}
         batch_drawn: dict = {}
         if drawn is not None:
             sim_kwargs = {**sim_kwargs, "pocket_drawn": batch_drawn}
         try:
-            blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
+            blocks = simulate_blocks(marked, draws=size, seed=seq.spawn(1)[0],
                                      **sim_kwargs)
         except BatchStopped:
             # The stopped batch is dropped: the figures are those of the
@@ -2406,15 +2469,25 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         lole_parts.append(batch_lole)
         eue_parts.append(batch_eue)
         n_total += size
+        if groups is not None:
+            group_parts.append(group)
+            if counter is not None:
+                counter.drawn = drawn_so_far()
         if until is not None:
             until.drew(n_total)
 
         if until is None:
-            mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            if groups is None:
+                mean_l, _ci_l, sem_l = _mean_ci(np.concatenate(lole_parts))
+            else:
+                mean_l, var_l, _one = drawn_so_far().seen(
+                    [np.concatenate(parts[lab][0]) for lab in labels], most_h, one_h)
+                sem_l = math.sqrt(var_l)
             done = _cov(mean_l, sem_l) <= cov_target
         else:
             done = n_total in until.counts and until(
-                [np.concatenate(parts[lab][0]) for lab in labels])
+                [np.concatenate(parts[lab][0]) for lab in labels],
+                **({} if groups is None else {"drawn": drawn_so_far()}))
         if done:
             converged = True
             break
@@ -2453,12 +2526,36 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
 
     lole_all = np.concatenate(lole_parts)
     eue_all = np.concatenate(eue_parts)
-    lole_mean, lole_ci, _ = _mean_ci(lole_all)
-    eue_mean, eue_ci, _ = _mean_ci(eue_all)
+    drawn_all = None
+    if groups is not None:
+        drawn_all = drawn_so_far().first(n_total)
+        if counter is not None:
+            counter.drawn = drawn_all
+
+    def figure(values, most, one, drawn=None):
+        """``(mean, 95 % range, heaviest)`` of a grouped run, ``values`` per period."""
+        seen = (drawn or drawn_all).seen(values, most, one)
+        return seen[0], rare_groups.ends(seen, rare_groups.TAILS), seen[2]
+
+    if drawn_all is None:
+        lole_mean, lole_ci, _ = _mean_ci(lole_all)
+        eue_mean, eue_ci, _ = _mean_ci(eue_all)
+    else:
+        lole_mean, lole_ci, one_event = figure(
+            [np.concatenate(parts[lab][0]) for lab in labels], most_h, one_h)
+        eue_mean, eue_ci, _ = figure(
+            [np.concatenate(parts[lab][1]) for lab in labels], most_mwh, 0.0)
     by_period = {}
-    for lab in labels:
+    for k, lab in enumerate(labels):
         p_lole = np.concatenate(parts[lab][0])
         p_eue = np.concatenate(parts[lab][1])
+        if drawn_all is not None:
+            only = drawn_all.of_period(k)
+            hours = figure([p_lole], most_h[k:k + 1], one_h, only)
+            mwh = figure([p_eue], most_mwh[k:k + 1], 0.0, only)
+            by_period[lab] = {"lole_hours": hours[0], "eue_mwh": mwh[0],
+                              "lole_ci": hours[1], "eue_ci": mwh[1]}
+            continue
         # Phase 12c: the period's own interval, from the same per-draw
         # arrays — a per-period ELCC row must not carry the horizon's CI
         # beside a period LOLE that lies outside it (shipped-code review,
@@ -2475,12 +2572,16 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     from services.adequacy.lole_verdict import event_hours
     from services.adequacy.rare_outages import FADED
 
-    counts = [int(np.count_nonzero(np.concatenate(parts[lab][0]))) for lab in labels]
+    # With groups, those without a rare outage: the others are drawn often enough.
+    counts = [int(np.count_nonzero(x if drawn_all is None else drawn_all.usual(x)))
+              for x in (np.concatenate(parts[lab][0]) for lab in labels)]
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
     w_pos = inputs.weights[inputs.weights > 0]
     floor = (float(w_pos.min()) / n_total) if (w_pos.size and n_total) else None
+    if floor is not None and drawn_all is not None:
+        floor *= max(float(drawn_all.per_draw(k).max()) for k in range(len(labels)))
 
     # A ``blocks_fn`` has a run-up of its own (``mc_zonal``).
     plan = (run_up_plan(inputs, **_storage_kw(sim_kwargs)) if blocks_fn is None
@@ -2500,7 +2601,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # heaviest seen, never less than one shortfall hour at the heaviest
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
-        "event_h": event_hours(inputs.weights, n_total, lole_all),
+        "event_h": (event_hours(inputs.weights, n_total, lole_all)
+                    if drawn_all is None else one_event),
         "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
@@ -2509,8 +2611,12 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
            if drawn is not None else {}),
         # E4-39: per period the draws with a shortfall, where they are few, and
         # after how many batches the run stopped.
-        **({"short_draws": {"per_period": counts, "looks": len(lole_parts)}}
+        **({"short_draws": {
+            "per_period": counts, "looks": len(lole_parts),
+            **({} if drawn_all is None else {"years": int(drawn_all.sizes[0])})}}
            if min(counts, default=FADED) < FADED else {}),
+        **({} if drawn_all is None else
+           {"rare_groups": rare_groups.described(groups, drawn_all, inputs)}),
         # E4-06: the same per combination of feeders out, where sizes are known.
         **({"pocket_states_drawn": _states_drawn(drawn)}
            if any(isinstance(k, tuple) for k in drawn or ()) else {}),

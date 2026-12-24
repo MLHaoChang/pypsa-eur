@@ -1146,10 +1146,14 @@ def bound_undrawn(
 
     states = res.get("pocket_states_drawn") or {}
     expected, expected_states = expected or {}, expected_states or {}
+    # Issue 34: a pocket's only feeder that is rare has draws of its own.
+    own_draws = {x["pocket"] for x in res.get("rare_groups") or () if "pocket" in x}
     undrawn = []
     missed: dict[int, Pocket] = {}
     some_drawn: dict[int, bool] = {}
     for p in sampled:
+        if mc_pocket_name(p) in own_draws:
+            continue
         seen = states.get(mc_pocket_name(p))
         if seen is None or not p.feeder_mw:
             if (

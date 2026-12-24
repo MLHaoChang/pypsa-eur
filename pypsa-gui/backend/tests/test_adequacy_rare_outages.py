@@ -292,6 +292,7 @@ def _raw(res, inputs):
     return R.raise_upper_end(res, R.rare_outages(inputs, res["n_samples"]), inputs)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
     # The site covers its 4 MW without the connection.
     units = [_unit(), _unit("own", cap=5.0, q=0.0)]
@@ -304,6 +305,7 @@ def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
     assert out["rare_outages"][0]["upper_h_per_year"] == 0.0
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_rare_unit_that_matters_takes_it_away_at_its_own_hours():
     inputs = _inputs([_unit()], storage=(_store(e=8.0),))
     res = _simulate(inputs, 200, seed=2)
@@ -320,6 +322,7 @@ def _goal(hours):
     return lambda r: r["lole_ci"][1] <= hours
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_two_rare_units_that_only_matter_together_keep_their_joint_hours():
     # Either unit alone carries the load. Out together: q squared of the year.
     inputs = _inputs([_unit("a", cap=5.0), _unit("b", cap=5.0)], storage=(_store(),))
@@ -329,6 +332,7 @@ def test_two_rare_units_that_only_matter_together_keep_their_joint_hours():
     assert Q * Q * 8760 * 0.95 < end < 1.0  # 0.039; the lines alone: 49
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_rare_units_that_cannot_matter_even_together_take_one_run():
     own = _unit("own", cap=5.0, q=0.0)
     units = [own, *(_unit(f"r{i}", cap=1.0) for i in range(4))]
@@ -354,6 +358,7 @@ def test_rare_units_that_cannot_matter_even_together_take_one_run():
         ((_store("a"), _store("b", eff=0.9)), False),
     ],
 )
+@pytest.mark.usefixtures("no_groups")
 def test_all_outages_run_together_only_where_the_stores_are_alike(stores, together):
     inputs = _inputs([_unit("a"), _unit("b")], storage=stores)
     marks = []
@@ -367,6 +372,7 @@ def test_all_outages_run_together_only_where_the_stores_are_alike(stores, togeth
     assert (len(marks[0]) == 2) is together and all(len(m) == 1 for m in marks[1:])
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_stop_starts_no_further_run():
     inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),))
     res = _simulate(inputs, 200, seed=2)
@@ -383,6 +389,7 @@ def test_a_stop_starts_no_further_run():
 
 
 @pytest.mark.parametrize("cut", ["raises", "fewer draws"])
+@pytest.mark.usefixtures("no_groups")
 def test_an_extra_run_cut_short_is_thrown_away_and_its_line_stays(cut):
     """With one rare unit, with two (together first), and with two beside unlike batteries (one by one)."""
     fleets = [
@@ -411,6 +418,7 @@ def test_an_extra_run_cut_short_is_thrown_away_and_its_line_stays(cut):
     [((_store("x"), _store("y", p=3.0)), 1), ((_store("x"),), 40)],
     ids=["one by one", "together first"],
 )
+@pytest.mark.usefixtures("no_groups")
 def test_the_extra_runs_have_a_limit_and_take_the_largest_lines_first(stores, first):
     # The more hours out, the larger the line: r39 is the largest.
     units = [_unit(f"r{i}", cap=1.0, q=1e-5 * (i + 1)) for i in range(40)]
@@ -464,6 +472,7 @@ def test_no_run_is_made_when_the_result_is_a_pass_anyway():
     R.with_rare_outages(res, inputs, never, passes=lambda r: True)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_the_range_is_sharp_without_a_pass_at_stake():
     units = [_unit(), _unit("own", cap=5.0, q=0.0)]
     inputs = _inputs(units, storage=(_store(),))
@@ -473,6 +482,7 @@ def test_the_range_is_sharp_without_a_pass_at_stake():
         assert out["lole_ci"] == pytest.approx([0.0, 0.0])
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
     inputs = _inputs([_unit()])
     res = _simulate(inputs, 500, seed=22)
@@ -539,6 +549,7 @@ def test_the_reason_names_at_most_five_outages():
     assert R.quoted("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_no_run_reports_less_than_the_connection_is_out():
     # 200 draws: more than half of the runs hold no outage at all.
     inputs = _inputs([_unit()])
@@ -564,6 +575,7 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     assert against_goal(res, inputs, 3.0, seed=0) is res
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
     # Its range is what the user reads, so it counts the outage there too.
     inputs = _inputs([_unit("own", cap=5.0, q=0.3, mttr=4.0), _unit("grid")])
@@ -638,6 +650,7 @@ def test_a_unit_that_cannot_fail_or_serves_nothing_has_no_line():
     assert R.touch_probability(0.0, REPAIR, 168) == 0.0
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_one_rare_unit_takes_one_run_and_a_pass_with_the_lines_none():
     runs = []
 
@@ -659,6 +672,7 @@ def test_without_a_goal_the_range_still_counts_the_outage():
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_the_energy_line_is_the_load_at_risk():
     inputs = _inputs([_unit()], weight=2.0)
     [line] = R.rare_outages(inputs, 500)
@@ -718,6 +732,7 @@ def test_the_second_of_two_areas_is_the_one_forced():
     ]
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
     # The connection's plain line, 127.0 h, is within a goal of 130 h.
     inputs = _inputs([_unit()], storage=(_store(),))
@@ -771,6 +786,7 @@ def test_a_pocket_with_many_feeders_counts_as_too_rarely_drawn_at_once():
     assert R.joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
     inputs = _inputs(
         [_unit("a", cap=1.0), _unit("own", cap=5.0, q=0.0)], storage=(_store(),)

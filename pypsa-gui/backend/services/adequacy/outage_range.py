@@ -73,15 +73,17 @@ def weighted_range(yearly, one: float, tails=TAILS) -> tuple[float, float]:
     return _ends(*_seen(yearly, one), np.size(yearly), tails)
 
 
-def draws_needed(yearly, one: float, goal: float, tails=TAILS) -> int | None:
-    """About how many draws would tell the mean of ``yearly`` from ``goal`` if it and
-    its spread stay: a doubling of those there are. None beyond ``MOST_NEEDED``."""
-    seen, n = _seen(yearly, one), int(np.size(yearly))
-    while n <= MOST_NEEDED:
-        low, high = _ends(*seen, n, tails)
+def draws_needed(seen, n: int, goal: float, tails=TAILS) -> int | None:
+    """About how many draws would tell a mean from ``goal`` if it and its spread stay: a
+    doubling of the ``n`` there are, whose mean, its variance and the heaviest draw are
+    ``seen``. None beyond ``MOST_NEEDED``."""
+    mean, var, heaviest = seen
+    more = 1
+    while n * more <= MOST_NEEDED:
+        low, high = _ends(mean, var, heaviest, more, tails)
         if high <= goal or low > goal:
-            return n
-        n *= 2
+            return n * more
+        more *= 2
     return None
 
 

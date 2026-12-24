@@ -387,6 +387,7 @@ def test_a_grid_battery_nothing_refills_starts_empty():
     assert got.mean() == pytest.approx(want.mean()) and got.mean() > 0.0
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
     # 200 h of repairs: after such an outage the store settles slowly.
     week = _week(
@@ -416,6 +417,7 @@ def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
 
 @pytest.mark.parametrize("series", ["profile", "capacity_series"])
 @pytest.mark.parametrize("where", ["hub", "grid"])
+@pytest.mark.usefixtures("no_groups")
 def test_a_rare_unit_with_a_series_counts_like_the_same_unit_without(series, where):
     # 12 MW out 2e-5 for 200 h at a time, 50 MWh in the store for 10 MW.
     unit = _unit("rare", 12.0, 2e-5, 200.0)
@@ -444,6 +446,7 @@ def test_a_rare_unit_with_a_series_counts_like_the_same_unit_without(series, whe
     assert upper[1] == pytest.approx(upper[0], rel=1e-9) and upper[0] > 0.05
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_window_in_few_weeks_has_to_settle_too():
     # 3 weeks are 6 % of the year. The copy that takes longest decides.
     week = _one_window(3, 700.0)
@@ -647,12 +650,14 @@ def _simulated(name) -> list:
     hub, zonal = mc._simulate_blocks, mc_zonal.simulate_zonal_blocks
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
-            mc, "_simulate_blocks", lambda i, **k: seen.append(i) or hub(i, **k)
+            mc,
+            "_simulate_blocks",
+            lambda i, **k: seen.append(k.get("unmarked") or i) or hub(i, **k),
         )
         patch.setattr(
             mc_zonal,
             "simulate_zonal_blocks",
-            lambda z, **k: seen.append(z) or zonal(z, **k),
+            lambda z, **k: seen.append(k.get("unmarked") or z) or zonal(z, **k),
         )
         _run(T.BUILDERS[name](), _dc_pack() if "datacenter" in name else _pack())
     return seen

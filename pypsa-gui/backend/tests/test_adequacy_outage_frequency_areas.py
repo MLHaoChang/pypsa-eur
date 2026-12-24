@@ -153,9 +153,14 @@ def test_the_count_changes_no_figure_with_a_grid_area(kw, stores):
     plain = mc_zonal.zonal_mc_adequacy(z, **seen)
     count = of.Count()
     assert mc_zonal.zonal_mc_adequacy(z, count=count, **seen) == plain
-    hours = count.draws("ALL", "hours")[of.ALL_LOAD].mean()
+
+    def mean(what):
+        """With the weights of the draws: the outage of the common event is rare."""
+        return count.seen("ALL", what, count.draws("ALL", what)[of.ALL_LOAD])[0]
+
+    hours = mean("hours")
     assert hours == pytest.approx(plain["lole_hours"], rel=1e-12)
-    assert 0 < count.draws("ALL", "events")[of.ALL_LOAD].mean() < hours
+    assert 0 < mean("events") < hours
 
 
 @pytest.mark.parametrize("stores", [False, True])

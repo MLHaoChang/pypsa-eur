@@ -75,7 +75,8 @@ class InterruptionDraws:
                 more, _short = self.tally.exact.get(label, {}).get(s, (0.0, 0.0))
                 goal = self.goal * hours / 8760.0 - more
                 one = self.tally.most[label][s]
-                out.append(draws_needed(events[s][:n], one, goal, self._tails))
+                seen = self.tally.count.seen(label, "events", events[s][:n], one)
+                out.append(draws_needed(seen, n, goal, self._tails))
         return None if None in out else max(out)
 
     def result(self, run: dict) -> dict:

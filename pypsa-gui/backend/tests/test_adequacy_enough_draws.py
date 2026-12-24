@@ -139,7 +139,7 @@ def test_a_batch_ends_at_the_next_look():
 def test_a_large_batch_skips_no_look(monkeypatch):
     looked = []
     look = E.PlanDraws.__call__
-    monkeypatch.setattr(E.PlanDraws, "__call__", lambda self, hours: looked.append(len(hours[0])) or look(self, hours))
+    monkeypatch.setattr(E.PlanDraws, "__call__", lambda self, hours, drawn=None: looked.append(len(hours[0])) or look(self, hours, drawn))
     assert E._batch(_plan()) > 8000
     _draw(_plan(), EXACT, limit=8000)  # exactly at the goal: undecided at every look
     assert looked == [500, 1000, 2000, 4000, 8000]
@@ -212,6 +212,7 @@ def test_the_range_shown_and_the_verdict_never_disagree():
         assert low < EXACT < (high or math.inf)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_miss_at_an_early_look_claims_no_upper_end():
     """GK A2's case: the units alone miss 1 h a year, long before the 5 MW cable,
     out once in 1,000 years for 1,500 h, is drawn often enough."""
@@ -316,6 +317,7 @@ def test_everything_that_can_fail_must_be_drawn_often_enough():
     assert E.PlanDraws(none, 1.0).need == math.ceil(30 / unit)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
     q = 1e-7
     rare = _plan(units=((10.0, q), (10.0, 0.05)), load=15.0, feeders=())
@@ -327,6 +329,7 @@ def test_an_outage_too_rare_to_draw_counts_on_the_upper_end():
     assert _draw(rare, 2 * lole)["goal"]["verdict"] == "pass"
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_an_outage_drawn_too_seldom_to_wait_for_still_counts():
     """Between 10 and 30 outages in 256,000 draws: not waited for, so on the upper end."""
     q = 1e-5
@@ -338,6 +341,7 @@ def test_an_outage_drawn_too_seldom_to_wait_for_still_counts():
     assert plan.line_h == pytest.approx(q * 168)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_rare_outage_of_the_grids_own_units_counts_too():
     from services.adequacy import mc_zonal
 
@@ -361,6 +365,7 @@ def _with_store(**kw):
     return _plan(feeders=(), storage=(store,), units=((10.0, 1e-7), (10.0, 0.05)), load=8.0, **kw)  # fmt: skip
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
     """With a store the crude line is the chance x all hours; the store carries
     the load, so an outage of the rare unit adds nothing."""
@@ -373,6 +378,7 @@ def test_a_crude_line_is_sharpened_before_it_holds_a_plan_back():
 
 
 @pytest.mark.parametrize("goal, runs", [(1e-9, 0), (100.0, 0), (None, 1)])
+@pytest.mark.usefixtures("no_groups")
 def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
     """None for a plan already missed or reached; never the same run twice."""
     inputs, asked, told = _with_store(), [], []
@@ -409,6 +415,7 @@ def test_feeders_too_rare_to_draw_bring_their_energy_too():
     assert sum(line.mwh) == pytest.approx(2 * 1e-8 * 168 * 5.0)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_stop_during_the_extra_runs_ends_the_plan():
     """Its line stays; the plan is not judged, and no other extra run starts."""
     inputs = _with_store()
@@ -425,6 +432,7 @@ def test_a_stop_during_the_extra_runs_ends_the_plan():
     assert extra == [stop]
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
     rare = _plan(units=((10.0, 1e-4), (10.0, 0.0)), load=15.0, feeders=())
     monkeypatch.setattr(lv, "MIN_LOOK", 250)
@@ -498,6 +506,7 @@ def test_a_stop_while_drawing_ends_the_loop_as_stopped():
     assert _loop(lambda: next(seq))["status"] == "aborted"
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_two_areas_count_the_grids_units_too():
     from services.adequacy import mc_zonal
 
@@ -547,6 +556,7 @@ def test_feeders_too_rare_to_draw_show_in_the_range():
     assert got["rare_outages"][0]["upper_h"] == pytest.approx(1e-8 * 168)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_range_too_wide_is_not_blamed_on_a_rare_outage():
     crude = E.PlanDraws(_with_store(), 1.0).line_h
     plan = E.PlanDraws(_with_store(), 1.0 + 0.9 * crude)
@@ -555,6 +565,7 @@ def test_a_range_too_wide_is_not_blamed_on_a_rare_outage():
     assert goal["settle_draws"] > 256_000 and "held_by" not in goal
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_only_the_outages_that_hold_a_plan_back_are_named():
     units = ((10.0, 1e-4), (10.0, 1e-6), (10.0, 0.0))
     plan = E.PlanDraws(

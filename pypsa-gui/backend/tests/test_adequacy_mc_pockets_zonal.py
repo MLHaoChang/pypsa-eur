@@ -402,6 +402,7 @@ def test_s5_a_pocket_battery_lowers_the_lole_by_riding_through(cut_hours):
 # ── B3: a reliable sampled pocket is never a pass unseen ──────
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_b3_a_reliable_pocket_is_not_a_pass_on_draws_that_never_saw_its_outage():
     """The feeder is out 0.00876 h a year, over the goal of 0.001 h; hardly a draw holds that."""
     from services.adequacy.enough_draws import draw_plan

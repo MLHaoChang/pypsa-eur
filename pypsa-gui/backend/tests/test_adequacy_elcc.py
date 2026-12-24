@@ -405,6 +405,7 @@ def test_a_battery_on_short_events_earns_its_full_power_rating():
 
 # ── ★ honest refusals ────────────────────────────────────────────────────
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_shortfall_free_baseline_refuses_to_state_a_credit():
     """★ T-elcc (clause 4): baseline LOLE at or below the resolution floor →
     ``status="unidentifiable"`` with a reason, and NO number.

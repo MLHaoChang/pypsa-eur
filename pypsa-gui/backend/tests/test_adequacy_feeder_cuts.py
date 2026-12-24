@@ -157,6 +157,7 @@ def test_a_small_store_takes_no_more_than_it_holds(step, names):
     assert [line[0] for line in lines] == names
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_an_outage_of_both_feeders_is_in_every_draw_and_as_likely_as_it_is():
     inputs = _two_links((10.0, 10.0), (0.0, 0.0))
     [(_, _, chain, place, _)] = rare_outages._chains(inputs, ())
@@ -176,6 +177,7 @@ def test_an_outage_of_both_feeders_is_in_every_draw_and_as_likely_as_it_is():
     assert chance * cut.sum(axis=0).mean() == pytest.approx(2e-6 * H, rel=0.1)
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_store_drained_behind_its_feeder_is_missing_in_the_hub_later():
     # The hub lacks 1 MW for 480 h, which 500 MWh behind a one-way feeder just
     # spare it. An outage of the feeder (48 h) weeks before takes 240 MWh.
@@ -260,6 +262,7 @@ def test_what_the_hub_gets_over_links_with_unlike_losses():
 
 
 @pytest.mark.parametrize("eff", [None, (0.99, 0.98, 0.97)])
+@pytest.mark.usefixtures("no_groups")
 def test_two_feeders_out_count_though_one_alone_costs_something(eff):
     """Second pass (18) on #3270: 60 MW behind three feeders of 20 MW for 50 MW with
     20 MW of its own. One out is fine and drawn often; two out leave 10 MW short,
@@ -314,6 +317,7 @@ def test_a_store_sends_what_it_holds_over_the_whole_step(step, names):
     assert [x[0] for x in rare_outages._chains(inputs, ())] == names
 
 
+@pytest.mark.usefixtures("no_groups")
 def test_a_loss_one_way_does_not_hide_what_two_cost_the_other_way():
     """The gatekeeper (14) on #3270: "f" alone costs 13 MW inward, which the hub does
     not miss; "f" and "o" cost 10 MW on the way back, and it is 5 MW short."""

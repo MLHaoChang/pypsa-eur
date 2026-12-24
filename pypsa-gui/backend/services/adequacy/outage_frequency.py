@@ -162,6 +162,9 @@ class Count:
         #: Per period label and what is counted, a list of ``(subjects, draws)``,
         #: one per batch.
         self.batches: list[dict] = []
+        #: Issue 34: the draws' groups with the weights of the hours, and the weights of
+        #: the run that counts, which has other hours before it. None without groups.
+        self.drawn, self.groups = None, None
 
     # -- called by the simulation --
 
@@ -246,6 +249,20 @@ class Count:
         rows = np.concatenate([b[label][what] for b in self.batches], axis=1)
         return dict(zip(self.subjects, rows))
 
+    def seen(self, label, what: str, values, one: float = 0.0) -> tuple:
+        """``(mean, variance of the mean, heaviest draw)`` of ``values``, one row of
+        ``draws``. ``one``: the most one outage can give."""
+        from services.adequacy.outage_range import _seen
+        from services.adequacy.rare_groups import Drawn
+
+        if self.drawn is None:
+            mean, spread, heaviest = _seen(values, one)
+            return mean, spread / np.size(values), heaviest / np.size(values)
+        weights = self.drawn.weights if what == "hours" else self.groups
+        k = list(self.batches[-1]).index(label)
+        drawn = Drawn(self.drawn.group[: np.size(values)], weights[:, [k]])
+        return drawn.seen([values], [one], one)
+
 
 def critical_names(n, dtc=None) -> set[str]:
     """The loads of ``n`` that are critical: every load at a bus marked so
@@ -303,14 +320,14 @@ class Tally:
 
     def by_period(self, hours=None, *, draws=None, tails=None) -> dict:
         """The figures of the first ``draws`` (None: all). ``hours``: per period those
-        of the run, for all load; ``tails``: ``outage_range.weighted_range``'s."""
+        of the run, for all load; ``tails``: ``outage_range._ends``'."""
         from services.adequacy.critical_feeders import _union
         from services.adequacy.outage_range import (
             FEW_DRAWS,
             MIN_DRAWS_WITH_ONE,
             TAILS,
             UNSEEN,
-            weighted_range,
+            _ends,
         )
 
         out: dict = {}
@@ -330,16 +347,17 @@ class Tally:
                 mine = (
                     hours[label]
                     if hours is not None and s == ALL_LOAD
-                    else float(short_h[s].mean())
+                    else self.count.seen(label, "hours", short_h[s])[0]
                 )
                 one = self.most[label][s]
-                low, high = weighted_range(events[s], one, tails or TAILS)
+                seen = self.count.seen(label, "events", events[s], one)
+                low, high = _ends(*seen, 1, tails or TAILS)
                 # An interruption by the feeders while the hub is short as well, or
                 # the other way round, is no new one: the lower end leaves those out.
                 low = low * (1.0 - short / total) + more * (1.0 - mine / total)
                 with_one = int(np.count_nonzero(events[s]))
                 rows[s] = {
-                    "per_year": (float(events[s].mean()) + more) / years,
+                    "per_year": (seen[0] + more) / years,
                     "hours_per_year": _union(mine, short, total) / years,
                     "range": [low / years, (high + more) / years],
                     "draws_with_one": with_one,
@@ -352,7 +370,7 @@ class Tally:
                     rows[s]["per_year_feeders"] = more / years
                 if self.carried:
                     rows[s]["hours_per_year_carried"] = (
-                        _union(float(own[s].mean()), short, total) / years
+                        _union(self.count.seen(label, "carried", own[s])[0], short, total) / years
                     )
             out[label] = {
                 **rows,

@@ -336,10 +336,12 @@ def _all_certain(inputs, areas, rare) -> tuple:
     return inputs, areas
 
 
-def draw_chances(inputs, areas=()):
-    """Per period, the chance that one draw holds an outage of each thing that can fail (``_chains``)."""
-    for _name, _kind, chain, _place, members in _chains(inputs, areas):
-        yield _period_chances(inputs, chain, members)
+def draw_chances(inputs, areas=(), *, without=()):
+    """Per period, the chance that one draw holds an outage of each thing that can fail (``_chains``), except at the
+    places ``without``."""
+    for _name, _kind, chain, place, members in _chains(inputs, areas):
+        if place not in without:
+            yield _period_chances(inputs, chain, members)
 
 
 def _period_chances(inputs, chain, members) -> list[float]:
@@ -351,10 +353,18 @@ def _period_chances(inputs, chain, members) -> list[float]:
     ]
 
 
+def _with_group(inputs, areas, has_groups: bool) -> set:
+    """The places of the chains that have draws of their own (``rare_groups``)."""
+    from services.adequacy.rare_groups import rare_chains
+
+    return {x.place for x in rare_chains(inputs, areas)} if has_groups else set()
+
+
 def rare_outages(
-    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN
+    inputs, n_samples: int, *, areas=(), least=MIN_DRAWN, has_groups=False
 ) -> list[RareOutage]:
-    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period."""
+    """Everything ``n_samples`` draws hold too few outages of: fewer than ``least`` expected in a period.
+    ``has_groups``: the draws are shared out over ``rare_groups``, whose chains need no line."""
     n = int(n_samples or 0)
     if n <= 0:
         return []
@@ -362,9 +372,10 @@ def rare_outages(
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     store = bool(_stores(inputs, areas))
     out = []
+    own_draws = _with_group(inputs, areas, has_groups)
     for name, kind, chain, place, members in _chains(inputs, areas):
         q = float(chain.q)
-        if q <= 0.0:
+        if q <= 0.0 or place in own_draws:
             continue
         by_period = _period_chances(inputs, chain, members)
         counted = [p if 0.0 < n * p < least else 0.0 for p in by_period]
@@ -407,14 +418,14 @@ def rare_outages(
     return [bound(line) for line in out]
 
 
-def lines_of_pockets(inputs, n_samples: int, *, areas=()) -> dict:
+def lines_of_pockets(inputs, n_samples: int, *, areas=(), has_groups=False) -> dict:
     """``{pocket: [(Links, per period whether they have a line)]}`` of the lines of ``rare_outages``. Such a line is
     simulated with those Links out, so it holds what the pocket itself lacks then as well, and
     ``critical_feeders.bound_undrawn`` need not add that again."""
     out: dict = {}
     if not any(p.units or p.stores for p in inputs.pockets):
         return out
-    for line in rare_outages(inputs, n_samples, areas=areas):
+    for line in rare_outages(inputs, n_samples, areas=areas, has_groups=has_groups):
         if line.place[0] == "pockets":
             _, k, (names, _q, _mttr) = line.place
             has = tuple(x > 0.0 for x in line.counted)
@@ -470,6 +481,45 @@ def raise_upper_end(res: dict, rare: list[RareOutage], inputs) -> dict:
     return out
 
 
+def _never_out(inputs, areas) -> tuple:
+    """``(inputs, areas)`` where nothing that has draws of its own ever fails."""
+
+    def quiet(chains, i):
+        return tuple(
+            dataclasses.replace(c, q=0.0) if j == i else c for j, c in enumerate(chains)
+        )
+
+    for where, i, *rest in _with_group(inputs, areas, True):
+        if where in ("units", "common_cause"):
+            inputs = dataclasses.replace(
+                inputs, **{where: quiet(getattr(inputs, where), i)}
+            )
+        elif where == "pockets":
+            pockets = tuple(
+                dataclasses.replace(
+                    p, feeders=tuple((name, 0.0, mttr) for name, _q, mttr in p.feeders)
+                )
+                if j == i
+                else p
+                for j, p in enumerate(inputs.pockets)
+            )
+            inputs = dataclasses.replace(inputs, pockets=pockets)
+        else:
+            area, at = areas[i], rest[0]
+            area = (
+                dataclasses.replace(
+                    area,
+                    grid=dataclasses.replace(
+                        area.grid, units=quiet(area.grid.units, at)
+                    ),
+                )
+                if where == "grid"
+                else dataclasses.replace(area, common_mode=quiet(area.common_mode, at))
+            )
+            areas = tuple(area if j == i else a for j, a in enumerate(areas))
+    return inputs, areas
+
+
 def _upper_ends(res: dict, inputs) -> tuple:
     """Per period, the upper ends of a run's hours and MWh short."""
     return tuple(
@@ -497,6 +547,11 @@ def joint_line(res: dict, inputs, areas=(), *, error=None) -> tuple | None:
     few, n = res.get("short_draws"), int(res.get("n_samples") or 0)
     if not few or n <= 0 or not res.get("lole_ci"):
         return None
+    if "years" in few:
+        # Issue 34: rare outages with draws of their own are not in question. What the
+        # others may do together goes by the draws without any of them.
+        n = int(few["years"])
+        inputs, areas = _never_out(inputs, areas)
     counts = few["per_period"]
     share = [min(max((FADED - c) / (FADED - MIN_DRAWN), 0.0), 1.0) for c in counts]
     if not any(share):
@@ -607,7 +662,7 @@ def _with_lines(
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
-    rare = rare_outages(inputs, n, areas=areas)
+    rare = rare_outages(inputs, n, areas=areas, has_groups=bool(res.get("rare_groups")))
     if not rare:
         return res
     rare = sharpened(
@@ -823,15 +878,22 @@ def expected_state_outages(inputs, states: dict, n_samples: int) -> dict:
     return result
 
 
-def left_out(inputs, n_samples: int, *, areas=(), states=None) -> bool:
-    """Whether a range of ``n_samples`` draws leaves out an outage they hardly hold, for a range shown as drawn."""
+def left_out(
+    inputs, n_samples: int, *, areas=(), states=None, groups=()
+) -> bool:
+    """Whether a range of ``n_samples`` draws leaves out an outage they hardly hold, for a range shown as drawn.
+    ``groups``: the result's ``rare_groups``, which have draws of their own."""
+    own_draws = {x["pocket"] for x in groups if "pocket" in x}
     by_state = expected_state_outages(inputs, states or {}, n_samples)
     pockets = [
         x
         for name, draws in expected_pocket_outages(inputs, n_samples).items()
+        if name not in own_draws
         for x in (by_state[name].values() if name in by_state else [draws])
     ]
-    return bool(rare_outages(inputs, n_samples, areas=areas)) or any(
+    return bool(
+        rare_outages(inputs, n_samples, areas=areas, has_groups=bool(groups))
+    ) or any(
         0.0 < x < MIN_DRAWN for x in pockets
     )
 
