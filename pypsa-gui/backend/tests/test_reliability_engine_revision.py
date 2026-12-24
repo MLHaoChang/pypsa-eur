@@ -104,11 +104,11 @@ def _battery_net(tie=100.0, role="grid_import", **bess):
         (lambda: _battery_net(tie=0.0), False),  # the open tie of an island
         (lambda: _battery_net(tie=None), False),  # no sign of a grid
         (lambda: _battery_net(eh_bess_role="load_side"), False),  # serves no hours
-        (lambda: _net(p_nom=33.3), False),  # no battery; revision 2 had the rest
+        (lambda: _net(p_nom=33.3), False),  # no battery; revision 6 had the rest
     ],
 )
-def test_the_battery_rule_marks_a_study_of_revision_2(net, marked):
-    assert R.outdated(_record(**{R.ENGINE_KEY: 2}), net()) is marked
+def test_the_battery_rule_marks_a_study_of_the_revision_before_it(net, marked):
+    assert R.outdated(_record(**{R.ENGINE_KEY: 6}), net()) is marked
 
 
 @pytest.mark.parametrize("made_with, marked", [(6, True), (7, False), (8, False)])
@@ -135,8 +135,10 @@ def test_the_note_on_batteries_needs_a_network_where_the_rule_matters():
 
 
 def test_the_words_name_the_battery_rule_only_where_it_can_matter():
-    assert R.corrected_text(_net()) == R.corrected_text(None) == R.CORRECTED_TEXT
-    assert R.corrected_text(_battery_net()) == f"{R.CORRECTED_TEXT} {R.BATTERY_TEXT}"
+    record = _record(**{R.ENGINE_KEY: 6})
+    assert R.battery_cause(record, _net()) == R.battery_cause(record, None) == ""
+    assert R.battery_cause(record, _battery_net()) == R.BATTERY_TEXT
+    assert R.battery_cause(_record(**{R.ENGINE_KEY: 7}), _battery_net()) == ""
 
 
 def test_the_step_is_read_per_period():
@@ -490,6 +492,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         4: ({**passed("ALL"), "sections": fed}, _net()),
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
+        7: ({"mc_lole_h": 1.0}, _battery_net()),
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
@@ -622,3 +625,23 @@ def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cau
     monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
     field = study_state.corrected_since_field(old, ctx=ctx)
     assert field["corrected_since_text"] == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved):
+    """It is about the batteries as they are now, so a network that has moved on keeps it."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: moved)
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = _record(report={"mc_lole_h": 1.0, "sections": sections}, **{R.ENGINE_KEY: 5})  # fmt: skip
+    for net, said in ((_battery_net(), f" {R.BATTERY_TEXT}"), (_net(), "")):
+        ctx = SimpleNamespace(network=net)
+        field = study_state.corrected_since_field(staged, ctx=ctx)
+        assert field["corrected_since_text"] == (
+            f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
+        )
