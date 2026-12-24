@@ -296,17 +296,26 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+def _summary(text):
+    """A run's summary with ``text``'s rule and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
+
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
 @pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
 @pytest.mark.parametrize("text, stale", [
     ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
 def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
-
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace('%s"', f'{RUNNING_RULE}", "event_rule": "{EVENT_RULE}"'))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
 
 
@@ -317,10 +326,41 @@ def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, 
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     run = ce.campus_dir(hub) / "run"
-    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE}))
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(_summary('{"running_rule": "%s"}'))
     assert not ce.get_state(hub)["stale"]                     # the steady state has no events
     (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
     assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [

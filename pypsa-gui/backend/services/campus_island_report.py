@@ -258,7 +258,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models") or key not in summary and key not in ("running_rule", "event_rule"):
+        if key in ("label", "ledger", "models", "fault_rule") \
+                or key not in summary and key not in ("running_rule", "event_rule"):
             continue
         value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):
@@ -284,6 +285,7 @@ _LATER_COLUMNS = {
     "pickup_complete": "whether the start from a dead bus settled after its last block",
     "blocks": "how many blocks the hour's load takes",
     "needed_for": "what sets the time the UPSs have to last",
+    "ikss_min_end_ka": "the minimum fault currents with the cables as hot as the fault leaves them",
 }
 
 

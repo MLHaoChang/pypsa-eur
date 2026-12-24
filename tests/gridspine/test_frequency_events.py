@@ -636,6 +636,30 @@ def test_the_emt_inputs_by_hand():
     assert F.emt_inputs(camp, absent)["gfl_share"] == pytest.approx(16.5 / 38.5)
 
 
+def test_an_island_strength_that_is_not_calculated_is_said_and_never_dropped(monkeypatch):
+    """One converter bus without a minimum current makes the whole strength "not calculated" (E2-13): the
+    smaller of the others would read as if it had been judged, whatever the order of the buses."""
+    from gridspine.schema.island import CONVERTER_KINDS
+    from gridspine.static import island_sc
+
+    two = ups_campus_spec()
+    two["campus"]["units"]["PV1"]["bus"] = "MV2"
+    camp, real = build_campus(two), island_sc.island_fault_levels
+    buses = list(dict.fromkeys(camp.units.loc[camp.units["kind"].isin(CONVERTER_KINDS), "bus"]))
+    assert len(buses) > 1
+    for lost in buses:
+        def levels(*a, lost=lost, **kw):
+            lv = real(*a, **kw)
+            lv.loc[lv["bus"] == lost, "ikss_min_ka"] = math.nan
+            return lv
+        monkeypatch.setattr(island_sc, "island_fault_levels", levels)
+        assert math.isnan(F.emt_inputs(camp, ups_rows())["island_scr"]), lost
+    said = "island SCR not calculated, with 60% grid-forming"
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.6) == [said]
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.5) == []
+    assert F.emt_flags(m_at(-0.1), lim()) == []
+
+
 def test_a_unit_not_built_in_the_period_is_not_in_the_island():
     camp = ups_campus(transfers=False, scenarios=("seamless",))
     h = hourly()

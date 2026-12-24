@@ -125,6 +125,7 @@ try:
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
     from gridspine.static.frequency import EVENT_RULE, EVENT_T_MAX, RUNNING_RULE, rule_changed
+    from gridspine.static.island_sc import FAULT_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -133,7 +134,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = FAULT_RULE = None
     RUNNING_RULE = EVENT_RULE = EVENT_T_MAX = rule_changed = None
 
     class ContractError(Exception):
@@ -1451,6 +1452,8 @@ def _stale(project, d: Path) -> bool:
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_check_rule_pins(d / "run"),
+        *_fault_rule_pins(d / "run"),
+        *_low_voltage_pins(d / "run"),
     ])
 
 
@@ -1470,6 +1473,35 @@ def _check_rule_pins(run: Path) -> list[Pin]:
                 stored = None
             pins.append(Pin(name, stored, lambda rules=rules: rules))
     return pins
+
+
+def _fault_rule_pins(run: Path) -> list[Pin]:
+    """How the run's island fault currents and relays were calculated, against
+    the way applied now (``island_sc.FAULT_RULE``): stale when the summary
+    names another way or none, or cannot be read. No pin without one."""
+    path = run / cs.ISLAND_STATIC_SUMMARY_JSON
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("fault_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("fault_rule", stored, lambda: FAULT_RULE)]
+
+
+def _low_voltage_pins(run: Path) -> list[Pin]:
+    """A run whose fault table has a bus up to 1 kV and no ``ikss_min_end_ka``
+    is from before that column, when the minimum there took c = 0.95: too
+    high, so stale. No pin for any other run."""
+    path = run / cs.SHORT_CIRCUIT_CSV
+    if not path.is_file():
+        return []
+    try:
+        table = pd.read_csv(path)
+        old = bool((table["vn_kv"] <= 1.0).any()) and "ikss_min_end_ka" not in table
+    except (OSError, ValueError, KeyError, TypeError):
+        old = True                              # not readable: nobody can say which factor it took
+    return [Pin("low_voltage_minimum", "0.95", lambda: "0.90")] if old else []
 
 
 def _layout_record(path: Path) -> str:

@@ -1074,6 +1074,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
+                <th className="font-normal pr-3" title="Voltage factors of IEC 60909-0:2016. Voltage tolerance at low voltage: 10 % (assumed). Taken from published descriptions of the standard, not from its text.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1085,6 +1086,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
@@ -1093,6 +1095,13 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
+        )}
         <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 

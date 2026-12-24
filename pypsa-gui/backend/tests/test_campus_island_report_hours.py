@@ -160,7 +160,8 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
 
 
 def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]],
+                                           "fault_rule": "a-rule-1"})
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
@@ -169,7 +170,7 @@ def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_not
     assert rows["not_viable_hours"] == "p0 h5 no grid-forming unit"
     assert rows["blind_relay_hours"] == "p0 h3 islanding R1"
     assert rows["gate_failing_hours"] == "none"
-    assert "models" not in rows and "label" not in rows
+    assert "models" not in rows and "label" not in rows and "fault_rule" not in rows
     ledger = [r[1] for r in t["rows"] if r[0] == "ledger"]
     assert ledger == ["sc: a ledger line", IH.CASE_NOTE]
 

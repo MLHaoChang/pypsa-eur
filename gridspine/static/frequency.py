@@ -1656,7 +1656,9 @@ def emt_flags(m, limits, f0=F0, scr_pcc=math.nan, gfl_share=math.nan, island_scr
     """Why a screened event should go to an EMT or RMS study (plan I6): a
     nadir margin below ``EMT_NADIR_MARGIN`` of the transition limit's
     allowed deviation, GFM saturation, SCR < 3 at the PCC with a large GFL
-    share, a high GFM share in a weak island. NaN inputs are not judged."""
+    share, a high GFM share in a weak island. An island strength that is not a
+    number, beside such a GFM share, is named as not calculated (E2-13); other
+    NaN inputs are not judged."""
     flags = []
     if m.collapse is not None:
         flags.append(f"{COLLAPSE} at {m.collapse:.3f} s")
@@ -1673,6 +1675,8 @@ def emt_flags(m, limits, f0=F0, scr_pcc=math.nan, gfl_share=math.nan, island_scr
         flags.append(f"SCR {scr_pcc:.2f} at the PCC with {gfl_share:.0%} grid-following")
     if island_scr < EMT_SCR and gfm_share > EMT_GFM_SHARE:
         flags.append(f"island SCR {island_scr:.2f} with {gfm_share:.0%} grid-forming")
+    if math.isnan(island_scr) and gfm_share > EMT_GFM_SHARE:
+        flags.append(f"island SCR not calculated, with {gfm_share:.0%} grid-forming")
     return flags
 
 
@@ -1726,7 +1730,9 @@ def emt_inputs(campus, rows):
     if conv and sources:
         levels = island_fault_levels(campus, online=sources).set_index("bus")
         vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"]))
-        island_scr = min(math.sqrt(3.0) * vn[b] * float(levels.at[b, "ikss_min_ka"]) for b in conv_buses) / conv
+        # np.min keeps the NaN of a minimum that is not calculated; min() may drop it
+        island_scr = float(np.min([math.sqrt(3.0) * vn[b] * float(levels.at[b, "ikss_min_ka"])
+                                   for b in conv_buses])) / conv
     return {"scr_pcc": sk_min / s["gfl"] if s["gfl"] else math.inf,
             "gfl_share": s["gfl"] / total if total else 0.0,
             "island_scr": island_scr,

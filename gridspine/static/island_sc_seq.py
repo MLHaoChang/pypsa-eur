@@ -65,10 +65,11 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
+from gridspine.static import fault_heat as FH
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
-from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
+from gridspine.static.voltage_factor import c_factor
 
 #: The operator a = e^(j 120 deg).
 A = complex(-0.5, math.sqrt(3) / 2)
@@ -124,13 +125,6 @@ LEDGER = (
 )
 
 
-def c_factor(vn_kv, case):
-    """IEC 60909 voltage factor, as pandapower (LV tolerance 10 %)."""
-    if case == "max":
-        return 1.1
-    return 1.0 if vn_kv > 1.0 else 0.95
-
-
 @dataclasses.dataclass
 class Branch:
     name: str
@@ -164,6 +158,8 @@ class SeqNet:
     f_hz: float
     node: dict                   # bus name -> node, the index of the matrices (a bypassed series capacitor's
                                  # buses share one)
+    machines: list = dataclasses.field(default_factory=list)   # gensets: (unit, node, positive-sequence shunt
+                                 # in y1 in pu, rated MVA)
 
 
 @dataclasses.dataclass
@@ -175,7 +171,19 @@ class Fault:
     determinable: bool
     earth_path: bool
     note: str
-    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows)
+    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows), i_ka (its largest phase
+                                 # current at the i side)
+
+
+@dataclasses.dataclass
+class RelayFault:
+    """A 3-phase fault as the relay on one branch sees it (``relay_fault``)."""
+    relay_ka: float              # at the branch's from / HV side; negative: away from the fault
+    total_ka: float              # the fault current, at the fault bus's voltage
+    total_at_relay_ka: float     # the same current brought to the relay's voltage by the transformers' ratios
+    bypass_ka: float             # the part of it that does not pass the relay, at the fault bus's voltage
+    vn_relay_kv: float           # the nominal voltage at the relay
+    in_loop: bool                # the branch is in a loop, so no side of it is the fault's: direction not judged
 
 
 def _p(campus, element, param):
@@ -281,13 +289,15 @@ def genset_k(campus, uid, unit_trafo=None):
 
 
 def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", gfm_override=None,
-                 inside=None) -> SeqNet:
+                 inside=None, theta=None) -> SeqNet:
     """The three sequence networks of the campus with ``sources`` online
     (``{unit: MVA}``, as ``ISC._sources``), islanded or grid-connected.
     ``inside`` is a fault bus inside a power station unit (a genset's own
     bus behind its unit transformer): that unit then takes K_G and its
-    transformer no correction."""
+    transformer no correction. ``theta`` is ``{cable: degC}`` for the minimum
+    case (``hot_net``); a cable it does not name is at its operating limit."""
     refuse_built(campus)
+    theta = theta or {}
     net = campus.net
     sbase = float(net.sn_mva)
     caps = SC.fault_branches(net, sbase, "sequence networks (unbalanced faults, earthing)")
@@ -306,7 +316,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     y1, y2, y0 = (np.zeros((n, n), dtype=complex) for _ in range(3))
     inj = np.zeros(n, dtype=complex)
     earth = {k: [] for k in range(n)}
-    branches, c0_f, conv = [], {}, []
+    branches, c0_f, conv, machines = [], {}, [], []
 
     def series(y, a, b, yb, t=1.0):
         y[a, a] += yb / t ** 2
@@ -314,9 +324,9 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y[a, b] -= yb / t
         y[b, a] -= yb / t
 
-    f_t = 1.0 + ALPHA_SC * (LINE_ENDTEMP_DEGREE - 20.0) if case == "min" else 1.0
     for k in net.line.index[net.line["in_service"].astype(bool)]:
         name = str(net.line.at[k, "name"])
+        f_t = 1.0 + ALPHA_SC * (theta.get(name, FH.THETA_START_C) - 20.0) if case == "min" else 1.0
         a, b = at[int(net.line.at[k, "from_bus"])], at[int(net.line.at[k, "to_bus"])]
         length, par = float(net.line.at[k, "length_km"]), float(net.line.at[k, "parallel"])
         r, x = line_r20(net.line.loc[k]), float(net.line.at[k, "x_ohm_per_km"])   # LG-05: IEC 60909 at 20 degC
@@ -398,7 +408,9 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             unit_trafo = next((k for k, g in units.items() if g == uid), None)
             kg = genset_k(campus, uid, None if u["bus"] == inside else unit_trafo)
             x2, x0, earthing, rn = genset_seq(block, xd)
-            y1[bus, bus] += 1.0 / (kg * complex(rx * xd, xd) * sbase / s_mva)
+            y_g = 1.0 / (kg * complex(rx * xd, xd) * sbase / s_mva)
+            y1[bus, bus] += y_g
+            machines.append((uid, bus, y_g, s_mva))
             y2[bus, bus] += 1.0 / (kg * complex(rx * x2, x2) * sbase / s_mva)
             if earthing != "isolated":
                 y0[bus, bus] += 1.0 / (kg * complex(rx * x0, x0) * sbase / s_mva + 3.0 * rn / zb[bus])
@@ -422,7 +434,8 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y0[bus, bus] += 1.0 / (complex(3.0 * rn, float(row["x0_ohm"])) / zb[bus])
         earth[bus].append((name, False))
 
-    sn = SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name)
+    sn = SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name,
+                machines)
     _resonance_guard(sn)
     return sn
 
@@ -487,12 +500,13 @@ def _resonance_guard(sn):
                     )
 
 
-def _component(sn, start, zero=False):
+def _component(sn, start, zero=False, without=None):
     """The buses reached from ``start`` through series branches (the zero
-    sequence's series branches only, with ``zero``)."""
+    sequence's series branches only, with ``zero``), not through the branch
+    ``without``."""
     adj = {}
     for br in sn.branches:
-        if zero and br.y0 is None:
+        if br is without or (zero and br.y0 is None):
             continue
         adj.setdefault(br.i, set()).add(br.j)
         adj.setdefault(br.j, set()).add(br.i)
@@ -587,16 +601,17 @@ def solve_fault(sn, bus, fault) -> Fault:
     n, f = len(comp), pos[f_all]
     ibase = sn.sbase / (math.sqrt(3.0) * sn.vn[f_all])
     earthed = earth_zone(sn, f_all)[0]
-    zero_rows = [{"branch": br.name, "kind": br.kind, "i_e_ka": 0.0} for br in sn.branches]
+    zero_rows = [{"branch": br.name, "kind": br.kind, "i_e_ka": 0.0, "i_ka": 0.0} for br in sn.branches]
     if fault == "1ph" and not earthed:
-        return Fault(fault, bus, 0.0, 0.0, True, False, NO_EARTH, pd.DataFrame(zero_rows))
+        return Fault(fault, bus, 0.0, 0.0, True, False, NO_EARTH, pd.DataFrame(zero_rows, columns=["branch", "kind", "i_e_ka", "i_ka"]))
     c = c_factor(sn.vn[f_all], sn.case)
     scale = {uid: 1.0 for uid, *_ in sn.conv}
     rot = _rotation(sn, comp, f)
     for _ in range(MAX_LIMIT_ITER):
         x = _linear(sn, comp, f, fault, c, scale, rot)
         if x is None:
-            nan = pd.DataFrame([{**row, "i_e_ka": math.nan} for row in zero_rows])
+            nan = pd.DataFrame([{**row, "i_e_ka": math.nan, "i_ka": math.nan} for row in zero_rows],
+                               columns=["branch", "kind", "i_e_ka", "i_ka"])
             return Fault(fault, bus, math.nan, math.nan, False, earthed, NO_NEG, nan)
         new = {}
         for uid, b, i_pu, y2c in sn.conv:
@@ -613,8 +628,8 @@ def solve_fault(sn, bus, fault) -> Fault:
     i1, i2, i0 = 3 * n, 3 * n + 1, 3 * n + 2
     s1, s2, s0 = x[i1], x[i2], x[i0]
     phase = {"3ph": s1, "1ph": s1 + s2 + s0, "2ph": A ** 2 * s1 + A * s2 + s0}[fault]
-    v0 = np.zeros(len(sn.vn), dtype=complex)
-    v0[comp] = x[2 * n:3 * n]
+    v1, v2, v0 = (np.zeros(len(sn.vn), dtype=complex) for _ in range(3))
+    v1[comp], v2[comp], v0[comp] = x[:n], x[n:2 * n], x[2 * n:3 * n]
     rows = []
     for br in sn.branches:
         if br.i not in pos:
@@ -626,9 +641,93 @@ def solve_fault(sn, bus, fault) -> Fault:
             i_e = 3.0 * abs(br.shunt0[1] * v0[b]) * sn.sbase / (math.sqrt(3.0) * sn.vn[b])
         else:
             i_e = 0.0
-        rows.append({"branch": br.name, "kind": br.kind, "i_e_ka": float(i_e)})
+        i_ph = 0.0
+        if br.i in pos:
+            p1, p2, p0 = br.current(br.y1, v1), br.current(br.y1, v2), br.current(br.y0, v0) if br.y0 is not None else 0.0
+            i_ph = (max(abs(p1 + p2 + p0), abs(A ** 2 * p1 + A * p2 + p0), abs(A * p1 + A ** 2 * p2 + p0))
+                    * sn.sbase / (math.sqrt(3.0) * sn.vn[br.i]))
+        rows.append({"branch": br.name, "kind": br.kind, "i_e_ka": float(i_e), "i_ka": float(i_ph)})
     return Fault(fault, bus, float(abs(phase) * ibase), float(abs(3.0 * s0) * ibase), True, earthed, "",
-                 pd.DataFrame(rows))
+                 pd.DataFrame(rows, columns=["branch", "kind", "i_e_ka", "i_ka"]))
+
+
+def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
+    """A bolted 3-phase fault at bus name ``bus`` of an island, with every
+    source at once, as the relay on ``branch`` sees it at its operating time.
+
+    Two parts add as phasors, in the network with the fault bus at 0 V:
+
+    * the gensets: each one's current with all gensets and no converter, times
+      ``decay(unit, x)``, x that current over its rated current. IEC 60909's
+      mu and lambda belong to a machine's own terminal current, and the
+      converters' backflow is not part of it (GK GridSpine, 2026-12-22);
+    * the converters, through the network with the gensets passive in it, so
+      the part that flows back into a genset does not reach the fault. They
+      are current-limited: no decay.
+
+    Without ``decay`` it is ``solve_fault(sn, bus, "3ph")``, whose voltage
+    factor and phases it takes. A ``decay`` of NaN makes every current NaN."""
+    f_all = sn.node[bus]
+    comp = _component(sn, f_all)
+    pos = {b: k for k, b in enumerate(comp)}
+    f, n = pos[f_all], len(comp)
+    keep = [k for k in range(n) if k != f]
+    machines = [m for m in sn.machines if m[1] in pos]
+    y = sn.y1[np.ix_(comp, comp)]                                          # the machines passive in it
+    y_no_machines = y.copy()
+    for _, b, y_g, _ in machines:
+        y_no_machines[pos[b], pos[b]] -= y_g
+
+    def solve(y, v_f, inj):
+        v = np.full(n, v_f, dtype=complex)
+        if keep:
+            v[keep] = np.linalg.solve(y[np.ix_(keep, keep)], inj[keep] - y[keep, f] * v_f)
+        return v, inj[f] - y[f] @ v                                       # the node voltages, the current into the fault
+
+    c = c_factor(sn.vn[f_all], sn.case)
+    v, _ = solve(y, -c, np.zeros(n, dtype=complex))
+    inj_g = np.zeros(n, dtype=complex)
+    for uid, b, y_g, s_mva in machines:
+        i = -y_g * v[pos[b]]
+        inj_g[pos[b]] += i * (1.0 if decay is None else decay(uid, abs(i) * sn.sbase / s_mva))
+    inj_c = sn.inj[comp].copy()
+    for _, b, i_pu, _ in sn.conv:
+        if b in pos:
+            inj_c[pos[b]] += i_pu
+    v_g, i_g = solve(y_no_machines, -c, inj_g)
+    v_c, i_c = solve(y, 0.0, inj_c * _rotation(sn, comp, f))
+    total = i_g + i_c
+
+    br = next(b for b in sn.branches if b.name == branch)
+    ibase_f, ibase_r = (sn.sbase / (math.sqrt(3.0) * sn.vn[k]) for k in (f_all, br.i))
+    whole = float(abs(total))
+    vn_r = float(sn.vn[br.i])
+    if math.isnan(whole):                                                  # a genset's current is not known
+        return RelayFault(math.nan, math.nan, math.nan, math.nan, vn_r, False)
+    if br.i not in pos:
+        return RelayFault(0.0, whole * ibase_f, whole * ibase_r, whole * ibase_f, vn_r, False)
+    volt = np.zeros(len(sn.vn), dtype=complex)
+    volt[comp] = v_g + v_c
+    into_i, out_of_j = br.current(br.y1, volt), br.y1 * (volt[br.i] / br.t - volt[br.j])
+    i_side = _component(sn, br.i, without=br)
+    in_loop = br.j in i_side
+    if f_all in i_side and not in_loop:                                    # the fault is on the relay's own side
+        seen, leaves, end, ratio = -into_i, -into_i, br.i, 1.0
+    else:
+        seen, leaves, end, ratio = into_i, out_of_j, br.j, br.t
+    toward = (seen * total.conjugate()).real
+    if in_loop and toward < 0:
+        seen, leaves, toward = -seen, -leaves, -toward
+    # what 1 pu leaving the relay's branch is at the fault: 1, but for transformers off their nominal ratio
+    one = np.zeros(n, dtype=complex)
+    one[pos[end]] = 1.0
+    at_fault = solve(y_no_machines, 0.0, one)[1]
+    if abs(seen) <= 1e-9 * whole:                                          # rounding, not a current with a direction
+        relay = 0.0
+    else:
+        relay = float(math.copysign(abs(seen), toward)) * ibase_r
+    return RelayFault(relay, whole * ibase_f, float(abs(total / at_fault)) / ratio * ibase_r,
+                      float(abs(total - leaves * at_fault)) * ibase_f, vn_r, in_loop)
 
 
 # ── the studies ─────────────────────────────────────────────────────────────
@@ -638,13 +737,52 @@ def _unit_buses(campus, sources):
     return {campus.units.at[g, "bus"] for g in _unit_trafos(campus, sources).values()}
 
 
-def _net_at(campus, sources, island, case, gfl, bus, cache):
+def _net_at(campus, sources, island, case, gfl, bus, cache, gfm_override=None):
     """The sequence networks for a fault at ``bus`` (``inside`` a power
-    station unit when it is one's own bus), memoised in ``cache``."""
-    key = bus if bus in _unit_buses(campus, sources) else None
+    station unit when it is one's own bus), memoised in ``cache``, which
+    serves one campus."""
+    inside = bus if bus in _unit_buses(campus, sources) else None
+    key = (inside, island, case, gfl, gfm_override, frozenset(sources.items()))
     if key not in cache:
-        cache[key] = sequence_net(campus, sources, island, case, gfl, inside=key)
+        cache[key] = sequence_net(campus, sources, island, case, gfl, gfm_override, inside=inside)
     return cache[key]
+
+
+def hot_net(campus, sources, island, gfl, bus, fault, t_s, cache, gfm_override=None):
+    """``(SeqNet, {cable: degC}, settled)``: the minimum case for a ``fault``
+    at ``bus`` with every cable at the temperature ``t_s`` seconds of that
+    fault leave it at (``fault_heat``; an infinite time: its limit).
+    Memoised in ``cache`` beside ``_net_at``'s."""
+    key = ("hot", bus, fault, t_s, island, gfl, gfm_override, frozenset(sources.items()))
+    if key in cache:
+        return cache[key]
+    line = campus.net.line[campus.net.line["in_service"].astype(bool)]
+    parallel = dict(zip(line["name"].astype(str), line["parallel"].astype(float)))
+    inside = bus if bus in _unit_buses(campus, sources) else None
+
+    def net_at(theta):
+        return sequence_net(campus, sources, island, "min", gfl, gfm_override, inside=inside, theta=theta)
+
+    def currents(theta):
+        b = solve_fault(net_at(theta), bus, fault).branch
+        i = dict(zip(b["branch"], b["i_ka"]))
+        return {name: i[name] / n if i[name] == i[name] else 0.0 for name, n in parallel.items()}
+
+    r20 = {str(r["name"]): line_r20(r) for _, r in line.iterrows()}
+    theta, settled = FH.settle(currents, r20, t_s)
+    cache[key] = net_at(theta), theta, settled
+    return cache[key]
+
+
+def relay_clearing_s(relay):
+    """How long a fault lasts that ``relay`` clears: its operating time plus
+    the breaker's (``fault_heat``); one with a time delay states none, so the
+    study's clearing time."""
+    return float(relay["t_min_s"]) + FH.BREAKER_S if relay["timing"] == "instantaneous" else FH.CLEARING_S
+
+
+#: What a relay's detail adds where its cables' temperature did not settle.
+NOT_SETTLED = f"the cable temperature did not settle, so {FH.THETA_MAX_C:g} °C is taken"
 
 
 def _gfl_min_case(campus, gfl_min_case):
@@ -715,7 +853,8 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
 def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
     """One row per relay with an earth-fault pickup: the residual current
     3 I0 through its branch for a 1-phase fault at its ``fault_bus`` in the
-    island's min case (``relay_e_ka``), the fault's earth current there
+    island's min case, the cables as hot as the fault leaves them
+    (``hot_net``; ``relay_e_ka``), the fault's earth current there
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
     ``relay_sensitivity``, else 1.5). ``as_built``: as in
@@ -726,17 +865,30 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
     s = sensitivity or (req["values"]["relay_sensitivity"] if req else ISC.RELAY_S_DEFAULT)
     as_built = as_built or campus
     sources, every = ISC._sources(campus, online), ISC._sources(as_built, None)
-    isl, grid = {}, {}
+    nets, grid = {}, {}
     rows = []
     for _, r in campus.relays.iterrows():
         pickup = r["i_pickup_e_ka"]
         if not pickup == pickup:
             continue
-        fi = solve_fault(_net_at(campus, sources, True, "min", gfl, r["fault_bus"], isl), r["fault_bus"], "1ph")
-        fg = solve_fault(_net_at(as_built, every, False, "min", gfl, r["fault_bus"], grid), r["fault_bus"], "1ph")
-        relay_ka = float(fi.branch.set_index("branch").at[r["branch"], "i_e_ka"])
-        grid_ka = float(fg.branch.set_index("branch").at[r["branch"], "i_e_ka"])
         need = s * float(pickup)
+
+        def seen(site, units, island, cache):
+            """``(Fault, the relay's 3 I0, settled, cleared_ka)``; a relay that does
+            not see the fault does not clear it, so its cables reach their limit.
+            ``cleared_ka``: as in ``ISC.relay_check``."""
+            cleared = None
+            for t_s in (relay_clearing_s(r), math.inf):
+                sn, _, settled = hot_net(site, units, island, gfl, r["fault_bus"], "1ph", t_s, cache)
+                res = solve_fault(sn, r["fault_bus"], "1ph")
+                i_e = float(res.branch.set_index("branch").at[r["branch"], "i_e_ka"])
+                cleared = i_e if cleared is None else cleared
+                if not i_e < need:
+                    break
+            return res, i_e, settled, cleared
+
+        fi, relay_ka, settled, cleared_ka = seen(campus, sources, True, nets)
+        grid_ka = seen(as_built, every, False, grid)[1]
         if not fi.determinable:
             verdict, detail = "not determinable", fi.note
         elif relay_ka >= need:
@@ -744,8 +896,11 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         else:
             verdict = BLIND_E
             detail = NO_EARTH if not fi.earth_path else f"{relay_ka:.3f} kA < {s:g} x {float(pickup):.3f} kA"
+        if not settled:
+            detail = "; ".join(filter(None, [detail, NOT_SETTLED]))
         rows.append({"relay": r["relay"], "branch": r["branch"], "fault_bus": r["fault_bus"],
                      "i_pickup_e_ka": float(pickup), "relay_e_ka": relay_ka, "fault_e_ka": fi.earth_ka,
-                     "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail})
+                     "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail,
+                     "cleared_ka": cleared_ka})
     return pd.DataFrame(rows, columns=["relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
-                                       "grid_e_ka", "sensitivity", "verdict", "detail"])
+                                       "grid_e_ka", "sensitivity", "verdict", "detail", "cleared_ka"])
