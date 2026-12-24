@@ -22,17 +22,16 @@ Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
 
-Revision 17 (E1-46): a load counts by its bus, and a bus named DC, LV or low
+Revision 21 (E1-46): a load counts by its bus, and a bus named DC, LV or low
 voltage is electric. An older study is marked when its network has a bus or a
-load that reads differently now. The numbers 5 to 16
-belong to other changes.
+load that reads differently now. The numbers 5 to 20 belong to other changes.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 17
+ENGINE_REVISION = 21
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.

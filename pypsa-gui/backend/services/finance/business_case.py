@@ -1288,7 +1288,8 @@ KPI_ROW: dict[str, str] = {
 
 
 def add_irr_notes(stored) -> None:
-    """The IRR notes a business-case report from before IRR-NOTE-1 lacks, in place, from its own yearly rows."""
+    """The IRR notes a business-case report from before IRR-NOTE-1 lacks, in place, from its own yearly rows.
+    The note is an extra: every error ends here, so that no odd report stops a project from opening."""
     try:
         rows, k = stored["pnl"]["rows"], stored["kpis"]
         for owner in ("project", "equity"):
@@ -1308,7 +1309,7 @@ def add_irr_notes(stored) -> None:
                 irr_kpi["reason"] = irr_note(
                     found, irr_kpi["value"], npv_established=established
                 )
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except Exception:  # noqa: BLE001 — see above
         return
 
 

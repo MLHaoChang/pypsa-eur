@@ -79,34 +79,41 @@ def _storage_cost(n) -> dict:
 
 
 # The ways round a net of two-way pipes multiply with each bus: ten joined to each other take minutes.
-MAX_STEPS = 100_000
+MAX_STEPS = 250_000
+# A longer row of product buses would run into Python's own limit on nested calls.
+MAX_DEPTH = 200
 
 
 class TooManyPaths(ValueError):
-    """The product buses are joined in more ways than `MAX_STEPS` follows."""
+    """The product buses are joined in more ways than `MAX_STEPS`, or in a longer row than `MAX_DEPTH`, follows."""
 
 
 def _electricity_per_unit(ways, storage_cost) -> dict:
     """{bus: the most electricity a unit there can have taken}, over ``ways``
     [(electricity drawn, {bus: input}, {bus: output})], never round a loop."""
 
-    steps = iter(range(MAX_STEPS))
+    into: dict = {}
+    for way in ways:
+        for b in way[2]:
+            into.setdefault(b, []).append(way)
+    left = MAX_STEPS
 
     def cost(bus: str, path: frozenset) -> float:
-        if next(steps, None) is None:
+        nonlocal left
+        if len(path) > MAX_DEPTH:
             raise TooManyPaths
         best = 0.0
-        for drawn, ins, outs in ways:
-            if bus not in outs:
-                continue
+        for drawn, ins, outs in into.get(bus, ()):
+            left -= 1 + len(ins)
+            if left < 0:
+                raise TooManyPaths
             total = drawn + sum(
                 q * cost(b, path | {b}) for b, q in ins.items() if b not in path
             )
             best = max(best, total / outs[bus])
         return best * storage_cost.get(bus, 1.0)
 
-    buses = {b for _, _, outs in ways for b in outs}
-    got = {b: cost(b, frozenset({b})) for b in buses}
+    got = {b: cost(b, frozenset({b})) for b in into}
     return {b: v for b, v in got.items() if v > 0}
 
 

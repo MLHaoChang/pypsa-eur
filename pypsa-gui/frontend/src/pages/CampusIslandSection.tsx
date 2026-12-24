@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -319,7 +319,7 @@ export default function CampusIslandSection({ name }: { name: string }) {
                     {tagged?.value ?? 'not set'}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
-                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}
+                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{ISLAND_SOURCE_WORDS[tagged.source] ?? tagged.source}</span>}
                 </div>
               )
             })}

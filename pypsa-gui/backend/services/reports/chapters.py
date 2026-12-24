@@ -22,7 +22,7 @@ from typing import Any
 
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
-from services.finance.irr_note import note_of
+from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -128,7 +128,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
         # Only when there is a reason, so a report stored without one keeps its evidence hash.
         **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
-        **({"irr_notes": marked} if (marked := p.get("irr_notes")) else {}),
+        **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,

@@ -924,6 +924,7 @@ def _stamp_is_readable(stamp) -> bool:
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
             and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
+            and isinstance(stamp.get("solve_rules", {}), dict)
             and stamp.get("version") in runs.vouching_versions())
 
 

@@ -580,10 +580,11 @@ def solve_uc(network, cfg, island=_UNSET):
 
 
 def _default_solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the disposable copy; study harness #42
-    return n.optimize(solver_name="highs", extra_functionality=extra_functionality, **kw)
+    return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
 def binding_rows(n, tol=1e-6) -> list[dict]:
@@ -1933,6 +1934,7 @@ def island_hourly(n, island, unit_ids=None):
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
     headroom both ways, and a UPS's IT load."""
     from services.adequacy.activity import active_mask
+    from services.adequacy.demand import solved_demand
     # gridspine's contracts, through the guarded seam (a build without it says so).
     from services.adequacy.island_config import (
         GFM_CONTROLS,
@@ -1991,7 +1993,7 @@ def island_hourly(n, island, unit_ids=None):
         ups_p = [u for u in upss if on("StorageUnit", u)]
         hours = np.arange(len(sns_p))
         key = _period_label(period, sns_p)
-        loads = n.get_switchable_as_dense("Load", "p_set", sns_p)
+        loads = solved_demand(n).loc[sns_p]    # as the import below, with its growth
         l_c = loads[critical].sum(axis=1) if critical else pd.Series(0.0, index=sns_p)
 
         def it_load(u):

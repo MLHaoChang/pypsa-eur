@@ -4001,6 +4001,11 @@ WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed s
 # "Export the last run" button. One true cause each: the inputs changed, or no fingerprint was recorded.
 _LAST_RUN_AS_IT_IS = " Run again to export current figures, or export the last run as it is."
 WORKBOOK_OUT_OF_DATE_MESSAGE = "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
+# The same two when no input changed and only the app's solve rules did (`runs.only_rules_changed`).
+WORKBOOK_RULES_STALE_MESSAGE = ("Run again to export the workbook: the app now solves this project more "
+                                "accurately.")
+WORKBOOK_RULES_CHANGED_MESSAGE = ("Out of date: the app now solves this project more accurately."
+                                  + _LAST_RUN_AS_IT_IS)
 WORKBOOK_UNCONFIRMED_MESSAGE = ("Not confirmed current: the last run recorded no input fingerprint, so it "
                                 "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS)
 
@@ -4082,7 +4087,7 @@ def _get_results_workbook_views(n, user: User):
     stored_export = kept and _kept_run_export(n) is not None
     if stored_export:
         from_study = _study_workbook_views(n, user, stored=True)
-    blocked = (WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE) if kept else None
+    blocked = _workbook_stale_message(stored_export) if kept else None
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -4106,6 +4111,15 @@ def _get_results_workbook_views(n, user: User):
         **({"stored_export": True} if stored_export else {})}
 
 
+def _workbook_stale_message(stored_export: bool) -> str:
+    """Why the workbook of a stale run is refused: with the last run to export instead, or without."""
+    from services.provenance_graph import runs
+
+    if runs.only_rules_changed():
+        return WORKBOOK_RULES_CHANGED_MESSAGE if stored_export else WORKBOOK_RULES_STALE_MESSAGE
+    return WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE
+
+
 def _kept_run_out_of_date(n) -> bool:
     """With no dispatch to export and no study solve: whether a run was solved and is now out of date
     (kept after an edit, or its dispatch no longer fits the network), rather than never run."""
@@ -4117,6 +4131,14 @@ def _kept_run_out_of_date(n) -> bool:
 # Studies the user runs on a solved network, stored in its solver state: one run after the edit studied the
 # edited inputs, and none records which run it studied, so a kept run's export withholds them (GK B S1).
 _KEPT_RUN_WITHHELD_STUDIES = ("fmea_sweep", "eh_study", "eh_reference_design_report")
+
+
+def _kept_run_freshness() -> dict:
+    """`solve_freshness` for a kept run that is out of date."""
+    from services.provenance_graph import runs
+
+    return {"inputs_changed_since_solve": True, "results_current": False,
+            **({"only_rules_changed": True} if runs.only_rules_changed() else {})}
 
 
 def _kept_run_export(n) -> dict | None:
@@ -4246,7 +4268,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             if kept is None:
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
-                    "message": WORKBOOK_STALE_MESSAGE})
+                    "message": _workbook_stale_message(False)})
             study = kept
         n = study["network"]
         if kept is None:
@@ -4255,10 +4277,11 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
     freshness = (solve_freshness() if study is None
-                 else {"inputs_changed_since_solve": True, "results_current": False} if kept
+                 else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+        message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
+                   else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.

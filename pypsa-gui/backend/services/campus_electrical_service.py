@@ -112,6 +112,7 @@ try:
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
+    from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
     from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
@@ -120,6 +121,8 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.ingest.load_pf import stated_demands
+    from gridspine.producers.campus import state_default_load_pf
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -593,6 +596,9 @@ PLANNING_META = "campus_planning.json"
 PLANNING_ERROR = "planning_error.json"
 STRENGTH_META = "campus_strength.json"
 STRENGTH_ERROR = "strength_error.json"
+#: The checks at another load power factor (LOAD-PF-1): which equipment they were solved with, and its reason file.
+LOAD_PF_META = "campus_load_pf.json"
+LOAD_PF_ERROR = "load_pf_error.json"
 #: The strength meta of a campus whose tie to the grid is normally open: no grid infeed to judge against.
 STRENGTH_NOT_EVALUATED = "not evaluated"
 STRENGTH_OPEN_TIE = "The tie to the grid is normally open, so there is no grid infeed to judge strength against"
@@ -667,6 +673,28 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
 
     _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
                  call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs, load_kinds: dict | ContractError) -> None:
+    """The checks a load's assumed power factor can turn, at a lower value and at 1.0
+    (``campus_study.load_pf_campus``), with the run's own settings. After investing, so with the bought equipment
+    when there is any. The CSVs and ``LOAD_PF_META``, or the reason in ``LOAD_PF_ERROR``.
+    ``load_kinds`` as ``_psse_bundles`` takes it."""
+    def call():
+        if isinstance(load_kinds, ContractError):
+            raise load_kinds
+        try:
+            cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
+                              pcc_tap_control=s["pcc_tap_control"], load_kinds=load_kinds)
+        except ContractError:
+            raise
+        except Exception as exc:                               # the reason is shown: never an exception's own text
+            logger.exception("campus run: the load power factor checks failed in %s", run)
+            raise ContractError("an unexpected error, written to the server's log") from exc
+        return {"equipment": "bought" if (run / cs.INVESTED_YAML).is_file() else "as described"}
+
+    _gc03_screen(run, (cs.LOAD_PF_CSV, cs.LOAD_PF_LOADS_CSV, LOAD_PF_META, LOAD_PF_ERROR), "load power factor",
+                 call, LOAD_PF_ERROR, LOAD_PF_META)
 
 
 def islanding_outages(v) -> list:
@@ -1221,6 +1249,10 @@ def _results(run: Path):
         "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
+        # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
+        "load_pf": _gc03_results(run, LOAD_PF_META, LOAD_PF_ERROR,
+                                 {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV,
+                                  "demands": cs.LOAD_DEMANDS_CSV}),
     }
 
 
@@ -1603,6 +1635,10 @@ def get_state(project) -> dict:
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
+        # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
+        "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
+        "site_values": _site_values_or_none(project) if campus.is_file() else {},
+        "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -1997,9 +2033,31 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
 
 
 def state_load_kinds(project, units: dict) -> None:
-    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``). Kinds that cannot be read never
-    cost the draft: it then states none, and the log says why."""
+    """The site's kinds written into a draft's ``units`` (``site_facts.state_kinds``), and the default power factor that
+    follows each kind (LOAD-PF-1). Kinds that cannot be read never cost the draft: it then states none, and the log
+    says why."""
     site_facts.state_kinds(_site_kinds_or_none(project), units)
+    state_default_load_pf(units)
+
+
+@functools.lru_cache(maxsize=32)
+def _read_stated_f_hz(_campus_key: tuple, project_dir: Path) -> float | None:
+    """``get_state`` is polled, so one version of a campus file (``_file_key``) is read once."""
+    from services.solver.island import campus_f_hz
+
+    stated = load_yaml((project_dir / SUBDIR / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
+    return campus_f_hz(project_dir) if stated is not None else None
+
+
+def _stated_f_hz(project) -> float | None:
+    """The frequency the campus file states; None without one, and a draft then finds it as a first draft does."""
+    from services.solver.island import IslandRefusal
+
+    d = project_registry.project_dir(project)
+    try:
+        return _read_stated_f_hz(_file_key(d / SUBDIR / CAMPUS_FILE), d)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, IslandRefusal):
+        return None
 
 
 def _refuse_dropping_switches(path: Path) -> None:
@@ -2028,7 +2086,6 @@ def _refuse_dropping_switches(path: Path) -> None:
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
-    from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     require_capacity_expansion(project)
@@ -2040,13 +2097,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-            f_hz = None
-            if (d / CAMPUS_FILE).is_file():
-                try:
-                    stated = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
-                    f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
-                except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
-                    pass                      # no stated frequency: draft as a first draft
+            f_hz = _stated_f_hz(project)
             layout = project_layout(project)
             result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
@@ -2465,9 +2516,9 @@ def _check_base(sidecar: Path, base: str | None) -> None:
 #: block) and the island requirements (section 8's card).
 ISLAND_PATCH_KEYS = ("units", "requirements")
 #: The source a user's own edit of a tagged number takes ({value, source}); the
-#: client never sends a source (GK B3 K2). gridspine's sources are measured,
-#: datasheet and assumed: an entered value is no longer assumed.
-EDITED_SOURCE = "datasheet"
+#: client never sends a source (GK B3 K2). Until E7-07 this was "datasheet",
+#: which nobody had named: a "datasheet" in an older file can be such an edit.
+EDITED_SOURCE = "user"
 
 
 def _bad_patch(where: str, why: str) -> HTTPException:
@@ -2789,6 +2840,100 @@ def _read_site_kinds(nc_key: tuple, marker: str) -> dict:
     return site_facts.kinds_by_name(json.loads(marker), n)
 
 
+@functools.lru_cache(maxsize=32)
+def _read_site_demands(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    rows = stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+    return {name: d for name, d in rows.items() if all(_as_json(v) for v in d.values())}
+
+
+def _as_json(v) -> bool:
+    """Whether the state's answer can hold ``v``: JSON has no infinity and no NaN."""
+    return not isinstance(v, float) or math.isfinite(v)
+
+
+def _site_demands_or_none(project) -> dict:
+    """``ingest.load_pf.stated_demands`` of the network the campus reads; like ``_site_kinds_or_none``, never fails
+    the state."""
+    try:
+        return _read_site_demands(_file_key(_network(project)))
+    except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
+        logger.warning("campus load demands not read for %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
+    with _netcdf_lock():
+        spec = cs.draft_from_project(nc_key[0], f_hz=f_hz).spec["campus"]
+    out = {}
+    for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
+        for item in items.values():
+            # the power factor has its own note (``site_load_demands``), which knows the Mvar behind it
+            values = {f: v for f, v in item.items()
+                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT, CALCULATED)
+                      and _as_json(v.get("value"))}
+            if values and item.get("pypsa_name"):
+                out.setdefault(section, {})[item["pypsa_name"]] = values
+    return out
+
+
+def _site_values_or_none(project) -> dict:
+    """What a draft made now would take over from the project and its solve, ``{section: {project name: {field:
+    {value, source}}}}``, so that the form can say where the file is behind. Never fails the state."""
+    try:
+        return _read_site_values(_file_key(_network(project)), _stated_f_hz(project))
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus values not read from the project %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_names(nc_key: tuple) -> tuple[frozenset, frozenset]:
+    """Every element's name in the project, and the units its last solve sized to nothing (none without a solve)."""
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    names, unbuilt, solved = set(), set(), cs.is_solved(n)
+    for table in ("generators", "storage_units", "links", "loads"):
+        df = getattr(n, table)
+        names |= set(df.index)
+        if solved and "p_nom_extendable" in df:
+            unbuilt |= set(df.index[df["p_nom_extendable"].astype(bool) & (df["p_nom_opt"].fillna(0.0) <= 1e-6)])
+    return frozenset(names), frozenset(unbuilt)
+
+
+def _changed_since_solve(project) -> bool:
+    """The app knows that the open project was edited after its last solve. The file cannot tell: a unit added since
+    reads there as solved, at 0 MW."""
+    from services.pypsa_service import PyPSAService
+    from services.workflow_tools import solve_freshness
+
+    ctx = PyPSAService.get_context(project_registry.registry_key(project))
+    return ctx is not None and solve_freshness(ctx)["inputs_changed_since_solve"] is True
+
+
+@functools.lru_cache(maxsize=32)
+def _read_campus_names(campus_key: tuple) -> frozenset:
+    """The project names of the campus file's units."""
+    units = load_yaml(Path(campus_key[0]).read_bytes())["campus"]["units"]
+    return frozenset(str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name"))
+
+
+def _site_missing_or_none(project, campus_path: Path) -> dict:
+    """The units of the campus file the project no longer has (``removed``) or its last solve no longer builds
+    (``unbuilt``), by project name. Never fails the state."""
+    try:
+        names, unbuilt = _read_site_names(_file_key(_network(project)))
+        mine = _read_campus_names(_file_key(campus_path))
+        if mine & unbuilt and _changed_since_solve(project):
+            unbuilt = frozenset()
+        return {x: "unbuilt" if x in names else "removed" for x in sorted(mine) if x not in names or x in unbuilt}
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus units not compared with the project %s", project.name, exc_info=True)
+        return {}
+
+
 def _site_kinds_or_none(project) -> dict:
     """``site_kinds`` for the state and a draft: it must never fail them, so kinds that cannot be read are none."""
     try:
@@ -3065,6 +3210,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
+            _load_pf(published, s, criteria, profile_dirs, load_kinds)      # last, so with the bought equipment
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():
@@ -3172,6 +3318,8 @@ def run_job_state(project):
 MILP_SUBDIR = "run_milp"
 MILP_SUMMARY_FILE = "campus_milp_summary.json"
 MILP_BASIS_FILE = "campus_milp_basis.json"
+#: In the basis, for a file the least-cost run did not have (a None there reads as "not recorded").
+ABSENT = "absent"
 THREAD_NAME = "campus-milp"
 
 _MILP_LOCK = threading.Lock()
@@ -3191,9 +3339,9 @@ def _milp_engine(run_dir, library, **kw):
 def _milp_inputs() -> tuple:
     """The least-cost run's files the MILP is made from: the prepared and
     ranked campus, the library it bought from and the basis it was costed
-    on, and its investment (the comparison is against it)."""
+    on, the loads' stated reactive demands, and its investment (the comparison is against it)."""
     return (cs.CAMPUS_YAML, cs.CAMPUS_MANIFEST, cs.HOURLY_CSV, cs.PCC_CSV, cs.METRICS_CSV, cs.SELECTED_CSV,
-            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.INVESTMENT_CSV)
+            USED_LIBRARY_FILE, COST_BASIS_FILE, cs.LOAD_DEMANDS_CSV, cs.INVESTMENT_CSV)
 
 
 def _record_running(record) -> bool:
@@ -3252,11 +3400,20 @@ def _milp_results(milp_dir: Path):
     }
 
 
-def _milp_stale(project, d: Path) -> bool:
+def _milp_solve_rules() -> dict[str, int]:
+    """The corrected solve rules a joint optimisation runs under (``solve_rules``' idea; the campus has no
+    network to record them in)."""
+    from services.solver import whole_numbers
+
+    return {whole_numbers.RULE: whole_numbers.VERSION}
+
+
+def _milp_stale(project, d: Path, *, rules: bool = True) -> bool:
     """Stale when the least-cost run is (campus, network, library, cost
     basis), or when the least-cost run it was made from has been made again
     with other settings or other results: the files it copied are compared
-    by hash with ``run/`` now. A basis that cannot be read: stale."""
+    by hash with ``run/`` now. A basis that cannot be read: stale.
+    So is one from before a corrected solve rule, unless ``rules`` is False."""
     if _stale(project, d):
         return True
     try:
@@ -3264,11 +3421,13 @@ def _milp_stale(project, d: Path) -> bool:
 
         def digest(name):
             path = d / "run" / name
-            return _file_digest(path) if path.is_file() else None
+            return _file_digest(path) if path.is_file() else ABSENT
 
         pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
                 *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
                   for name, recorded in basis["inputs"].items())]
+        if rules:
+            pins.append(Pin("solve_rules", basis.get("solve_rules") or {}, _milp_solve_rules))
     except Exception:                                          # noqa: BLE001 - see the docstring
         return True
     return pin_stale(f"campus_milp:{d}", pins)
@@ -3276,8 +3435,11 @@ def _milp_stale(project, d: Path) -> bool:
 
 def _milp_state(project, d: Path) -> dict:
     results = _milp_results(d / MILP_SUBDIR)
-    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
-            "stale": bool(results) and _milp_stale(project, d)}
+    stale = bool(results) and _milp_stale(project, d)
+    rules_only = stale and not _milp_stale(project, d, rules=False)
+    return {"status": _public(_MILP_JOBS.get(str(d))), "results": results, "stale": stale,
+            # Out of date although nothing it was made from changed: the app now solves it more accurately.
+            **({"only_rules_changed": True} if rules_only else {})}
 
 
 MILP_NOTES = (
@@ -3338,9 +3500,13 @@ def _prepare_milp_dir(d: Path, s: dict) -> Path:
         milp_dir.mkdir()
         inputs = {}
         for name in _milp_inputs():
+            if name == cs.LOAD_DEMANDS_CSV and not (run_dir / name).is_file():
+                inputs[name] = ABSENT        # a run from before the table: out of date once it appears
+                continue
             shutil.copyfile(run_dir / name, milp_dir / name)
             inputs[name] = _sha256_file(milp_dir / name)
-    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps({"settings": s, "inputs": inputs}))
+    (milp_dir / MILP_BASIS_FILE).write_text(json.dumps(
+        {"settings": s, "inputs": inputs, "solve_rules": _milp_solve_rules()}))
     return milp_dir
 
 
