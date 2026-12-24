@@ -107,7 +107,10 @@ from gridspine.ingest.ratings import (
     source_column,
     total_load_mva,
 )
+from gridspine.producers import inactive_parts
 from gridspine.schema.contracts import ContractError
+
+inactive_parts.install()
 
 FORMAT_ID = "psse"
 THRSHZ = 1e-4  # PSS/E's zero-impedance threshold, pu
