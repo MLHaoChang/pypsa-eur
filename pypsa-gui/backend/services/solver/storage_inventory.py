@@ -130,24 +130,6 @@ def list_storages(n: pypsa.Network) -> list[StorageEntry]:
     return out
 
 
-def untagged_batteries(n: pypsa.Network) -> dict[str, tuple[list[str], list[str]]]:
-    """``{store: (charging links, discharging links)}`` of each ``Store`` with a battery carrier and links both ways,
-    but no split-storage tag."""
-    stores = getattr(n, "stores", None)
-    if stores is None or stores.empty:
-        return {}
-    tagged = _tagged(n)
-    found = {}
-    for name in sorted(set(stores.index) - (set() if tagged is None else set(tagged.index))):
-        if "batter" not in str(stores.at[name, "carrier"]).lower():
-            continue            # H2, heat and other stores are not electricity storage readers count
-        bus = stores.at[name, "bus"]
-        charging, discharging = (list(n.links.index[n.links[end] == bus]) for end in ("bus1", "bus0"))
-        if charging and discharging:
-            found[name] = (charging, discharging)
-    return found
-
-
 def storage_notes(n: pypsa.Network, entries: list[StorageEntry] | None = None) -> list[str]:
     """One sentence per storage the readers do not count as built, or count at less than one of its sizes:
     a split storage missing a Link or whose two Links sit on different AC buses, a split storage whose charge
@@ -174,8 +156,12 @@ def storage_notes(n: pypsa.Network, entries: list[StorageEntry] | None = None) -
                          f"to {links.at[dis, 'bus1']}; not counted")
         else:
             notes.append(f"{name}: split storage without its charger or discharger link; not counted")
-    notes += [f"{name}: Store with charging and discharging links but no split-storage tag; not counted"
-              for name in untagged_batteries(n)]
+    for name in sorted(set(stores.index) - tagged_names):
+        if "batter" not in str(stores.at[name, "carrier"]).lower():
+            continue            # H2, heat and other stores are not electricity storage readers count
+        bus = stores.at[name, "bus"]
+        if (links["bus1"] == bus).any() and (links["bus0"] == bus).any():
+            notes.append(f"{name}: Store with charging and discharging links but no split-storage tag; not counted")
     return notes
 
 
