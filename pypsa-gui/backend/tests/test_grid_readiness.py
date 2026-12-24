@@ -1276,11 +1276,10 @@ def test_without_a_harmonic_limit_the_row_is_unknown(tmp_path):
 
 def test_without_a_process_unit_the_row_is_unknown(tmp_path):
     n = _harmonic_site()
-    n.links["eh_process"] = [False, False]
-    n.links["harmonic_source"] = ["", ""]
+    n.remove("Link", "compressor")
     row = _harmonic_row_of(tmp_path, n)
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert "No process unit" in row["note"] and row["target"]["field"] == "eh_process"
+    assert "No load, generator, battery or process unit" in row["note"] and row["target"]["field"] == "eh_process"
 
 
 @pytest.mark.parametrize("source, spectrum, field", [("12-pulse", "5:abc", "harmonic_spectrum"),
@@ -1289,7 +1288,7 @@ def test_an_invalid_stored_unit_input_makes_the_row_unknown(tmp_path, source, sp
     # A malformed stored value must not take the whole scorecard down with it.
     row = _harmonic_row_of(tmp_path, _harmonic_site(source=source, spectrum=spectrum))
     assert row["verdict"] == "unknown" and row["assumed"] and row["project_value"] is None
-    assert row["note"].startswith("compressor: Harmonic ")
+    assert row["note"].startswith("Link compressor: Harmonic ")
     assert row["target"]["field"] == field and row["target"]["entity"] == "compressor"
 
 
@@ -1310,8 +1309,8 @@ def test_a_six_pulse_drive_warns_where_a_twelve_pulse_passes(tmp_path, source, v
 
 def test_a_demo_spectrum_makes_the_row_assumed_and_says_so(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse"))
-    assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["compressor"]
-    assert "demo default spectrum for compressor" in row["note"].lower()
+    assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["Link compressor"]
+    assert "demo default spectrum for link compressor" in row["note"].lower()
     assert "a screening estimate" in row["note"].lower()
     assert row["target"]["field"] == "harmonic_spectrum"
 
@@ -1324,7 +1323,7 @@ def test_a_vendor_spectrum_or_a_linear_unit_is_no_demo(tmp_path):
 
 def test_a_unit_without_its_rating_blocks_a_pass(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse", rated=math.nan))
-    assert row["verdict"] == "unknown" and row["harmonics"]["no_input_units"] == ["compressor"]
+    assert row["verdict"] == "unknown" and row["harmonics"]["no_input_units"] == ["Link compressor"]
     assert row["target"] == {**row["target"], "entity": "compressor", "field": "rated_mva"}
 
 

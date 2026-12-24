@@ -917,6 +917,12 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
+def filter_known_only(design: dict) -> str | None:
+    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` or ``hf.NONE_KNOWN``, and their names)."""
+    parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
+    return next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+
+
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
     """The note of a run's bundles on its filter design. ``written`` is what the bundle step recorded under
     ``FILTER_STATUS_KEY`` (``{"branches", "record_sha256"}``), None for bundles from before the filter was
@@ -936,7 +942,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:
@@ -1577,12 +1583,27 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_harmonic_rule_pins(d / "run"),
         *_planning_pins(d),
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_running_rule_pins(d / "run"),
     ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
+
+
+def _harmonic_rule_pins(run: Path) -> list[Pin]:
+    """How the run's emission screen picked its harmonic sources, against the way applied now
+    (``cs.HARMONIC_RULE``): stale when its record names another way or none, or cannot be read. No pin
+    without the screen."""
+    path = run / HARMONIC_EMISSION_META
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("harmonic_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("harmonic_rule", stored, lambda: cs.HARMONIC_RULE)]
 
 
 def _running_rule_pins(run: Path) -> list[Pin]:
@@ -4431,7 +4452,8 @@ def _harmonic_emission(project, run: Path, profile: str, profile_dirs) -> None:
         if background["status"] == "unusable":
             out = _unknown_background_rows(out, background["reason"])
             atomic_write_text(run / cs.HARMONICS_CSV, out.to_csv(index=False))
-        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL}
+        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL,
+                "harmonic_rule": cs.HARMONIC_RULE}
         atomic_write_text(run / HARMONIC_EMISSION_META, json.dumps(meta))
     except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):

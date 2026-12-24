@@ -40,6 +40,7 @@ Rules (gatekeeper review of 02):
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
@@ -238,6 +239,27 @@ def _read_json(path: pathlib.Path):
 
 class _Inputs:
     """What the scorecard reads, gathered once."""
+
+    @functools.cached_property
+    def harmonic_units(self):
+        """The site's harmonic sources, None without a network. Several rows read them, and a large network takes
+        seconds to go through, so it is done once per answer."""
+        try:
+            from gridspine.ingest.harmonic_sources import harmonic_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
+
+        return None if self.n is None else harmonic_units(self.n, "PoC", ups=_ups_names(self.island_raw))
+
+    @functools.cached_property
+    def process_units(self):
+        """The process units among them."""
+        try:
+            from gridspine.ingest.harmonic_sources import process_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
+
+        return None if self.n is None else process_units(self.n, self.harmonic_units)
 
     def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited,
                  study_corrected=False):
@@ -844,15 +866,14 @@ _HARMONIC_SCREENING = ("a screening estimate (IEC 61000-3-6 summation, U_h = I_h
 
 
 def _harmonic_row(inp: _Inputs) -> dict:
-    """The harmonic voltage distortion the process units cause at the PoC (grid-to-process issue 17,
+    """The harmonic voltage distortion the site's equipment causes at the PoC (grid-to-process issue 17,
     ``gridspine.static.harmonics``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
     of ``thd_limit_pct`` and ``harmonic_limits_pct`` the profile sets."""
     import pandas as pd
 
-    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's drives and heaters"
+    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
         from gridspine.schema.contracts import ContractError
         from gridspine.static import harmonics as hm
     except ImportError as exc:  # pragma: no cover - build-shape branch
@@ -872,12 +893,12 @@ def _harmonic_row(inp: _Inputs) -> dict:
     unit = "% THD" if by_thd else "% of nominal"
     part = {"thd_limit_pct": "THD", "harmonic_limits_pct": "Individual orders"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.harmonic_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=None,
                     verdict="unknown", assumed=True,
-                    note="No process unit on this project: the screen reads each drive's or heater's Harmonic "
-                         "source and Rated apparent power",
+                    note="No load, generator, battery or process unit on an electrical bus of this project: the "
+                         "screen reads each one's Harmonic source and Rated apparent power",
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     sk = _poc_sk_mva(inp.n)
     fault_assumed = _marking_assumed(inp.marking("fault_level"))
@@ -894,22 +915,32 @@ def _harmonic_row(inp: _Inputs) -> dict:
             # One unit's malformed stored input reads as unknown here, not a failed scorecard.
             field = "harmonic_spectrum" if str(exc).startswith("Harmonic spectrum") else "harmonic_source"
             return _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=None,
-                        verdict="unknown", assumed=True, note=f"{rec['unit']}: {exc}", section="assets",
-                        target=_target("assets", "Link", rec["unit"], field))
+                        verdict="unknown", assumed=True, note=f"{hm.name_list([hm.unit_label(rec)])}: {exc}", section="assets",
+                        target=_target("assets", rec["component"], rec["unit"], field))
     study = hm.harmonic_table(units, {"PoC": sk}, limits)
     poc = study.pocs.iloc[0]
-    demo = study.units.loc[study.units["spectrum_source"].astype(str).str.startswith("demo"), "unit"].tolist()
+    by_label = {hm.unit_label(rec): rec for rec in study.units.to_dict("records")}
+    demo = [name for name, rec in by_label.items() if str(rec["spectrum_source"]).startswith("demo")]
+    linear = [name for name, rec in by_label.items() if rec["spectrum_source"] == hm.DECLARED_LINEAR]
     missing = list(poc["no_input_units"])
     first = missing[0] if missing else (demo[0] if demo else None)
-    field = ("rated_mva" if missing and "rated_mva" in study.units.set_index("unit").at[first, "note"]
+    field = ("rated_mva" if missing and "rated_mva" in by_label[first]["note"]
              else "harmonic_source" if missing else "harmonic_spectrum" if demo else "harmonic_source")
-    target = _target("assets", "Link", first, field)
+    if first and by_label[first]["component"] == "Store":
+        field = "bus"
+    target = (_target("assets", by_label[first]["component"], by_label[first]["unit"], field) if first
+              else _target("assets", "Link", None, field))
     thd, worst = _num(poc["thd_pct"]), _num(poc["worst_u_h_pct"])
-    value = thd if by_thd else worst
+    # With a unit missing the figure is a floor: shown when it already fails, never as a low number that reads fine.
+    floor = bool(missing) and poc["verdict"] != "fail"
+    value = None if floor else thd if by_thd else worst
     if not by_thd:
         limit = _num(poc["worst_limit_pct"])
-    notes = []
-    if thd is not None:
+    # A connection point that is not judged at all has no figures: its own note says why.
+    notes = [] if thd is not None else [hm.NOT_JUDGED]
+    if thd and missing:
+        notes.append("at least, from the units with inputs")
+    if thd is not None and (thd or not missing):
         notes.append(f"THD {thd:.4g} %" + (f" (limit {limits.thd_pct:g} %)" if by_thd else ""))
     if worst is not None and pd.notna(poc["worst_order"]):
         lim_h = _num(poc["worst_limit_pct"])
@@ -918,10 +949,14 @@ def _harmonic_row(inp: _Inputs) -> dict:
     if poc["failing_orders"]:
         notes.append("orders over their limit: " + ", ".join(map(str, poc["failing_orders"])))
     if missing:
-        notes.append("no input for " + ", ".join(map(str, missing)) + ": a unit without its inputs blocks a pass")
+        notes.append("no input for " + hm.name_list(missing) + ": a unit without its inputs blocks a pass")
+        notes += [note.rstrip(".") for note in _store_note(missing, by_label, hm)]
+    notes += filter(None, (hm.too_large(units.to_dict("records")), hm.counted_twice(units.to_dict("records"))))
     if demo:
-        notes.append("demo default spectrum for " + ", ".join(map(str, demo))
+        notes.append("demo default spectrum for " + hm.name_list(demo)
                      + " (no vendor spectrum entered)")
+    if linear:
+        notes.append("declared linear, so counted as no emission: " + hm.name_list(linear))
     notes.append(f"S_k {sk:g} MVA; {_HARMONIC_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_HARMONIC["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=value,
@@ -929,8 +964,8 @@ def _harmonic_row(inp: _Inputs) -> dict:
                section="assets", target=target)
     row["harmonics"] = {"sk_mva": sk, "thd_pct": thd, "worst_order": None if pd.isna(poc["worst_order"])
                         else int(poc["worst_order"]), "worst_u_h_pct": worst,
-                        "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing,
-                        "demo_spectrum_units": demo}
+                        "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing),
+                        "demo_spectrum_units": demo[:hm.NAMES_SHOWN], "demo_spectrum_count": len(demo)}
     return row
 
 
@@ -954,17 +989,29 @@ def _poc_vn_kv(n) -> float | None:
     return min(pocs)[1] if pocs else None
 
 
+def _ups_names(island) -> set:
+    """The storage units the project's island data marks as UPSs."""
+    units = island.get("units") if isinstance(island, dict) else None
+    return {k for k, u in units.items() if isinstance(u, dict) and u.get("kind") == "ups"} if isinstance(units, dict) else set()
+
+
+def _store_note(missing, by_label, hm) -> list:
+    """What the user does (``harmonics.STORE_ADVICE``) about a store on an AC bus, which has no harmonic fields to fill in."""
+    stores = [m for m in missing if by_label[m]["component"] == "Store"]
+    return [f"{hm.name_list(stores)} {'has' if len(stores) == 1 else 'have'} no harmonic inputs: {hm.STORE_ADVICE}."] if stores else []
+
+
 def _tdd_row(inp: _Inputs) -> dict:
-    """The current distortion the process units draw at the PoC (DC grid readiness 12 part 1,
+    """The current distortion the site's equipment draws at the PoC (DC grid readiness 12 part 1,
     ``gridspine.static.current_tdd``): the single-PoC form of ``tdd_table``, every unit lumped at the PoC,
     S_sc from ``_poc_sk_mva``, I_L the connection's rated import (else the process units' rated load), judged on
     the standard the profile's ``current_tdd_standard`` names. Every row is assumed: I_L is not IEEE 519's."""
     import pandas as pd
 
-    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's drives and heaters"
+    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
+        from gridspine.drivers.campus_study import synchronous_generation
         from gridspine.schema.contracts import ContractError
         from gridspine.static import current_tdd as td
         from gridspine.static import harmonics as hm
@@ -980,12 +1027,12 @@ def _tdd_row(inp: _Inputs) -> dict:
                     note="The grid code names no current-distortion standard", section="assets",
                     target=unit_target)
     source = f"{_profile_title(inp)}: {cited[0]['clause']}"
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.harmonic_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
                     verdict="unknown", assumed=True,
-                    note="No process unit on this project: the screen reads each drive's or heater's Harmonic "
-                         "source and Rated apparent power",
+                    note="No load, generator, battery or process unit on an electrical bus of this project: the "
+                         "screen reads each one's Harmonic source and Rated apparent power",
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     sk = _poc_sk_mva(inp.n)
     if sk is None:
@@ -994,7 +1041,7 @@ def _tdd_row(inp: _Inputs) -> dict:
                     section="assets",
                     target=_target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"),
                                    "eh_sk_mva"))
-    demo = []
+    demo, linear = [], []
     for rec in units.to_dict("records"):
         try:
             _, spectrum_source = hm.unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])
@@ -1002,24 +1049,34 @@ def _tdd_row(inp: _Inputs) -> dict:
             # One unit's malformed stored input reads as unknown here, not a failed scorecard.
             field = "harmonic_spectrum" if str(exc).startswith("Harmonic spectrum") else "harmonic_source"
             return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
-                        verdict="unknown", assumed=True, note=f"{rec['unit']}: {exc}", section="assets",
-                        target=_target("assets", "Link", rec["unit"], field))
+                        verdict="unknown", assumed=True, note=f"{hm.name_list([hm.unit_label(rec)])}: {exc}", section="assets",
+                        target=_target("assets", rec["component"], rec["unit"], field))
         if spectrum_source.startswith("demo"):
-            demo.append(rec["unit"])
-    rated = pd.to_numeric(units["rated_mva"], errors="coerce")
+            demo.append(hm.unit_label(rec))
+        elif spectrum_source == hm.DECLARED_LINEAR:
+            linear.append(hm.unit_label(rec))
+    by_label = {hm.unit_label(rec): rec for rec in units.to_dict("records")}
+    # The fallback I_L stays the process units' alone: a load behind one would count twice and relax the limit.
+    process = inp.process_units
+    rated = process["rated_mva"].map(hm.rating).astype(float)
     if inp.connection_mw:
         i_l, i_l_note = inp.connection_mw, _TDD_IL_IMPORT
     else:
-        i_l, i_l_note = (float(rated.sum()) if rated.notna().any() else None), _TDD_IL_PROCESS
+        # A linear unit may leave its rating out, but then this sum would miss its current.
+        unrated_linear = any(hm.unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])[1] == hm.DECLARED_LINEAR
+                             for rec in process[rated.isna()].to_dict("records"))
+        i_l = float(rated.sum()) if rated.notna().any() and not unrated_linear else None
+        i_l_note = _TDD_IL_PROCESS
     vn_kv = _poc_vn_kv(inp.n)
     poc = td.tdd_table(units, {"PoC": sk}, {"PoC": i_l}, {"PoC": vn_kv}, standard,
-                       basis=(_TDD_SK_NOTE, i_l_note)).iloc[0]
+                       basis=(_TDD_SK_NOTE, i_l_note),
+                       generation_by_poc={"PoC": synchronous_generation(inp.n)}).iloc[0]
     tdd, limit = _num(poc["tdd_pct"]), _num(poc["tdd_limit_pct"])
     missing = list(poc["no_input_units"] or [])
     if poc["verdict"] == "unknown" and poc["band"] is None:
         # tdd_table's own guards: no voltage, or no load current at the PoC. Without a connection rating I_L
         # is the process units' rated load, so Go to field opens the first unit without a rating.
-        unrated = units.loc[rated.isna(), "unit"]
+        unrated = process.loc[rated.isna(), "unit"]
         if vn_kv is None:
             target = _target("connection", "Bus", None, "v_nom")
         elif i_l_note == _TDD_IL_PROCESS and len(unrated):
@@ -1029,18 +1086,22 @@ def _tdd_row(inp: _Inputs) -> dict:
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
                     verdict="unknown", assumed=True, note=str(poc["note"]), section="assets", target=target)
     if missing:
-        first = missing[0]
-        rated = pd.to_numeric(units.set_index("unit")["rated_mva"], errors="coerce").get(first)
-        target = _target("assets", "Link", first, "rated_mva" if pd.isna(rated) else "harmonic_source")
+        first = by_label[missing[0]]
+        rated = hm.rating(first["rated_mva"])
+        target = (_target("assets", "Store", first["unit"], "bus") if first["component"] == "Store" else
+                  _target("assets", first["component"], first["unit"], "rated_mva" if pd.isna(rated) else "harmonic_source"))
     elif demo:
         # As the harmonic row: Go to field opens the first unit whose spectrum is a topology's demo default.
-        target = _target("assets", "Link", demo[0], "harmonic_spectrum")
+        target = _target("assets", by_label[demo[0]]["component"], by_label[demo[0]]["unit"], "harmonic_spectrum")
     else:
         target = unit_target
     notes = []
     if missing:
-        notes.append(f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
+        notes.append(f"{hm.name_list(missing)} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
                      "or Rated apparent power; a unit without them blocks a pass.")
+        notes += _store_note(missing, by_label, hm)
+        if tdd:
+            notes.append(f"At least {tdd:.4g} % of the load current from the units with inputs, against {limit:g} %.")
     else:
         notes.append(f"Current distortion {tdd:.4g} % of the load current against {limit:g} %.")
     notes.append(f"IEEE 519-2014 {poc['table']}: short-circuit ratio {poc['isc_il']:.3g}, "
@@ -1052,16 +1113,33 @@ def _tdd_row(inp: _Inputs) -> dict:
     if poc["failing_orders"]:
         notes.append("Orders over their limit: " + ", ".join(map(str, poc["failing_orders"])) + ".")
     if demo and not missing:
-        notes.append("Demo default spectrum for " + ", ".join(map(str, demo)) + " (no vendor spectrum entered).")
+        notes.append("Demo default spectrum for " + hm.name_list(demo) + " (no vendor spectrum entered).")
+    if linear:
+        notes.append("Declared linear, so counted as no emission: " + hm.name_list(linear) + ".")
+    notes += [f"{note}." for note in (hm.too_large(by_label.values()), hm.counted_twice(by_label.values())) if note]
+    if poc["generation_units"]:
+        notes.append(f"The limit is {limit:g} % because the site has generation: "
+                     + hm.name_list(poc["generation_units"]) + ".")
+        if poc["own_row_band"] != poc["band"]:
+            own_band = str(poc["own_row_band"]).replace("<=", "≤")
+            own = {"pass": "passes", "fail": "fails"}.get(poc["own_row_verdict"], "cannot be judged")
+            notes.append(f"On the ordinary row for its short-circuit ratio (band {own_band}) the site {own}.")
+            if poc["verdict"] == "fail" and poc["own_row_verdict"] != "fail":
+                notes.append(f"It fails {td.READING_ONLY}.")
+            elif poc["reading_only_orders"]:
+                notes.append("Over the limit " + td.READING_ONLY + ": "
+                             + ", ".join(f"order {h}" for h in poc["reading_only_orders"]) + ".")
+            notes.append(td.READING + ".")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_TDD, limit=limit, unit=_TDD_UNIT, source=source,
-               project_value=None if missing else round(tdd, 4), verdict=verdict, assumed=True,
+               project_value=None if missing and poc["verdict"] != "fail" else round(tdd, 4), verdict=verdict, assumed=True,
                note=" ".join(notes), section="assets", target=target)
     row["tdd"] = {"sk_mva": sk, "i_l_mva": i_l, "isc_il": float(poc["isc_il"]), "table": poc["table"],
                   "band": poc["band"], "tdd_pct": tdd, "tdd_limit_pct": limit,
                   "worst_order": None if pd.isna(poc["worst_order"]) else int(poc["worst_order"]),
-                  "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing,
+                  "failing_orders": list(poc["failing_orders"] or []),
+                  "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing),
                   "label": td.LABEL}
     return row
 
@@ -1087,8 +1165,8 @@ def _unbalance_row(inp: _Inputs) -> dict:
     rid, req = "voltage_unbalance", "Voltage unbalance at the PoC from the site's single-phase load"
     unit_target = _target("assets", "Link", None, "single_phase_share")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
         from gridspine.schema.contracts import ContractError
+        from gridspine.static import harmonics as hm
         from gridspine.static import unbalance as ub
         from gridspine.static.island_sc_seq import c_factor
     except ImportError as exc:  # pragma: no cover - build-shape branch
@@ -1103,7 +1181,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                     assumed=True, note=ub.NO_LIMIT, section="assets", target=unit_target)
     source = f"{_profile_title(inp)}: {cited[0]['clause']}"
     lim_assumed = cited[0]["source"] != "code"
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.process_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_UNBALANCE, limit=limit, unit=_UNBALANCE_UNIT, source=source,
                     project_value=None, verdict="unknown", assumed=True,
@@ -1112,7 +1190,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     shares = (inp.n.links["single_phase_share"] if "single_phase_share" in inp.n.links.columns
               else pd.Series(None, index=inp.n.links.index, dtype=object))
-    loads = pd.DataFrame({"load": units["unit"], "poc": units["poc"], "s_mva": units["rated_mva"],
+    loads = pd.DataFrame({"load": units["unit"], "poc": units["poc"], "s_mva": units["rated_mva"].map(hm.rating),
                           "single_phase_share": list(shares.reindex(units["unit"]))})
     try:
         s_unbal, _, missing = ub.unbalanced_mva(loads)
@@ -1136,7 +1214,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
         if verdict != "fail":
             verdict = "unknown"
         # A unit without inputs leaves u2 a floor, so the row shows no number; a floor above 0 is said in words.
-        notes = [f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Single-phase share "
+        notes = [f"{hm.name_list(missing)} {'has' if len(missing) == 1 else 'have'} no Single-phase share "
                  "or Rated apparent power; a unit without them blocks a pass."]
         if u2 > 0:
             notes.append(f"At least {u2:.4g} % from the units with inputs.")
@@ -1151,7 +1229,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                note=" ".join(notes), section="assets",
                target=_target("assets", "Link", missing[0], "single_phase_share") if missing else unit_target)
     row["unbalance"] = {"s_unbalanced_mva": s_unbal["PoC"], "s_sc2_mva": s_sc2, "margin_pct": margin,
-                        "band": _UNBALANCE_BAND, "no_input_units": missing, "label": ub.LABEL}
+                        "band": _UNBALANCE_BAND, "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing), "label": ub.LABEL}
     return row
 
 

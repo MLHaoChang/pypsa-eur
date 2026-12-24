@@ -284,6 +284,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -336,6 +337,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -388,6 +390,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -441,6 +444,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -498,6 +502,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -555,6 +560,7 @@
     "groups": [
      "general",
      "size_limits",
+     "electrical",
      "operation",
      "running_cost",
      "investment",
@@ -8326,6 +8332,130 @@
     "unit_storage": "MW"
    },
    {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "grid_compliance": "uses",
+     "load_flow": "uses",
+     "short_circuit": "uses"
+    },
+    "group": "electrical",
+    "guide": "## What it means\n\nThis is the rated apparent power of the storage unit's converter, which the harmonic screen uses to turn percentages into currents. Leave it empty when you don't know it. The check then reads unknown rather than guessing from the power capacity.\n\n## Example\n\nA battery on a 5 MVA inverter.\n",
+    "id": "storage_unit.rated_apparent_power",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "rated_mva",
+    "options": [],
+    "options_plain": [],
+    "order": 26,
+    "part": null,
+    "plain_name": "Rated apparent power",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "Rated apparent power of the storage unit, for the harmonic screen.",
+    "unit_display": "MVA",
+    "unit_storage": "MVA"
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "grid_compliance": "uses",
+     "load_flow": "uses",
+     "short_circuit": "uses"
+    },
+    "group": "electrical",
+    "guide": "## What it means\n\nThis names the converter type that sets the storage unit's harmonic currents. Linear declares no harmonic emission. Leave it empty when you don't know it, and the harmonic check reads unknown.\n\n## Example\n\nA battery inverter with an active front end.\n",
+    "id": "storage_unit.harmonic_source",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "harmonic_source",
+    "options": [
+     "linear",
+     "6-pulse",
+     "12-pulse",
+     "18-pulse",
+     "active-front-end",
+     "phase-angle",
+     "burst",
+     "thyristor-stack"
+    ],
+    "options_plain": [
+     "Linear",
+     "6-pulse rectifier",
+     "12-pulse rectifier",
+     "18-pulse rectifier",
+     "Active front end",
+     "Phase-angle control",
+     "Burst-fire control",
+     "Thyristor stack"
+    ],
+    "order": 27,
+    "part": null,
+    "plain_name": "Harmonic source",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "The drive topology or converter that sets the storage unit's harmonic currents.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "empty",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "grid_compliance": "needs"
+    },
+    "group": "electrical",
+    "guide": "## What it means\n\nThis lists the storage unit's harmonic current by order, as the order and its percentage of rated current, for example 5:1.5, 7:1. Take it from the inverter's data sheet. Leave it empty to use the default for the harmonic source.\n\n## Example\n\nThe fifth harmonic at 1.5 % and the seventh at 1 %.\n",
+    "id": "storage_unit.harmonic_spectrum",
+    "kind": "text",
+    "legacy_group": "performance",
+    "model_name": "harmonic_spectrum",
+    "options": [],
+    "options_plain": [],
+    "order": 28,
+    "part": null,
+    "plain_name": "Harmonic spectrum",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
     "aliases": [
      "failure rate",
      "FOR",
@@ -8350,7 +8480,7 @@
     "model_name": "outage_rate_value",
     "options": [],
     "options_plain": [],
-    "order": 26,
+    "order": 29,
     "part": null,
     "plain_name": "Forced-outage rate",
     "range": null,
@@ -8390,7 +8520,7 @@
      "Forced outage rate (FOR)",
      "Demand-weighted forced outage rate (EFORd)"
     ],
-    "order": 27,
+    "order": 30,
     "part": null,
     "plain_name": "Outage-rate basis",
     "range": null,
@@ -8427,7 +8557,7 @@
     "model_name": "mttr_hours",
     "options": [],
     "options_plain": [],
-    "order": 28,
+    "order": 31,
     "part": null,
     "plain_name": "Mean time to repair",
     "range": null,
@@ -8479,7 +8609,7 @@
      "Ammonia synthesis",
      "My own good and bad case"
     ],
-    "order": 29,
+    "order": 32,
     "part": null,
     "plain_name": "Without failure data, assume",
     "range": null,
@@ -8513,7 +8643,7 @@
     "model_name": "failures_per_year_good",
     "options": [],
     "options_plain": [],
-    "order": 30,
+    "order": 33,
     "part": null,
     "plain_name": "Good case: failures a year",
     "range": null,
@@ -8549,7 +8679,7 @@
     "model_name": "repair_hours_good",
     "options": [],
     "options_plain": [],
-    "order": 31,
+    "order": 34,
     "part": null,
     "plain_name": "Good case: hours to repair",
     "range": null,
@@ -8585,7 +8715,7 @@
     "model_name": "failures_per_year_bad",
     "options": [],
     "options_plain": [],
-    "order": 32,
+    "order": 35,
     "part": null,
     "plain_name": "Bad case: failures a year",
     "range": null,
@@ -8621,7 +8751,7 @@
     "model_name": "repair_hours_bad",
     "options": [],
     "options_plain": [],
-    "order": 33,
+    "order": 36,
     "part": null,
     "plain_name": "Bad case: hours to repair",
     "range": null,
@@ -10853,7 +10983,7 @@
      "Generation side (shifting, reserve)",
      "Both sides"
     ],
-    "order": 34,
+    "order": 37,
     "part": null,
     "plain_name": "Battery role",
     "range": null,
@@ -10976,7 +11106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "99c855a7eb4ab9370ccce0a65c2465f5d4395e91841106f20e3b3e82b31b1bc9"
+  "version": "c61eea9baf087842b12528913de7d460ad695aa11e888f8aea3d56d37c5285da"
  },
  "schemas": {
   "Bus": {
@@ -14738,6 +14868,69 @@
        "technical_name": "inflow",
        "unit_display": "MW",
        "unit_storage": "MW"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Rated apparent power of the storage unit, for the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken from the capacity.",
+       "key": "rated_mva",
+       "key_param": false,
+       "kind": "number",
+       "label": "Rated apparent power",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "rated_mva",
+       "unit_display": "MVA",
+       "unit_storage": "MVA"
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "The drive topology or converter that sets the storage unit's harmonic currents. linear declares no harmonic emission. Leave empty when unknown: the check then reads unknown.",
+       "key": "harmonic_source",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Harmonic source",
+       "options": [
+        "linear",
+        "6-pulse",
+        "12-pulse",
+        "18-pulse",
+        "active-front-end",
+        "phase-angle",
+        "burst",
+        "thyristor-stack"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "harmonic_source",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "empty",
+       "derived": false,
+       "group": "performance",
+       "help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14. Leave empty to use the default for the harmonic source.",
+       "key": "harmonic_spectrum",
+       "key_param": false,
+       "kind": "text",
+       "label": "Harmonic spectrum",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "harmonic_spectrum",
+       "unit_display": "",
+       "unit_storage": ""
       },
       {
        "blank": "clear",

@@ -64,6 +64,47 @@ DEFAULT_SPECTRA = {
     "thyristor-stack": {5: 25.0, 7: 12.0, 11: 8.0, 13: 6.0, 17: 4.0, 19: 3.0, 23: 2.5, 25: 2.0},
 }
 
+DECLARED_LINEAR = "declared linear"
+
+#: The largest inputs that are read. A value above is a typing mistake: the fields refuse it, and one that an
+#: import stored counts as no input.
+RATED_MVA_MAX = 1e6
+SPECTRUM_PCT_MAX = 1000.0
+#: A distortion above this (%) is the sign of an impossible fault level or load current, and is not judged.
+DISTORTION_MAX_PCT = 1e12
+NOT_JUDGED = "the distortion is outside the possible range, so it is not judged: check the fault level and the load"
+#: How many names a text lists before it counts the rest, and how long one of them may be.
+NAMES_SHOWN = 5
+NAME_CHARS = 60
+
+
+def shorten(text) -> str:
+    """``text``, cut at ``NAME_CHARS`` characters."""
+    text = str(text)
+    return text if len(text) <= NAME_CHARS else f"{text[:NAME_CHARS]}…"
+
+
+def name_list(names) -> str:
+    """The first ``NAMES_SHOWN`` names, a long one cut, then how many more there are."""
+    names = [str(n) for n in names]
+    shown = [shorten(n) for n in names[:NAMES_SHOWN]]
+    return ", ".join(shown) + (f" and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else "")
+
+
+def rating(value) -> float:
+    """A rated apparent power as a number, NaN when it is none or above ``RATED_MVA_MAX``."""
+    try:
+        mva = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return math.nan
+    return mva if mva <= RATED_MVA_MAX else math.nan
+
+
+def too_large(recs) -> str:
+    """The note on units whose stored rating is above ``RATED_MVA_MAX``; "" when there is none."""
+    names = [unit_label(r) for r in recs if pd.notna(r["rated_mva"]) and math.isnan(rating(r["rated_mva"]))]
+    return "" if not names else (f"{name_list(names)}: the Rated apparent power is no number up to "
+                                 f"{RATED_MVA_MAX:,.0f} MVA, so it counts as missing")
 LABEL = "static screen; binding answer is a harmonic load-flow study with the grid's impedance"
 
 LEDGER = (
@@ -80,7 +121,7 @@ LEDGER = (
 )
 
 UNIT_COLUMNS = (
-    "poc", "unit", "rated_mva", "harmonic_source", "spectrum_source", "post_filter", "sk_mva",
+    "poc", "component", "unit", "rated_mva", "harmonic_source", "spectrum_source", "post_filter", "sk_mva",
     "u_h_pct", "thd_pct", "thd_limit_pct", "thd_margin_pct", "worst_order", "worst_u_h_pct",
     "worst_limit_pct", "failing_orders", "verdict", "note", "label",
 )
@@ -117,7 +158,7 @@ def alpha(h: int, law: str = "iec") -> float:
 
 def parse_spectrum(text) -> dict:
     """``{order: % of rated current}`` from ``"5: 20, 7: 14"``; ``{}`` when empty.
-    Orders are integers 2..50, each once; percentages finite and >= 0."""
+    Orders are integers 2..50, each once; percentages from 0 to ``SPECTRUM_PCT_MAX``."""
     if isinstance(text, dict):
         items = [(str(k), str(v)) for k, v in text.items()]
     elif text is None or (isinstance(text, float) and math.isnan(text)) or not str(text).strip():
@@ -126,7 +167,7 @@ def parse_spectrum(text) -> dict:
         items = []
         for part in str(text).split(","):
             if ":" not in part:
-                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got “{part.strip()}”.")
+                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got “{shorten(part.strip())}”.")
             k, v = part.split(":", 1)
             items.append((k.strip(), v.strip()))
     out = {}
@@ -134,11 +175,11 @@ def parse_spectrum(text) -> dict:
         try:
             h = int(k)
         except ValueError:
-            raise ContractError(f"Harmonic spectrum: order “{k}” is not a whole number.") from None
+            raise ContractError(f"Harmonic spectrum: order “{shorten(k)}” is not a whole number.") from None
         if h < H_MIN:
-            raise ContractError(f"Harmonic spectrum: order {h} is below {H_MIN}.")
+            raise ContractError(f"Harmonic spectrum: order {shorten(h)} is below {H_MIN}.")
         if h > H_MAX:
-            raise ContractError(f"Harmonic spectrum: order {h} is above {H_MAX}.")
+            raise ContractError(f"Harmonic spectrum: order {shorten(h)} is above {H_MAX}.")
         if h in out:
             raise ContractError(f"Harmonic spectrum: order {h} appears twice.")
         try:
@@ -146,7 +187,9 @@ def parse_spectrum(text) -> dict:
         except ValueError:
             pct = math.nan
         if not math.isfinite(pct) or pct < 0:
-            raise ContractError(f"Harmonic spectrum: order {h} needs a percentage of 0 or more, got {v!r}.")
+            raise ContractError(f"Harmonic spectrum: order {h} needs a percentage of 0 or more, got {shorten(v)!r}.")
+        if pct > SPECTRUM_PCT_MAX:
+            raise ContractError(f"Harmonic spectrum: order {h} is above {SPECTRUM_PCT_MAX:,.0f} %.")
         out[h] = pct
     return out
 
@@ -159,11 +202,11 @@ def unit_spectrum(topology, vendor) -> tuple[dict | None, str]:
     topology = "" if topology is None or (isinstance(topology, float) and math.isnan(topology)) \
         else str(topology).strip()
     if topology and topology not in TOPOLOGIES:
-        raise ContractError(f"Harmonic source: {topology!r} is not one of {', '.join(TOPOLOGIES)}.")
+        raise ContractError(f"Harmonic source: {shorten(topology)!r} is not one of {', '.join(TOPOLOGIES)}.")
     if spectrum:
         return spectrum, "vendor"
     if topology == "linear":
-        return {}, "declared linear"
+        return {}, DECLARED_LINEAR
     if topology:
         return dict(DEFAULT_SPECTRA[topology]), f"demo default ({topology})"
     return None, "no harmonic_source and no spectrum"
@@ -187,6 +230,8 @@ def _u_h(contribs: list, sk: float, law: str) -> dict:
 
 
 def _judge(u: dict, limits: Limits) -> dict:
+    if not all(v <= DISTORTION_MAX_PCT for v in u.values()):
+        return _empty_judgement() | {"notes": [NOT_JUDGED]}
     thd = math.sqrt(sum(v * v for v in u.values()))
     orders = limits.orders_pct or {}
     limited = {h: v for h, v in u.items() if h in orders}
@@ -250,21 +295,44 @@ def check_units(units: pd.DataFrame, law: str) -> None:
     for col in ("unit", "poc", "rated_mva", "harmonic_source", "harmonic_spectrum"):
         if col not in units.columns:
             raise ContractError(f"units needs a {col!r} column")
-    if units["unit"].duplicated().any():
-        raise ContractError(f"duplicate unit(s): {sorted(units.loc[units['unit'].duplicated(), 'unit'])}")
+    twice = units.duplicated([c for c in ("component", "unit") if c in units.columns])
+    if twice.any():
+        raise ContractError(f"duplicate unit(s): {name_list(sorted(units.loc[twice, 'unit']))}")
+
+
+#: Element classes named in a text by another word than the class, as the app does (``componentLabels.ts``).
+COMPONENT_WORDS = {"StorageUnit": "Storage"}
+
+
+def unit_label(rec: dict) -> str:
+    """A unit's name in notes and lists: with its kind of element when it has
+    one, since a Load and a Link may share a name."""
+    component = rec.get("component")
+    return f"{COMPONENT_WORDS.get(component, component)} {rec['unit']}" if component else rec["unit"]
+
+
+#: A Store on an AC bus has no harmonic inputs: what the user does about it.
+STORE_ADVICE = "draw it as a battery (storage unit), or connect it through a link that states its source"
+
+
+def counted_twice(recs) -> str:
+    """The note on loads counted beside the converter that feeds them; "" when there is none."""
+    names = [unit_label(r) for r in recs if r.get("behind_converter") is True]
+    return "" if not names else (f"{name_list(names)}: counted beside the converter that feeds "
+                                 f"{'it' if len(names) == 1 else 'them'}, so the distortion may be overstated")
 
 
 def unit_inputs(rec: dict) -> tuple:
     """A unit record's ``(rated_mva or NaN, spectrum or None, spectrum
     source, missing inputs)``; ``missing`` empty means the unit can be
-    judged."""
+    judged. A unit declared linear needs no rating: it emits none at any size
+    (0 MVA is returned when none is given)."""
     spectrum, source = unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])
-    try:
-        mva = float(rec["rated_mva"])
-    except (TypeError, ValueError):
-        mva = math.nan
+    mva = rating(rec["rated_mva"])
     missing = []
-    if not (math.isfinite(mva) and mva > 0):
+    if source == DECLARED_LINEAR and math.isnan(mva):
+        mva = 0.0
+    elif not (math.isfinite(mva) and mva > 0):
         missing.append("rated_mva")
     if spectrum is None:
         missing.append(source)
@@ -284,18 +352,20 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
     limits = limits or Limits()
 
     unit_rows, by_poc = [], {}
+    twice = {poc: counted_twice(group.to_dict("records")) for poc, group in units.groupby("poc")}
     for rec in units.to_dict("records"):
-        poc, name = rec["poc"], rec["unit"]
+        poc, name = rec["poc"], unit_label(rec)
         post = bool(rec.get("post_filter")) if pd.notna(rec.get("post_filter")) else False
         mva, spectrum, source, missing = unit_inputs(rec)
         sk = _sk_of(sk_mva_by_poc, poc)
-        row = {"poc": poc, "unit": name, "rated_mva": mva if math.isfinite(mva) else None,
+        row = {"poc": poc, "component": rec.get("component"), "unit": rec["unit"], "rated_mva": mva if math.isfinite(mva) and mva != 0 else None,
                "harmonic_source": rec["harmonic_source"] or "", "spectrum_source": source,
                "post_filter": post, "sk_mva": sk, "label": LABEL}
         entry = by_poc.setdefault(poc, {"known": [], "missing": [], "names": []})
         entry["names"].append(name)
         if missing:
-            row.update(_empty_judgement(), note="no input: " + "; ".join(missing))
+            advice = f"; {STORE_ADVICE}" if rec.get("component") == "Store" else ""
+            row.update(_empty_judgement(), note="no input: " + "; ".join(missing) + advice)
             entry["missing"].append(name)
         else:
             entry["known"].append((mva, spectrum))
@@ -324,8 +394,10 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
         if entry["missing"]:
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"
-            notes.append("no input for " + ", ".join(map(str, entry["missing"]))
+            notes.append("no input for " + name_list(entry["missing"])
                          + ": a missing unit blocks a pass")
+        if twice.get(poc):
+            notes.append(twice[poc])
         row.update(j, note="; ".join(notes))
         poc_rows.append(row)
 
