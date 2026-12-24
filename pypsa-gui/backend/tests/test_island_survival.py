@@ -757,7 +757,8 @@ def test_only_the_port_columns_are_read_as_a_branch_s_ends():
 
 
 def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
-    """F1: HiGHS stopped by its time limit ends status ok, condition time_limit, with the rows built."""
+    """F1: HiGHS stopped by its time limit without a plan ends status warning (E1-56), condition time_limit, with
+    the rows built."""
     seen = {}
 
     def solve(c, fn, **kw):
@@ -774,13 +775,13 @@ def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
         return ending
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
-    assert seen == {"ending": ("ok", "time_limit"), "rows": True}
+    assert seen == {"ending": ("warning", "time_limit"), "rows": True}
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
         "the island check's solve ended time limit, not optimal",
     )
     assert out["solves"] == 1 and out["solver"] == {
-        "status": "ok",
+        "status": "warning",
         "condition": "time_limit",
     }
     assert out["binding"] == []
