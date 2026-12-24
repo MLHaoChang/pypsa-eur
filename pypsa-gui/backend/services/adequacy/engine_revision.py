@@ -47,7 +47,9 @@ when its network has none that can.
 
 Revision 25 (E4-41): what cables, transformers and converters inside the site
 lose is needed on top of the demand. An older study is spared only when its
-network has none that loses anything (``link_supply.losses_matter``).
+network has none that loses anything (``link_supply.losses_matter``), and no
+must-stay-on bus beside generators that have to start: what such a section has
+left while it is cut off no longer keeps the site from starting its own.
 """
 
 from __future__ import annotations
@@ -94,6 +96,7 @@ def outdated(record, n=None) -> bool:
         or (made_with < 18 and not _proved(_every_load_is_connected, n))
         or (made_with < 19 and not _proved(_every_set_starts, n))
         or (made_with < 25 and not _proved(_nothing_is_lost, n))
+        or (made_with < 25 and not _proved(_no_section_beside_sets, n))
     )
 
 
@@ -119,6 +122,13 @@ def _nothing_is_lost(n) -> bool:
     from services.adequacy.link_supply import losses_matter
 
     return not losses_matter(n)
+
+
+def _no_section_beside_sets(n) -> bool:
+    from services.adequacy.eh_stages import _truthy
+
+    marks = n.buses.get("eh_critical")
+    return _every_set_starts(n) or marks is None or not any(map(_truthy, marks))
 
 
 def corrected_fields(payload) -> dict:

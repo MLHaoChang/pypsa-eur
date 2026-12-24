@@ -484,3 +484,16 @@ def test_an_older_study_with_a_loss_inside_the_site_is_old(made_with, old):
     assert made_with is None or R.outdated(rec, n) is False
     n.links["efficiency"] = 0.98
     assert R.outdated(rec, n) is old
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (24, True), (25, False)])
+def test_an_older_study_with_sets_beside_a_section_that_must_stay_on_is_old(
+    made_with, old
+):
+    # Revision 25 (E4-41): what the section has left starts no fewer sets.
+    n = _net()
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    n.generators.loc["g", "carrier"] = "diesel"
+    assert R.outdated(rec, n) is (made_with is None)
+    n.buses["eh_critical"] = [True, False]
+    assert R.outdated(rec, n) is old

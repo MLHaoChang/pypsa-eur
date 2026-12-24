@@ -353,6 +353,7 @@ def site_losses(
 def _may_fail(n) -> set:
     """The Links that can be out in a study: by their outage data, and without
     any as well where a bus must stay on, since a feeder counts as out then."""
+    from services.adequacy.eh_stages import _truthy
     from services.adequacy.occurrence import resolve_outage_params
 
     if n.links.empty:
@@ -361,7 +362,7 @@ def _may_fail(n) -> set:
     known = found["source"] != "missing"
     out = known & ~(found["rate"] == 0.0)
     marks = n.buses.get("eh_critical")
-    if marks is not None and any(str(x).lower() in ("true", "1", "1.0") for x in marks):
+    if marks is not None and any(map(_truthy, marks)):
         out |= ~known
     return {str(x) for x in found.index[out]}
 
