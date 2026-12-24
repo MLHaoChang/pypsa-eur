@@ -7,13 +7,18 @@ from __future__ import annotations
 
 import json
 import pathlib
+from types import SimpleNamespace
 
+import numpy as np
+import pandas as pd
+import pypsa
 import pytest
 
 from project_templates import eh_templates as T  # noqa: N812
 from services.adequacy import fuel_source as FS  # noqa: N812
 from services.adequacy import fuel_tank, mc, site_fuel
-from services.adequacy.link_supply import assemble_fleet, loop_scope
+from services.adequacy.copt import CoptUnit, must_take_generators
+from services.adequacy.link_supply import assemble_fleet, fleet_side, loop_scope
 
 
 MICROGRID = pathlib.Path(T.__file__).parent / "eh_microgrid" / "island_config.json"
@@ -42,7 +47,9 @@ def _site(carrier="diesel", tie=20.0, eta=0.4):
 
 def _applied(n, project):
     scope = loop_scope(n)
-    return site_fuel.apply(n, assemble_fleet(n, scope), scope, project)
+    side = fleet_side(n, scope)
+    inputs = assemble_fleet(n, scope, side=side)
+    return site_fuel.apply(side, inputs, scope, project)
 
 
 OWN = "datasheet"
@@ -71,6 +78,32 @@ def test_with_a_grid_connection_a_delivery_takes_72_hours_until_one_is_entered(t
     inputs, why = _applied(_site(tie=0.0), project)
     assert (inputs.tank, why) == (None, site_fuel.NO_DELIVERY)
     assert fuel_tank.endless(inputs)
+
+
+def test_a_connection_that_comes_later_leaves_the_years_before_it_off_the_grid():
+    links = SimpleNamespace(import_firm_mw=None, import_units=[
+        CoptUnit("link:tie", 20.0, 0.01, capacity_series=np.repeat([0.0, 20.0], 24))])
+    assert not site_fuel.connected(links, ((2027, 0, 24), (2030, 24, 48)))
+    assert site_fuel.connected(links, ((2030, 24, 48),))
+    firm = SimpleNamespace(import_units=[], import_firm_mw=np.repeat([5.0, 0.0], 24))
+    assert site_fuel.connected(firm, ((2027, 0, 24),))
+    assert not site_fuel.connected(firm, ((2027, 0, 24), (2030, 24, 48)))
+
+
+def test_a_genset_that_never_fails_can_still_run_out_of_fuel(tmp_path):
+    # 10 MW always on one diesel without outage data: 48 h of fuel every 72 h.
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.snapshot_weightings.loc[:, :] = 8736 / 168
+    n.add("Bus", "hub", carrier="AC")
+    n.add("Load", "l", bus="hub", p_set=10.0)
+    n.add("Generator", "d", bus="hub", carrier="diesel", p_nom=10.0, efficiency=0.4)
+    assert must_take_generators(n) == ["d"]
+    project = _project(tmp_path, fuel_tank_mwh=(1200.0, OWN), fuel_delivery_h=(72.0, OWN))
+    inputs, why = _applied(n, project)
+    assert why is None and fuel_tank.endless(inputs) == []
+    hours = mc.simulate(inputs, draws=2000, seed=1)[0].mean()
+    assert hours == pytest.approx(8736 / 3, rel=0.02)
 
 
 def test_the_template_s_own_size_is_assumed(tmp_path):

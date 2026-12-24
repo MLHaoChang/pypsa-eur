@@ -14,6 +14,8 @@ from __future__ import annotations
 import pathlib
 from dataclasses import replace
 
+import numpy as np
+
 from services.adequacy import fuel_source as FS  # noqa: N812
 from services.adequacy.fuel_tank import Tank
 
@@ -25,13 +27,21 @@ DELIVERY_H = 72.0
 
 NO_SIZE = "No tank size is entered."
 NO_DELIVERY = (
-    "The site has no grid connection, so enter how long a fuel delivery takes."
+    "The site has no grid connection in every modelled year, so enter how long a fuel delivery takes."
 )
 
 
-def connected(scope) -> bool:
-    """Whether the grid can supply the site in some hour (``hub_fleet_scope``)."""
-    return any(m.model not in ("islanded", "excluded") for m in scope.link_models)
+def connected(scope, periods) -> bool:
+    """Whether the grid can supply the site in each of ``periods``, as built there
+    (``hub_fleet_scope``)."""
+    from services.adequacy.activity import block_capacity
+
+    firm = scope.import_firm_mw
+    return all(
+        any(block_capacity(u.capacity_mw, u.capacity_series, a, b) > 0.0 for u in scope.import_units)
+        or (firm is not None and float(np.max(np.asarray(firm)[a:b])) > 0.0)
+        for _, a, b in periods
+    )
 
 
 def entered(project_dir) -> dict:
@@ -51,22 +61,62 @@ def entered(project_dir) -> dict:
     }
 
 
-def on_tank(n, units) -> tuple:
-    """``((name, efficiency), ...)`` of the sampled ``units`` on the tank."""
-    return tuple(
-        (u.name, FS.efficiency_of(n, u.name)[0])
-        for u in units
-        if u.name in n.generators.index
-        and FS.source_of(n.generators.at[u.name, "carrier"]) == FS.TANK
+def _on_tank(n, name) -> bool:
+    return (
+        name in n.generators.index
+        and FS.source_of(n.generators.at[name, "carrier"]) == FS.TANK
+    )
+
+
+def _drawn(n, inputs):
+    """``inputs`` with the gensets on the tank that count as never failing among
+    its units: netted out of the load, their fuel could not run out."""
+    from services.adequacy.activity import ActivityContext
+    from services.adequacy.copt import CoptUnit, must_take_generators
+
+    units, residual, vre = [], inputs.residual, dict(inputs.vre_profiles)
+    ctx = None
+    for g in must_take_generators(n):
+        if not _on_tank(n, g):
+            continue
+        ctx = ctx or ActivityContext(n, "generators", inputs.periods)
+        cap, series = ctx.capacity_series(g, n.generators.loc[g])
+        table = n.generators_t.p_max_pu
+        share = (
+            table[g].reindex(n.snapshots).fillna(0.0).to_numpy(dtype=float)
+            if g in table
+            else np.full(len(n.snapshots), float(n.generators.at[g, "p_max_pu"]))
+        )
+        share = np.clip(np.nan_to_num(share, nan=1.0), 0.0, None)
+        units.append(
+            CoptUnit(
+                name=g,
+                capacity_mw=cap,
+                q=0.0,
+                mttr_hours=1.0,
+                source="never_failing",
+                profile=share,
+                capacity_series=series,
+            )
+        )
+        residual = residual + share * (cap if series is None else series)
+        vre.pop(g, None)
+    if not units:
+        return inputs
+    return replace(
+        inputs,
+        units=(*inputs.units, *units),
+        residual=np.ascontiguousarray(residual),
+        vre_profiles=vre,
     )
 
 
 def apply(n, inputs, scope, project_dir):
     """``(inputs, why)``: with the site's tank, or as they are and ``why`` the
-    fuel of the units that burn from a tank is not followed (None: no such
-    unit, or it is followed)."""
-    burning = on_tank(n, inputs.units)
-    if not burning:
+    fuel of the gensets that burn from a tank is not followed (None: no such
+    genset, or it is followed). ``n``: the network the fleet was read from
+    (``link_supply.fleet_side``)."""
+    if not any(_on_tank(n, g) for g in inputs.fuel_units):
         return inputs, None
     said = entered(project_dir)
     if "fuel_tank_mwh" not in said:
@@ -74,15 +124,20 @@ def apply(n, inputs, scope, project_dir):
     size, size_assumed = said["fuel_tank_mwh"]
     if "fuel_delivery_h" in said:
         hours, hours_assumed = said["fuel_delivery_h"]
-    elif connected(scope):
+    elif connected(scope, inputs.periods):
         hours, hours_assumed = DELIVERY_H, True
     else:
         return inputs, NO_DELIVERY
+    inputs = _drawn(n, inputs)
     tank = Tank(
         NAME,
         size,
-        burning,
-        # The simulation's step; a delivery within the hour is one an hour later.
+        tuple(
+            (u.name, FS.efficiency_of(n, u.name)[0])
+            for u in inputs.units
+            if _on_tank(n, u.name)
+        ),
+        # A delivery within the hour comes at the end of it.
         max(hours, 1.0),
         size_assumed=size_assumed,
         delivery_assumed=hours_assumed,

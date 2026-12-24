@@ -266,7 +266,9 @@ def make_plan(inputs, run, *, areas=(), from_level: float | None = None) -> Plan
     # E4-43: every tank starts the run-up full; what an outage before it had
     # burnt is there again after a delivery.
     longest = REPAIRS * _longest_repair(inputs, areas)
-    longest += 0.0 if inputs.tank is None else inputs.tank.delivery_h
+    # Two of them: the first ends the state the tank started in, and after one
+    # more a tank that is short for a long time has been through that as well.
+    longest += 0.0 if inputs.tank is None else 2.0 * inputs.tank.delivery_h
     if not any(x.size for levels in full.values() for x in levels):
         if inputs.tank is None:
             return None

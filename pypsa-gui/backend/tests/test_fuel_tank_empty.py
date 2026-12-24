@@ -505,6 +505,16 @@ def test_a_genset_that_always_runs_forgets_when_its_run_up_began(step):
     assert _both(week, draws=4000)[0].mean() == pytest.approx(8736 / 3, rel=0.02)
 
 
+def test_a_delivery_that_takes_weeks_does_not_depend_on_the_run_up():
+    # 48 h of fuel every 500 h.
+    week = _site(H=168, units=(_unit(GENSET, 10.0),), tank=_tank(1200.0, delivery=500.0), weights=52.0)
+    plan = mc.run_up_plan(week)
+    assert plan.repeats * 168 >= 1000
+    for repeats in (plan.repeats, 2 * plan.repeats):
+        hours = mc._run_blocks(run_up.extend(week, repeats), draws=4000, seed=1)["ALL"][0]
+        assert hours.mean() == pytest.approx(8736 * 452 / 500, rel=0.01)
+
+
 def test_each_period_starts_with_a_full_tank():
     # The first period ends 30 h into an outage, 6 h after its fuel; the second
     # begins with one of 24 h.
