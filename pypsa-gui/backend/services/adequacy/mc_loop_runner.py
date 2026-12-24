@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
@@ -307,6 +308,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -652,6 +654,7 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
     if undecided(metrics):
         return {**goal, "confident": False, "event_h": metrics.get("event_h"),
                 "settle_draws": None, "verdict": "not_confident",
+                "undecided_by_battery": True,
                 "settle_reason": "the run was stopped before the result with "
                 "the batteries' help was ready"}
     return {**goal, **plan_verdict(metrics, target_horizon, MAX_DRAWS, both=True)}

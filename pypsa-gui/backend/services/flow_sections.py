@@ -118,6 +118,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "storage_max_hours_invalid": "assets",
     "storage_soc_oob": "assets",
     "split_storage_sizes": "assets",
+    "split_storage_stages": "assets",
     "uc_start_cost_unweighted": "assets",
     # Per-class value checks (`{class}_…` in validation_service, and the
     # non-finite input categories): filed by the issue's component class.
@@ -181,6 +182,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "capex_budget_unclear": "scenarios",
     "capex_budget_asset_not_covered": "scenarios",
     "capex_budget_not_applied": "scenarios",
+    "capex_budget_unreadable": "scenarios",
     "rolling_horizon_exceeds_snapshots": "scenarios",
     "rolling_horizon_invalid": "scenarios",
     "rolling_overlap_exceeds_horizon": "scenarios",
@@ -196,6 +198,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "operational_rolling_user_code": "scenarios",
     "operational_rolling_multi_period": "scenarios",
     "operational_rolling_sclopf": "scenarios",
+    "scuc_contingency_switched_off": "scenarios",
     "scuc_contingency_unknown": "scenarios",
     "scuc_response_time": "scenarios",
     "operational_still_sizeable": "scenarios",
@@ -212,6 +215,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
     "sclopf_shut_by_the_hour": "scenarios",
+    "sclopf_grid_changes": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",
     "sclopf_scope_invalid": "scenarios",
@@ -219,6 +223,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "stage2_multi_period": "scenarios",
     "stage2_multi_slack": "scenarios",
     "stage2_no_explicit_slack": "scenarios",
+    "stage2_slack_bus_no_generator": "scenarios",
+    "stage2_slack_bus_gone": "scenarios",
     "stage2_zero_impedance": "scenarios",
 }
 

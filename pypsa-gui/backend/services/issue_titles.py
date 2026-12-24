@@ -57,6 +57,7 @@ ISSUE_TITLES: dict[str, str] = {
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
     "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
+    "split_storage_stages": "Split storage with size limits per period",
     "battery_wear_counted_twice": "Battery wear may be counted twice",
     "battery_wear_not_counted": "Battery wear can't be counted",
     "battery_wear_unreadable": "Saved battery wear can't be read",
@@ -105,6 +106,7 @@ ISSUE_TITLES: dict[str, str] = {
     "sclopf_shut_by_the_hour": "N-1 security can't run with a line or transformer that is shut in some hours",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",
+    "sclopf_grid_changes": "N-1 security needs the same grid in every period of one solve",
     "sclopf_radial_subnet": "Radial network part: contingencies would island it",
     "sclopf_scope_invalid": "Security-constraint scope not recognised",
     "sclopf_scope_current_with_lf": "Security constraints ignore future periods",
@@ -114,6 +116,8 @@ ISSUE_TITLES: dict[str, str] = {
     "stage2_multi_period": "AC power flow does not support investment periods",
     "stage2_zero_impedance": "Line with zero impedance",
     "stage2_no_explicit_slack": "No slack chosen for AC power flow",
+    "stage2_slack_bus_no_generator": "The chosen slack bus has no generator in service",
+    "stage2_slack_bus_gone": "The chosen slack bus is not in the network",
     "stage2_multi_slack": "Several slack generators",
 
     # Demand response
@@ -136,6 +140,7 @@ ISSUE_TITLES: dict[str, str] = {
     "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "capex_budget_unclear": "Several investment budgets for a project with a single period",
+    "capex_budget_unreadable": "Stored investment budget can't be read",
     "capex_budget_not_applied": "Investment budget not applied, sizes are fixed",
     "capex_budget_asset_not_covered": "Investment budget leaves out some assets",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
@@ -228,6 +233,7 @@ ISSUE_TITLES: dict[str, str] = {
     "operational_rolling_multi_period": "A rolling run on fixed sizes cannot span investment periods",
     "operational_rolling_sclopf": "A rolling run on fixed sizes cannot run N-1",
     # Cover the loss of a unit (DC study chain 22)
+    "scuc_contingency_switched_off": "Losses to cover names something that is switched off",
     "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
     "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",

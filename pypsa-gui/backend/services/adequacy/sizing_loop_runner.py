@@ -602,14 +602,10 @@ def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
-    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
-        try:
-            if 0 < float(v) < math.inf:
-                return True
-        except (TypeError, ValueError):
-            continue
-    return False
+    """Whether the project sets a capex budget, read as the solve reads it, also when the sizes are fixed."""
+    from services.solver import capex_budget
+
+    return bool(capex_budget.budgets(config)) or capex_budget.not_applied(config)
 
 
 def _freeze(n, link: str, size_mva: float) -> None:
@@ -625,9 +621,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -646,7 +641,7 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
         kw["transmission_losses"] = ss._compute_loss_atol(n)
@@ -730,15 +725,15 @@ def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     return None
 
 
-def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+def _classify_mip(n, cfg, condition: str, info: dict, status: str = "ok") -> tuple[str, str]:
     """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
-    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    passes only on an incumbent ("ok" with a finite objective, `stopped_solves`), as "optimal" with the stop in `info["mip"]`; with none it
     is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
     if info.get("uc") != UC_BINARY:
         return "ok", condition
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-        if not math.isfinite(float(n.objective)):
+        if status != "ok" or not math.isfinite(float(n.objective)):
             return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
@@ -800,11 +795,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
@@ -814,9 +805,9 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         from services.solver.objective import _rescale_results_for_objective
 
         _rescale_results_for_objective(n)
-        if status != "ok":
+        if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
-        status, condition = _classify_mip(n, cfg, condition, info)
+        status, condition = _classify_mip(n, cfg, condition, info, status)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:

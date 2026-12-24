@@ -3,7 +3,7 @@
 // `review_report` from the report — and the report's own `mc_lole_h`; nothing
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
-import { averageLole, inPeriod, judgedLole } from '../../utils/stageGoal'
+import { averageLole, besideLole, inPeriod, judgedLole } from '../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
@@ -148,6 +148,14 @@ function sentence(review: OkReview, report: EhReferenceDesignReport | null): str
   if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target, where)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
+  // The connection's data settles it, not more runs (BATTERY-RELIEF-2).
+  if (verdict === 'inconclusive' && s.undecided_by_battery && target != null) {
+    const other = besideLole(s.batteries, s.worst_stage)
+    const both = "of the two results, with and without the batteries' help,"
+    return lole != null && other != null
+      ? `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where} (about ${other.toFixed(1)} and ${lole.toFixed(1)} h/yr of shortfall). More simulation runs would not settle it.`
+      : `${verdictWord('inconclusive')}: only one ${both} meets your ${g(target)} h/yr goal${where}. More simulation runs would not settle it.`
+  }
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null

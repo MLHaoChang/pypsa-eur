@@ -231,9 +231,34 @@ export interface LcohPeriodEntry {
 // `services/adequacy/mc.py`'s metrics dict and `services/adequacy/elcc.py`'s
 // nine-key row VERBATIM. Renaming anything here would fork the contract.
 
+/** How a reliability run treats one battery (`grid_connection.BatteryUse`). */
+export interface BatteryUse {
+  battery: string
+  use: 'held' | 'controlled' | 'off_grid' | 'connection_unknown' | 'not_counted'
+  code: string | null
+  reason: string | null
+  /** The control's fields that an incomplete statement lacks. */
+  missing: string[]
+  component?: 'StorageUnit' | 'Store' | null
+}
+
+/** BATTERY-RELIEF-2: how the batteries count, in the engine's words, and the figure the other way where it differs. */
+export interface BatteryResult {
+  uses: BatteryUse[]
+  notes: string[]
+  /** How many of the first `notes` explain the rule itself. */
+  rule_notes?: number
+  connection_unknown?: { cause: string; names: string[] }[]
+  beside?: {
+    id: 'battery_help' | 'without_control'; lole_hours: number; lole_h_per_year?: number
+    by_period?: Record<string, { lole_hours: number }>
+  }
+}
+
 /** §2.5 metrics dict. Both intervals arrive as 2-element lists over JSON. */
 export interface McMetrics {
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   one_unit?: OneUnit | null
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
@@ -313,6 +338,9 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
+   *  second one: `settle_reason` says which, and no draw count settles it. */
+  undecided_by_battery?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -441,6 +469,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
@@ -541,9 +571,12 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
@@ -655,9 +688,12 @@ export interface MarginLoopPayload {
   clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
+  batteries?: BatteryResult
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin
    *  run can never tell the user to set the energy cap's field. */
@@ -1011,6 +1047,7 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  batteries?: BatteryResult | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
@@ -1110,6 +1147,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
   /** The cause in words. */
@@ -1294,12 +1333,16 @@ export type EhReview =
       /** P33b: the network was edited since the study started (independent
        *  of `stale`); null when the record cannot say (Unavailable). */
       edited_since_study?: boolean | null
+      /** The server's reason when it is out of date with no edit; absent otherwise. */
+      out_of_date_note?: string | null
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
+        batteries?: BatteryResult | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        undecided_by_battery?: boolean
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
         /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
@@ -1379,6 +1422,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
   /** The cause in words. */
@@ -1424,6 +1469,13 @@ export interface EhLeverOption {
   exceeds_pack_cap?: boolean | null
   /** The engine's plain-words note, e.g. why the pack does not permit it. */
   autonomy_note?: string | null
+  /** Why this import cap was not solved, in words; null when it was. */
+  refusal?: string | null
+  /** The solved size in MW of each connection the solve sizes, where one is smaller than this cap allows,
+   *  or where a cap of 0 MW closes one that keeps a size. */
+  solved_sizes_mw?: Record<string, number> | null
+  /** The largest size in MW of each, where this import cap is above them all and so changes nothing. */
+  cap_without_effect_mw?: Record<string, number> | null
 }
 
 export interface EhLeverTable {
@@ -1629,6 +1681,8 @@ export interface ReserveMarginPayload {
   assets: ReserveMarginAsset[]
   /** basis → how many credited assets carried it. */
   derating_bases: Record<string, number>
+  /** How the margin counts the batteries, where that differs from the reliability simulation. */
+  battery_note?: string
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
